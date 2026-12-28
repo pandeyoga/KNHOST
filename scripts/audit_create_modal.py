@@ -176,7 +176,8 @@ def render_kind(src: str, state: str) -> str:
     """
     st = re.escape(state)
     kinds = []
-    pola = (rf"\{{\s*{st}\s*&&", rf"\{{\s*{st}\?\.\w+\s*&&", rf"open=\{{\s*{st}\b",
+    # `{modal?.kind === "contract" && (<XModal/>)}` = satu state untuk beberapa jendela (Rincian Sample).
+    pola = (rf"\{{\s*{st}\s*&&", rf"\{{\s*{st}\?\.\w+\s*&&", rf"\{{\s*{st}\?\.\w+\s*===\s*\"[^\"]+\"\s*&&", rf"open=\{{\s*{st}\b",
             rf"\b{st}\s*\?\s*<", rf"show=\{{\s*{st}\b", rf"isOpen=\{{\s*{st}\b",
             rf"open=\{{\s*!!\s*{st}\b")
     for p in pola:

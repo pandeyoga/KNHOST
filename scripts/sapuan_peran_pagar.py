@@ -268,6 +268,12 @@ for _v in ("finance-desk", "finance-desk-pantau"):
         _FD, 'const pakaiSetoran = hp && can(perms, "cash_holding", "view");',
         "setoran sales (HP) hanya bila can(cash_holding.view)", salah_satu(("cash_holding", "view"))))
 
+# GUDANG-1 (U08) — pengingat "roll belum punya harga pokok" memanggil ringkasannya hanya bila pemegangnya boleh melihat harga pokok.
+for _v in ("finance-desk", "finance-desk-pantau"):
+    PAGAR_DI_KODE.setdefault((_v, "/finance/harga-pokok/ringkas"), Pagar(
+        "components/OpeningCostBanner.jsx", 'const boleh = canCurrent("costing", "view");',
+        "pengingat harga pokok hanya bila can(costing.view)", salah_satu(("costing", "view"))))
+
 # Meja Admin Sales — dialog pemenuhan mengimpor modul harga internal hanya untuk `internalPriceRequest` (POST); ringkasan
 # harga internal tidak pernah dipanggil di meja (struktural).
 PAGAR_DI_KODE[("sales-admin-desk", "/interco/prices/summary")] = Pagar(

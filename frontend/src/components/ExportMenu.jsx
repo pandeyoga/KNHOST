@@ -19,11 +19,12 @@
  * sumber (G5-A) = { url: (format) => alamat GET, formats: [{ key, label, hint }] } untuk layar yang berkasnya disusun
  * endpoint-nya sendiri (mis. Dasbor Penjualan: Excel dan PDF). Izin unduh dijaga pemanggil dan server.
  */
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import { canCurrent } from "../config/roles";
 import { useEscapeClose } from "../utils/escapeLayers";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import ErrorNotice from "./ErrorNotice";
 import OkNotice from "./OkNotice";
 import { notifySuccess } from "../utils/feedback";
@@ -79,21 +80,14 @@ export default function ExportMenu({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const lastRef = useRef(null);
-  const boxRef = useRef(null);
   // `requires` = [modul, aksi] izin LIHAT dataset sumber bila berbeda dari izin layar (mis. retur antar-PT →
   // interco_finance.view) — tombol tidak ditawarkan kepada yang pasti ditolak server.
   const server = !!sumber || (!!dataset && canCurrent("data_export", "export") && (!requires || canCurrent(requires[0], requires[1])));
 
   const excelLayar = !server && !!legacyXlsx && canCurrent("data_export", "export");   // G5-D — Excel dari baris layar
 
-  // Esc menutup lapisan TERATAS saja (INV-UI-10) — menu ini di dalam pop-up tidak ikut menutup pop-up-nya.
+  // Esc dan tombol Kembali di HP menutup lapisan TERATAS saja (INV-UI-10) — menu ini di dalam pop-up tidak ikut menutup pop-up-nya.
   useEscapeClose(open, () => setOpen(false));
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
 
   if (!server && !legacyCsv) return null;
 
@@ -131,34 +125,41 @@ export default function ExportMenu({
   const single = options.length === 1;
   const kolomLayar = (key) => (key === "csv" ? !!legacyCsv : excelLayar);
   const blocked = (key) => !!unsupported && !kolomLayar(key);
+  const tombol = (
+    <button
+      type="button"
+      className="secondary-button btn-sm"
+      data-testid={`${testId}-button`}
+      disabled={disabled || !!busy || (single && blocked(options[0].key))}
+      aria-haspopup={single ? undefined : "menu"}
+      aria-expanded={single ? undefined : open}
+      title={single && blocked(options[0].key) ? unsupported : `Unduh ${label} — mengikuti saringan, pencarian & cakupan lokasi/PT yang aktif`}
+      onClick={single ? () => run(options[0].key) : undefined}
+    >
+      {busy || menyiapkan ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+      {busy || menyiapkan ? menyiapkan || "Menyiapkan…" : single ? `Unduh ${options[0].key === "csv" ? "CSV" : "Excel"}` : "Unduh"}
+      {!single && !busy && !menyiapkan && <ChevronDown size={14} />}
+    </button>
+  );
   return (
-    <div className={`kn-export ${className}`} ref={boxRef} data-testid={testId}>
-      <button
-        type="button"
-        className="secondary-button btn-sm"
-        data-testid={`${testId}-button`}
-        disabled={disabled || !!busy || (single && blocked(options[0].key))}
-        aria-haspopup={single ? undefined : "menu"}
-        aria-expanded={single ? undefined : open}
-        title={single && blocked(options[0].key) ? unsupported : `Unduh ${label} — mengikuti saringan, pencarian & cakupan lokasi/PT yang aktif`}
-        onClick={() => (single ? run(options[0].key) : setOpen((v) => !v))}
-      >
-        {busy || menyiapkan ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-        {busy || menyiapkan ? menyiapkan || "Menyiapkan…" : single ? `Unduh ${options[0].key === "csv" ? "CSV" : "Excel"}` : "Unduh"}
-        {!single && !busy && !menyiapkan && <ChevronDown size={14} />}
-      </button>
-      {open && (
-        <div className="kn-export-menu" role="menu" data-testid={`${testId}-menu`}>
-          {options.map((f) => (
-            <button key={f.key} type="button" role="menuitem" className="kn-export-item"
-              data-testid={`${testId}-${f.key}`} onClick={() => run(f.key)} disabled={blocked(f.key)}
-              aria-disabled={blocked(f.key) || undefined}>
-              {f.key === "xlsx" ? <FileSpreadsheet size={16} /> : <FileText size={16} />}
-              <span><b>{f.label}</b><small>{blocked(f.key) ? unsupported
-                : kolomLayar(f.key) ? "Kolom persis seperti tabel (pilih halaman ini / semua)." : f.hint}</small></span>
-            </button>
-          ))}
-        </div>
+    <div className={`kn-export ${className}`} data-testid={testId}>
+      {/* Menunya digambar di atas halaman (portal), bukan di dalam kartu tabel: kartu memotong apa pun yang keluar dari tepinya. */}
+      {single ? tombol : (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>{tombol}</PopoverTrigger>
+          <PopoverContent align="end" collisionPadding={12} className="kn-export-menu w-[320px] max-w-[calc(100vw-24px)] p-1" role="menu" aria-label={`Unduh ${label}`}
+            data-testid={`${testId}-menu`}>
+            {options.map((f) => (
+              <button key={f.key} type="button" role="menuitem" className="kn-export-item"
+                data-testid={`${testId}-${f.key}`} onClick={() => run(f.key)} disabled={blocked(f.key)}
+                aria-disabled={blocked(f.key) || undefined}>
+                {f.key === "xlsx" ? <FileSpreadsheet size={16} className="shrink-0" /> : <FileText size={16} className="shrink-0" />}
+                <span><b>{f.label}</b><small>{blocked(f.key) ? unsupported
+                  : kolomLayar(f.key) ? "Kolom persis seperti tabel (pilih halaman ini / semua)." : f.hint}</small></span>
+              </button>
+            ))}
+          </PopoverContent>
+        </Popover>
       )}
       {notice && <div className="kn-export-notice"><OkNotice message={notice} onDismiss={() => setNotice("")} testId={`${testId}-job`} /></div>}
       {error && (
