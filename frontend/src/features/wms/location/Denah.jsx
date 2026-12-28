@@ -43,7 +43,8 @@ export default function Denah({ pohon, tanda = [], pos = null, pilih = {}, sorot
   const muat = useKolomMuat(wadah, !atur);
   const d = useMemo(() => susunDenah(pohon, { kolom: atur ? KOLOM_DENAH : muat, pos, tanda }), [pohon, muat, pos, tanda, atur]);
   const letak = useMemo(() => Object.fromEntries(d.rak.map((o) => [o.id, o])), [d]);
-  const kolom = d.kolom + (atur ? 1 : 0);          // tempat untuk menggeser ke kanan
+  // Mengatur: satu kolom lebih, tempat menggeser ke kanan. Melihat: selebar isinya saja, supaya muat di samping rinciannya.
+  const kolom = atur ? d.kolom + 1 : Math.max(6, ...d.rak.map((o) => o.x + 1), ...tanda.map((t) => t.x + lebarTanda(t)));
 
   const pegang = (ids) => (!atur ? {} : {
     "data-ditarik": seret?.ids.some((id) => ids.includes(id)) ? "" : undefined,
@@ -67,7 +68,7 @@ export default function Denah({ pohon, tanda = [], pos = null, pilih = {}, sorot
   return (
     <div ref={wadah} className="min-w-0 overflow-x-auto" data-testid="lp-denah">
       <div ref={grid} className="kn-denah" data-atur={atur ? "" : undefined}
-        style={{ gridTemplateColumns: `repeat(${kolom}, minmax(${d.diatur || atur ? 46 : 0}px, 1fr))`, gridTemplateRows: `repeat(${d.tinggi + (atur ? 4 : 0)}, ${TINGGI_PETAK}px)` }}>
+        style={{ gridTemplateColumns: `repeat(${kolom}, minmax(${atur ? 46 : 36}px, ${atur ? "1fr" : "96px"}))`, gridTemplateRows: `repeat(${d.tinggi + (atur ? 4 : 0)}, ${TINGGI_PETAK}px)` }}>
         {d.baris.map((b) => {
           const z = pohon.find((x) => x.id === b.id), ids = z.lemari.map((r) => r.id);
           return [

@@ -84,7 +84,7 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
     { key: "product_name", header: "Barang", mobile: "subtitle", wrap: true, lebar: 260, tetap: true, className: "rt-nama", render: (r) => (   // PT pemiliknya di sini, supaya tidak perlu kolom sendiri di kartu yang sempit
       <>{r.product_name || r.sku}{(r.lot || pemilik(r)) && <span className="block text-fs-12 text-kn-text-2">{[r.lot && `Lot ${r.lot}`, pemilik(r)].filter(Boolean).join(", ")}</span>}</>) },
     { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (r) => <b>{q(r.length_remaining)} {r.unit || ""}</b> },
-    { key: "status", header: "Keadaan", mobile: bolehTaruh ? "field" : "badge", render: (r) => <StatusBadge status={r.status} domain="roll" title={halangan(r) || undefined} /> },
+    { key: "kondisi", header: "Keadaan", mobile: "field", priority: 50, render: (r) => <StatusBadge status={r.status} domain="roll" title={halangan(r) || undefined} /> },
     ...(bin ? [] : [
       { key: "cek", header: "Pemeriksaan", priority: 3, render: (r) => <RollCheckChips roll={r} sebaris testId={`putaway-check-${r.id}`} /> },
       ...(daftar.items.some((r) => halangan(r) || ditahan(r)) ? [{ key: "ket", header: "Keterangan", priority: 2, wrap: true, mobileWrap: true, lebar: 190, render: (r) => (halangan(r) || ditahan(r)
