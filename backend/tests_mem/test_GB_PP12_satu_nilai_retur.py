@@ -150,6 +150,8 @@ async def test_menunggu_harga_lalu_tagihannya_terbit(d):
     assert r.json()["status"] == "posted", r.text
     lihat = (await d["klien"].get(f"/api/purchase-returns/{x['id']}", headers=d["b"])).json()
     assert (lihat["harga_belum"], lihat["total_amount"], lihat["items"][0]["price_source"]) == (False, 400_000, "tagihan")
+    antrean = {q["id"]: [r["ref_id"] for r in q["rows"]] for q in (await d["klien"].get("/api/desks/me", headers=d["b"])).json()["queues"]}
+    assert x["id"] in antrean["retur_acc"] and x["id"] not in antrean.get("retur_harga", [])
     r = await _setujui(d, x)
     assert r.status_code == 200 and (r.json()["harga_belum"], r.json()["total_amount"]) == (False, 400_000), r.text
 

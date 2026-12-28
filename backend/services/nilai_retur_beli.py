@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from core_utils import now_iso
 from db import db
 from services import retur_tanpa_harga as _harga
 from services.isi_tagihan import bagi_per_po, baris_po, sen, tagihan_dibukukan
@@ -234,6 +235,15 @@ async def segarkan(ret: Dict[str, Any], *, ganti_barang: bool = False) -> Dict[s
         items = [{**it, "harga_ketik": float(it.get("price") or 0)} for it in items]
     baru = await hargai(items, po, kecuali=ret["id"], ganti_barang=ganti_barang)
     return {} if all(ret.get(k) == v for k, v in baru.items()) else baru
+
+
+async def lengkapi_harga(po_ids: List[str]) -> None:
+    """Retur yang menunggu harga, dan harganya kini ada di tagihan atau PO-nya: ditulis, jadi pindah dari antrean "Isi harga" ke antrean
+    persetujuan tanpa ada yang mengetiknya. Aman diulang; yang sedang diisi atau diputus orang lain dibiarkan."""
+    async for ret in db.purchase_returns.find({"$and": [{"po_id": {"$in": po_ids}}, _harga.KUERI]}, {"_id": 0}):
+        if (baru := await segarkan(ret)) and not baru["harga_belum"]:
+            await db.purchase_returns.update_one({"id": ret["id"], "status": ret["status"], "updated_at": ret.get("updated_at"), "saga_lock": {"$exists": False}},
+                                                 {"$set": {**baru, "updated_at": now_iso()}})
 
 
 async def terkini(ret: Dict[str, Any]) -> Dict[str, Any]:

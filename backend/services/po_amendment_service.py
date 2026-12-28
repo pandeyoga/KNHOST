@@ -476,6 +476,8 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
         "po_number": po.get("po_number"), "version": new_version, "reason": reason,
         "changes": len(changes), "new_total": total_amount, "re_approval": needs_approval})
 
+    from services.nilai_retur_beli import lengkapi_harga
+    await lengkapi_harga([po_id])   # PP-12 — retur yang menunggu harga PO ini
     updated_full = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
     return {"po": updated_full, "needs_approval": needs_approval, "warnings": [*disamakan, *await _peringatan(po, updated_full, ganti_pemasok, payload)]}
 

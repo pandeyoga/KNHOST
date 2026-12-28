@@ -316,7 +316,7 @@ async def muat_po(po_ids: List[str]) -> List[Dict[str, Any]]:
 
 async def sesudah_jadi_hutang(bill: Dict[str, Any]) -> None:
     """Yang ikut berubah begitu tagihan menjadi hutang, di setiap PO-nya: ringkasan "sudah ditagih", dan nomor faktur di roll asalnya (kartu
-    asal barang, retur). Aman diulang: dijalankan lagi saat jurnalnya diteruskan. Tagihan tanpa PO tidak punya keduanya."""
+    asal barang, retur), dan harga retur yang menunggunya. Aman diulang: dijalankan lagi saat jurnalnya diteruskan. Tagihan tanpa PO tidak punya keduanya."""
     await segarkan_po(bill)
     try:
         for pid in isi.po_tagihan(bill):
@@ -327,6 +327,9 @@ async def sesudah_jadi_hutang(bill: Dict[str, Any]) -> None:
                 {"$set": {"vendor_bill_id": bill["id"], "supplier_invoice_no": bill.get("supplier_invoice_no", ""), "updated_at": now_iso()}})
     except Exception as exc:  # noqa: BLE001 — penanda di roll tidak boleh menggagalkan hutangnya
         logger.warning("Gagal tautkan faktur ke roll (tagihan %s): %s", bill.get("id"), exc)
+    if po_ids := isi.po_tagihan(bill):
+        from services.nilai_retur_beli import lengkapi_harga
+        await lengkapi_harga(po_ids)
 
 
 async def segarkan_po(bill: Optional[Dict[str, Any]]) -> None:
