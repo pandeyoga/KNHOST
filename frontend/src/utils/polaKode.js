@@ -13,6 +13,10 @@ export const ARTIKEL_PENDEK_RE = new RegExp(`^${PENDEK}$`);
 /** Kelompok 1 = nomor warna, 2 = mutu; artikel (tanpa keduanya) juga cocok. */
 export const VARIAN_RE = new RegExp(`^${PENDEK}-[LI]-[A-Z0-9]{3}(?:-(\\d{3})(?:-([A-Z0-9]{1,3}))?)?$`);
 
+const BERPEMASOK_RE = new RegExp(`^${PENDEK}-[LI]-([A-Z0-9]{3})$`);
+/** Kode pemasok di kode artikel ("GST"); "" bila kodenya pendek, lama, atau tersamar. */
+export const kodePemasokDariKode = (artikel) => (BERPEMASOK_RE.exec(String(artikel || "")) || [])[1] || "";
+
 /** Nomor warna di kode varian milik artikel berkode `artikel` (panjang atau pendek); 0 = bukan. */
 export function nomorWarnaDariKode(artikel, sku) {
   const ekor = String(sku || "").slice(String(artikel || "").length);

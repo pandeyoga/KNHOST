@@ -156,6 +156,11 @@ describe("rincian artikel", () => {
     expect(q("variant-price")).not.toBeNull();
   });
 
+  test("Informasi produk: kode pemasok dibaca dari kode artikelnya, hanya bagi yang boleh melihat pemasok", async () => {
+    induk = artikel({ supplier: "Gistex", origin: "lokal" }); await buka(); await klik("catalog-tab-info");
+    expect(teks("catalog-info-tab")).toContain("PemasokGistex"); expect(teks("catalog-info-tab")).toContain("Kode pemasokGST"); expect(teks("catalog-info-tab")).toContain("Asal barangLokal");
+  });
+
   test("satu varian: tanpa daftar; tanpa varian: ajakan menambah", async () => {
     induk = artikel({ variants: [varian("43", 0)] }); await buka();
     expect(q("catalog-varian")).toBeNull(); expect(teks("catalog-selected-name")).toBe("Warna 43");

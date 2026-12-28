@@ -11,6 +11,7 @@ import { canSeeSupplier } from "../../config/roles";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
 import { formatCurrency, formatQty, isMasked } from "../../utils/formatters";
+import { kodePemasokDariKode } from "../../utils/polaKode";
 import FamilyDesignBar, { desainArtikel } from "./FamilyDesignBar";
 import { asalLabel } from "./kodeProduk";
 import { axisLabel, useCatalogLabels } from "./catalogLabels";
@@ -29,7 +30,7 @@ export const FamilyInfoTab = ({ family, caps, onUbah, onChanged, summary = null,
       {caps.update && tombol && <button type="button" className="link-button -my-0.5" onClick={() => onUbah(bagian)}>{tombol}</button>}</span>);
   const ukuran = (k) => { const u = ukuranKain(family, k); return u.teks ? <>{u.teks}{u.perkiraan && <span className="text-kn-warning-text" title="Angka bawaan saat didaftarkan, belum diukur"> (perkiraan)</span>}</> : kosong("Belum diisi", "Isi", "bahan"); };
   const pemasok = canSeeSupplier(currentUser) ? (family.pemasok || []).map((p) => p.nama).join(", ") || family.supplier : "";
-  const kodePemasok = canSeeSupplier(currentUser) ? (family.pemasok || []).map((p) => p.kode).filter(Boolean).join(", ") || (/-([LI])-([A-Z0-9]{3})$/.exec(family.sku_prefix || "") || [])[2] : "";
+  const kodePemasok = canSeeSupplier(currentUser) ? (family.pemasok || []).map((p) => p.kode).filter(Boolean).join(", ") || kodePemasokDariKode(family.sku_prefix) : "";
   const pengganti = (family.base_fabric_alts || []).map((a) => a.name || "Induk tanpa nama").join(", ");
   const dasar = Number(family.base_price) || isMasked(family.base_price);
   const totals = summary?.totals || {};
