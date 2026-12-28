@@ -10,10 +10,12 @@ import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import DocNumber, { docEntityId } from "../../../components/DocNumber";
 import EntityBadge from "../../../components/EntityBadge";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import ListToolbar from "../../../components/ListToolbar";
 import SearchInput from "../../../components/SearchInput";
+import SaringanPt from "../../../components/SaringanPt";
 import { formatDate, formatQty } from "../../../utils/formatters";
 import ListLimitNote, { metaFromHeaders } from "../ListLimitNote";
 import SaringanKerja, { useSaringanKerja } from "../SaringanKerja";
@@ -21,6 +23,7 @@ import SaringanKerja, { useSaringanKerja } from "../SaringanKerja";
 const LEMBAR = 50;
 
 export default function AkanDatang({ onTerima, testId = "akan-datang" }) {
+  const { menuGudang } = useEntityScope() || {};
   const kerja = useSaringanKerja("masuk");
   const [cari, setCari] = useState("");
   const [rows, setRows] = useState(null);
@@ -57,6 +60,7 @@ export default function AkanDatang({ onTerima, testId = "akan-datang" }) {
     <div data-testid={testId}>
       <ListToolbar testId={`${testId}-bar`} count={rows ? `${formatQty(meta?.total ?? rows.length)} barang` : "Memuat…"}>
         <SearchInput value={cari} onChange={setCari} placeholder="Cari PO, pemasok, atau barang" testId={`${testId}-cari`} />
+        <SaringanPt />
         <SaringanKerja kerja={kerja} testId={`${testId}-saring`} />
       </ListToolbar>
       <ResponsiveTable testId={`${testId}-tabel`} rows={rows || []} rowKey="id" loading={rows === null} error={galat} onRetry={muat}
@@ -75,7 +79,7 @@ export default function AkanDatang({ onTerima, testId = "akan-datang" }) {
             render: (t) => `${formatQty(Math.max(0, Number(t.expected_qty || t.quantity || 0) - Number(t.received_qty || 0)))} ${t.unit || ""}` },
           { key: "po_number", header: "PO", render: (t) => (
             <span className="inline-flex flex-wrap items-center gap-1.5"><DocNumber number={t.po_number} entityId={docEntityId(t)} />
-              <EntityBadge entityId={docEntityId(t)} /></span>) },
+              {!menuGudang && <EntityBadge entityId={docEntityId(t)} />}</span>) },   // T-41 — di menu gudang PT-nya punya kolom sendiri
           { key: "warehouse_name", header: "Gudang" },
         ]}
         actions={onTerima ? (t) => <Button kecil testId={`${testId}-terima-${t.id}`} onClick={() => onTerima(t)}>Terima</Button> : undefined}

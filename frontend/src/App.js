@@ -11,9 +11,9 @@ import useSessionSync from "./hooks/useSessionSync";
 import DetailDrawer from "./components/DetailDrawer";
 import TourMenu from "./components/TourMenu";
 import EntitySwitcher from "./components/EntitySwitcher";
-import { useLocationChoice, showsLocationScope } from "./components/LocationScopeBar";   // FIX-1 (K-B1-01)
+import { useLocationChoice, useLokasiDilihat, showsLocationScope } from "./components/LocationScopeBar";   // FIX-1 (K-B1-01)
 import NotificationCenter from "./components/NotificationCenter";
-import { PAGE_META, breadcrumbFor, aturMenuTersembunyi, buildNavGroups, isComingSoonView, isHomeView, resolveActiveNavId, hubForView } from "./config/navigationConfig";
+import { PAGE_META, breadcrumbFor, aturMenuTersembunyi, buildNavGroups, isComingSoonView, isHomeView, jejakLayar, layarGudang, resolveActiveNavId, hubForView } from "./config/navigationConfig";
 import CommandPalette from "./components/CommandPalette";
 import useDeepLinks from "./hooks/useDeepLinks";
 import useBukaDokumen from "./hooks/useBukaDokumen";
@@ -21,6 +21,7 @@ import useViewDeepLink from "./hooks/useViewDeepLink";
 import { useAppActions } from "./hooks/useAppActions";
 import useLiveAppSlices from "./hooks/useLiveAppSlices";   // DS-T8 — saluran seketika + lonceng ikut sinyal
 import usePilihanPt from "./hooks/usePilihanPt";
+import useMenuGudang from "./hooks/useMenuGudang";
 import GuidedTour from "./components/GuidedTour";
 import AppViewRouter from "./AppViewRouter";
 import { TEMPAT_BILAH } from "./components/HubTabs";
@@ -114,10 +115,7 @@ function App() {
   const [paymentTerms, setPaymentTerms] = useState([]);
 
   // G3-A — PT yang dilihat, atau semua PT di gudangnya bagi akun yang bekerja per gudang (hooks/usePilihanPt.js).
-  const {
-    entities, setEntities, entityContext, setEntityContext, selectedEntity, setSelectedEntity, onSelectEntity,
-    lingkupGudang, canSwitchEntity, switcherEntities, archivedEntities, groupScope, archivedActive,
-  } = usePilihanPt({ onGanti: () => {
+  const pilihanPt = usePilihanPt({ onGanti: () => {
     // KN-D20 — keranjang & pelanggan hidup DI ATAS key remount, jadi tanpa ini keranjang
     // PT lama terbawa ke PT baru dan distempel entity_id baru saat submit.
     setCart([]);
@@ -125,6 +123,7 @@ function App() {
     setSelectedAddress("");
     setBreakdown(null);
   } });
+  const { setEntities, setEntityContext, setSelectedEntity } = pilihanPt;
 
   // Auto-hide notice transien (mis. 'Login berhasil ...') agar tidak menetap permanen di TopBar.
   useEffect(() => {
@@ -136,9 +135,15 @@ function App() {
   // FASE E-8 · peran kustom · landing per peran — hooks/useSessionSync.js (diekstrak fase 3 · P1).
   const { rolesVersion } = useSessionSync({ token, user, setUser, setEntityContext, setEntities, setActiveView, setActiveNavId });
   const hp = useTampilanHp({ user, rolesVersion, activeView, activeNavId, handleNavSelect });   // aplikasi HP / layar bersama + tombol Kembali
+  // T-41 — di menu Gudang & Logistik lingkupnya gudang untuk semua orang; PT pemilik menjadi saringan (hooks/useMenuGudang.js).
+  const {
+    entities, entityContext, selectedEntity, onSelectEntity, lingkupGudang, menuGudang, saringPt, kunciLayar,
+    canSwitchEntity, switcherEntities, archivedEntities, groupScope, archivedActive,
+  } = useMenuGudang(pilihanPt, !hp.tampilApp && layarGudang(activeView, activeNavId, user?.role));
   const bukaBersama = (link) => tinggalkan(() => { hp.keBersama(); openDocument(link); });
   const layarKe = useBukaDokumen(bukaBersama);   // G1-F — "Buka yang sudah ada"
   const loc = useLocationChoice();   // FIX-1 — cakupan lokasi kerja (header X-Location-Scope), dihapus saat logout
+  const { ringkasan, gudangIds } = useLokasiDilihat(hp.tampilApp ? null : user, loc.choice, kunciLayar);
 
   // FASE E-3 (user story 7) — mode "Semua Entitas" = HANYA LIHAT. Pita peringatan
   // muncul selama mode itu aktif, dan berdenyut sekali lagi tiap kali server
@@ -181,9 +186,9 @@ function App() {
     // Peran kustom (cr_*) baru dikenal navigasi setelah /api/roles terdaftar — tunggu dulu.
     ready: Boolean(user && token) && (!String(user?.role || "").startsWith("cr_") || rolesVersion > 0),
     activeView,
-    activeEntity: selectedEntity,
+    activeEntity: pilihanPt.selectedEntity,   // alamat menyebut PT yang dipilih, bukan saringan layar gudang
     onNavigate: hp.bukaDariAlamat,   // di HP alamat layar membuka layarnya, bukan beranda aplikasi HP
-    onPickEntity: onSelectEntity,
+    onPickEntity: pilihanPt.onSelectEntity,
     onOpenDoc: bukaBersama,
   });
 
@@ -235,6 +240,9 @@ function App() {
   }
 
   const pageMeta = PAGE_META[activeView] || { kicker: "Workspace", title: "Kain Nusantara" };
+  // Satu nama: menu, tab, dan judul. Di HP bilah tabnya persis di bawah kepala layar, jadi kepalanya menyebut menunya.
+  const jejak = jejakLayar(activeView, effectiveNavId, user?.role);
+  const judul = (hp.hp ? jejak[0] : jejak[jejak.length - 1]) || judulPendek(pageMeta.title);
   // Perapian 14 Nov 2026 (keputusan pemilik) — tombol melayang menutupi angka/kontrol di tepi kanan bawah;
   // di layar desktop kini tinggal di topbar. Satu status menu (`showTourMenu`) untuk kedua penempatan.
   const helpMenu = (placement) => (
@@ -259,6 +267,9 @@ function App() {
       entities={switcherEntities}
       canSwitch={canSwitchEntity}
       lingkupGudang={lingkupGudang}
+      menuGudang={menuGudang}
+      saringPt={saringPt}
+      gudangIds={gudangIds}
       pickEntity={onSelectEntity}
     >
     <div className={`app-shell layout-grid ${sidebarCollapsed ? "sidebar-hidden" : ""}${hp.hp ? " app-hp" : ""}`}>
@@ -276,10 +287,10 @@ function App() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
-      <PageHelpProvider judul={pageMeta.title}>
+      <PageHelpProvider judul={[judul, ...jejak, pageMeta.title]}>
       <div className="app-main">
         <TopBar
-          title={judulPendek(pageMeta.title)}
+          title={judul}
           titleAddon={<PageHelpButton />}
           kicker={pageMeta.kicker}
           crumbs={breadcrumbFor(activeView, effectiveNavId, user?.role)}
@@ -290,7 +301,7 @@ function App() {
           onCloseNotice={() => setNotice("")}
           entitySwitcher={<EntitySwitcher entities={switcherEntities} archived={canSwitchEntity ? archivedEntities : []} value={selectedEntity}
             onChange={onSelectEntity} canSwitch={canSwitchEntity} hanyaLokasi={lingkupGudang} homeEntityId={entityContext?.home_entity_id || ""}
-            lokasi={showsLocationScope(user) ? { value: loc.choice, onChange: loc.setChoice, entityKey: selectedEntity, quiet: !can(user?.permissions || {}, "wms", "view") } : null} />}
+            lokasi={showsLocationScope(user) ? { value: loc.choice, onChange: loc.setChoice, ringkasan, quiet: !can(user?.permissions || {}, "wms", "view") } : null} />}
           helpMenu={hp.isMobile ? null : helpMenu("topbar")}
           notificationCenter={
             <NotificationCenter
@@ -351,11 +362,11 @@ function App() {
             />
           )}
 
-          {/* U-01 — key={selectedEntity}: ganti badan usaha me-remount layar (refetch) */}
+          {/* U-01 — ganti badan usaha me-remount layar (refetch). T-41 — saringan PT di layar gudang tidak: tab dan isian layar tetap. */}
           {/* U-04 — ErrorBoundary: satu layar rusak tidak mematikan seluruh aplikasi */}
           <ErrorBoundary resetKey={`${selectedEntity}:${loc.choice}:${activeView}`}>
           <AppViewRouter
-            key={`${selectedEntity}|${loc.choice}|${layarKe}`}
+            key={`${kunciLayar}|${loc.choice}|${layarKe}`}
             hubInfo={hubInfo}
             activeView={activeView}
             onNavSelect={handleNavSelect}

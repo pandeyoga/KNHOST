@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, MapPin, AlertTriangle, Lock } from "lucide-react";
 import axios, { API, setLocationScope } from "../services/apiClient";
 import { can } from "../config/roles";
@@ -44,14 +44,30 @@ export function useLocationChoice() {
  *     tidak diam-diam "semua".
  * Nilai: "" = lokasi kerja · "all" · "site:<id>" · "wh:<id>" (dikirim server lewat header X-Location-Scope).
  */
-export function useLocationScopeSummary(choice, entityKey = "") {
+export function useLocationScopeSummary(choice, entityKey = "", aktif = true) {
   const [summary, setSummary] = useState(null);
   useEffect(() => {
+    if (!aktif) return undefined;
     let alive = true;
     axios.get(`${API}/location-scope`).then((r) => { if (alive) setSummary(r.data); }).catch(() => { if (alive) setSummary({}); });
     return () => { alive = false; };
-  }, [choice, entityKey]);   // M33 — ganti PT di bilah atas → pilihan lokasi dimuat ulang (hanya gudang PT itu)
+  }, [choice, entityKey, aktif]);   // M33 — ganti PT di bilah atas → pilihan lokasi dimuat ulang (hanya gudang PT itu)
   return summary;
+}
+
+/** Id gudang yang sedang dilihat menurut bilah atas; `null` = semua. Pilihan satu gudang berlaku seketika, sebelum server menjawab. */
+export function gudangDilihat(choice, summary) {
+  if (String(choice || "").startsWith("wh:")) return [choice.slice(3)];
+  const v = summary?.view;
+  return v && (v.choice || "") === (choice || "") && Array.isArray(v.ids) ? v.ids : null;
+}
+
+/** Lokasi yang dilihat, dimuat sekali untuk bilah atas dan seluruh layar gudang: `{ ringkasan, gudangIds }`. */
+export function useLokasiDilihat(user, choice, entityKey) {
+  const ringkasan = useLocationScopeSummary(choice, entityKey, showsLocationScope(user));
+  const kunci = (gudangDilihat(choice, ringkasan) || ["*"]).join("|");
+  const gudangIds = useMemo(() => (kunci === "*" ? null : kunci.split("|").filter(Boolean)), [kunci]);
+  return { ringkasan, gudangIds };
 }
 
 /** Pilihan lokasi dari ringkasan server (dipakai bilah ini dan pemilih PT di bilah atas). */

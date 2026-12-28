@@ -24,7 +24,8 @@ def spk():
                                     {"$set": {"warehouse_id": "disisihkan_uji"}})
     for i, n in enumerate((10, 10, 12)):
         wajib(post("/inventory/initial-stock", {"product_id": BENANG, "warehouse_id": GD, "owner_entity_id": PT, "lot": f"UJ{i}-{time.time_ns()}",
-                                                "quantity": n, "unit": "kg", "unit_cost": 40000}, ent=PT), "stok awal")
+                                                "quantity": n, "unit": "kg"}, ent=PT), "stok awal")
+    isi_harga([BENANG], "kg", 40000, PT)   # noqa: F405 — stok awal tidak lagi memuat harga
     o = wajib(post("/makloon-orders", {
         "route_reason": "uji titik mati", "mode": "process_only", "material_product_id": BENANG, "material_qty": 25, "material_unit": "kg",
         "from_warehouse_id": GD, "target_warehouse_id": GD, "entity_id": PT, "manual_material_reason": "uji", "notes": "uji",

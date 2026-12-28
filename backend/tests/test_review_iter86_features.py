@@ -5,7 +5,7 @@ Covers:
   2. Makloon staged receipt (mko-partial) — validations + merge (unit-ish)
   3. Customer import + export
   4. Reports: summary / order-velocity / top-customers (net + WIB)
-  5. Opening stock HPP: initial-stock, rolls-without-cost, opening-cost
+  5. Opening stock HPP: initial-stock, harga pokok roll (Keuangan)
   6. GRN file upload sha256 (client vs server)
   7. Variant axis 'lebar' → 1.5 m
 """
@@ -410,33 +410,21 @@ class TestOpeningStock:
         assert roll.get("cost_missing") is True, roll
         assert roll.get("unit_cost") in (None, 0, 0.0), roll
 
-        # listed in rolls-without-cost
-        r2 = requests.get(f"{API}/inventory/rolls-without-cost?limit=200",
-                          headers=_hdr(tokens["admin"]), timeout=15)
+        # GUDANG-1 (U08) — pindah ke Keuangan: muncul di Buku Besar › Harga Pokok Stok, diisi di sana, tidak bisa ditimpa
+        hpk = f"{API}/finance/harga-pokok"
+        r2 = requests.get(f"{hpk}/roll", params={"product_ids": pid, "page_size": 200}, headers=_hdr(tokens["admin"]), timeout=15)
         assert r2.status_code == 200, r2.text[:200]
-        ids = {row["id"] for row in r2.json().get("rows", [])}
-        assert rid in ids, f"roll {rid} not in rolls-without-cost list"
+        assert rid in {row["id"] for row in r2.json()["items"]}, f"roll {rid} tidak ada di daftar harga pokok"
 
-        # PATCH opening-cost with <=0 → 400
-        r3 = requests.patch(f"{API}/inventory/rolls/{rid}/opening-cost",
-                            headers=_hdr(tokens["admin"]),
-                            json={"unit_cost": 0}, timeout=15)
-        assert r3.status_code == 400, r3.text[:200]
-
-        # PATCH opening-cost with valid → 200
-        r4 = requests.patch(f"{API}/inventory/rolls/{rid}/opening-cost",
-                            headers=_hdr(tokens["admin"]),
-                            json={"unit_cost": 4321.0}, timeout=15)
+        def isi(harga):
+            return requests.post(hpk, headers={**_hdr(tokens["admin"]), "Idempotency-Key": uuid.uuid4().hex}, timeout=30,
+                                 json={"kelompok": [{"product_ids": [pid], "satuan": roll["unit"], "nama": "uji", "harga": harga}]})
+        assert isi(0).status_code == 400
+        r4 = isi(4321)
         assert r4.status_code == 200, r4.text[:200]
         roll2 = db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
-        assert roll2["unit_cost"] == 4321.0
-        assert roll2["cost_missing"] is False
-
-        # Second set → 409
-        r5 = requests.patch(f"{API}/inventory/rolls/{rid}/opening-cost",
-                            headers=_hdr(tokens["admin"]),
-                            json={"unit_cost": 5000.0}, timeout=15)
-        assert r5.status_code == 409, r5.text[:200]
+        assert roll2["unit_cost"] == 4321.0 and roll2["cost_missing"] is False
+        assert isi(5000).json()["roll"] == 0 and db.inventory_rolls.find_one({"id": rid})["unit_cost"] == 4321.0
 
 
 # ══════════════════════════════════════════════════════════════════════════

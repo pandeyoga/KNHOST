@@ -23,6 +23,7 @@ import { notifySuccess } from "../../../utils/feedback";
 import ManualIssueDetail from "./ManualIssueDetail";
 import ManualIssueForm from "./ManualIssueForm";
 import { PILIHAN_STATUS, statusDokumen, useDaftarDokumen } from "./manualShared";
+import SaringanPt from "../../../components/SaringanPt";
 
 //: Cadangan bila daftar belum termuat — ringkasan `manual_issue_service.PETUNJUK`.
 export const PETUNJUK_BKL = "Barang Keluar Manual mencatat roll yang keluar TANPA pesanan penjualan (mode adaptasi). Draf "
@@ -73,6 +74,7 @@ export default function ManualIssueList({ user, selectedEntity, warehouses = [],
         )}>
         <SearchInput testId="bkl-search" placeholder="Cari nomor, penerima, kendaraan, sopir" value={cari} onChange={setCari}
           className="min-w-[200px] flex-1 sm:max-w-[300px]" />
+        <SaringanPt />
         <KNSelect data-testid="bkl-status-filter" aria-label="Status" className="field !w-auto min-w-[170px]" value={status}
           options={PILIHAN_STATUS} searchable={false} onValueChange={(v) => setStatus(v || "")} />
         <KNSelect data-testid="bkl-tujuan-filter" aria-label="Tujuan" className="field !w-auto min-w-[170px]"

@@ -73,11 +73,13 @@ async def deduct_makloon(supply: Dict[str, Dict[str, Any]], product_ids: Optiona
 
 
 async def available_index(product_ids: Optional[List[str]] = None,
-                          owner_entity_ids: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, Any]]:
+                          owner_entity_ids: Optional[Iterable[str]] = None,
+                          gudang: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, Any]]:
     """{product_id: {entity_id: {"available", "makloon_reserved", "warehouses": {wid: {"available"}}}}} menurut
     definisi tunggal K-04 (gudang yang dihitung saja, sesudah cadangan makloon) — FIX-2: dibangun dari
     `stock_figures.segments` (satu layanan angka stok).
-    `owner_entity_ids`: None atau memuat "all" = semua badan usaha; daftar kosong = tidak ada (cakupan kosong)."""
+    `owner_entity_ids`: None atau memuat "all" = semua badan usaha; daftar kosong = tidak ada (cakupan kosong).
+    `gudang` (T-41): hanya stok di gudang-gudang ini; None = semua."""
     from services.stock_figures import segments
     want: Optional[Set[str]] = None
     if owner_entity_ids is not None:
@@ -88,7 +90,7 @@ async def available_index(product_ids: Optional[List[str]] = None,
             want = set(req)
     supply: Dict[str, Dict[str, Any]] = {}
     for s in await segments(product_ids):
-        if want is not None and s["owner_entity_id"] not in want:
+        if (want is not None and s["owner_entity_id"] not in want) or (gudang is not None and s["warehouse_id"] not in gudang):
             continue
         ent = supply.setdefault(s["product_id"], {}).setdefault(
             s["owner_entity_id"], {"available": 0.0, "makloon_reserved": 0.0, "warehouses": {}})
@@ -109,10 +111,11 @@ async def available_by_product(owner_entity_id: Optional[str] = None,
 
 
 async def low_stock_summary(owner_entity_ids: Optional[Iterable[str]] = None, limit: int = 50, *,
-                            idx: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """"Stok rendah" per produk per badan usaha (definisi tunggal K-04). Item diurutkan dari yang paling sedikit."""
+                            idx: Optional[Dict[str, Any]] = None, gudang: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """"Stok rendah" per produk per badan usaha (definisi tunggal K-04). Item diurutkan dari yang paling sedikit. `gudang` = dihitung
+    dari stok di gudang yang sedang dilihat saja (T-41)."""
     if idx is None:
-        idx = await available_index(None, list(owner_entity_ids) if owner_entity_ids is not None else None)
+        idx = await available_index(None, list(owner_entity_ids) if owner_entity_ids is not None else None, gudang)
     batas = await low_stock_qty()
     rendah = [(pid, eid, av) for pid, by_ent in idx.items() for eid, ent in by_ent.items()
               if is_low_stock(av := round(max(ent["available"], 0.0), 2), batas)]

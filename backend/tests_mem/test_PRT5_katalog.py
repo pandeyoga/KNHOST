@@ -169,8 +169,10 @@ async def test_PRT5_U9b_katalog_tingkat_pengecualian_dan_aksi_berisiko(klien, ke
     j = (await klien.get("/api/access/modules", headers=kepala_admin)).json()
     mods = {m["id"]: m for m in j["modules"]}
     assert mods["field_visibility"]["levels_available"] == ["none", "manage"]
-    for mid in ("approval", "manager_home", "costing"):
+    for mid in ("approval", "manager_home"):
         assert mods[mid]["levels_available"] == ["none", "view"], mid
+    # GUDANG-1 (U08) — "Lihat" tetap hanya melihat; "Kelola penuh" menambah pengisian harga pokok roll (aksi berisiko)
+    assert mods["costing"]["levels_available"] == ["none", "view", "manage"] and "set" in mods["costing"]["sensitive_actions"]["costing"]
     assert mods["penjualan"]["levels_available"] == ["none", "view", "manage"]
     assert "Periode & Tutup Buku" in mods["accounting"]["view_excludes"]
     assert "Amandemen Keuangan" in mods["finance_ops"]["view_excludes"]

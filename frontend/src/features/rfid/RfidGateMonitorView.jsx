@@ -12,6 +12,8 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
 import SearchInput from "../../components/SearchInput";
+import SaringanGudang from "../../components/SaringanGudang";
+import SaringanPt from "../../components/SaringanPt";
 import useListSearch from "../../hooks/useListSearch";
 import axios, { API } from "../../services/apiClient";
 import { useEscapeClose } from "../../utils/escapeLayers";
@@ -159,7 +161,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
         </div>
       )}
       <RfidHeader testId="rfid-gate-header" title="Monitor Gerbang" subtitle="Hijau berarti sah, kuning perlu diperiksa tetapi barang boleh jalan, merah ditahan.">
-        <KNSelect data-testid="rfid-gate-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[190px] max-sm:!w-[calc(100vw-2rem)]" placeholder="Gudang" aria-label="Gudang" />
+        <SaringanGudang testId="rfid-gate-wh" value={whId} onChange={setWhId} options={whOpts} />
         {devices.length > 0 && <KNSelect data-testid="rfid-gate-select" value={gateId} onValueChange={setGateId} options={gateOpts} className="field !w-[260px] max-sm:!w-[calc(100vw-2rem)]" placeholder="Pilih gerbang" aria-label="Gerbang" />}
         <Button icon={Radio} testId="rfid-gate-live" jenis={live ? "bahaya" : "biasa"} aria-pressed={live} onClick={() => setLive((v) => !v)} disabled={!loading && noGate} title={!loading && noGate ? NO_GATE_REASON : undefined}>
           {live ? "Berhenti memantau" : "Pantau langsung"}</Button>
@@ -199,6 +201,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
             <ListToolbar testId="rfid-reads-toolbar" count={loading ? "" : `${srch.shown.length} bacaan terakhir`}>
               <h3 className="text-fs-14 font-bold">Bacaan terbaru</h3>
               <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari roll, barang, atau gerbang" testId="rfid-reads-search" />
+              <SaringanPt />
             </ListToolbar>
             <ResponsiveTable testId="rfid-reads" rows={srch.pageRows} rowKey="id" rowTestId={(r) => `rfid-read-${r.id}`} footer={srch.pager} what="bacaan" loading={loading} filtered={!!srch.q} onReset={() => srch.setQ("")}
               empty="Belum ada barang yang lewat gerbang." columns={[

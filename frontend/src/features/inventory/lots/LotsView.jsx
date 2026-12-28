@@ -32,6 +32,7 @@ import { LotFilters, LotStatCards, LotTable, UnassignedRollsCard } from "./LotPa
 import { openConfig } from "../../settings/config/configDeepLink";
 import { errText, lotApi } from "./lotApi";
 import { can } from "../../../config/roles";
+import SaringanPt from "../../../components/SaringanPt";
 
 const EMPTY_FILTER = { q: "", source: "", lot_status: "", stage: "", warehouse_id: "" };
 
@@ -247,6 +248,7 @@ export default function LotsView({ user, warehouses = [], entityId }) {
         <LotFilters filter={filter} setFilter={setFilter} sourceOptions={sourceOptions}
           statusOptions={statusOptions} stageOptions={stageOptions} warehouses={warehouses}
           onSearch={(next) => { setPage(1); setApplied(next || filter); }} />
+        <SaringanPt />
       </ListToolbar>
       {unassigned?.total > 0 && canEdit && <UnassignedRollsCard data={unassigned} onFix={fixUnassigned} busy={fixBusy} />}
       <LotTable lots={lots} loading={loading} error={loadErr} onRetry={load} filtered={saring} onReset={() => { setFilter(EMPTY_FILTER); setApplied(EMPTY_FILTER); setPage(1); }}

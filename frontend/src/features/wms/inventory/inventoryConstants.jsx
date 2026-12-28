@@ -65,26 +65,6 @@ export const CounterpartyBadge = ({ movement, className = "" }) => {
   );
 };
 
-// Stock status berdasarkan available_qty
-export const stockStatus = (b) => {
-  if (b.available_qty <= 0) return "empty";
-  if (b.available_qty < 100) return "low";
-  return "ok";
-};
-
-export const ROW_CLASSES = {
-  ok:    "hover:bg-kn-neutral-soft",
-  low:   "bg-kn-warning-soft hover:bg-kn-warning-soft",
-  empty: "bg-kn-danger-soft hover:bg-kn-danger-soft",
-};
-
-// FIX-8 — lencana stok per baris saldo = StatusBadge baku (ikon + teks; label lama "OK/Rendah/Habis" dipertahankan).
-export const STATUS_BADGE = {
-  ok:    <StatusBadge status="ok" tone="success" testId="stock-status-ok">OK</StatusBadge>,
-  low:   <StatusBadge status="low" tone="warning" testId="stock-status-low">Rendah</StatusBadge>,
-  empty: <StatusBadge status="empty" tone="danger" testId="stock-status-empty">Habis</StatusBadge>,
-};
-
 // ── Roll-as-SSOT (Fase 0.5) ────────────────────────────────────────────────
 // FIX-8 — label status roll dipindah ke kosakata tunggal `utils/statusVocab.js` (ranah "roll", istilah sama persis).
 // `ROLL_STATUS_META` tetap diekspor ({label}) untuk pemakai lama.

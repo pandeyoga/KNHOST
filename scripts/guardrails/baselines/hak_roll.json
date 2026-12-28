@@ -11,6 +11,7 @@
   "services/stock_count_roll_service.py::_cas_op": "Satu percobaan tulis di dalam opname per roll: panjangnya lewat `adjust_roll_qty` yang memindahkan janjinya."
  },
  "dikecualikan": {
+  "services/harga_pokok_roll.py::_tulis_bersyarat": "Mengisi atau mengosongkan harga pokok roll; panjang, status, pemilik, dan pegangannya tidak berubah.",
   "routers/inventory.py::rollback_initial_stock": "Membatalkan roll yang baru dilahirkan di proses yang sama; belum ada yang menjanjikannya.",
   "services/manual_receipt_service.py::_kompensasi": "Membatalkan roll yang baru dilahirkan di proses yang sama; belum ada yang menjanjikannya.",
   "services/initial_registration_approve.py::_create": "Membatalkan roll yang baru dilahirkan di proses yang sama; belum ada yang menjanjikannya.",

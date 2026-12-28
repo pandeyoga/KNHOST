@@ -13,6 +13,7 @@ from pymongo.errors import DuplicateKeyError
 
 from core_utils import new_id, now_iso
 from db import db
+from services import harga_roll
 from services import gl_service as gl, hak_roll
 from services.adaptasi_service import penyesuaian_tanpa_jurnal
 from services.roll_service import rebuild_balance
@@ -91,13 +92,15 @@ async def cut(ins_id: str, line_id: str, *, cut_yard: float = 0.25, weight_kg: O
         raise HTTPException(status_code=409, detail="Potong MDQ baris ini sedang/sudah diproses — muat ulang.")
     # FIX-3b (CUT-1, B3a DUP-4) — panjang BEBAS (sisa − reservasi potong SO) yang dipakai, bukan sisa fisik.
     from services.retur_beli_roll import penanda_boleh, yang_masih_memegang   # P2-A — kain yang akan kembali ke pemasok tidak dipotong
-    res = await db.inventory_rolls.update_one(
+    # GUDANG-1 — nilai potongannya = harga roll pada tulisan yang sama, bukan harga yang dibaca di atas.
+    terpotong = await db.inventory_rolls.find_one_and_update(
         {"id": roll["id"], "status": {"$in": list(CUT_STATUSES)}, **await penanda_boleh({"id": roll["id"]}),
          "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}, qty - 1e-9]}},
         {"$inc": {"length_remaining": -qty},
          "$set": {"updated_at": now_iso()},
-         "$push": {"usage_history": {"type": "mdq_cut", "qty": qty, "unit": unit, "ref": key, "at": now_iso()}}})
-    if not res.modified_count:
+         "$push": {"usage_history": {"type": "mdq_cut", "qty": qty, "unit": unit, "ref": key, "at": now_iso()}}},
+        projection={"_id": 0, "id": 1, "unit_cost": 1, "base_unit_cost": 1})   # `id`: roll tanpa kolom harga tetap memberi jawaban
+    if terpotong is None:
         await db.mdq_cuts.delete_one({"_id": key, "status": "pending"})
         kini = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0, "supplier_return_ref": 1}) or {}
         retur = await yang_masih_memegang([(kini.get("supplier_return_ref") or {}).get("id") or "-"])
@@ -112,7 +115,7 @@ async def cut(ins_id: str, line_id: str, *, cut_yard: float = 0.25, weight_kg: O
     await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id"))
     await hak_roll.sesudah_fakta([roll])   # G5-B — rollnya mungkin sudah dijanjikan ke pesanan
     # PK-26 (IV-10) — biaya roll TERMASUK landed cost (`unit_cost`; `base_unit_cost` hanya bila biaya roll kosong).
-    value = round(qty * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0), 2)
+    value = round(qty * harga_roll.satuan(terpotong), 2)
     if not tanpa:
         await gl.post_inventory_writeoff(
             roll_id=roll["id"], entity_id=roll.get("owner_entity_id") or ins.get("entity_id") or "", amount=value,

@@ -51,7 +51,7 @@
 .entity-switcher-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 13px; color: var(--kn-text); }
 .entity-switcher-kepala { margin: 8px 0 2px; padding: 0 10px; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
 .entity-switcher-empty { padding: 6px 10px; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
-@media (max-width: 640px) { .entity-switcher-item { min-height: 44px; font-size: 14px; } }
+@media (max-width: 640px) { .entity-switcher-item { min-height: 44px; font-size: 14px; } .entity-lokasi-awal { display: none; } }
 
 /* ── Pita mode gabungan "hanya lihat" (FASE E-3 · user story 7) ───────────── */
 .scope-readonly-banner {

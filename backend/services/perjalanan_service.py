@@ -643,14 +643,16 @@ async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = ""
     """Perjalanan yang membawa barang PT & gudang yang terjangkau, tanggal terbaru dulu. `counts` = jumlah per status.
     `pesanan` = batasi ke perjalanan yang membawa pesanan ini. Yang sopirnya pembaca sendiri selalu ikut; `saya` = hanya itu."""
     from pagination import build_search, envelope
-    from services.lingkup_gudang import lingkup_gudang
+    from services.lingkup_gudang import gudang_dilihat
     aku = {"driver_user_id": (ctx.user or {}).get("id") or "__none__"}
     syarat: List[Dict[str, Any]] = [{"entity_ids": {"$in": list(ctx.allowed_entity_ids)}}]
-    if not ctx.view_all and not ctx.lintas_pt_gudang:
+    if getattr(ctx, "saring_pt", ""):   # T-41 — saringan PT pemilik di menu gudang
+        syarat.append({"entity_ids": ctx.saring_pt})
+    elif not ctx.view_all and not ctx.lintas_pt_gudang:
         syarat.append({"entity_ids": ctx.active_entity_id})
     if pesanan is not None:
         syarat.append({"muatan.order_id": {"$in": pesanan}})
-    gudang = await lingkup_gudang(ctx)
+    gudang = gudang_dilihat(ctx)
     if gudang is not None:
         syarat.append(di_gudang(gudang))
     syarat = [aku if saya else {"$or": [{"$and": syarat}, aku]}]

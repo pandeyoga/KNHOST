@@ -16,6 +16,7 @@ import ListToolbar from "../../components/ListToolbar";
 import MetricRow from "../../components/MetricRow";
 import PageTabs from "../../components/PageTabs";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatQty } from "../../utils/formatters";
@@ -205,6 +206,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
           </>
         )}>
         <SearchInput value={q} onChange={setQ} testId="prod-search" placeholder={tab === "wo" ? "Cari nomor, barang, atau gudang" : "Cari kode BOM atau barang"} />
+        <SaringanPt />
         {tab === "wo" && (
           <FilterSelect testId="wo-status-filter" ariaLabel="Status" value={status} onChange={setStatus}
             options={[{ key: "", label: "Semua status", count: wos.length },

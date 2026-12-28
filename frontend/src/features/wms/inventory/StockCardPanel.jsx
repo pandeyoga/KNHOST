@@ -15,6 +15,7 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import QtyDual from "../../../components/QtyDual";
 import DocLink from "../../documents/preview/DocLink";
 import { formatQty, movTone, teksLot } from "./inventoryConstants";
+import { lainnya } from "./RincianLainnya";
 
 const awalBulan = () => `${todayWib().slice(0, 8)}01`;
 const signed = (v) => `${Number(v) > 0 ? "+" : ""}${formatQty(v)}`;
@@ -75,9 +76,10 @@ export default function StockCardPanel({
       <div className="mx-[18px] my-4 overflow-hidden rounded-xl border border-kn-divider bg-white" data-testid={`${testId}-panel`}>
 
         {balance && (
-          <div className="grid grid-cols-3 divide-x divide-kn-divider border-b border-kn-divider text-center">
+          <div className="grid auto-cols-fr grid-flow-col divide-x divide-kn-divider border-b border-kn-divider text-center">
             {[["Stok fisik", balance.on_hand_qty, ""], ["Dipesan", balance.reserved_qty, "text-kn-warning-text"],
-              ["Tersedia", balance.available_qty, "text-kn-success-text"]].map(([label, v, tone]) => (
+              ...(lainnya(balance) > 0.005 ? [["Lainnya", lainnya(balance), ""]] : []),
+              ["Tersedia", balance.available_qty, Number(balance.available_qty) > 0 ? "text-kn-success-text" : ""]].map(([label, v, tone]) => (
               <div key={label} className="p-2">
                 <p className="text-fs-12 text-kn-text-2">{label}</p>
                 <p className={`text-fs-14 font-semibold tabular-nums ${tone}`}>{formatQty(v)}</p>

@@ -18,11 +18,11 @@ import { Bagian } from "../../../components/Kotak";
 import OkNotice from "../../../components/OkNotice";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
-import { can, canCurrent } from "../../../config/roles";
+import { canCurrent } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
+import { formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { CetakUlangButton } from "../../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
 import { denganKunci, perluLabelRfid, ringkasPanjang, statusDokumen, teksGalat } from "./manualShared";
@@ -44,8 +44,7 @@ function LabelRoll({ roll: r }) {
   return <StatusBadge tone="warning" icon="clock" label="Belum dicetak" />;
 }
 
-export default function ManualReceiptDetail({ id, user, onClose, onEdit, onChanged }) {
-  const lihatHpp = can(user?.permissions, "costing", "view");
+export default function ManualReceiptDetail({ id, onClose, onEdit, onChanged }) {
   const [doc, setDoc] = useState(null);
   const [muatErr, setMuatErr] = useState(null);
   const [err, setErr] = useState("");
@@ -176,8 +175,6 @@ export default function ManualReceiptDetail({ id, user, onClose, onEdit, onChang
               { key: "total_rolls", header: "Roll", align: "right", render: (ln) => formatQty(ln.total_rolls ?? (ln.lengths || []).length) },
               { key: "lengths", header: "Panjang per roll", wrap: true, mobileWrap: true, render: (ln) => (
                 <span className="tabular-nums">{(ln.lengths || []).map((x) => formatQty(x)).join("; ")} {ln.unit}</span>) },
-              lihatHpp && { key: "unit_cost", header: "HPP", align: "right", mobile: "amount",
-                render: (ln) => (ln.unit_cost ? `${formatCurrency(ln.unit_cost)}/${ln.unit}` : "HPP master") },
             ]} />
           {doc.note && <p className="mt-2 text-fs-12 text-kn-text-2">Catatan: {doc.note}</p>}
         </Bagian>

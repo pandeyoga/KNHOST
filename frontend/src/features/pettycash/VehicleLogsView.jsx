@@ -13,6 +13,7 @@ import ListToolbar from "../../components/ListToolbar";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import StatusBadge from "../../components/StatusBadge";
 import { can } from "../../config/roles";
 import useListSearch from "../../hooks/useListSearch";
@@ -127,6 +128,7 @@ export default function VehicleLogsView({ currentUser, selectedEntity = "all", e
         <div className="space-y-2">
           <ListToolbar testId="veh-log-toolbar" count={loading ? "" : `${srch.shown.length} perjalanan`}>
             <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari tujuan, sopir, atau nomor" testId="veh-log-search" />{saringan}
+            <SaringanPt />
           </ListToolbar>
           <ResponsiveTable testId="veh-log" rows={srch.pageRows} rowKey="id" rowTestId={(r) => `veh-log-row-${r.id}`} footer={srch.pager} what="perjalanan" loading={loading} error={logs.length ? null : error} onRetry={loadAll}
             filtered={disaring || !!srch.q} onReset={kosongkan} empty="Belum ada perjalanan yang dicatat." columns={[

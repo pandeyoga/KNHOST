@@ -356,5 +356,6 @@ async def list_material_reservations(request: Request, ref_id: str = "", product
     from entity_scope import resolve_scope_ids
     from services import material_reservation_service as mres
     ctx = await entity_ctx(request)
+    from services.lingkup_gudang import gudang_dilihat   # T-41
     return await mres.list_reservations(resolve_scope_ids(ctx, None), ref_id, product_id, status,
-                                        warehouse_ids=ctx.warehouse_ids, pt_tugas=ctx.pt_tugas)
+                                        warehouse_ids=gudang_dilihat(ctx), pt_tugas=ctx.pt_tugas)

@@ -80,22 +80,11 @@ class TestRollsWithoutCost:
         r = requests.post(f"{BASE_URL}/api/inventory/initial-stock", headers=h, json=payload)
         assert r.status_code in (200, 201), r.text
         try:
-            # GET rolls-without-cost
-            r2 = requests.get(f"{BASE_URL}/api/inventory/rolls-without-cost", headers=h)
+            # GUDANG-1 (U08) — daftarnya pindah ke Keuangan
+            r2 = requests.get(f"{BASE_URL}/api/finance/harga-pokok/roll", headers=h, params={"product_ids": "prod_batik_mega", "page_size": 200})
             assert r2.status_code == 200, r2.text
-            data = r2.json()
-            assert "total" in data
-            assert data["total"] >= 1
-            # Find our test roll
-            rows = data.get("rows") or data.get("rolls") or []
-            match = [row for row in rows if row.get("roll_no") == "TESTB-NOCOST-1"]
-            assert match, f"created roll not present in rows: {rows[:3]}"
-            row = match[0]
-            # Should include sku + product_name + quantity (feedback from iter88)
-            assert row.get("sku"), f"row missing sku: {row}"
-            assert row.get("product_name"), f"row missing product_name: {row}"
-            assert (row.get("quantity") or row.get("length_initial")), \
-                f"row missing quantity: {row}"
+            match = [row for row in r2.json()["items"] if row.get("roll_no") == "TESTB-NOCOST-1"]
+            assert match and match[0].get("nama") and match[0].get("sisa"), match
         finally:
             # Cleanup
             from pymongo import MongoClient

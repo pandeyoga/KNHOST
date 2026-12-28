@@ -14,6 +14,7 @@ import StatusBadge from "../../components/StatusBadge";   // FIX-8: lencana stat
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, wibDate } from "../../utils/formatters";
 import { carrierText, logisticsHistory, MODE_LABEL, uniqueNos } from "./logisticsApi";
+import SaringanPt from "../../components/SaringanPt";
 
 const SIZE = 25;
 const when = (r) => wibDate(r.completed_at || r.delivered_at || r.created_at);   // tanggal WIB
@@ -49,6 +50,7 @@ export default function HistoryPanel({ params, onOpen, refreshKey, status = "", 
       ]} />
       <ListToolbar testId="history-toolbar" count={data ? `${data.total} pengiriman` : ""}>
         <FilterSelect testId="history-mode" ariaLabel="Cara kirim" value={mode} onChange={setMode} options={[{ key: "", label: "Semua cara kirim" }, ...Object.entries(MODE_LABEL).map(([key, label]) => ({ key, label }))]} />
+        <SaringanPt />
       </ListToolbar>
       {err && rows.length > 0 && <ErrorNotice message={err} onRetry={load} testId="history-error" />}
       <ResponsiveTable testId="history-table" rows={rows} rowKey="id" rowTestId={(r) => `history-row-${r.id}`} what="riwayat pengiriman" loading={loading && !data} error={rows.length ? null : err} onRetry={load}

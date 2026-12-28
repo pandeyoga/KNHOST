@@ -894,6 +894,12 @@ async def _retry_uang_muka_pemakaian(doc: Dict[str, Any], actor: Dict[str, Any])
     await ump.retry(doc, actor)
 
 
+async def _retry_pengisian_harga_pokok(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """GUDANG-1 — isian harga pokok roll (atau pembatalannya) yang berhenti di tengah: diteruskan dari langkah tercatat."""
+    from services import harga_pokok_roll
+    await harga_pokok_roll.ulang(doc)
+
+
 async def _retry_bs_penurunan_nilai(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:   # BSK
     """BSK — penurunan nilai barang BS yang jurnalnya gagal: diteruskan dari langkah tercatat (EFEK bila roll belum
     turun, lalu JURNAL; satu jurnal per dokumen). Masih gagal → melempar."""
@@ -1417,6 +1423,19 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "roll_no", "amount_field": "selisih",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "bs_penurunan_nilai", "posters": ("post_bs_penurunan_mutu",), "retry": _retry_bs_penurunan_nilai},
+    # ── GUDANG-1 (U08) — harga pokok roll stok awal yang menyusul (`services/harga_pokok_roll.py`): jurnal gagal, atau proses mati sesudah
+    #    niatnya tercatat; ulang = teruskan dari langkah tercatat. Pembatalannya baris sendiri. ──
+    "pengisian_harga_pokok": {
+        "label": "Harga pokok stok awal", "collection": "pengisian_harga_pokok", "failed_query": {"status": "proses", "gl_status": "failed"},
+        "terhenti": {"status": "proses", "gl_status": {"$ne": "failed"}}, "entity_field": "entity_id", "number_field": "nama",
+        "amount_field": "nilai", "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
+        "doc_type": "pengisian_harga_pokok", "posters": ("post_harga_pokok_awal",), "retry": _retry_pengisian_harga_pokok},
+    "pengisian_harga_pokok_batal": {
+        "label": "Pembatalan harga pokok stok awal", "collection": "pengisian_harga_pokok",
+        "failed_query": {"status": "membatalkan", "batal_gl_status": "failed"},
+        "terhenti": {"status": "membatalkan", "batal_gl_status": {"$ne": "failed"}}, "entity_field": "entity_id", "number_field": "nama",
+        "amount_field": "batal.nilai", "status_field": "batal_gl_status", "error_field": "batal_gl_error",
+        "failed_at_field": "batal_gl_failed_at", "doc_type": "pengisian_harga_pokok", "posters": (), "retry": _retry_pengisian_harga_pokok},
     # ── BSK (spec §9/§10) — penghapusan BS disetujui yang belum selesai (`services/bs_penghapusan.py`): jurnal
     #    gagal, atau proses mati di langkah mana pun sesudah Setujui (juga sesudah jurnal terbit, `posted` tetapi
     #    belum `selesai`); ulang = teruskan sisa barang lalu satu jurnal per dokumen, lalu selesai. ──

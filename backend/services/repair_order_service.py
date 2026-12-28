@@ -459,7 +459,9 @@ async def _nilai_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], total_
         old_val = float(roll.get("length_remaining") or 0) * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
         alloc = round(total_cost * r["qty_out"] / sum_out, 2) if sum_out > EPS else 0.0
         baris = {**r, "cost_allocated": alloc, "value_before": round(old_val, 2),
-                 "unit_cost_after": round((old_val + alloc) / r["qty_out"], 4) if r["qty_out"] > EPS else 0.0}
+                 "unit_cost_after": round((old_val + alloc) / r["qty_out"], 4) if r["qty_out"] > EPS else 0.0,
+                 # GUDANG-1 — rollnya belum berharga: yang tercatat baru ongkosnya, harga barangnya masih diisi Keuangan
+                 "tanpa_harga": bool(roll.get("cost_missing")) or old_val <= 0}
         out.append({"baris": baris, "id_hasil": new_id("roll"), "asal": {k: roll.get(k) or "" for k in ("product_id", "warehouse_id", "owner_entity_id", "lot", "lot_id")}, "riwayat": {
             "order_id": ro["id"], "number": ro["number"], "kind": ro["kind"], "at": now_iso(), "qty_before": r["qty_sent"], "qty_after": r["qty_out"],
             "grade_before": r.get("grade_before", ""), "grade_after": r["grade_after"], "lot_before": r.get("lot_before", ""), "lot_after": r["lot_after"],
@@ -535,6 +537,7 @@ async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool
     _ref = {"type": "repair", "id": ro["id"], "no": ro.get("number", "")}
     for h in n["hasil"]:
         r, hist, new_uc = dict(h["baris"]), h["riwayat"], h["baris"]["unit_cost_after"]
+        belum = {"cost_missing": True} if r.pop("tanpa_harga", False) else {}
         results.append(r)
         roll = await db.inventory_rolls.find_one({"id": r["roll_id"]}, {"_id": 0}) or {}
         sudah = lanjut and any(x.get("order_id") == ro["id"] for x in roll.get("repair_history") or [])
@@ -565,7 +568,7 @@ async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool
         if sku_baru:
             isi = {"id": h["id_hasil"], "product_id": target_pid, "bucket_ref": None, "repair_open": "", "length_remaining": r["qty_out"],
                    "length_initial": r["qty_out"], "length_reserved": 0, "length_reservations": [], "reserved_ref": None,
-                   "grade": r["grade_after"], **ganti_lot, "unit_cost": new_uc, "base_unit_cost": new_uc, "source": "repair"}
+                   "grade": r["grade_after"], **ganti_lot, "unit_cost": new_uc, "base_unit_cost": new_uc, **belum, "source": "repair"}
             child = await db.inventory_rolls.find_one({"id": h["id_hasil"]}, {"_id": 0}) if sudah else None
             if not child:
                 if sudah:
@@ -589,7 +592,7 @@ async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool
                     reason=f"{_label(ro)}: hasil perbaikan kembali ke stok", ref=_ref,
                     extra_filter={"repair_open": ro["id"]},
                     extra_set={"bucket_ref": None, "repair_open": "", "length_remaining": r["qty_out"],
-                               "grade": r["grade_after"], "unit_cost": new_uc, "base_unit_cost": new_uc, **ganti_lot},
+                               "grade": r["grade_after"], "unit_cost": new_uc, "base_unit_cost": new_uc, **belum, **ganti_lot},
                     push={"repair_history": hist}, rebuild=False):
                 raise RepairError(f"Roll {r.get('roll_no')} berubah bersamaan — muat ulang lalu terima lagi.")
             await _susut(asal, r, ro, lanjut)

@@ -9,6 +9,7 @@ import Button from "../../../components/Button";
 import DateRangeFilter from "../../../components/DateRangeFilter";
 import FilterSelect from "../../../components/FilterSelect";
 import { ListToolbar, SearchInput } from "../../../components/ListPageParts";
+import SaringanPt from "../../../components/SaringanPt";
 import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
@@ -65,6 +66,7 @@ export default function RencanaKirimPanel({ params = {}, canManage = false, canU
           <Button icon={ListChecks} disabled={!terpilih.length} testId="rencana-daftar-ambil" onClick={() => setAmbil(terpilih)}>Daftar ambil{terpilih.length ? ` (${terpilih.length})` : ""}</Button>
           <Button jenis="utama" icon={Truck} disabled={!dimuat.length} testId="rencana-susun" onClick={() => setSusun(dimuat)}>Susun perjalanan{dimuat.length ? ` (${dimuat.length})` : ""}</Button></>) : null}>
         <SearchInput value={cari} onChange={setCari} placeholder="Cari pesanan, toko, kota, atau barang" testId="rencana-cari" />
+        <SaringanPt />
         <FilterSelect value={s.kelompok} onChange={ubah("kelompok")} ariaLabel="Keadaan" options={opsi("Semua keadaan", isi.kelompok)} testId="rencana-keadaan" />
         <FilterSelect value={s.kapan} onChange={ubah("kapan")} ariaLabel="Tanggal" options={opsi("Semua tanggal", isi.kapan)} testId="rencana-kapan" />
         <FilterSelect value={s.kota} onChange={ubah("kota")} ariaLabel="Kota tujuan" options={opsi("Semua kota", isi.kota)} testId="rencana-kota" />

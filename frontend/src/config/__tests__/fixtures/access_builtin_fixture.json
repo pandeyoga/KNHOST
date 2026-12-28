@@ -138,7 +138,8 @@
     "pay"
    ],
    "costing": [
-    "view"
+    "view",
+    "set"
    ],
    "credit_override": [
     "approve",
@@ -993,7 +994,8 @@
     "approve"
    ],
    "costing": [
-    "view"
+    "view",
+    "set"
    ],
    "credit_override": [
     "view",
@@ -5251,6 +5253,7 @@
   "ledger": [
    "accounting",
    "budget",
+   "costing",
    "fixed_asset",
    "gl_mapping",
    "period"
@@ -6116,6 +6119,9 @@
   "stock-buckets": [
    "inventory",
    "transfer"
+  ],
+  "stock-cost": [
+   "costing"
   ],
   "store-credit": [
    "ar_receipt",

@@ -245,6 +245,8 @@ export const HUB_TABS = {
     // G6-A (VB-3) — templat jurnal berulang (akrual, beban dibayar di muka — M19): draf usulan jurnal tiap bulan.
     // Server: `accounting.view` (buat/ubah `accounting.create`).
     { view: "recurring-journals", label: "Jurnal Berulang",      roles: ["admin", "manager", "finance"] },
+    // GUDANG-1 (U08) — harga pokok roll yang belum diisi, per PT. Server: `costing.view` (mengisi `costing.set`).
+    { view: "stock-cost",        label: "Harga Pokok Stok",      roles: ["admin", "manager", "finance"] },
   ],
   "fin-reports": [
     { view: "financial-statements", label: "Laba-Rugi, Neraca & Arus Kas", roles: ["admin", "manager"] },

@@ -10,7 +10,7 @@ from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from schemas import (TransferCreate, TransferApprove, TransferMuatIn, TransferReject, TransferStatusUpdate,
                      TransferReceiveIn, TransferExceptionIn, TransferExceptionResolveIn)
 from services import transfer_receipt_service as trs   # P03 — transfer terkait SO + penerimaan aktual
-from entity_scope import entity_ctx, resolve_scope_ids
+from entity_scope import entity_ctx, pt_disaring, resolve_scope_ids
 from services import line_scope              # FASE L — pagar & penyaring lini produk
 from services.roll_service import (
     execute_ownership_transfer, release_transfer_rolls,
@@ -125,6 +125,7 @@ async def list_transfers(
     # lokasi sama sekali: petugas Soreang melihat 15 transfer termasuk Jakarta) dan lintas PT yang ditugaskan
     # (`entity_id` = saringan PT eksplisit). Gedung data uji tidak ikut tampilan "semua lokasi".
     from services import location_scope
+    entity_id = pt_disaring(ctx, entity_id)   # T-41 — saringan PT pemilik di menu gudang
     if entity_id and entity_id != "all":
         if entity_id not in ctx.allowed_entity_ids:
             raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas ini")

@@ -30,6 +30,7 @@
   "general-ledger": {"izin": [["accounting", "view"]], "endpoint": "/api/gl/summary"},
   "chart-of-accounts": {"izin": [["accounting", "view"]], "endpoint": "/api/gl/accounts"},
   "recurring-journals": {"izin": [["accounting", "view"]], "endpoint": "/api/recurring-journals"},
+  "stock-cost": {"izin": [["costing", "view"]], "endpoint": "/api/finance/harga-pokok"},
   "closing": {"izin": [["accounting", "view"]], "endpoint": "/api/finance/closing"},
   "period-unlock": {"izin": [["accounting", "view"]], "endpoint": "/api/finance/period-unlocks"},
   "posting-failures": {"izin": [["accounting", "view"]], "endpoint": "/api/finance/posting-failures"},

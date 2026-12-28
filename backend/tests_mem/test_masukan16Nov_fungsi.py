@@ -1,6 +1,7 @@
 """Masukan pemilik 16 Nov 2026 — perbaikan fungsi (docs/blueprint/masukan-pemilik/2026-11-16_TINDAK_LANJUT.md).
 
-M33  pilihan lokasi di bilah atas mengikuti PT aktif (gudang khusus PT lain tidak ditawarkan).
+M33  pilihan lokasi di bilah atas. Diganti T-41 (28 Des 2026): gudang adalah tempat, jadi pilihannya tidak ikut PT yang sedang dipilih;
+     yang tidak ditawarkan hanya gudang khusus PT di luar penugasan akunnya.
 M7   pilihan lokasi = AREA; gudang ber-area tidak ditawarkan satu per satu (kecuali petugas berpagar).
 M31  baris kartu meja membawa waktu masuk antrean (`at`).
 Meja Saya — giliran yang dokumennya sudah pindah tahap tidak tampil; lencana = tahap, bukan "Info".
@@ -21,20 +22,22 @@ async def _gudang(db) -> None:
                                         "sharing_mode": mode, "entity_ids": ents, "site_id": site, "active": True})
 
 
-async def test_M33_M7_pilihan_lokasi_ikut_pt_dan_berupa_area(klien, kepala_admin, db):
+async def test_T41_M7_pilihan_lokasi_tidak_ikut_pt_dan_berupa_area(klien, kepala_admin, db, akun, sesi):
     await _gudang(db)
-    ksc = (await klien.get("/api/location-scope", headers={**kepala_admin, "X-Entity-Id": "ent_ksc"})).json()
-    nilai = [o["value"] for o in ksc["options"]]
-    assert "site:site_uji_rcm" in nilai
-    lbl = next(o["label"] for o in ksc["options"] if o["value"] == "site:site_uji_rcm")
-    assert "(2 gedung)" in lbl   # bersama + khusus KSC; gudang khusus Kanda tidak dihitung
-    assert not any(v.startswith("wh:wh_uji_") for v in nilai)   # gudang ber-area tidak ditawarkan satu-satu
-    kanda = (await klien.get("/api/location-scope", headers={**kepala_admin, "X-Entity-Id": "ent_kanda"})).json()
-    nk = [o["value"] for o in kanda["options"]]
-    assert "wh:wh_uji_3" in nk   # gudang tanpa area tetap bisa dipilih sendiri
-    lblk = next(o["label"] for o in kanda["options"] if o["value"] == "site:site_uji_rcm")
-    assert "(2 gedung)" in lblk
-    assert "wh:wh_uji_3" not in nilai   # khusus Kanda tidak muncul di KSC
+
+    async def pilihan(kepala, **lain):
+        r = await klien.get("/api/location-scope", headers={**kepala, **lain})
+        assert r.status_code == 200, r.text
+        return {o["value"]: o["label"] for o in r.json()["options"]}
+    ksc, kanda = await pilihan(kepala_admin, **{"X-Entity-Id": "ent_ksc"}), await pilihan(kepala_admin, **{"X-Entity-Id": "ent_kanda"})
+    assert ksc == kanda   # Sukacita dipilih: gudang khusus Kanda tetap ditawarkan
+    assert "(3 gedung)" in ksc["site:site_uji_rcm"] and "wh:wh_uji_3" in ksc
+    assert not {"wh:wh_uji_0", "wh:wh_uji_1", "wh:wh_uji_2"} & set(ksc)   # di luar menu gudang: per area, bukan per gedung
+    gudang = await pilihan(kepala_admin, **{"X-Entity-Id": "all", "X-Lingkup-Kerja": "gudang"})
+    assert {"wh:wh_uji_0", "wh:wh_uji_1", "wh:wh_uji_2", "wh:wh_uji_3"} <= set(gudang)   # layar gudang: gedungnya ikut ditawarkan
+    satu = await sesi(await akun("sales", entitas=("ent_ksc",)))
+    milik = await pilihan(satu)
+    assert "(2 gedung)" in milik["site:site_uji_rcm"] and "wh:wh_uji_3" not in milik   # bukan PT penugasannya: tidak ditawarkan
 
 
 async def test_M31_baris_meja_membawa_waktu_masuk(klien, kepala_admin):

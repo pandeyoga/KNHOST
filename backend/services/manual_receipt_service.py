@@ -83,10 +83,9 @@ def _ke_dasar(prod: Dict[str, Any], qty: float, unit: str, base: str, eng: Any) 
     return round(conv_qty(prod, float(qty), unit, base, eng), 4)
 
 
-async def _normalisasi(body: Dict[str, Any], entity_id: str, *, lama: Optional[Dict[str, Any]] = None,
-                       lihat_biaya: bool = True) -> Dict[str, Any]:
+async def _normalisasi(body: Dict[str, Any], entity_id: str, *, lama: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Periksa + rapikan isi dokumen (draf disimpan / dokumen diposting) → field dokumen. 4xx berpesan siap tampil.
-    `lama` + `lihat_biaya=False`: HPP baris yang tidak terlihat pengirim (tanpa izin lihat HPP) tetap dipertahankan."""
+    `lama` = draf yang diubah: harga pokok baris yang tidak dikirim tetap dipertahankan."""
     import domain_registry as dr
     from services import placement_rules
     from services import warehouse_scope_service as whscope
@@ -108,7 +107,7 @@ async def _normalisasi(body: Dict[str, Any], entity_id: str, *, lama: Optional[D
         raise _galat(400, "BARIS_TERLALU_BANYAK", f"Satu dokumen paling banyak {MAKS_BARIS} baris — pecah jadi dua dokumen.")
     pids = sorted({str(ln.get("product_id") or "") for ln in lines_in})
     prods = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}}, {"_id": 0})} if pids else {}
-    biaya_lama = {ln.get("line_id"): ln.get("unit_cost") for ln in (lama or {}).get("lines") or []}
+    biaya_lama = {(ln.get("line_id"), ln.get("product_id"), ln.get("unit") or ""): ln.get("unit_cost") for ln in (lama or {}).get("lines") or []}
     eng = await uom_engine() if lines_in else None
     lines: List[Dict[str, Any]] = []
     dipakai, total_roll, total_qty, satuan = set(), 0, 0.0, set()
@@ -150,8 +149,8 @@ async def _normalisasi(body: Dict[str, Any], entity_id: str, *, lama: Optional[D
             line_id = new_id("ln")
         dipakai.add(line_id)
         biaya = ln.get("unit_cost")
-        if biaya is None and not lihat_biaya:
-            biaya = biaya_lama.get(line_id)
+        if biaya is None:   # GUDANG-1 — layarnya tidak lagi memuat harga pokok: harga draf lama tetap, selama barang dan satuannya sama
+            biaya = biaya_lama.get((line_id, prod["id"], unit))
         biaya = round(float(biaya), 4) if biaya not in (None, "") and float(biaya) > 0 else None
         lines.append({"line_id": line_id, "product_id": prod["id"], "lot": lot, "grade": grade, "unit": unit,
                       "base_unit": base, "unit_cost": biaya, "bin_id": bin_id, "bin_code": bin_code,
@@ -259,11 +258,11 @@ async def create(body: Dict[str, Any], actor: Dict[str, Any], entity_id: str) ->
     return doc
 
 
-async def update(receipt_id: str, body: Dict[str, Any], actor: Dict[str, Any], *, lihat_biaya: bool) -> Dict[str, Any]:
+async def update(receipt_id: str, body: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     lama = await get(receipt_id)
     if lama.get("status") != "draft":
         raise _galat(409, "BUKAN_DRAF", f"Hanya draf yang bisa diubah — dokumen ini {STATUS_LABEL.get(lama.get('status'), lama.get('status'))}.")
-    isi = await _normalisasi(body, lama["entity_id"], lama=lama, lihat_biaya=lihat_biaya)
+    isi = await _normalisasi(body, lama["entity_id"], lama=lama)
     doc = await db[COLL].find_one_and_update(
         {"id": receipt_id, "status": "draft"},
         {"$set": {**isi, "updated_at": now_iso(), "updated_by": _aktor(actor)}},
@@ -286,7 +285,8 @@ async def cancel(receipt_id: str, reason: str, actor: Dict[str, Any]) -> Dict[st
 _FIELD_POSTING = dpc.FIELD_POSTING
 #: Roll yang BELUM TERSENTUH sejak lahir dari posting (syarat hapus kompensasi; panjang utuh diperiksa per roll).
 _SYARAT_UTUH = {"status": "available", "reserved_ref": None, "rfid_tag_id": None, "active_movement": None,
-                "earmarked_for": None, "length_reserved": {"$in": [None, 0]}}
+                "earmarked_for": None, "length_reserved": {"$in": [None, 0]},
+                "$or": [{"hpp_isi": {"$exists": False}}, {"hpp_isi.batal": True}]}   # GUDANG-1 — yang harganya sudah dijurnal tidak dihapus diam-diam
 
 
 async def _rencana(doc: Dict[str, Any]) -> Dict[str, Any]:

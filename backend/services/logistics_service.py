@@ -456,9 +456,10 @@ def _compact(d: Dict[str, Any]) -> Dict[str, Any]:
     return {k: d.get(k) for k in keys}
 
 
-async def dashboard(scope: Dict[str, Any], shipment_scope: Dict[str, Any], entity_id: Optional[str]) -> Dict[str, Any]:
+async def dashboard(scope: Dict[str, Any], shipment_scope: Dict[str, Any], entity_id: Any, *,
+                    armada: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Satu panggilan untuk Dasbor Pengiriman: angka, visual status/moda, antrean aksi cepat,
-    armada, dan yang baru selesai."""
+    armada, dan yang baru selesai. `armada` = cakupan kendaraannya sendiri (T-41: saringan gudang kiriman bukan saringan kendaraan)."""
     sm = await summary(scope)
     today = sm["today"]
     active = [_compact(d) for d in await list_deliveries(scope, active_only=True)]
@@ -467,7 +468,7 @@ async def dashboard(scope: Dict[str, Any], shipment_scope: Dict[str, Any], entit
     recent_rows = await db[COLL].find({**scope, "status": {"$in": list(HISTORY_STATUSES)}},
                                       {"_id": 0, "photos": 0, "timeline": 0, "positions": 0}) \
         .sort("updated_at", -1).to_list(8)
-    fl = await fleet.availability(scope, entity_id)
+    fl = await fleet.availability(scope if armada is None else armada, entity_id, kiriman=scope)
     by_mode_active = {m: sum(1 for r in active if r["mode"] == m) for m in MODES}
     from datetime import timezone as _tz
     day_start_utc = datetime.fromisoformat(f"{today}T00:00:00").replace(tzinfo=WIB).astimezone(_tz.utc).isoformat()
@@ -967,10 +968,11 @@ async def set_my_route(ids: List[str], actor_id: str) -> int:
     return n
 
 
-async def list_drivers(entity_id: str) -> List[Dict[str, Any]]:
+async def list_drivers(entity_id: Any) -> List[Dict[str, Any]]:
     q = {"role": {"$in": roles_in_category("sopir")}, "status": {"$ne": "inactive"}}   # PR-T4 — kategori kerja
     if entity_id and entity_id != "all":   # G3-A — kosong = semua PT (meja kirim gudang)
-        q["$or"] = [{"allowed_entity_ids": entity_id}, {"allowed_entity_ids": {"$in": [None, []]}}]
+        q["$or"] = [{"allowed_entity_ids": {"$in": entity_id} if isinstance(entity_id, list) else entity_id},
+                    {"allowed_entity_ids": {"$in": [None, []]}}]
     rows = await db.users.find(q, {"_id": 0, "id": 1, "name": 1, "phone": 1}).sort("name", 1).to_list(200)
     return [safe_doc(r) for r in rows]
 

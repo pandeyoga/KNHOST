@@ -22,6 +22,7 @@ from pymongo.errors import DuplicateKeyError
 from db import db
 from core_utils import now_iso, new_id, to_cents, DEFAULT_ENTITY_ID
 from services import baris_saldo
+from services import harga_roll   # GUDANG-1 — panjang berubah hanya bila harga yang dibaca masih sama
 from services import baca_sekali   # G5-D — gudang & lokasi sekali baca selama satu checkout
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -787,22 +788,27 @@ async def confirm_cut(roll_id: str, reservation_id: str, actual_length: Optional
     cut = {"reservation_id": reservation_id, "reserved_qty": rsv["qty"], "actual_length": actual,
            "waste": waste, "mode": mode, "by": actor, "at": now_iso(), "note": note,
            "identity_verified": False, **({"waste_reason": waste_reason} if waste_reason else {})}
-    op = {"op": reservation_id, "child_id": f"roll_cut_{reservation_id}", "rsv": rsv, "cut": cut,
+    # GUDANG-1 — harga roll saat dipotong ikut tercatat: potongan yang lahir belakangan (server mati di tengah) dan jurnal susutnya
+    # memakai harga itu, bukan harga yang diisi Keuangan sesudahnya.
+    op = {"op": reservation_id, "child_id": f"roll_cut_{reservation_id}", "rsv": rsv, "cut": cut, "harga": harga_roll.foto(parent),
           "actual": actual, "waste": waste, **({"adaptasi": True} if waste > 0 and tanpa_jurnal else {}),
           "weight_basis": {"w": float(parent.get("weight_kg") or 0), "len": float(parent.get("length_remaining") or 0)}}
     # CAS: reservasi masih ada & panjang fisik cukup; pull + kurangi + catat operasi potong DURABLE
     # (pending_cut_ops) dalam SATU update → gagal sesudahnya selalu bisa dilanjutkan, tidak pernah hilang.
-    upd = await db.inventory_rolls.find_one_and_update(
-        {"id": roll_id, "length_reservations.id": reservation_id, "length_remaining": {"$gte": used - QTY_EPS},
-         "status": {"$ne": "blocked"}, **_rs.TIDAK_DITAHAN},
-        [{"$set": {"length_reservations": {"$filter": {"input": "$length_reservations", "as": "r",
-                                                       "cond": {"$ne": ["$$r.id", reservation_id]}}},
-                   "length_remaining": {"$round": [{"$subtract": ["$length_remaining", used]}, 2]},
-                   "length_initial": {"$round": [{"$subtract": ["$length_initial", actual]}, 2]},
-                   "pending_cut_ops": {"$concatArrays": [{"$ifNull": ["$pending_cut_ops", []]}, [{"$literal": op}]]},
-                   "updated_at": now_iso()}},
-         _recompute_reserved_stage()],
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    async def tulis(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        op["harga"] = harga_roll.foto(roll)
+        return await db.inventory_rolls.find_one_and_update(
+            {"id": roll_id, "length_reservations.id": reservation_id, "length_remaining": {"$gte": used - QTY_EPS},
+             "status": {"$ne": "blocked"}, **_rs.TIDAK_DITAHAN, **harga_roll.syarat(roll)},
+            [{"$set": {"length_reservations": {"$filter": {"input": "$length_reservations", "as": "r",
+                                                           "cond": {"$ne": ["$$r.id", reservation_id]}}},
+                       "length_remaining": {"$round": [{"$subtract": ["$length_remaining", used]}, 2]},
+                       "length_initial": {"$round": [{"$subtract": ["$length_initial", actual]}, 2]},
+                       "pending_cut_ops": {"$concatArrays": [{"$ifNull": ["$pending_cut_ops", []]}, [{"$literal": op}]]},
+                       "updated_at": now_iso()}},
+             _recompute_reserved_stage()],
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    upd, parent = await harga_roll.dengan_harga_terbaru(parent, tulis)
     if not upd:
         raise HTTPException(status_code=409, detail="Roll induk berubah / panjang fisik tidak cukup untuk dipotong")
     return await _finish_cut({**parent, **{k: upd[k] for k in ("length_remaining", "length_initial")}}, op, upd)
@@ -812,6 +818,7 @@ async def _finish_cut(parent: Dict[str, Any], op: Dict[str, Any],
                       upd: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Tahap idempoten sesudah induk dikurangi: anak (id deterministik) + movement + cabut penanda."""
     rsv, cut, actual, waste, roll_id = op["rsv"], op["cut"], op["actual"], op["waste"], parent["id"]
+    parent = {**parent, **(op.get("harga") or {})}
     child = await db.inventory_rolls.find_one({"id": op["child_id"]}, {"_id": 0})
     if not child:
         child = dict(parent)
@@ -835,7 +842,7 @@ async def _finish_cut(parent: Dict[str, Any], op: Dict[str, Any],
         # PK-18 — nominal & sumber jurnal susut disimpan di baris mutasinya (ulang posting memakai angka yang sama).
         # PK-26 (IV-10) — biaya roll TERMASUK landed cost (`unit_cost`; `base_unit_cost` hanya bila biaya roll kosong),
         # sama dengan nilai yang dihitung rekonsiliasi 1-1300 (`roll_value_cents`).
-        uc = float(parent.get("unit_cost") or parent.get("base_unit_cost") or 0)
+        uc = harga_roll.satuan(parent)
         moves.append({**base, "id": f"mov_cutw_{op['op']}", "movement_type": "cut_waste", "quantity": -waste,
                       "roll_id": roll_id, "qty_rolls": None, "gl_status": "pending",
                       **({"adaptasi": True} if op.get("adaptasi") else {}),
@@ -1052,34 +1059,24 @@ async def _split_roll(roll: Dict[str, Any], take: float, order_id: str) -> Optio
     checkout bersamaan tidak double-ambil roll yang sama. Gagal guard → None (caller
     lanjut ke roll berikutnya)."""
     take = round(float(take), 2)
-    child = dict(roll)
-    child.pop("_id", None)
-    child.update({
-        "id": new_id("roll"),
-        "length_initial": take,
-        "length_remaining": take,
-        "status": "reserved",
-        "reserved_ref": {"type": "sales_order", "id": order_id},
-        "earmarked_for": None,
-        "is_remnant": False,
-        "created_at": now_iso(), "updated_at": now_iso(),
-    })
+    baru = {"id": new_id("roll"), "length_initial": take, "length_remaining": take, "status": "reserved",
+            "reserved_ref": {"type": "sales_order", "id": order_id}, "earmarked_for": None, "is_remnant": False,
+            "created_at": now_iso(), "updated_at": now_iso()}
+
     # WM-01 — kurangi + bulatkan dalam SATU update atomik (pipeline). Dulu normalisasi
     # memakai nilai hasil baca terpisah sehingga bisa menimpa potongan konkuren lain.
-    parent = await db.inventory_rolls.find_one_and_update(
-        {"id": roll["id"], "status": "available", **_rs.TIDAK_DITAHAN, "active_movement": None,
-         "length_remaining": {"$gte": take - 0.001}},
-        [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
-                   "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
-                   "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
-                                                        [{"$literal": tanda_belah(child, roll, order_id)}]]},
-                   "updated_at": now_iso()}}],
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-    )
-    if not parent:
-        return None
-    child = await insert_child_roll(child, roll)
-    return child
+    async def tulis(r: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return await db.inventory_rolls.find_one_and_update(
+            {"id": r["id"], "status": "available", **_rs.TIDAK_DITAHAN, "active_movement": None,
+             "length_remaining": {"$gte": take - 0.001}, **harga_roll.syarat(r)},
+            [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
+                       "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
+                       "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
+                                                            [{"$literal": tanda_belah({**r, **baru}, r, order_id)}]]},
+                       "updated_at": now_iso()}}],
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    parent, roll = await harga_roll.dengan_harga_terbaru(roll, tulis)
+    return await insert_child_roll({**roll, **baru}, roll) if parent else None
 
 
 # ── Policy-aware allocation planner (Sub-fase 1.7, KN_15 §6) ─────────────────
@@ -2169,18 +2166,11 @@ def pesan_potongan(kids: List[Dict[str, Any]]) -> str:
 SEKALI_ANGKAT = 200      # roll per tulisan
 
 
-def _panjang_dibaca(rolls: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Syarat tulisan: tiap roll masih sepanjang yang dibaca."""
-    per: Dict[Any, List[str]] = {}
-    for r in rolls:
-        per.setdefault(r["length_remaining"], []).append(r["id"])
-    return {"$or": [{"id": {"$in": ids}, "length_remaining": p} for p, ids in per.items()]}
-
-
 async def _berangkatkan(order_id: str, plan: List[Dict[str, Any]]) -> None:
     """Roll di `plan` (masing-masing membawa `_sj`, id surat jalannya) → `in_transit_sales`, semua atau tidak satu pun. Yang sudah
-    berangkat dilewati. Roll dikelompokkan menurut keadaan yang dibaca, jadi pesanan 1.000 roll tidak ditulis satu per satu. Panjangnya
-    ikut menjadi syarat: opname yang disetujui sesudah rollnya dibaca menghentikan kirim ini, bukan menyimpang diam-diam (PP-03)."""
+    berangkat dilewati. Roll dikelompokkan menurut keadaan yang dibaca, jadi pesanan 1.000 roll tidak ditulis satu per satu. Panjang
+    dan harganya ikut menjadi syarat: opname yang disetujui, atau harga pokok yang diisi, sesudah rollnya dibaca menghentikan kirim ini, bukan
+    menyimpang diam-diam (PP-03, GUDANG-1)."""
     ref = {"type": "sales_order", "id": order_id}
     grup: Dict[tuple, List[Dict[str, Any]]] = {}
     for r in plan:
@@ -2192,7 +2182,7 @@ async def _berangkatkan(order_id: str, plan: List[Dict[str, Any]]) -> None:
         # tolakan yang masuk sesudah dibaca (`tahanan_rev` berubah) ikut menghentikannya
         ids = [r["id"] for r in rolls]
         n = await _rs.transition(ids, "in_transit_sales", from_=status, reason="dikirim (Surat Jalan)", action="ship", ref=ref,
-                                 extra_filter={"reserved_ref.id": order_id, "tahanan_rev": rev, **_panjang_dibaca(rolls)},
+                                 extra_filter={"reserved_ref.id": order_id, "tahanan_rev": rev, **harga_roll.masih_seperti(rolls)},
                                  extra_set={"shipped_at": kini, **({"ship_ref": sj} if sj else {})}, rebuild=False)
         pindah.append((status, sj, ids))
         if n == len(ids):
@@ -2205,7 +2195,7 @@ async def _berangkatkan(order_id: str, plan: List[Dict[str, Any]]) -> None:
                                  extra_filter={"reserved_ref.id": order_id, "shipped_at": kini, **({"ship_ref": j} if j else {})},
                                  unset=["shipped_at", "ship_ref"], rebuild=False)
         raise HTTPException(status_code=409, detail=(
-            f"Roll {', '.join(kalah[:4]) or ids[0]} baru saja berubah panjang atau statusnya, jadi belum ada yang dikirim. "
+            f"Roll {', '.join(kalah[:4]) or ids[0]} baru saja berubah panjang, harga pokok, atau statusnya, jadi belum ada yang dikirim. "
             "Periksa lagi daftar rollnya, lalu kirim."))
 
 
@@ -2274,7 +2264,7 @@ async def ship_order_rolls(order_id: str, product_id: str, warehouse_id: str, qt
         take = rlen
         ship_id, ship_len = roll["id"], rlen
         # FN-11 — biaya roll DIBEKUKAN saat dispatch (HPP shipment = Σ panjang × biaya roll keluar).
-        uc = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
+        uc = harga_roll.satuan(roll)
         shipped_rolls.append({"roll_id": ship_id, "lot": roll.get("lot", ""),
                               "length": round(ship_len, 2), "unit": roll.get("unit", "meter"),
                               "unit_cost": round(uc, 4), "extended_cost": round(uc * ship_len, 2)})
@@ -2375,13 +2365,17 @@ async def _ambil_untuk_transfer(roll: Dict[str, Any], butuh: float, ref: Dict[st
             extra_set={"reserved_ref": ref}, rebuild=False, return_doc=True)
     take = round(min(ada, butuh), 2)
     child = _split_roll_for_ref(asli, take, ref)
-    induk = await db.inventory_rolls.find_one_and_update(
-        {"id": roll["id"], "status": "available", **_rs.TIDAK_DITAHAN, "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
-         "length_remaining": asli["length_remaining"]},
-        {"$set": {"length_remaining": round(asli["length_remaining"] - take, 2),
-                  "length_initial": round(float(roll["length_initial"]) - take, 2), "updated_at": now_iso()},
-         "$push": {"belah_tertunda": tanda_belah(child, asli, str(ref.get("id") or ""))}},   # G7-T
-        projection={"_id": 0, "id": 1})
+
+    async def tulis(r: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        child.update(harga_roll.foto(r))
+        return await db.inventory_rolls.find_one_and_update(
+            {"id": r["id"], "status": "available", **_rs.TIDAK_DITAHAN, "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
+             "length_remaining": r["length_remaining"], **harga_roll.syarat(r)},
+            {"$set": {"length_remaining": round(r["length_remaining"] - take, 2),
+                      "length_initial": round(float(r["length_initial"]) - take, 2), "updated_at": now_iso()},
+             "$push": {"belah_tertunda": tanda_belah(child, r, str(ref.get("id") or ""))}},   # G7-T
+            projection={"_id": 0, "id": 1})
+    induk, asli = await harga_roll.dengan_harga_terbaru(asli, tulis)
     return await insert_child_roll(child, asli) if induk else None
 
 
@@ -3342,16 +3336,19 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 # Saringan `$gte: take` saja meloloskan dua potong serentak atas bacaan yang sama (50 m dipotong 20 dan 10):
                 # induk tertulis 40 atau 30 padahal dua anak lahir — kain bertambah. Bacaan basi → 409 "Coba lagi".
                 child = _split_roll_for_ref(roll, take, ref, qty_places)
-                upd = await db.inventory_rolls.find_one_and_update(
-                    {"id": rid, "status": "available", **_rs.TIDAK_DITAHAN, "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
-                     "length_remaining": {"$gte": take, "$eq": roll.get("length_remaining")},
-                     "length_initial": roll.get("length_initial")},
-                    {"$set": {"length_remaining": round(rlen - take, qty_places),
-                              "length_initial": round(float(roll.get("length_initial", rlen)) - take, qty_places),
-                              "updated_at": now_iso()},
-                     "$push": {"belah_tertunda": tanda_belah(child, roll, str(ref.get("id") or ""))}},   # G7-T
-                    projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-                )
+
+                async def tulis(r: Dict[str, Any], child=child, take=take, rlen=rlen) -> Optional[Dict[str, Any]]:
+                    child.update(harga_roll.foto(r))
+                    return await db.inventory_rolls.find_one_and_update(
+                        {"id": r["id"], "status": "available", **_rs.TIDAK_DITAHAN, "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
+                         "length_remaining": {"$gte": take, "$eq": r.get("length_remaining")},
+                         "length_initial": r.get("length_initial"), **harga_roll.syarat(r)},
+                        {"$set": {"length_remaining": round(rlen - take, qty_places),
+                                  "length_initial": round(float(r.get("length_initial", rlen)) - take, qty_places),
+                                  "updated_at": now_iso()},
+                         "$push": {"belah_tertunda": tanda_belah(child, r, str(ref.get("id") or ""))}},   # G7-T
+                        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+                upd, roll = await harga_roll.dengan_harga_terbaru(roll, tulis)
                 if not upd:
                     raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} keburu berubah. Coba lagi.")
                 child = await insert_child_roll(child, roll)

@@ -287,6 +287,8 @@ async def viewer_scope(ctx: Any, site_id: str = "", entity_id: str = "", city: s
     user = getattr(ctx, "user", None) or {}
     allowed = list(getattr(ctx, "allowed_entity_ids", None) or [])
     active = getattr(ctx, "active_entity_id", "") or ""
+    lihat = getattr(ctx, "gudang_tampil", None)   # T-41 — di menu gudang cakupannya gudang yang dilihat di bilah atas
+    entity_id = entity_id if entity_id and entity_id != "all" else getattr(ctx, "saring_pt", "") or entity_id
     if entity_id and entity_id != "all":
         ents = [entity_id] if (not allowed or entity_id in allowed) else []
     elif entity_id == "all" or getattr(ctx, "view_all", False) or not active or active == "all":
@@ -299,6 +301,8 @@ async def viewer_scope(ctx: Any, site_id: str = "", entity_id: str = "", city: s
     elif city:
         from services import kota as _kota
         sites, basis = await _kota.lokasi_di_kota(city), "param"
+    elif lihat:
+        sites, basis = None, "gudang"
     else:
         sites = await _work_site_ids(user)
         basis = "work_site" if sites else "none"
@@ -316,6 +320,9 @@ async def viewer_scope(ctx: Any, site_id: str = "", entity_id: str = "", city: s
         for k in (await _kota.daftar_kota()).values():
             if {s["id"] for s in k["sites"]} == set(sites):
                 site_names = [f"{k['name']} ({', '.join(site_names)})"] if site_names else [k["name"]]
+    if basis == "gudang":
+        whs = None if lihat.get("ids") is None else sorted(w for w in lihat["ids"] if (wm.get(w) or {}).get("counted"))
+        site_names = [lihat["label"]] if lihat.get("ids") is not None and lihat.get("label") else []
     label = (" · ".join(site_names) + " · " if site_names else "") + ent_label
     return {"entity_ids": ents, "site_ids": sites, "warehouse_ids": whs, "label": label, "basis": basis,
             "site_names": site_names}
@@ -344,6 +351,19 @@ def stock_state(qty: float, low_qty: float) -> str:
     if q <= EPS:
         return "habis"
     return "rendah" if is_low_stock(q, low_qty) else "ada"
+
+
+#: Kantong fisik yang sudah menjadi hak pesanan pelanggan (selebihnya di luar Tersedia = tertahan: karantina, ditahan, diblokir, …).
+UNTUK_PESANAN = ("reserved_qty", "committed_qty", "picked_qty", "packed_qty")
+
+
+def keadaan_stok(tersedia: float, fisik: float, untuk_pesanan: float, low_qty: float) -> str:
+    """Keadaan stok untuk orang gudang, di semua layar stok: `stock_state`, kecuali Tersedia 0 padahal barangnya ada. "habis" hanya bila
+    raknya memang kosong; barang yang ada tetapi seluruhnya milik pesanan = "dipesan", selebihnya "tertahan"."""
+    s = stock_state(tersedia, low_qty)
+    if s != "habis" or float(fisik or 0) <= EPS:
+        return s
+    return "dipesan" if float(untuk_pesanan or 0) >= float(fisik) - EPS else "tertahan"
 
 
 def _pair(tot: Dict[str, Any], low_qty: float) -> Dict[str, Any]:

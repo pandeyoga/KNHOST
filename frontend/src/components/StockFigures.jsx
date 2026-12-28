@@ -18,13 +18,14 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Info, MapPin, Globe2 } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import DetailModal from "./DetailModal";
+import { KEADAAN_STOK } from "./LencanaStok";
 import ErrorNotice from "./ErrorNotice";
 import ResponsiveTable from "./ResponsiveTable";
 import QtyDual from "./QtyDual";
 import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
 
-const STATE_TEXT = { habis: "Habis", rendah: "Stok rendah", ada: "Tersedia" };
+const STATE_TEXT = Object.fromEntries(Object.entries(KEADAAN_STOK).map(([k, v]) => [k, v.label]));
 /* Angka 0 tidak merah (T-14): kosong di PT atau lokasi ini bukan kesalahan, dan barangnya sering ada di PT lain (angka grup di bawahnya).
    Kata "Habis" baru merah bila seluruh grup memang kosong. */
 const STATE_CLS = { habis: "text-kn-text-2", rendah: "text-kn-warning-text", ada: "text-kn-success-text" };

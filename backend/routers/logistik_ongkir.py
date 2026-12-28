@@ -14,7 +14,7 @@ from pagination import get_page_params
 from schemas_kirim import AlasanIn, BatalTagihIn, KasOngkirIn, OngkirIn, TagihanOngkirIn, TagihPelangganIn
 from services import ongkir_nota, ongkir_service, owner_scope
 from services.data_scope import own_scoped
-from services.lingkup_gudang import wajib_di_gudang
+from services.lingkup_gudang import gudang_dilihat, wajib_di_gudang
 
 router = APIRouter(prefix="/api/logistics/ongkir", tags=["logistics"])
 TAGIH_PELANGGAN = ("finance_amendment", "review_credit_note")
@@ -47,7 +47,8 @@ async def daftar_ongkir(request: Request, entity_id: Optional[str] = Query(None)
     await require_permission(request, "logistics", "view")
     page, page_size, q, _ = get_page_params(request, default_size=25)
     ctx = await entity_ctx(request)
-    dasar = {"warehouse_id": {"$in": [*ctx.warehouse_ids, ""]}} if ctx.warehouse_ids is not None else {}
+    lihat = gudang_dilihat(ctx)   # T-41
+    dasar = {"warehouse_id": {"$in": [*lihat, ""]}} if lihat is not None else {}
     if own_scoped(ctx.user):   # sales: hanya ongkir pesanannya sendiri
         dasar["rincian.order_id"] = {"$in": await owner_scope.pesanan_saya(ctx.user)}
     return await ongkir_service.daftar(await cakupan_daftar(ongkir_service.COLL, dasar, ctx, entity_id), kelompok=kelompok, dari=dari,

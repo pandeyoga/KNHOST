@@ -29,6 +29,7 @@ import ManualReceiptDetail from "./ManualReceiptDetail";
 import ManualReceiptForm from "./ManualReceiptForm";
 import ManualReceiptImport, { TombolTemplat } from "./ManualReceiptImport";
 import { PILIHAN_STATUS, statusDokumen, useDaftarDokumen } from "./manualShared";
+import SaringanPt from "../../../components/SaringanPt";
 
 //: Cadangan bila daftar belum termuat — kalimat yang sama dengan `manual_receipt_service.PETUNJUK` (B-1).
 export const PETUNJUK_BMM = "Barang Masuk Manual hanya untuk barang yang BARU DATANG (tanpa PO). Stok yang sudah ada di "
@@ -52,7 +53,7 @@ const KOLOM = [
   { key: "created_by", header: "Dibuat", priority: 3, render: (d) => d.created_by?.name || "—" },
 ];
 
-export default function ManualReceiptList({ user, selectedEntity, warehouses = [], focusDoc = null, onClearFocus }) {
+export default function ManualReceiptList({ selectedEntity, warehouses = [], focusDoc = null, onClearFocus }) {
   const ptBelumDipilih = usePtBelumDipilih(selectedEntity);
   const [status, setStatus] = useState("");
   const [cari, setCari] = useState("");
@@ -87,6 +88,7 @@ export default function ManualReceiptList({ user, selectedEntity, warehouses = [
         )}>
         <SearchInput testId="bmm-search" placeholder="Cari nomor, pemasok, no. surat jalan" value={cari} onChange={setCari}
           className="min-w-[200px] flex-1 sm:max-w-[300px]" />
+        <SaringanPt />
         <KNSelect data-testid="bmm-status-filter" aria-label="Status" className="field !w-auto min-w-[170px]" value={status}
           options={PILIHAN_STATUS} searchable={false} onValueChange={(v) => setStatus(v || "")} />
       </ListToolbar>
@@ -103,12 +105,12 @@ export default function ManualReceiptList({ user, selectedEntity, warehouses = [
           onCreated={() => daftar.reload()} onOpenBmm={(id) => setBuka(id)} />
       )}
       {form && (
-        <ManualReceiptForm doc={form.doc} user={user} warehouses={warehouses} petunjuk={petunjuk}
+        <ManualReceiptForm doc={form.doc} warehouses={warehouses} petunjuk={petunjuk}
           onClose={() => setForm(null)}
           onSaved={(doc) => { setForm(null); setBuka(doc.id); daftar.reload(); }} />
       )}
       {buka && (
-        <ManualReceiptDetail key={buka} id={buka} user={user} onClose={() => setBuka("")} onChanged={daftar.reload}
+        <ManualReceiptDetail key={buka} id={buka} onClose={() => setBuka("")} onChanged={daftar.reload}
           onEdit={(doc) => { setBuka(""); setForm({ doc }); }} />
       )}
     </div>

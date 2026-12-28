@@ -318,6 +318,15 @@ export function resolveActiveNavId(activeView, currentNavId, role) {
   return currentNavId || "home";
 }
 
+/** T-41 — id menu yang lingkupnya gudang, bukan PT: seluruh grup Gudang & Logistik, dan Meja Gudang. */
+const NAV_GUDANG = new Set(["warehouse-admin-desk",
+  ...(NAV_STRUCTURE.find((e) => e.groupId === "gudang")?.items || []).filter((i) => !isNavHeading(i)).map((i) => i.id)]);
+
+/** Layar ini bekerja menurut gudang? Mengikuti menu yang disorot, jadi layar yang ada di dua menu ikut menu yang dibuka. */
+export function layarGudang(view, currentNavId, role) {
+  return Boolean(view) && NAV_GUDANG.has(resolveActiveNavId(view, currentNavId, role));
+}
+
 // ─── DEEP-LINK `?view=<viewId>` (FASE E-4) ────────────────────────────────────
 // Menerjemahkan satu `viewId` dari alamat menjadi tujuan navigasi lengkap
 // ({navId, view, tab}) SESUAI PERAN. Dipakai `hooks/useViewDeepLink.js`.
@@ -391,4 +400,17 @@ export function breadcrumbFor(view, navId, role) {
     return crumbs.filter((c, k, arr) => c && c !== arr[k - 1] && c !== "Beranda");
   }
   return [];
+}
+
+/**
+ * Nama satu layar: nama tabnya, atau nama menunya bila tidak bertab. SATU sumber untuk judul di bilah atas dan jejak menu, jadi judul tidak bisa berbeda dari menu yang ditekan. "" = layar di luar menu (judulnya `PAGE_META`).
+ */
+export function namaLayar(view, navId, role) {
+  return jejakLayar(view, navId, role).pop() || "";
+}
+
+/** Jejak menu tanpa nama grupnya: ["Beranda Keuangan", "Posisi"]. Dipakai saat nama tabnya sendiri belum menjelaskan tempatnya. */
+export function jejakLayar(view, navId, role) {
+  const jejak = breadcrumbFor(view, navId, role);
+  return NAV_STRUCTURE.some((e) => e.type === "group" && e.label === jejak[0]) ? jejak.slice(1) : jejak;
 }

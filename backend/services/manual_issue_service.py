@@ -45,6 +45,7 @@ from pymongo import ReturnDocument
 
 from core_utils import new_id, next_doc_number, now_iso
 from db import db
+from services import harga_roll
 from services import doc_posting_claim as dpc
 
 logger = logging.getLogger(__name__)
@@ -669,7 +670,8 @@ async def _gabung_ke_induk(anak: Dict[str, Any], issue_id: str) -> bool:
     L, Li = float(pegang.get("length_remaining") or 0), float(pegang.get("length_initial") or 0)
     saring: Dict[str, Any] = {"id": induk_id, "status": "available", "reserved_ref": None,
                               "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
-                              "merged_children": {"$ne": anak["id"]}}
+                              "merged_children": {"$ne": anak["id"]},
+                              **harga_roll.syarat(pegang)}   # GUDANG-1 — beda harga: dilepas sebagai roll tersendiri, nilainya tetap
     tahap: Dict[str, Any] = {
         "length_remaining": {"$round": [{"$add": ["$length_remaining", L]}, 4]},
         "length_initial": {"$round": [{"$add": ["$length_initial", Li]}, 4]},

@@ -11,6 +11,7 @@
 import Button, { IconButton } from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import HelpTip from "../../components/HelpTip";
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
@@ -28,7 +29,6 @@ import LineFilter from "../../components/LineFilter";   // FASE L
 import { formatQty } from "./inventory/inventoryConstants";
 import InventorySummaryCards from "./inventory/InventorySummaryCards";
 import InitialStockForm from "./inventory/InitialStockForm";
-import OpeningCostAlert from "./inventory/OpeningCostAlert";
 import BalancesTable from "./inventory/BalancesTable";
 import RollsTable, { ROLL_KOLOM_TERSEMBUNYI, ROLL_OPTIONAL_COLUMNS } from "./inventory/RollsTable";
 import RollGroupView from "./inventory/RollGroupView";   // FIX-5 — roll dikelompokkan Produk › Lot › Lokasi
@@ -50,7 +50,7 @@ import { entityOptions } from "../../utils/entityLabel";
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";   // DS-T9 — data seketika
 import SaringanRoll, { useSaringanRoll } from "./inventory/SaringanRoll";
 import useStockBalances from "./inventory/useStockBalances";   // ulasan akhir B3 — saldo/peg + muat ulang per tab
-import { useEntityScope } from "../../context/EntityScopeContext";
+import SaringanPt from "../../components/SaringanPt";
 
 // FIX-8 (K-B4-12) — "Tampilan standar" tab Roll = tanpa saringan, mode Daftar, semua kolom.
 const BASE_ROLL_VIEW = { filters: {}, sort: null, columns: ROLL_KOLOM_TERSEMBUNYI, mode: "list" };
@@ -90,7 +90,6 @@ const emptyForm = {
 /** `tab`: balances (saldo) | rolls | ledger (mutasi); dipilih dari satu baris tab di Operasi Gudang. */
 export default function InventoryStockView({ warehouses = [], entities = [], selectedEntity = "all", user,
   tab = "balances", focusDoc = null, onClearFocus }) {
-  const { lingkupGudang } = useEntityScope() || {};
   // ADAPTASI (tinjauan akhir I2) — tautan Koreksi Data Roll (`focus_type` "inventory_roll", id = roll) → Jejak Barang
   // roll itu (tempat Ubah data & riwayat koreksinya).
   const [rollFokus, setRollFokus] = useState("");
@@ -237,7 +236,8 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
 
   const filteredBalances = balances
     .filter(b => warehouseFilter === "all" || b.warehouse_id === warehouseFilter)
-    .filter(b => matchesSearch(b.sku, b.product_name, b.warehouse_name, b.warehouse_city, b.owner_entity_name));
+    .filter(b => matchesSearch(b.sku, b.product_name, b.warehouse_name, b.warehouse_city, b.owner_entity_name))
+    .sort((a, b) => (a.state === "habis") - (b.state === "habis"));   // yang raknya kosong di bawah
 
   const peggedScoped = peggedRolls.filter(r => selectedEntity === "all" || r.owner_entity_id === selectedEntity);
   // pegOnly → filter client-side pada daftar roll ter-pegging (kecil, dari /pegging/rolls).
@@ -270,7 +270,6 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
     <div data-testid="inventory-stock-view" className="flex flex-col gap-3">
 
       <ErrorNotice message={error} onRetry={fetchBalances} onDismiss={() => setError("")} testId="inventory-stock-error" />
-      {!lingkupGudang && <OpeningCostAlert refreshKey={balances} />}   {/* G3-A — HPP bukan urusan orang gudang */}
 
       {balancesTotal.truncated && (
         <div data-testid="inventory-truncated-warning" className="rounded-lg bg-kn-warning-soft px-3 py-1.5 text-fs-12 text-kn-warning-text">
@@ -309,12 +308,8 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
         <SearchInput testId="inventory-search-input" value={searchQuery} onChange={setSearchQuery}
           placeholder={tab === "ledger" ? "Cari nomor roll, dokumen, atau lot" : "Cari SKU, produk, lot, atau nomor roll"} />
         {/* M25 (pemilik 16 Nov) — gudang dipilih lewat dropdown. */}
-        <span data-testid="inventory-warehouse-filters">
-          <KNSelect data-testid="inventory-warehouse-select" className="field w-auto" value={warehouseFilter} onValueChange={setWarehouseFilter}
-            aria-label="Saring gudang" searchable={warehouses.length > 8}
-            options={[{ value: "all", label: "Semua gudang" },
-              ...warehouses.map((wh) => ({ value: wh.id, label: wh.name || wh.city || wh.code || "Gudang tanpa nama" }))]} />
-        </span>
+        <SaringanGudang testId="inventory-warehouse-select" ariaLabel="Saring gudang" kosong="all" value={warehouseFilter} onChange={setWarehouseFilter} warehouses={warehouses} />
+        <SaringanPt />
         {tab === "rolls" && (
           <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="inventory-rolls"
                       allowed={user?.allowed_line_codes} testId="rolls-line-filter" />

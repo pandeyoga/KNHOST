@@ -5,6 +5,7 @@ import DateRangeFilter from "../../components/DateRangeFilter";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageParts";
+import SaringanPt from "../../components/SaringanPt";
 import PageTabs from "../../components/PageTabs";
 import useIsMobile from "../../hooks/useIsMobile";
 import useViewPreset from "../../hooks/useViewPreset";
@@ -184,6 +185,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
               dateRange={{ field: "created_at", from: dateFrom, to: dateTo }} />
           )}>
             <SearchInput value={q} onChange={setQ} placeholder="Cari nomor, pelanggan, resi, plat, atau sopir" testId="logistics-search" />
+            <SaringanPt />
             <FilterSelect testId="logistics-status-filter" ariaLabel="Keadaan" value={status} onChange={(v) => setStatus(v || "")}
               options={FILTERS.map((f) => ({ key: f, label: filterLabel(f), count: countOf(f) }))} />
             <DateRangeFilter testId="logistics-tanggal" startTestId="logistics-from" endTestId="logistics-to" start={dateFrom} end={dateTo}
