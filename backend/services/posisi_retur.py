@@ -383,7 +383,7 @@ def beli(ret: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
     if kunci == "gudang":
         teks, kw["pemegang"], kw["sejak"] = f"Masih di {g}", g, ret.get("approved_at") or ret.get("created_at")
         kw["langkah"] = [{"draft": _langkah("Ajukan retur", ret.get("created_by") or "Pembuat retur", "dokumen"),
-                          "pending_approval": _langkah("Isi harga beli returnya", "Pembelian", "dokumen") if belum(ret)   # PP-07
+                          "pending_approval": _langkah("Isi harga beli returnya", ret.get("harga_ditunggu") or "Pengisi harga", "dokumen") if belum(ret)   # PP-07
                           else _langkah("Setujui atau tolak retur", "Penyetuju retur", "dokumen")}.get(
             status or "", _langkah("Kirim ke pemasok", "Pembelian"))]
     elif kunci == "jalan":

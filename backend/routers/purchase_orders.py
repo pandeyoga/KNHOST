@@ -864,8 +864,8 @@ async def get_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     # Depth 1C — ringkasan keuangan + retur terkait
     po["financials"] = _po_financials(po)
     rets = await db.purchase_returns.find({"po_id": po_id}, {"_id": 0}).sort("created_at", -1).to_list(50)
-    from services.retur_tanpa_harga import tandai
-    po["returns"] = [tandai(r) for r in rets]
+    from services.retur_tanpa_harga import untuk_layar
+    po["returns"] = await untuk_layar(rets)
     from services.po_amendment_service import alasan_pemasok_terkunci
     po["pemasok_terkunci"] = await alasan_pemasok_terkunci(po)   # PP-07 — kalimat yang sama dengan penolakan revisinya
     po["papan"] = (await _po_board.baris_papan([po])).get(po_id)   # G7-L2 — tahap pengerjaan di jendela rincian

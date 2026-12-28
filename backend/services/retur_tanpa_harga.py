@@ -19,8 +19,6 @@ from db import db
 
 DIISI = "diisi"   # `price_source` baris yang harganya diisi lewat `isi_harga`
 GRATIS = "gratis"   # `price_source` barang bonus: ada di PO-nya dengan harga 0
-#: Yang dibaca orang gudang; mereka tidak melihat angka dan tidak mengisinya.
-MENUNGGU = "Menunggu harga dari Pembelian"
 _BUKA = ("draft", "pending_approval", "approved")
 _TANPA = {"$in": [None, ""]}
 KUERI: Dict[str, Any] = {"status": {"$in": list(_BUKA)}, "gl_status": _TANPA, "ap_basis": _TANPA, "debit_note_number": _TANPA, "$or": [
@@ -76,6 +74,23 @@ def tandai(ret: Dict[str, Any]) -> Dict[str, Any]:
     kosong = _baris_kosong(ret)
     items = [{**it, "price": None, "subtotal": None, "harga_belum_diisi": True} if i in kosong else it for i, it in enumerate(ret["items"])]
     return {**ret, "items": items, "total_amount": None, "ppn_amount": None, "grand_total": None, "harga_belum_diisi": True}
+
+
+async def ditunggu() -> str:
+    """Peran yang bisa mengisi harganya menurut matriks izin, untuk kalimat di layar: memegang izin mengubah retur dan harga belinya tidak tertutup. Admin
+    memegang semuanya, jadi hanya disebut bila tidak ada peran lain."""
+    from dependencies import permission_matrix
+    from services.nominal import tersembunyi_peran
+    from services.notification_audience import sebut_pemegang
+    tertutup = [r for r, izin in (await permission_matrix()).items() if "harga_beli" in tersembunyi_peran(r, izin)]
+    return await sebut_pemegang(("purchase_return", "update"), ("purchase_return", "view"), kecuali=("admin", *tertutup)) or "Admin"
+
+
+async def untuk_layar(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`tandai` untuk daftar atau rincian; yang menunggu harga juga menyebut siapa yang ditunggu (`harga_ditunggu`)."""
+    out = [tandai(r) for r in docs]
+    siapa = await ditunggu() if any(belum(r) for r in out) else ""
+    return [{**r, "harga_ditunggu": siapa} if belum(r) else r for r in out]
 
 
 async def tandai_ekspor(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

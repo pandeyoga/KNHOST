@@ -285,7 +285,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         await axios.post(`${API}/purchase-returns/${milik.id}/attachments`, fd, { headers: { "Content-Type": "multipart/form-data" } });
       }
       setError("");   // galat validasi form tadi jangan tertinggal sebagai galat halaman
-      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${res.data.harga_belum_diisi ? `${teksHargaBelum(lingkupGudang)}. ` : ""}${kalimatPecahan(res.data, "retur")}`.trim());
+      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${res.data.harga_belum_diisi ? `${teksHargaBelum(res.data, lingkupGudang)}. ` : ""}${kalimatPecahan(res.data, "retur")}`.trim());
       setShowForm(false);
       setForm({ supplier_id: "", po_id: "", warehouse_id: "", reason: "", notes: "", items: [blankItem], submit_now: true });
       await loadAll();
