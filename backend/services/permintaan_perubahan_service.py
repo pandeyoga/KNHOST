@@ -162,9 +162,11 @@ async def _varian(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Lis
     harga = await customer_price_service.resolve_many(order["entity_id"], order.get("customer_id"),
                                                       [p["id"] for p in calon], {p["id"]: p for p in calon})
     isi = ("id", "sku", "name", "color", "color_hex", "grade", "origin", "lebar", "variant", "variant_attrs", "variant_label",
-           "template_id", "base_unit")
+           "template_id", "base_unit", "kelompok_jual", "versi_pemasok")
     baris = [{**{k: p[k] for k in isi if k in p}, "price": float((harga.get(p["id"]) or {}).get("price") or p.get("price") or 0)}
              for p in calon]
+    from services import versi_warna   # VP-3
+    await versi_warna.tandai(baris)
     return {pid: [b for b in baris if b["template_id"] == t] for pid, t in induk.items()}
 
 
@@ -1081,7 +1083,7 @@ async def _ubah_pesanan(amd: Dict[str, Any], actor: Dict[str, Any]) -> None:
             "bila_berubah": {"code": "pesanan_berubah", "message": PESAN_BERUBAH},
             "kunci_nilai": r["bernilai"] or r["termin_berubah"],
             "order_discount_percent": minta.get("order_discount_percent"), "lepas_kota": kota.get("fulfillment_city", ""),
-            "header_tambahan": kota, "sesudah_klaim": _sesudah_klaim, "sebelum_simpan": _sebelum_simpan, "gagal": _batalkan,
+            "header_tambahan": kota, "versi_setuju": r["versi_setuju"], "sesudah_klaim": _sesudah_klaim, "sebelum_simpan": _sebelum_simpan, "gagal": _batalkan,
             "riwayat": {"$set": {"last_amendment_id": amd["id"], "last_amendment_number": amd["number"]},
                         "$inc": {"amendment_count": 1}, "$addToSet": {"applied_change_ids": amd["id"]},
                         "$push": {"timeline": timeline_entry(

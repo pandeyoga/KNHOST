@@ -144,33 +144,32 @@ async def id_versi_lain(product_id: str) -> List[str]:
     return [x["id"] for x in await vps.saudara_versi(p, {"id": 1, "versi_pemasok": 1, "sku": 1}) if nomor(x) != nomor(p)] if p else []
 
 
-async def tandai(rows: List[Dict[str, Any]], kunci_id: str = "id") -> List[Dict[str, Any]]:
+async def tandai(rows: List[Dict[str, Any]], kunci_id: str = "id", lihat_mutu: Optional[bool] = None) -> List[Dict[str, Any]]:
     """Baris barang untuk layar jual: `versi_warna` = {nomor, jumlah} bila warnanya punya versi lain, selain itu tidak ditambah apa pun."""
     ids = [r.get(kunci_id) for r in rows if r.get(kunci_id)]
     if kunci_id == "id" and not any(r.get("kelompok_jual") for r in rows):
         return rows
     punya = {p["id"]: p for p in await db.products.find({"id": {"$in": ids}, "kelompok_jual": {"$nin": [None, ""]}}, {
         "_id": 0, "id": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1}).to_list(None)}
+    if not punya:
+        return rows
+    lihat = await _lihat_mutu() if lihat_mutu is None else lihat_mutu
     semua: Dict[str, set] = {}
     async for p in db.products.find({"kelompok_jual": {"$in": sorted({p["kelompok_jual"] for p in punya.values()})}, "status": {"$ne": "inactive"}},
-                                    {"_id": 0, "id": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1}) if punya else _kosong():
-        semua.setdefault(kunci(p), set()).add(nomor(p))
+                                    {"_id": 0, "id": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1}):
+        semua.setdefault(kunci(p, lihat), set()).add(nomor(p))
     for r in rows:
         p = punya.get(r.get(kunci_id))
-        n = len(semua.get(kunci(p), ())) if p else 0
+        n = len(semua.get(kunci(p, lihat), ())) if p else 0
         if n > 1:
             r["versi_warna"] = {"nomor": nomor(p), "jumlah": n}
     return rows
 
 
-async def _kosong():
-    for x in ():
-        yield x
-
-
-def satu_kartu(isi: List[Any], ambil=lambda x: x) -> List[Any]:
-    """Deretan barang (sorotan, terlaris, rekomendasi): warna yang sama dari pemasok lain tidak tampil dua kali. Yang pertama menang."""
-    out, sudah = [], {}
+def satu_kartu(isi: Iterable[Any], ambil=lambda x: x, selain: Optional[Dict[str, Any]] = None) -> List[Any]:
+    """Deretan barang (sorotan, terlaris, rekomendasi): warna yang sama dari pemasok lain tidak tampil dua kali. Yang pertama menang.
+    `selain` = barang yang sedang dilihat: versi lainnya bukan "barang lain"."""
+    out, sudah = [], {kunci(selain): nomor(selain)} if selain and kunci(selain) else {}
     for x in isi:
         p = ambil(x)
         k = kunci(p)
@@ -180,13 +179,39 @@ def satu_kartu(isi: List[Any], ambil=lambda x: x) -> List[Any]:
     return out
 
 
-async def tandai_baris(items: List[Dict[str, Any]]) -> None:
-    """Baris pesanan mencatat nomor versinya (`versi_warna`) bila warnanya punya versi lain: dibaca layar, cetakan, dan tugas gudang."""
+def satu_versi(prods: List[Dict[str, Any]], bebas: Dict[str, float], cukup: float, utamakan: str = "") -> List[Dict[str, Any]]:
+    """Satu barang per warna untuk katalog sample: potongannya diambil dari satu versi saja (yang dipilih orang, lalu yang bahannya paling
+    banyak). Versi yang tidak cukup hanya dipakai bila tidak ada yang lain, supaya warnanya tetap terbaca habis."""
+    pilih: Dict[str, Dict[str, Any]] = {}
+    nilai = lambda p: (p["id"] == utamakan, bebas.get(p["id"], 0.0) >= cukup, bebas.get(p["id"], 0.0), -nomor(p))  # noqa: E731
+    for p in prods:
+        k = kunci(p) or p["id"]
+        if k not in pilih or nilai(p) > nilai(pilih[k]):
+            pilih[k] = p
+    ambil = {p["id"] for p in pilih.values()}
+    return [p for p in prods if p["id"] in ambil]
+
+
+def penyetuju_asal(order: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Orang toko yang menyetujui campuran versi di pesanan asal, diwarisi pesanan lanjutannya (pengganti retur)."""
+    a = next((x for x in reversed(order.get("versi_approvals") or []) if x.get("jenis") == "campur"), None)
+    return {"approved_by": a["approved_by"], "note": f"Dari pesanan {order.get('number') or 'asal'}"} if a else None
+
+
+async def tandai_baris(items: List[Dict[str, Any]], setuju: Iterable[Dict[str, Any]] = ()) -> None:
+    """Baris pesanan mencatat nomor versinya (`versi_warna`) bila warnanya punya versi lain: dibaca layar, cetakan, dan tugas gudang. `setuju` =
+    persetujuan tokonya; barang yang disebut di sana ikut ditandai walau mutunya berbeda (dipesan orang yang tidak melihat mutu)."""
+    sebut = {p for a in setuju for p in a.get("product_ids") or []}
     for it in items:
         it.pop("versi_warna", None)
-    for it in await tandai(items, "product_id"):
+    for it in await tandai(items, "product_id", True):
         if it.get("versi_warna"):
             it["versi_warna"] = it["versi_warna"]["nomor"]
+    lain = [it for it in items if it.get("product_id") in sebut and not it.get("versi_warna")]
+    per = {p["id"]: nomor(p) for p in await _muat(it["product_id"] for it in lain)}
+    for it in lain:
+        if per.get(it["product_id"]):
+            it["versi_warna"] = per[it["product_id"]]
 
 
 # ── stok tiap versi dan versi yang disarankan ───────────────────────────────────────────────────────────────────────
@@ -365,7 +390,7 @@ async def _tolak(masalah: List[_Masalah]) -> HTTPException:
 def catatan(product_ids: Iterable[str], versi: Iterable[int], nama: str, penyetuju: Dict[str, str], actor: Dict[str, Any], cara: str,
             jenis: str = "campur") -> Dict[str, Any]:
     """`jenis`: "campur" = toko setuju beberapa versi dalam satu pesanan; "ganti" = toko setuju versinya diganti (tidak mengizinkan campur)."""
-    return {"id": new_id("vera"), "jenis": jenis, "product_ids": sorted(product_ids), "versi": sorted(set(versi)), "product_name": nama, **penyetuju,
+    return {"id": new_id("vera"), "jenis": jenis, "product_ids": list(dict.fromkeys(product_ids)), "versi": sorted(set(versi)), "product_name": nama, **penyetuju,
             "source": cara, "by": actor.get("name", ""), "by_id": actor.get("id", ""), "at": now_iso()}
 
 
@@ -379,6 +404,17 @@ def _campuran(items: Iterable[Dict[str, Any]], prods: Iterable[Dict[str, Any]], 
     """Warna yang ada di pesanan ini dalam dua versi atau lebih."""
     ids = {i.get("product_id") for i in items if not i.get("is_sample")}
     return _susun((p for p in prods if p["id"] in ids), lihat_mutu)
+
+
+def tercampur(order: Dict[str, Any], prods: List[Dict[str, Any]]) -> Dict[str, Kelompok]:
+    """Warna yang tercampur di pesanan tersimpan: dua versi semutu, atau yang tokonya pernah ditanya (juga bila mutunya berbeda)."""
+    out = _campuran(order.get("items") or [], prods)
+    sebut = {p for a in order.get("versi_approvals") or [] if a.get("jenis") == "campur" for p in a.get("product_ids") or []}
+    if sebut:
+        ada = {p for g in out.values() for p in g.barang}
+        lain = [i for i in order.get("items") or [] if i.get("product_id") in sebut and i["product_id"] not in ada]
+        out.update(_campuran(lain, prods, False))
+    return out
 
 
 async def _penyetuju(isian: Optional[Dict[str, Any]]) -> Dict[str, str]:
@@ -690,7 +726,7 @@ async def pastikan_kirim(order_id: str, product_ids: Iterable[str] = (), roll_id
     if not o:
         return
     ids = {p for p in product_ids if p} | set(await db.inventory_rolls.distinct("product_id", {"id": {"$in": list(roll_ids)}}))
-    for g in _campuran(o["items"], await _muat(i["product_id"] for i in o["items"])).values():
+    for g in tercampur(o, await _muat(i["product_id"] for i in o["items"])).values():
         tahan, cabut = _tertahan(o, g)
         kena = sorted({g.nomor(p) for p in tahan & ids})
         if not kena:
@@ -713,7 +749,7 @@ async def keadaan(order: Dict[str, Any]) -> Dict[str, Any]:
     if not items:
         return out
     prods = await _muat(i["product_id"] for i in order["items"])
-    for g in _campuran(order["items"], prods).values():
+    for g in tercampur(order, prods).values():
         tahan, cabut = _tertahan(order, g)
         if tahan and order.get("status") in ACTIVE:
             out["held"].append({"product_ids": sorted(g.barang), "product_name": g.nama, "versi": sorted(g.versi), "approval_id": (cabut or {}).get("id", ""),
@@ -751,7 +787,7 @@ async def tawarkan(order: Dict[str, Any], product_id: str, ke: str, isian: Dict[
     async with kunci_pesanan(order["id"], "mencatat persetujuan toko"):
         order = await _pesanan(order["id"])
         prods = {p["id"]: p for p in await _muat([*(i["product_id"] for i in order.get("items") or []), ke])}
-        tahan = next((g for g in _campuran(order["items"], prods.values()).values() if product_id in g.barang and _tertahan(order, g)[0]), None)
+        tahan = next((g for g in tercampur(order, prods.values()).values() if product_id in g.barang and _tertahan(order, g)[0]), None)
         if tahan:
             s = catatan(tahan.barang, tahan.versi, tahan.nama, siapa, actor, "pesanan")
             await _catat(order, {"$push": {"versi_approvals": s}}, "Toko setuju campur versi warna", s, actor)
@@ -829,7 +865,7 @@ async def cabut(order_id: str, approval_id: str, isian: Dict[str, Any], actor: D
         a = next((x for x in order.get("versi_approvals") or [] if x["id"] == approval_id), None)
         if not a:
             raise HTTPException(status_code=404, detail="Persetujuan itu tidak ada di pesanan ini. Muat ulang pesanannya.")
-        g = next((g for g in _campuran(order["items"], await _muat(i["product_id"] for i in order["items"])).values() if set(g.barang) & set(a["product_ids"])), None)
+        g = next((g for g in tercampur(order, await _muat(i["product_id"] for i in order["items"])).values() if set(g.barang) & set(a["product_ids"])), None)
         if a.get("dicabut") and not g:
             return {"status": "berlaku", "message": "Persetujuan ini sudah dicabut dan pesanannya sudah satu versi."}
         if a["jenis"] == "ganti" and not a.get("dicabut"):
@@ -923,7 +959,7 @@ async def cetak(jenis: str, sumber: Dict[str, Any], isi: Dict[str, Any]) -> Dict
     oid = sumber.get("order_id") or sumber.get("ref_order_id") if jenis == "shipment" else sumber.get("id")
     o = await db.sales_orders.find_one({"id": oid or "__none__", "items.versi_warna": {"$exists": True}}, {
         "_id": 0, "items": 1, "versi_approvals": 1})
-    kel = _campuran(o["items"], await _muat(i["product_id"] for i in o["items"])) if o else {}
+    kel = tercampur(o, await _muat(i["product_id"] for i in o["items"])) if o else {}
     if not kel:
         return isi
     tanda = {p["id"]: f" ({sebutan(nomor(p))})" for g in kel.values() for p in g.barang.values()}
@@ -962,7 +998,7 @@ async def tandai_tugas(tasks: List[Dict[str, Any]]) -> None:
     pesanan = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": ids}, "items.versi_warna": {"$exists": True}}, {
         "_id": 0, "id": 1, "items": 1, "versi_approvals": 1})} if ids else {}
     prods = await _muat(i["product_id"] for o in pesanan.values() for i in o["items"]) if pesanan else []
-    kel = {oid: _campuran(o["items"], prods) for oid, o in pesanan.items()}
+    kel = {oid: tercampur(o, prods) for oid, o in pesanan.items()}
     for t in tasks:
         o = pesanan.get(t.get("order_id") or "")
         n = next((i.get("versi_warna") for i in (o or {}).get("items") or [] if i["product_id"] == t.get("product_id")), None)
@@ -990,7 +1026,7 @@ async def periksa_data() -> List[str]:
     async for o in db.sales_orders.find({"items.versi_warna": {"$exists": True}, "order_type": {"$ne": "sample"}, "quality_class": {"$ne": "bs"},
                                          "status": {"$nin": ["cancelled", "expired", "rejected"]}},
                                         {"_id": 0, "id": 1, "number": 1, "items.product_id": 1, "items.is_sample": 1, "versi_approvals": 1}):
-        for g in _campuran(o["items"], await _muat(i["product_id"] for i in o["items"])).values():
+        for g in tercampur(o, await _muat(i["product_id"] for i in o["items"])).values():
             if _disetujui(o, g.barang):
                 continue
             tahan, a = _tertahan(o, g)

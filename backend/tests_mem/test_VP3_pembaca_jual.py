@@ -1,0 +1,138 @@
+"""VP-3 — semua yang menampilkan barang untuk dijual: warna dari dua pemasok tampil SATU kali bagi sales, versinya disebut dengan nomor, dan
+nama pemasok tidak pernah ikut. Pengganti retur memakai versi yang sama dengan barang yang diretur.
+
+    python -m pytest backend/tests_mem/test_VP3_pembaca_jual.py -n 0 -q
+"""
+from __future__ import annotations
+
+import pytest
+
+from pembantu_bsk import uid
+from pembantu_vp3 import KSC, PEMASOK, SETUJU, baris, pesan, so, toko, warna
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture(scope="module")
+async def h(sesi):
+    return await sesi("admin@kainnusantara.id")
+
+
+@pytest.fixture(scope="module")
+async def sales(akun, sesi):
+    return await sesi(await akun("sales"))
+
+
+def _bersih(r):
+    assert r.status_code == 200, r.text
+    assert not any(n in r.text for n in PEMASOK) and "sup_1" not in r.text and "sup_2" not in r.text, r.text[:400]
+    return r.json()
+
+
+async def test_katalog_menandai_versi_dan_yang_satu_pemasok_tetap(klien, db, h, sales):
+    a, b = await warna(db, v1=80, v2=45)
+    (c,) = await warna(db, v1=10)
+    for jalan in ("/api/products/katalog", "/api/products"):
+        rows = _bersih(await klien.get(jalan, headers=sales, params={"ids": f"{a},{b},{c}", "per": "barang", "page": 1, "page_size": 20}))["items"]
+        per = {p["id"]: p for p in rows}
+        assert per[a]["versi_warna"] == {"nomor": 1, "jumlah": 2} and per[b]["versi_warna"] == {"nomor": 2, "jumlah": 2}, jalan
+        assert "versi_warna" not in per[c], jalan
+        assert per[a]["kelompok_jual"] == per[b]["kelompok_jual"] and "grade" not in per[a]
+    await db.products.update_one({"id": b}, {"$set": {"status": "inactive"}})
+    rows = _bersih(await klien.get("/api/products/katalog", headers=sales, params={"ids": a, "per": "barang"}))["items"]
+    assert "versi_warna" not in rows[0], "versi yang sudah tidak dipakai bukan pilihan lagi"
+
+
+async def test_deretan_kasir_satu_kartu_per_warna(klien, db, h, sales):
+    a, b = await warna(db, v1=80, v2=45)
+    (c,) = await warna(db, v1=30)
+    kat = {"category": uid("kat"), "design_code": uid("ds")}
+    await db.products.update_many({"id": {"$in": [a, b, c]}}, {"$set": kat})
+    cus = await toko(db, shared_walk_in=True)
+    await db.sales_orders.insert_many([
+        {"id": uid("so"), "customer_id": cus["id"], "entity_id": KSC, "status": "delivered", "created_at": f"2026-12-0{i + 1}T00:00:00+00:00",
+         "items": [{"product_id": p, "quantity": 5, "unit": "yard"} for p in isi]} for i, isi in enumerate(([a, b], [a, b, c], [b]))])
+    sering = _bersih(await klien.get("/api/sales-orders/frequent-products", headers=sales, params={"customer_id": cus["id"]}))
+    assert [p["id"] for p in sering] == [b, c] and sering[0]["versi_warna"]["jumlah"] == 2
+    bareng = _bersih(await klien.get("/api/pos/frequently-bought-together", headers=sales, params={"product_id": a, "entity_id": KSC}))
+    assert [p["product_id"] for p in bareng] == [c], "versi lain dari barang yang sama bukan barang pelengkap"
+    ganti = _bersih(await klien.get("/api/pos/substitutes", headers=sales, params={"product_id": a, "entity_id": KSC, "limit": 20}))
+    assert b not in [p["product_id"] for p in ganti] and c in [p["product_id"] for p in ganti]
+    d, e = await warna(db, v1=5, v2=9)
+    await db.products.update_many({"id": {"$in": [d, e]}}, {"$set": kat})
+    cocok = _bersih(await klien.get("/api/pos/recommendations", headers=sales, params={"customer_id": cus["id"], "entity_id": KSC, "limit": 20}))
+    assert [p["product_id"] for p in cocok if p["product_id"] in (d, e)] == [e] and not {a, b} & {p["product_id"] for p in cocok}
+
+
+async def test_ekatalog_satu_warna(db):
+    from services import ekatalog_barang as eb
+    a, b = await warna(db, v1=0, v2=45)
+    ps = [p async for p in db.products.find({"id": {"$in": [a, b]}}, {"_id": 0})]
+    ps[1]["color"] = "MERAH-CABAI"             # nama warna yang diketik pemasok kedua sedikit berbeda
+    ((nama, isi),) = eb._warna_unik(ps, {})
+    assert nama == "MERAH CABAI" and {p["id"] for p in isi} == {a, b}
+    assert eb._stok_warna(isi, await eb.stok_teks([a, b])) == eb.TERSEDIA
+
+
+async def test_katalog_sample_satu_potong_per_warna(db):
+    from services import sample_sale_service as smp
+    a, b = await warna(db, v1=5, v2=45)
+    p = await db.products.find_one({"id": a})
+    (c,) = await warna(db, artikel=p["template_id"], nomor=2, v1=30)
+    wh = f"wh_bsk_{KSC}"
+    asli = smp.warehouses_for
+
+    async def _wh(_jenis):
+        return [wh]
+    smp.warehouses_for = _wh
+    try:
+        k = await smp.build_catalogue(p["template_id"], KSC, c)
+        assert {x["product_id"] for x in k["base"]} == {b, c} and k["colors_total"] == 2, "versi yang bahannya paling banyak"
+        k = await smp.build_catalogue(p["template_id"], KSC, a)
+        assert {x["product_id"] for x in k["base"]} == {a, c}, "warna soft yang dipilih orang menentukan versinya"
+    finally:
+        smp.warehouses_for = asli
+
+
+async def test_sales_tanpa_mutu_dua_pemasok_dua_mutu_tetap_dua_versi(klien, db, h, sales):
+    """Bagi yang tidak melihat mutu, warna yang sama dari pemasok lain tetap versi lain walau mutunya berbeda."""
+    (a,) = await warna(db, v1=80)
+    p = await db.products.find_one({"id": a})
+    (b,) = await warna(db, artikel=p["template_id"], mutu="B", v2=80)
+    cus = await toko(db, shared_walk_in=True)
+    r = await pesan(klien, sales, cus, baris(a, 50), baris(b, 50))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "VERSI_CAMPUR", r.text
+    o = await so(db, await pesan(klien, sales, cus, baris(a, 50), baris(b, 50), versi_choice="approved_mix", versi_approval=SETUJU))
+    assert o["versi_approvals"][0]["versi"] == [1, 2]
+    d = _bersih(await klien.post("/api/sales-orders/preview-versi", headers=sales, json={"customer_id": cus["id"], "entity_id": KSC, "items": [baris(a, 100)]}))
+    assert [v["versi"] for v in d["lines"][0]["versions"]] == [1, 2] and "|" not in d["lines"][0]["key"]
+
+
+async def test_pilihan_warna_di_ubah_pesanan_menyebut_versi(klien, db, h, sales, akun, sesi):
+    a, b = await warna(db, v1=80, v2=45)
+    o = await so(db, await pesan(klien, h, await toko(db), baris(a, 10)))
+    k = await klien.get(f"/api/sales-orders/{o['id']}/change-context", headers=h)
+    assert k.status_code == 200
+    assert [(v["id"], v["versi_warna"]["nomor"]) for v in k.json()["variants"][a]] == [(b, 2)]
+
+
+# ── pengganti retur ─────────────────────────────────────────────────────────────────────────────────────────────────
+async def test_pengganti_retur_memakai_versi_yang_sama(klien, db, h):
+    from request_context import set_actor  # noqa: F401 — pastikan modulnya ada
+    from schemas import SalesOrderCreate
+    from services import versi_warna
+    from services.customer_order_guard import PENGGANTI_RETUR, pesanan_lanjutan
+    a, b = await warna(db, v1=10, v2=500)
+    cus = await toko(db)
+    adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+
+    async def lanjutan(*items, **kw):
+        p = SalesOrderCreate(customer_id=cus["id"], entity_id=KSC, items=list(items), **kw)
+        with pesanan_lanjutan(PENGGANTI_RETUR, {}):
+            return p, await versi_warna.gerbang(p, customer=cus, entity_id=KSC, actor=adm, tetap=True)
+    p, v = await lanjutan(baris(a, 40))
+    assert [i.product_id for i in p.items] == [a] and v.sisa_menunggu(a) and not v.setuju, "sisanya menunggu versi yang diretur, bukan versi lain"
+    asal = {"number": "SO-1", "versi_approvals": [{"jenis": "campur", "approved_by": SETUJU["approved_by"]}]}
+    p, v = await lanjutan(baris(a, 5), baris(b, 5), versi_approval=versi_warna.penyetuju_asal(asal))
+    assert v.setuju[0]["approved_by"] == SETUJU["approved_by"] and v.setuju[0]["note"] == "Dari pesanan SO-1" and v.setuju[0]["source"] == "lanjutan"
+    assert versi_warna.penyetuju_asal({}) is None

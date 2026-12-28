@@ -682,7 +682,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                            else {"lot_hold": tahan} if tahan else {})
                 backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, {**penanda, **ikat}))
         await versi.periksa_hasil(items)   # didahului orang di antara pemeriksaan dan pencadangan → tanya lagi
-        await versi_warna.tandai_baris(items)
+        await versi_warna.tandai_baris(items, versi.setuju)
         lot_approvals = await lot_checkout.catat_persetujuan(lot_ctx, lot_pilihan, items, roll_mode_map, actor)
     except HTTPException:
         await release_order_rolls(order_id)

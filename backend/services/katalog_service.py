@@ -72,6 +72,8 @@ async def lengkapi(products: List[Dict[str, Any]], actor: Dict[str, Any], ctx: A
             p["entity_available_qty"], p["entity_roll_count"] = round(qty, 2), int(roll)
     await attach_supplier_codes(out)      # MD-08 — kode versi pemasok
     await pasang_warna(out)               # G5-B (S16) — titik warna kartu
+    from services import versi_warna
+    await versi_warna.tandai(out)         # VP-3 — warna yang datang dari beberapa pemasok
     await tandai_harga_pt(out, satu_pt)   # G1-I (X1-18) — harga umum nol yang sudah punya harga PT
     return out
 

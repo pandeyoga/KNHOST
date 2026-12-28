@@ -680,7 +680,7 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
                                          e.get("previous_status"), "cancelled", e.get("product_id", "")))
         if patch.get("items"):   # VP-3 — barang yang baru masuk ikut menyebut versi warnanya
             from services import versi_warna
-            await versi_warna.tandai_baris(patch["items"])
+            await versi_warna.tandai_baris(patch["items"], [*(order.get("versi_approvals") or []), *(minta.get("versi_setuju") or [])])
         now = now_iso()
         patch.update({"updated_at": now, "last_override_at": now, "last_override_by": actor.get("name", "")})
         patch.update(stage_fields({**order, **patch}))

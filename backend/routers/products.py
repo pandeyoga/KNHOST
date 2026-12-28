@@ -144,6 +144,8 @@ async def list_products(request: Request, orderable_only: bool = False,
             p['template_name'] = parent_names[p['template_id']]
     from services.warna_varian import pasang_warna   # G5-B (S16) — `warna_hex` dari Pustaka Warna, dihitung saat dibaca
     await pasang_warna(products)
+    from services import versi_warna   # VP-3 — pemilih barang menyebut versinya bila warnanya datang dari beberapa pemasok
+    await versi_warna.tandai(products)
     rows = [public_product(p, actor, manage=manage) for p in products]
     return envelope(rows, total, page, page_size) if berhalaman else rows
 
