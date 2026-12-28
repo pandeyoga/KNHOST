@@ -400,7 +400,7 @@ def _disetujui(order: Dict[str, Any], barang: Iterable[str]) -> bool:
     return set(barang) <= ada
 
 
-def _campuran(items: Iterable[Dict[str, Any]], prods: Iterable[Dict[str, Any]], lihat_mutu: bool = True) -> Dict[str, Kelompok]:
+def campuran(items: Iterable[Dict[str, Any]], prods: Iterable[Dict[str, Any]], lihat_mutu: bool = True) -> Dict[str, Kelompok]:
     """Warna yang ada di pesanan ini dalam dua versi atau lebih."""
     ids = {i.get("product_id") for i in items if not i.get("is_sample")}
     return _susun((p for p in prods if p["id"] in ids), lihat_mutu)
@@ -408,12 +408,12 @@ def _campuran(items: Iterable[Dict[str, Any]], prods: Iterable[Dict[str, Any]], 
 
 def tercampur(order: Dict[str, Any], prods: List[Dict[str, Any]]) -> Dict[str, Kelompok]:
     """Warna yang tercampur di pesanan tersimpan: dua versi semutu, atau yang tokonya pernah ditanya (juga bila mutunya berbeda)."""
-    out = _campuran(order.get("items") or [], prods)
+    out = campuran(order.get("items") or [], prods)
     sebut = {p for a in order.get("versi_approvals") or [] if a.get("jenis") == "campur" for p in a.get("product_ids") or []}
     if sebut:
         ada = {p for g in out.values() for p in g.barang}
         lain = [i for i in order.get("items") or [] if i.get("product_id") in sebut and i["product_id"] not in ada]
-        out.update(_campuran(lain, prods, False))
+        out.update(campuran(lain, prods, False))
     return out
 
 
@@ -518,7 +518,7 @@ async def gerbang(payload: Any, *, customer: Dict[str, Any], entity_id: str, act
     if not kel:
         return Hasil()
     if tetap:
-        campur = _campuran([{"product_id": it.product_id} for it in baris], prods.values())
+        campur = campuran([{"product_id": it.product_id} for it in baris], prods.values())
         setuju = [catatan(g.barang, g.versi, g.nama, _bawaan(payload.versi_approval), actor, "lanjutan") for g in campur.values()]
         return Hasil(setuju=setuju)
     from services.uom_service import load_fixed_factors
@@ -660,7 +660,7 @@ async def periksa_perubahan(order: Dict[str, Any], items: List[Dict[str, Any]], 
     lihat, per = await _lihat_mutu(), {p["id"]: p for p in prods}
     sewarna = lambda a, b: kunci(per[a], lihat) and kunci(per[a], lihat) == kunci(per[b], lihat) and nomor(per[a]) != nomor(per[b])  # noqa: E731
     pindah = {b: a for a, b in ganti.items() if a in per and b in per and sewarna(a, b)}
-    campur = [g for g in _campuran(items, prods, lihat).values() if set(g.barang) - lama and not _disetujui(order, g.barang)]
+    campur = [g for g in campuran(items, prods, lihat).values() if set(g.barang) - lama and not _disetujui(order, g.barang)]
     if not pindah and not campur:
         return []
     from services import alokasi_pesanan as ap

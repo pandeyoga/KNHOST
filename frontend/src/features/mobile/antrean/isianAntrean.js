@@ -38,6 +38,13 @@ export function barisIsian(it) {
       ubah: b.purchase_mode !== "roll", jumlah: true, nilai: teksBaku(b[k]) })) })) };
 }
 
+/** VP-3, G1-D — pesanan dari HP yang ditolak karena satu versi warna atau satu lot tidak cukup: pertanyaannya dijawab di antrean, tidak perlu
+ *  membuat pesanannya lagi. "" = penolakannya bukan pertanyaan. */
+const TANYA = { VERSI_TIDAK_CUKUP: "versi", VERSI_CAMPUR: "versi", SINGLE_LOT_NOT_ENOUGH: "lot", LOT_NEEDS_APPROVAL: "lot" };
+export const pertanyaan = (it) => (it.galat?.opsi?.length ? TANYA[it.galat.kode] || "" : "");
+export const jawab = (isi, jenis, { key, approved_by: nama = "" }) => ({ ...isi, data: { ...isi.data, [`${jenis}_choice`]: key,
+  [`${jenis}_approval`]: key === "approved_mix" ? { approved_by: nama.trim() } : null } });
+
 /** Isi baru dari ubahan form: `nilai` = {id: teks}, `buang` = Set indeks baris. Jenis datanya (angka/teks) dipertahankan. */
 export function terapkan(it, nilai, buang = new Set()) {
   const out = { data: it.data ? JSON.parse(JSON.stringify(it.data)) : it.data, params: it.params ? { ...it.params } : it.params };

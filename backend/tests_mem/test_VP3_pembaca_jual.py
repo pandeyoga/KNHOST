@@ -136,3 +136,16 @@ async def test_pengganti_retur_memakai_versi_yang_sama(klien, db, h):
     p, v = await lanjutan(baris(a, 5), baris(b, 5), versi_approval=versi_warna.penyetuju_asal(asal))
     assert v.setuju[0]["approved_by"] == SETUJU["approved_by"] and v.setuju[0]["note"] == "Dari pesanan SO-1" and v.setuju[0]["source"] == "lanjutan"
     assert versi_warna.penyetuju_asal({}) is None
+
+
+# ── barang keluar tanpa pesanan ─────────────────────────────────────────────────────────────────────────────────────
+async def test_barang_keluar_manual_mengingatkan_versi_yang_tercampur(db):
+    from services.manual_issue_service import aturan_lot
+    a, b = await warna(db, v1=[20, 20], v2=20)
+    rol = {p: [r["id"] async for r in db.inventory_rolls.find({"product_id": p})] for p in (a, b)}
+    bebas, utama = await toko(db), await toko(db, "prefer_single")
+    assert await aturan_lot(KSC, bebas["id"], rol[a]) == {"pesan": "", "tolak": False}
+    for cus in (bebas, utama):
+        x = await aturan_lot(KSC, cus["id"], rol[a] + rol[b])
+        assert "lebih dari satu versi warna" in x["pesan"] and not x["tolak"] and not any(n in x["pesan"] for n in PEMASOK)
+    assert "versi" not in (await aturan_lot(KSC, "", rol[a] + rol[b]))["pesan"]

@@ -9,6 +9,7 @@ import { terapkanVersi, usePilihanVersi } from "../pos/pilihanVersi";
 import { hargaKartu } from "../pos/hargaKartu";
 import OrderVersiWarna from "../orders/OrderVersiWarna";
 import { susunPermintaan, perluPenyetujuVersi } from "../orders/perubahan/perubahanApi";
+import { jawab, pertanyaan } from "../mobile/antrean/isianAntrean";
 import * as konfirmasi from "../../services/confirmService";
 
 jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: jest.fn(), post: jest.fn(), defaults: { headers: { common: {} } } } }));
@@ -151,4 +152,11 @@ test("ubah pesanan mengirim nama orang toko hanya bila cukup", () => {
   expect(susunPermintaan({ ...isi, penyetuju: " Bu Rina " }).versi_approval).toEqual({ approved_by: "Bu Rina" });
   expect(perluPenyetujuVersi({ response: { data: { detail: { code: "VERSI_PERLU_SETUJU", message: "x" } } } })).toMatchObject({ message: "x" });
   expect(perluPenyetujuVersi({ response: { data: { detail: "x" } } })).toBeNull();
+});
+
+test("pesanan dari HP yang ditolak dijawab di antrean", () => {
+  const it = { data: { items: [{ product_id: "a", quantity: 5 }] }, galat: { kode: "VERSI_TIDAK_CUKUP", opsi: [{ key: "split" }] } };
+  expect([pertanyaan(it), pertanyaan({ galat: { ...it.galat, kode: "SINGLE_LOT_NOT_ENOUGH" } }), pertanyaan({ galat: { kode: "VERSI_CAMPUR" } })]).toEqual(["versi", "lot", ""]);
+  expect(jawab({ data: it.data }, "versi", { key: "approved_mix", approved_by: " Bu Rina " }).data).toMatchObject({ versi_choice: "approved_mix", versi_approval: { approved_by: "Bu Rina" } });
+  expect(jawab({ data: it.data }, "versi", { key: "split" }).data).toMatchObject({ versi_choice: "split", versi_approval: null });
 });

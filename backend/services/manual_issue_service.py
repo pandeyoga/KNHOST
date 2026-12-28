@@ -385,6 +385,16 @@ def _isi_tersimpan(doc: Dict[str, Any], akhir: str) -> Dict[str, Any]:
             "line_count": len(lines)}
 
 
+async def _peringatan_versi(roll_ids: List[str]) -> str:
+    """VP-3 — barang keluar ke pelanggan yang memuat dua versi warna yang sama: diingatkan. Persetujuan tokonya dicatat di pesanan; dokumen ini tidak
+    punya pesanan."""
+    from services import versi_warna
+    ids = await db.inventory_rolls.distinct("product_id", {"id": {"$in": roll_ids}}) if len(roll_ids) > 1 else []
+    kel = versi_warna.campuran([{"product_id": p} for p in ids], await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(None)) if len(ids) > 1 else {}
+    return "" if not kel else (f"{'; '.join(g.nama for g in kel.values())}: dokumen ini memuat lebih dari satu versi warna, warnanya bisa sedikit beda. "
+                               "Pastikan toko sudah setuju.")
+
+
 async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> Dict[str, Any]:
     """G1-D — aturan lot toko (`customers.lot_policy`) untuk barang keluar ke pelanggan: satu dokumen = satu kiriman. Barang
     yang sama dari lebih dari satu lot → {"pesan", "tolak"}: toko wajib satu lot = ditolak, toko yang mengutamakan satu lot
@@ -392,7 +402,7 @@ async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> D
     from services.config_service import get_allocation_policy
     from services.field_visibility import pelaku_boleh_lihat
     from services.roll_service import kelompok_lot, wajib_satu_lot
-    kosong = {"pesan": "", "tolak": False}
+    kosong = {"pesan": await _peringatan_versi(roll_ids) if customer_id else "", "tolak": False}   # VP-3
     toko = await db.customers.find_one({"id": customer_id}, {"_id": 0}) if customer_id and len(roll_ids) > 1 else None
     if not toko:
         return kosong
@@ -406,6 +416,7 @@ async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> D
     campur = {pid: list(dict.fromkeys(x)) for pid, x in per.items() if len(set(x)) > 1}
     if not campur:
         return kosong
+    versi = f" {kosong['pesan']}" if kosong["pesan"] else ""
     nama = {p["id"]: p.get("name") or p["id"] async for p in db.products.find({"id": {"$in": list(campur)}}, {"_id": 0, "id": 1, "name": 1})}
     sebut = await pelaku_boleh_lihat("lot")
     barang = "; ".join(f"{nama.get(pid, pid)}{' (' + ', '.join(lots) + ')' if sebut else ''}"
@@ -414,7 +425,7 @@ async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> D
         return {"tolak": True, "pesan": f"{toko.get('name') or 'Toko ini'} wajib satu lot per kiriman, sedangkan barang ini "
                                         f"diambil dari lot berbeda: {barang}. Buat dokumen terpisah untuk tiap lot."}
     return {"tolak": False, "pesan": f"{toko.get('name') or 'Toko ini'} mengutamakan satu lot, sedangkan barang ini diambil dari "
-                                     f"lot berbeda: {barang}. Pastikan toko sudah tahu."}
+                                     f"lot berbeda: {barang}. Pastikan toko sudah tahu.{versi}"}
 
 
 async def _rencana(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
