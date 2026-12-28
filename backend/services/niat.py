@@ -242,7 +242,12 @@ PELANJUT_NIAT: Dict[str, tuple] = {
 }
 
 #: jenis niat → pembatalnya `(niat, aktor)`, untuk jenis yang bisa dibatalkan sebelum tuntas.
-PEMBATAL_NIAT: Dict[str, str] = {"ar_receipt": "services.ar_receipt_service:batalkan_kwitansi_terhenti"}
+PEMBATAL_NIAT: Dict[str, str] = {"ar_receipt": "services.ar_receipt_service:batalkan_kwitansi_terhenti",
+                                 "rencana_pemenuhan": "services.fulfillment_plan_service:batalkan"}
+#: Kalimat konfirmasinya di Posting Gagal, bila akibatnya bukan "yang sempat tercatat dibatalkan".
+PESAN_BATAL: Dict[str, str] = {"rencana_pemenuhan": (
+    "Rencana pemenuhan pesanan ini tidak diteruskan. Transaksi antar-PT atau permintaan beli yang sudah jadi tetap ada dan dicatat di pesanannya. "
+    "Yang belum jadi tidak dibuat, dan kekurangannya bisa diputuskan lagi di Meja Admin Sales.")}
 
 #: Kunci kirim ulang permintaan yang sedang berjalan: `{kunci, ke}` (diisi `idempotency.IdempotencyMiddleware`).
 KUNCI_KIRIM: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kunci_kirim", default=None)
@@ -339,6 +344,11 @@ async def _ambil(niat_id: str, paksa: bool = False) -> Dict[str, Any]:
     pegangan.pegang_niat(COLL, n)
     await saldo_tertinggal.cocokkan(n.get("created_at"))
     return n
+
+
+async def ambil(niat_id: str, *, paksa: bool = False) -> Dict[str, Any]:
+    """Ambil alih niat yang terhenti tanpa meneruskannya: untuk pintu yang menutupnya sendiri karena orangnya memilih yang lain."""
+    return await _ambil(niat_id, paksa)
 
 
 async def lanjutkan(niat_id: str, actor: Optional[Dict[str, Any]] = None, *, paksa: bool = False) -> Any:
@@ -492,7 +502,8 @@ async def akibat(collection: str, doc: Dict[str, Any], kerja: Callable[[Dict[str
 
 # ── Penyapu: saat menyala dan berkala ────────────────────────────────────────────────────────────────────────────────
 def _pesan(exc: Exception) -> str:
-    d = getattr(exc, "detail", None) or str(exc) or exc.__class__.__name__
+    d = getattr(exc, "detail", None)
+    d = (d() if callable(d) else d) or str(exc) or exc.__class__.__name__   # beberapa galat layanan punya `detail()`, bukan isian
     return str(d.get("message") if isinstance(d, dict) else d)[:300]
 
 

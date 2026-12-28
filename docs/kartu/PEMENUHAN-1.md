@@ -17,13 +17,13 @@ Layar yang mengisi formulirnya: tidak berubah (`FulfillmentDecisionDialog.jsx`).
 
 ## 4. Siapa lagi yang memanggil
 Komputer dan HP sales: dialog yang sama. Penyapu saat server menyala dan tiap putaran: `lanjutkan`. Posting Gagal, jenis Proses Terhenti: tombol Lanjutkan yang sudah ada.
-Pusat Persetujuan, alat pindai, Tanya KN, impor: tidak ada.
+Di sana juga ada Batalkan proses: yang sudah lahir tetap ada dan dicatat, yang belum tidak dibuat. Pusat Persetujuan, alat pindai, Tanya KN, impor: tidak ada.
 Jalan lain yang melahirkan dokumennya dulu, diperiksa dengan server dimatikan (`scripts/uji_mati/dokumen_dulu.py`):
 
 | Jalan | Sebelumnya | Sekarang |
 | --- | --- | --- |
 | Transaksi antar-PT langsung (menu Antar-PT) | dikirim ulang = transaksi kedua; saldo antar-PT dan eliminasi grup bisa hilang | kiriman yang sama memakai pasangan yang sudah lahir (`kunci_kirim`); saldo dan eliminasi ditulis di dalam kuncinya, jadi diteruskan penyapu |
-| Permintaan antar-PT dijadikan transaksi | tidak kembar, tetapi permintaannya tetap "diajukan" dan bisa ditolak | diteruskan penyapu (`internal_request_convert`) |
+| Permintaan antar-PT dijadikan transaksi | tidak kembar, tetapi permintaannya tetap "diajukan" dan bisa ditolak | transaksinya sudah lahir: diteruskan penyapu (`internal_request_convert`); belum lahir: kuncinya dilepas, tidak ada yang dibuat tanpa orangnya |
 | Repeat/Restock di rincian pesanan | tidak kembar, tetapi catatan di pesanan dan kabar ke MD hilang | dituntaskan saat dikirim ulang |
 | PR menjadi PO, PR menjadi order makloon, tugas gudang antar-PT | sudah memakai niat (KB-06, KB-09, KB-11) | tidak diubah |
 | **Pindah gudang (`POST /api/transfers`)** | rollnya ditahan dulu, dokumennya menyusul: mati di antaranya = roll tertahan tanpa dokumen; dua tekanan = dua dokumen | **belum dibetulkan**, lihat bagian 10 |
@@ -44,11 +44,15 @@ satu POC, dan dua berkas uji lama; semuanya dipindah ke pintunya.
 Tidak ada rumus yang berubah.
 
 ## 9. Jalur tidak lancar
-Dibatalkan, ditolak: rencana yang ditolak sebelum ada yang lahir menutup niatnya. Baru sebagian: yang sudah jalan tercatat sebagai "Sebagian". Diubah belakangan: barang yang keburu datang selagi terhenti tidak dibeli atau diambil lagi.
+Ditolak (akun antar-PT belum ada, bulannya ditutup, harga antar-PT berakhir, stok PT lain keburu diambil): layarnya menyebut sebab dan tempat membetulkannya, permintaannya ditutup, dan cara lain langsung bisa dipilih.
+Orangnya memilih cara lain selagi rencana lama terhenti: rencana lama tidak pernah dijalankan atas namanya. Yang belum lahir ditutup; yang sudah lahir dicatat dulu dan orangnya diberi tahu.
+Pesanannya dibatalkan, dikurangi, atau barangnya datang selagi server mati: yang belum menjadi transaksi atau PR tidak pernah dibuat (`rencana_pemenuhan.py sela`), dan permintaannya ditutup dengan sebabnya. Yang diteruskan
+penyapu lolos pemeriksaan yang sama dengan rencana baru. Baru sebagian: yang sudah jalan tercatat sebagai "Sebagian".
 Dua orang bersamaan: jeda -250 sampai +250 ms, satu berhasil dan satu diberi tahu siapa yang mendahului (`rencana_pemenuhan.py serentak`).
-Mati di tengah: `rencana_pemenuhan.py pt|campur|segera|tuntas`, `versi_warna_utuh.py titip mati`, dan `tests_mem/test_rencana_pemenuhan_terhenti.py`.
-Data lama: tidak diubah. `scripts/cek_data_2026_12_28_antar_pt_kembar.py` hanya membaca dan menyebut nomornya. Bulan sudah ditutup: jurnalnya lewat pintu yang sama dan ditolak dengan alasan yang sama.
+Mati di tengah: `rencana_pemenuhan.py pt|campur|segera|tuntas|sela`, bulan yang benar-benar ditutup `rencana_pemenuhan.py bulan`, `versi_warna_utuh.py titip mati`, dan `tests_mem/test_rencana_pemenuhan_terhenti.py`.
+Data lama: tidak diubah. `scripts/cek_data_2026_12_28_antar_pt_kembar.py` hanya membaca; "pasti kembar" dipisah dari "perlu dilihat orang", dan permintaan sales yang sah tidak disebut.
 
 ## 10. Yang belum pasti
 * Pindah gudang (bagian 4) perlu paketnya sendiri: niat sebelum roll ditahan, dan kunci tekanan di kedua layarnya.
-* Yang disebut skrip cek belum tentu salah. Pemilik memutuskan mana yang dibatalkan.
+* Yang disebut "perlu dilihat" belum tentu salah. Pemilik memutuskan mana yang dibatalkan.
+* Pesanan yang batal sesudah transaksi antar-PT atau PR-nya lahir: dokumennya tetap ada dan dibatalkan orang, sama seperti sebelumnya.

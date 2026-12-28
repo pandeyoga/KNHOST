@@ -83,6 +83,8 @@ Keputusan yang diambil dan bisa diubah pemilik:
 9. **Mencatat dan mencabut = izin yang sudah ada** (ubah pesanan dan mengajukan perubahan). Tidak ada izin baru.
 10. **Harga dibaca per warna** (pemilik belum menjawab): harga PT, harga khusus toko, dan persetujuan harga satu versi berlaku untuk semua versi warna itu, kecuali versinya diisi sendiri. Harga daftar barang
     (`products.price`) disalin sekali saat versinya lahir. Bila pemilik memilih harga terpisah, cukup matikan pembacaan versi lain di empat layanan harga di bagian 4; tidak ada data yang perlu diubah.
+    Perlu diputuskan pemilik sebelum sakelarnya dibuka: harga umum yang diisi di versi 2 **tidak menang** atas harga PT versi 1. Selama versi 2 belum punya harga PT sendiri, yang dipakai harga PT versi 1, walau
+    harga umum versi 2 lebih baru. Pilihannya: tetap begini, atau harga umum yang diisi sesudah versinya lahir dianggap harga khusus versi itu.
 11. **Persetujuan campur berlaku untuk warna itu di pesanan itu sampai dicabut**, termasuk bila jumlahnya diubah belakangan.
 12. **Versi yang pernah dilepas toko dan versi yang semula dipesan diingat**: kembali ke versi yang semula tidak ditanya, masuk ke versi lain ditanya.
 13. **Barang yang hanya dijual dari stok** (tidak menerima Pending) tidak ditawari pilihan yang meninggalkan Pending.

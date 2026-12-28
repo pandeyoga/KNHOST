@@ -37,6 +37,8 @@ tetap transaksi antar-PT-nya.
 import re
 from typing import Any, Dict, List, Optional
 
+from fastapi import HTTPException
+
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
@@ -44,6 +46,7 @@ from services.book_date import tanggal_buku
 from services import interco_service as ics
 from services import atomic_claim
 from services import line_scope              # FASE L — stempel & pagar lini produk
+from services.twin_journal import TwinJournalError
 
 COLL = "internal_requests"
 
@@ -490,13 +493,15 @@ async def convert(req_id: str, actor: Dict[str, Any], *, source_entity_id: str =
             await _ekor_pasangan(existing["pair_id"], actor)
         pair = await ics.get_by_pair(existing["pair_id"]) if existing else \
             await ics.create(payload, actor.get("name", ""), actor_user=actor)
-    except ics.IntercoError as exc:
+    except (ics.IntercoError, ics.IntercoConflict, TwinJournalError) as exc:   # ditolak aturan sebelum transaksinya lahir
         await atomic_claim.release(COLL, req_id)
         # Kalimat mesin G-6 sudah menuntun (mis. “buat kontrak internal dulu”),
         # jadi diteruskan apa adanya — jangan ditelan menjadi galat generik.
         if isinstance(exc, ics.IntercoForbidden):
             raise InternalRequestForbidden(str(exc)) from exc
-        raise InternalRequestError(str(exc)) from exc
+        # akunnya belum lengkap di salah satu PT: sebutkan tempat membetulkannya (bulan yang ditutup sudah menyebutnya sendiri)
+        jalan = " Minta Keuangan melengkapi akunnya di Bagan Akun, lalu kirim lagi." if getattr(exc, "cause", "") == "account" else ""
+        raise InternalRequestError(f"{exc}{jalan}") from exc
     except Exception as exc:  # noqa: BLE001 — kunci dibiarkan; retry melanjutkan pasangan yang sama
         await atomic_claim.mark_failed(COLL, req_id, str(exc))
         raise
@@ -522,8 +527,14 @@ async def convert(req_id: str, actor: Dict[str, Any], *, source_entity_id: str =
 
 
 async def lanjutkan_konversi(doc: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:
-    """`niat.PELANJUT_KUNCI`: transaksinya sudah lahir tetapi permintaannya masih tertulis diajukan. Isian dan orangnya yang pertama."""
+    """`niat.PELANJUT_KUNCI`: transaksinya sudah lahir tetapi permintaannya masih tertulis diajukan. Isian dan orangnya yang pertama.
+    Transaksinya belum lahir → belum terjadi apa-apa: kuncinya saja yang dilepas. Pesanannya bisa sudah batal selagi server mati, jadi yang
+    membuatnya harus orang yang menekan lagi, atau rencana pemenuhannya sesudah memeriksa kekurangannya."""
     from services import niat as _niat
+    if not await db[ics.COLL_ICT].find_one({"source_request_id": doc["id"], "status": {"$ne": "cancelled"}}, {"_id": 1}):
+        milik = await _niat.ambil_kunci(COLL, doc, AKSI_KONVERSI)
+        await atomic_claim.release(COLL, doc["id"], milik[atomic_claim.LOCK]["token"])
+        return {}
 
     async def jalan(lk: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
         orang = await db.users.find_one({"id": n["pelaku"].get("id") or "__none__"}, {"_id": 0, "password_hash": 0})
@@ -531,11 +542,31 @@ async def lanjutkan_konversi(doc: Dict[str, Any], aktor: Dict[str, Any]) -> Dict
     return await _niat.teruskan(COLL, doc, AKSI_KONVERSI, jalan)
 
 
+async def tutup_dari_rencana(req_id: str, actor: Dict[str, Any], sebab: str) -> None:
+    """Permintaan yang lahir dari rencana pemenuhan yang tidak jadi. Kunci yang tertinggal darinya diambil alih; yang sudah melahirkan
+    transaksi, atau sedang dikerjakan orang, tidak disentuh."""
+    from services.niat import PAKSA_MENIT, batas_basi
+    if await db[ics.COLL_ICT].find_one({"source_request_id": req_id, "status": {"$ne": "cancelled"}}, {"_id": 1}):
+        return
+    kunci = (await _load(req_id)).get(atomic_claim.LOCK) or {}
+    if kunci:
+        milik = await atomic_claim.ambil_alih(COLL, req_id, AKSI_KONVERSI, paksa=str(kunci.get("started_at") or "") < batas_basi(PAKSA_MENIT))
+        if not milik:
+            await atomic_claim.tolak_kalah(COLL, req_id)
+        await atomic_claim.release(COLL, req_id, milik[atomic_claim.LOCK]["token"])
+    await cancel(req_id, actor, sebab)
+
+
 async def _ekor_pasangan(pair_id: str, actor: Dict[str, Any]) -> None:
     """Pasangan yang lahir lalu prosesnya mati: jurnal yang kurang, saldo antar-PT, dan eliminasi grupnya (semuanya dihitung ulang)."""
     seller = (await ics.get_by_pair(pair_id) or {}).get("seller") or {}
-    if seller.get("status") not in ("draft", "cancelled"):
+    if seller.get("status") in ("draft", "cancelled"):
+        return
+    try:
         await ics.lanjutkan_konfirmasi(pair_id, actor.get("name", ""))
+    except HTTPException as exc:
+        if not atomic_claim.sedang_dikunci(exc):   # kuncinya membawa niatnya sendiri: ekornya diteruskan dari sana, tidak ditunggu
+            raise
 
 
 async def _ekor_transaksi(req: Dict[str, Any], pair: Dict[str, Any]) -> None:

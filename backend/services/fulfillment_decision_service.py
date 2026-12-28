@@ -219,6 +219,13 @@ async def permintaan_rencana(penanda: str) -> Optional[Dict[str, Any]]:
     return await db.internal_requests.find_one({"rencana_ref": penanda}, {"_id": 0}) if penanda else None
 
 
+async def transaksi_rencana(penanda: str) -> Optional[Dict[str, Any]]:
+    """Transaksi antar-PT yang SUDAH lahir dari rencana itu (sisi penjualnya). Permintaannya saja belum menggerakkan apa pun."""
+    p = await permintaan_rencana(penanda)
+    return await db.interco_transactions.find_one({"source_request_id": p["id"], "role": "seller", "status": {"$ne": "cancelled"}},
+                                                  {"_id": 0, "id": 1, "number": 1, "status": 1}) if p else None
+
+
 async def pr_rencana(penanda: str) -> Optional[Dict[str, Any]]:
     """PR yang lahir dari satu rencana pemenuhan."""
     return await db.purchase_requisitions.find_one({"rencana_ref": penanda}, {"_id": 0}) if penanda else None

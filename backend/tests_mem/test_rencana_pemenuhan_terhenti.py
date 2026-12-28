@@ -102,12 +102,24 @@ async def test_dokumen_yang_sudah_lahir_dipakai_lagi(db, s, monkeypatch, titik, 
     if cara == "penyapu":
         await niat.sapu()
     elif cara == "layar_dimuat_ulang":
-        _, lagi = await s["kirim"]()            # angkanya dibaca lagi sebelum yang terhenti diteruskan
+        _, lagi = await s["kirim"]()            # pilihan baru: yang lama tidak pernah dijalankan atas namanya
         r = await lagi()
-        assert r.status_code == (200 if titik.startswith("sesudah") else 409), r.text
-        if r.status_code == 200:                # keputusannya sudah tampil di layar dan orangnya sengaja menambah
+        if titik.startswith("sesudah"):         # keputusannya sudah tampil di layar dan orangnya sengaja menambah
+            assert r.status_code == 200, r.text
             return
-        assert r.json()["detail"]["code"] == "ISIAN_USANG", r.text
+        if titik == "permintaan lahir":         # belum ada transaksi: permintaannya ditutup, pilihannya langsung jalan
+            assert r.status_code == 200, r.text
+            assert await s["isi"]() == {**UTUH, "pin": 2}
+            pin = await db.internal_requests.find({"source_order_id": s["so"]}, {"_id": 0}).sort("created_at", 1).to_list(None)
+            assert [p["status"] for p in pin] == ["cancelled", "converted"] and "memilih cara lain" in pin[0]["decision_reason"], pin
+            return
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "RENCANA_LAMA_TERCATAT" and "60 transfer dari PT lain" in r.text, r.text
+        if titik == "transaksi lahir":          # PR-nya belum: tidak ikut dibuat, orangnya memutuskan sisanya
+            x = await s["isi"]()
+            assert x["keputusan"] == [[("interco", 60)]] and (x["antar_pt"], x["pr"], x["terhenti"]) == (2, 0, 0), x
+            r = await (await s["kirim"](interco=0))[1]()
+            assert r.status_code == 200 and (await s["isi"]())["pr"] == 1, r.text
+            return
     else:
         for _ in range(2):                      # pertama: "terputus, periksa dulu"; kedua: dijalankan
             r = await kerja()
@@ -176,23 +188,49 @@ async def test_rute_lama_ditutup_dan_menyebut_penggantinya(klien, s):
     assert (await s["isi"]())["pin"] == 0
 
 
-async def test_skrip_hanya_baca_menyebut_yang_kembar(db, s):
+async def test_skrip_cek_memisahkan_yang_pasti_kembar(db, s):
     """Data lama: transaksi yang tidak tercatat di keputusan pesanannya disebut nomornya, dan tidak ada yang diubah."""
     spec = importlib.util.spec_from_file_location("cek_kembar", Path(__file__).resolve().parents[2] / "scripts/cek_data_2026_12_28_antar_pt_kembar.py")
     cek = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cek)
     r = await (await s["kirim"](beli=0))[1]()
     assert r.status_code == 200, r.text
-    ids = lambda h: [x for x in h if x["pesanan_id"] == s["so"]]    # noqa: E731
-    assert ids((await cek.periksa(db))["kembar"]) == []
-    jual = await db.interco_transactions.find_one({"source_order_id": s["so"], "role": "seller"}, {"_id": 0})
-    beli = await db.interco_transactions.find_one({"source_order_id": s["so"], "role": "buyer"}, {"_id": 0})
-    for d in (jual, beli):                       # yang kedua, seperti yang dulu lahir sesudah server mati
-        await db.interco_transactions.insert_one({**d, "id": d["id"] + "_2", "number": d["number"] + "-2", "pair_id": d["pair_id"] + "_2"})
+
+    async def cek_ini():
+        h = await cek.periksa(db)
+        return {g: [x for x in h[g] if x["pesanan_id"] == s["so"]] for g in ("pasti_kembar", "perlu_dilihat")}
+    assert await cek_ini() == {"pasti_kembar": [], "perlu_dilihat": []}
+    dua = await db.interco_transactions.find({"source_order_id": s["so"]}, {"_id": 0}).sort("role", -1).to_list(None)
+    jual = dua[0]
+
+    async def tambah(n, **ubah):                 # transaksi lain di pesanan yang sama
+        for d in dua:
+            await db.interco_transactions.insert_one({**d, "id": f"{d['id']}_{n}", "number": f"{d['number']}-{n}", "pair_id": f"{d['pair_id']}_{n}", **ubah})
+
+    async def bersih():
+        await db.interco_transactions.delete_many({"source_order_id": s["so"], "id": {"$nin": [d["id"] for d in dua]}})
+        await db.interco_transactions.update_many({"source_order_id": s["so"]}, {"$set": {"items.0.quantity": 60.0}})
+    dulu, nanti = "2020-01-01T00:00:00+00:00", "2090-01-01T00:00:00+00:00"
     sebelum = await db.interco_transactions.count_documents({})
-    [k] = ids((await cek.periksa(db))["kembar"])
-    assert [t["nomor_penjual"] for t in k["transaksi"]] == [jual["number"], jual["number"] + "-2"] and [t["tercatat"] for t in k["transaksi"]] == [True, False], k
-    assert k["jumlah"] == 120 and await db.interco_transactions.count_documents({}) == sebelum
+    await tambah("2", created_at=dulu)           # yang pertama tidak tercatat, yang kedua sama persis: seperti yang dulu lahir sesudah server mati
+    x = await cek_ini()
+    [k] = x["pasti_kembar"]
+    assert [(t["nomor_penjual"], t["tercatat"]) for t in k["transaksi"]] == [(jual["number"] + "-2", False), (jual["number"], True)] and k["jumlah"] == 120, k
+    assert await db.interco_transactions.count_documents({}) == sebelum + 2, "tidak menulis"
+    await bersih()
+    # permintaan sales yang sah dari menu Antar-PT: 30 + 30 untuk kekurangan 60, tidak pernah tercatat sebagai keputusan
+    await db.interco_transactions.update_many({"source_order_id": s["so"]}, {"$set": {"items.0.quantity": 30.0}})
+    await tambah("3", created_at=nanti, notes="Dari permintaan internal PIN-1", items=[{**jual["items"][0], "quantity": 30.0}])
+    assert await cek_ini() == {"pasti_kembar": [], "perlu_dilihat": []}
+    await tambah("4", created_at=nanti, notes="Dari permintaan internal PIN-2", items=[{**jual["items"][0], "quantity": 60.0}])
+    x = await cek_ini()
+    assert not x["pasti_kembar"] and "diambil dari PT lain 120, padahal yang dipesan 100" in x["perlu_dilihat"][0]["sebab"], x
+    await bersih()
+    # satu yang tidak tercatat, lalu orangnya membeli ke pemasok
+    await db.sales_orders.update_one({"id": s["so"]}, {"$set": {"fulfillment_decisions": [{"mode": "reorder", "at": nanti, "products": [s["pid"]], "parts": [
+        {"mode": "reorder", "product_id": s["pid"], "qty": 60}]}]}})
+    x = await cek_ini()
+    assert not x["pasti_kembar"] and "juga dibeli ke pemasok" in x["perlu_dilihat"][0]["sebab"], x
 
 
 # ── jalan lain yang melahirkan dokumennya dulu ──────────────────────────────────────────────────────────────────────
@@ -251,3 +289,126 @@ async def test_restock_yang_dikirim_ulang_mencatat_dan_mengabari(klien, db, s, m
     assert r.status_code == 200 and r.json()["pr"]["number"], r.text
     x = await s["isi"]()
     assert (x["pr"], x["di_pesanan"]) == (1, 1), x
+
+
+# ── temuan tinjauan 28 Des: rencana yang ditolak, pilihan lain, dan pesanan yang berubah selagi server mati ─────────────
+async def _tolak_akun(db):
+    """Akun piutang antar-PT penjualnya tidak ada; → pemulihnya."""
+    from services import gl_service as gl
+    lama = await db.gl_accounts.find({"code": gl.ACC_IC_AR}, {"_id": 0}).to_list(None)
+    await db.gl_accounts.delete_many({"code": gl.ACC_IC_AR})
+    getattr(gl, "bust_accounts_cache", lambda: None)()
+
+    async def pulih():
+        if lama:
+            await db.gl_accounts.insert_many([dict(x) for x in lama])
+        getattr(gl, "bust_accounts_cache", lambda: None)()
+    return pulih
+
+
+async def _tolak_bulan(db):
+    """Bulan berjalan PT pembeli ditutup lewat catatan penutupannya."""
+    from pembantu import tutup_periode
+    from services.book_date import tanggal_buku
+    from core_utils import now_iso
+    rec = await tutup_periode(KSC, tanggal_buku(now_iso())[:7])
+
+    async def pulih():
+        await db.period_closings.delete_one({"id": rec["id"]})
+    return pulih
+
+
+@pytest.mark.parametrize("sebab", ["akun", "bulan"])
+async def test_ditolak_pemeriksaan_jurnal_menyebut_sebabnya_dan_tidak_mengunci(db, s, sebab):
+    pulih = await (_tolak_akun if sebab == "akun" else _tolak_bulan)(db)
+    try:
+        r = await (await s["kirim"](beli=0))[1]()
+        assert r.status_code == 400, r.text
+        pesan = r.json()["detail"]
+        assert ("Bagan Akun" in pesan) if sebab == "akun" else ("DITUTUP" in pesan and "dibuka" in pesan), pesan
+        x = await s["isi"]()
+        assert (x["antar_pt"], x["keputusan"], x["terhenti"]) == (0, [], 0), x
+        [pin] = await db.internal_requests.find({"source_order_id": s["so"]}, {"_id": 0}).to_list(None)
+        assert pin["status"] == "cancelled" and pin["decision_reason"] and "saga_lock" not in pin
+        r = await (await s["kirim"](interco=0))[1]()              # selagi penyebabnya belum dibetulkan, cara lain tetap bisa dipilih
+        assert r.status_code == 200, r.text
+    finally:
+        await pulih()
+    x = await s["isi"]()
+    assert (x["antar_pt"], x["pr"], x["keputusan"]) == (0, 1, [[("reorder", 25)]]), "rencana yang ditolak tidak pernah berjalan sendiri"
+
+
+async def test_pilihan_lain_tidak_menjalankan_rencana_yang_gagal(db, s, monkeypatch):
+    """Rencana lama yang gagal di tengah (niatnya `failed`, atau tertinggal dari versi sebelumnya) ditutup, bukan dijalankan."""
+    from services import interco_service as ics
+
+    async def rusak(*_a, **_k):
+        raise RuntimeError("koneksi putus")
+    with monkeypatch.context() as m:
+        m.setattr(ics, "create", rusak)
+        assert (await (await s["kirim"](beli=0))[1]()).status_code == 500
+    x = await s["isi"]()
+    assert (x["terhenti"], x["antar_pt"]) == (0, 0), "belum ada yang lahir: tidak ada yang menggantung"
+    n = await db.niat_transaksi.find_one({"doc_id": s["so"], "jenis": "rencana_pemenuhan"}, {"_id": 0})
+    await db.niat_transaksi.update_one({"id": n["id"]}, {"$set": {"gl_status": "failed", "gl_error": "koneksi putus"}})
+    await db.internal_requests.update_one({"source_order_id": s["so"]}, {"$set": {"status": "submitted"}})
+    r = await (await s["kirim"](interco=0))[1]()
+    assert r.status_code == 200, r.text
+    x = await s["isi"]()
+    assert (x["antar_pt"], x["pr"], x["keputusan"], x["terhenti"]) == (0, 1, [[("reorder", 25)]], 0), x
+    assert (await db.internal_requests.find_one({"source_order_id": s["so"]}))["status"] == "cancelled"
+
+
+async def test_rencana_terhenti_bisa_dibatalkan_dari_posting_gagal(klien, db, s, monkeypatch):
+    from services import internal_request_service as irs
+    _, kerja = await s["kirim"]()
+    await _matikan(monkeypatch, irs, "_ekor_transaksi", kerja)          # transaksinya sudah lahir, PR-nya belum
+    await _nyala(db, s["so"], 11)
+    r = (await klien.get("/api/finance/posting-failures", headers=s["h"], params={"kind": "niat_transaksi"})).json()
+    [b] = [x for x in r["items"] if x["id"] == (await db.niat_transaksi.find_one({"doc_id": s["so"], "jenis": "rencana_pemenuhan"}))["id"]]
+    assert b["bisa_batal"] and "tetap ada dan dicatat" in b["pesan_batal"], b
+    r = await klien.post(f"/api/finance/posting-failures/niat_transaksi/{b['id']}/batalkan", headers=s["h"])
+    assert r.status_code == 200, r.text
+    x = await s["isi"]()
+    assert x["keputusan"] == [[("interco", 60)]] and (x["antar_pt"], x["pr"], x["terhenti"]) == (2, 0, 0), x
+
+
+@pytest.mark.parametrize("sela", ["batal", "dikurangi", "datang", "stok_pt_lain_habis", "harga_berakhir"])
+@pytest.mark.parametrize("titik", ["permintaan lahir", "kunci permintaannya tertinggal"])
+async def test_penyapu_tidak_mengambil_untuk_keadaan_yang_sudah_lain(db, s, monkeypatch, titik, sela):
+    """Mati sesudah permintaannya lahir tetapi sebelum transaksinya, lalu pesanannya berubah: tidak ada transaksi dan PR yang lahir."""
+    from services import backorder_service, interco_service as ics, internal_request_service as irs, niat
+    _, kerja = await s["kirim"]()
+    if titik == "permintaan lahir":
+        await _matikan(monkeypatch, irs, "create", kerja, sesudah=True)
+    else:
+        await _matikan(monkeypatch, ics, "create", kerja)
+        assert (await db.internal_requests.find_one({"source_order_id": s["so"]}))["saga_lock"]["action"] == irs.AKSI_KONVERSI
+    if sela == "batal":
+        await db.sales_orders.update_one({"id": s["so"]}, {"$set": {"status": "cancelled"}})
+    elif sela == "dikurangi":
+        await db.sales_orders.update_one({"id": s["so"]}, {"$set": {"backorders.0.backorder_qty": 50}})
+    elif sela == "datang":
+        await _masuk(db, s["pid"], "A", 100)
+        await backorder_service.auto_fulfill_backorders(s["pid"], KSC)
+    elif sela == "stok_pt_lain_habis":
+        await db.inventory_rolls.update_many({"product_id": s["pid"], "owner_entity_id": KANDA}, {"$set": {"status": "committed"}})
+        from services.roll_service import rebuild_balance
+        await rebuild_balance(s["pid"], (await db.inventory_rolls.find_one({"product_id": s["pid"]}))["warehouse_id"], KANDA)
+    else:
+        await db.supplier_contracts.update_many({}, {"$set": {"status": "expired"}})
+    await _nyala(db, s["so"], 11)
+    h = await niat.sapu()
+    assert not [x for x in h["sisa"] if x["jenis"] == "niat_transaksi"], "yang ditutup karena keadaannya sudah lain bukan sisa pekerjaan"
+    x = await s["isi"]()
+    assert (x["antar_pt"], x["pr"], x["keputusan"], x["terhenti"]) == (0, 0, [], 0), (sela, x)
+    [pin] = await db.internal_requests.find({"source_order_id": s["so"]}, {"_id": 0}).to_list(None)
+    assert pin["status"] == "cancelled" and pin["decision_reason"].startswith("Tidak jadi: ") and "saga_lock" not in pin, pin
+    if sela in ("batal", "dikurangi"):
+        assert {"batal": "sudah batal", "dikurangi": "sudah berubah"}[sela] in pin["decision_reason"], pin["decision_reason"]
+
+
+async def test_sebab_galat_bukan_nama_metode():
+    from services import niat
+    from services.fulfillment_decision_service import FulfillmentError
+    assert niat._pesan(FulfillmentError("Stoknya habis.")) == "Stoknya habis." == niat._pesan(FulfillmentError("Stoknya habis.", code="X"))
