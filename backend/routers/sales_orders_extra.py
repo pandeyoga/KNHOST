@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from db import db
 from dependencies import has_permission, require_permission, audit
-from core_utils import now_iso, new_id, safe_doc, strip_cost_fields
+from core_utils import now_iso, safe_doc, strip_cost_fields
 from schemas import (AllocationPreviewIn, PratinjauVersiIn, RollReconcilePreviewIn, RepeatRestockIn, SoReallocateIn,
                      SoReleaseRollsIn, SoCancelIn)
 from services import restock_service        # PS-21 — repeat/restock SO → PR
@@ -656,6 +656,12 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     Hanya sebelum pesanan dikonfirmasi/dipicking. Roll pengganti wajib milik entitas
     pesanan; kebutuhan lintas-PT tetap lewat Keputusan Pemenuhan (dokumen antar-PT)."""
     actor = await require_permission(request, "inventory", "pegging")
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order_id, "mengganti roll"):   # PINDAH-1 — rollnya tidak keburu dikirim ke gudang lain di tengahnya
+        return await _ganti_roll(order_id, product_id, payload, request, actor)
+
+
+async def _ganti_roll(order_id: str, product_id: str, payload: SoReallocateIn, request: Request, actor: Dict[str, Any]) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
@@ -672,6 +678,10 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     if not payload.roll_lines:
         raise HTTPException(status_code=400, detail="Pilih minimal satu roll.")
 
+    # PINDAH-1 — roll baris ini yang sedang di jalan tidak bisa dilepas: menggantinya sekarang membuat barisnya memegang lebih dari pesanannya.
+    if jalan := await db.inventory_rolls.find({"reserved_ref.id": order_id, "product_id": product_id, "status": "in_transit_transfer"}, {"_id": 0, "roll_no": 1}).to_list(5):
+        raise HTTPException(status_code=409, detail=(f"Roll {', '.join(str(r['roll_no']) for r in jalan)} masih di jalan antar gudang. "
+                                                     "Tunggu sampai diterima, lalu ganti rollnya."))
     # FIX-3b (STM-OUT-3) — roll yang dipegang = `reserved` ATAU `committed` (SO `approved` sudah meng-commit roll);
     # dulu hanya `reserved` terlihat → roll committed tetap terkunci di luar alokasi (yatim) + reservasi ganda.
     held_status = "committed" if order["status"] == "approved" else "reserved"
@@ -748,12 +758,13 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
                                      extra_filter={"reserved_ref.id": order_id}, extra_set={"reserved_ref": None},
                                      rebuild=False)   # saldo segmen di bawah
         if res_d:   # FIX-3b (B3a SCH-6) — pelepasan Ganti Roll kini bermutasi
-            await db.inventory_movements.insert_one({
-                "id": new_id("mov"), "product_id": product_id, "warehouse_id": r["warehouse_id"],
+            mov = f"gnt_{klaim[_saga.LOCK]['token']}_{r['id']}"      # tetap untuk perbuatan ini
+            await db.inventory_movements.update_one({"id": mov}, {"$setOnInsert": {
+                "id": mov, "product_id": product_id, "warehouse_id": r["warehouse_id"],
                 "owner_entity_id": r["owner_entity_id"], "movement_type": "release_reservation",
                 "quantity": round(float(r.get("length_remaining", 0) or 0), 2), "unit": r.get("unit", "meter"),
                 "lot": r.get("lot", ""), "roll_id": r["id"], "qty_rolls": 1, "source_document": order_id,
-                "timestamp": now_iso(), "note": f"Ganti Roll oleh {actor['name']}"})
+                "timestamp": now_iso(), "note": f"Ganti Roll oleh {actor['name']}"}}, upsert=True)
         segments.add((r["warehouse_id"], r["owner_entity_id"]))
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
     for roll_id, lst in pend_by_roll.items():

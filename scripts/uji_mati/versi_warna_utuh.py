@@ -11,7 +11,7 @@ from alur import *  # noqa: F403
 from mati import kini, tiap_titik
 
 MODE, MATI = sys.argv[1], "mati" in sys.argv[2:]
-ks = [int(x) for x in sys.argv[3].split(",")] if len(sys.argv) > 3 else None
+ks = [int(x) for x in sys.argv[3].split(",")] if MATI and len(sys.argv) > 3 else None
 PT, LAIN, TOKO, GUDANG = "ent_ksc", "ent_47fee513bc4b", "cust_c0209513ccff", "wh_4a0b87e97240"
 PNG = base64.b64encode(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")).decode()
 

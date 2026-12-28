@@ -356,6 +356,7 @@ def _tolak_usang(opts: Dict[str, Any], lines_in: List[Dict[str, Any]], dilihat: 
         raise su.galat_usang(usang, {x["field"]: _angka_baris(kini[x["field"]]) for x in usang})
 
 
+SISANYA = "Sisanya tidak dijalankan: "
 JENIS = "rencana_pemenuhan"   # niatnya di `niat_transaksi` (`services/niat.py`)
 #: Isian rencana yang disimpan di niatnya: cukup untuk diteruskan tanpa menghitung ulang pilihannya.
 _ISI_BARIS = ("product_id", "product_name", "unit", "backorder_qty", "incoming_total", "promise_date", "stock", "stock_roll_ids", "interco", "reorder",
@@ -447,7 +448,7 @@ async def _hentikan(n: Dict[str, Any], sebab: str) -> Optional[Dict[str, Any]]:
             f"stok_{ln['product_id']}", _tercadang(order, ln["product_id"])) + EPS >= ln["stock"] for a, ln in zip(plan, rencana)):
         plan, sebab = rencana, ""             # semuanya sudah jalan sebelum servernya mati, tinggal dicatat
     try:
-        return await _jalankan(n, order, pemutus or n.get("actor") or {}, plan, sebab and f"Sisanya tidak dijalankan: {sebab}.", isi_stok=False)
+        return await _jalankan(n, order, pemutus or n.get("actor") or {}, plan, sebab and f"{SISANYA}{sebab}.", isi_stok=False)
     except FulfillmentError:   # belum ada yang lahir: niatnya sudah ditutup batal
         return None
 
@@ -531,7 +532,7 @@ async def _jalankan(n: Dict[str, Any], order: Dict[str, Any], actor: Dict[str, A
                 raise
             raise FulfillmentError(tolak) from exc
         if not tolak or not done:
-            await _niat.gagal(n, _niat._pesan(exc))
+            await _niat.belum_jadi(n, exc)
             raise
         error = tolak
     if not done:
@@ -582,6 +583,7 @@ async def _tutup_permintaan(n: Dict[str, Any], sebab: str, actor: Dict[str, Any]
     """Permintaan antar-PT rencana ini yang tidak jadi transaksi tidak dibiarkan menunggu di antrean orang lain."""
     from services import internal_request_service as irs
     async for r in db.internal_requests.find({"rencana_ref": {"$regex": f"^{n['id']}:"}, "status": irs.STATUS_SUBMITTED}, {"_id": 0, "id": 1}):
+        sebab = sebab[len(SISANYA):] if sebab.startswith(SISANYA) else sebab      # kalimat keputusannya, bukan kalimat permintaannya
         await irs.tutup_dari_rencana(r["id"], actor, f"Tidak jadi: {sebab}"[:300])
 
 

@@ -87,7 +87,9 @@ async def test_G6C3_yang_masih_dikerjakan_tidak_diambil_alih(klien, h_sales, kep
         await db.sales_returns.update_one({"id": rid}, {"$set": {"saga_lock.started_at": lama}})     # tua, gilirannya dipegang
         r = await klien.post(lanjut, headers=kepala_admin)
         assert r.status_code == 409 and "SAGA_IN_PROGRESS" in r.text, r.text
-        assert (await db.sales_returns.find_one({"id": rid}))["saga_lock"] == {**d["saga_lock"], "started_at": lama}
+        kini = (await db.sales_returns.find_one({"id": rid}))["saga_lock"]
+        assert "sedang dikerjakan orang lain" in kini.pop("error")       # PINDAH-1 — sebab menunggunya terbaca; klaimnya sendiri tidak disentuh
+        assert kini == {**d["saga_lock"], "started_at": lama}
     finally:
         await db[kp.KOLEKSI].delete_one({"_id": so["id"]})
     r = await klien.post(lanjut, headers=kepala_admin)
