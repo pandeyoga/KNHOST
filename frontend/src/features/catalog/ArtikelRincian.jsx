@@ -57,7 +57,7 @@ export default function ArtikelRincian({ family, summary, meta, currentUser, sel
   useEffect(() => {
     const i = selectedId ? hasil.findIndex((x) => x.anggota.some((a) => a.id === selectedId)) : -1;
     if (i >= 0) setSaring((s) => ({ ...s, hal: Math.floor(i / PER_HALAMAN) + 1 }));
-  }, [selectedId, termuat, family.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedId, termuat, family.id]);    
   const satuan = b?.v.base_unit || family.base_unit || "";
 
   const aksi = (k, isi) => {
@@ -93,7 +93,7 @@ export default function ArtikelRincian({ family, summary, meta, currentUser, sel
         </Kotak>
       ) : kosong)}
       {kini === "history" && (() => {
-        const pilih = riwayat || b?.id || INDUK, induk = pilih === INDUK || !semua.some((x) => x.id === pilih);
+        const pilih = riwayat || (b ? b.id : INDUK), induk = pilih === INDUK || !semua.some((x) => x.id === pilih);
         return (
           <Kotak testId="catalog-riwayat" judul="Riwayat perubahan" kanan={<PilihVarian induk semua={semua} nilai={induk ? INDUK : pilih} onPilih={(v) => { setRiwayat(v); if (v !== INDUK) onPilih(v); }} />}>
             {induk && family.catatan_kerja && <p className="mb-3 rounded-[10px] bg-[color:var(--kn-side)] px-3 py-2 text-fs-13 text-kn-text-2" data-testid="catalog-catatan-kerja"><b className="font-semibold text-kn-text">Catatan saat didaftarkan:</b> {family.catatan_kerja}</p>}

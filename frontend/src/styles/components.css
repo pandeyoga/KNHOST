@@ -630,6 +630,8 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .data-table td.tabular-nums, .data-table td.font-mono { white-space: nowrap; }
 .data-table tbody tr:hover { background: var(--kn-action-soft); }
 .data-table td.text-right, .data-table th.text-right { text-align: right; }
+.data-table th.text-center { text-align: center; }
+.rt-urut { display: inline-flex; align-items: center; gap: 4px; color: inherit; }   /* judul kolom yang bisa ditekan */
 
 /* UAT 24 Okt (audit UI, HP 390px) — tabel di layar sempit: GESER HORIZONTAL, bukan diperas.
    Dulu kolom diperas sampai kepala tabel pecah per kata dan nama/isi hilang (≥10 layar).
@@ -828,7 +830,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 /* ── Kepala rincian = satu kartu (`KepalaKartu`): gambar, nama, angka, tombol; tabnya di kaki kartu yang sama. Susunannya mengikuti lebar
       kartunya sendiri, jadi sama benarnya dengan bilah sisi terbuka, tertutup, atau di HP. ── */
 .kn-kepala-rincian { container-type: inline-size; }
-.kn-kepala { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px 16px; padding: 12px 14px; }
+.kn-kepala { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px 14px; padding: 12px 14px; }
 .kn-kepala:has(> .kn-kepala-gambar) { grid-template-columns: auto minmax(190px, 1fr) auto auto; }
 .kn-kepala-gambar { flex: none; width: 76px; height: 76px; overflow: hidden; border: 1px solid var(--kn-divider); border-radius: 10px; }
 button.kn-kepala-gambar { cursor: zoom-in; }
@@ -847,7 +849,7 @@ div.kn-kepala-gambar.is-kosong { border-style: solid; border-color: var(--kn-div
 .kn-angka-sebaris :is(dt, dd) { margin: 0; }
 .kn-angka-sebaris .metric-value { white-space: nowrap; }
 .kn-kepala > .kn-angka-sebaris { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: auto; margin: 0; }
-.kn-kepala > .kn-angka-sebaris > div { margin-left: 0; padding-inline: 16px; }
+.kn-kepala > .kn-angka-sebaris > div { margin-left: 0; padding-inline: 13px; }
 @container (max-width: 1180px) {
   .kn-kepala-aksi .kn-teks-lebar, .kn-kepala-aksi .kn-teks-lebar + svg { display: none; }
   .kn-kepala > .kn-angka-sebaris > div { padding-inline: 11px; }

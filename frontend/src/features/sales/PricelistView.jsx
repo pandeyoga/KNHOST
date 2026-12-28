@@ -20,7 +20,7 @@
  * "Harga per Pelanggan".
  */
 import { useRef, useState } from "react";
-import { RotateCcw, Wand2 } from "lucide-react";
+import { AlertTriangle, Info, RotateCcw, Wand2 } from "lucide-react";
 import { SetPriceModal, HistoryModal } from "./PricelistModals";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
@@ -177,6 +177,16 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   return (
     <>
       <div data-testid="pricelist-view" className="space-y-3">
+        {!loading && (noPriceCount > 0 || summary?.scheduled > 0) && (
+          <div className={`notice-bar !mb-0 ${noPriceCount > 0 ? "warning" : "info"}`}>
+            {noPriceCount > 0 ? <AlertTriangle size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}
+            <span>
+              {noPriceCount > 0 && <span data-testid="pl-noprice-hint">{noPriceCount} produk belum punya harga jual. Isi harganya sebelum dipakai di pesanan atau POS. </span>}
+              {summary?.scheduled > 0 && <span data-testid="pl-kpi-scheduled">{summary.scheduled} harga terjadwal.</span>}
+            </span>
+          </div>
+        )}
+        <ErrorNotice message={error} onDismiss={() => setError("")} testId="pl-error" />
         <ListToolbar testId="pl-bilah" count={<span data-testid="pl-kpi-products">{daftar.total} produk</span>}
           actions={<>
             {canManage && <input ref={berkas} type="file" accept=".csv" className="hidden" data-testid="pl-import-berkas"
@@ -193,13 +203,6 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
             options={[{ key: "", label: "Semua produk", count: summary?.products }, { key: "khusus", label: `Punya harga khusus ${entityName}`, count: summary?.with_entity_price }]} />
           <span data-testid="pl-explainer"><HelpTip text={`Harga global berlaku untuk semua badan usaha. Harga ${entityName} menimpanya hanya untuk badan usaha ini. Pesanan dan POS memakai kolom "Harga yang dipakai".`} /></span>
         </ListToolbar>
-        <ErrorNotice message={error} onDismiss={() => setError("")} testId="pl-error" />
-        {!loading && (noPriceCount > 0 || summary?.scheduled > 0) && (
-          <p className="text-fs-14 text-kn-text-2">
-            {noPriceCount > 0 && <span data-testid="pl-noprice-hint" className="text-kn-warning-text">{noPriceCount} produk belum punya harga jual. Isi harganya sebelum dipakai di pesanan atau POS. </span>}
-            {summary?.scheduled > 0 && <span data-testid="pl-kpi-scheduled">{summary.scheduled} harga terjadwal.</span>}
-          </p>
-        )}
         <ResponsiveTable stickyActions testId="pl" rows={rows} rowKey="product_id" rowTestId={(r) => `pl-row-${r.product_id}`} columns={kolom} what="produk"
           loading={loading} error={daftar.error} onRetry={load} filtered={Boolean(search || onlyOverride)} onReset={() => { setSearch(""); setOnlyOverride(false); }}
           empty="Belum ada produk." onRowClick={setHistoryRow}

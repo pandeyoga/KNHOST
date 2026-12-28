@@ -75,7 +75,7 @@ export default function FamilyDesignBar({ family, canEdit, onChanged }) {
             text="Tanpa desain, kode desain serta kategori pattern & design produk ini kosong di POS dan di Pusat Export, jadi tidak bisa disaring atau dilaporkan per desain." />
         </span>
       )}
-      {canEdit && <button type="button" className="link-button !py-0" data-testid="catalog-family-design-edit" onClick={() => setOpen(true)}>{v ? "Ganti desain" : "Pilih desain"}</button>}
+      {canEdit && <button type="button" className="link-button -my-0.5" data-testid="catalog-family-design-edit" onClick={() => setOpen(true)}>{v ? "Ganti desain" : "Pilih desain"}</button>}
       {open && <PilihDesain family={family} v={v} onClose={() => setOpen(false)} onSelesai={() => { setOpen(false); onChanged?.(); }} />}
     </span>
   );

@@ -85,7 +85,7 @@ export const GenerateVariants = ({ template: asli, bolehWarna = false, onClose, 
       {sumbu.map(a => { const pilih = axes.find(x => x.key === a.key)?.options || [], semua = pilih.length === a.options.length; return (
         <fieldset key={a.key} className="min-w-0">
           <legend data-testid={`generate-label-${a.key}`} className="mb-2 flex w-full flex-wrap items-center gap-x-3 text-fs-13 font-semibold">{a.label}
-            {a.options.length > 5 && <button type="button" className="link-button !py-0" data-testid={`generate-semua-${a.key}`} onClick={() => setAxes(axes.map(x => x.key === a.key ? { ...x, options: semua ? [] : [...a.options] } : x))}>{semua ? "Lepas semua" : "Pilih semua"}</button>}
+            {a.options.length > 5 && <button type="button" className="link-button -my-0.5" data-testid={`generate-semua-${a.key}`} onClick={() => setAxes(axes.map(x => x.key === a.key ? { ...x, options: semua ? [] : [...a.options] } : x))}>{semua ? "Lepas semua" : "Pilih semua"}</button>}
           </legend>
           <div className="flex max-h-44 flex-wrap gap-2 overflow-y-auto">{a.options.map(o => { const selected = pilih.some(x => x.code === o.code); return <button type="button" key={o.code} data-testid={`generate-option-${a.key}-${o.code}`} aria-pressed={selected} onClick={() => toggle(a.key, o)}
             className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border px-3 text-fs-12 font-medium max-sm:min-h-11 ${selected ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-[color:var(--kn-button-border)] bg-white text-kn-text"}`}>{a.key === "color" && o.hex && <TitikWarna hex={o.hex} nama={o.label} ukuran={12} />}{o.label}</button>; })}</div>

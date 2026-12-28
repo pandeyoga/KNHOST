@@ -7,7 +7,7 @@
  * `sendirian` = artikelnya hanya punya satu varian: bagiannya dibagi dua kolom selebar halaman.
  */
 import { useState } from "react";
-import { ChevronRight, Copy, Pencil, Trash2 } from "lucide-react";
+import { ChevronRight, Copy, Info, Pencil, Trash2 } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { AngkaSebaris, Blok, Pasangan, angka } from "../../components/Kotak";
@@ -63,6 +63,7 @@ function BlokStok({ b, satuan, currentUser, className }) {
       {galat && <ErrorNotice message={galat} testId="catalog-stok-galat" />}
       {ajak && (
         <div className="notice-bar info !mb-0 mt-3" data-testid="catalog-minta-barang">
+          <Info size={16} aria-hidden="true" />
           <span>{pt} belum punya {b.v.variant_attrs?.color ? "warna" : "barang"} ini. Barangnya bisa diminta ke {lain ? entityShortById(entities, lain.entity_id, lain.entity_name) : "PT lain"}.</span>
           <span className="kn-notice-actions"><button type="button" data-testid="catalog-minta-barang-buka" onClick={() => setMinta(true)}>Minta barang</button></span>
         </div>
@@ -85,12 +86,12 @@ function BlokKeterangan({ b, satuan, usage, bolehUbah, bolehWarna, currentUser, 
     <Blok judul="Harga dan keterangan" testId="catalog-selected-info" className={className}>
       <Pasangan kelas={kelas} isi={[
         { nama: "Harga jual", testId: "catalog-selected-price", nilai: b.tanpaHarga
-          ? <span className="inline-flex flex-wrap items-baseline gap-x-1.5"><span className="font-semibold text-kn-warning-text">Belum diisi</span>{bolehUbah && <button type="button" className="link-button !py-0" data-testid="catalog-isi-harga" onClick={onIsiHarga}>Isi harga</button>}</span>
+          ? <span className="inline-flex flex-wrap items-baseline gap-x-1.5"><span className="font-semibold text-kn-warning-text">Belum diisi</span>{bolehUbah && <button type="button" className="link-button -my-0.5" data-testid="catalog-isi-harga" onClick={onIsiHarga}>Isi harga</button>}</span>
           : <><b className="font-bold">{formatCurrency(b.harga)}</b> per {satuan}</> },
         { nama: "Dipakai di", nilai: bolehUbah && <MasterUsageText kind="product" info={usage.info} err={usage.err} /> },
         { nama: "Pustaka Warna", testId: "catalog-selected-colors", nilai: v.color_ref ? <ProductColorChip product={v} />
           : (v.variant_attrs?.color || b.hex) && (b.hex ? "Sudah dicocokkan"
-            : <span className="inline-flex flex-wrap items-baseline gap-x-1.5">Belum dicocokkan{cocokkan && <button type="button" className="link-button !py-0" data-testid="catalog-cocokkan" onClick={cocokkan}>Cocokkan</button>}</span>) },
+            : <span className="inline-flex flex-wrap items-baseline gap-x-1.5">Belum dicocokkan{cocokkan && <button type="button" className="link-button -my-0.5" data-testid="catalog-cocokkan" onClick={cocokkan}>Cocokkan</button>}</span>) },
         { nama: "Pemasok", testId: "catalog-selected-pemasok", nilai: b.pemasok },
         { nama: "Versi pemasok", testId: "catalog-selected-supplier-alias", nilai: versi },
         { nama: "Pemenang R&D", nilai: pemasokTampak && v.rnd_supplier && [v.rnd_supplier.name, v.rnd_supplier.contract_number && `kontrak ${v.rnd_supplier.contract_number}`].filter(Boolean).join(", ") },
@@ -121,7 +122,7 @@ export default function VarianRincian({ family, b, meta, currentUser, canPurge, 
             </div>
             <p className="flex items-center gap-1 text-fs-12 text-kn-text-2">
               <code className="min-w-0 break-all font-mono" data-testid="catalog-selected-sku">{b.v.sku}</code>
-              <button type="button" className="link-button !p-0.5 max-sm:min-h-8 max-sm:min-w-8 max-sm:justify-center" aria-label="Salin kode" title="Salin kode" data-testid="catalog-salin-kode" onClick={salin}><Copy size={13} aria-hidden="true" /></button>
+              <button type="button" className="link-button max-sm:min-h-8 max-sm:min-w-8 max-sm:justify-center" aria-label="Salin kode" title="Salin kode" data-testid="catalog-salin-kode" onClick={salin}><Copy size={13} aria-hidden="true" /></button>
             </p>
           </div>
         </div>

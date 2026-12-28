@@ -50,7 +50,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
       if (n !== minta.current) return;
       setMeta(m); setItems(d.items); setTotal(d.total);
     } catch (e) { if (n === minta.current) setError(catalogError(e)); } finally { if (n === minta.current) setLoading(false); }
-  }, [query, page, selectedEntity, filters]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query, page, selectedEntity, filters]);    
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
 
   /** Buka satu artikel. `segar` = muat ulang yang sedang terbuka: yang tampil tidak dikosongkan dulu. */
@@ -97,7 +97,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
 
   const selected = family?.variants.find(v => v.id === selectedId) || family?.variants[0];
   const jenis = modal?.jenis;
-  return <div className="grid grid-cols-[minmax(0,1fr)] gap-3" data-testid="catalog-workspace">
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-3 [&>.notice-bar]:!mb-0" data-testid="catalog-workspace">
     <ErrorNotice message={error} onRetry={() => (family ? refresh() : load())} testId="catalog-error" />
     <OkNotice message={notice} onDismiss={() => setNotice("")} testId="catalog-notice" />
     {!family
@@ -109,7 +109,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
     {["buat", "ubah"].includes(jenis) && <FamilyForm template={jenis === "ubah" ? family : null} bagian={modal.bagian} axisConfig={meta?.variant_axes} currentUser={currentUser} onClose={() => setModal(null)}
       onSaved={async id => { setModal(null); catalogChanged(); if (jenis === "buat") setTab("variants"); await Promise.all([load(), open(id, jenis === "ubah" ? selectedId : "", jenis === "ubah")]); setNotice(jenis === "buat" ? "Artikel tersimpan. Tambahkan warnanya sebagai varian." : "Perubahan artikel tersimpan."); }} />}
     {jenis === "tambah" && family && <GenerateVariants template={family} bolehWarna={!!caps.update} onClose={() => setModal(null)}
-      onDone={r => selesai(`${r.created} varian dibuat${r.skipped ? `, ${r.skipped} kombinasi sudah ada` : ""}.`)} />}
+      onDone={r => selesai(`${r.created} varian dibuat${r.skipped ? `, ${r.skipped} kombinasi sudah ada` : ""}.`, r.variants?.[0]?.id)} />}
     {jenis === "tautkan" && family && <LinkExistingVariant template={family} onClose={() => setModal(null)} onSaved={pid => selesai("SKU tertaut. Kode dan dokumennya tetap.", pid)} />}
     {["varian", "satu"].includes(jenis) && family && <VariantEditor bolehSorot={can(currentUser?.permissions, "etalase", "update")} template={family} product={jenis === "varian" ? selected : null} bagian={modal.bagian} onClose={() => setModal(null)}
       onSaved={pid => selesai("Varian tersimpan.", pid || selectedId)} />}

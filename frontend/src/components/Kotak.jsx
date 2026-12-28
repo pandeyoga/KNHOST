@@ -62,7 +62,7 @@ export function Blok({ judul, kanan, testId, className = "", children }) {
   return (
     <section data-testid={testId} className={`border-t border-kn-divider px-3.5 pb-3 pt-2.5 first:border-t-0 ${className}`}>
       {(judul || kanan) && (
-        <div className="mb-2 flex min-h-6 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+        <div className="mb-1.5 flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
           <h4 className="text-fs-14 font-bold text-kn-text">{judul}</h4>
           {kanan}
         </div>
@@ -130,7 +130,7 @@ export function KolomPasangan({ kolom, testId, children }) {
           </section>
         ))}
       </div>
-      {children && <div className="rt-foot">{children}</div>}
+      {children && <div className="rt-foot !px-3.5">{children}</div>}
     </section>
   );
 }

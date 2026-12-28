@@ -95,7 +95,7 @@ function kolomBuka(cols) {
 function JudulUrut({ kolom, urut, testId }) {
   const aktif = urut.kunci === kolom.key, Panah = urut.naik ? ArrowUp : ArrowDown;
   return (
-    <button type="button" className="inline-flex items-center gap-1 text-inherit" data-testid={testId} title="Urutkan" onClick={() => urut.ubah(kolom.key)}>
+    <button type="button" className="rt-urut" data-testid={testId} title="Urutkan" onClick={() => urut.ubah(kolom.key)}>
       {kolom.header}{aktif && <Panah size={13} aria-hidden="true" />}
     </button>
   );

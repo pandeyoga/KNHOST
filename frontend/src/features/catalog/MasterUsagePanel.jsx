@@ -38,7 +38,7 @@ export function MasterUsageText({ kind, info, err }) {
   if (err) return <span data-testid={`master-usage-error-${kind}`} className="text-kn-danger-text">{err}</span>;
   if (!info) return <span className="text-kn-text-2">…</span>;
   return (
-    <span data-testid={`master-usage-${kind}`} className="[&_button]:-my-2 [&_button]:align-middle">
+    <span data-testid={`master-usage-${kind}`} className="[&_button]:relative [&_button]:top-0.5 [&_button]:-my-2 [&_button]:align-middle">
       {info.refs.length ? info.refs.map((r, i) => <span key={r.collection} data-testid={`master-usage-ref-${r.collection}`}>{Number(r.count).toLocaleString("id-ID")} {kecil(r.label)}{i < info.refs.length - 1 ? ", " : " "}</span>)
         : <span data-testid="master-usage-none">Belum dipakai </span>}
       <HelpTip text={info.policy} testId="master-usage-policy" label="Kebijakan hapus master" />

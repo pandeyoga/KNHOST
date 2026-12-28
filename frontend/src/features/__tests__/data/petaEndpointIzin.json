@@ -126,6 +126,7 @@
 "GET /customer-prices": {"salah_satu": [], "semua": [["pricelist", "view"]]},
 "GET /customer-prices/export": {"salah_satu": [], "semua": [["pricelist", "view"]]},
 "GET /customer-prices/floor": {"salah_satu": [], "semua": [["pricelist", "view"]]},
+"GET /customer-prices/pelanggan": {"salah_satu": [], "semua": [["pricelist", "view"]]},
 "GET /customer-prices/purchase-history": {"salah_satu": [], "semua": [["pricelist", "view"]]},
 "GET /customer-prices/quote": {"salah_satu": [], "semua": [["pricelist", "view"]]},
 "GET /customer-prices/records": {"salah_satu": [], "semua": [["pricelist", "view"]]},

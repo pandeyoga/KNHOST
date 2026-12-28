@@ -26,7 +26,7 @@ export const FamilyInfoTab = ({ family, caps, onUbah, onChanged, summary = null,
   const satuan = family.base_unit || "satuan";
   const kosong = (teks = "Belum diisi", tombol = "", bagian = "") => (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5"><span className="font-normal text-kn-text-2">{teks}</span>
-      {caps.update && tombol && <button type="button" className="link-button !py-0" onClick={() => onUbah(bagian)}>{tombol}</button>}</span>);
+      {caps.update && tombol && <button type="button" className="link-button -my-0.5" onClick={() => onUbah(bagian)}>{tombol}</button>}</span>);
   const ukuran = (k) => { const u = ukuranKain(family, k); return u.teks ? <>{u.teks}{u.perkiraan && <span className="text-kn-warning-text" title="Angka bawaan saat didaftarkan, belum diukur"> (perkiraan)</span>}</> : kosong("Belum diisi", "Isi", "bahan"); };
   const pemasok = canSeeSupplier(currentUser) ? (family.pemasok || []).map((p) => p.nama).join(", ") || family.supplier : "";
   const kodePemasok = canSeeSupplier(currentUser) ? (family.pemasok || []).map((p) => p.kode).filter(Boolean).join(", ") || (/-([LI])-([A-Z0-9]{3})$/.exec(family.sku_prefix || "") || [])[2] : "";
@@ -67,7 +67,7 @@ export const FamilyInfoTab = ({ family, caps, onUbah, onChanged, summary = null,
   ];
   return (
     <KolomPasangan testId="catalog-info-tab" kolom={[{ judul: "Kain", ikon: Layers3, isi: kain }, { judul: "Asal", ikon: Truck, isi: asal }, { judul: "Harga dan penjualan", ikon: Wallet, isi: harga }]}>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-fs-13">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-13">
         <b className="font-semibold" data-testid="family-description-title">Keterangan untuk pelanggan</b>
         <span data-testid="family-description-text" className={`min-w-0 max-w-[90ch] whitespace-pre-wrap break-words ${family.description ? "" : "text-kn-text-2"}`}>{family.description || "belum ditulis"}</span>
         {caps.update && <Tulis ada={!!family.description} onClick={() => onUbah("deskripsi")} />}

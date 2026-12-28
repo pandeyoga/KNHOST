@@ -36,7 +36,7 @@ export default function KepalaArtikel({ family, caps, summary, jumlah, mutu, onB
     const u = ukuranKain(family, kunci);
     if (!u.teks && !caps.update) return null;
     return { nama, testId, nilai: u.teks || belum, awas: true,
-      ket: u.teks ? u.perkiraan && "perkiraan" : <button type="button" className="link-button !p-0" onClick={() => onAksi("ubah", "bahan")}>Isi</button> };
+      ket: u.teks ? u.perkiraan && "perkiraan" : <button type="button" className="link-button -mx-1 -my-0.5" onClick={() => onAksi("ubah", "bahan")}>Isi</button> };
   };
   return (
     <>

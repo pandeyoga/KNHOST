@@ -48,10 +48,10 @@ beforeEach(() => {
   mockGet.mockImplementation((url) => Promise.resolve({ data: jawab(url) }));
 });
 let roots = [];
-afterEach(async () => { for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = ""; delete window.matchMedia; });   // eslint-disable-line no-await-in-loop
+afterEach(async () => { for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = ""; delete window.matchMedia; });    
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 const teks = (id) => (q(id)?.textContent || "").replace(/\s+/g, " ").trim();
-const tunggu = async (ms = 0) => { for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, ms / 4)); }); };   // eslint-disable-line no-await-in-loop
+const tunggu = async (ms = 0) => { for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, ms / 4)); }); };    
 const klik = async (id) => { await act(async () => { q(id).click(); }); await tunggu(); };
 const ketik = async (id, v) => { await act(async () => { const el = q(id); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }); await tunggu(); };
 const tampil = async (el) => {
@@ -158,7 +158,7 @@ describe("rincian artikel", () => {
   test("satu varian: tanpa daftar; tanpa varian: ajakan menambah", async () => {
     induk = artikel({ variants: [varian("43", 0)] }); await buka();
     expect(q("catalog-varian")).toBeNull(); expect(teks("catalog-selected-name")).toBe("Warna 43");
-    for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = "";   // eslint-disable-line no-await-in-loop
+    for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = "";    
     induk = artikel({ variants: [] }); await buka();
     expect(teks("catalog-detail-empty")).toContain("belum punya varian");
     await klik("catalog-detail-empty-action"); expect(q("generate")).not.toBeNull();
@@ -181,7 +181,7 @@ describe("Tambah varian: warna baru sekaligus", () => {
     await tampil(<GenerateVariants template={artikel()} bolehWarna onClose={() => {}} onDone={onDone} />);
     expect(q("generate-submit").disabled).toBe(true); expect(teks("generate-submit")).toBe("Semua kombinasi sudah ada");
     await klik("generate-tambah-warna"); await tunggu();
-    for (const i of ENAM) await klik(`axis-color-pick-c${i}`);   // eslint-disable-line no-await-in-loop
+    for (const i of ENAM) await klik(`axis-color-pick-c${i}`);    
     expect(teks("generate-count")).toBe("6 kombinasi baru"); expect(teks("generate-preview-sku-0")).toBe(`${KODE}-016-A`);
   };
   const simpanInduk = () => mockPatch.mockImplementation((_u, d) => Promise.resolve({ data: { ...artikel(), axes: d.axes } }));

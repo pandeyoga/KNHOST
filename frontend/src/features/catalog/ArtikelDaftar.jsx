@@ -76,7 +76,7 @@ export default function ArtikelDaftar({ daftar, caps, canExport, tools, supplier
   const unduhSemua = async () => {
     const semua = [], saringan = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
     for (;;) {
-      const d = await catalogApi.list({ search: query, offset: semua.length, limit: 500, paginate: true, ...saringan });   // eslint-disable-line no-await-in-loop
+      const d = await catalogApi.list({ search: query, offset: semua.length, limit: 500, paginate: true, ...saringan });    
       semua.push(...d.items);
       if (!d.items.length || semua.length >= d.total) return semua;
     }
@@ -84,7 +84,7 @@ export default function ArtikelDaftar({ daftar, caps, canExport, tools, supplier
   const pager = total > 0 && (
     <PaginationBar testId="catalog-pager" label="produk" page={page + 1} pageSize={PER_HALAMAN_ARTIKEL} total={total} hasMore={(page + 1) * PER_HALAMAN_ARTIKEL < total} loading={loading}
       onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)}
-      exportConfig={canExport ? { columns: KOLOM_UNDUH, rows: items, filename: "produk", fetchAll: unduhSemua } : undefined} />
+      exportSpec={canExport ? { tabel: true } : null} exportConfig={canExport ? { columns: KOLOM_UNDUH, rows: items, filename: "produk", fetchAll: unduhSemua } : undefined} />
   );
   return (
     <>

@@ -70,15 +70,15 @@ export default function VarianDaftar({ induk, semua, hasil, saring, onSaring, ke
         </span>
       );
     } },
-    { key: "kode", header: "Kode", mobile: "subtitle", priority: 1, lebar: 170, render: (b) => <span className="text-kn-text-2" title={b.v.sku}>{b.kode}</span> },
+    { key: "kode", header: "Kode", mobile: "subtitle", priority: 1, lebar: 170, render: (b) => <span className="text-kn-text-2" title={b.v.sku}>{b.kode}{b.termuat && <span className="sm:hidden">, {formatQty(b.jumlah)} {satuan}</span>}</span> },
     adaPemasok && { key: "pemasok", header: bernama ? "Pemasok" : "Versi", priority: 1, lebar: 120, render: (b) => <span data-testid={`catalog-variant-pemasok-${b.id}`}>{b.pemasok || "—"}</span> },
-    banyakMutu && { key: "mutu", header: "Grade", priority: 2, render: (b) => b.mutu || "—" },
+    banyakMutu && { key: "mutu", header: "Grade", priority: 2, mobile: "hidden", render: (b) => b.mutu || "—" },
     ...sumbuTambahan(induk, semua).map((s) => ({ key: `sumbu-${s.kunci}`, header: s.nama, priority: 4, lebar: 110, render: s.isi })),
     { key: "roll", header: "Roll", align: "right", mobile: "amount", tetap: true, bisaUrut: true, render: (b) => (b.termuat || !memuat
       ? <b className="font-semibold" data-testid={`catalog-variant-stock-${b.id}`}>{formatQty(b.roll)}<span className="sm:hidden"> roll</span></b> : "…") },
-    { key: "jumlah", header: Huruf(satuan), align: "right", bisaUrut: true, priority: 2, render: (b) => (b.termuat || !memuat ? formatQty(b.jumlah) : "…") },
-    { key: "harga", header: `Harga per ${satuan || "satuan"}`, mobileLabel: "Harga", align: "right", bisaUrut: true, priority: 1, render: (b) => <Harga b={b} /> },
-    { key: "foto", header: "Foto", align: "center", priority: 3, render: (b) => (b.foto
+    { key: "jumlah", header: Huruf(satuan), align: "right", mobile: "hidden", bisaUrut: true, priority: 2, render: (b) => (b.termuat || !memuat ? formatQty(b.jumlah) : "…") },
+    { key: "harga", header: `Harga per ${satuan || "satuan"}`, align: "right", bisaUrut: true, priority: 1, mobile: "badge", render: (b) => <span className="max-sm:text-fs-14"><Harga b={b} /></span> },
+    { key: "foto", header: "Foto", align: "center", priority: 3, mobile: "hidden", render: (b) => (b.foto
       ? <span className="inline-flex items-center gap-1 text-kn-action" title={`${b.foto} foto`}><Image size={15} aria-hidden="true" />{b.foto}</span>
       : <span className="inline-flex text-kn-text-2" title="Tanpa foto"><ImageOff size={15} aria-hidden="true" /><span className="sr-only">Tanpa foto</span></span>) },
   ].filter(Boolean);
@@ -102,6 +102,7 @@ export default function VarianDaftar({ induk, semua, hasil, saring, onSaring, ke
           <PaginationBar testId="catalog-variant-pager" label="varian" page={hal} pageSize={PER_HALAMAN} total={hasil.length} hasMore={hal < halaman}
             onPrev={() => onSaring({ ...saring, hal: hal - 1 })} onNext={() => onSaring({ ...saring, hal: hal + 1 })}
             onFirst={halaman > 3 ? () => onSaring({ ...saring, hal: 1 }) : undefined} onLast={halaman > 3 ? () => onSaring({ ...saring, hal: halaman }) : undefined}
+            exportSpec={bolehUnduh ? { tabel: true } : null}
             exportConfig={bolehUnduh ? { columns: kolomUnduh(satuan, bernama), rows: baris, fetchAll: async () => hasil, filename: `varian-${induk.name}` } : undefined} />
         )} />
     </div>

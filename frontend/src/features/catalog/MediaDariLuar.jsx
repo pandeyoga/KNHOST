@@ -51,7 +51,7 @@ export function AmbilDesain({ product, onClose, onKirim }) {
     axios.get(`${API}/design-gallery`).then((r) => { if (hidup) setDesigns((r.data || []).filter((d) => d.status === "approved")); })
       .catch((e) => { if (hidup) { setDesigns([]); setError(catalogError(e)); } });
     return () => { hidup = false; };
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);    
   const design = (designs || []).find((d) => d.id === designId);
   const berkas = (design?.files || []).filter((f) => !f.ai?.demo && f.content_type?.startsWith("image/"));
   return (
