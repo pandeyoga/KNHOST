@@ -38,7 +38,7 @@ export default function PilihGudang({ gudangIds, onPilih, segar }) {
           { key: "nama", header: "Gudang", mobile: "title", render: (g) => <b>{g.nama}</b> },
           { key: "kota", header: "Kota", mobile: "subtitle", priority: 2 },
           { key: "belum", header: "Belum punya rak", align: "right", render: (g) => { const n = g.roll_belum_dirak - (g.roll_tak_terdaftar || 0); return <span className={n ? "font-semibold text-kn-warning-text" : ""}>{roll(n)}</span>; } },
-          { key: "terisi", header: "Kotak terisi", align: "right", render: (g) => (g.rak_total ? `${formatQty(g.rak_terisi)} dari ${formatQty(g.rak_total)}` : <StatusBadge tone="neutral">Rak belum dibuat</StatusBadge>) },
+          { key: "terisi", header: "Rak terisi", align: "right", render: (g) => (g.rak_total ? `${formatQty(g.rak_terisi)} dari ${formatQty(g.rak_total)}` : <StatusBadge tone="neutral">Rak belum dibuat</StatusBadge>) },
           { key: "isi", header: "Isi gudang", align: "right", mobile: "amount", render: (g) => roll(g.roll_total) },
         ]} />
     </div>

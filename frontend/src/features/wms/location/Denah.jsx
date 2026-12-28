@@ -68,7 +68,7 @@ export default function Denah({ pohon, tanda = [], pos = null, pilih = {}, sorot
   return (
     <div ref={wadah} className="min-w-0 overflow-x-auto" data-testid="lp-denah">
       <div ref={grid} className="kn-denah" data-atur={atur ? "" : undefined}
-        style={{ gridTemplateColumns: `repeat(${kolom}, minmax(${atur ? 46 : 36}px, ${atur ? "1fr" : "96px"}))`, gridTemplateRows: `repeat(${d.tinggi + (atur ? 4 : 0)}, ${TINGGI_PETAK}px)` }}>
+        style={{ gridTemplateColumns: `repeat(${kolom}, minmax(${atur ? 46 : 42}px, ${atur ? "1fr" : "96px"}))`, gridTemplateRows: `repeat(${d.tinggi + (atur ? 4 : 0)}, ${TINGGI_PETAK}px)` }}>
         {d.baris.map((b) => {
           const z = pohon.find((x) => x.id === b.id), ids = z.lemari.map((r) => r.id);
           return [
