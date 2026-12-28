@@ -173,7 +173,9 @@ export default function POAmendModal({
     setLocalErr("");
   }
 
+  const gantiKe = useRef(0);   // jawaban untuk pemasok yang sudah diganti lagi tidak dipakai
   async function handleSupplierSelect(v) {
+    gantiKe.current += 1; const ke = gantiKe.current;
     const pajakBaru = v === supplierId ? null : v === (po.supplier_id || "") ? { tax_mode: awal.taxMode, note: "" } : hasReceipt ? null : cariPajak({ pemasok: v, pt: po.entity_id });
     if (v) {
       const s = suppliers.find((x) => x.id === v);
@@ -193,6 +195,7 @@ export default function POAmendModal({
     const barangBaruIni = newItem.product_id ? lepasHarga(newItem) : null;
     if (barangBaruIni) setNewItem(barangBaruIni);
     const p = await pajakBaru;   // pilihan "Tanpa PPN" juga milik pemasoknya
+    if (ke !== gantiKe.current) return;
     if (p) { setTaxMode(p.tax_mode); setPajakNote(p.note); }
     const dasar = dasarHarga(p ? p.tax_mode : taxMode);
     if (v && cari.length) isiUlang(cari, v, dasar);

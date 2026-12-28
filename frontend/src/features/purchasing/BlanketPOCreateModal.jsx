@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
@@ -32,6 +32,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   const [paymentTermCode, setPaymentTermCode] = useState("");
   const [taxMode, setTaxMode] = useState("");
   const [pajak, setPajak] = useState(PAJAK_KOSONG);   // PPN pemasoknya selama belum dipilih orang
+  const gantiKe = useRef(0);
   const [priceIncl, setPriceIncl] = useState("");   // "" ikut config | "yes" | "no"; satu kontrak satu dasar PPN
   const [ppnDipilih, setPpnDipilih] = useState(false);   // dipilih orang, bukan ikut sumber harga barang pertamanya
   const [paymentTerms, setPaymentTerms] = useState([]);
@@ -102,7 +103,8 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
     // Harga dan dasar PPN pemasok lama dilepas; yang diketik orang tetap.
     const ppn = ppnDipilih || rows.some((r) => r.diketik) ? priceIncl : "";
     setPriceIncl(ppn); setTaxMode(""); setPajak(PAJAK_KOSONG);
-    cariPajak({ pemasok: v, pt: selectedEntity }).then(setPajak);
+    gantiKe.current += 1; const ke = gantiKe.current;   // jawaban untuk pemasok yang sudah diganti lagi tidak dipakai
+    cariPajak({ pemasok: v, pt: selectedEntity }).then((p) => { if (ke === gantiKe.current) setPajak(p); });
     setRows((rs) => rs.map((r) => (r.diketik ? { ...r, asal: null } : { ...r, contract_price: "", asal: null })));
     if (v) {
       const s = suppliers.find((x) => x.id === v);
