@@ -26,7 +26,7 @@ ALASAN: Dict[str, str] = {
     "services/makloon_kiriman_service.py._konsumsi": MITRA,
     "services/stock_bucket_service.py.consume_subcon_by_ref": MITRA,
     "services/production_service.py.reverse_operation": KUNCI,
-    "services/purchase_return_service.py._tuntaskan_batal": KUNCI,
+    "services/purchase_return_service.py._urungkan": KUNCI,
     "services/repair_order_service.py._ganti_barang": KUNCI,
     "services/repair_order_service.py._terapkan_hasil": KUNCI,
     "services/return_cutloss_split_service.py._potongan": KUNCI,
