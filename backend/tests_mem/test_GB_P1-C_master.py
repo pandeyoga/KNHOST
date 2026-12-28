@@ -1,5 +1,6 @@
 """P1-C — setiap master yang memuat uang memakai pintu yang sama (`services/simpan_usang.py`): SKU, induk artikel, mitra makloon,
-kontrak, harga per PT, harga pelanggan, rekening perusahaan, pemasok non-produk, barang pemasok, karyawan. Satu tabel, empat keadaan."""
+kontrak, harga per PT, harga pelanggan, rekening perusahaan, pemasok non-produk, barang pemasok, karyawan, dan Master per PT (termin,
+kategori beban). Satu tabel, empat keadaan."""
 import asyncio
 
 import pytest
@@ -38,6 +39,9 @@ def _dok():
         "supplier_items": {"id": "si_u", "supplier_id": "sup_u", "product_id": "prod_u", "sku": "USG-1", "supplier_sku": "TX-U", "conv_factor": 1.0, "last_price": 30_000.0,
                            "currency": "IDR", "moq": 0.0, "notes": "", **CAP},
         "hr_employees": {"id": "emp_u", "name": "Karyawan Usang", "bank_name": "BCA", "bank_acc_no": "555", "bank_acc_name": "Karyawan", "phone": "0811", "notes": "", **CAP},
+        "payment_terms": {"id": "pterm_u", "code": "USG30", "name": "Tempo Usang", "type": "credit", "net_days": 30, "dp_percent": 0, "installment_count": 0,
+                          "sort": 99, "active": True, "notes": "", **CAP},
+        "expense_categories": {"id": "excat_u", "code": "USANG", "label": "Beban Usang", "account_code": "6-4000", "sort": 99, "active": True, "notes": "", **CAP},
     }
 
 
@@ -52,6 +56,9 @@ MASTER = [
     ("/api/expense-vendors/sup_u", "suppliers", "bank", _rek("222"), _rek("333"), "notes", "catatan", False),
     ("/api/supplier-items/si_u", "supplier_items", "last_price", 31_000, 29_000, "notes", "catatan", False),
     ("/api/hr/employees/emp_u", "hr_employees", "bank_acc_no", "777", "888", "phone", "0899", True),
+    # Master per PT menggantikan cara ubah termin dan kategori beban yang lama (PP-02).
+    ("/api/entity-masters/payment-terms/pterm_u", "payment_terms", "net_days", 1_234, 2_345, "notes", "catatan", True),
+    ("/api/entity-masters/expense-categories/excat_u", "expense_categories", "account_code", "6-4900", "6-4100", "notes", "catatan", True),
 ]
 tiap_master = pytest.mark.parametrize("jalur,koleksi,uang,a,b,lain,isi_lain,bungkus", MASTER, ids=[m[1] for m in MASTER])
 

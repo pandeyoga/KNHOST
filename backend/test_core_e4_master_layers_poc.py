@@ -194,7 +194,8 @@ def main() -> int:
     print("\n── 3. Nilai override menang; daftar efektif tidak pernah kembar ──")
     new_days = base_days + 15
     r = admin.patch(f"{BASE}/api/entity-masters/payment-terms/{ovr['id']}",
-                    json={"data": {"net_days": new_days, "name": f"NET30 khusus {b_name}"}},
+                    json={"data": {"net_days": new_days, "name": f"NET30 khusus {b_name}"},
+                          "dilihat": {"net_days": ovr.get("net_days"), "name": ovr.get("name")}},   # PP-02
                     headers=h(b_id), timeout=30)
     ok(r.status_code == 200, f"ubah override menjadi net_days={new_days} → 200",
        f"dapat {r.status_code}: {r.text[:200]}")
@@ -275,7 +276,8 @@ def main() -> int:
             CLEANUP.append(("expense_categories", cat_ovr["id"]))
             akun = "6-4900" if cat_glob.get("account_code") != "6-4900" else "6-4100"   # PP-02: hanya akun beban yang ada di bagan
             admin.patch(f"{BASE}/api/entity-masters/expense-categories/{cat_ovr['id']}",
-                        json={"data": {"account_code": akun}}, headers=h(b_id), timeout=30)
+                        json={"data": {"account_code": akun}, "dilihat": {"account_code": cat_ovr.get("account_code")}},
+                        headers=h(b_id), timeout=30)
             eff_cat_b = find(effective(admin, "expense-categories", b_id),
                              "code", cat_glob.get("code"))
             eff_cat_a = find(effective(admin, "expense-categories", a_id),

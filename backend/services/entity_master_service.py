@@ -31,7 +31,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import EntityContext, assert_write_entity
-from services import baca_sekali
+from services import baca_sekali, simpan_usang
 
 # Nilai field entitas yang dianggap GLOBAL. `""`/`None` ditoleransi karena data
 # demo/lama pernah menulis kosong sebelum migrasi E4b berjalan.
@@ -645,8 +645,10 @@ async def _assert_termin_aman(doc: Dict[str, Any], upd: Dict[str, Any]) -> None:
                 "Pengaturan, baru nonaktifkan."))
 
 
-async def patch(kind: str, doc_id: str, data: Dict[str, Any],
-                ctx: EntityContext) -> Dict[str, Any]:
+async def patch(kind: str, doc_id: str, data: Dict[str, Any], ctx: EntityContext, *,
+                dilihat: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(baris sesudah disimpan, isian yang benar-benar ditulis). `dilihat` = nilai isian itu saat layarnya dibuka (PP-02): isian yang
+    sudah diganti orang lain → 409, dan yang tidak diubah penyimpannya tidak ikut mengembalikan nilai lama."""
     s = spec(kind)
     if not s.manage:
         raise HTTPException(status_code=400,
@@ -656,16 +658,21 @@ async def patch(kind: str, doc_id: str, data: Dict[str, Any],
     upd = {k: v for k, v in (data or {}).items() if k in s.fields}
     if not upd:
         raise HTTPException(status_code=422, detail="Tidak ada field yang bisa diubah.")
+    upd = await simpan_usang.periksa(doc, upd, dilihat, uang=("net_days", "dp_percent", "installment_count", "account_code"),
+                                     nol_bermakna=("net_days",))   # tempo 0 hari = tunai, kosong = belum diatur
+    if not upd:   # yang dikirim tidak diubah penyimpannya
+        return await _tampil(s, doc, ctx), {}
     upd = await _validasi(s, upd, doc.get("entity_id") or GLOBAL_ID, lama=doc)
     if s.key_field in upd and upd[s.key_field] != doc.get(s.key_field):
         await _assert_key_free(s, upd[s.key_field],
                                doc.get("entity_id") or GLOBAL_ID, exclude_id=doc_id)
     await _assert_deactivation_safe(s, doc, upd)
-    upd["updated_at"] = now_iso()
-    await db[s.collection].update_one({"id": doc_id}, {"$set": upd})
-    names = await _entity_names()
-    return decorate({**doc, **upd}, s, ctx.active_entity_id, names,
-                    bool(getattr(ctx, "view_all", False)))
+    baru = await simpan_usang.tulis_isian(s.collection, doc, {**upd, "updated_at": now_iso()})
+    return await _tampil(s, baru, ctx), upd
+
+
+async def _tampil(s: MasterSpec, doc: Dict[str, Any], ctx: EntityContext) -> Dict[str, Any]:
+    return decorate(doc, s, ctx.active_entity_id, await _entity_names(), bool(getattr(ctx, "view_all", False)))
 
 
 async def override(kind: str, doc_id: str, ctx: EntityContext) -> Dict[str, Any]:
