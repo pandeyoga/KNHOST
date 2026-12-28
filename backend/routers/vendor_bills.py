@@ -4,7 +4,8 @@ Koleksi kanonik: `vendor_bills` (prefix vbill_). AP berbasis bill *posted*.
 Lifecycle: draft → pending_approval → posted → paid (+ cancelled).
 """
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, require_any_permission, current_user, audit
@@ -15,9 +16,10 @@ from schemas import VendorBillCreate, VendorBillPaymentCreate, VendorBillDecisio
 from services import gl_service
 from services import pintu_status
 from services import isi_tagihan as isi
+from services import lampiran_tagihan as lampiran
 from services import tagihan_po_service as tps
 from services import vendor_kind as vk
-from services.vendor_bill_service import AP_AGING_KEYS, ap_aging_bucket, bill_financials, build_billing_context, grir_fields
+from services.vendor_bill_service import AP_AGING_KEYS, ap_aging_bucket, bill_financials, grir_fields
 from request_context import active_entity_or
 
 router = APIRouter(prefix="/api")
@@ -71,25 +73,13 @@ async def _izin_jenis(actor: Dict[str, Any], bill: Optional[Dict[str, Any]], aks
 
 @router.get("/purchase-orders/{po_id}/billing-context")
 async def po_billing_context(po_id: str, request: Request) -> Dict[str, Any]:
-    """Konteks penagihan PO untuk membuat Vendor Bill (ordered/received/billed/billable)."""
+    """Isian form tagihan dari satu PO: sisa yang bisa ditagih, diskon, cara PPN, termin, satuan, dan batas selisih yang dipakai server."""
     await require_permission(request, "vendor_bill", "view")
     po = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
     await guard_doc(request, "purchase_orders", po, strict=False)   # P18 AUTH-02 IDOR
-    ctx = await build_billing_context(po)
-    # S2 (pelatihan 18 Nov) — ambang 3-way yang SAMA dengan server (termasuk ambang rupiah kontrabon) untuk pratinjau
-    # form: dulu layar memakai % saja → selisih kecil (≤ ambang rupiah) tampil "perlu persetujuan"/"lebih tagih" padahal
-    # server memposting langsung / meminta persetujuan.
-    # PP-12 — ditambah batas rupiah terbesar, aturan PPN hari ini, dan NPWP/status PKP pemasok menurut datanya sekarang.
-    ent = po.get("entity_id") or ""
-    a, p = await isi.ambang(ent), await isi.pihak(po.get("supplier_id") or "")
-    ctx["tolerances"] = {"qty_pct": a["jumlah_pct"], "price_pct": a["harga_pct"], "value_rp": a["abaikan_rp"],
-                         "max_rp": a["paling_besar_rp"]}
-    ctx["ppn"] = await isi.aturan_ppn_layar(ent, p, po.get("tax_mode") or "", po.get("ppn_mode") or "")
-    ctx["supplier_npwp"] = p.get("npwp") or ctx["supplier_npwp"]
-    ctx["wajib_lampiran"] = await isi.wajib_lampiran(ent)
-    return ctx
+    return await tps.konteks(po)
 
 
 # ── Payables summary (AP berbasis bill) — STATIC sebelum route /{id} ──────────
@@ -408,6 +398,40 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
         if payload.submit_now:
             return await _do_submit(bill["id"], actor, locked=True)
         return _hydrate(safe_doc(bill))
+
+
+# ── Lampiran bukti (PP-12, PG-1127) — semua jenis tagihan; tagihan biaya juga lewat `/expense-bills/{id}/attachments` ──
+
+async def _tagihan_lampiran(request: Request, bill_id: str, aksi: str) -> tuple:
+    """(tagihan, pelaku). Izin per jenis tagihannya; tagihan kampanye juga boleh dilengkapi pembuatnya di Pemasaran."""
+    actor = await current_user(request)
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
+    await guard_doc(request, "vendor_bills", bill, not_found="Tagihan tidak ditemukan")
+    from dependencies import has_permission
+    if not (bill.get("bill_type") == "campaign_expense" and await has_permission(actor, "marketing", "view" if aksi == "view" else "update")):
+        await _izin_jenis(actor, bill, aksi)
+    return bill, actor
+
+
+@router.post("/vendor-bills/{bill_id}/attachments")
+async def upload_vendor_bill_attachment(bill_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
+    """Unggah bukti tagihan (faktur, nota, foto) selama tagihannya belum disahkan."""
+    bill, actor = await _tagihan_lampiran(request, bill_id, "update")
+    return await lampiran.tambah(bill, file.filename or "", file.content_type or "", await file.read(), actor)
+
+
+@router.get("/vendor-bills/{bill_id}/attachments/{att_id}")
+async def get_vendor_bill_attachment(bill_id: str, att_id: str, request: Request, download: bool = False) -> Response:
+    bill, _actor = await _tagihan_lampiran(request, bill_id, "view")
+    att, data = await lampiran.ambil(bill, att_id)
+    from services.return_attachment_service import kepala_berkas
+    return Response(content=data, media_type=att.get("content_type") or "application/octet-stream", headers=kepala_berkas(att, download))
+
+
+@router.delete("/vendor-bills/{bill_id}/attachments/{att_id}")
+async def delete_vendor_bill_attachment(bill_id: str, att_id: str, request: Request) -> Dict[str, Any]:
+    bill, actor = await _tagihan_lampiran(request, bill_id, "update")
+    return await lampiran.hapus(bill, att_id, actor)
 
 
 # ── Submit / approve / reject ─────────────────────────────────────────────────

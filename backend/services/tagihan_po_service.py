@@ -17,8 +17,8 @@ from services import isi_tagihan as isi
 from services.vendor_bill_service import ensure_line_ids, next_bill_number, po_line_id
 
 BELUM_BISA = ("waiting_approval", "rejected", "cancelled")
-#: Label Riwayat (A2, pelatihan 18 Nov) dalam kata sehari-hari.
-LABEL_COCOK = {"matched": "cocok dengan PO dan barang diterima", "warning": "ada selisih, perlu disetujui", "blocked": "melebihi barang yang diterima"}
+#: Label Riwayat (A2, pelatihan 18 Nov).
+LABEL_COCOK = {"matched": "cocok bersih", "warning": "ada selisih (perlu persetujuan)", "blocked": "lebih tagih"}
 
 
 @asynccontextmanager
@@ -84,6 +84,33 @@ def _cari_baris(po: Dict[str, Any], line: Any) -> Tuple[int, Dict[str, Any]]:
     if len(cands) > 1:
         raise isi.tolak(f"Barang {cands[0][1].get('product_name') or line.product_id} ada di {len(cands)} baris PO. Pilih baris PO yang ditagih.")
     return cands[0]
+
+
+#: Satuan yang lazim di faktur kain dan benang; hanya yang bisa diubah ke satuan PO-nya yang ditawarkan.
+SATUAN_FAKTUR = ("yard", "meter", "kg")
+
+
+async def konteks(po: Dict[str, Any]) -> Dict[str, Any]:
+    """Isian form tagihan untuk satu PO. Batas selisih, aturan PPN, dan harga pembandingnya sama dengan yang dipakai server saat disimpan,
+    jadi perkiraan di layar tidak berbeda dari hasilnya (S2, pelatihan 18 Nov)."""
+    from services import uom_service as u
+    from services.vendor_bill_service import build_billing_context
+    ctx = await build_billing_context(po)
+    ent = po.get("entity_id") or ""
+    a, p = await isi.ambang(ent), await isi.pihak(po.get("supplier_id") or "")
+    ctx["tolerances"] = {"qty_pct": a["jumlah_pct"], "price_pct": a["harga_pct"], "value_rp": a["abaikan_rp"], "max_rp": a["paling_besar_rp"]}
+    ctx["ppn"] = await isi.aturan_ppn_layar(ent, p, po.get("tax_mode") or "", po.get("ppn_mode") or "")
+    ctx["supplier_npwp"] = p.get("npwp") or ctx["supplier_npwp"]
+    ctx["wajib_lampiran"] = await isi.wajib_lampiran(ent)
+    tetap = await u.load_fixed_factors()
+    barang = {x["id"]: x async for x in db.products.find({"id": {"$in": [i.get("product_id") for i in ctx["items"]]}}, {"_id": 0})}
+    for it in ctx["items"]:
+        it["satuan"] = [{"unit": it["unit"], "faktor": 1.0}]
+        for s in SATUAN_FAKTUR:
+            f = u.resolve_factor(barang.get(it["product_id"]) or {}, s, it["unit"], tetap)
+            if f and u._norm(s) != u._norm(it["unit"]):   # noqa: SLF001
+                it["satuan"].append({"unit": s, "faktor": float(f["factor"])})
+    return ctx
 
 
 async def _ke_satuan_po(it: Dict[str, Any], qty: float, satuan: str) -> Tuple[float, str]:
@@ -170,7 +197,7 @@ async def susun(payload: Any, pos: List[Dict[str, Any]], actor: Dict[str, Any], 
         "created_by": nama, "created_by_id": actor.get("id", ""), "created_at": now_iso(), "updated_at": now_iso()}
     bill.update(kolom_cocok(await isi.cocokkan_po(bill, sertakan_po=per_id)))
     bill["timeline"] = [timeline_entry("created", "Tagihan pemasok dibuat", nama,
-                                       f"{len(bill['items'])} barang · {rupiah(bill['grand_total'])} · {LABEL_COCOK[bill['match_status']]}")]
+                                       f"{len(bill['items'])} barang · {rupiah(bill['grand_total'])} · 3-way match: {LABEL_COCOK[bill['match_status']]}")]
     return bill
 
 
@@ -205,7 +232,7 @@ def pesan_melebihi(bill: Dict[str, Any], *, draf: bool = False) -> str:
         return (f"Barangnya belum diterima gudang, jadi belum menjadi hutang ({rinci}). {simpan} Bila pemasok minta dibayar di muka, catat lewat "
                 "Uang Muka Pemasok.")
     ubah = ("Bila jumlahnya memang salah, batalkan draf ini lalu buat tagihan baru." if draf else "Bila jumlahnya salah, betulkan lalu kirim lagi.")
-    return f"Yang ditagih melebihi barang yang diterima ({rinci}). {ubah} Bila sisanya belum datang: {simpan[0].lower()}{simpan[1:]}"
+    return f"Tagihan ini lebih tagih dari barang yang diterima ({rinci}). {ubah} Bila sisanya belum datang: {simpan[0].lower()}{simpan[1:]}"
 
 
 async def simpan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:

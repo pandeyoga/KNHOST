@@ -1106,6 +1106,8 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
         if coll == "vendor_bills":   # PP-12 (PG-1109, A18) — selisih dengan PO/penerimaan tampil di semua pintu sebelum disetujui
             from services.isi_tagihan import teks_selisih
             row["peringatan"] = teks_selisih(d)
+            if row["peringatan"] and row["peringatan"] not in row["note"]:
+                row["note"] = " · ".join(x for x in (row["peringatan"], row["note"]) if x)
         if d.get("dispute_reason_code") in kode:
             row["note"] = " · ".join(x for x in (alasan.get(d["dispute_reason_code"], ""), d.get("dispute_note") or "") if x)
         if coll == "contra_bons" and actor and not await boleh_nominal(actor, d, terlihat=terlihat):

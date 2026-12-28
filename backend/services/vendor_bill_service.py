@@ -191,11 +191,12 @@ def evaluate_match(
                                "billed_qty": billed, "received_qty": received, "qty_diff": round(billed - remaining, 4),
                                "variance_percent": _variance_pct(billed, remaining) if remaining > 0 else 100.0,
                                "amount": round(over_value, 2)})
-        elif billed > remaining + 1e-6:   # PP-12 — beda kecil lewat tanpa keputusan (arti pengaturannya), dicatat
+        elif billed > remaining + 1e-6:   # S2 (pelatihan 18 Nov) — menagih lebih dari yang diterima, sekecil apa pun, dilihat orang lain
             qty_status = "within_tolerance"
-            msg = f"Tagih {_n(billed)}, sisa yang diterima {_n(remaining)}: beda kecil, di dalam batas"
+            warning = True
+            msg = f"Tagih {_n(billed)} sedikit di atas sisa {_n(remaining)} namun dalam toleransi {_n(qty_tol)}%"
             messages.append(msg)
-            notes.append(f"{nama['product_name'] or nama['sku']}: {msg}".strip(": "))
+            exceptions.append({**nama, "type": "qty_within_tolerance", "detail": msg, "amount": round(over_value, 2)})
 
         # ── price match ──
         price_status = "ok"

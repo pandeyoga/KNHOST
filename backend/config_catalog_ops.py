@@ -417,14 +417,13 @@ E("makloon.jasa_jadi_hutang", group="pembelian", section="makloon", type="enum",
 E("makloon.toleransi_selisih_faktur_pct", group="pembelian", section="makloon", type="pct", default=0.0, min=0, max=20,
   step=0.1, unit="%", scopes=G, requires_reason=True,
   label="Toleransi selisih faktur jasa makloon",
-  help="Selama belum diisi, batasnya sama dengan tagihan pemasok lain (“Toleransi harga tagihan pemasok”). Bila diisi: faktur mitra "
-       "makloon yang nilai jasanya berbeda dari nilai jasa yang diterima sampai persen ini dicocokkan "
+  help="Faktur mitra makloon yang nilai jasanya berbeda dari nilai jasa yang diterima sampai persen ini dicocokkan "
        "langsung; selisihnya menambah atau mengurangi nilai kain hasil. Di atas persen ini faktur harus diajukan dengan "
-       "alasan dan disetujui pemegang izin menyetujui tagihan pemasok. Isi 0 = setiap selisih di atas Rp 1 harus "
-       "disetujui.",
+       "alasan dan disetujui pemegang izin menyetujui tagihan pemasok. Isi 0 = setiap selisih di atas “Selisih kecil "
+       "tagihan yang diabaikan” harus disetujui.",
   impact="Faktur jasa makloon dengan selisih kecil tidak lagi menunggu persetujuan; nilai kain hasil dan hutang ke mitra "
          "ikut selisihnya. " + KALIMAT_BERTANGGAL,
-  example="0,5 → nilai jasa diterima Rp 2.000.000, faktur Rp 2.010.000 (0,5 %) dicocokkan langsung; Rp 2.020.000 diajukan",
+  example="0,5 → nilai jasa diterima Rp 20.000.000, faktur Rp 20.100.000 (0,5 %) dicocokkan langsung; Rp 20.200.000 diajukan",
   consumers=("services/isi_tagihan.py:ambang",), risk="high",
   permission=("settings", "manage"), bertanggal=True)
 

@@ -84,9 +84,11 @@ def kunci_nomor(nomor: Any) -> str:
 
 
 def pesan_nomor_ganda(nomor: str, di: str = "", tertulis: str = "", draf: bool = False, saran: str = "") -> str:
-    beda = f" (di sana tertulis {tertulis})" if tertulis and tertulis != nomor else ""
-    di = f"sudah dicatat di {'draf ' if draf else ''}{di}{beda}" if di else "baru saja dicatat di tagihan lain"
-    return f"Nomor faktur {nomor} dari pemasok ini {di}. {saran or 'Buka tagihan itu, atau periksa lagi nomornya.'}"
+    if not di:   # kalah menyimpan bersamaan: yang menang belum terbaca
+        return f"No. invoice pemasok “{nomor}” sudah pernah ditagihkan." + (f" {saran}" if saran else "")
+    beda = f", di sana tertulis “{tertulis}”" if tertulis and tertulis != nomor else ""
+    return (f"No. invoice pemasok “{nomor}” sudah pernah ditagihkan di {'draf ' if draf else ''}{di}{beda}. "
+            f"{saran or 'Buka tagihan itu, atau periksa lagi nomornya.'}")
 
 
 async def tolak_nomor_ganda(entity_id: str, pihak_id: str, nomor: str, *, kecuali: str = "", koleksi: str = "vendor_bills",
@@ -285,17 +287,16 @@ async def periksa_nsfp(nsfp: Any, kecuali: str = "") -> str:
 
 # ── beda kecil, beda besar ─────────────────────────────────────────────────────────────────────────────────────────────
 async def ambang(entity_id: str, *, jasa: bool = False, tanggal: Any = None) -> Dict[str, float]:
-    """Batas beda antara faktur dan pembandingnya (PO + barang diterima, atau nilai jasa yang diterima). Satu set untuk semua cara;
-    PT yang mengisi "Toleransi selisih faktur jasa makloon" memakai persen itu untuk jasa, dan hanya pembulatan Rp 1 yang diabaikan."""
+    """Batas beda antara faktur dan pembandingnya (PO + barang diterima, atau nilai jasa yang diterima). Aturannya satu untuk semua cara:
+    selisih receh diabaikan, di dalam persen DAN di bawah rupiah terbesar = beda kecil, selain itu beda besar. Persen untuk jasa punya
+    pengaturannya sendiri (O9-2, bawaan 0), dibaca pada tanggal faktur; batas rupiahnya sama dengan tagihan lain."""
     from services import three_way_policy as tw
-    from services.config_resolver import nilai_pada_banyak, value_of
+    from services.config_resolver import nilai_pada, value_of
     t = await tw.tolerances(entity_id or "")
     a = {"jumlah_pct": t["qty_pct"], "harga_pct": t["price_pct"], "abaikan_rp": t["value_rp"],
          "paling_besar_rp": float(await value_of(K_BEDA_PALING_BESAR, {"entity_id": entity_id or ""}) or 0)}
     if jasa:
-        r = (await nilai_pada_banyak([K_JASA], {"entity_id": entity_id or ""}, tanggal or None))[K_JASA]
-        if r.get("source_layer") not in (None, "", "code_default") or r.get("scheduled"):
-            a.update({"harga_pct": float(r["value"] or 0), "abaikan_rp": 1.0, "paling_besar_rp": 0.0})
+        a["harga_pct"] = float(await nilai_pada(K_JASA, {"entity_id": entity_id or ""}, tanggal or None) or 0)
     return a
 
 

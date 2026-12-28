@@ -835,9 +835,8 @@ E("purchasing.bill_price_tolerance_percent", sensitif_baca=False,  # KF-T1 — d
   group="pembelian", section="tagihan", type="pct", default=5.0,
   min=0, max=100, step=0.5, unit="%", scopes=("global", "entity"), simulate="bill_match",
   label="Toleransi harga tagihan pemasok",
-  help="Selisih harga di tagihan pemasok dibanding harga PO (sesudah diskon, sebelum PPN) yang masih boleh lewat. Berlaku juga untuk "
-       "nilai jasa di faktur mitra makloon, kecuali PT mengisi batasnya sendiri di “Toleransi selisih faktur jasa makloon”. "
-       "Isi 0 = harga harus sama persis.",
+  help="Selisih harga di tagihan pemasok dibanding harga PO (sesudah diskon, sebelum PPN) yang masih boleh lewat. Faktur "
+       "jasa mitra makloon punya persennya sendiri: “Toleransi selisih faktur jasa makloon”. Isi 0 = harga harus sama persis.",
   impact="Tagihan dengan harga di atas toleransi ditandai selisih dan butuh keputusan.",
   example="Harga PO Rp 100.000 · ditagih Rp 108.000 (+8%) · toleransi 5% → ditandai selisih",
   consumers=("services/three_way_policy.py",), risk="medium")

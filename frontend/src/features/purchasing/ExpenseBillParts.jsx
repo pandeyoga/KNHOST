@@ -1,8 +1,8 @@
 /**
  * ExpenseBillParts (G4-C VB-2, T10) — bagian rincian TAGIHAN BIAYA (pemasok non-produk) di `VendorBillDetailPanel`:
  *  · ExpenseBillLines — baris uraian + akun beban + nilai (tanpa barang, qty, harga PO);
- *  · ExpenseBillAttachments — lampiran faktur: lihat (izin lihat), unggah saat draf (`expense_bill.update`,
- *    `POST /expense-bills/{id}/attachments`). Berkas dimuat lewat axios (`AttachmentGallery`), tanpa token di URL.
+ *  · ExpenseBillAttachments — lampiran bukti SEMUA jenis tagihan (PP-12): lihat (izin lihat), unggah selama belum disahkan
+ *    (`POST /vendor-bills/{id}/attachments`, izin per jenis di server). Berkas dimuat lewat axios (`AttachmentGallery`), tanpa token di URL.
  */
 import { useRef, useState } from "react";
 import { Paperclip, Upload } from "lucide-react";
@@ -37,9 +37,9 @@ export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const list = (bill?.attachments || []).filter((a) => a && a.id && !a.is_deleted);
-  const items = list.map((a) => ({ url: `${API}/expense-bills/${bill.id}/attachments/${a.id}`, filename: a.filename,
+  const items = list.map((a) => ({ url: `${API}/vendor-bills/${bill.id}/attachments/${a.id}`, filename: a.filename,
     content_type: a.content_type }));
-  const bolehUnggah = canUpload && bill?.status === "draft";
+  const bolehUnggah = canUpload && (bill?.status === "draft" || (!tagihanBiaya(bill) && bill?.status === "pending_approval"));
 
   async function unggah(e) {
     const file = e.target.files?.[0];
@@ -49,7 +49,7 @@ export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
     try {
       const fd = new FormData();
       fd.append("file", file);
-      await axios.post(`${API}/expense-bills/${bill.id}/attachments`, fd);
+      await axios.post(`${API}/vendor-bills/${bill.id}/attachments`, fd);
       onUploaded?.();
     } catch (ex) {
       setErr(apiErrorText(ex, "Lampiran belum bisa diunggah."));

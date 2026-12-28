@@ -27,11 +27,11 @@ import { teksBaku } from "../../utils/decimalInput";
 
 const sen = (v) => Math.round((parseMoney(v) || 0) * 100);
 
-/** Jumlah tagihan dalam SEN: harga = Σ baris, saran/batas PPN = ⌈harga × tarif efektif⌉ (tarif × DPP nilai lain bila
- *  dipakai PT; aturan server `expense_bill_service._pajak`, `meta.ppn_efektif`). `dpp` = harga sebelum PPN. */
+/** Jumlah tagihan dalam SEN: harga = Σ baris, batas PPN = ⌈harga × tarif efektif⌉ dalam rupiah penuh (tarif × DPP nilai lain bila
+ *  dipakai PT; aturan server `isi_tagihan.pajak`, `meta.ppn_efektif`). `dpp` = harga sebelum PPN. */
 export function hitungTagihan(lines, taxMode, ppnAmount, ppnRate) {
   const dpp = (lines || []).reduce((s, l) => s + sen(l.amount), 0);
-  const batasPpn = Math.ceil((dpp * (Number(ppnRate) || 0)) / 100);
+  const batasPpn = Math.ceil(Math.round(dpp * (Number(ppnRate) || 0)) / 10000) * 100;
   const ppn = taxMode === "ppn" ? sen(ppnAmount) : 0;
   return { dpp: dpp / 100, batasPpn: batasPpn / 100, ppn: ppn / 100, total: (dpp + ppn) / 100 };
 }

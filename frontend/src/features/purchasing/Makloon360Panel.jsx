@@ -21,6 +21,7 @@ import RecordDetailModal from "../documents/RecordDetailModal";
 import SupplierPrepaymentsPanel from "../finance/ap/SupplierPrepaymentsPanel";   // G5-B (O9-3) — uang muka mitra makloon
 import { fetchWip } from "./makloon/makloonApi";
 import { Bagian, DaftarNilai } from "./daftarBagian";
+import { labelPkp } from "./statusPkp";
 
 const TABS = [
   { key: "orders", label: "Order makloon" }, { key: "bills", label: "Tagihan jasa" }, { key: "recipes", label: "Resep" },
@@ -144,7 +145,7 @@ export default function Makloon360Panel({ makloonId, reloadKey = 0, currentUser,
             ["Kapasitas per bulan", data.capacity_per_month ? `${formatQty(data.capacity_per_month)} ${data.capacity_unit || ""}` : ""],
             ["Ongkos biasanya", data.default_tariff ? `${money(data.default_tariff)} per ${{ input: "satuan bahan", roll: "roll" }[data.tariff_unit] || "satuan hasil"}` : ""],
             ["Lama kerja", data.lead_time_days ? `${data.lead_time_days} hari` : ""], ["Kontak", [data.pic_name, data.phone].filter(Boolean).join(", ")],
-            ["Email", data.email], ["Alamat", [data.address, data.city].filter(Boolean).join(", ")], ["NPWP", data.npwp],
+            ["Email", data.email], ["Alamat", [data.address, data.city].filter(Boolean).join(", ")], ["NPWP", [data.npwp, labelPkp(data.status_pkp)].filter(Boolean).join(" · ")],
             (data.notes || data.capacity_note) && ["Catatan", [data.notes, data.capacity_note].filter(Boolean).join(". ")],
           ]} />
           <FilterChips testId="makloon-360-tabs" ariaLabel="Bagian rincian mitra" value={tab} onChange={setTab} chipTestId={(k) => `makloon-360-tab-${k}`}

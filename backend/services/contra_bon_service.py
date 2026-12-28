@@ -248,6 +248,8 @@ def _pengecualian(bill: Dict[str, Any], daftar: List[Dict[str, Any]]) -> List[Di
     keputusan di kontrabon lama masih dikenali; barang yang sama di baris berikutnya ditambahi barisnya."""
     singkat, dipakai, out = {"qty_over_billed": "qty", "price_variance": "price"}, set(), []
     for e in daftar:
+        if e["type"] == "qty_within_tolerance":   # sudah diputus saat tagihannya disetujui
+            continue
         key = f"{bill['id']}:{e.get('product_id') or 'total'}:{singkat.get(e['type'], e['type'])}"
         if key in dipakai:
             key += f":{e.get('po_line_id') or len(out)}"

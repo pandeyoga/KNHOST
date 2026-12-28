@@ -41,7 +41,7 @@ function MatchPill({ status }) {
 }
 const keterangan = (bill, biaya) => [bill.supplier_name,
   biaya ? "Tagihan biaya (pemasok non-produk)" : bill.repair_order_id ? `Ongkos perbaikan ${bill.repair_number || ""}`.trim() : bill.bill_type === "makloon_service" ? "Jasa makloon" : bill.po_number ? `PO ${bill.po_number}` : "Tanpa PO",
-  !biaya && bill.po_number && (bill.match_mode === "received" ? "basis diterima" : "basis dipesan"),
+  !biaya && bill.po_number && bill.match_mode === "ordered" && "dicocokkan ke jumlah dipesan (cara lama)",
   bill.supplier_invoice_no && `Faktur ${bill.supplier_invoice_no}`].filter(Boolean).join(" · ");
 
 export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "", currentUser, onClose, onAction, onError, onOpenDocument }) {
@@ -150,19 +150,22 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
             <div className="rounded-md border border-kn-divider bg-kn-warning-soft px-3 py-2" data-testid="vb-match-exceptions">
               <div className="flex items-center gap-1.5 mb-1">
                 <AlertTriangle size={13} className="text-kn-warning-text" />
-                <span className="text-fs-12 font-bold text-kn-warning-text">Selisih 3-Way Matching ({exceptions.length})</span>
+                <span className="text-fs-12 font-bold text-kn-warning-text">Selisih dengan PO atau barang diterima ({exceptions.length})</span>
               </div>
               <ul className="space-y-0.5">
                 {exceptions.map((ex, i) => (
-                  <li key={i} data-testid={`vb-exception-${i}`} className="text-fs-12 text-kn-warning-text">• <b>{ex.sku || ex.product_name}</b>: {ex.detail}</li>
+                  <li key={i} data-testid={`vb-exception-${i}`} className="text-fs-12 text-kn-warning-text">• {(ex.sku || ex.product_name) && <><b>{ex.sku || ex.product_name}</b>: </>}{ex.detail}</li>
                 ))}
               </ul>
             </div>
           )}
-          {biaya && <ExpenseBillAttachments bill={bill} canUpload={canUpdate} onUploaded={() => onAction?.("attachment", bill)} />}
+          {(bill.match_notes || []).length > 0 && (
+            <p className="text-fs-12 text-kn-text-2" data-testid="vb-match-notes">Beda kecil di dalam batas: {bill.match_notes.join("; ")}.</p>)}
+          {(biaya || bill.bill_type !== "makloon_service" || (bill.attachments || []).length > 0) && (
+            <ExpenseBillAttachments bill={bill} canUpload={canUpdate} onUploaded={() => onAction?.("attachment", bill)} />)}
           {exceptions.length === 0 && bill.match_status === "matched" && (
             <div className="flex items-center gap-1.5 text-fs-12 text-kn-success-text" data-testid="vb-match-clean">
-              <CheckCircle2 size={14} /> 3-way match bersih: qty & harga sesuai PO/penerimaan.
+              <CheckCircle2 size={14} /> Cocok: jumlah dan harganya sesuai PO dan barang yang diterima.
             </div>
           )}
 
@@ -175,10 +178,12 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
                 { key: "sku", header: "Kode", mobile: "subtitle", lebar: 140, render: (it) => it.sku || "–" },
                 { key: "ordered_qty", header: "Pesan", align: "right", render: (it) => formatQty(it.ordered_qty) },
                 { key: "received_qty", header: "Terima", align: "right", render: (it) => formatQty(it.received_qty) },
-                { key: "billed_qty", header: "Tagih", align: "right", render: (it) => <b>{formatQty(it.billed_qty)}</b> },
+                { key: "billed_qty", header: "Tagih", align: "right", render: (it) => <b>{formatQty(it.quantity ?? it.billed_qty)}{it.po_unit && it.unit !== it.po_unit ? ` ${it.unit}` : ""}</b> },
                 { key: "po_price", header: "Harga PO (Rp)", align: "right", render: (it) => <Angka v={it.po_price} /> },
                 { key: "price", header: "Harga tagihan (Rp)", align: "right",
                   render: (it) => <Angka v={it.price} nada={it.match?.price_status === "price_variance" ? "perhatian" : ""} /> },
+                (bill.items || []).some((it) => Number(it.discount_percent) > 0) && { key: "discount_percent", header: "Diskon", align: "right",
+                  render: (it) => (Number(it.discount_percent) > 0 ? `${formatDecimal(it.discount_percent)}%` : "") },
                 { key: "line_total", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (it) => <Angka v={it.line_total ?? it.subtotal} tebal /> },
               ]} />
               <KakiTotal butir={[{ label: Number(bill.ppn_rate) > 0 ? `Total termasuk PPN ${formatDecimal(bill.ppn_rate)}%` : "Total", nilai: bill.grand_total, testId: "vb-detail-total" }]} />

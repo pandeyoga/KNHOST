@@ -149,6 +149,8 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
   const [aging, setAging] = useState("");
   const [cocokkan, setCocokkan] = useState(false);   // jendela "Cocokkan buku besar"
   const [search, setSearch] = useState("");
+  // PG-543 — "Catat tagihan" di Barang belum ditagih membawa PO-nya (`?view=vendor-bills&po=<id>`): formnya terbuka dengan PO itu terpilih.
+  const [poAwal] = useState(() => new URLSearchParams(window.location.search).get("po") || "");
   const [showCreate, setShowCreate] = useState(false);
   const [showBiaya, setShowBiaya] = useState(false);   // G4-C T10 — pop-up Buat tagihan biaya
   const [ledger, setLedger] = useState("");            // G4-C T10 — saringan Jenis ("" = semua jenis terlihat)
@@ -159,6 +161,13 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
 
   const perms = currentUser?.permissions;
   const canCreate = can(perms, "vendor_bill", "create");   // POST /vendor-bills
+  useEffect(() => {
+    if (!poAwal || !canCreate) return;
+    setShowCreate(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("po");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [poAwal, canCreate]);
   const canCreateBiaya = can(perms, "expense_bill", "create");   // G4-C T10 — POST /expense-bills
   // G4-C T10 — izin per JENIS tagihan (server `_izin_jenis`): tagihan biaya = `expense_bill.*`, lainnya `vendor_bill.*`.
   const boleh = (b, aksi) => can(perms, biayaBill(b) ? "expense_bill" : "vendor_bill", aksi);
@@ -420,6 +429,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       <VendorBillCreateModal
         open={showCreate}
         pos={pos}
+        poAwal={poAwal}
         selectedEntity={selectedEntity}
         onClose={() => setShowCreate(false)}
         onCreated={onCreated}

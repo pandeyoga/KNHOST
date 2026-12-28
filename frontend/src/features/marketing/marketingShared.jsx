@@ -57,6 +57,7 @@ export const mktApi = {
   budgetSummary: () => axios.get(`${API}/marketing/campaigns/budget-summary`).then((r) => r.data),
   vendorOptions: () => axios.get(`${API}/marketing/vendor-options`).then((r) => r.data),
   createBill: (id, b, key) => moneyPost(`${API}/marketing/campaigns/${id}/vendor-bills`, b, key).then((r) => r.data),
+  uploadBukti: (billId, file) => { const fd = new FormData(); fd.append("file", file); return axios.post(`${API}/vendor-bills/${billId}/attachments`, fd).then((r) => r.data); },
   approveBill: (id, billId, key) => moneyPost(`${API}/marketing/campaigns/${id}/vendor-bills/${billId}/approve`, undefined, key).then((r) => r.data),
   rejectBill: (id, billId, b, key) => moneyPost(`${API}/marketing/campaigns/${id}/vendor-bills/${billId}/reject`, b, key).then((r) => r.data),
   voidCost: (id, costId, b, key) => moneyPost(`${API}/marketing/campaigns/${id}/costs/${costId}/void`, b, key).then((r) => r.data),

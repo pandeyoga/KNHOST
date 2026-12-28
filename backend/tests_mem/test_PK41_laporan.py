@@ -335,9 +335,8 @@ async def test_PK41_U10b_buat_tagihan_isi_jatuh_tempo_dari_termin(klien, adm, db
                                        "net_days": 14, "is_active": True, "entity_id": None})
     await db.suppliers.insert_one({"id": "sup_pk41_u10b", "name": "Pemasok U10b", "payment_term_code": "N14PK41",
                                    "entity_id": eid, "status": "active"})
-    from routers.vendor_bills import _due_from_supplier_term
-    assert await _due_from_supplier_term({"supplier_id": "sup_pk41_u10b"}, "2026-11-02T03:00:00+00:00", eid) == \
-        "2026-11-16"
+    from services.isi_tagihan import jatuh_tempo   # PP-12 — jatuh tempo semua tagihan dihitung satu fungsi
+    assert await jatuh_tempo("2026-11-02", "", pihak_id="sup_pk41_u10b", entity_id=eid) == "2026-11-16"
     from services import report_basis as rb
     # ringkasan hutang memakai aturan yang sama untuk tagihan lama tanpa jatuh tempo (dasar `bill_date`)
     assert await rb.jatuh_tempo_tagihan({"bill_date": "2026-11-02", "supplier_id": "sup_pk41_u10b",

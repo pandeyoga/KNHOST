@@ -277,7 +277,7 @@ async def test_PK28_U5_retur_sebelum_ditagih_dasar_grir_tanpa_ppn(klien, kepala_
     ctx = (await klien.get(f"/api/purchase-orders/{po['id']}/billing-context", headers=kepala_admin)).json()
     assert (ctx["items"][0]["returned_unbilled_qty"], ctx["items"][0]["billable_received"]) == (20, 80)
     r100 = await tagih(klien, bahan, po, 100, 10_000)
-    assert r100.status_code == 400 and "3-way match GAGAL" in r100.json()["detail"], r100.text
+    assert r100.status_code == 400 and "lebih tagih" in r100.json()["detail"], r100.text
     r80 = await tagih(klien, bahan, po, 80, 10_000)
     assert r80.status_code == 200 and r80.json()["status"] == "posted", r80.text
     jb = await jurnal_aktif("vendor_bill", r80.json()["id"])

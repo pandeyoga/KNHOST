@@ -61,6 +61,7 @@ export default function CampaignBillsSection({ campaign, bills, canCreate, canAp
 export function BillForm({ campaign, onClose, onDone }) {
   const [vendors, setVendors] = useState([]);
   const [f, setF] = useState({ supplier_id: "", supplier_invoice_no: "", bill_date: today(), due_date: "", description: "", amount: "", ppn_amount: "" });
+  const [bukti, setBukti] = useState([]);   // PP-12 — bukti tagihan (wajib bila PT-nya mengatur begitu)
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const intent = useIntentKey("mvb");
   useEffect(() => { mktApi.vendorOptions().then(setVendors).catch(() => setVendors([])); }, []);
@@ -68,8 +69,11 @@ export function BillForm({ campaign, onClose, onDone }) {
   const submit = async () => {
     setBusy(true); setErr("");
     const body = { ...f, amount: Number(f.amount || 0), ppn_amount: Number(f.ppn_amount || 0) };
-    try { await intent.send(body, (k) => mktApi.createBill(campaign.id, body, k)); onDone(); }
-    catch (e) { setErr(errText(e, "Gagal membuat tagihan.")); } finally { setBusy(false); }
+    try {
+      const b = await intent.send(body, (k) => mktApi.createBill(campaign.id, body, k));
+      for (const file of bukti) await mktApi.uploadBukti(b.id, file);
+      onDone();
+    } catch (e) { setErr(errText(e, "Gagal membuat tagihan.")); } finally { setBusy(false); }
   };
   return (
     <FormModal open title="Tagihan vendor kampanye" subtitle="Baru masuk pembukuan sebagai hutang sesudah disetujui." icon={Plus}
@@ -81,7 +85,8 @@ export function BillForm({ campaign, onClose, onDone }) {
         <Field label="Nominal sebelum PPN (Rp) *"><MoneyInput className="field w-full" value={f.amount} onChange={(v) => set("amount", v)} testId="mkt-bill-amount" /></Field>
         <Field label="PPN Masukan (Rp)"><MoneyInput className="field w-full" value={f.ppn_amount} onChange={(v) => set("ppn_amount", v)} testId="mkt-bill-ppn" /></Field>
         <Field label="Tanggal tagihan"><KNDatePicker value={f.bill_date} onChange={(v) => set("bill_date", v)} clearable={false} data-testid="mkt-bill-date" /></Field>
-        <Field label="Jatuh tempo"><KNDatePicker value={f.due_date} onChange={(v) => set("due_date", v)} data-testid="mkt-bill-due" /></Field>
+        <Field label="Bukti (faktur, nota, foto)"><input type="file" multiple accept="image/*,.pdf" className="field w-full" onChange={(e) => setBukti(Array.from(e.target.files || []))} data-testid="mkt-bill-bukti" /></Field>
+        <Field label="Jatuh tempo (kosong = termin vendor)"><KNDatePicker value={f.due_date} onChange={(v) => set("due_date", v)} data-testid="mkt-bill-due" /></Field>
       </div>
     </FormModal>
   );

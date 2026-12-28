@@ -59,6 +59,9 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
   const [rolls, setRolls] = useState([]);
   const [loadingCtx, setLoadingCtx] = useState(false);
   const [provider, setProvider] = useState("");
+  const [penyedia, setPenyedia] = useState([]);      // pemasok non-produk (ekspedisi, bea cukai, asuransi)
+  const [supplierId, setSupplierId] = useState("");  // terpilih dari data: NPWP, status PKP, dan terminnya ikut
+  const [ppn, setPpn] = useState("");                // PPN di faktur penyedia (PG-531): tidak masuk harga pokok barang
   const [invNo, setInvNo] = useState("");
   const [basis, setBasis] = useState("value");
   const [voucherDate, setVoucherDate] = useState("");
@@ -76,10 +79,13 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
   }, [pos, poQ, selectedPoIds]);
   const fail = (m) => { setErr(m); onError?.(m); };
 
-  useEffect(() => { if (!open) reset(); }, [open]);
+  useEffect(() => {
+    if (!open) { reset(); return; }
+    axios.get(`${API}/expense-vendors`).then((r) => setPenyedia(Array.isArray(r.data) ? r.data : [])).catch(() => setPenyedia([]));
+  }, [open]);
 
   function reset() {
-    setSelectedPoIds([]); setPoQ(""); setRolls([]); setProvider(""); setInvNo("");
+    setSelectedPoIds([]); setPoQ(""); setRolls([]); setProvider(""); setSupplierId(""); setPpn(""); setInvNo("");
     setBasis("value"); setVoucherDate(""); setDueDate(""); setNotes("");
     setLines([{ category: "freight", description: "", amount: "" }]);
     setErr("");
@@ -127,7 +133,7 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
     setBusy(true);
     try {
       const body = {
-        po_ids: selectedPoIds, provider_name: provider, supplier_invoice_no: invNo,
+        po_ids: selectedPoIds, provider_name: provider, supplier_id: supplierId || undefined, ppn_amount: Number(ppn) || 0, supplier_invoice_no: invNo,
         basis, cost_lines: costLines, voucher_date: voucherDate || undefined,
         due_date: dueDate || undefined, notes, submit_now: now,
         entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : undefined,
@@ -175,7 +181,11 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
           </div>
         </Bagian>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Isian label="Penyedia jasa"><input data-testid="lc-provider-input" value={provider} onChange={(e) => setProvider(e.target.value)} className="field w-full" placeholder="Contoh: jasa angkut, bea cukai" /></Isian>
+          {penyedia.length > 0 && (
+            <Isian label="Penyedia jasa terdaftar"><KNSelect data-testid="lc-provider-select" value={supplierId} searchable className="field"
+              onValueChange={(v) => { setSupplierId(v || ""); setProvider(penyedia.find((x) => x.id === v)?.name || ""); }}
+              options={[{ value: "", label: "Belum terdaftar: ketik namanya" }, ...penyedia.map((x) => ({ value: x.id, label: x.name }))]} /></Isian>)}
+          {!supplierId && <Isian label="Penyedia jasa"><input data-testid="lc-provider-input" value={provider} onChange={(e) => setProvider(e.target.value)} className="field w-full" placeholder="Contoh: jasa angkut, bea cukai" /></Isian>}
           <Isian label="No. faktur penyedia"><input data-testid="lc-invoice-input" value={invNo} onChange={(e) => setInvNo(e.target.value)} className="field w-full" /></Isian>
           <Isian label="Dibagi ke roll"><KNSelect data-testid="lc-basis-select" value={basis} onValueChange={setBasis} className="field" options={BASIS_OPTIONS} /></Isian>
           <Isian label="Tanggal"><KNDatePicker data-testid="lc-voucher-date" value={voucherDate} onChange={setVoucherDate} /></Isian>
@@ -184,7 +194,11 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
         </div>
         <Bagian judul="Biaya" kanan={<Button kecil icon={Plus} testId="lc-add-line" onClick={addLine}>Tambah biaya</Button>}>
           <ResponsiveTable testId="lc-lines" rows={lines} rowKey={(_, i) => `l${i}`} columns={kolomBiaya} rowTestId={(_, i) => `lc-line-${i}`} />
-          <p className="mt-2 text-right text-fs-14">Total <b className="ml-2 tabular-nums" data-testid="lc-total-cost">{formatCurrency(totalCost)}</b></p>
+          <div className="mt-2 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-fs-14">
+            <span>Dibebankan ke barang <b className="ml-1 tabular-nums" data-testid="lc-total-cost">{formatCurrency(totalCost)}</b></span>
+            <label className="flex items-center gap-2">PPN di faktur <MoneyInput testId="lc-ppn" value={ppn} onChange={setPpn} className="field !w-36 text-right" placeholder="0" /></label>
+            <span>Dibayar <b className="ml-1 tabular-nums" data-testid="lc-grand-total">{formatCurrency(totalCost + (Number(ppn) || 0))}</b></span>
+          </div>
         </Bagian>
         {loadingCtx && <p className="text-fs-14 text-kn-text-2">Memuat roll…</p>}
         {!loadingCtx && selectedPoIds.length > 0 && (

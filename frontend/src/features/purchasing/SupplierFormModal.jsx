@@ -25,6 +25,7 @@ import { alasanKunci, usulKodeSingkat } from "../catalog/kodeProduk";
 import { SupplierBankFields } from "./SupplierBankFields";
 import SupplierLabelPatternEditor, { DEFAULT_LABEL_PATTERN } from "./SupplierLabelPatternEditor";
 import { Isian } from "./daftarBagian";
+import { PILIHAN_PKP } from "./statusPkp";
 
 const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
@@ -34,7 +35,7 @@ const DEFAULT_RETURN_POLICY = {
   custom_fields: {}, notes: "",
 };
 const EMPTY_FORM = {
-  name: "", npwp: "", pic_name: "", phone: "", email: "",
+  name: "", npwp: "", status_pkp: "", pic_name: "", phone: "", email: "",
   address: "", city: "", country_code: "", province: "", province_code: "", city_code: "", district: "", district_code: "", postal_code: "",
   goods_type: "", payment_term_code: "", lead_time_days: "",
   entity_id: "", notes: "", kode_singkat: "",
@@ -43,7 +44,7 @@ const EMPTY_FORM = {
   label_pattern: { ...DEFAULT_LABEL_PATTERN },
 };
 const isiDari = (s) => ({
-  name: s.name || "", npwp: s.npwp || "", pic_name: s.pic_name || "", phone: s.phone || "",
+  name: s.name || "", npwp: s.npwp || "", status_pkp: s.status_pkp || "", pic_name: s.pic_name || "", phone: s.phone || "",
   email: s.email || "", address: s.address || "", ...pickLoc(s),
   goods_type: s.goods_type || "", payment_term_code: s.payment_term_code || "",
   lead_time_days: s.lead_time_days != null ? String(s.lead_time_days) : "",
@@ -175,6 +176,10 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
           <Isian label="NPWP">
             <input data-testid="supplier-npwp-input" value={form.npwp}
               onChange={(e) => setForm({ ...form, npwp: e.target.value })} className="field" placeholder="00.000.000.0-000.000" />
+          </Isian>
+          <Isian label="Status PKP">
+            <KNSelect data-testid="supplier-pkp-select" className="field" value={form.status_pkp} options={PILIHAN_PKP}
+              onValueChange={(v) => setForm({ ...form, status_pkp: v || "" })} />
           </Isian>
           <Isian label="Nama kontak">
             <input data-testid="supplier-pic-input" value={form.pic_name}
