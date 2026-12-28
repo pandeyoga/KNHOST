@@ -146,10 +146,10 @@ PMT4_KUNCI = 3
 # `hr.manage_payroll` (kelompok "sdm"): ikut terhitung di katalog (U04) tetapi tidak bisa diubah pemegang
 # `settings.manage` saja (U02 tetap).
 PYT3_KUNCI = 10
-# CR-T3 — sembilan kunci gerbang kredit (`ar.periksa_kredit_*` 4, `ar.eksposur_*` 3, `ar.izin_kredit_masa_berlaku_hari`,
+# CR-T3 — sepuluh kunci gerbang kredit (`ar.periksa_kredit_*` 4, C5 `ar.periksa_plafon_di_gudang`, `ar.eksposur_*` 3, `ar.izin_kredit_masa_berlaku_hari`,
 # `finance.tahan_kirim_tunai`) berizin `credit_profile.approve` (seperti `ar.default_credit_limit` CR-T1): ikut terhitung
 # di katalog (U04) tetapi tidak bisa diubah pemegang `settings.manage` saja (U02 tetap).
-CRT3_KUNCI = 9
+CRT3_KUNCI = 10
 # PY-T5 — satu kunci baru `hr.slip_swalayan_sejak` (kapan slip terlihat karyawan di Profil Saya) berizin
 # `hr.manage_payroll` (kelompok "sdm"): ikut terhitung di katalog (U04) tetapi tidak bisa diubah pemegang
 # `settings.manage` saja (U02 tetap).
