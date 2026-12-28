@@ -122,7 +122,7 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
               { key: "nilai", header: "Nilai", align: "right", mobile: "amount",
                 render: (k) => (
                   <>{terisi(isian[k.id]?.harga) ? formatCurrency(k.panjang * Number(isian[k.id].harga) + (k.ongkos || 0)) : "—"}
-                    {k.ongkos > 0 && <span className="block text-fs-12 font-normal text-kn-text-2" data-testid={`stock-cost-ongkos-${k.id}`}>termasuk ongkos perbaikan {formatCurrency(k.ongkos)}</span>}</>) }] : []),
+                    {k.ongkos > 0 && <span className="ml-auto block max-w-[130px] whitespace-normal text-fs-12 font-normal text-kn-text-2" data-testid={`stock-cost-ongkos-${k.id}`}>termasuk ongkos perbaikan {formatCurrency(k.ongkos)}</span>}</>) }] : []),
             ]}
             actions={bolehIsi ? (k) => (
               <Button kecil disabled={!(k.usulan?.harga > 0)} testId={`stock-cost-usulan-${k.id}`} onClick={() => ubah(k, teksBaku(k.usulan.harga))}>

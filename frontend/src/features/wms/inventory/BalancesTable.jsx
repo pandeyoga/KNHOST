@@ -26,7 +26,7 @@ const kolom = (buka) => [
   { key: "on_hand_roll_count", header: "Roll", align: "right", priority: 5,
     render: (b) => <span data-testid={`balance-onhand-rolls-${b.id}`}>{b.on_hand_roll_count || 0}</span> },
   { key: "reserved_qty", header: "Dipesan", align: "right", priority: 3, render: (b) => formatQty(b.reserved_qty) },
-  { key: "available_qty", header: "Tersedia", align: "right", priority: 2, render: (b) => (
+  { key: "available_qty", header: "Tersedia", align: "right", priority: 0, render: (b) => (
     <span title={`${b.roll_count || 0} roll tersedia`} data-testid={`balance-avail-rolls-${b.id}`}><b>{formatQty(b.available_qty)}</b></span>) },
   { key: "other", header: "Lainnya", align: "right", priority: 1, render: (b) => <span data-testid={`balance-other-${b.id}`}>{lainnya(b) > 0.005 ? (
     <button type="button" className="link-button tabular-nums" aria-label={`Rincian ${formatQty(lainnya(b))} ${b.base_unit || ""} yang tidak tersedia`}
