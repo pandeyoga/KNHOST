@@ -11,7 +11,9 @@ kurir pelanggan tidak punya truk kita: rollnya dipilih saat diserahkan, boleh se
 
 SATU TOMBOL (`susun`). Kiriman yang diantar dan belum punya truk: tombol Kirim menyebut truk dan sopirnya, lalu perjalanannya disusun,
 daftar rollnya dicatat, dan surat jalannya terbit di niat yang sama. Perjalanan yang sudah disusun logistik selalu dipakai, tidak diganti.
-Surat jalannya tidak jadi terbit → perjalanan yang disusunnya ikut batal.
+Truk dan sopir yang sama hari itu dan belum berangkat → kirimannya ikut perjalanan itu, juga susulan pesanan yang sama (surat jalannya
+sendiri). Ekspedisi tidak meminta truk; `diambil` = kurirnya diganti jadi dijemput pelanggan, tanpa perjalanan. Surat jalannya tidak jadi
+terbit → perjalanan yang disusunnya ikut batal, atau kirimannya keluar lagi dari truk yang diikutinya.
 
 SEMUA ATAU TIDAK. Seluruh isi truk diperiksa dulu, lalu semua rollnya keluar bersama (`roll_service.angkat_roll`), baru surat jalannya
 ditulis. Satu barang belum boleh jalan → tidak ada satu roll pun yang bergerak dan tidak ada yang dibukukan.
@@ -19,7 +21,8 @@ ditulis. Satu barang belum boleh jalan → tidak ada satu roll pun yang bergerak
 TAHAN MATI. Rancangan lengkap (roll, id surat jalan) ditulis sebagai niat, lalu nomor surat jalannya dicatat dan semua tugas gudangnya
 dikunci, baru roll pertama bergerak. Siapa pun yang kemudian mengunci pesanannya (membatalkan pesanan, pindaian, sisa, atau truknya;
 `pesanan_tuntas`) menuntaskan dulu yang terhenti lewat `bereskan`: yang rollnya sudah keluar diteruskan sampai surat jalannya terbit, yang
-belum menggerakkan satu roll pun dibatalkan. Dua klik: yang kedua menunggu kunci pesanan, lalu diberi tahu bahwa surat jalan truk itu
+belum menggerakkan satu roll pun dibatalkan. Isi rollnya berubah selagi terhenti (opname, ditahan) sehingga tidak bisa diteruskan: yang
+sudah keluar dikembalikan (`_urungkan`), jadi tidak ada yang buntu. Dua klik: yang kedua menunggu kunci pesanan, lalu diberi tahu bahwa surat jalan truk itu
 sudah terbit.
 """
 from __future__ import annotations
@@ -254,6 +257,8 @@ async def _susun_truk(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services import kendaraan_service, perjalanan_service, rencana_ubah
     s, k = n["isi"].get("susun"), n["isi"]["kelompok"][0]
     if not s or (s["id"] and s["id"] != s.get("ikut") and await db.perjalanan_kirim.find_one({"id": s["id"]}, {"_id": 1})):
+        return
+    if await db.shipments.find_one({"batch_id": k["id"]}, {"_id": 1}):      # diteruskan sesudah surat jalannya mulai tertulis: truknya sudah beres
         return
     order = await db.sales_orders.find_one({"id": n["isi"]["order_id"]}, {"_id": 0})
     r = rk.satu(order, k["rencana_id"])
