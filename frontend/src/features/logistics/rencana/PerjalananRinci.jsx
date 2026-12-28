@@ -38,10 +38,10 @@ function RollMuatan({ m, bolehPilih, onPilih }) {
     <div className="grid gap-1 rounded-lg bg-kn-neutral-soft p-2.5 text-fs-13" data-testid={`rinci-roll-${m.urut}`}>
       {m.isi_truk.map((g) => (
         <div key={g.warehouse_id} className="flex flex-wrap items-center justify-between gap-2" data-sumber={g.sumber}>
-          <span className="min-w-0">{g.rolls.length ? <><b>{g.rolls.length} roll siap naik dari {g.gudang}</b>, {panjangRoll(g.rolls)}
+          <span className="min-w-0">{g.rolls.length ? <><b>{g.sumber === "terhenti" ? `Surat jalan ${g.rolls.length} roll dari ${g.gudang} terhenti, terbitkan lagi untuk menyelesaikannya` : `${g.rolls.length} roll siap naik dari ${g.gudang}`}</b>, {panjangRoll(g.rolls)}
             <span className="block break-words text-fs-12 text-kn-text-2">{g.rolls.slice(0, 12).map((r) => r.roll_no).join(", ")}{g.rolls.length > 12 ? `, dan ${g.rolls.length - 12} lagi` : ""}</span></>
             : <span className="text-kn-warning-text">{g.gudang} belum memilih roll untuk truk ini, dari {g.calon} roll yang sudah diambil.</span>}</span>
-          {bolehPilih && <Button kecil jenis="teks" testId={`rinci-pilih-roll-${m.urut}`} onClick={() => onPilih(m, g)}>{g.rolls.length ? "Ubah roll" : "Pilih roll"}</Button>}
+          {bolehPilih && g.sumber !== "terhenti" && <Button kecil jenis="teks" testId={`rinci-pilih-roll-${m.urut}`} onClick={() => onPilih(m, g)}>{g.rolls.length ? "Ubah roll" : "Pilih roll"}</Button>}
         </div>))}
     </div>
   );

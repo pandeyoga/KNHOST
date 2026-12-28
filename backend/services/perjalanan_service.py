@@ -663,8 +663,14 @@ async def _isi_roll(order: Optional[Dict[str, Any]], m: Dict[str, Any], perjalan
     gudang = [w for w in await gudang_siap(m) if w not in terbit]
     nama, barang = await wh_names(gudang), {b["product_id"]: b["product_name"] for b in r["baris"]}
     out = []
+    from services.terbit_sj import terhenti
     for w in gudang:
-        x = await daftar_muat.isi(order, r, w, perjalanan_id)
+        macet = await terhenti(order["id"], w, r["id"])
+        if macet and macet["perjalanan_id"] == perjalanan_id:      # server mati di tengah: rollnya sudah keluar, dan tombol Terbitkan melanjutkannya
+            rolls = await db.inventory_rolls.find({"id": {"$in": macet["roll_ids"]}}, {"_id": 0}).sort("roll_no", 1).to_list(None)
+            x = {"rolls": rolls, "sumber": "terhenti", "calon": rolls}
+        else:
+            x = await daftar_muat.isi(order, r, w, perjalanan_id)
         jumlah: Dict[str, float] = {}
         for z in x["rolls"]:
             jumlah[z.get("unit") or ""] = round(jumlah.get(z.get("unit") or "", 0.0) + float(z.get("length_remaining") or 0), 2)

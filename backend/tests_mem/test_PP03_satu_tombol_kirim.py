@@ -222,6 +222,8 @@ async def test_tombolnya_melanjutkan_yang_terhenti(klien, db, d, monkeypatch):
         with pytest.raises(mati):
             await terbit_sj.terbitkan(so["id"], d["wid"], d["gdg"], perjalanan_id=pj, roll_ids=ids, cek_muat=True)
     await db.order_work_locks.delete_many({})
+    m, = (await klien.get(f"/api/logistics/perjalanan/{pj}", headers=d["h_log"])).json()["muatan"]
+    assert [(g["sumber"], len(g["rolls"])) for g in m["isi_truk"]] == [("terhenti", 2)], "rincian perjalanannya juga menyebutnya"
     lihat = await pk.layar_muat(klien, d, so["id"], pj=pj)
     x = await _kirim(klien, d, so["id"], lihat["terhenti"]["roll_ids"], pj=lihat["terhenti"]["perjalanan_id"])
     assert x.status_code == 200 and x.json()["lines"] == 1, x.text      # seketika, tanpa menunggu 10 menit
@@ -282,6 +284,19 @@ async def test_roll_yang_dilepas_tetap_bebas_untuk_truk_berikutnya(klien, db, d)
     assert lihat["perlu_truk"] and lihat["centang"] == [ids[2]] and [t["terbit"] for t in lihat["truk"]] == [True]
     assert (await _kirim(klien, d, so["id"], [ids[2]], truk={**TRUK, "vehicle_plate": "D 2 KE"})).status_code == 200
     assert (await so_kini(db, so["id"]))["status"] == "shipped" and await db.perjalanan_kirim.count_documents({"muatan.order_id": so["id"]}) == 2
+
+
+async def test_dikirim_di_luar_tanggal_rencana_sales_diberi_tahu(klien, db, d):
+    """Petugas gudang tidak diminta mengetik alasan: sistem menulisnya, dan salesnya tahu barangnya berangkat hari ini."""
+    a = await barang(db, d, "Lebih Awal", rol=(50,))
+    so = await pesan(klien, db, d, [(a, 50)], rencana=[{"baris": [{"line_id": a, "qty": 50}], "cara": "kirim", "address_id": d["toko"][KSC]["a"], "tanggal": hari(3), "kurir": {"jenis": "armada"}}])
+    await ambil_semua(klien, db, d, so["id"])
+    lihat = await pk.layar_muat(klien, d, so["id"])
+    assert lihat["susun"]["tanggal"] == hari(3)
+    assert (await _kirim(klien, d, so["id"], await _ids(db, a), truk=TRUK)).status_code == 200
+    r, = await pk.kiriman(klien, d, so["id"])
+    assert r["tanggal"] == hari(0) and "berangkat lebih awal" in r["final"]["alasan"]
+    assert await db.notifications.count_documents({"recipient_user": d["sales"]["id"], "title": {"$regex": f"{so['number']} diubah logistik"}}) == 1
 
 
 async def test_perjalanan_logistik_dipakai_dan_tidak_diganti_diam_diam(klien, db, d):

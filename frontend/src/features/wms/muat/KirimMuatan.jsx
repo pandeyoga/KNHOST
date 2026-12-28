@@ -28,7 +28,7 @@ import { kelompokBarang, lingkupMuat, panjangRoll } from "./muatTruk";
 /** Yang terjadi sesudah Kirim: nomor surat jalannya, dan apa yang dikerjakan berikutnya. */
 export function langkahBerikutnya(hasil) {
   const s = hasil?.surat_jalan?.[0];
-  if (!s?.perjalanan_id) return "Berikutnya: serahkan barangnya ke pengambilnya dan cocokkan kode ambilnya di Pengiriman.";
+  if (!s?.perjalanan_id) return "Berikutnya: serahkan barangnya, lalu catat penyerahannya di Pengiriman.";
   return `Berikutnya: ambil foto muatnya, lalu tekan Berangkat di perjalanan ${s.perjalanan_nomor || "ini"}.`;
 }
 
@@ -79,11 +79,12 @@ export default function KirimMuatan({ task, user, namaBarang = {}, onClose, onTe
         <ErrorNotice message={galat || k.galat} onDismiss={() => { setGalat(""); k.setGalat(""); }} testId="kirim-galat" />
         {!st && <LoadingLine />}
         {k.lanjut && <p className="notice-bar warning" data-testid="kirim-terhenti"><span>Surat jalan untuk {n} roll ini berhenti di tengah, jadi rollnya sudah tercatat keluar tetapi suratnya belum lengkap. Tekan Lanjutkan untuk menyelesaikannya.</span></p>}
-        {st && !k.lanjut && !sendiri && (st.perlu_truk || st.truk?.length > 0) && <Bagian judul={st.pilih_truk || st.truk?.filter((t) => !t.terbit).length > 1 ? "Truk yang sedang dimuat" : "Truk"} testId="kirim-truk-bagian"><TrukKirim st={st} isian={k.isian} setIsian={k.setIsian} orderId={task.order_id} lingkup={lingkup} user={user} onTruk={(id) => { setPj(id); segar(); }} /></Bagian>}
-        {st && !st.pilih_truk && (k.semua.length ? <DaftarRollMuat kelompok={kelompokBarang(k.lanjut ? { rolls: k.semua, jatah: {} } : st, naik, namaBarang)} onUbah={k.ubah} kunci={k.terkunci || k.sibuk || sibuk} belumDicek={k.belumDicek} testId="kirim-isi" /> : <p data-testid="kirim-kosong">Belum ada roll yang diambil. Ambil dan pindai rollnya dulu.</p>)}
-        <div className={k.lanjut || !perluCek ? "hidden" : ""} data-testid="kirim-cek">
+        {st && !k.lanjut && !sendiri && (st.perlu_truk || st.truk?.length > 0) && <Bagian judul={st.pilih_truk || st.truk?.filter((t) => !t.terbit).length > 1 ? "Truk yang sedang dimuat" : "Truk"} testId="kirim-truk-bagian" className="order-1"><TrukKirim st={st} isian={k.isian} setIsian={k.setIsian} orderId={task.order_id} lingkup={lingkup} user={user} onTruk={(id) => { setPj(id); segar(); }} /></Bagian>}
+        {st && !st.pilih_truk && <div className="order-3">{k.semua.length ? <DaftarRollMuat kelompok={kelompokBarang(k.lanjut ? { rolls: k.semua, jatah: {} } : st, naik, namaBarang)} onUbah={k.ubah} kunci={k.terkunci || k.sibuk || sibuk} belumDicek={k.belumDicek} testId="kirim-isi" /> : <p data-testid="kirim-kosong">Belum ada roll yang diambil. Ambil dan pindai rollnya dulu.</p>}</div>}
+        {/* Yang harus dicek dulu tampil di atas daftar rollnya; panelnya tetap terpasang karena jawabannya mengisi seluruh jendela ini. */}
+        <div className={k.lanjut || !perluCek ? "hidden" : bukaCek ? "order-4" : "order-2"} data-testid="kirim-cek">
           <LoadingCheckPanel orderId={task.order_id} warehouseId={task.warehouse_id} rencanaId={kirimanTugas(task)} perjalananId={pj} versi={versi} naik={k.naik} onStatus={setSt} /></div>
-        {st && !k.lanjut && !perluCek && !st.pilih_truk && k.semua.length > 0 && <div><Button jenis="teks" kecil icon={ScanLine} className="!px-0" onClick={() => setBukaCek(true)} testId="kirim-buka-cek">Cek muat dengan alat pindai</Button></div>}
+        {st && !k.lanjut && !perluCek && !st.pilih_truk && k.semua.length > 0 && <div className="order-4"><Button jenis="teks" kecil icon={ScanLine} className="!px-0" onClick={() => setBukaCek(true)} testId="kirim-buka-cek">Cek muat dengan alat pindai</Button></div>}
       </div>
     </DetailPopup>
   );

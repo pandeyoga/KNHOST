@@ -92,7 +92,7 @@ test("tidak berwenang menyusun perjalanan: logistik dikabari sekali dan kabarnya
 
 test("gudang wajib cek muat: tidak ada yang tercentang dari pengambilan, dan yang belum dicek tidak bisa dicentang tangan", async () => {
   jawab({ ...BELUM, wajib_cek: true, centang: [] }); await pasang(jendela());
-  expect(q("kirim-isi-centang-RL-1").checked).toBe(false); expect(q("kirim-isi-centang-RL-1").disabled).toBe(true); expect(q("kirim-cek").className).toBe(""); expect(q("lc-start")).not.toBeNull(); expect(q("kirim-sebab").textContent).toMatch(/mewajibkan cek muat/);
+  expect(q("kirim-isi-centang-RL-1").checked).toBe(false); expect(q("kirim-isi-centang-RL-1").disabled).toBe(true); expect(q("kirim-cek").className).toBe("order-2"); expect(q("lc-start")).not.toBeNull(); expect(q("kirim-sebab").textContent).toMatch(/mewajibkan cek muat/);
 });
 
 test("server mati di tengah: layarnya tidak menulis 0 roll, tombolnya melanjutkan surat jalan yang sama", async () => {
