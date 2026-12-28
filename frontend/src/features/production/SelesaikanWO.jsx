@@ -8,7 +8,7 @@ import Button from "../../components/Button";
 import DecimalInput from "../../components/DecimalInput";
 import FormModal from "../../components/FormModal";
 import { apiErrorText } from "../../utils/apiError";
-import { parseDecimal } from "../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 import { formatQty } from "../../utils/formatters";
 
 const angka = (v) => parseDecimal(v) || 0;
@@ -26,7 +26,7 @@ export function isianSelesai(wo, panjang, pakai) {
 
 export default function SelesaikanWO({ wo, onCancel, onSelesai }) {
   const sat = wo.output_unit || "";
-  const [panjang, setPanjang] = useState([String(wo.planned_qty ?? "")]);
+  const [panjang, setPanjang] = useState([teksBaku(wo.planned_qty)]);
   const [pakai, setPakai] = useState({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -67,7 +67,7 @@ export default function SelesaikanWO({ wo, onCancel, onSelesai }) {
           return (
             <section key={pid} data-testid={`wo-bahan-${pid}`}>
               <label className="grid grid-cols-1 gap-1 sm:grid-cols-[1fr_15rem] sm:items-center"><span><b>{b.name || "Bahan"}</b> <span className="text-kn-text-2">menurut resep {formatQty(b.required_qty)} {b.unit}</span></span>
-                <span className="flex items-center gap-2 text-kn-text-2">Terpakai<DecimalInput data-testid={`wo-bahan-qty-${pid}`} className="field" value={p.qty ?? String(b.required_qty ?? "")} onChange={(v) => ubah(pid, { qty: v })} />{b.unit}</span></label>
+                <span className="flex items-center gap-2 text-kn-text-2">Terpakai<DecimalInput data-testid={`wo-bahan-qty-${pid}`} className="field" value={p.qty ?? teksBaku(b.required_qty)} onChange={(v) => ubah(pid, { qty: v })} />{b.unit}</span></label>
               <p className="mt-1 text-fs-13 text-kn-text-2" data-testid={`wo-bahan-ket-${pid}`}>{dipilih.length ? `${dipilih.length} roll ditandai, ${formatQty(bebas)} ${b.unit || ""}.` : "Tandai roll yang dipakai. Bila tidak ditandai, sistem mengambil roll yang paling lama."}</p>
               {rolls.length > 0 && (
                 <ul className="mt-1 max-h-44 divide-y divide-kn-divider overflow-y-auto rounded-md border border-kn-divider">

@@ -384,7 +384,7 @@ async def _roll_bahan(wo: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
         rows = await db.inventory_rolls.find(
             eligible_material_q(c["material_product_id"], wo.get("warehouse_id", ""), wo.get("entity_id", "")),
             {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "bin_code": 1, "unit": 1, "length_remaining": 1, "length_reserved": 1}
-        ).sort([("created_at", 1), ("length_remaining", -1)]).to_list(300)
+        ).sort([("created_at", 1), ("length_remaining", -1)]).to_list(300)   # daftar: pilihan roll bahan di layar, yang tertua dulu
         out[c["material_product_id"]] = [{**r, "bebas": _r(float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0))}
                                          for r in rows if float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0) > EPS]
     return out

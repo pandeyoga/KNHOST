@@ -261,6 +261,7 @@ async def _tuntaskan_ajukan(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str,
         await _pegang.ajukan(ret, n["actor"])
     except ValueError as exc:
         if n["gagal"] == "hapus":      # belum pernah ada sebelum tombolnya ditekan
+            await _refs.safe_unlink_all("purchase_return", ret["id"])
             await db.purchase_returns.delete_one({"id": ret["id"], "status": "pending_approval", "saga_lock.token": ret["saga_lock"]["token"]})
         else:
             await _prds.transition(ret["id"], "submit_batal", "draft", actor_name=n["actor"], note=str(exc)[:300], frm=["pending_approval"])

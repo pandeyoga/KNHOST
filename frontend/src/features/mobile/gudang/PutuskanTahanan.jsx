@@ -1,6 +1,7 @@
 /** PutuskanTahanan — PP-06: di HP pun roll yang ditahan diputus satu per satu. Yang tidak ditandai tetap menunggu; yang gagal disebut dan bisa diulang. */
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
+import EmptyState from "../../../components/EmptyState";
 import FormModal from "../../../components/FormModal";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
@@ -40,8 +41,8 @@ export default function PutuskanTahanan({ id, lepas, onClose }) {
   return (
     <FormModal open onClose={onClose} title={lepas ? "Lepas barang yang ditahan" : "Tolak barang yang ditahan"} testId="hp-putus-tahanan" busy={sibuk} error={galat} onSubmit={kirim}
       submitLabel={`${lepas ? "Lepas" : "Tolak"} ${pilih.length} roll`} submitTestId="hp-putus-tahanan-kirim" submitDisabled={!pilih.length || alasan.trim().length < minimal}>
-      {baris === null && !galat && <p className="text-fs-14 text-kn-text-2">Memuat roll…</p>}
-      {baris?.length === 0 && <p className="text-fs-14">Tidak ada lagi roll yang menunggu keputusan di pemeriksaan ini.</p>}
+      {baris === null && !galat && <EmptyState kind="loading" what="roll" compact testId="hp-putus-tahanan-memuat" />}
+      {baris?.length === 0 && <EmptyState compact title="Tidak ada lagi roll yang menunggu keputusan di pemeriksaan ini." testId="hp-putus-tahanan-kosong" />}
       {baris?.length > 0 && (
         <div className="grid gap-3 text-fs-14">
           <p>Tandai roll yang {lepas ? "boleh dilepas" : "ditolak"}. Yang tidak ditandai tetap ditahan.</p>
