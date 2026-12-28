@@ -109,12 +109,13 @@ def mungkin_ada(badan: bytes) -> bool:
 
 
 def jaring(data: Any) -> Any:
-    """Lapis terakhir di jawaban JSON bagi yang tidak boleh mengubah produk: catatan dibuang dan kalimat otomatisnya dipotong dari teks mana pun."""
+    """Lapis terakhir di jawaban JSON bagi yang tidak boleh mengubah produk: catatan dibuang dan kalimat otomatisnya dipotong dari `description`.
+    Teks lain dibiarkan: skrip opname menulis kalimat berpembuka sama sebagai catatan dokumen Barang Masuk Manual, dan orang mengetiknya juga."""
     if isinstance(data, dict):
-        return {k: jaring(v) for k, v in data.items() if k != "catatan_kerja"}
+        return {k: _pecah(v)[0] if k == "description" and isinstance(v, str) else jaring(v) for k, v in data.items() if k != "catatan_kerja"}
     if isinstance(data, list):
         return [jaring(v) for v in data]
-    return _pecah(data)[0] if isinstance(data, str) and len(data) > 24 else data
+    return data
 
 
 def seperti_dilihat(dok: Dict[str, Any]) -> Dict[str, Any]:

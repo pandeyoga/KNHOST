@@ -109,3 +109,19 @@ async def test_jaring_menahan_pintu_yang_lupa(klien, sesi, akun, barang, aplikas
         assert TANDA in m.text, "yang boleh mengubah produk tidak disaring jaringnya"
     finally:
         aplikasi.router.routes.pop(0)
+
+
+async def test_jaring_tidak_memotong_catatan_dokumen(klien, sesi, barang, aplikasi):
+    """Skrip opname 22 Des menulis kalimat berpembuka sama di `notes` Barang Masuk Manual, dan orang gudang bisa mengetiknya: tetap utuh."""
+    dokumen = "Barang baru opname Gudang Woven 22 Des 2026, 29 warna, 213 roll, 11.840 yard, lot 1 sampai 4. [OPNAME-GST-2026-12-22]"
+    orang = "Pindah: Barang baru opname Gudang Woven belum ditata, tolong dirapikan besok pagi."
+
+    @aplikasi.get("/api/uji-produk1-dokumen")
+    async def isi():
+        return {"notes": dokumen, "riwayat": [{"note": orang}, orang], "before": {"description": dokumen, "notes": dokumen}, "catatan_kerja": dokumen}
+    aplikasi.router.routes.insert(0, aplikasi.router.routes.pop())
+    try:
+        j = (await klien.get("/api/uji-produk1-dokumen", headers=await sesi("sales@kainnusantara.id"))).json()
+    finally:
+        aplikasi.router.routes.pop(0)
+    assert j == {"notes": dokumen, "riwayat": [{"note": orang}, orang], "before": {"description": "", "notes": dokumen}}

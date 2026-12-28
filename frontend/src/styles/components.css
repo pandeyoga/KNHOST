@@ -868,11 +868,11 @@ div.kn-kepala-gambar.is-kosong { border-style: solid; border-color: var(--kn-div
   .kn-kepala > .kn-angka-sebaris > div { padding-inline: 11px; }
   .kn-kepala .detail-title { font-size: 20px; line-height: 26px; }
 }
-@container (min-width: 961px) and (max-width: 1086px) {   /* laptop 1280: tombol kedua tinggal ikonnya, supaya semuanya tetap sebaris */
+@container (min-width: 986px) and (max-width: 1086px) {   /* laptop 1280: tombol kedua tinggal ikonnya, supaya semuanya tetap sebaris */
   .kn-kepala-aksi .kn-teks-sedang { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .kn-kepala > .kn-angka-sebaris > div { padding-inline: 9px; }
 }
-@container (max-width: 960px) {   /* di bawah ini nama, empat angka, dan tiga tombol tidak muat sebaris: angkanya turun ke baris sendiri */
+@container (max-width: 985px) {   /* di bawah ini nama, empat angka, dan tiga tombol tidak muat sebaris: angkanya turun ke baris sendiri */
   .kn-kepala, .kn-kepala:has(> .kn-kepala-gambar) { grid-template-columns: minmax(0, 1fr) auto; }
   .kn-kepala:has(> .kn-kepala-gambar) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .kn-kepala > .kn-angka-sebaris { grid-column: 1 / -1; grid-row: 2; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-inline: -14px; padding-top: 12px; border-top: 1px solid var(--kn-divider); }
