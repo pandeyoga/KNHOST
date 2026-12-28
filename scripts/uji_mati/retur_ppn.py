@@ -1,6 +1,7 @@
 """PP-07 — PPN PO yang berganti bersamaan dengan penerimaannya, dan nilai retur beli, di MongoDB sungguhan.
     retur_ppn.py terima [putaran, bawaan 12] [ms]   revisi dasar PPN dilepas serentak dengan "Selesaikan penerimaan": satu yang menang
     retur_ppn.py pemasok [putaran, bawaan 8] [ms]   pemasoknya diganti serentak dengan "Selesaikan penerimaan": barangnya selalu atas nama pemasok PO-nya
+    retur_ppn.py buka [putaran] [ms] [mulai ms]     pemasoknya diganti serentak dengan "Catat kedatangan", yang menyusul makin lama: tidak pernah dua-duanya berhasil
     retur_ppn.py lama|tanpa [mati|k,k,…]            retur PO lama yang sudah termasuk PPN | retur tanpa PO dan tanpa biaya roll:
                                                     dua penyetuju serentak, lalu (bila disebut) server mati sebelum tiap tulisan
     retur_ppn.py harga [putaran, bawaan 8] [mati]   retur yang harganya belum diketahui: dua pengisi harga dan seorang penyetuju serentak,
@@ -16,7 +17,7 @@ from mati import tiap_titik
 
 KSC = "ent_ksc"
 WH = mdb.warehouses.find_one({"code": "WH-JKT"})
-ks = None if sys.argv[2:] == ["mati"] or not sys.argv[2:] or sys.argv[1] in ("terima", "harga", "pemasok") else [int(x) for x in sys.argv[2].split(",")]
+ks = None if sys.argv[2:] == ["mati"] or not sys.argv[2:] or sys.argv[1] in ("terima", "harga", "pemasok", "buka") else [int(x) for x in sys.argv[2].split(",")]
 
 
 def uid(x):
@@ -74,6 +75,28 @@ def terima(putaran, ms):
         print(f"{'OK ' if ok else 'BURUK'} {i + 1:2} terima {a[0]} revisi {b[0]} dasar {'termasuk' if kini['price_includes_ppn'] else 'belum'} biaya {sorted(biaya)} jurnal {je}"
               + ("" if ok else f" {str(a[1])[:200]} {str(b[1])[:200]}"), flush=True)
     print(f"== terima melawan revisi PPN: menang {menang} {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    return buruk
+
+
+def buka(putaran, ms, mulai):
+    lain = uid("sup")
+    mdb.suppliers.insert_one({"id": lain, "name": f"Pemasok lain {lain[-4:]}", "code": lain[-8:].upper(), "entity_id": KSC, "status": "active", "status_pkp": "pkp", "created_at": hari(0)})
+    buruk, menang = 0, {"revisi": 0, "kedatangan": 0, "tidak ada": 0}
+    for i in range(putaran):
+        p = barang()
+        po = wajib(post("/purchase-orders", {"supplier_id": SUP, "warehouse_id": WH["id"], "entity_id": KSC, "expected_delivery_date": hari(3),
+                                             "items": [{"product_id": p, "quantity": 100, "unit": "yard", "price": 100000, "expected_grade": "A"}]}), "PO")
+        if po["status"] == "waiting_approval":
+            wajib(post(f"/purchase-orders/{po['id']}/approve", {}), "setuju")
+        v, jeda = mdb.purchase_orders.find_one({"id": po["id"]})["version"], (mulai + i * ms) / 1000
+        a, b = serentak(lambda: post("/goods-receipts", {"partner_type": "supplier", "partner_id": SUP, "po_ids": [po["id"]]}),
+                        lambda: post(f"/purchase-orders/{po['id']}/amend", {"reason": "ganti pemasok", "expected_version": v, "supplier_id": lain}), tunda=(jeda, 0.0))
+        kini, datang = mdb.purchase_orders.find_one({"id": po["id"]}), mdb.goods_receipts.count_documents({"source.po_ids": po["id"], "status": {"$nin": ["cancelled", "rejected"]}})
+        ok = (a[0] == 200) == (datang == 1) and (b[0] == 200) == (kini["supplier_id"] == lain) and not (a[0] == 200 and b[0] == 200) and {a[0], b[0]} <= {200, 400, 409}
+        menang["kedatangan" if a[0] == 200 else "revisi" if b[0] == 200 else "tidak ada"] += 1
+        buruk += not ok
+        print(f"{'OK ' if ok else 'BURUK'} {i + 1:2} kedatangan {a[0]} ganti {b[0]} terbuka {datang}" + ("" if ok else f" {str(a[1])[:160]} {str(b[1])[:160]}"), flush=True)
+    print(f"== catat kedatangan melawan ganti pemasok: menang {menang} {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
     return buruk
 
 
@@ -206,6 +229,8 @@ def harga(putaran):
 
 if sys.argv[1] == "pemasok":
     sys.exit(bool(pemasok(int(sys.argv[2]) if sys.argv[2:] else 8, int(sys.argv[3]) if sys.argv[3:] else 15)))
+if sys.argv[1] == "buka":
+    sys.exit(bool(buka(*[float(x) if n else int(x) for n, x in enumerate([*sys.argv[2:5], *("24", "2", "70")[len(sys.argv) - 2:]])])))
 if sys.argv[1] == "harga":
     sys.exit(bool(harga(int(sys.argv[2]) if sys.argv[2:] and sys.argv[2].isdigit() else 8)))
 if sys.argv[1] == "terima":
