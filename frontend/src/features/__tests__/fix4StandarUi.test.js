@@ -51,7 +51,8 @@ async function mount(el) {
   await act(async () => { root.render(el); });
   return { host, root };
 }
-const $ = (host, sel) => host.querySelector(sel);
+// Menu Unduh digambar di luar kartunya (portal), jadi yang tidak ada di `host` dicari di seluruh halaman.
+const $ = (host, sel) => host.querySelector(sel) || (/-(menu|xlsx|csv|pdf)["']\]$/.test(sel) ? document.body.querySelector(sel) : null);
 const click = async (node) => { await act(async () => { node.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); };
 const flush = async () => { for (let i = 0; i < 4; i += 1) await act(async () => {}); };
 
