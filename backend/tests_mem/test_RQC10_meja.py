@@ -333,7 +333,9 @@ async def test_RQC10_U8_admin_sales_dan_ambil_sebagian(klien, kepala_admin, h_sa
 # ═══ U9 — "Kembalikan" disaring di DB (retur lama yang tuntas tidak memakan batas); roll Diskon dipegang KN ═════════
 async def test_RQC10_U9_kembalikan_diskon_di_db(klien, kepala_admin, h_sales, akun, sesi, db, dunia, monkeypatch):
     from services import return_qc2_desk as rqd
-    monkeypatch.setattr(rqd, "LIMIT", 2)
+    # PP-05 — antreannya dibaca utuh, tidak lagi dibatasi 500; yang tuntas tetap harus tersaring di basis data, bukan sesudah dibaca
+    terbaca, asli = [], rqd.rolls_to_return
+    monkeypatch.setattr(rqd, "rolls_to_return", lambda r: (terbaca.append(r["id"]), asli(r))[1])
     s6 = dunia["rolls"]["S6"]
     for i in range(3):   # retur qc2 lama yang tuntas & lebih tua: cocok dengan saringan longgar, bukan pekerjaan
         await db.sales_returns.insert_one({
@@ -357,6 +359,7 @@ async def test_RQC10_U9_kembalikan_diskon_di_db(klien, kepala_admin, h_sales, ak
     q = await antrean(klien, kepala_admin, url, "retur_qc2_kembalikan")
     [row] = baris(q, rid)
     assert row["badge"] == "roll diskon" and not [x for x in q["rows"] if x["ref_id"].startswith("sr_rqc10_tua")], q
+    assert rid in terbaca and not [x for x in terbaca if x.startswith("sr_rqc10_tua")], terbaca
     h_gd = await sesi(await akun("warehouse"))
     r = await klien.get("/api/sales-returns", headers=h_gd)
     assert r.status_code == 200 and rid in {x["id"] for x in r.json()["items"]}, r.text
