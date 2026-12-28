@@ -50,3 +50,10 @@ export async function setujuiOpname(sid, reason) {
     return alasan ? (await axios.post(url, { reason, zero_cost_reason: alasan })).data : null;
   }
 }
+
+/** Kabar sesudah hasil opname disetujui, dari jawaban server: selesai, ada yang harus dihitung lagi, atau masih disesuaikan di belakang layar. */
+export function kabarSetuju(data, selesai = "Stok sudah disesuaikan.") {
+  if (data?.recount?.length) return { judul: "Ada yang harus dihitung lagi", teks: data.message };
+  if (data?.status === "diproses") return { judul: "Stok sedang disesuaikan", teks: data.message };
+  return { judul: "Opname disetujui", teks: [selesai, data?.message].filter(Boolean).join(" ") };
+}

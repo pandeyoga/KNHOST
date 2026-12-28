@@ -188,7 +188,7 @@ async def daftar_harga(actor: Dict[str, Any], customer: Dict[str, Any], ctx: Any
     if await has_permission(actor, "price_approval", "view"):
         query = resolve_list_scope("price_approvals", {"customer_id": customer["id"]}, ctx, entity_id or None)
         query = await pemilik_dokumen.saring("price_approvals", query, actor)
-        async for x in db.price_approvals.find(query, {"_id": 0, "attachments": 0}).sort("created_at", -1).limit(300):
+        async for x in db.price_approvals.find(query, {"_id": 0, "attachments": 0}).sort("created_at", -1):
             r = pas.decorate(safe_doc(x))
             sekali = r.get("scope") == "order"   # hanya untuk pesanannya sendiri, tidak berlaku untuk pesanan berikutnya
             rows.append({"id": r["id"], "jenis": "Khusus satu pesanan" if sekali else "Harga khusus",

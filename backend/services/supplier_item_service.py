@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, now_iso, parse_decimal, safe_doc
 from db import db
+from pagination import urut_pasti
 from services import simpan_usang
 
 try:  # opsional — impor XLSX
@@ -362,7 +363,7 @@ async def list_items(query: Dict[str, Any], *, q: str = "", limit: int = 200,
         flt = await saring_cari(COLL, flt, q, ("supplier_sku", "supplier_item_name", "sku", "product_name", "barcode"))
     field = sort.lstrip("-") or "created_at"
     direction = -1 if sort.startswith("-") else 1
-    rows = await db[COLL].find(flt, {"_id": 0}).sort(field, direction).skip(skip).limit(limit).to_list(limit)
+    rows = await db[COLL].find(flt, {"_id": 0}).sort(urut_pasti(field, direction)).skip(skip).limit(limit).to_list(limit)
     return [safe_doc(r) for r in rows]
 
 

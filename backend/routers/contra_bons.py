@@ -175,7 +175,7 @@ async def list_contra_bons(request: Request, entity_id: str = "", status: str = 
                            supplier_id: str = "", q: str = "") -> List[Dict[str, Any]]:
     actor = await require_permission(request, "contra_bon", "view")
     rows = await cbs.list_contra_bons(await _scope(request, entity_id), entity_id,
-                                      status=status, supplier_id=supplier_id, q=q)
+                                      status=status, supplier_id=supplier_id, q=q, limit=None if status and status != "all" else 200)
     return [r if await _boleh_nominal(actor, r) else redact_contra_bon(r) for r in rows]
 
 

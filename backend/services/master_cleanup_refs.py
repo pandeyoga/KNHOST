@@ -118,7 +118,7 @@ async def stock_by_product(product_ids: Iterable[str]) -> Dict[str, Dict[str, An
         {"$group": {"_id": {"p": "$product_id", "w": "$warehouse_id"},
                     "qty": {"$sum": {"$ifNull": ["$on_hand_qty", 0]}},
                     "rolls": {"$sum": {"$ifNull": ["$on_hand_roll_count", 0]}}}},
-    ]).to_list(20000)
+    ]).to_list(None)
     out: Dict[str, Dict[str, Any]] = {}
     for r in rows:
         qty, rolls = float(r.get("qty") or 0), int(r.get("rolls") or 0)

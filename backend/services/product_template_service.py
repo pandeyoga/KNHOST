@@ -581,7 +581,7 @@ async def _variant_counts() -> Dict[str, int]:
     rows = await db.products.aggregate([
         {"$match": {"template_id": {"$exists": True, "$nin": ["", None]}}},
         {"$group": {"_id": "$template_id", "count": {"$sum": 1}}},
-    ]).to_list(2000)
+    ]).to_list(None)
     return {r["_id"]: r["count"] for r in rows}
 
 

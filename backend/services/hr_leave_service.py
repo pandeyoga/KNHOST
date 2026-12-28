@@ -391,7 +391,7 @@ async def list_leaves(scope: Dict[str, Any], status: Optional[str] = None,
         q["employee_id"] = employee_id
     if month:
         q["date_from"] = {"$regex": f"^{re.escape(month)}"}
-    rows = await db.hr_leave_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    rows = await db.hr_leave_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(None)
     return [safe_doc(r) for r in rows]
 
 
@@ -465,7 +465,7 @@ async def list_overtime(scope: Dict[str, Any], status: Optional[str] = None,
         q["employee_id"] = employee_id
     if month:
         q["period"] = month
-    rows = await db.hr_overtime.find(q, {"_id": 0}).sort("date", -1).to_list(2000)
+    rows = await db.hr_overtime.find(q, {"_id": 0}).sort("date", -1).to_list(None)
     return [safe_doc(r) for r in rows]
 
 

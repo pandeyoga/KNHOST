@@ -16,8 +16,11 @@ import { useState } from "react";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { Bagian } from "../../../components/Kotak";
+import useDaftarLokal from "../../../hooks/useDaftarLokal";
+import SearchInput from "../../../components/SearchInput";
 import MoneyInput from "../../../components/MoneyInput";
 import ProductSelect from "../../../components/ProductSelect";
+import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { configApi, errMsg, idNum } from "./configApi";
@@ -35,6 +38,9 @@ function Langkah({ no, judul, children, testId, syarat = "" }) {
     </Bagian>
   );
 }
+
+const UNDUH = [{ key: "doc_number", header: "Dokumen" }, { key: "customer_name", header: "Pelanggan" }, { key: "status", header: "Status" }, { key: "total_now", header: "Total sekarang (Rp)", type: "num" },
+  { key: "total_new", header: "Total setelah (Rp)", type: "num" }, { key: "delta", header: "Selisih (Rp)", type: "num" }];
 
 export default function ImpactPicker({ selectedEntity, canApply }) {
   const [product, setProduct] = useState(null);
@@ -78,6 +84,7 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
 
   const editable = plan?.editable_documents || [];
   const locked = plan?.locked_documents || [];
+  const d0 = useDaftarLokal(editable, ["doc_number", "customer_name"]);
   const pickedRows = editable.filter((d) => picked.includes(d.doc_id));
   const pickedDelta = pickedRows.reduce((s, d) => s + Number(d.delta || 0), 0);
   const toggle = (id) =>
@@ -110,7 +117,7 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
         {plan && (
           <p data-testid="cfg-impact-summary">
             Harga {rp(plan.price_now)} menjadi <b>{rp(plan.price_new)}</b>, <span className={warna(plan.price_delta)}>{beda(plan.price_delta)} ({idNum(plan.price_delta_pct)}%)</span>.
-            {" "}Bisa dikoreksi {plan.summary.editable_count} dokumen, total dampak {rp(plan.summary.editable_delta_total)}. Perlu Nota Kredit atau Debit {plan.summary.locked_count} dokumen.
+            {" "}Bisa dikoreksi {plan.summary.editable_count} dokumen, total dampak {rp(plan.summary.editable_delta_total)}. Perlu Nota Kredit atau Debit {plan.summary.note_count.toLocaleString("id-ID")} dokumen.
           </p>
         )}
       </Langkah>
@@ -122,12 +129,15 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
           {editable.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="mr-auto">Dipilih <b data-testid="cfg-impact-picked-count">{picked.length}</b> dokumen, dampak {rp(pickedDelta)}</span>
+              {editable.length > 20 && <SearchInput value={d0.q} onChange={d0.setQ} placeholder="Cari nomor pesanan atau pelanggan" testId="cfg-impact-cari" />}
               <Button kecil testId="cfg-impact-select-all" onClick={() => setPicked(editable.map((d) => d.doc_id))}>Pilih semua</Button>
               <Button kecil testId="cfg-impact-clear" onClick={() => setPicked([])}>Kosongkan</Button>
               <Button kecil testId="cfg-impact-default" onClick={() => setPicked(plan.default_selected || [])}>Kembali ke pilihan awal</Button>
             </div>
           )}
-          <ResponsiveTable testId="cfg-impact-table" terpilih={(d) => picked.includes(d.doc_id)} rowKey="doc_id" what="dokumen" rows={editable} rowTestId={(d) => `cfg-impact-row-${d.doc_id}`}
+          <ResponsiveTable testId="cfg-impact-table" terpilih={(d) => picked.includes(d.doc_id)} rowKey="doc_id" what="dokumen" rows={d0.pageRows} filtered={Boolean(d0.q)} onReset={() => d0.setQ("")}
+            footer={<PaginationBar {...d0.pager} label="dokumen" testId="cfg-impact-halaman" exportSpec={{ tabel: true }}
+              exportConfig={{ columns: UNDUH, rows: d0.pageRows, fetchAll: async () => d0.shown, filename: "dampak-harga" }} />} rowTestId={(d) => `cfg-impact-row-${d.doc_id}`}
             empty={<p className="py-6 text-center text-kn-text-2" data-testid="cfg-impact-empty">Tidak ada dokumen terbuka yang memakai harga barang ini. Harga bisa dikoreksi tanpa mengubah dokumen apa pun.</p>}
             columns={[
               { key: "doc_number", header: "Dokumen", render: (d) => (
@@ -149,8 +159,9 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
 
           {locked.length > 0 && (
             <div data-testid="cfg-impact-locked">
-              <h4 className="font-semibold">Tidak bisa dikoreksi di sini ({locked.length})</h4>
-              <p className="text-kn-text-2">Angka dokumen yang sudah terbit tidak diubah. Koreksinya lewat Nota Kredit atau Debit.</p>
+              <h4 className="font-semibold">Tidak bisa dikoreksi di sini ({plan.summary.locked_count.toLocaleString("id-ID")})</h4>
+              <p className="text-kn-text-2">Angka dokumen yang sudah terbit tidak diubah. Koreksinya lewat Nota Kredit atau Debit.
+                {plan.summary.closed_count > plan.summary.closed_shown && ` Menampilkan ${plan.summary.closed_shown} terbaru dari ${plan.summary.closed_count.toLocaleString("id-ID")} pesanan yang sudah selesai atau batal.`}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5">
                 {locked.map((d) => <li key={d.doc_id} data-testid={`cfg-impact-locked-${d.doc_id}`}><b>{d.doc_number}</b>, {d.lock_reason} (dampak {rp(d.delta)})</li>)}
               </ul>

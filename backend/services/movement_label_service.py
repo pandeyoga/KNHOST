@@ -325,8 +325,8 @@ async def source_ids_matching(rx: Dict[str, Any], per_collection: int = 50) -> T
     terpotong = False
     for coll, fields, _kind in _PREFIX_MAP.values():
         try:
-            rows = await db[coll].find({"$or": [{f: rx} for f in fields]}, {"_id": 0, "id": 1}).to_list(
-                per_collection + 1)
+            rows = await db[coll].find({"$or": [{f: rx} for f in fields]}, {"_id": 0, "id": 1}).limit(
+                per_collection + 1).to_list(per_collection + 1)
         except Exception:  # noqa: BLE001, S112 — koleksi belum ada di env tertentu; cari tetap jalan
             continue
         terpotong = terpotong or len(rows) > per_collection

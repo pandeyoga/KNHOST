@@ -72,12 +72,12 @@ def _scope_q(scope: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
 async def _turn_queue(actor: Dict[str, Any], scope: Optional[Dict[str, Any]] = None, *, skip_sample_orders: bool = False) -> Dict[str, Any]:
     from services.lingkup_gudang import di_gudang_lain
     from services.turn_notification_service import pola_kerja, stage_text, sudah_beres, urai_ref
-    # Kabar yang sudah dibaca selesai, pekerjaan yang sudah dibaca belum. Disaring di basis data supaya kabar terbaca
-    # tidak menghabiskan batas 300 baris dan menyembunyikan pekerjaan yang lebih lama.
+    # Kabar yang sudah dibaca selesai, pekerjaan yang sudah dibaca belum. Dibaca semuanya: pekerjaan yang lebih lama tidak
+    # tersembunyi di belakang kabar yang lebih baru (PP-05); yang dikirim ke layar dibatasi `_queue`.
     notes = await db.notifications.find(
         {"recipient_user": actor["id"], "type": "turn", "resolved_at": {"$exists": False},
          "$or": [{"read": {"$ne": True}}, {"ref": {"$regex": pola_kerja()}}]}, {"_id": 0}
-    ).sort("created_at", -1).limit(300).to_list(300)
+    ).sort("created_at", -1).to_list(None)
     tahap = {id(n): urai_ref(n.get("ref")) for n in notes}   # (koleksi, id, status) saat giliran dibuat
     # Masukan 16 Nov — baris giliran yang dokumennya SUDAH pindah tahap tidak ditampilkan (dulu tampil 40 hari berlencana
     # "Info"); lencana = tahap dokumen saat giliran dibuat, bukan tingkat notifikasi.
@@ -139,8 +139,10 @@ def _so_rows(docs: List[Dict[str, Any]], action: str) -> List[Dict[str, Any]]:
                  badge=o.get("status", ""), action=action, entity_id=o.get("entity_id", ""), extra=_so_extra(o)) for o in docs]
 
 
-async def _find(coll: str, q: Dict[str, Any], limit: int = 100) -> List[Dict[str, Any]]:
-    return await db[coll].find(q, {"_id": 0}).sort("updated_at", -1).limit(limit).to_list(limit)
+async def _find(coll: str, q: Dict[str, Any], arah: int = 1) -> List[Dict[str, Any]]:
+    """Semua dokumen antrean, yang paling lama menunggu di atas (PP-05, PG-694). Yang dikirim ke layar dibatasi `_queue`, yang juga
+    menghitung jumlah sebenarnya; dulu di sini dipotong 100 yang terakhir berubah, jadi yang tertua tidak pernah terlihat."""
+    return await db[coll].find(q, {"_id": 0}).sort("updated_at", arah).to_list(None)
 
 
 async def _so_langkah_aktor(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -351,7 +353,7 @@ async def sales_queues(actor, scope, ids) -> List[Dict[str, Any]]:
     # G2-D (4a, audit 12-CC-05) — jendela "Ditolak / dibatalkan" = `sales.meja_ditolak_hari` (bawaan 7; satu angka grup).
     from services.nilai_pengaturan import nilai
     hari_tolak = int(await nilai("sales.meja_ditolak_hari", ""))
-    rejected = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(hari_tolak)}}))
+    rejected = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(hari_tolak)}}), -1)   # kabar: yang terbaru di atas
     samples = await _find("sales_orders", _mine({"order_type": "sample", "status": {"$nin": ["done", "cancelled", "expired", "rejected"]}}))
     from services import return_qc2_desk as _rqd
     retur_saya = await sales_ownership.return_clause(actor, mine=True, antara={"$and": [sq, _rqd.SARING_BELUM_KEMBALI]})

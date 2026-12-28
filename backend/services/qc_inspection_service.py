@@ -387,15 +387,15 @@ async def inspect_roll(roll: Dict[str, Any], defects: List[Dict[str, Any]],
 async def rolls_for_task(task_id: str) -> List[Dict[str, Any]]:
     """Roll yang menunggu/inspeksi untuk sebuah inbound task (per qc_task_id)."""
     rolls = await db.inventory_rolls.find(
-        {"qc_task_id": task_id}, {"_id": 0}).sort("roll_no", 1).to_list(500)
+        {"qc_task_id": task_id}, {"_id": 0}).sort("roll_no", 1).to_list(None)
     prod_ids = list({r.get("product_id") for r in rolls if r.get("product_id")})
     prods = {p["id"]: p for p in await db.products.find(
-        {"id": {"$in": prod_ids}}, {"_id": 0}).to_list(500)}
+        {"id": {"$in": prod_ids}}, {"_id": 0}).to_list(None)}
     lot_ids = list({r.get("lot_id") for r in rolls if r.get("lot_id")})
     lots = {l["id"]: l for l in await db.inventory_lots.find(
         {"id": {"$in": lot_ids}},
         {"_id": 0, "id": 1, "lot_number": 1, "supplier_lot": 1, "dye_lot": 1,
-         "shade_ref": 1, "lot_status": 1}).to_list(500)}
+         "shade_ref": 1, "lot_status": 1}).to_list(None)}
     out = []
     for r in rolls:
         prod = prods.get(r.get("product_id"), {})

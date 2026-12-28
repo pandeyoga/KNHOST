@@ -40,7 +40,7 @@ async def template_for(actor, template_id, *, manage=False, pustaka=None):
     template = await db.product_templates.find_one(visible_query(actor, {"id": template_id}), {"_id": 0})
     if not template:
         raise HTTPException(404, "Induk produk tidak ditemukan.")
-    children = await db.products.find(visible_query(actor, {"template_id": template_id}), {"_id": 0}).sort("sku", 1).to_list(10000)
+    children = await db.products.find(visible_query(actor, {"template_id": template_id}), {"_id": 0}).sort("sku", 1).to_list(None)
     if not children and not manage:
         raise HTTPException(404, "Induk produk tidak ditemukan.")
     from services.warna_varian import pasang_warna

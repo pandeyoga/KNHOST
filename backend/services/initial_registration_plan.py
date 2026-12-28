@@ -69,7 +69,7 @@ async def expected_rolls(session: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 async def session_lines(session_id: str, statuses: Tuple[str, ...] = ("draft", "applied")) -> List[Dict[str, Any]]:
     return await db[LINES].find({"session_id": session_id, "status": {"$in": list(statuses)}},
-                                {"_id": 0}).sort("created_at", 1).to_list(20000)
+                                {"_id": 0}).sort("created_at", 1).to_list(None)
 
 
 async def _products(pids: List[str]) -> Dict[str, Dict[str, Any]]:

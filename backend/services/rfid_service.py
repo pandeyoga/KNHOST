@@ -74,11 +74,11 @@ async def count_tags(scope_ids: List[str], warehouse_id: Optional[str], status: 
 
 async def list_tags(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str],
                     limit: int = 1000, skip: int = 0) -> List[Dict[str, Any]]:
-    tags = await db.rfid_tags.find(_tags_query(scope_ids, warehouse_id, status), {"_id": 0})         .sort("encoded_at", -1).skip(max(0, int(skip or 0))).to_list(limit)
+    tags = await db.rfid_tags.find(_tags_query(scope_ids, warehouse_id, status), {"_id": 0})         .sort([("encoded_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     return [safe_doc(t) for t in tags]
 
 
-def _untagged_query(scope_ids: List[str], warehouse_id: Optional[str]) -> Dict[str, Any]:
+def _untagged_query(scope_ids: List[str], warehouse_id: Optional[str], cari: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """SATU kueri "roll fisik belum ber-tag" — dipakai daftar & hitungan ringkasan (FIX-2 / B3a STK-14)."""
     q: Dict[str, Any] = {
         "owner_entity_id": {"$in": scope_ids},
@@ -88,22 +88,25 @@ def _untagged_query(scope_ids: List[str], warehouse_id: Optional[str]) -> Dict[s
     }
     if warehouse_id:
         q["warehouse_id"] = warehouse_id
+    if cari:
+        q["$and"] = [cari]
     return q
 
 
-async def count_untagged_rolls(scope_ids: List[str], warehouse_id: Optional[str]) -> int:
-    return await db.inventory_rolls.count_documents(_untagged_query(scope_ids, warehouse_id))
+async def count_untagged_rolls(scope_ids: List[str], warehouse_id: Optional[str], cari: Optional[Dict[str, Any]] = None) -> int:
+    return await db.inventory_rolls.count_documents(_untagged_query(scope_ids, warehouse_id, cari))
 
 
 async def untagged_rolls(scope_ids: List[str], warehouse_id: Optional[str],
-                         limit: int = 500, skip: int = 0) -> List[Dict[str, Any]]:
-    q = _untagged_query(scope_ids, warehouse_id)
+                         limit: int = 500, skip: int = 0, cari: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """`cari` = saringan tambahan dari kotak cari daftarnya (hanya untuk ditampilkan)."""
+    q = _untagged_query(scope_ids, warehouse_id, cari)
     # FIX-7 (B3b LST-01) — `skip` untuk "Muat berikutnya". Urutan SENGAJA tetap urutan rencana kueri lama (tanpa sort):
     # halaman pertama & encode otomatis (`auto_encode`, 200 pertama) memilih roll yang sama persis dengan dulu.
     rolls = await db.inventory_rolls.find(
         q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "warehouse_id": 1,
             "owner_entity_id": 1, "lot": 1, "length_remaining": 1, "unit": 1, "status": 1, "bin_id": 1}
-    ).skip(max(0, int(skip or 0))).to_list(limit)
+    ).sort([("created_at", 1), ("id", 1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     pm = await _product_map([r["product_id"] for r in rolls])
     for r in rolls:
         p = pm.get(r["product_id"], {})
@@ -476,7 +479,7 @@ async def reader_scan(device_id: str, scope_ids: List[str], cap: int = 60, *, si
         raise HTTPException(status_code=400, detail="Reader offline — nyalakan device dulu")
     tags = await db.rfid_tags.find(
         {"status": "active", "warehouse_id": device.get("warehouse_id"),
-         "owner_entity_id": {"$in": scope_ids}}, {"_id": 0}).to_list(cap)
+         "owner_entity_id": {"$in": scope_ids}}, {"_id": 0}).limit(cap).to_list(cap)
     reads = []
     for tag in tags:
         roll = await db.inventory_rolls.find_one({"id": tag.get("roll_id")}, {"_id": 0})

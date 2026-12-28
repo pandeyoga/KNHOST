@@ -174,15 +174,14 @@ def apply_issue_qty(step: Dict[str, Any], qty: float) -> Optional[Dict[str, Any]
     return dev
 
 
-async def issue_candidates(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: str,
-                           limit: int = 300) -> Dict[str, Any]:
+async def issue_candidates(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: str) -> Dict[str, Any]:
     """Pop-up Issue mode "Pilih roll": roll bahan di gudang sumber milik entitas order — yang boleh dipilih
     (`rolls`) dan yang TERLIHAT tetapi tertahan beserta alasannya (`blocked`), supaya hasil pindai roll tertahan
     dijelaskan, bukan sekadar "tidak ditemukan"."""
     q = {"product_id": step.get("input_product_id"), "warehouse_id": warehouse_id,
          "owner_entity_id": order.get("entity_id"), "length_remaining": {"$gt": EPS},
          "status": {"$nin": ["consumed", "delivered", "returned_supplier", "subcon"]}}
-    rows = await db.inventory_rolls.find(q, {"_id": 0}).sort([("received_date", 1), ("created_at", 1)]).to_list(limit)
+    rows = await db.inventory_rolls.find(q, {"_id": 0}).sort([("received_date", 1), ("created_at", 1)]).to_list(None)
     # FIX-9 — roll yang dikunci cadangan MKO ini sendiri tampil PALING ATAS (bertanda) dan boleh dipilih.
     from services import material_reservation_service as _mres
     from services import makloon_roll_lock as _mlk

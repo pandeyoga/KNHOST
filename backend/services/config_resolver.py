@@ -1197,7 +1197,7 @@ async def history(key: str = "", scope_type: str = "", scope_id: str = "",
     if rentang:
         q["changed_at"] = rentang
     total = await db[COLL].count_documents(q)
-    rows = await (db[COLL].find(q, {"_id": 0}).sort("created_at", -1).skip(max(int(offset), 0)).limit(int(limit))
+    rows = await (db[COLL].find(q, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(max(int(offset), 0)).limit(int(limit))
                   .to_list(int(limit)))
     for r in rows:
         e = registry.get(r["key"])

@@ -939,7 +939,7 @@ async def list_print_jobs(scope_ids: List[str], warehouse_id: Optional[str],
                           source: Any = None, kind: Optional[str] = None) -> List[Dict[str, Any]]:
     jobs = await db.rfid_print_jobs.find(_jobs_query(scope_ids, warehouse_id, status, source, kind),
                                          {"_id": 0, "items.zpl": 0, "items.results": 0}) \
-        .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).to_list(limit)
+        .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     return [safe_doc(_decorate(j)) for j in jobs]
 
 

@@ -1,9 +1,12 @@
 /** L10 LN-101 — ringkasan rekonsiliasi opname per roll; tiap keadaan dibedakan dan bisa disaring. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Button from "../../components/Button";
 import FilterSelect from "../../components/FilterSelect";
 import HelpTip from "../../components/HelpTip";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import usePagedList from "../../hooks/usePagedList";
 import { formatQty } from "../../utils/formatters";
 import { kalimatTemuan, kodeTakDikenal } from "./temuanOpname";
 
@@ -17,8 +20,20 @@ const TONE = {
 const NAMA = { matched: "Cocok", missing: "Belum ketemu", wrong_address: "Salah rak", qty_diff: "Panjangnya beda", tag_damaged: "Label rusak", unreadable: "Label tidak terbaca",
   foreign: "Dari rak lain", unknown: "Kode tidak dikenal", moved_after_cutoff: "Bergerak sesudah hitung dimulai", delta_in: "Baru masuk sesudah hitung dimulai" };
 
-export default function RollReconcileTable({ rec, open, onRecount, binName, owners = [] }) {
+/** Kolom unduhan opname besar: baris mentah dari server (`asal` = lines | missing | moved_after_cutoff). */
+const UNDUH = [{ key: "roll_no", header: "Roll", get: (r) => r.roll_no || r.code }, { key: "kinds", header: "Keadaan", get: (r) => (r.kinds || [r.asal]).map((k) => NAMA[k] || k).join(", ") },
+  { key: "sistem", header: "Di sistem", type: "num", get: (r) => r.live_qty ?? r.qty }, { key: "measured_qty", header: "Diukur", type: "num" }, { key: "unit", header: "Satuan" }];
+
+export default function RollReconcileTable({ sid = "", rec: hasil, open, onRecount, binName, owners = [] }) {
   const [jenis, setJenis] = useState("");
+  // PP-05 (PG-913) — opname besar: angkanya sudah dihitung server atas semua roll, barisnya diminta per halaman.
+  const besar = Boolean(sid && hasil.baris?.has_more);
+  const [cari, setCari] = useState("");
+  const hal = usePagedList(`/cycle-count/sessions/${sid}/roll-reconcile`, { enabled: besar, search: cari, params: jenis ? { keadaan: jenis } : {} });
+  const { refresh } = hal;
+  useEffect(() => { if (besar) refresh({ quiet: true }); }, [hasil]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const ambil = (asal) => hal.items.filter((x) => x.asal === asal);
+  const rec = besar ? { ...hasil, lines: ambil("lines"), missing: ambil("missing"), moved_after_cutoff: ambil("moved_after_cutoff") } : hasil;
   const entities = owners.map((o) => ({ id: o.value, short_name: o.label }));
   const L = rec.labels || {};
   const ukuran = (n, unit) => `${formatQty(n)} ${unit || ""}`.trim();
@@ -48,12 +63,15 @@ export default function RollReconcileTable({ rec, open, onRecount, binName, owne
   return (
     <div className="grid gap-2" data-testid="roll-reconcile">
       <div className="flex flex-wrap items-center gap-3">
-        {pilihan.length > 1 && <FilterSelect testId="roll-kind" ariaLabel="Keadaan roll" value={jenis} onChange={setJenis} options={[{ key: "", label: "Semua keadaan", count: semua.length }, ...pilihan]} />}
+        {pilihan.length > 1 && <FilterSelect testId="roll-kind" ariaLabel="Keadaan roll" value={jenis} onChange={setJenis} options={[{ key: "", label: "Semua keadaan", count: rec.baris?.total ?? semua.length }, ...pilihan]} />}
+        {besar && <SearchInput value={cari} onChange={setCari} placeholder="Cari nomor roll" testId="roll-reconcile-cari" />}
         <span className="text-kn-text-2" data-testid="roll-reconcile-scanned">{formatQty(rec.scanned_rolls)} dari {formatQty(rec.expected_rolls)} roll sudah dipindai{rec.duplicates > 0 ? `, ${rec.duplicates} pindaian ganda tidak dihitung` : ""}</span>
         <HelpTip testId="roll-policy" text="Roll yang hilang dicari ulang dulu, baru keluar dari stok saat opname disetujui. Roll dari rak lain di gudang yang sama dipindah ke rak tempat ditemukan. Kode yang tidak dikenal menjadi roll baru sesudah barang dan PT pemiliknya diisi; yang belum diisi dilanjutkan di opname hitung ulang." />
       </div>
-      <ResponsiveTable testId="roll-reconcile-table" rows={jenis ? semua.filter((r) => r.kinds.includes(jenis)) : semua} rowKey="key" rowTestId={(r) => r.tid}
-        empty="Belum ada roll yang dipindai." filtered={!!jenis} onReset={() => setJenis("")}
+      <ResponsiveTable testId="roll-reconcile-table" rows={jenis && !besar ? semua.filter((r) => r.kinds.includes(jenis)) : semua} rowKey="key" rowTestId={(r) => r.tid}
+        {...(besar ? { loading: hal.loading, error: hal.error, onRetry: refresh, footer: <PaginationBar {...propHalaman(hal)} label="roll" testId="roll-reconcile-halaman" exportSpec={{ tabel: true }}
+          exportConfig={{ columns: UNDUH, rows: hal.items, fetchAll: hal.fetchAll, filename: "hasil-opname" }} /> } : {})}
+        empty="Belum ada roll yang dipindai." filtered={!!jenis || !!cari} onReset={() => { setJenis(""); setCari(""); }}
         columns={[
           { key: "roll", header: "Roll", mobile: "title", render: (r) => <b>{r.roll}</b> },
           { key: "kinds", header: "Keadaan", mobile: "subtitle", render: (r) => r.kinds.map((k, i) => <span key={k} className={TONE[k] || ""}>{i ? ", " : ""}{nama(k)}</span>) },

@@ -249,7 +249,7 @@ async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
 
     pos = await db.purchase_orders.find(
         {"supplier_id": supplier_id, "status": {"$nin": list(NON_COUNTED_PO)}},
-        {"_id": 0}).sort("created_at", -1).to_list(1000)
+        {"_id": 0}).sort("created_at", -1).to_list(None)
 
     total_spend = 0.0
     ordered_qty = 0.0
@@ -299,7 +299,7 @@ async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
     rets = await db.purchase_returns.find(
         {"supplier_id": supplier_id,
          "status": {"$nin": list(COUNTED_RETURN_STATUS_EXCLUDE)}},
-        {"_id": 0}).to_list(1000)
+        {"_id": 0}).to_list(None)
     rejected_qty = 0.0
     for r in rets:
         rejected_qty += sum(float(it.get("quantity", 0) or 0) for it in r.get("items", []))
@@ -370,15 +370,15 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
     if not sup:
         return None
     pos = await db.purchase_orders.find(
-        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     bill_q: Dict[str, Any] = {"supplier_id": supplier_id}
     bills = await db.vendor_bills.find(
         bill_q if ledgers is None else _vk.saring_tagihan(bill_q, tuple(ledgers)),
-        {"_id": 0}).sort("created_at", -1).to_list(200)
+        {"_id": 0}).sort("created_at", -1).to_list(None)
     rets = await db.purchase_returns.find(
-        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     price_list = await db.supplier_price_lists.find(
-        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
+        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     scorecard = await compute_scorecard(supplier_id)
 
     from services.book_date import hari_ini, umur_hari

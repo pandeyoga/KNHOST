@@ -1,5 +1,5 @@
 /** L10 LN-101 — opname per roll: scope node → scan → rekonsiliasi → finalisasi (wewenang ACC). */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "../../components/Button";
 import DecimalInput from "../../components/DecimalInput";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -26,6 +26,8 @@ function nodeOptions(zones = []) {
   return out;
 }
 
+const JEDA_MUAT = 15000;
+
 export default function RollCountPanel({ session, canApprove, onChanged }) {
   const sid = session.id;
   const [loc, setLoc] = useState(null);
@@ -48,17 +50,25 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
       .map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.name || "PT tanpa nama" })))).catch(() => setOwners([]));
   }, [sid]); // eslint-disable-line
 
+  // PP-05 (PG-913) — opname besar: memindai hanya menggeser kemajuannya; daftarnya disusun ulang tiap `JEDA_MUAT`, bukan setiap kali siapa pun memindai.
+  const besar = Boolean(rec?.baris?.has_more);
+  const muat = useRef(null);
+  muat.current = load;
+  useEffect(() => { if (!besar) return undefined; const t = setInterval(() => muat.current(), JEDA_MUAT); return () => clearInterval(t); }, [besar]);
+  const sesudahPindai = async (d) => {
+    if (!besar) { await load(); onChanged?.(); } else if (Number.isFinite(d?.scanned_rolls)) setRec((r) => ({ ...r, scanned_rolls: d.scanned_rolls }));
+  };
   const binOpts = useMemo(() => (loc?.bins || []).map((b) => ({ value: b.bin_id, label: `${b.code}, ${b.path}` })), [loc]);
-  const run = async (fn, okMsg) => {
+  const run = async (fn, okMsg, sesudah = null) => {
     setErr(""); setMsg("");
-    try { const r = await fn(); if (okMsg) setMsg(typeof okMsg === "function" ? okMsg(r.data) : okMsg); await load(); onChanged?.(); return r.data; }
+    try { const r = await fn(); if (okMsg) setMsg(typeof okMsg === "function" ? okMsg(r.data) : okMsg); if (sesudah) await sesudah(r.data); else { await load(); onChanged?.(); } return r.data; }
     catch (e) { await load(); onChanged?.(); setErr(apiErrorText(e)); return null; }   // G3-A — sebagian bisa sudah diterapkan
   };
   const snapshot = () => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scope`, { node_id: node }), (d) => `${d.expected_rolls} roll seharusnya ada di bagian ini. Mulai pindai.`);
   const doScan = async () => {
     if (!scan.code || !scan.bin_id) { setErr("Isi nomor roll dan rak tempat roll itu ditemukan."); return; }
     const d = await run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scans`, { ...scan, measured_qty: scan.measured_qty === "" ? "" : parseDecimal(scan.measured_qty) }),
-      (x) => (x.duplicate ? x.message : `Tercatat: ${x.scan.roll_no || x.scan.code} (${(x.scan.kinds || []).map((k) => rec?.labels?.[k] || k).join(", ")})`));
+      (x) => (x.duplicate ? x.message : `Tercatat: ${x.scan.roll_no || x.scan.code} (${(x.scan.kinds || []).map((k) => rec?.labels?.[k] || k).join(", ")})`), sesudahPindai);
     if (d) setScan((s) => ({ ...s, code: "", measured_qty: "", tag: "ok" }));
   };
   // label rusak/hilang yang ketahuan saat menghitung: roll yang sudah dipindai (bukan yang tidak ditemukan)
@@ -79,7 +89,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
     const new_rolls = unknownLines.filter((l) => specs[l.id]).map((l) => [l.id, isianTemuan(l, specs)]).filter(([, v]) => v.product_id && v.owner_entity_id)
       .map(([scan_id, v]) => ({ scan_id, product_id: v.product_id, owner_entity_id: v.owner_entity_id, qty: v.qty === "" || v.qty == null ? null : v.qty }));
     return run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-finalize`, { reason, new_rolls, zero_cost_reason: zeroCost }),
-      (d) => (d.recount?.length ? d.message : `Opname per roll selesai, stoknya sudah disesuaikan. ${d.message || ""}`.trim()));
+      (d) => (d.recount?.length || d.status === "diproses" ? d.message : `Opname per roll selesai, stoknya sudah disesuaikan. ${d.message || ""}`.trim()));
   };
 
   const kunciDipasang = Boolean(rec?.enabled);
@@ -113,7 +123,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
           <Button type="submit" testId="roll-scan-submit">Catat</Button>
         </form>
       )}
-      {kunciDipasang && <RollReconcileTable rec={rec} open={open} onRecount={recountMissing} owners={owners}
+      {kunciDipasang && <RollReconcileTable sid={sid} rec={rec} open={open} onRecount={recountMissing} owners={owners}
         binName={(id) => (loc?.bins || []).find((b) => b.bin_id === id)?.code} />}
       {kunciDipasang && <OpnamePerPt rows={rec.per_pt} ditutup={rec.tindak_lanjut?.ditutup} testId="roll-count-per-pt" />}
       {(open || (canApprove && session.status === "submitted")) && kunciDipasang && <UnknownRollForm lines={unknownLines} owners={owners} specs={specs} setSpecs={setSpecs}

@@ -97,10 +97,10 @@ export async function loadInbox(perms) {
   }));
   const [queueRes, poRes, prRes, srRes, purRes, ccRes, amdRes, blRes, coRes, bcRes] = await Promise.all([
     grab("Pesanan Penjualan", () => axios.get(`${API}/approvals/queue`)),
-    grab("Pembelian (PO)", () => axios.get(`${API}/purchase-orders`)),
+    grab("Pembelian (PO)", () => axios.get(`${API}/purchase-orders`, { params: { status: "waiting_approval" } })),
     grab("Harga Khusus", () => axios.get(`${API}/price-approvals`, { params: { status: "pending" } })),
     grab("Retur Penjualan", () => axios.get(`${API}/sales-returns`, { params: { status: "pending_approval" } })),
-    grab("Retur Pembelian", () => axios.get(`${API}/purchase-returns`)),
+    grab("Retur Pembelian", () => axios.get(`${API}/purchase-returns`, { params: { status: "pending_approval" } })),
     grab("Stock Opname", () => axios.get(`${API}/cycle-count/sessions`, { params: { status: "submitted", limit: 500 } })),
     grab("Amandemen", () => axios.get(`${API}/amendments`, { params: { status: "pending_approval" } })),
     // FASE F-6 — `?oldest=` sekalian membawa DOKUMEN paling lama menunggu dari SEMUA antrean (termasuk antrean

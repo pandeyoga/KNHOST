@@ -365,7 +365,7 @@ async def _tugas(order_id: str, roll: Dict[str, Any], rencana: Dict[str, float],
     from services.shipment_service import picked_roll_ids
     semua = await db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound", "task_subtype": {"$ne": "sample_cut"},
                                      "product_id": roll.get("product_id"), "warehouse_id": roll.get("warehouse_id"),
-                                     "status": {"$nin": list(ots.TERMINAL)}}, {"_id": 0}).sort("created_at", 1).to_list(200)
+                                     "status": {"$nin": list(ots.TERMINAL)}}, {"_id": 0}).sort("created_at", 1).to_list(None)
     pemindai = next((t for t in semua if roll["id"] in picked_roll_ids(t)), None)
     if pemindai and not ganti:
         return None

@@ -71,7 +71,7 @@ async def _rolls_ready(warehouse_id: str, scope_ids: List[str], limit: int = 200
         "journey.routing": {"$ne": "cross_dock"},
         "status": "available", "active_movement": None,  # AX-08/WM-05
         "length_reserved": {"$not": {"$gt": 0}},
-    }, {"_id": 0}).to_list(limit)
+    }, {"_id": 0}).limit(limit).to_list(limit)
     rolls = [r for r in rolls if await putaway_block_reason(r) is None]  # G3 D4-TAG-01 / D4-WMS-04
     # PREP-C — roll yang sudah antre di DRAF PA (otomatis/manual) tidak ditawarkan dua kali.
     drafted = await rolls_in_live_orders([r["id"] for r in rolls], ("draft",))
@@ -362,7 +362,7 @@ async def list_orders(scope_ids: List[str], warehouse_id: Optional[str],
                       status: Optional[str], limit: int = 100,
                       extra: Optional[Dict[str, Any]] = None, skip: int = 0) -> List[Dict[str, Any]]:
     q = _orders_query(scope_ids, warehouse_id, status, extra)
-    orders = await db.putaway_orders.find(q, {"_id": 0}).sort("created_at", -1).skip(max(0, int(skip or 0))).to_list(limit)
+    orders = await db.putaway_orders.find(q, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     # FIX-3a (B3b FRM-10, K-B3b-09) — layar menampilkan tombol simulasi HANYA untuk PT bermode simulasi RFID.
     sim = {e: await simulation_on(e) for e in {o.get("owner_entity_id") or "" for o in orders}}
     return [{**safe_doc(o), "rfid_simulation": sim.get(o.get("owner_entity_id") or "", False)} for o in orders]

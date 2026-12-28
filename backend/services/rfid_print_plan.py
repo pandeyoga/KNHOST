@@ -229,7 +229,7 @@ async def _reg_line_order(session_id: str, pending_only: bool = False) -> Dict[s
     if pending_only:
         q["tag_state"] = "pending_write"
     rows = await db.initial_registration_lines.find(q, {"_id": 0, "id": 1}).sort(
-        [("created_at", 1), ("id", 1)]).to_list(DOC_SCAN_CAP)
+        [("created_at", 1), ("id", 1)]).to_list(None)
     return {ln["id"]: i for i, ln in enumerate(rows)}
 
 
@@ -325,13 +325,13 @@ async def document_candidates(source: str, scope_ids: List[str]) -> Dict[str, An
     if kind == "reg":
         order = await _reg_line_order(ref, pending_only=True)
         lines_capped = len(order) >= DOC_SCAN_CAP
-        light = await db.inventory_rolls.find({**q, **phys}, proj).to_list(DOC_SCAN_CAP)
+        light = await db.inventory_rolls.find({**q, **phys}, proj).to_list(None)
         doc_n = len(light)
         light = [r for r in light if not r.get("rfid_tag_id") or (r.get("registration") or {}).get("line_id") in order]
         light.sort(key=lambda r: (0 if (r.get("registration") or {}).get("line_id") in order else 1,
                                   order.get((r.get("registration") or {}).get("line_id"), 10 ** 9), r.get("roll_no") or ""))
     else:
-        light = await db.inventory_rolls.find({**q, **phys}, proj).sort(sort).to_list(DOC_SCAN_CAP)
+        light = await db.inventory_rolls.find({**q, **phys}, proj).sort(sort).to_list(None)
         doc_n = len(light)
         if kind == "manual_receipt":
             order = await _bmm_order(ref)

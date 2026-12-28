@@ -253,7 +253,7 @@ async def daftar(scope: Dict[str, Any], *, masa: str = "", jenis: str = "", stat
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 200))
     total = await db[COLL].count_documents(q)
-    rows = await db[COLL].find(q, {"_id": 0}).sort([("tanggal_setor", -1), ("created_at", -1)]) \
+    rows = await db[COLL].find(q, {"_id": 0}).sort([("tanggal_setor", -1), ("created_at", -1), ("id", -1)]) \
         .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     return {"items": [safe_doc(r) for r in rows], "total": total, "page": page, "page_size": page_size}
 

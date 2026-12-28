@@ -118,7 +118,7 @@ async def get_effective_special_price(
         # dua kali; harga langganannya sudah dipakai resolver customer_price_service.
         q["$or"] = [{"customer_price_id": {"$exists": False}}, {"customer_price_id": ""},
                     {"customer_price_id": None}]
-    rows = await db.price_approvals.find(q, {"_id": 0}).sort("decided_at", -1).to_list(50)
+    rows = await db.price_approvals.find(q, {"_id": 0}).sort("decided_at", -1).to_list(None)
     now = now_iso()
     for r in rows:
         # P16d (COMM-03) — harga khusus lingkup PESANAN hanya milik SO asalnya (harga barisnya
@@ -193,7 +193,7 @@ async def list_price_approvals(
     query = resolve_list_scope("price_approvals", query, ctx, entity_id)
     # Row-level: sales hanya melihat pengajuannya sendiri
     query = await pemilik_dokumen.saring("price_approvals", query, user)   # PR-T4 — satu aturan dengan unduhan
-    rows = await db.price_approvals.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
+    rows = await db.price_approvals.find(query, {"_id": 0}).sort("created_at", -1).to_list(None if status else 300)
     return [_decorate(safe_doc(r)) for r in rows]
 
 

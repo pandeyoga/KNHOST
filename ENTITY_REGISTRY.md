@@ -4444,6 +4444,10 @@ Key Fields:
   items: [{id, product_id, expected_qty, actual_qty, variance, status}],
   submitted_by, approved_by, created_at
 
+PP-05 (28 Des 2026) — opname per roll yang rollnya lebih dari 1.000: isinya di koleksi `cycle_count_lines`, satu dokumen per roll
+  (`session_id`, `potret`, `jenis` = harap | pindai | dicari | ops, `kunci`, `urut`, `isi`); kepala sesinya menyimpan `roll_count.potret`, `n_harap`, `pt`.
+  Dibaca dan ditulis HANYA lewat `services/isi_opname.py` (`muat`, `tambah_pindai`, …). Sesi kecil dan sesi lama tetap menyimpannya di dalam sesinya.
+
 ⚠️ Approval generate inventory_movements (cycle_count_adjustment)
 ⚠️ JANGAN BUAT: stock_count, physical_count, stock_opname
 ```

@@ -27,6 +27,16 @@ IndexKeys = List[Tuple[str, int]]
 A = ASCENDING
 D = DESCENDING
 
+#: PP-05 — koleksi yang tumbuh sampai ratusan ribu baris: indeks urutan daftarnya memuat pemecah seri (`pagination.urut_pasti`), supaya satu
+#: halaman tetap dibaca lewat indeks. Indeks lama yang menjadi awalannya dibuang sesudah penggantinya jadi: {koleksi: [kunci lamanya]}.
+INDEKS_DIGANTI: Dict[str, List[IndexKeys]] = {
+    "inventory_rolls": [[("created_at", D)]],
+    "inventory_movements": [[("timestamp", D)]],
+    "audit_logs": [[("entity_id", A), ("timestamp", D)], [("timestamp", D)]],
+    "sales_orders": [[("created_at", D)]],
+    "wms_tasks": [[("created_at", D)]],
+}
+
 INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     # ── Inventory (paling panas) ──────────────────────────────────────────
     "inventory_rolls": [
@@ -41,7 +51,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("roll_no", A)],
         [("dye_lot", A)],
         [("lot_id", A)],
-        [("created_at", D)],
+        [("created_at", D), ("id", D)],
         [("line_code", A), ("status", A)],   # FASE L — penyaring lini di Daftar Roll
         # FIX-7 — kotak cari roll (`/inventory/rolls?q=`): tiap cabang `$or` wajib ber-index agar planner memakai
         # rencana OR (bukan pindai penuh); nilai berbeda dibaca lewat index (DISTINCT_SCAN). `lot` juga dipakai
@@ -105,7 +115,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("roll_id", A)],
         [("lot_id", A)],
         [("movement_type", A), ("timestamp", D)],
-        [("timestamp", D)],
+        [("timestamp", D), ("id", D)],
         # FIX-7 (FIX-5 §8.3) — daftar mutasi petugas berpagar lokasi (`warehouse_id ∈ gedung lokasi kerja`, urut waktu):
         # dulu index (owner_entity_id, timestamp) memindai mutasi SEMUA gedung PT lalu menyaring gedung.
         [("warehouse_id", A), ("timestamp", D)],
@@ -125,7 +135,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("number", A)],
         [("stage", A)],
         [("payment_status", A)],
-        [("created_at", D)],
+        [("created_at", D), ("id", D)],
         # FASE L — penyaring lini di daftar & papan. `line_codes` adalah array
         # turunan dari baris; index multikey dipakai chip `?line=` supaya
         # penyaringan tidak COLLSCAN pada daftar terpanas.
@@ -235,7 +245,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("po_id", A)],
         [("product_id", A)],
         [("source_type", A), ("status", A)],
-        [("created_at", D)],
+        [("created_at", D), ("id", D)],
         # FIX-7 (butir 4) — Meja Cutting & saringan tugas potong (`task_subtype` + status terbuka, terbaru dulu)
         [("task_subtype", A), ("status", A), ("created_at", D)],
         [("order_id", A), ("flow_type", A)],   # G5-D — tugas ambil satu pesanan
@@ -608,6 +618,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("warehouse_id", A)],
         [("number", A)],
     ],
+    # PP-05 — isi opname besar, satu dokumen per roll (`services/isi_opname.py`)
+    "cycle_count_lines": [
+        [("potret", A), ("jenis", A), ("urut", A)],
+        [("session_id", A), ("jenis", A), ("ber_roll", A)],
+    ],
     "makloon_orders": [
         [("entity_id", A), ("status", A)],
         [("po_id", A)],
@@ -615,11 +630,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     ],
     # ── Audit & Notifications ─────────────────────────────────────────────
     "audit_logs": [
-        [("entity_id", A), ("timestamp", D)],
+        [("entity_id", A), ("timestamp", D), ("id", D)],
         [("entity_type", A), ("entity_id", A), ("timestamp", D)],
         [("resource", A), ("resource_id", A)],
         [("user_id", A)],
-        [("timestamp", D)],
+        [("timestamp", D), ("id", D)],
     ],
     # G2-B — catatan kejadian dokumen: linimasa satu dokumen, sapuan per PT, dan riwayat satu toko. Tanpa indeks unik
     # tambahan: kembar dicegah `_id` yang diturunkan dari dokumen + versinya (`services/doc_events.py`).
@@ -816,6 +831,7 @@ ID_INDEX_COLLECTIONS: List[str] = [
     # dokumen WMS
     "putaway_orders", "warehouse_transfers", "shipments", "logistics_deliveries", "goods_receipts", "wms_tasks",
     "cycle_count_sessions", "inspections", "makloon_orders", "repair_orders", "mdq_cuts", "internal_requests",
+    "cycle_count_lines",   # PP-05 — id-nya memuat rollnya: satu roll dipindai dua orang bersamaan tetap satu baris
     # dokumen order/mitra yang dibaca jalur gudang
     "sales_orders", "purchase_orders", "sales_returns", "purchase_returns", "special_orders",
     "interco_transactions", "interco_returns", "customers", "suppliers", "business_entities", "users",
@@ -1083,6 +1099,14 @@ async def ensure_performance_indexes() -> dict:
             except Exception as exc:  # noqa: BLE001 — index bentrok / field issue
                 failed += 1
                 logger.warning("[indexes] %s.%s gagal: %s", collection, name, exc)
+    for collection, lama in INDEKS_DIGANTI.items():
+        try:
+            ada = set((await db[collection].index_information()).keys())
+            for keys in lama:
+                if {_index_name(keys), _index_name([*keys, ("id", D)])} <= ada:
+                    await db[collection].drop_index(_index_name(keys))
+        except Exception as exc:  # noqa: BLE001 — indeks lama yang tertinggal hanya memakan tempat
+            logger.warning("[indexes] indeks lama %s belum terbuang: %s", collection, exc)
     for collection, fields in PARTIAL_REF_INDEXES.items():   # Kas & Bank 1 — rujukan jurnal kas (parsial)
         coll = db[collection]
         try:
@@ -1618,6 +1642,8 @@ RFID_AB_INDEXES: List[Dict[str, Any]] = [
      "partial": {"qc_task_id": _REF}},
     {"collection": "inventory_rolls", "name": "ix_rfidab_reg_session", "keys": [("registration.session_id", A)],
      "partial": {"registration.session_id": _REF}},
+    # PP-05 — memindai roll (opname, `find_roll`) mencari id, nomor, atau EPC-nya: tanpa indeks ini setiap pindaian membaca seluruh roll
+    {"collection": "inventory_rolls", "name": "ix_rfidab_epc", "keys": [("rfid_epc", A)], "partial": {"rfid_epc": _REF}},
     {"collection": "inventory_rolls", "name": "ix_rfidab_parent_roll", "keys": [("parent_roll_id", A)],
      "partial": {"parent_roll_id": _REF}},
     # Review ulang I-3/N-2/N-4 — daftar "tag belum dicetak" (penanda positif `label_pending`, dipasang `encode_tag`),

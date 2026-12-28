@@ -1130,7 +1130,7 @@ async def resolve_delivery_note(doc, db):
     oid = doc.get("id")
     loads = [ld for ld in await sls.loads_for_order(oid) if ld["status"] != "cancelled"]
     docs = [d for d in await db.shipments.find({"order_id": oid}, {"_id": 0}).sort(
-        [("created_at", 1), ("id", 1)]).to_list(2000) if d.get("status") not in sls.INACTIVE]
+        [("created_at", 1), ("id", 1)]).to_list(None) if d.get("status") not in sls.INACTIVE]
     # ── per barang: dipesan (tugas gudang aktif + backorder terbuka) · terkirim · diterima · belum dikirim ──
     per: dict = {}
 

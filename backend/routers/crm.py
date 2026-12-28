@@ -194,7 +194,7 @@ async def list_credit_overrides(request: Request, status: str = None, scope: str
     query = await _cakupan_izin(actor, query)
     query = resolve_list_scope("credit_overrides", query, await entity_ctx(request))   # PK-45 (CR-04) — per PT
     rows = [cos.tampil(r) for r in await db.credit_overrides.find(query, {"_id": 0}).sort("created_at", -1)
-            .to_list(200)]
+            .to_list(None if status else 200)]
     if scope in cos.LINGKUP:
         rows = [r for r in rows if r["scope"] == scope]
     if str(valid or "").lower() in ("1", "true", "ya"):
@@ -228,7 +228,7 @@ async def list_credit_gate_rejections(request: Request, status: str = Query(""),
         q["$or"] = [{"actor_id": actor.get("id")}, {"customer_id": {"$in": cids}}]
     q = resolve_list_scope("credit_gate_rejections", q, await entity_ctx(request))
     total = await db.credit_gate_rejections.count_documents(q)
-    rows = await db.credit_gate_rejections.find(q, {"_id": 0, "payload_snapshot": 0}).sort("created_at", -1) \
+    rows = await db.credit_gate_rejections.find(q, {"_id": 0, "payload_snapshot": 0}).sort([("created_at", -1), ("id", -1)]) \
         .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     return {"items": [safe_doc(r) for r in rows], "total": total, "page": page, "page_size": page_size}
 

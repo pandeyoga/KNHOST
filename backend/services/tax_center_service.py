@@ -430,7 +430,7 @@ async def list_pph_records(entity_id: Optional[str], period: Optional[str] = Non
         q["period"] = period
     if code:
         q["code"] = code
-    return await db.tax_pph_records.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return await db.tax_pph_records.find(q, {"_id": 0}).sort("created_at", -1).to_list(None)
 
 
 async def record_pph(entity_id: str, period: str, code: str, name: str,

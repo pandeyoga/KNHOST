@@ -474,7 +474,7 @@ async def _prior_amendment_load(doc_id: str, current_total: float, kecuali: str 
     permintaan perubahan dihitung sebesar bobotnya (barang ditukar seharga: selisihnya nol, nilai yang berpindah tidak)."""
     rows = await db[AMD_COLL].find(
         {"doc_id": doc_id, "id": {"$ne": kecuali}, "status": {"$in": list(_COUNTED_STATUSES)}},
-        {"_id": 0, "impact": 1, "before": 1, "bobot": 1, "created_at": 1}).sort("created_at", 1).to_list(1000)
+        {"_id": 0, "impact": 1, "before": 1, "bobot": 1, "created_at": 1}).sort("created_at", 1).to_list(None)
     if not rows:
         return current_total, 0.0
     base = float((rows[0].get("before") or {}).get("grand_total") or current_total)
@@ -514,7 +514,7 @@ async def _note_baseline(order: Dict[str, Any], exclude_id: str = ""
     rows = await db[AMD_COLL].find(
         {"doc_id": order["id"], "method": {"$in": list(_NOTE_METHODS)}, "id": {"$ne": exclude_id},
          "status": {"$in": ["pending_approval", "approved", "applied", "auto_applied"]}},
-        {"_id": 0, "id": 1, "changes": 1, "status": 1, "created_at": 1}).sort("created_at", 1).to_list(1000)
+        {"_id": 0, "id": 1, "changes": 1, "status": 1, "created_at": 1}).sort("created_at", 1).to_list(None)
     # disetujui dan notanya sudah terbit, tetapi prosesnya mati sebelum tercatat berlaku: harganya sudah berlaku
     terbit = {n["amendment_id"] async for n in db.credit_notes.find(
         {"amendment_id": {"$in": [r["id"] for r in rows if r["status"] == "approved"]}, "status": {"$ne": "void"}},
@@ -1468,7 +1468,7 @@ async def _notify_approvers(amd: Dict[str, Any]) -> None:
 
 
 # ── Query ────────────────────────────────────────────────────────────────────
-async def list_amendments(flt: Dict[str, Any], limit: int = 200) -> List[Dict[str, Any]]:
+async def list_amendments(flt: Dict[str, Any], limit: Optional[int] = 200) -> List[Dict[str, Any]]:
     rows = await db[AMD_COLL].find(flt, {"_id": 0}).sort("proposed_at", -1).to_list(limit)
     return [safe_doc(r) for r in rows]
 

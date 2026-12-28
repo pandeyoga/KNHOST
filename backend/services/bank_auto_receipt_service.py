@@ -238,7 +238,7 @@ async def _laporan_tertunda(order_id: str) -> Tuple[list, list]:
     """Laporan bayar pesanan yang menunggu keputusan Finance → (`menunggu`, `memproses`)."""
     from services import payment_report_service as prs
     rows = await db.payment_reports.find({"order_id": order_id, "status": {"$in": list(prs.TERTUNDA)}},
-                                         {"_id": 0}).sort("created_at", 1).to_list(50)
+                                         {"_id": 0}).sort("created_at", 1).to_list(None)
     return ([r for r in rows if r.get("status") == prs.MENUNGGU], [r for r in rows if r.get("status") == prs.MEMPROSES])
 
 

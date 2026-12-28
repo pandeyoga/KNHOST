@@ -134,7 +134,7 @@ async def contract_options(cur: Dict[str, Any]) -> List[Dict[str, Any]]:
          "product_id": {"$in": ["", None, cur.get("product_id")]},
          "entity_id": {"$in": ["", None, "all", cur.get("entity_id")]}}
     rows = await db.supplier_contracts.find(q, {"_id": 0, "id": 1, "contract_number": 1, "contract_type": 1, "status": 1,
-                                                "product_id": 1, "valid_from": 1, "valid_to": 1}).sort("created_at", -1).to_list(100)
+                                                "product_id": 1, "valid_from": 1, "valid_to": 1}).sort("created_at", -1).to_list(None)
     return rows
 
 
@@ -285,7 +285,7 @@ async def eligibility(pid: str) -> Dict[str, Any]:
     rows = await db[COLL].find({"product_id": pid, "purpose": "revalidation", "status": {"$ne": "cancelled"},
                                 "revalidation.supplier_id": {"$exists": True}},
                                {"_id": 0, "id": 1, "number": 1, "status": 1, "sample_types": 1, "revalidation": 1,
-                                "decision": 1, "pic_decision": 1, "created_at": 1}).sort("created_at", 1).to_list(500)
+                                "decision": 1, "pic_decision": 1, "created_at": 1}).sort("created_at", 1).to_list(None)
     by: Dict[str, Dict[str, Any]] = {}
     for s in rows:
         rv = s.get("revalidation") or {}

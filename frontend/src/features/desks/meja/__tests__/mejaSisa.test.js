@@ -176,3 +176,13 @@ test("F · telepon penerima ditulis dengan penulis nomor yang sama di aplikasi",
   await mount(<PeriksaPesananRingkas data={{ checks: [], blocking_gaps: [], order_preview: { items: [], totals: {}, shipping_address: { phone: "6281252164119" }, kiriman: [{ kiriman_ke: 1, telepon: "6281252164119" }] } }} note="" setNote={() => {}} hold="" setHold={() => {}} bisa />);
   expect(teks(q("verify-preview-phone"))).toContain("+62 812-5216-4119");
 });
+
+test("antrean yang barisnya dikirim sebagian menyebut berapa dari berapa; yang lengkap tidak", async () => {   // PP-05 (PG-354)
+  server({ queues: [antrean("perlu_verifikasi", [verify(1), verify(2)], { count: 260 })], lain: LAIN });
+  await mount(Admin()); await tunggu();
+  expect(teks(q("desk-sisa-perlu_verifikasi"))).toContain("Menampilkan 2 pekerjaan tertua dari 260");
+  await lepas();
+  server({ queues: [antrean("perlu_verifikasi", [verify(1), verify(2)])], lain: LAIN });
+  await mount(Admin()); await tunggu();
+  expect(q("desk-sisa-perlu_verifikasi")).toBeNull();
+});

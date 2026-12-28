@@ -64,12 +64,14 @@ axios.interceptors.response.use(
   },
 );
 
-/* G5-D — jawaban yang belum memuat semua baris diberi tahu ke pita `PeringatanTerpotong` di kerangka layar. Permintaan
+/* G5-D, PP-05 — jawaban yang belum memuat semua baris diberi tahu ke pita `PeringatanTerpotong` di kerangka layar (kepalanya "500/1234" =
+ * 500 dari 1.234 baris, atau "1" bila jumlahnya tidak diketahui). Permintaan
  * latar milik kerangka (lonceng, data awal) tidak ikut: isinya memang ringkasan terbaru, bukan daftar layar yang dibuka. */
 const LATAR = /\/(notifications|dashboard|auth|live)(\/|\?|$)/;
 axios.interceptors.response.use((res) => {
   if (res?.headers?.["x-data-terpotong"] && (res.config?.method || "get") === "get" && !LATAR.test(res.config?.url || "")) {
-    window.dispatchEvent(new CustomEvent("kn:data-terpotong"));
+    const [tampil, semua] = String(res.headers["x-data-terpotong"]).split("/").map(Number);
+    window.dispatchEvent(new CustomEvent("kn:data-terpotong", { detail: semua ? { tampil, semua } : null }));
   }
   return res;
 });

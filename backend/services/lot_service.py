@@ -26,6 +26,7 @@ import domain_registry as dr
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso,
                         parse_decimal, safe_doc)
 from db import db
+from pagination import urut_pasti
 from services import atomic_claim
 from services import status_history as sh
 from services.book_date import hari_ini
@@ -621,7 +622,7 @@ async def list_lots(query: Dict[str, Any], *, q: str = "", limit: int = 200,
                                                "note", "internal_alias"))
     field = sort.lstrip("-") or "created_at"
     direction = -1 if sort.startswith("-") else 1
-    rows = await db[COLL].find(flt, {"_id": 0}).sort(field, direction).skip(
+    rows = await db[COLL].find(flt, {"_id": 0}).sort(urut_pasti(field, direction)).skip(
         max(0, int(skip))).to_list(max(1, min(int(limit), 1000)))
     return [safe_doc(r) for r in rows]
 

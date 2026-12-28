@@ -77,7 +77,7 @@ async def _users_by_role(active: bool = True) -> Dict[str, int]:
     rows = await db.users.aggregate([
         {"$match": {"status": "active" if active else {"$ne": "active"}}},
         {"$group": {"_id": "$role", "n": {"$sum": 1}}},
-    ]).to_list(200)
+    ]).to_list(None)
     return {r["_id"]: r["n"] for r in rows if r.get("_id")}
 
 

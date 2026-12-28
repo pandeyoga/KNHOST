@@ -87,7 +87,7 @@ async def deductible_bills(mko_id: str, seq: int) -> List[Dict[str, Any]]:
         {"makloon_id": step.get("makloon_id") or "__none__", "entity_id": order.get("entity_id"),
          "status": {"$in": ["posted", "approved", "awaiting_invoice"]}},   # MP-T4b (K-82) — + menunggu faktur
         {"_id": 0, "id": 1, "bill_number": 1, "grand_total": 1, "amount_paid": 1, "status": 1, "mko_id": 1}
-    ).sort("created_at", -1).to_list(100)
+    ).sort("created_at", -1).to_list(None)
     out = []
     for b in rows:
         b["remaining"] = round(float(b.get("grand_total") or 0) - float(b.get("amount_paid") or 0), 2)

@@ -84,7 +84,7 @@ async def list_amendments(request: Request, status: str = "", doc_type: str = ""
     for key, val in (("status", status), ("doc_type", doc_type), ("doc_id", doc_id)):
         if val:
             flt[key] = val
-    rows = await amd_svc.list_amendments(flt, limit)
+    rows = await amd_svc.list_amendments(flt, None if status or doc_id else limit)   # PP-05 — antrean dan jejak satu dokumen: semuanya
     return [await _clean(r, actor) for r in rows]
 
 

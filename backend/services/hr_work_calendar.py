@@ -131,7 +131,7 @@ async def list_holidays(entity_id: str, year: Optional[int] = None) -> List[Dict
     q: Dict[str, Any] = {"entity_id": entity_id}
     if year:
         q["date"] = {"$regex": f"^{int(year):04d}-"}
-    rows = await db[COLL].find(q, {"_id": 0}).sort("date", 1).to_list(400)   # D4 — satu PT, satu tahun (≤ 366)
+    rows = await db[COLL].find(q, {"_id": 0}).sort("date", 1).to_list(None)   # D4 — satu PT, satu tahun (≤ 366)
     for r in rows:
         r["kind_label"] = KIND_LABEL.get(r.get("kind") or "", r.get("kind") or "")
     return [safe_doc(r) for r in rows]

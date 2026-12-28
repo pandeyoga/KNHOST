@@ -486,7 +486,7 @@ async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = ""
     counts = {r["_id"]: r["n"] async for r in db[COLL].aggregate([{"$match": dasar}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}])}
     saring = {"$and": [*syarat, {"status": status}]} if status else dasar
     total = await db[COLL].count_documents(saring)
-    rows = await db[COLL].find(saring, {"_id": 0, "timeline": 0}).sort([("tanggal", -1), ("number", -1)]).skip(
+    rows = await db[COLL].find(saring, {"_id": 0, "timeline": 0}).sort([("tanggal", -1), ("number", -1), ("id", -1)]).skip(
         (page - 1) * page_size).limit(page_size).to_list(page_size)
     dibawa = [p for p in rows if p.get("driver_user_id") == aku["driver_user_id"] and any(j.get("status") == "dibawa" for j in p.get("jemput") or [])]
     if dibawa:   # G4-B — sopir tetap melihat barang retur yang masih ia bawa, juga sesudah semua tujuannya didatangi
