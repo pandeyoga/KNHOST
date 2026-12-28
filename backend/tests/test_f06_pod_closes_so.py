@@ -95,7 +95,7 @@ def test_sj_belum_pod_menahan_penutupan(u):
     so, tasks = base._ready_to_ship(u, "NET30", barang=2)
     t = tasks[0]
     from tests.kirim_muatan import kirim_tugas      # PP-03 (A08): sebagian naik truk pertama, sisanya truk berikutnya
-    r = kirim_tugas(DB, base.BASE, u["wh"].h, t["id"], sebagian=1)
+    r = kirim_tugas(DB, base.BASE, u["wh"].h, t["id"], sebagian=1, izin=u["whadm"].h)
     c, b = r.status_code, r.json()
     assert c == 200, b
     first = b["shipment"]["id"]

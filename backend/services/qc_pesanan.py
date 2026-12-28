@@ -221,13 +221,13 @@ async def pastikan(order_id: str, berangkat: Iterable[Dict[str, Any]], warehouse
 
 
 async def untuk_muat(order_id: str, berangkat: List[Dict[str, Any]], warehouse_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Keadaan QC untuk layar muat: `sebab` = kalimat yang sama dengan penolakan `pastikan`, `semua` = tiap roll dinilai sendiri (bukan
-    contoh), `tahan_muat` = cek muat pun menunggu. None = pesanan ini tidak meminta QC."""
+    """Keadaan QC untuk layar muat: `sebab` = kalimat yang sama dengan penolakan `pastikan`, juga sebelum ada roll yang dipilih, `semua` =
+    tiap roll dinilai sendiri (bukan contoh), `tahan_muat` = cek muat pun menunggu. None = pesanan ini tidak meminta QC."""
     so = await _pesanan(order_id)
     if not diminta(so):
         return None
     k = await keadaan(so)
-    return {"sebab": _penghalang(so, k, berangkat, warehouse_id) if berangkat else "", "semua": _semua(so, k), "per": {r["id"]: k["per"].get(r["id"], "") for r in berangkat},
+    return {"sebab": _penghalang(so, k, berangkat, warehouse_id), "semua": _semua(so, k), "per": {r["id"]: k["per"].get(r["id"], "") for r in berangkat},
             "tahan_muat": await _aturan("qc.pesanan_sebelum_muat", so.get("entity_id") or "")}
 
 
