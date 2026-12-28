@@ -101,7 +101,7 @@
 | U12 | Contoh rancangan Produk & Varian, Meja Admin Sales, dan Permintaan Pembelian: dilanjutkan? | Ikut saran | Lanjutkan. Susunannya juga dipakai untuk layar lain yang sejenis. |
 | U13 | Di Meja Admin Sales, pekerjaan mana yang tampil paling atas? | Ikut saran | Yang menahan barang keluar, lalu yang menahan uang masuk, lalu sisanya. Di dalam tiap kelompok, yang paling lama menunggu di atas. |
 | U14 | Saat membeli, yard terisi sendiri dari jumlah roll dikali rata-rata panjang roll? | Ikut saran | Ya, dan masih bisa diubah. |
-| U15 | Ada barang jadi yang tidak dicelup dan tidak dicetak, misalnya kain putih atau kain dari benang berwarna? | **Belum dijawab** |  |
+| U15 | Ada barang jadi yang tidak dicelup dan tidak dicetak, misalnya kain putih atau kain dari benang berwarna? | Ada | Jalur tanpa celup dan tanpa printing dibuatkan: kain putih (greige atau kain siap celup langsung menjadi barang jadi) dan kain dari benang berwarna (benang ditenun atau dirajut langsung menjadi barang jadi). |
 | U16 | Satu order makloon boleh untuk beberapa warna? | Ikut saran | Boleh. Tenunnya jadi satu, dibagi per warna saat celup, dan hasilnya diterima per warna. |
 | U17 | Mitra makloon yang belum punya kontrak, ordernya boleh jalan? | Ikut saran | Jasa mitra boleh jalan dengan tarif sementara dan alasan. Bahan yang dibeli mengikuti U02: berkontrak, atau pernah dibeli dengan harga terakhir. |
 | U18 | Benang boleh dikirim pemasok langsung ke penenun, tanpa lewat gudang? | Ikut saran | Boleh. Penerimaannya dicatat dari surat jalan pemasok dan konfirmasi penenun. |

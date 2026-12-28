@@ -5,7 +5,8 @@
  * detail Mitra Makloon (360°), dan rekap susut & klaim — tiap tempat dengan potongan metrik berbeda. Kini satu
  * layar: tabel skor (turunan klaim, `/makloon-partners/scorecard`), klik mitra → pop-up skor PROSES per mitra
  * (`/makloons/{id}/scorecard`: yield realisasi, pencapaian yield, input/output — dulu di tab 360°).
- * Dua tempat lama kini kartu tautan ke sini. `focusPartner` (preset dari tautan 360°) membuka pop-up mitra itu.
+ * U06 (28 Des) — skor satu mitra tampil di rincian mitranya (`SkorSatuMitra`), rekapnya di sini. `focusPartner` (preset tautan) membuka
+ * pop-up mitra itu.
  */
 import { useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
@@ -13,6 +14,7 @@ import DetailPopup from "../../../components/DetailPopup";
 import { Bagian } from "../../../components/Kotak";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { formatCurrency, formatPct, formatQty } from "../../../utils/formatters";
+import { apiErrorText } from "../../../utils/apiError";
 import { partnerScorecard } from "./makloonApi";
 import { isZeroMetric } from "../../../components/ListPageParts";
 
@@ -28,7 +30,8 @@ function Kpi({ label, value, tone = "var(--kn-text)", testId }) {
   );
 }
 
-function PartnerScoreModal({ partner, onClose }) {
+/** Isi skor satu mitra: hasil terima dibanding target dan hasil prosesnya. Dipakai jendela di rekap dan tab Kinerja rincian mitra. */
+function IsiSkorMitra({ partner }) {
   const [card, setCard] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -40,8 +43,6 @@ function PartnerScoreModal({ partner, onClose }) {
   }, [partner.makloon_id]);
   const sc = card?.metrics || {};
   return (
-    <DetailPopup open onClose={onClose} testId="mkl-partner-score-modal" maxWidth="max-w-2xl" subtitle="Skor mitra makloon"
-      title={<span data-testid="mkl-partner-score-name">{partner.makloon_name || partner.makloon_id}</span>}>
       <div className="grid gap-4">
         <section className="grid gap-1.5">
           <h3 className="text-fs-14 font-bold">Hasil terima dibanding target</h3>
@@ -86,8 +87,33 @@ function PartnerScoreModal({ partner, onClose }) {
             )}
         </section>
       </div>
+  );
+}
+
+function PartnerScoreModal({ partner, onClose }) {
+  return (
+    <DetailPopup open onClose={onClose} testId="mkl-partner-score-modal" maxWidth="max-w-2xl" subtitle="Skor mitra makloon"
+      title={<span data-testid="mkl-partner-score-name">{partner.makloon_name || partner.makloon_id}</span>}>
+      <IsiSkorMitra partner={partner} />
     </DetailPopup>
   );
+}
+
+/** U06 — tab Kinerja di rincian mitra: skor mitra itu saja, dari sumber yang sama dengan rekap semua mitra. */
+export function SkorSatuMitra({ makloonId, selectedEntity }) {
+  const [baris, setBaris] = useState(null);
+  const [galat, setGalat] = useState("");
+  useEffect(() => {
+    let hidup = true;
+    setBaris(null); setGalat("");
+    partnerScorecard(selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {})
+      .then((r) => { if (hidup) setBaris((Array.isArray(r) ? r : []).find((x) => x.makloon_id === makloonId) || { makloon_id: makloonId }); })
+      .catch((e) => { if (hidup) setGalat(apiErrorText(e, "Skor mitra tidak bisa dimuat.")); });
+    return () => { hidup = false; };
+  }, [makloonId, selectedEntity]);
+  if (galat) return <p className="text-fs-14 text-kn-danger-text" role="alert">{galat}</p>;
+  if (!baris) return <p className="text-fs-14 text-kn-text-2" role="status">Memuat…</p>;
+  return <IsiSkorMitra partner={baris} />;
 }
 
 const COLUMNS = [

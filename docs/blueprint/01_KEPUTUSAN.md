@@ -162,4 +162,5 @@ Isi lengkap: bagian "Jawaban kedua" di `docs/audit/pintu-2026-12-27/KEPUTUSAN_PE
 * **T-30** mengganti D-19 (grade wajib dipilih di PO): selalu mengharapkan A.
 * **T-41** gudang adalah tempat, bukan milik satu PT; menu gudang berlingkup gudang.
 * **U03** jalur makloon celup lalu printing ditambahkan. **U04** menu produksi sendiri disembunyikan.
-Belum dijawab: **U15** (barang jadi tanpa celup dan tanpa printing). Ditunda pemilik: **U05** (tiga "Gudang Utama").
+* **U15** barang jadi tanpa celup dan tanpa printing ada: jalurnya dibuatkan.
+Ditunda pemilik: **U05** (tiga "Gudang Utama").

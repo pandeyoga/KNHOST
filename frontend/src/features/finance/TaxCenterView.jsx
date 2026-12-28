@@ -442,8 +442,8 @@ function ManualRecordsList({ entityId, period, canManage, entSpecific, onReload 
 
   if (!entSpec || rows.length === 0) return null;
   return (
-    <section data-testid="tax-pph-records">
-      <h3 className="mb-1.5 text-fs-14 font-bold">Dasar PPh yang dicatat manual, masa {fmtPeriod(period)}</h3>
+    <section data-testid="tax-pph-records" className="mt-3">
+      <ListToolbar judul={`Dasar PPh yang dicatat manual, masa ${fmtPeriod(period)}`} />
       <ErrorNotice message={delErr} onDismiss={() => setDelErr("")} testId="tax-pph-rec-error" />
       <ResponsiveTable testId="tax-pph-rec-table" rows={rows} rowTestId={(r) => `tax-pph-rec-${r.id}`}
         columns={[

@@ -512,10 +512,11 @@
   border: 1px solid var(--kn-line); border-radius: 12px; background: #fff; color: var(--kn-text); font-size: 14px;
   font-weight: 700; text-align: left; }
 /* Judul bagian dan barisnya = satu kartu berkepala (dulu judulnya melayang di atas latar halaman). */
-.cfg-section:has(> :is(.cfg-section-title, .cfg-section-toggle[aria-expanded="true"]) + .cfg-cards) { gap: 0; }
-.cfg-section-title:has(+ .cfg-cards) { margin: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--kn-line); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--kn-side); }
+.cfg-section:has(> :is(.cfg-section-title, .cfg-section-toggle[aria-expanded="true"]) + :is(.cfg-cards, .cfg-rows, .rt)) { gap: 0; }
+#main-content .cfg-section-title:has(+ :is(.cfg-cards, .cfg-rows, .rt)) { margin: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--kn-line); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--kn-side); }
 .cfg-section-toggle[aria-expanded="true"]:has(+ .cfg-cards) { border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--kn-side); }
-.cfg-section > :is(.cfg-section-title, .cfg-section-toggle) + .cfg-cards { border-radius: 0 0 var(--r-lg) var(--r-lg); }
+#main-content .cfg-section-title + .rt { border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.cfg-section > :is(.cfg-section-title, .cfg-section-toggle) + :is(.cfg-cards, .cfg-rows) { border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .cfg-card-compact { padding-top: 8px; padding-bottom: 8px; }
 .cfg-card-toggle { display: inline-flex; align-items: center; color: var(--kn-neutral); }
 .cfg-example { display: flex; gap: 6px; align-items: flex-start; }
@@ -572,6 +573,10 @@
 .cfg-risk { display: inline-flex; color: var(--kn-danger); }
 .cfg-akibat { margin: 0; font-size: 13px; line-height: 18px; color: var(--kn-text-2); }
 .cfg-pita { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 13px; line-height: 18px; color: var(--kn-text-2); }
+/* Di luar kartu: pita bertepi, tidak melayang di latar halaman. */
+#main-content :is(.cfg-pita, .cfg-halaman-cocok):not(:is(.section-card, .kn-bagian, .cfg-card, .cfg-rows, .cfg-cards, .kn-toolbar, .rt, .form-section, .cfg-row-body, [role="dialog"]) *) {
+  padding: 8px 12px; background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: var(--r-md);
+}
 .cfg-pita svg { flex: 0 0 auto; margin-top: 2px; }
 .cfg-pita.warn { color: var(--kn-warning-text); font-weight: 600; }
 .cfg-section-count { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--kn-text-2); }
@@ -725,7 +730,9 @@
 /* ── G7-L6 — kotak "Cari di semua pengaturan" di atas semua halaman Pengaturan. Saat ada yang dicari, isi halaman di
    bawahnya disembunyikan (tidak dilepas: isian yang sedang dikerjakan tetap ada) dan hasil cari tampil menggantikannya. ── */
 .cfg-cari-global { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.cfg-cari-global:empty { display: none; }
 .cfg-cari-global .cfg-cari { flex: none; width: min(420px, 100%); }
+.kn-tab-aksi > .cfg-cari { flex: 1 1 220px; }
 .cfg-cari-global.is-aktif ~ * { display: none !important; }
 .cfg-halaman-cocok { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: 13px; line-height: 20px;
   color: var(--kn-text-2); }

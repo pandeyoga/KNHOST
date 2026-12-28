@@ -8,6 +8,7 @@
 import { useState } from "react";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
+import { Kotak } from "../../components/Kotak";
 import { StatusTabs } from "../../components/ListControls";
 import { can } from "../../config/roles";
 import useViewPreset from "../../hooks/useViewPreset";
@@ -33,16 +34,15 @@ export default function IntegrationsAuditView({ currentUser, onSeedDemo }) {
     <div data-testid="admin-view">
       <StatusTabs testIdPrefix="admin-tab" value={tab} onChange={setTab} tabs={tabs} />
       {tab === "integrations" ? (
-        <div className="grid gap-5">
+        <div className="grid gap-3">
           <IntegrationsPanel canManage />
           <GeminiIntegrationPanel />
           <OpenAiIntegrationPanel />
           {onSeedDemo ? (
-            <section className="grid max-w-3xl gap-2 border-t border-[var(--kn-divider)] pt-4" data-testid="admin-danger-zone">
-              <h3 className="text-fs-14 font-bold text-kn-danger-text">Ganti seluruh data dengan data contoh</h3>
+            <Kotak judul={<span className="text-kn-danger-text">Ganti seluruh data dengan data contoh</span>} className="max-w-3xl" kelasIsi="grid gap-2" testId="admin-danger-zone">
               <p className="text-fs-13 text-kn-text-2">Menghapus semua pesanan, stok, pengguna, dan produk, lalu mengisinya dengan data contoh. Hanya untuk tempat uji. Tidak bisa dibatalkan.</p>
               <div><Button jenis="bahaya" testId="admin-seed-demo-button" onClick={onSeedDemo}>Hapus dan isi data contoh</Button></div>
-            </section>
+            </Kotak>
           ) : null}
         </div>
       ) : null}

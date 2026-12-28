@@ -10,6 +10,7 @@ import { Bagian } from "../../../components/Kotak";
 import { ListToolbar, MetricRow, PageHeader } from "../../../components/ListPageParts";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
+import { useAppNav } from "../../../context/AppNavContext";
 import useViewPreset from "../../../hooks/useViewPreset";
 import MakloonPartnerScorePanel from "./MakloonPartnerScorePanel";
 
@@ -21,9 +22,11 @@ const PAGE = 200;   // AUD-MKL-02 — rincian per halaman; ringkasan & Excel tet
 /** L01 — Rekap susut, klaim & potongan tagihan per mitra makloon (penagihan & evaluasi).
  *  Fase 3 · P5 — D-22: layar ini kini **Kinerja Mitra Makloon** — rekap susut & klaim + bagian "Skor mitra"
  *  (klik mitra → skor proses per mitra). Skor dulu juga tampil di Klaim Selisih Makloon & tab "Skor Mitra"
- *  detail Mitra Makloon; keduanya kini tautan ke sini (preset `{ partner }`). Bagian rekap digerbang izin
+ *  detail Mitra Makloon. U06 (28 Des) — skor satu mitra ada di rincian mitranya (tab Kinerja, komponen yang sama); layar ini
+ *  rekap semua mitra dan dibuka dari daftar mitra. Bagian rekap digerbang izin
  *  endpoint-nya: peran tanpa izin rekap (403) hanya melihat skor mitra. */
 export default function MakloonClaimRecapView({ selectedEntity }) {
+  const { canOpen, go } = useAppNav();
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -74,11 +77,7 @@ export default function MakloonClaimRecapView({ selectedEntity }) {
   return (
     <section className="view-container" data-testid="makloon-claim-recap">
       <PageHeader icon={Scale} title={<span data-testid="recap-title">Kinerja Mitra Makloon</span>}
-        help="Skor mitra (hasil dibanding target, klaim, dan hasil proses) lalu rekap susut, piutang klaim, dan potongan tagihan tiap mitra dalam satu periode."
-        actions={denied ? null : <>
-          <IconButton icon={RefreshCw} label="Muat ulang" testId="recap-reload" onClick={load} disabled={busy} />
-          <Button icon={Download} testId="recap-download-xlsx" onClick={download} sibuk={busy}>Unduh Excel</Button>
-        </>} />
+        help="Skor mitra (hasil dibanding target, klaim, dan hasil proses) lalu rekap susut, piutang klaim, dan potongan tagihan tiap mitra dalam satu periode." />
       {/* Skor mitra dirender sesudah rekap dimuat sekali (urutan muat stabil; 403 rekap tetap menampilkan skor). */}
       {loadedOnce && (
         <MakloonPartnerScorePanel selectedEntity={selectedEntity} focusPartner={focusPartner}
@@ -90,7 +89,11 @@ export default function MakloonClaimRecapView({ selectedEntity }) {
           susut makloon. Skor mitra di atas tetap bisa dipakai.
         </p>
       ) : (<>
-      <ListToolbar testId="recap-saringan">
+      <ListToolbar testId="recap-saringan" actions={<>
+        {canOpen("makloons") && <Button testId="recap-open-makloons" onClick={() => go("makloons")}>Daftar mitra</Button>}
+        <IconButton icon={RefreshCw} label="Muat ulang" testId="recap-reload" onClick={load} disabled={busy} />
+        <Button icon={Download} testId="recap-download-xlsx" onClick={download} sibuk={busy}>Unduh Excel</Button>
+      </>}>
         <DateRangeFilter testId="recap" start={from} end={to} startTestId="recap-from" endTestId="recap-to"
           onChange={({ start, end }) => { setFrom(start); setTo(end); setOffset(0); }} />
         <FilterSelect testId="recap-partner" ariaLabel="Mitra makloon" value={partner} onChange={(v) => { setPartner(v || ""); setOffset(0); }}

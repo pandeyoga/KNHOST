@@ -219,7 +219,7 @@
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; min-height: var(--topbar-h); padding: 5px 20px;
   border-bottom: 1px solid var(--kn-line); background: var(--kn-surface);
 }
-.layout-grid:has(.hub-tabs-wrap) .topbar { border-bottom-color: transparent; }
+.layout-grid:has(.hub-tabs-wrap:not(:empty)) .topbar { border-bottom-color: transparent; }
 .topbar .title-block { display: flex; flex: 1 1 0; align-items: center; gap: 0; min-width: 0; }
 .topbar .breadcrumb { flex: 0 999 auto; min-width: 0; font-size: 13px; line-height: 20px; color: var(--kn-text-2); }
 .topbar .breadcrumb + div { flex: 0 1 auto; }

@@ -68,7 +68,10 @@ test("tab hub Retur: Kiriman & Klaim jadi tab hub (bukan PageTabs), menurut pera
   expect(views("sales")).toEqual(expect.arrayContaining(["return-manifests", "return-claims"]));
   expect(views("qc")).not.toContain("return-manifests");
   const tampak = HUB_TABS["returns-hub"].filter((t) => !t.hidden);
-  expect(tampak.map((t) => t.view)).toEqual(["returns", "return-manifests", "return-claims", "interco-returns", "purchase-returns"]);
+  // U06 (28 Des) — + Klaim Selisih Makloon, yang melebur ke tab Klaim Pemasok & Mitra bagi peran yang boleh membuka keduanya.
+  expect(tampak.map((t) => t.view)).toEqual(["returns", "return-manifests", "return-claims", "makloon-claims", "interco-returns", "purchase-returns"]);
+  expect(views("admin")).toEqual(["returns", "return-manifests", "return-claims", "interco-returns", "purchase-returns"]);
+  expect(views("warehouse")).toContain("makloon-claims");
   expect(tampak.length).toBeLessThanOrEqual(6);
 });
 

@@ -78,7 +78,7 @@ test("semua menu yang boleh dibuka di komputer punya pintu di Lainnya, tanpa nam
   Object.keys(ROLE_HOME_REGISTRY).forEach((role) => {
     const g = menuLengkap(role);
     const pintu = new Set(g.flatMap((x) => x.items.map((m) => m.view)));
-    expect([role, buildPaletteEntries(role).filter((e) => !e.aliasOf && !pintu.has(e.view)).map((e) => e.view)]).toEqual([role, []]);
+    expect([role, buildPaletteEntries(role).filter((e) => !e.aliasOf && !e.tersembunyi && !pintu.has(e.view)).map((e) => e.view)]).toEqual([role, []]);
     expect(new Set(g.map((x) => x.id)).size).toBe(g.length);
   });
 });

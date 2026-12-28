@@ -318,8 +318,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
       {msg && <div data-testid="rfid-print-msg" role="status" className="text-fs-13 font-semibold text-kn-success-text">{msg}</div>}
 
       <section className="space-y-2" data-testid="rfid-print-candidates">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="mr-auto text-fs-14 font-bold">Roll siap cetak tag ({allCand.length})</h3>
+            <ListToolbar judul={`Roll siap cetak tag (${allCand.length})`} testId="rfid-print-toolbar" actions={(<>
           {visibleIds.length > 0 && <Button testId="rfid-print-selectall" onClick={() => setSelected((x) => toggleAll(x, visibleIds))}>{allVisibleSel ? "Batal pilih semua" : filtering ? `Pilih semua hasil (${visibleIds.length})` : "Pilih semua"}</Button>}
           {canRetag && (
             <Button icon={Tag} testId="rfid-print-retag" disabled={busy || selected.length === 0 || untaggedSel > 0} onClick={() => { setError(""); setRetagOpen(true); }}
@@ -328,31 +327,28 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
             <Button icon={Printer} testId="rfid-print-qr-kode" disabled={busy || qrKodeSel.length === 0} onClick={() => { setError(""); setKirimQr(true); }}
               title="Untuk roll berlabel QR yang kode produknya berubah.">Cetak ulang label QR ({qrKodeSel.length})</Button>)}
           <Button jenis="utama" icon={Printer} testId="rfid-print-create" disabled={busy || selected.length === 0} onClick={createJob}>Cetak label RFID ({selected.length})</Button>
-        </div>
-        {allCand.length > 0 && (
-          <>
-            <ListToolbar testId="rfid-print-toolbar" count={filtering ? `${visibleIds.length} dari ${allCand.length} roll` : `${allCand.length} roll`}>
+            </>)} count={filtering ? `${visibleIds.length} dari ${allCand.length} roll` : `${allCand.length} roll`}>
+              {allCand.length > 0 && (<>
               <SearchInput value={filter.text} onChange={setF("text")} testId="rfid-print-search" placeholder="Cari nomor roll, produk, lot, atau dokumen" />
               <FilterSelect testId="rfid-print-f-product" ariaLabel="Saring produk" clearable allLabel="Semua produk" value={filter.product} onChange={setF("product")} options={opts.products} />
               <FilterSelect testId="rfid-print-f-lot" ariaLabel="Saring lot" clearable allLabel="Semua lot" value={filter.lot} onChange={setF("lot")} options={opts.lots} />
               <FilterSelect testId="rfid-print-f-source" ariaLabel="Saring dokumen asal" clearable allLabel="Semua dokumen" value={filter.source} onChange={setF("source")} options={opts.sources} />
-            </ListToolbar>
-            <p className="flex flex-wrap items-center gap-x-3 text-fs-13 text-kn-text-2">
+            <p className="flex basis-full flex-wrap items-center gap-x-3 text-fs-13 text-kn-text-2">
               <span data-testid="rfid-print-summary" className={selected.length ? "font-semibold text-kn-text" : undefined}>{selectionSummary(selected, allCand)}</span>
               {hiddenSel > 0 && <span data-testid="rfid-print-summary-hidden" className="text-kn-warning-text">{hiddenSel} di luar saringan ikut dicetak</span>}
               {canRetag && untaggedSel > 0 && <span data-testid="rfid-print-retag-untagged">Ganti tag hanya untuk roll bertag ({untaggedSel} belum bertag)</span>}
               {selected.length > 0 && <Button jenis="teks" kecil testId="rfid-print-clear-selection" onClick={() => setSelected([])}>Kosongkan pilihan</Button>}
             </p>
             {filtering && listTruncated && <p className="text-fs-12 text-kn-warning-text" data-testid="rfid-print-filter-limit">Pencarian hanya mencakup {allCand.length} roll yang sudah dimuat.</p>}
-          </>
-        )}
+              </>)}
+            </ListToolbar>
         {allCand.length === 0 ? (
           <EmptyState kind={listSt.error ? "error" : listSt.loading ? "loading" : "empty"} error={listSt.error} onRetry={load} what="roll tanpa tag" title={!listSt.error && !listSt.loading ? "Tidak ada roll tanpa tag di gudang ini." : undefined} compact />
         ) : visibleIds.length === 0 ? (
           <div data-testid="rfid-print-filter-empty" className="py-6 text-center text-fs-13 text-kn-text-2">Tidak ada roll yang cocok.{" "}
             <Button jenis="teks" kecil testId="rfid-print-filter-clear" onClick={() => setFilter(NO_FILTER)}>Hapus saringan</Button></div>
         ) : (
-          <div className="max-h-[420px] overflow-y-auto border-y border-kn-divider">
+          <div className="section-card max-h-[420px] !overflow-y-auto">
             {groups.map((g, gi) => {
               const ids = g.rows.map((r) => r.id);
               const allSel = ids.every((id) => selPos.has(id));

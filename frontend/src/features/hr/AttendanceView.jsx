@@ -23,6 +23,7 @@ import PageTabs from "../../components/PageTabs";
 import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import { Bagian, Kotak } from "../../components/Kotak";
 import { can } from "../../config/roles";
 import { CSV_KEHADIRAN, unduhExcel } from "./hrCsv";
 
@@ -300,8 +301,8 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
       )}
 
       {tab === "import" && canManage && (
-        <div className="grid max-w-3xl gap-4">
-          <div className="grid gap-3">
+        <div className="grid max-w-3xl gap-3">
+          <Kotak kelasIsi="grid gap-3">
             <div>
               <span className={lbl}>Berkas CSV dari mesin sidik jari</span>
               {/* G5-31: input berkas bawaan ("Choose File") disembunyikan; tombol berlabel Indonesia. */}
@@ -326,9 +327,9 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
                 title={!csvText.trim() ? "Pilih berkas CSV atau tempel isinya dulu" : undefined}>Impor</Button>
             </div>
             {importErr && <p data-testid="import-error" className="rounded-md border border-kn-danger-text bg-kn-danger-soft px-2.5 py-1.5 text-fs-13 font-semibold text-kn-danger-text">{importErr}</p>}
-          </div>
+          </Kotak>
           {importResult && (
-            <div data-testid="import-result">
+            <Bagian judul="Hasil impor" testId="import-result">
               <p className="mb-2 text-fs-14 font-semibold" data-testid="import-stats">{importResult.imported || 0} kehadiran tercatat, {importResult.skipped_rows || 0} baris dilewati.</p>
               {importResult.message && <p className="mb-2 text-fs-13 text-kn-warning-text">{importResult.message}</p>}
               <ResponsiveTable testId="import-hasil" rows={importResult.records || []} rowKey={(r) => `${r.employee_id || r.employee_name}-${r.date}`} empty="Tidak ada kehadiran yang terbentuk dari berkas ini."
@@ -338,7 +339,7 @@ export default function AttendanceView({ currentUser, selectedEntity }) {
                   { key: "punches", header: "Jumlah pindai", align: "right", mobile: "amount" },
                   { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusKehadiran status={r.status} /> },
                 ]} />
-            </div>
+            </Bagian>
           )}
         </div>
       )}

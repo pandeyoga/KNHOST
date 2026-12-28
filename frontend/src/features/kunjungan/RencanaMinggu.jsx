@@ -10,6 +10,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { Kotak } from "../../components/Kotak";
 import MetricRow from "../../components/MetricRow";
 import StatusBadge from "../../components/StatusBadge";
+import ListToolbar from "../../components/ListToolbar";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
@@ -70,7 +71,7 @@ function RingkasKunjungan({ v }) {
   );
 }
 
-export default function RencanaMinggu({ sales, week, onWeek, entityId, bolehTulis = true, penyelia = false, hp, awalan, onBuka, versi }) {
+export default function RencanaMinggu({ sales, week, onWeek, entityId, bolehTulis = true, penyelia = false, hp, awalan, onBuka, versi, pilihSales = null }) {
   const [d, setD] = useState(null);
   const [me, setMe] = useState(null);
   const [galat, setGalat] = useState("");
@@ -137,13 +138,15 @@ export default function RencanaMinggu({ sales, week, onWeek, entityId, bolehTuli
       <div className="space-y-3">
         <ErrorNotice message={galat} onRetry={muat} testId={`${awalan}s-error`} />
         {pesan && <div className={`notice-bar ${pesan.ok ? "success" : "danger"}`} role="status" data-testid={`${awalan}s-msg`}>{pesan.teks}</div>}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <PilihMinggu week={week} onUbah={onWeek} testId={`${awalan}-minggu`} />
-          <div className="flex flex-wrap gap-2">
+        <ListToolbar className="!mb-0" actions={(
+          <>
             {bolehTulis && geserHari(week, 6) >= hi && <Button icon={CalendarPlus} onClick={() => setForm({ tambah: week > hi ? week : hi })} testId={`${awalan}-tambah`}>Tambah rencana</Button>}
             {bisaMulai && <Button jenis="utama" icon={MapPin} onClick={() => { setPesan(null); setMulai({}); }} testId={`${awalan}-mulai`}>Mulai kunjungan</Button>}
-          </div>
-        </div>
+          </>
+        )}>
+          {pilihSales}
+          <PilihMinggu week={week} onUbah={onWeek} testId={`${awalan}-minggu`} />
+        </ListToolbar>
         {berjalan && <KunjunganBerjalan visit={berjalan} touch={hp} sibuk={sibuk} onSelesai={keluar} awalan={awalan}
           onUbah={(v) => setMe((m) => ({ ...m, ongoing: v }))} onPesan={(teks) => { setPesan({ ok: true, teks }); muat(); }} />}
         {d && (

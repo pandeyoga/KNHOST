@@ -18,6 +18,7 @@ import OkNotice from "../../../components/OkNotice";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
+import { Kotak } from "../../../components/Kotak";
 import { invalidateDomainEnums } from "../../../hooks/useDomainEnums";
 import useListSearch from "../../../hooks/useListSearch";
 import { askConfirm } from "../../../services/confirmService";
@@ -118,6 +119,7 @@ export default function ClientDatasetImportView() {
       <OkNotice message={msg} onDismiss={() => setMsg("")} testId="cds-notice" />
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="cds-error" />
 
+      <Kotak className="mb-3" kelasIsi="pt-4">
       <Langkah no={1} judul="Pilih file" aktif={!rep} selesai={!!rep}>
         <p className="mb-2 text-fs-14" data-testid="cds-berlaku">{BERLAKU}</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -179,8 +181,9 @@ export default function ClientDatasetImportView() {
           </div>
         ) : <p className="text-fs-13 text-kn-text-2">Data baru berubah sesudah Anda menekan Terapkan. Hasilnya bisa dibatalkan.</p>}
       </Langkah>
+      </Kotak>
 
-      <h3 className="cfg-section-title">Riwayat impor</h3>
+      <ListToolbar judul="Riwayat impor" count={bLoad ? "" : `${formatQty(batches.length)} impor`} />
       <ResponsiveTable testId="cds-batches" rows={batches} loading={bLoad} error={bErr} onRetry={loadBatches} what="impor" rowTestId={(b) => `cds-batch-${b.id}`} onRowClick={setBuka} activeKey={buka?.id}
         actions={(b) => aksiRiwayat(b)} empty="Belum ada impor. Mulai dari langkah 1 di atas." columns={[
           { key: "created_at", header: "Waktu", mobile: "subtitle", render: (b) => formatDateTime(b.created_at) },

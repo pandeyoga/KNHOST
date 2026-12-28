@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import MetricRow from "../../components/MetricRow";
 import PrinterStatusWidget from "../../components/PrinterStatusWidget";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import ListToolbar from "../../components/ListToolbar";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
@@ -57,7 +58,7 @@ export default function WmsHealthDashboard({ selectedEntity }) {
             ? <span className={w.devices_stale ? "text-kn-warning-text" : ""}>{w.devices_total - w.devices_stale} dari {w.devices_total}</span> : null) },
         ]} />
       <section data-testid="wms-health-printers">
-        <h3 className="mb-2 text-fs-14 font-bold">Printer label</h3>
+        <ListToolbar judul="Printer label" />
         <PrinterStatusWidget />
       </section>
     </div>

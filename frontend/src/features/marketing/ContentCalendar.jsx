@@ -83,6 +83,12 @@ export default function ContentCalendar({ currentUser, selectedEntity = "all" })
 
   return (
     <div className="grid grid-cols-1 gap-3" data-testid="mkt-calendar">
+      <PageTabs testId="mkt-mode" value={mode} onChange={setMode} ariaLabel="Tampilan kalender"
+        tabs={[
+          { key: "month", label: "Kalender", icon: CalendarDays, testId: "mkt-mode-month" },
+          { key: "week", label: "Minggu", icon: CalendarRange, testId: "mkt-mode-week" },
+          { key: "list", label: "Daftar", icon: List, testId: "mkt-mode-list" },
+        ]} />
       <ListToolbar testId="mkt-toolbar"
         count={<span data-testid="mkt-post-count">{isWeek ? posts.filter((p) => p.publish_at).length : posts.length} konten{loading ? ", memuat…" : ""}</span>}
         actions={<>
@@ -110,13 +116,6 @@ export default function ContentCalendar({ currentUser, selectedEntity = "all" })
       )}
       {galat && mode !== "list" && <ErrorNotice message={galat} onRetry={load} />}
       {moveMsg && <div className={`notice-bar ${moveMsg.ok ? "success" : "danger"}`} data-testid="mkt-move-msg"><span>{moveMsg.text}</span></div>}
-      <PageTabs testId="mkt-mode" value={mode} onChange={setMode} ariaLabel="Tampilan kalender" className="!mb-0"
-        tabs={[
-          { key: "month", label: "Kalender", icon: CalendarDays, testId: "mkt-mode-month" },
-          { key: "week", label: "Minggu", icon: CalendarRange, testId: "mkt-mode-week" },
-          { key: "list", label: "Daftar", icon: List, testId: "mkt-mode-list" },
-        ]} />
-
       {isWeek ? (
         <WeekGrid week={week} posts={posts} multi={multi} canCreate={canCreate} onCreate={(day) => setCreating({ publish_at: `${day}T10:00` })} onOpen={setDetailId} onMove={canCreate ? movePost : null} />
       ) : mode === "month" ? (

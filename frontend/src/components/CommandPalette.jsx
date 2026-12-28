@@ -23,11 +23,11 @@ export const CommandPalette = ({ role, onNavigate }) => {
   }, []);
 
   const groups = useMemo(() => {
-    const entries = buildPaletteEntries(role || "sales");
+    const entries = buildPaletteEntries(role || "sales").filter((e) => !e.tersembunyi);
     const byGroup = {};
     entries.forEach((e) => { (byGroup[e.group] = byGroup[e.group] || []).push(e); });
     return Object.entries(byGroup);
-  }, [role]);
+  }, [role, open]);   // dibuka lagi = dibaca lagi (menu yang disembunyikan pengaturan)
 
   const go = (entry) => {
     setOpen(false);

@@ -163,9 +163,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
 
   return (
     <div data-testid="rfid-tags-view" className="space-y-3">
-      <RfidHeader icon={Tag} testId="rfid-tags-header" title="Tag RFID" subtitle="Memasang tag ke roll tidak mengubah stok.">
-        <KNSelect data-testid="rfid-tags-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px]" placeholder="Gudang" aria-label="Gudang" />
-      </RfidHeader>
+      <RfidHeader icon={Tag} testId="rfid-tags-header" title="Tag RFID" subtitle="Memasang tag ke roll tidak mengubah stok." />
       {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError(null)} testId="rfid-tags-action-error" />}
 
       {/* Fase 4 · R3 (L-01/L-02): tab baku; testid `rfid-tab-*` tetap. */}
@@ -175,7 +173,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
         { key: "print", label: "Cetak & Verifikasi" },
         { key: "printers", label: "Antrean Printer" },
         ...(canCurrent("wms", "approve") ? [{ key: "retag", label: "Ganti Tag" }] : []),
-      ]} />
+      ]} aksi={<KNSelect data-testid="rfid-tags-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px]" placeholder="Gudang" aria-label="Gudang" />} />
 
       {tab === "print" ? (
         <RfidPrintVerifyPanel whId={whId} selectedEntity={selectedEntity} onChanged={load} />
