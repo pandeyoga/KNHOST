@@ -370,7 +370,7 @@ TABEL: dict[str, str] = {
     "Putaway": "Penempatan Rak",
     "belum putaway": "belum ditempatkan ke rak",
     "Lokasi & Putaway": "Lokasi & Penempatan Rak",
-    "Lokasi Gudang & Putaway": "Lokasi Gudang & Penempatan Rak",
+    "Lokasi Gudang & Putaway": "Lokasi Rak",
     "Antrean Putaway — roll belum ditempatkan": "Antrean Penempatan Rak — roll belum ditempatkan",
     "Zone → Rack → Level → Bin. Putaway menempatkan roll ke bin "
     "(tidak mengubah stok/saldo).":

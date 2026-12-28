@@ -15,10 +15,12 @@ Keputusan pemilik (DEC-10, 2026-10-11):
   PT PEMILIK roll (`owner_entity_ids`); tetap AND dengan aturan lain di setiap lapis (gudang/zona/lemari/tingkat/bin).
   K-GDG-05 — `storage_form` (rak/petak lantai) per gedung/zona hanya informasi; arti bin & kapasitas tetap.
 """
+import asyncio
 import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
+from pymongo.errors import DuplicateKeyError
 
 from db import db
 from core_utils import now_iso
@@ -212,7 +214,7 @@ def evaluate_pure(wh: Dict[str, Any], node: Dict[str, Any], roll: Dict[str, Any]
     if sv:
         blocks.append(sv)
     if roll.get("warehouse_id") and roll["warehouse_id"] != wh.get("id"):
-        blocks.append("Bin tujuan bukan di gudang roll ini — pindah gudang lewat transfer/PA.")
+        blocks.append("Kotak tujuannya di gudang lain. Pindahkan dulu rollnya lewat Pindah Gudang.")
     blocks += wh_blocks
     blocks += _attr_violations(eff["layers"][1:], product, roll.get("grade", "A"),
                                roll.get("owner_entity_id") or "", owner_label)
@@ -258,7 +260,7 @@ async def recommend(wh: Dict[str, Any], roll: Dict[str, Any], product: Dict[str,
         cap = res["capacity"]["limit"]
         rows.append({"bin_id": n["bin"]["id"], "bin_code": n["bin"].get("code", ""), "path": n["path"],
                      "function": res["function"], "tier": tier,
-                     "reason": ["Berisi SKU & lot yang sama", "Berisi SKU yang sama", "Bin kosong", "Masih ada ruang"][tier],
+                     "reason": ["Berisi barang dan lot yang sama", "Berisi barang yang sama", "Masih kosong", "Masih ada tempat"][tier],
                      "roll_count": c["count"], "capacity_rolls": cap,
                      "free_rolls": (cap - c["count"]) if cap else None})
     rows.sort(key=lambda r: (r["tier"], -(r["free_rolls"] if r["free_rolls"] is not None else 10 ** 6), r["bin_code"]))
@@ -267,14 +269,23 @@ async def recommend(wh: Dict[str, Any], roll: Dict[str, Any], product: Dict[str,
 
 
 # ─── Kunci per bin (MongoDB standalone tanpa transaksi) — cegah dua petugas melewati kapasitas ───
+#: Lama menunggu bin yang sedang dipakai orang lain sebelum menyerah (detik). Satu taruhan selesai dalam puluhan milidetik.
+TUNGGU_BIN = 2.0
+
+
 async def acquire_bin_lock(bin_id: str, holder: str) -> None:
-    now = time.time()
-    await db.bin_locks.delete_many({"bin_id": bin_id, "expires": {"$lt": now}})
-    try:
-        await db.bin_locks.insert_one({"_id": f"lock:{bin_id}", "bin_id": bin_id, "holder": holder,
-                                       "expires": now + 15, "at": now_iso()})
-    except Exception:
-        raise HTTPException(status_code=409, detail="Bin ini sedang diisi petugas lain — coba lagi beberapa detik lagi.")
+    batas = time.time() + TUNGGU_BIN
+    while True:
+        now = time.time()
+        await db.bin_locks.delete_many({"bin_id": bin_id, "expires": {"$lt": now}})
+        try:
+            await db.bin_locks.insert_one({"_id": f"lock:{bin_id}", "bin_id": bin_id, "holder": holder,
+                                           "expires": now + 15, "at": now_iso()})
+            return
+        except DuplicateKeyError:
+            if now >= batas:
+                raise HTTPException(status_code=409, detail="Kotak ini sedang diisi petugas lain. Coba lagi beberapa detik lagi.")
+        await asyncio.sleep(0.1)
 
 
 async def release_bin_lock(bin_id: str) -> None:
@@ -293,7 +304,7 @@ async def check_override(actor: Optional[Dict[str, Any]], override: Optional[Dic
     if not reason:
         raise HTTPException(status_code=409, detail={
             "code": "BIN_CAPACITY_FULL", "limit": c["limit"], "count": c["count"],
-            "message": f"Bin penuh: {c['count']}/{c['limit']} roll. Pilih bin lain atau minta supervisor gudang memberi pengecualian beralasan."})
+            "message": f"Kotak ini penuh: {c['count']} dari {c['limit']} roll. Pilih kotak lain, atau minta Admin Gudang menaruhnya dengan alasan."})
     if not await is_supervisor(actor):
         raise HTTPException(status_code=403, detail=(
             "Pengecualian kapasitas hanya oleh supervisor gudang (akses 'Setujui' Operasi Gudang, bawaan Admin Gudang, "

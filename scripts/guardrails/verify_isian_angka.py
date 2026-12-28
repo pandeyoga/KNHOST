@@ -77,7 +77,7 @@ BULAT = {
     "features/wms/grn/GrnLineRow.jsx": {"`grn-edit-rolls-${n}`": ROLL},
     "features/wms/grn/GrnOcrSampleEditor.jsx": {"": ROLL},
     "features/wms/grn/GrnReviewPanel.jsx": {"grn-line-rolls": ROLL},
-    "features/wms/location/StructureEditor.jsx": {"`${testId}-capacity`": "kapasitas dalam roll"},
+    "features/wms/location/UbahSusunan.jsx": {"testId": "banyak lemari, tingkat, dan rak, serta batas isi dalam roll"},
     "features/wms/warehouses/WarehouseCreateModal.jsx": {"wh-form-bin_capacity": "kapasitas dalam roll"},
 }
 KOORD, RADIO = "koordinat peta bertitik, disalin dari peta", "setelan radio reader: pembacanya sendiri, tidak menyangkut stok atau uang"

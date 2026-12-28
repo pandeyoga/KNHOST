@@ -1,0 +1,96 @@
+/**
+ * Susunan gudang untuk dilihat (T-40): zona, rak (`rack`), tingkat (`level`), dan kotak (`bin`) beserta isinya; di kode ini `lemari` = rak di layar, `rak` = tingkat. Fungsi murni; jumlah rollnya dari server (`/locations`), semua PT,
+ * karena raknya dipakai bersama. `milik` = jumlah roll per bin yang sedang disorot (satu PT, atau hasil cari).
+ */
+import { FUNCTION_LABEL, uid } from "./locUtils";
+
+/** Keadaan satu kotak → tulisannya. Kotak tanpa batas hanya kosong atau terisi: tidak ada angka yang dikarang. */
+export const KEADAAN_BIN = {
+  kosong: { label: "Kosong" }, terisi: { label: "Terisi" }, penuh: { label: "Penuh" }, lebih: { label: "Lebih dari batas" },
+};
+export function keadaanBin(b) {
+  if (!b?.roll) return "kosong";
+  if (!b.batas || b.roll < b.batas) return "terisi";
+  return b.roll > b.batas ? "lebih" : "penuh";
+}
+export const sisaBin = (b) => (b.batas ? Math.max(0, b.batas - b.roll) : null);
+/** "sisa 6 tempat" · "penuh" · "lebih 2" · "" (tanpa batas). */
+export function teksSisa(b) {
+  if (!b.batas) return "";
+  if (b.roll > b.batas) return `lebih ${b.roll - b.batas}`;
+  return b.roll === b.batas ? "penuh" : `sisa ${b.batas - b.roll}`;
+}
+
+const KOSONG = { roll: 0, bin: 0, terisi: 0, penuh: 0, batas: 0, sisa: 0, tanpaBatas: 0, milik: 0 };
+const tambah = (a, b) => Object.fromEntries(Object.keys(KOSONG).map((k) => [k, a[k] + b[k]]));
+const jumlah = (daftar) => daftar.reduce((t, x) => tambah(t, x.jumlah), KOSONG);
+
+function jumlahBin(b) {
+  const k = keadaanBin(b);
+  return { roll: b.roll, bin: 1, terisi: b.roll ? 1 : 0, penuh: k === "penuh" || k === "lebih" ? 1 : 0, batas: b.batas || 0, sisa: sisaBin(b) || 0,
+    tanpaBatas: b.batas ? 0 : 1, milik: b.milik || 0 };
+}
+
+/** zones (sudah `normalizeZones`) + isi per bin → pohon untuk digambar. */
+export function susun(zones, isi = {}, milik = null) {
+  return (zones || []).map((z) => {
+    const lemari = z.racks.map((r) => {
+      const rak = r.levels.map((l) => {
+        const bins = l.bins.map((b) => {
+          const o = isi[b.id] || {};
+          const x = { id: b.id, kode: b.code, node: b, roll: o.roll_count || 0, batas: b.capacity_rolls || null, satuan: o.occupied_by_unit || {}, milik: milik ? milik[b.id] || 0 : 0,
+            fungsi: o.function && o.function !== "storage" ? FUNCTION_LABEL[o.function] || "" : "", path: [z.name, r.name, l.name] };
+          return { ...x, jumlah: jumlahBin(x) };
+        });
+        return { id: l.id, nama: l.name, node: l, bins, jumlah: jumlah(bins) };
+      });
+      return { id: r.id, nama: r.name, node: r, zona: z.id, namaZona: z.name, lantai: z.storage_form === "floor", rak, jumlah: jumlah(rak) };
+    });
+    return { id: z.id, nama: z.name, node: z, lemari, jumlah: jumlah(lemari), lantai: z.storage_form === "floor" };
+  });
+}
+
+export const semuaBin = (pohon) => pohon.flatMap((z) => z.lemari.flatMap((r) => r.rak.flatMap((l) => l.bins)));
+export const cariBin = (pohon, id) => semuaBin(pohon).find((b) => b.id === id) || null;
+export const lemariBin = (pohon, id) => pohon.flatMap((z) => z.lemari).find((r) => r.rak.some((l) => l.bins.some((b) => b.id === id))) || null;
+export const bagianDi = (daftar) => daftar.filter(Boolean).join(" · ");
+
+/** Nama berikutnya: "Rak W10" → "Rak W11", "A9" → "A10"; tanpa angka di belakang → ditambah 2. */
+export function namaBerikut(nama, langkah = 1) {
+  const m = /^(.*?)(\d+)(\D*)$/.exec(nama || "");
+  if (!m) return `${nama || ""} ${langkah + 1}`.trim();
+  return `${m[1]}${String(Number(m[2]) + langkah).padStart(m[2].length, "0")}${m[3]}`;
+}
+/** Awalan kode kotak dari nama rak: kata terakhirnya. "Rak W11" → "W11". */
+export const awalanKode = (nama) => (String(nama || "").trim().split(/\s+/).pop() || "").toUpperCase().replace(/[^A-Z0-9-]/g, "");
+
+const dua = (n) => String(n).padStart(2, "0");
+/** Rak baru beserta tingkat dan kotaknya. Kodenya: W11-L1-01 = rak W11, tingkat 1, kotak 01. */
+export function buatLemari({ nama, awalan, banyak = 1, rak = 1, bin = 1, batas = null }) {
+  return Array.from({ length: banyak }, (_, i) => {
+    const n = i ? namaBerikut(nama, i) : nama, a = i ? namaBerikut(awalan, i) : awalan;
+    return { id: uid("rack"), name: n, function: "", rules: {}, levels: Array.from({ length: rak }, (_x, l) => ({
+      id: uid("level"), name: `Tingkat ${l + 1}`, function: "", rules: {}, bins: Array.from({ length: bin }, (_y, b) => ({
+        id: uid("bin"), code: `${a}-L${l + 1}-${dua(b + 1)}`, capacity_rolls: batas || null, function: "", rules: {} })) })) };
+  });
+}
+export const kodeBin = (lemari) => lemari.flatMap((r) => r.levels.flatMap((l) => l.bins.map((b) => b.code)));
+
+/** Kode berikutnya di satu tingkat: mengikuti kode terakhirnya. */
+export const kodeBerikut = (bins, cadangan) => (bins.length ? namaBerikut(bins[bins.length - 1].code) : `${cadangan}-01`);
+
+/** Bagian susunan menurut idnya, di mana pun letaknya. */
+export function bagian(zones, id) {
+  for (const z of zones || []) {
+    if (z.id === id) return z;
+    for (const r of z.racks || []) {
+      if (r.id === id) return r;
+      for (const l of r.levels || []) {
+        if (l.id === id) return l;
+        const b = (l.bins || []).find((x) => x.id === id);
+        if (b) return b;
+      }
+    }
+  }
+  return null;
+}

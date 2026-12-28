@@ -1009,7 +1009,7 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 /* Kepala kartu yang sudah padat (tab + tombol): alasan di bilah sendiri di atas isi kartu (`EntityGateNote`). */
 .entity-gated-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; font-size: 12px;
   line-height: 16px; color: var(--kn-text); background: var(--kn-neutral-soft); border: 1px solid var(--kn-divider);
-  border-radius: var(--r-md, 10px); }
+  border-radius: var(--r-md); }
 /* Kosong, memuat, galat: tetap berbentuk tabel. Tingginya lima baris (bukan setengah layar) dengan garis baris samar di kiri dan kanan;
    kalimatnya di atas alas putih, jadi tidak pernah tertimpa garis (T-38). Bentuk kalimat dan ikonnya milik `.kn-empty` (standard.css). */
 .rt-state { display: grid; place-items: center; overflow: hidden; }
@@ -1395,3 +1395,32 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 .kn-grafik-porsi li i { width: 11px; height: 11px; border-radius: 3px; }
 .kn-grafik-porsi li b, .kn-grafik-porsi li em { text-align: right; font-style: normal; font-variant-numeric: tabular-nums; }
 .kn-grafik-porsi li em { color: var(--kn-text-2); }
+
+/* ── GUDANG-2: daftar ringkas di kiri yang menempel dan bergulir sendiri (`DaftarRincian bentuk="peta"`). Tingginya sampai dasar layar. */
+.kn-peta-daftar { position: sticky; top: calc(var(--topbar-h) + 50px); display: flex; flex-direction: column; max-height: calc(100dvh - var(--topbar-h) - 74px); min-height: 260px; }
+.kn-baris-peta { display: flex; flex-shrink: 0; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--kn-divider); text-align: left; font-size: 13px; line-height: 18px; }
+.kn-baris-peta:hover { background: var(--kn-neutral-soft); }
+.kn-baris-peta[data-luar] { background: var(--kn-side); }
+.kn-baris-peta[data-anak] { min-height: 36px; padding: 4px 12px 4px 32px; }
+@media (max-width: 1023px) { .kn-baris-peta[data-anak] { min-height: 44px; } }
+/* ── GUDANG-2 (T-40): gambar rak. Baris = tingkat (yang paling atas digambar paling atas), kotak = rak. Warnanya warna lencana, dan keadaannya selalu
+   tertulis di dalam kotak atau di keterangannya. `data-redup` = tidak termasuk hasil cari atau PT yang disaring. */
+.kn-bin { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; min-height: 58px; padding: 6px 8px; border: 1px solid var(--kn-line); border-radius: 8px;
+  background: var(--kn-surface); color: var(--kn-text); text-align: left; font-size: 12px; line-height: 16px; cursor: pointer; }
+.kn-bin[data-isi="kosong"], .kn-bin-kecil[data-isi="kosong"] { border-style: dashed; border-color: var(--kn-button-border); }
+.kn-bin[data-isi="terisi"] { background: var(--kn-action-soft); border-color: transparent; }
+.kn-bin[data-isi="penuh"] { background: var(--kn-warning-soft); border-color: transparent; }
+.kn-bin[data-isi="lebih"] { background: var(--kn-danger-soft); border-color: transparent; }
+.kn-bin b { font-size: 14px; line-height: 18px; font-weight: 700; }
+.kn-bin small { font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
+.kn-bin:hover { box-shadow: 0 0 0 2px var(--kn-ring); }
+.kn-bin[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--kn-action); }
+.kn-bin[data-redup] { background: var(--kn-surface); border: 1px solid var(--kn-divider); color: var(--kn-text-2); }
+.kn-bin-kecil { display: block; min-width: 0; height: 12px; border: 1px solid transparent; border-radius: 3px; background: var(--kn-surface); }
+.kn-bin-kecil[data-isi="terisi"] { background: var(--kn-seri-1); }
+.kn-bin-kecil[data-isi="penuh"] { background: var(--kn-umur-3); }
+.kn-bin-kecil[data-isi="lebih"] { background: var(--kn-danger); }
+.kn-bin-kecil[data-redup] { background: var(--kn-divider); }
+.kn-lemari { display: grid; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--kn-line); border-radius: var(--r-md); background: var(--kn-side); text-align: left; font-size: 13px; line-height: 18px; color: var(--kn-text); cursor: pointer; }
+.kn-lemari:hover { border-color: var(--kn-action); }
+@media (max-width: 640px) { .kn-bin { min-height: 64px; } }

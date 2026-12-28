@@ -3,8 +3,8 @@ export const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nf = new Intl.NumberFormat("id-ID");
 export const q = (v) => nf.format(Math.round((v || 0) * 100) / 100);
 
-// Istilah tampilan (tanpa hierarki kedua): Rak = "Lemari/Rak", Level = "Tingkat".
-export const TERMS = { site: "Lokasi", warehouse: "Gudang", zone: "Zona", rack: "Lemari", level: "Rak", bin: "Bin" };
+// Istilah tampilan (pemilik, 28 Des 2026): Zona, Rak (`rack` di data), Tingkat (`level`), Kotak (`bin`).
+export const TERMS = { site: "Lokasi", warehouse: "Gudang", zone: "Zona", rack: "Rak", level: "Tingkat", bin: "Kotak" };
 
 export const FUNCTION_OPTIONS = [
   { value: "", label: "Ikut induk" },
@@ -65,6 +65,14 @@ export function angkaPt(tree) {
   return out;
 }
 
+/** Pohon stok (satu PT atau semua) → { idBin: jumlah roll }. */
+export function rollPerBin(tree) {
+  const out = {};
+  const jalan = (n) => { if (n.kind === "bin") out[n.id] = n.rolls || 0; (n.children || []).forEach(jalan); };
+  if (tree) jalan(tree);
+  return out;
+}
+
 export function ruleSummary(rules) {
   const r = rules || {};
   const parts = [];
@@ -73,7 +81,7 @@ export function ruleSummary(rules) {
   if ((r.fabric_types || []).length) parts.push(`Kain: ${r.fabric_types.join(", ")}`);
   if ((r.template_ids || []).length) parts.push(`${r.template_ids.length} artikel`);   // PREP-C (K-GDG-08)
   if ((r.owner_entity_ids || []).length) parts.push(`${r.owner_entity_ids.length} PT`);
-  if (r.single_lot) parts.push("1 lot per bin");
-  else if (r.single_sku) parts.push("1 barang per bin");
+  if (r.single_lot) parts.push("1 lot per kotak");
+  else if (r.single_sku) parts.push("1 barang per kotak");
   return parts.join(" · ");
 }

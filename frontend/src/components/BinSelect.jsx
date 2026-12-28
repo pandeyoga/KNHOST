@@ -14,8 +14,8 @@ import { useEffect, useMemo, useState } from "react";
 import KNSelect from "./KNSelect";
 import axios, { API } from "../services/apiClient";
 
-export default function BinSelect({ warehouseId, value, onChange, allowEmpty = true, emptyLabel = "Tanpa bin (tempatkan nanti)",
-  disabled = false, className = "field", placeholder = "Pilih bin…", ...rest }) {
+export default function BinSelect({ warehouseId, value, onChange, allowEmpty = true, emptyLabel = "Tanpa kotak (taruh nanti)",
+  disabled = false, className = "field", placeholder = "Pilih kotak…", ...rest }) {
   const [bins, setBins] = useState(null);
   useEffect(() => {
     let live = true;
@@ -33,7 +33,7 @@ export default function BinSelect({ warehouseId, value, onChange, allowEmpty = t
   return (
     <KNSelect {...rest} value={value || ""} options={options} className={className}
       onValueChange={(v) => onChange?.(v, (bins || []).find((b) => b.bin_id === v) || null)}
-      placeholder={bins === null ? "Memuat bin…" : placeholder} disabled={disabled || !warehouseId}
-      emptyText={warehouseId ? "Gudang ini belum punya struktur bin" : "Pilih gudang dulu"} searchable />
+      placeholder={bins === null ? "Memuat kotak…" : placeholder} disabled={disabled || !warehouseId}
+      emptyText={warehouseId ? "Rak di gudang ini belum dibuat" : "Pilih gudang dulu"} searchable />
   );
 }

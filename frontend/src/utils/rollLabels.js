@@ -16,7 +16,8 @@ const barcodeFor = (text) => {
 };
 /** Tanggal cetak label (dd/mm/yyyy) menurut WIB — dulu zona perangkat. */
 const printedToday = () => new Date().toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" });
-const openPrint = (html) => { const w = window.open("", "_blank", "width=420,height=360"); if (!w) return; w.document.open(); w.document.write(html); w.document.close(); };
+/** → false bila peramban menahan jendela cetaknya. */
+const openPrint = (html) => { const w = window.open("", "_blank", "width=420,height=360"); if (!w) return false; w.document.open(); w.document.write(html); w.document.close(); return true; };
 const LABEL_CSS = `@page{size:58mm 40mm;margin:2mm}body{font-family:Arial,sans-serif;margin:0;width:54mm}section{page-break-after:always;padding-bottom:2mm;display:flex;gap:2mm}
 .qr{width:22mm;height:22mm;flex:none}.txt{flex:1;min-width:0}.no{font-size:17px;font-weight:800;letter-spacing:.3px;word-break:break-all}.row{font-size:10px;margin-top:2px}.b{font-weight:700}.small{font-size:8.5px;color:#444;margin-top:3px}.bc{display:block;width:100%;height:8mm;margin-top:2px}`;
 
@@ -30,6 +31,20 @@ export async function printSampleLabel(r) {
 <div class="row"><span class="b">${esc(r.length)} ${esc(r.unit)}</span> · dari ${esc(r.cut_roll_no)}</div>
 <div class="small">${esc(r.number)} · ${esc(r.sales_order_number || "")} · ${printedToday()}</div></div></section>
 <script>window.onload=function(){window.print();}</script></body></html>`);
+}
+
+/** Label rak (GD-113; 58×40 mm, kertas label roll): QR dan barcode berisi KODE BIN, yang dibaca HP gudang dan alat pindai saat menaruh roll.
+ *  `bins` = [{ kode, path: [zona, lemari, rak] }]. → false bila jendela cetaknya ditahan peramban. */
+export async function printRackLabels(bins, { gudang = "" } = {}) {
+  const rows = (bins || []).filter((b) => b && b.kode);
+  const qrs = await Promise.all(rows.map((b) => qrFor(b.kode)));
+  const body = rows.map((b, i) => `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(b.kode)}">` : ""}<div class="txt"><div class="no" style="font-size:20px">${esc(b.kode)}</div>
+<div class="row b">${esc((b.path || []).slice(1).filter(Boolean).join(" · "))}</div>
+<div class="row">${esc((b.path || [])[0] || "")}</div>
+<div class="small">${esc(gudang)}</div>
+${barcodeFor(b.kode)}</div></section>`).join("");
+  return openPrint(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Label rak (${rows.length})</title><style>${LABEL_CSS}</style></head>
+<body>${body}<script>window.onload=function(){window.print();}</script></body></html>`);
 }
 
 /** Trial 22 Okt (A2) — label SEMUA potongan satu paket potong (catalogue) dalam SATU dokumen cetak (dulu satu jendela

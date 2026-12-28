@@ -8,6 +8,8 @@
  *   <DaftarRincian testId="varian" buka={lihat} onTutup={() => setLihat(false)} judul="Warna 43" labelKembali="Semua varian"
  *     daftar={<><ListToolbar …/><ResponsiveTable …/></>} rincian={<RincianVarian …/>} />
  *
+ * `bentuk="peta"` (GUDANG-2): daftar ringkas 280 piksel yang menempel dan bergulir sendiri, rincian lebar di kanan yang ikut halaman (Susunan gudang).
+ *
  * Keadaan daftarnya (cari, halaman, yang dipilih) milik pemanggil, jadi tidak hilang saat rinciannya dibuka di HP.
  */
 import { useEffect, useRef } from "react";
@@ -18,7 +20,7 @@ import { useEscapeClose } from "../utils/escapeLayers";
 
 export const LEBAR_DUA_KARTU = 1023;
 
-export default function DaftarRincian({ daftar, rincian, buka = false, onTutup, judul = "", labelKembali = "Kembali ke daftar", testId }) {
+export default function DaftarRincian({ daftar, rincian, buka = false, onTutup, judul = "", labelKembali = "Kembali ke daftar", testId, bentuk = "" }) {
   const sempit = useIsMobile(LEBAR_DUA_KARTU);
   const lapis = sempit && buka;
   const diKepala = useSubpageBack(onTutup, lapis, judul);
@@ -38,6 +40,14 @@ export default function DaftarRincian({ daftar, rincian, buka = false, onTutup, 
         )}
         {rincian}
       </section>
+    );
+  }
+  if (bentuk === "peta") {
+    return (
+      <div data-testid={testId} className="grid grid-cols-[280px_minmax(0,1fr)] items-start gap-3">
+        <div className="kn-peta-daftar">{daftar}</div>
+        <section className="section-card min-w-0">{rincian}</section>
+      </div>
     );
   }
   return (

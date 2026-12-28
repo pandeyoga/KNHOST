@@ -45,6 +45,7 @@ STRUCTURE_KEYS = {"zones", "sharing_mode", "entity_ids", "site_id", "roles", "st
 class StructurePayload(BaseModel):
     zones: List[Dict[str, Any]] = []
     migration_reason: str = ""   # L10 LN-100-T03 — wajib bila bin berisi stok/tugas dipindah induk atau kapasitas di bawah isi
+    rev: Optional[int] = None    # GUDANG-2 — nomor susunan yang dilihat layar; berbeda = 409, susunan orang lain tidak tertimpa
 
 
 @router.get("/warehouses/{warehouse_id}/locations")
@@ -161,12 +162,26 @@ async def put_warehouse_structure(warehouse_id: str, payload: StructurePayload, 
                                action="menata struktur binnya")
     from services import warehouse_profile_service as whp   # PREP-C — bentuk simpan zona (rak/lantai)
     wh = await save_warehouse_structure(warehouse_id, whp.validate_zone_forms(payload.zones),
-                                        migration_reason=payload.migration_reason, actor_name=actor["name"])
+                                        migration_reason=payload.migration_reason, actor_name=actor["name"], rev=payload.rev)
     await audit(actor["name"], "warehouse_structure_updated", "warehouse", warehouse_id,
                 {"zones": len(payload.zones), "migration": (wh.get("_migration") or {}).get("id", "")},
                 reason=payload.migration_reason)
     wh.pop("_migration", None)
     return safe_doc(wh)
+
+
+@router.get("/warehouses/isi-rak")
+async def daftar_isi_rak(request: Request) -> Dict[str, Any]:
+    """GUDANG-2 — gudang yang boleh dibuka beserta isi raknya, untuk memilih gudang di Lokasi Rak selama bilah atas menampilkan beberapa gudang."""
+    actor = await require_permission(request, "warehouse", "view")
+    ctx = await entity_ctx(request)
+    from services import location_scope
+    from services.location_service import isi_rak
+    tugas = await location_scope.warehouse_ids_for(actor)
+    rows = [w for w in await whscope.list_for_entity(ctx.pt_izin_gudang, only_active=True) if tugas is None or w["id"] in tugas]
+    isi = await isi_rak(rows)
+    return {"items": sorted(({"id": w["id"], "nama": w.get("name") or w.get("code") or "", "kota": w.get("city") or "", **isi[w["id"]]} for w in rows),
+                            key=lambda x: (-x["roll_total"], x["nama"]))}
 
 
 @router.get("/warehouses")

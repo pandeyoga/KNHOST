@@ -101,6 +101,22 @@ async def _resolve_numbers(ids_by_prefix: Dict[str, set]) -> Dict[str, str]:
     return out
 
 
+async def nomor_dokumen(ids: Iterable[str]) -> Dict[str, str]:
+    """{id dokumen: nomornya} untuk id teknis berawalan (`po_…`, `mko_…`, `trn_…`) dan kedatangan (`grn_…`), satu bacaan per koleksi (GUDANG-2)."""
+    per: Dict[str, set] = {}
+    grn: Set[str] = set()
+    for i in ids:
+        if str(i).startswith("grn_"):
+            grn.add(i)
+        elif _prefix_of(str(i)):
+            per.setdefault(_prefix_of(str(i)), set()).add(i)
+    out = await _resolve_numbers(per)
+    if grn:
+        async for d in db.goods_receipts.find({"id": {"$in": sorted(grn)}}, {"_id": 0, "id": 1, "number": 1}):
+            out[d["id"]] = d.get("number") or ""
+    return out
+
+
 #: ADAPTASI P3 — penulis lama yang menulis NOMOR manusia berawalan jenis di `source_document`: `transfer_<kode TRF>`
 #: (kirim/terima transfer gudang; `:kembali` = barang kembali) dan `PO_<nomor PO>` (penyelesaian penerimaan lama).
 #: awalan → (koleksi, field nomor). Data tersimpan tidak diubah; hanya cara membacanya.

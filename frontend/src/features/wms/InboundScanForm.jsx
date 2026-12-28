@@ -63,7 +63,7 @@ export default function InboundScanForm({ scanData, setScanData, uom, warehouseI
         <div>
           {/* FIX-3a (B3b INP-01) — bin dipilih dari struktur gudang tugas (terikat id), bukan teks bebas. Opsional:
               kosong = roll ditempatkan ke rak sesudah diterima (antrean Penempatan Rak). */}
-          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Bin Location</label>
+          <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">Kotak</label>
           <BinSelect data-testid="scan-bin-input" warehouseId={warehouseId} value={scanData.bin_id}
             onChange={(v) => setScanData({ ...scanData, bin_id: v })}
             className="field w-full" />

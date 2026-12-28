@@ -23,7 +23,7 @@ export default function WarehouseCreateModal({
       )}>
       <div className="grid gap-2 sm:grid-cols-2">
         {[["code", "Kode gudang *", "mis. WH-SMG"], ["name", "Nama gudang *", "mis. Gudang Semarang"],
-          ["bin_code", "Kode bin pertama", "mis. A1-01"]].map(([key, label, ph]) => (
+          ["bin_code", "Kode kotak pertama", "mis. A1-01"]].map(([key, label, ph]) => (
           <label key={key} className="block">
             <span className="field-label">{label}</span>
             <input data-testid={`wh-form-${key}`} className="field" placeholder={ph}
@@ -31,7 +31,7 @@ export default function WarehouseCreateModal({
           </label>
         ))}
         <label className="block">
-          <span className="field-label">Kapasitas bin pertama (roll)</span>
+          <span className="field-label">Batas isi kotak pertama (roll)</span>
           <input data-testid="wh-form-bin_capacity" className="field" type="number"
             value={form.bin_capacity}
             onChange={(e) => setForm({ ...form, bin_capacity: e.target.value })} />
