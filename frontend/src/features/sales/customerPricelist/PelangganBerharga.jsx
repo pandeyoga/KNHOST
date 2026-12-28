@@ -18,6 +18,9 @@ const UNDUH = [
 ];
 const jumlah = (n) => (n ? `${n} barang` : <span className="text-kn-text-2">—</span>);
 
+/** Kartu HP: satu angka yang berisi, bukan tiga tanda strip. */
+const ringkas = (r) => (r.berlaku ? `${r.berlaku} barang` : r.khusus ? `${r.khusus} harga khusus` : r.terjadwal ? `${r.terjadwal} terjadwal` : "");
+
 export default function PelangganBerharga({ entityId, onPilih, pemilih }) {
   const [cari, setCari] = useState("");
   const daftar = usePagedList("/customer-prices/pelanggan", { pageSize: 25, search: cari, params: { entity_id: entityId } });
@@ -33,10 +36,11 @@ export default function PelangganBerharga({ entityId, onPilih, pemilih }) {
         columns={[
           { key: "name", header: "Pelanggan", mobile: "title", render: (r) => r.name || "Pelanggan tanpa nama" },
           { key: "city", header: "Kota", mobile: "subtitle", priority: 2, render: (r) => r.city || "—" },
-          { key: "berlaku", header: "Harga pelanggan", align: "right", mobile: "amount", render: (r) => jumlah(r.berlaku) },
-          { key: "khusus", header: "Harga khusus", align: "right", priority: 1, render: (r) => jumlah(r.khusus) },
-          { key: "menunggu", header: "Menunggu persetujuan", align: "right", priority: 1, render: (r) => (r.menunggu ? <span className="font-semibold text-kn-warning-text">{r.menunggu} barang</span> : jumlah(0)) },
-          { key: "terakhir", header: "Terakhir berubah", priority: 3, render: (r) => (r.terakhir ? formatDate(r.terakhir) : "—") },
+          { key: "berlaku", header: "Harga pelanggan", align: "right", mobile: "amount", render: (r) => <><span className="max-sm:hidden">{jumlah(r.berlaku)}</span><span className="sm:hidden">{ringkas(r)}</span></> },
+          { key: "khusus", header: "Harga khusus", align: "right", priority: 1, mobile: "hidden", render: (r) => jumlah(r.khusus) },
+          { key: "menunggu", header: "Menunggu persetujuan", align: "right", priority: 1, mobile: "badge",
+            render: (r) => (r.menunggu ? <span className="font-semibold text-kn-warning-text max-sm:text-fs-14">{r.menunggu} <span className="sm:hidden">menunggu persetujuan</span><span className="max-sm:hidden">barang</span></span> : <span className="max-sm:hidden">{jumlah(0)}</span>) },
+          { key: "terakhir", header: "Terakhir berubah", priority: 3, mobile: "hidden", render: (r) => (r.terakhir ? formatDate(r.terakhir) : "—") },
         ]}
         footer={daftar.total > 0 && <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="pelanggan" testId="cpl-pelanggan-pager"
           exportSpec={{ tabel: true }} exportConfig={{ columns: UNDUH, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "pelanggan-berharga" }} />} />

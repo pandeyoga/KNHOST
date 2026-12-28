@@ -263,6 +263,9 @@ Key Fields:
   #   409 IDENTITAS_KODE_TERKUNCI; pemasok lain = induk baru); nomor_warna_terakhir (penghitung nomor warna, $inc atomik);
   #   sumbu hanya color & grade (400 SUMBU_TIDAK_DIDUKUNG). Induk format lama (KNWVN…, TMP-…) tetap sampai diganti kodenya.
   #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
+  #   PRODUK-1 — `catatan_kerja` (kalimat pendaftaran: berkas, batch, pemasok; hanya untuk yang mengubah produk) dan `perkiraan`
+  #   {gramasi, lebar} (angka bawaan yang belum diukur) di induk dan varian, terpisah dari `description` (keterangan untuk pelanggan).
+  #   Dibaca lewat services/catatan_artikel; di jawaban API `perkiraan` = daftar nama ukuran yang nilainya masih angka bawaan.
   #   VP-1 (U01, 28 Des 2026) — artikel yang pemasoknya di varian: sku_prefix PENDEK {PT}-{KAT}{YY}{NNNNNN}, kode_baru: true (indeks unik `uq_kode_artikel`),
   #   pemasok[] {identitas, supplier_id, nama, kode, asal, nomor, awalan, sejak} (nomor = versi_pemasok; hanya ditulis varian_pemasok_service.daftarkan), tanpa
   #   supplier_id/supplier/origin. Pindahan dari kode panjang: kode sebelumnya di `kode_lama[]`, nilai sebelumnya di koleksi `pindah_pemasok` {id, artikel, batch,

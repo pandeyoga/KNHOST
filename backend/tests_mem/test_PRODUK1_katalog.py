@@ -54,6 +54,22 @@ async def test_catatan_kerja_tidak_tampil_sebagai_keterangan(klien, akun, sesi, 
         assert "Gistex" not in teks and "opname" not in teks and "PERKIRAAN" not in teks
 
 
+async def test_atribut_pembeda_mengikuti_hak_lihat(klien, akun, sesi, db):
+    """Daftar pilihan varian di artikelnya memakai hak yang sama dengan variannya, di rincian maupun di daftar."""
+    sumbu = [{"key": "color", "label": "Warna", "options": [{"code": "43", "label": "43", "value": "", "hex": ""}]},
+             {"key": "grade", "label": "Grade", "options": [{"code": "A", "label": "A", "value": "A", "hex": ""}]}]
+    dasar = {"category": "Woven", "fabric_type": "woven", "stage": "finished", "base_unit": "yard", **CAP}
+    await db.product_templates.insert_one({"id": "ptpl_p2", "name": "SUMBU UJI", "sku_prefix": "SUMBUUJI1", "base_price": 0, "axes": sumbu, **dasar})
+    await db.products.insert_one({"id": "prod_p2", "sku": "SUMBUUJI1-43-A", "name": "SUMBU UJI 43 A", "template_id": "ptpl_p2", "price": 0, "color": "43", "grade": "A",
+                                  "variant_attrs": {"color": "43", "grade": "A"}, "variant_options": {"color": "43", "grade": "A"}, "lifecycle": "produksi", "media": [], **dasar})
+    for siapa, terlihat in ((await sesi(await akun("md")), ["color", "grade"]), (await sesi("sales@kainnusantara.id"), ["color"])):
+        satu = (await klien.get("/api/product-templates/ptpl_p2", headers=siapa)).json()
+        daftar = (await klien.get("/api/product-templates?search=SUMBU", headers=siapa)).json()
+        daftar = daftar["items"] if isinstance(daftar, dict) else daftar
+        assert [a["key"] for a in satu["axes"]] == terlihat
+        assert [[a["key"] for a in t["axes"]] for t in daftar if t["id"] == "ptpl_p2"] == [terlihat]
+
+
 async def test_menulis_keterangan_baru_memindahkan_catatannya(klien, akun, sesi, ceruty, db):
     md = await sesi(await akun("md"))
     r = await klien.patch("/api/product-templates/ptpl_p1", headers=md, json={"description": "Ringan dan jatuh.", "dilihat": {"description": ""}})

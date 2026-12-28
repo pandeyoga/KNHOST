@@ -121,6 +121,17 @@ async function penutup(p, sel) {
       if (!await p.locator(T("family-base-fabric-trigger")).isVisible().catch(() => false)) await klik(T("family-sec-extra-toggle"));
       await pemilih("family-base-fabric", F); await pemilih("family-base-fabric-alt-add", F, false);
       await p.fill(T("family-description"), "uji lapisan"); await tanya(F);
+      // Jendela yang dibuka dari rincian yang menempel (PRODUK-1): kartu `sticky` punya lapisan sendiri, dulu kepala tabel dan bilah atas menutupinya.
+      await buka("md-products"); await klik('[data-testid^="catalog-open-"]'); await p.locator(T("catalog-artikel")).waitFor({ timeout: 10000 }); await tidur(1800);
+      if (HP && !await ada(T("catalog-variant-detail"))) { await klik('[data-testid^="catalog-select-"]'); await tidur(1200); }
+      const R = "catalog-variant-detail";
+      for (const [ket, tombol, jendela] of [["rincian stok", "catalog-selected-figures", "catalog-stok-rincian"], ["Buat mockup", "media-ai-toggle", "media-ai-form"], ["Ambil dari desain", "media-design-toggle", "media-design-form"], ["Minta barang", "catalog-minta-barang-buka", "pin-create-modal"]]) {
+        if (!await ada(T(tombol))) { console.log(`  [LEWAT] produk: ${ket} tidak ditawarkan pada data ini`); continue; }
+        await klik(T(tombol)); await terlihat(`${ket} dari rincian varian`, T(jendela));
+        const penuh = await p.locator(T(jendela)).last().evaluate((e) => { const o = e.closest(".modal-overlay") || e; return [[12, 12], [innerWidth - 12, 12], [innerWidth / 2, 12]].every(([x, y]) => o.contains(document.elementFromPoint(x, y))); });
+        catat(`${nama}: ${ket} menutup bilah atas dan menu`, penuh, "bilah atas atau menu masih di atas jendela");
+        await esc(ket, T(jendela), T(R));
+      }
     },
     async sample() {
       await buka("rnd-samples"); await klik(T("rnd-sample-create-button"));

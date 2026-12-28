@@ -144,7 +144,7 @@ describe("rincian artikel", () => {
     ["catalog-edit-variant", "catalog-edit-family", "catalog-generate", "catalog-more-button", "catalog-minta-barang", "catalog-isi-harga", "catalog-tab-history", "catalog-tab-rnd"].forEach((id) => expect([id, q(id)]).toEqual([id, null]));
     expect(teks("catalog-stok")).not.toContain("Cipta Sandang"); expect(teks("catalog-stok-semua")).toContain("61 roll");
     await klik("catalog-tab-info");
-    expect(teks("catalog-info-tab")).not.toMatch(/Pemasok|HPP/); expect(q("family-description-edit")).toBeNull();
+    expect(teks("catalog-info-tab")).not.toMatch(/Pemasok|HPP/); expect(document.body.querySelector('[aria-label="Asal"]')).toBeNull(); expect(q("family-description-edit")).toBeNull();
   });
 
   test("'Isi harga' membuka formulir varian; harga yang ada ditulis dengan satuannya", async () => {

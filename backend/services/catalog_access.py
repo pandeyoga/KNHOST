@@ -49,10 +49,16 @@ async def template_for(actor, template_id, *, manage=False, pustaka=None):
         raise HTTPException(404, "Induk produk tidak ditemukan.")
     from services.warna_varian import pasang_warna
     await pasang_warna(children, pustaka)
-    return susun_induk(template, children, actor, manage=manage)
+    return susun_induk(template, children, actor, manage=manage, tersembunyi=await sumbu_tersembunyi(actor, manage))
 
 
-def susun_induk(template, children, actor, *, manage=False):
+async def sumbu_tersembunyi(actor, manage=False):
+    """Atribut pembeda varian yang tidak dikirim kepada pelaku ini. Yang mengubah produk tetap menerimanya: pilihannya disimpan ulang."""
+    from services import field_visibility
+    return frozenset() if manage or not actor else frozenset(await field_visibility.hidden_for_user(actor))
+
+
+def susun_induk(template, children, actor, *, manage=False, tersembunyi=frozenset()):
     """Induk + varian terlihat seperti yang dikirim ke layar (dipakai `template_for` dan daftar induk massal, G5-D)."""
     out = public_product(template, actor, manage=manage)
     out['variants'] = [public_product(p, actor, manage=manage) for p in children]
@@ -61,5 +67,5 @@ def susun_induk(template, children, actor, *, manage=False):
     if not manage:
         out['axes'] = [{**a, 'options': [o for o in a.get('options', []) if any(
             (p.get('variant_options') or {}).get(a['key']) == o['code'] or
-            str((p.get('variant_attrs') or {}).get(a['key'], p.get(a['key'], ''))) == str(o['label']) for p in children)]} for a in out.get('axes', [])]
+            str((p.get('variant_attrs') or {}).get(a['key'], p.get(a['key'], ''))) == str(o['label']) for p in children)]} for a in out.get('axes', []) if a.get('key') not in tersembunyi]
     return out

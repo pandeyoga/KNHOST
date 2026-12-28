@@ -110,7 +110,7 @@ export function AngkaSebaris({ items, testId, className = "" }) {
  * `kolom` = [{ judul, ikon, isi: [{ nama, nilai, testId? }] }]; nilai yang tidak ada (undefined, null, false) dilewati. Bertumpuk di layar sempit.
  */
 export function KolomPasangan({ kolom, testId, children }) {
-  const isi = kolom.map((k) => ({ ...k, isi: k.isi.filter((x) => x && x.nilai !== undefined && x.nilai !== null && x.nilai !== false) }));
+  const isi = kolom.filter(Boolean).map((k) => ({ ...k, isi: k.isi.filter((x) => x && x.nilai !== undefined && x.nilai !== null && x.nilai !== false) }));
   return (
     <section className="section-card" data-testid={testId}>
       <div className="kn-kolom-pasangan" style={{ "--kolom": isi.length, "--baris": 1 + Math.max(...isi.map((k) => k.isi.length)) }}>

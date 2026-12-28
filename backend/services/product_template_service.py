@@ -621,7 +621,7 @@ async def pilihan_induk(search: str = "", *, actor, manage=False, filters=None):
 
 
 async def list_templates(search: str = "", *, actor, manage=False, offset=0, limit=500, paginate=False, filters=None):
-    from services.catalog_access import susun_induk, visible_query
+    from services.catalog_access import sumbu_tersembunyi, susun_induk, visible_query
     from services.warna_varian import pasang_warna, pustaka as pustaka_warna
     # G5-D — hanya induk pada halaman ini yang dibaca lengkap (dulu dua kueri untuk SETIAP induk: 4.405 induk = 8.800 kueri).
     ids = [t["id"] for t in await _induk_terlihat(search, actor, manage, filters, ())]
@@ -632,11 +632,12 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
     per_induk = {}
     for p in anak:
         per_induk.setdefault(p["template_id"], []).append(p)
+    tersembunyi = await sumbu_tersembunyi(actor, manage)
     result = []
     for tid in hal:
         if tid not in induk:   # terhapus di sela dua bacaan
             continue
-        out = susun_induk(induk[tid], per_induk.get(tid, []), actor, manage=manage)
+        out = susun_induk(induk[tid], per_induk.get(tid, []), actor, manage=manage, tersembunyi=tersembunyi)
         variants = out.pop('variants')
         prices = [float(v.get('price') or 0) for v in variants]
         out['price_min'] = min(prices) if prices else out.get('base_price', 0)

@@ -407,6 +407,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .notice-bar .kn-notice-actions button { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; margin-left: 0; font-weight: 700; }
 @media (max-width: 640px) {
   .notice-bar { flex-wrap: wrap; font-size: 14px; line-height: 20px; }
+  .notice-bar > svg + span { flex: 1 1 60%; min-width: 0; }   /* kalimatnya di samping ikon, tombolnya boleh turun */
   .notice-bar .kn-notice-actions button { min-height: 44px; min-width: 44px; justify-content: center; }
 }
 
@@ -844,6 +845,10 @@ div.kn-kepala-gambar.is-kosong { border-style: solid; border-color: var(--kn-div
 .kn-kepala-nama { display: grid; min-width: 0; gap: 2px; justify-items: start; }
 .kn-kepala-aksi { display: flex; align-items: center; gap: 8px; }
 /* Angka sebaris bergaris tegak (`AngkaSebaris`). Garis paling kiri tiap baris jatuh tepat di luar tepinya, jadi tidak pernah tampak. */
+/* Rincian yang tetap terlihat selama daftarnya digulir. `sticky` membuat lapisannya sendiri, jadi jendela yang dibuka dari dalamnya tertahan di
+   bawah kepala tabel dan bilah atas; selama ada jendela, lapisan itu naik ke atas seluruh isi halaman (INV-UI-20). */
+.kn-rincian-lekat { position: sticky; top: var(--topbar-h); }
+.kn-rincian-lekat:has(.modal-overlay) { z-index: 999; }
 .kn-angka-sebaris { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px 0; margin: 0 -14px; overflow: hidden; }
 .kn-angka-sebaris > div { min-width: 0; margin-left: -1px; padding-inline: 14px; border-left: 1px solid var(--kn-divider); }
 .kn-angka-sebaris :is(dt, dd) { margin: 0; }
