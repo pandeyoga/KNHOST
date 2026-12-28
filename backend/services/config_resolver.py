@@ -760,6 +760,13 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
         except ValueError as exc:
             raise ConfigWriteError(str(exc)) from exc
 
+    from services import varian_pemasok_service as vps
+    if key == vps.SAKELAR and clean:   # VP-2 — ditahan selama PT itu masih punya artikel berkode panjang
+        try:
+            await vps.periksa_nyala([scope_id] if scope_type == "entity" else None, terjadwal=_as_dt(eff) > datetime.now(timezone.utc))
+        except ValueError as exc:
+            raise ConfigWriteError(str(exc)) from exc
+
     prev = await resolve(key, {**(ctx or {}), **_ctx_for(scope_type, scope_id)})
     # Tinjauan akhir G3 (B-I1) — kunci bertanggal: nilai yang berlaku PADA tanggal berlaku baris ini sebelum ditulis
     # (isian tampilan riwayat "dari"). `prev_value` tetap = nilai tersimpan sekarang (dipakai `_nilai_awal`, C1).

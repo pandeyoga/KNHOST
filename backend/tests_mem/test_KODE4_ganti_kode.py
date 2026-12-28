@@ -1033,3 +1033,32 @@ async def test_batalkan_ditolak_bila_ada_yang_terjadi_sesudahnya(db, master, tmp
     assert (await db.entity_prices.find_one({"id": "epr_k4_h1"}, {"_id": 0}))["sku"] == a["sku"]
     alts = (await db.product_templates.find_one({"id": "ptpl_k4_halang_print"}, {"_id": 0}))["base_fabric_alts"]
     assert alts == [{"template_id": tpl["id"], "sku_prefix": tpl["sku_prefix"]}]
+
+
+async def test_artikel_lama_langsung_berkode_pendek_bila_sakelarnya_menyala(db, master, tmp_path):
+    """VP-2 (§1.6d) — di PT yang artikelnya boleh dari beberapa pemasok, ganti kode menghasilkan bentuk barunya: artikel pendek, pemasok di varian. Rencana dan
+    alat batal lama tetap aman terhadap artikel yang sudah dipindahkan."""
+    from services import varian_pemasok_service as vps
+    await db.system_settings.update_one({"scope": KANDA}, {"$set": {"katalog.pemasok_kedua": True}}, upsert=True)
+    try:
+        tpl = await _induk_lama(db, "K4 Backup", supplier="Pemasok ABC K4", supplier_id=SUP_ABC)
+        p = await _varian(db, tpl, "NVY")
+        f, _ = await _berkas(tmp_path, tpl)
+        r = await kms.terapkan(f, backup_ok=True)
+        assert r["ringkasan"]["induk_gagal"] == 0 and r["diterapkan"], r
+        t = await db.product_templates.find_one({"id": tpl["id"]}, {"_id": 0})
+        assert vps.kode_pendek(t) and r["diterapkan"][0]["kode_pendek"] == t["sku_prefix"] and t["pemasok"][0]["identitas"] == SUP_ABC
+        assert tpl["sku_prefix"] in t["kode_lama"] and r["diterapkan"][0]["kode_baru"] in t["kode_lama"], "semua kode sebelumnya tetap dicari"
+        v = await db.products.find_one({"id": p["id"]}, {"_id": 0})
+        assert v["sku"].startswith(f"{t['sku_prefix']}-L-") and v["variant_options"]["supplier"] == SUP_ABC
+        assert await vps.periksa_data() == []
+        assert not [b for b in (await kms.susun_rencana())["baris"] if b["induk_id"] == tpl["id"]], "sudah selesai, tidak direncanakan lagi"
+        with pytest.raises(ValueError, match="sku_prefix"):
+            await kms.batalkan_artikel(tpl["id"], backup_ok=True)
+        # Dibalik ke kode panjang dulu, baru ke kode lama.
+        from services import varian_pemasok_migrasi as vpm
+        await vpm.balikkan(tpl["id"], backup_ok=True)
+        await kms.batalkan_artikel(tpl["id"], backup_ok=True)
+        assert (await db.products.find_one({"id": p["id"]}))["sku"] == p["sku"]
+    finally:
+        await db.system_settings.update_one({"scope": KANDA}, {"$unset": {"katalog": ""}})

@@ -17,11 +17,13 @@ AKTIF (detail seketat daftar — `assert_active_entity_access`; mode gabungan = 
 Keuangan di Harga Pokok Stok. Mengirimnya tanpa `costing.set` → 403 `HPP_TANPA_IZIN`; draf yang diubah mempertahankan HPP barisnya. Awalan ikut `IDEMPOTENT_PREFIXES`
 (kirim ulang ber-`Idempotency-Key` = satu draf / satu posting).
 """
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+import penjaga_isian
 from core_utils import OptMoneyDecimal, QtyDecimal, strip_cost_fields
 from db import db
 from dependencies import audit, has_permission, require_permission
@@ -156,7 +158,12 @@ async def update_manual_receipt(receipt_id: str, payload: BmmIn, request: Reques
     lama = await _dokumen(request, receipt_id)
     await _pagar_tulis(user, lama["entity_id"], payload.warehouse_id)
     await _tolak_hpp_tanpa_izin(user, payload)
-    doc = await svc.update(receipt_id, payload.model_dump(), user)
+    isi = payload.model_dump()
+    nama_lain = isi["supplier_id"] == lama.get("supplier_id") and isi["supplier_name"].strip() != str(lama.get("supplier_name") or "").strip()
+    if nama_lain:
+        isi["supplier_id"] = ""
+    with penjaga_isian.boleh("nama lain diketik: bukan lagi pemasok yang tadinya dipilih dari master") if nama_lain else nullcontext():
+        doc = await svc.update(receipt_id, isi, user)
     await _jejak(user, "updated", doc)
     return _keluar(await svc.tampil(doc), user)
 

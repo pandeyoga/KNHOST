@@ -842,6 +842,7 @@
 "GET /suppliers/*/scorecard": {"salah_satu": [], "semua": [["supplier", "view"]]},
 "GET /suppliers/*/statement.pdf": {"salah_satu": [], "semua": [["document", "print"]]},
 "GET /suppliers/*/vendor-kind/preview": {"salah_satu": [], "semua": [["supplier", "update"]]},
+"GET /suppliers/kembar": {"salah_satu": [], "semua": [["supplier", "view"]]},
 "GET /tax-invoices": {"salah_satu": [], "semua": [["tax_invoice", "view"]]},
 "GET /tax-invoices/*": {"salah_satu": [], "semua": [["tax_invoice", "view"]]},
 "GET /tax-invoices/*/document": {"salah_satu": [], "semua": [["tax_invoice", "view"]]},

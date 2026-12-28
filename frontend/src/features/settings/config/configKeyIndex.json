@@ -235,6 +235,11 @@
      "id": "bs",
      "label": "Barang BS (sortir)",
      "advanced": false
+    },
+    {
+     "id": "artikel-pemasok",
+     "label": "Artikel dan pemasoknya",
+     "advanced": false
     }
    ]
   },
@@ -3233,6 +3238,10 @@
   "insentif.hitung_penjualan_bs": [
    "penjualan",
    "komisi"
+  ],
+  "katalog.pemasok_kedua": [
+   "stok",
+   "artikel-pemasok"
   ]
  }
 }

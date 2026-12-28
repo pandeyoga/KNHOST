@@ -417,6 +417,22 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.
+- **INV-VP-01 — satu kain satu artikel, pemasok berbeda = varian berbeda** (U01, VP-1, 28 Des 2026). Artikel yang pemasoknya di varian (`product_templates.pemasok[]`)
+  berkode pendek `KF-WV26000001` dan tidak punya pemasok atau asal; kode variannya tetap lengkap (`KF-WV26000001-L-ABC-002-A`), jadi label, tag, dan dokumen lama
+  tidak berubah. Pemasok varian = `variant_options.supplier` (identitas), ikut `variant_key`, tidak pernah ikut nama, label varian, atau nama warna. Satu nomor warna =
+  satu warna untuk semua pemasok, dicocokkan orang. Saudara mutu wajib milik pemasok yang sama. Pemasok kedua hanya bila `katalog.pemasok_kedua` PT-nya menyala
+  (bawaan mati; selama mati artikel dan kodenya lahir seperti sebelumnya). Satu pintu: `services/varian_pemasok_service.py`; pola kode hanya di
+  `services/kode_produk_service.py` dan `frontend/src/utils/polaKode.js`. Pemeriksa: `scripts/guardrails/verify_varian_pemasok.py` (kode) dan
+  `varian_pemasok_service.periksa_data` lewat `scripts/verify_data_integrity.py --only varian_pemasok` (data). Uji: `tests_mem/test_VP1_varian_pemasok.py`,
+  `tests/test_bp_VP1_varian_pemasok_serentak.py` (MongoDB asli), `catalog/__tests__/VarianPemasok.test.jsx`.
+- **INV-VP-02 — memindahkan artikel ke kode pendek tidak mengubah stok, nilai, atau nomor apa pun** (VP-2, 28 Des 2026). Alatnya menghitung sendiri sebelum dan
+  sesudah, per artikel dan untuk seluruh data (`varian_pemasok_migrasi.hitungan`: roll dan panjangnya per barang, PT, gudang, status; nilai roll per PT; saldo
+  semua akun; mutasi, lot, tag, label, antrean cetak; kode, nama, harga barang; semua nomor dokumen). Hitungan artikelnya sendiri beda: artikel itu dikembalikan, yang lain tetap
+  jalan; yang berubah di luar artikelnya selagi alat berjalan disebut di akhir bersama daftar yang tertinggal. Satu artikel dikerjakan di dalam kuncinya, aman diulang, dan yang mati di tengah diteruskan atau langsung dibatalkan. Artikel yang tidak rapi, atau yang kode pendeknya sama dengan artikel lain,
+  dilewati sendiri tanpa menghentikan yang lain. Dibalik kembali persis, dalam urutan apa pun, selama belum ada varian dari pemasok kedua; yang sudah diganti orang
+  sesudahnya dibiarkan dan disebut. Sebelum memasang versi aplikasi yang lama: `--batalkan-semua`. Sakelar `katalog.pemasok_kedua` ditolak selama PT itu masih punya
+  artikel berkode panjang (`varian_pemasok_service.periksa_nyala`), dan berstatus `not_used` sampai VP-3 sampai VP-5 terpasang. Kain yang mirip hanya didaftar (V3). Alat: `backend/scripts/varian_pemasok.py`; di data nyata hanya atas perintah pemilik, sesudah cadangan. Uji: `tests/test_bp_VP2_migrasi_mongo.py` (MongoDB
+  asli, dimatikan sebelum setiap tulisan), `tests/test_bp_VP2_jalur_sulit_mongo.py`, `tests_mem/test_VP2_pemasok_antar_pt.py`, `tests_mem/test_VP2_sakelar_dan_kunci.py`.
 - **INV-MEJA-01 — Meja Peran: satu susunan, satu tabel kelompok, satu angka** (T-08, U12, U13, 28 Des 2026). Keempat meja (Admin Sales, MD, Gudang,
   Sample; juga di HP) memakai `frontend/src/features/desks/meja/MejaKerja.jsx`: daftar antrean, isinya, rincian beserta tombolnya. Kelompok
   (menahan barang, menahan uang, lainnya) dan nama pendek tiap antrean hanya di `services/kelompok_antrean.py`; isi kelompoknya bisa diubah di
