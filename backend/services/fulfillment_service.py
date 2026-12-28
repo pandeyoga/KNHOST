@@ -17,7 +17,7 @@ Sales tahu risiko pemenuhan SEBELUM order dibuat. Reservasi nyata tetap di
 roll_service.allocate_and_reserve_rolls (owner-scoped) saat order dibuat.
 """
 import asyncio
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from db import db
 from core_utils import DEFAULT_ENTITY_ID
 
@@ -71,7 +71,7 @@ async def build_supply_index(
         })
         wh = ent["warehouses"].setdefault(wid, {
             "available": 0.0, "reserved": 0.0, "on_hand": 0.0, "incoming": 0.0, "atp": 0.0,
-            "committed": 0.0, "available_rolls": 0,
+            "committed": 0.0, "available_rolls": 0, "makloon_reserved": 0.0,
         })
         return ent, wh
 
@@ -91,6 +91,7 @@ async def build_supply_index(
         ent["on_hand"] += oh; wh["on_hand"] += oh
         ent["incoming"] += in_inbound; wh["incoming"] += in_inbound
         ent["makloon_reserved"] = round(ent["makloon_reserved"] + float(b.get("makloon_reserved_qty") or 0), 2)
+        wh["makloon_reserved"] = round(wh["makloon_reserved"] + float(b.get("makloon_reserved_qty") or 0), 2)
         # FIX-2 (STK-9) — dialokasikan/diambil/dikemas dipisah dari "tertahan"; jumlah roll tersedia ikut (roll dulu).
         com = sum(float(b.get(k) or 0) for k in ("committed_qty", "picked_qty", "packed_qty"))
         ent["committed"] += com; wh["committed"] += com
@@ -312,6 +313,17 @@ async def classify_lines(items: List[Dict[str, Any]], entity_id: str) -> Dict[st
     }
 
 
+def _di_gudang(ent: Dict[str, Any], gudang: Set[str]) -> Optional[Dict[str, Any]]:
+    """T-41 — angka satu PT hanya di gudang yang dilihat: dijumlahkan dari angka per gudangnya sendiri. Pesanan yang menunggu tanpa
+    gudang tidak termasuk gudang mana pun. Tidak ada isinya di gudang itu → None."""
+    whs = {wid: wh for wid, wh in ent["warehouses"].items() if wid in gudang}
+    if not whs:
+        return None
+    jumlah = {k: round(sum(float(w.get(k) or 0) for w in whs.values()), 2)
+              for k in ("available", "reserved", "on_hand", "incoming", "atp", "committed", "makloon_reserved", "pending_demand")}
+    return {**jumlah, "available_rolls": sum(int(w.get("available_rolls") or 0) for w in whs.values()), "warehouses": whs}
+
+
 async def status_board(
     product_id: Optional[str] = None,
     owner_entity_id: Optional[str] = None,
@@ -321,6 +333,7 @@ async def status_board(
     segs: Optional[List[Dict[str, Any]]] = None,
     product_ids: Optional[List[str]] = None,
     pt_dikenal: Optional[List[str]] = None,
+    gudang: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Inventory Status Board: ringkasan per produk (on_hand/available/reserved/
     incoming/atp) + breakdown per entitas & gudang + indikator peluang inter-entitas.
@@ -337,6 +350,7 @@ async def status_board(
       * `cross_entity_detail=True` (admin/manager) → rincian penuh seperti sebelumnya.
       * T-43 — `other_entities_available` = yang bisa dipesan dari PT di luar yang dibuka (rumus angka sales, `tidak_dibagikan(umum=True)`).
         `pt_lain` = PT pemiliknya, hanya PT yang ditugaskan pada pembacanya (`pt_dikenal`; lintas PT = semua).
+      * T-41 — `gudang` = hanya angka di gudang-gudang ini (`_di_gudang`); agregat grup tetap seluruh gudang.
     """
     if product_id:
         product_ids = [product_id]
@@ -391,6 +405,10 @@ async def status_board(
                     if cross_entity_detail or eid in (pt_dikenal or []):
                         pt_lain.append({"entity_id": eid, "entity_name": _entity_label(entities, eid), "available": bisa})
                 continue
+            if gudang is not None:
+                ent = _di_gudang(ent, set(gudang))
+                if ent is None:
+                    continue
             by_wh = []
             for wid, wh in ent["warehouses"].items():
                 by_wh.append({

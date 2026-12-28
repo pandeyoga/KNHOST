@@ -58,6 +58,9 @@ MESSAGE = (
     "supaya dokumennya tidak masuk ke buku badan usaha yang salah."
 )
 
+#: T-41 — di menu Gudang & Logistik bilah atas memilih gudang, bukan PT: PT-nya dipilih di saringan "PT pemilik" bilah tabelnya.
+MESSAGE_GUDANG = "Pilih dulu PT-nya di saringan PT pada bilah tabel, lalu simpan lagi. Datanya dicatat di buku PT itu."
+
 # ─── TINGKAT GRUP: rute tulis yang SAH tanpa memilih satu badan usaha ─────────
 # Alasan tiap baris ditulis eksplisit. Tiga golongan saja yang boleh masuk sini:
 #   (S) targetnya koleksi SHARED di `entity_scope.SCOPE_FIELD` (tidak punya
@@ -204,7 +207,9 @@ async def _gudang_tanpa_pt(request: Request) -> bool:
     """G3-A — akun yang bekerja per gudang tidak memilih PT (layarnya tidak punya pemilih PT): di pintu gudang, PT dokumen
     diambil dari barang atau dokumen sumbernya; di luar itu (mis. permintaan pembelian) dokumennya milik PT utama akun, sama
     seperti akun satu PT. Peran lain tetap wajib memilih satu PT."""
-    from services.lingkup_gudang import bekerja_per_gudang
+    from services.lingkup_gudang import bekerja_per_gudang, lingkup_diminta, pintu_gudang
+    if lingkup_diminta(request)[0] and pintu_gudang(request.url.path, request.method):
+        return True   # T-41 — dari menu Gudang & Logistik: pintunya sendiri yang meminta PT pemilik barang (`pt_isian`)
     from db import db
     from dependencies import extract_token
     token = extract_token(request)
@@ -223,7 +228,8 @@ class EntityWriteGuardMiddleware(BaseHTTPMiddleware):
             template = _route_template(request.app, request.scope)
             # Tanpa rute tidak ada yang bisa ditulis: biarkan dijawab 404/405, atau 410 bila alamatnya sudah ditutup.
             if template and not decide(request.method, template, header) and not await _gudang_tanpa_pt(request):
-                return JSONResponse(status_code=409, content={"detail": MESSAGE})
+                from services.lingkup_gudang import lingkup_diminta
+                return JSONResponse(status_code=409, content={"detail": MESSAGE_GUDANG if lingkup_diminta(request)[0] else MESSAGE})
         return await call_next(request)
 
 

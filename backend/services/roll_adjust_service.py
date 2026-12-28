@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, Optional
 
 from core_utils import now_iso
 from db import db
+from services import harga_roll
 
 EPS = 0.001
 
@@ -37,7 +38,7 @@ def rencana(roll: Dict[str, Any], new_length: Any, expected_length: Any) -> Dict
     """SATU rumus: qty baru, selisih bertanda, roll habis?, nilai selisih (× HPP roll), isian roll."""
     new = round(float(new_length), 4)
     diff = round(float(new_length) - float(expected_length), 4)   # dari nilai mentah (persis rumus opname lama)
-    cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
+    cost = harga_roll.satuan(roll)
     upd: Dict[str, Any] = {"length_remaining": new}
     if new <= EPS:
         upd["status"] = "consumed"
@@ -65,17 +66,19 @@ class Langkah:
 
     def __init__(self, *, source: Dict[str, Any], reason: str, actor: Optional[Dict[str, Any]],
                  from_status: Iterable[str] = (), cas_extra: Optional[Dict[str, Any]] = None,
-                 set_extra: Optional[Dict[str, Any]] = None):
+                 set_extra: Optional[Dict[str, Any]] = None, harga_ke: str = ""):
         self.source, self.reason, self.actor = dict(source or {}), reason, actor or {}
         self.from_status = tuple(from_status)
         self.cas_extra, self.set_extra = dict(cas_extra or {}), dict(set_extra or {})
+        self.harga_ke = harga_ke   # GUDANG-1 — kolom tempat harga saat panjangnya berubah dititipkan (dipakai pelanjut)
 
     def _ref(self) -> str:
         return str(self.source.get("ref") or self.source.get("id") or "")
 
     async def cas(self, roll: Dict[str, Any], plan: Dict[str, Any]) -> bool:
         froms = self.from_status or (roll.get("status") or "",)
-        flt = {"length_remaining": plan["expected"], **self.cas_extra}
+        tambah = {**self.set_extra, **({self.harga_ke: harga_roll.foto(roll)} if self.harga_ke else {})}
+        flt = {"length_remaining": plan["expected"], **harga_roll.syarat(roll), **self.cas_extra}   # GUDANG-1 — nilai jurnalnya dihitung dari harga ini
         if plan["consumed"]:
             from services import roll_state
             n = await roll_state.transition(
@@ -83,11 +86,11 @@ class Langkah:
                 actor=self.actor.get("name", ""), action=self.source.get("action") or "qty_adjust",
                 ref={"type": self.source.get("type") or "", "id": self.source.get("id") or "",
                      "number": self.source.get("number") or ""},
-                extra_filter=flt, extra_set={"length_remaining": plan["new"], **self.set_extra}, rebuild=False)
+                extra_filter=flt, extra_set={"length_remaining": plan["new"], **tambah}, rebuild=False)
             return n == 1
         res = await db.inventory_rolls.update_one(
             {"id": roll["id"], "status": {"$in": list(froms)}, **flt},
-            {"$set": {"length_remaining": plan["new"], "updated_at": now_iso(), **self.set_extra}})
+            {"$set": {"length_remaining": plan["new"], "updated_at": now_iso(), **tambah}})
         return res.modified_count == 1
 
     async def mutasi(self, roll: Dict[str, Any], plan: Dict[str, Any], movement_type: str) -> Optional[Dict[str, Any]]:
@@ -138,9 +141,10 @@ async def adjust_roll_qty(roll: Dict[str, Any], new_length: float, *, reason: st
     from services.movement_catalog import MOVEMENT_TYPES
     if movement_type not in MOVEMENT_TYPES:
         raise ValueError(f"Jenis mutasi '{movement_type}' belum terdaftar di services/movement_catalog.py")
-    plan = rencana(roll, new_length, expected_length)
     s = langkah or Langkah(source=source, reason=reason, actor=actor)
-    if not await s.cas(roll, plan):
+    berubah, roll = await harga_roll.dengan_harga_terbaru(roll, lambda r: s.cas(r, rencana(r, new_length, expected_length)))
+    plan = rencana(roll, new_length, expected_length)
+    if not berubah:
         raise RollChanged(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
     movement = await s.mutasi(roll, plan, movement_type) if plan["changed"] else None
     journal_id = await s.jurnal(roll, plan) if (post_gl and plan["changed"]) else None

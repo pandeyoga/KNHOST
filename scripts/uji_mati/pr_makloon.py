@@ -28,7 +28,8 @@ def siap():
     mdb.inventory_rolls.update_many({"product_id": BENANG, "status": "available"}, {"$set": {"warehouse_id": "disisihkan_uji"}})
     for i, n in enumerate((10, 10, 12)):
         wajib(post("/inventory/initial-stock", {"product_id": BENANG, "warehouse_id": GD, "owner_entity_id": PT, "lot": f"UJ{i}-{time.time_ns()}",
-                                                "quantity": n, "unit": "kg", "unit_cost": 40000}, ent=PT), "stok awal")
+                                                "quantity": n, "unit": "kg"}, ent=PT), "stok awal")
+    isi_harga([BENANG], "kg", 40000, PT)   # noqa: F405 — stok awal tidak lagi memuat harga
     p = wajib(post("/purchase-requisitions", {"items": [{"product_id": KAIN, "quantity": 24, "unit": "kg", "est_price": 45000, "qty_rolls": 1,
                    "fulfillment_mode": "makloon"}], "warehouse_id": GD, "entity_id": PT, "reason": "uji titik mati",
                    "route_reason": "uji titik mati", "submit_now": True}, ent=PT), "PR")

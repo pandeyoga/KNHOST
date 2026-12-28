@@ -74,11 +74,6 @@ export default function InitialStockForm({ stockForm, setStockForm, warehouses =
           <input type="text" value={stockForm.roll_no} onChange={e => setStockForm({ ...stockForm, roll_no: e.target.value })} className="field" placeholder="kosong = otomatis" />
         </div>
         <div>
-          <label className="field-label">HPP / satuan (Rp) <span className="font-normal normal-case">(opsional)</span></label>
-          <DecimalInput data-testid="stock-unit-cost-input" value={stockForm.unit_cost ?? ""} onChange={(v) => setStockForm({ ...stockForm, unit_cost: v === "" ? null : v })} className="field" placeholder="kosong = HPP standar produk" min={0} />
-          <span className="mt-0.5 block text-fs-12 text-kn-text-2">Untuk migrasi stok lama isi HPP sebenarnya; tanpa HPP standar, roll ditandai "HPP belum ada".</span>
-        </div>
-        <div>
           <label className="field-label">Berat (kg) <span className="font-normal normal-case">(opsional)</span></label>
           <DecimalInput data-testid="stock-weight-input" value={stockForm.weight_kg ?? ""} onChange={(v) => setStockForm({ ...stockForm, weight_kg: v === "" ? null : v })} className="field" placeholder="0" min={0} />
         </div>

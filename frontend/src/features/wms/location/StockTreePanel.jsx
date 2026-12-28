@@ -9,6 +9,8 @@ import axios, { API } from "../../../services/apiClient";
 import { formatQty } from "../../../utils/formatters";
 import { entityShortFromCtx } from "../../../utils/entityLabel";
 import { q } from "./locUtils";
+import SaringanPt from "../../../components/SaringanPt";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 
 const KIND = { zone: "Zona", lemari: "Lemari", rak: "Rak", bin: "Bin" };
 const NAMA = { orphan: "Alamat tak terdaftar" };
@@ -32,6 +34,7 @@ function baris(node, depth, terbuka, out = []) {
 }
 
 export default function StockTreePanel({ whId, ownerOptions = [], owner: pt = "" }) {
+  const { menuGudang } = useEntityScope() || {};
   const [owner, setOwner] = useState(pt);
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
@@ -48,8 +51,10 @@ export default function StockTreePanel({ whId, ownerOptions = [], owner: pt = ""
   return (
     <div className="space-y-2" data-testid="stock-tree-panel">
       <ListToolbar testId="stock-tree-bar">
-        <FilterSelect value={owner} onChange={setOwner} ariaLabel="PT pemilik" testId="stock-tree-owner"
-          options={[{ key: "", label: "Semua PT" }, ...ownerOptions.map((o) => ({ key: o.value, label: o.label }))]} />
+        {menuGudang ? <SaringanPt testId="stock-tree-owner" /> : (
+          <FilterSelect value={owner} onChange={setOwner} ariaLabel="PT pemilik" testId="stock-tree-owner"
+            options={[{ key: "", label: "Semua PT" }, ...ownerOptions.map((o) => ({ key: o.value, label: o.label }))]} />
+        )}
         <HelpTip testId="stock-tree-help" text="Dihitung dari saldo roll. Angka zona, lemari, dan rak adalah jumlah isinya. Kain yang ditahan pemeriksaan tidak dihitung tersedia. Ketuk nama untuk membuka isinya." />
       </ListToolbar>
       <ResponsiveTable halaman={false} testId="stock-tree" rows={rows} rowTestId={(n) => `st-node-${n.id}`} what="stok per alamat" loading={!data && !err} error={err} onRetry={load}

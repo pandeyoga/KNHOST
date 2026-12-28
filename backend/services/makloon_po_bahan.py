@@ -183,7 +183,7 @@ async def jalankan(lk: Dict[str, Any]) -> Dict[str, Any]:
         await taut_dokumen_order({**lk, "po_id": po["id"]})
     import penjaga_isian
     with penjaga_isian.boleh("sebab kegagalan yang lama hilang begitu PO bahannya jadi"):
-        res = await pintu_status.tulis(COLL, {"id": lk["id"], f"{saga.LOCK}.token": lk[saga.LOCK]["token"]}, {
+        res = await pintu_status.tulis("makloon_orders", {"id": lk["id"], f"{saga.LOCK}.token": lk[saga.LOCK]["token"]}, {
             "$set": {**isian_order(lk, po, n["isian"]), **({"material_est_price": n["harga_nilai"]} if po.get("id") and n.get("harga_nilai") else {}), "updated_at": now_iso()},
             "$unset": {saga.LOCK: ""}, "$push": {"timeline": riwayat(po, n["pelaku"], n["isian"], lama), **({"po_bahan_lama": lama} if lama else {})}})
     if not res.matched_count:

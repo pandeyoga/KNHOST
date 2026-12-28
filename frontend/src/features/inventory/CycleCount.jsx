@@ -27,6 +27,7 @@ import DetailPopup from "../../components/DetailPopup";
 import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import SaringanPt from "../../components/SaringanPt";
 import SearchInput from "../../components/SearchInput";
 import { askReason } from "../../services/confirmService";
 import { parseDecimal } from "../../utils/decimalInput";
@@ -42,7 +43,7 @@ const sudahHitung = (it) => it.actual_qty !== null && it.actual_qty !== undefine
 export const namaSesi = (x) => (!x?.name || /^Count \d{8}-\d{4}$/.test(x.name) ? `Opname ${formatDate(x?.created_at)}` : x.name);
 
 export default function CycleCount({ token, warehouses, userRole, focusSessionId = "", onFocusConsumed }) {
-  const { lingkupGudang } = useEntityScope() || {};
+  const { lingkupGudang, saringPt } = useEntityScope() || {};
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -110,7 +111,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
     setActualQty(aq);
   };
 
-  useEffect(() => { loadSessions(); }, []);
+  useEffect(() => { loadSessions(); }, [saringPt]);
 
   // Deep-link dari Meja Admin Gudang ("Setujui") → sesi opname langsung terbuka.
   useEffect(() => {
@@ -242,6 +243,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
         </>
       )}>
         <SearchInput testId="cc-cari" value={cari} onChange={setCari} placeholder="Cari opname atau gudang" />
+        <SaringanPt />
         <FilterSelect testId="cc-status" ariaLabel="Status opname" value={status} onChange={setStatus} options={pilihanStatus} />
       </ListToolbar>
       {err && view === "list" && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="cycle-count-error" />}

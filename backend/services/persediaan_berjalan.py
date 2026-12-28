@@ -27,9 +27,10 @@ KOLEKSI: Dict[str, str] = {
     "mfg_work_orders": "Perintah produksi", "repair_orders": "Order perbaikan", "landed_cost_vouchers": "Biaya masuk barang",
     "cycle_count_sessions": "Stok opname", "return_manifests": "Surat jalan retur",
 }
+_PIHAK = ("entity_id", "seller_entity_id", "buyer_entity_id", "from_entity_id", "to_entity_id")
 #: Jenis di `posting_registry.KINDS` yang jurnalnya menyentuh persediaan dan bisa gagal atau tertunda.
 JENIS = ("goods_receipt", "shipment", "makloon_step", "purchase_return", "landed_cost", "cut_waste", "bs_penurunan_nilai",
-         "roll_correction")
+         "roll_correction", "pengisian_harga_pokok", "pengisian_harga_pokok_batal")
 JEDA, COBA = 0.2, 10          # pengubah stok yang sedang berjalan ditunggu ±2 detik
 TUNGGU = 6.0                  # pengubah stok menunggu pencatat saldo awal lebih lama daripada itu: yang mundur pencatatnya
 
@@ -55,6 +56,31 @@ async def tunggu_saldo_awal(koleksi: str, doc: Dict[str, Any]) -> None:
         await asyncio.sleep(JEDA)
 
 
+async def tunggu_pengubah_stok(entity_id: str) -> None:
+    """GUDANG-1 — sisi pengisi harga pokok: sesudah memegang kunci PT-nya, tunggu pengubah stok yang sedang berjalan (barang yang sedang
+    dikirim sudah membaca harga lamanya). Masih berjalan sesudah ±2 detik → 409. Yang terhenti karena server mati → 409 yang menyebut
+    dokumennya: rencananya memuat harga lama, dan pelanjutnya akan menulis harga itu lagi."""
+    from services.atomic_claim import LOCK, terhenti
+    for ke in range(COBA + 1):
+        jalan = ""
+        for koleksi, label in KOLEKSI.items():
+            async for d in db[koleksi].find({LOCK: {"$exists": True}, "$or": [{f: entity_id} for f in _PIHAK]},
+                                            {"_id": 0, "id": 1, LOCK: 1, **{f: 1 for f in _NOMOR}}).limit(20):
+                if terhenti(d[LOCK]):
+                    raise HTTPException(status_code=409, detail={"code": "SAGA_TERHENTI", "message": (
+                        f"{label} {_nomor(d)} terhenti di tengah jalan, jadi harga pokok PT ini belum bisa disimpan. Minta Admin "
+                        "menuntaskannya di Pengaturan › Kunci Saga, lalu simpan lagi.")})
+                jalan = jalan or f"{label} {_nomor(d)}"
+            if jalan:
+                break
+        if not jalan:
+            return
+        if ke == COBA:
+            raise HTTPException(status_code=409, detail={"code": "SAGA_IN_PROGRESS", "message": (
+                f"{jalan} sedang disimpan, dan rollnya bisa ikut berubah. Tunggu sebentar lalu simpan lagi.")})
+        await asyncio.sleep(JEDA)
+
+
 async def _belum_tuntas(entity_id: str) -> List[Dict[str, Any]]:
     """Dokumen PT ini yang stoknya bisa mendahului jurnalnya: `{label, nomor, terhenti}`."""
     from services import posting_registry as reg
@@ -62,8 +88,7 @@ async def _belum_tuntas(entity_id: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for koleksi, label in KOLEKSI.items():
         async for d in db[koleksi].find(
-                {LOCK: {"$exists": True}, "$or": [{f: entity_id} for f in ("entity_id", "seller_entity_id", "buyer_entity_id",
-                                                                         "from_entity_id", "to_entity_id")]},
+                {LOCK: {"$exists": True}, "$or": [{f: entity_id} for f in _PIHAK]},
                 {"_id": 0, "id": 1, LOCK: 1, **{f: 1 for f in _NOMOR}}).limit(20):
             out.append({"label": label, "nomor": _nomor(d), "terhenti": terhenti(d[LOCK]), "id": d["id"]})
     for jenis in JENIS:

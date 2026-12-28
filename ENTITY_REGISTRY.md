@@ -2208,6 +2208,22 @@ Aturan:      sales hanya mengajukan untuk toko tanpa pemegang di PT yang boleh i
 ⚠️ JANGAN tulis koleksi ini dari tempat lain.
 ```
 
+### pengisian_harga_pokok  [GUDANG-1 — harga pokok roll stok awal / Barang Masuk Manual yang belum berharga (U08)]
+```
+Collection:  pengisian_harga_pokok   Prefix: ihp_ (id = "ihp_" + sha1(kunci kirim|PT|satuan|barang…)[:20], satu per kelompok × kiriman)
+Service:     services/harga_pokok_roll.py   Router: routers/harga_pokok.py (/api/finance/harga-pokok)
+Fields:      entity_id · product_ids[] · nama · satuan · harga (per satuan dasar) · rolls[{roll_id, roll_no, product_id, qty, lama}] ·
+             dilewati[] · jumlah_roll · panjang · nilai · tanggal · efek_pada · tanpa_jurnal(+_karena) · gl_status · journal_entry_id ·
+             batal{rolls, tetap, nilai, alasan, oleh, pada, tanpa_jurnal, efek_pada} · batal_gl_status
+Status:      proses → selesai → membatalkan → batal (yang berhenti di tengah diteruskan dari langkah tercatat)
+Roll:        unit_cost · base_unit_cost · cost_missing=false · hpp_isi{id, pada, batal}; jejak `roll_cost_history` ber-kunci
+Jurnal:      inventory_opening_cost / inventory_opening_cost_reversal (Dr Persediaan / Cr Ekuitas Saldo Awal); tanpa jurnal selama
+             nilainya masih akan ikut saldo awal persediaan
+Kunci:       `gl_service.kunci_saldo_awal_persediaan(PT)`, sama dengan saldo awal; belum tuntas → `persediaan_berjalan` menahan saldo awal
+Index:       uq_ihp_id UNIK (id) · ix_ihp_pt (entity_id, status, created_at)
+Izin:        baca = costing.view · isi dan batal = costing.set (Finance, Admin)
+```
+
 ### bs_penurunan_nilai  [BSK-T1 — penurunan nilai barang BS (turun mutu), BS kiloan]
 ```
 Collection:  bs_penurunan_nilai   Prefix: bpn_ (id = kunci = "bpn_" + sha1(roll_id|sumber|ref_id)[:16], satu per roll × kejadian)
@@ -2724,7 +2740,7 @@ Index:       ix_adp_bmm_status (entity_id, status, date) · ix_adp_bmm_number UN
 Izin:        tulis = inventory.manual_in (hanya saat inventory.mode_adaptasi PT menyala, 403 MODE_ADAPTASI_MATI) ·
              baca = inventory.view
 Cetak:       sumber label RFID `manual_receipt:<id>` (rfid_print_plan; urutan roll_ids; source_label = nomor)
-⚠️ Tanpa jurnal (A-1): tidak memanggil gl_service. HPP kosong dilengkapi lewat PATCH /inventory/rolls/{id}/opening-cost.
+⚠️ Tanpa jurnal (A-1): tidak memanggil gl_service. HPP kosong dilengkapi Keuangan lewat `pengisian_harga_pokok`.
 ⚠️ Hanya barang BARU DATANG (B-1) — stok yang sudah di rak lewat Pendaftaran awal.
 ```
 

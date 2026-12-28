@@ -1570,3 +1570,15 @@ for _role, _mods in G5B_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# GUDANG-1 (T-36, U08) — MENGISI HARGA POKOK roll yang belum berharga (`/api/finance/harga-pokok`, Buku Besar › Harga Pokok Stok).
+# Dulu ikut `product.create`, jadi MD dan Admin yang mengisinya dari layar gudang. Kini aksi sendiri di sumber daya `costing`:
+# `set` untuk Finance, dan Admin sebagai cadangan. Melihat daftarnya tetap `costing.view`. Peran kustom: `bootstrap.migrate_gudang1_
+# harga_pokok`. Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+GUDANG1_DEFAULT_PAIRS = {r: {"costing": ("set",)} for r in ("admin", "finance")}
+for _role, _mods in GUDANG1_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

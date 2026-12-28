@@ -508,3 +508,25 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   Uji: `tests_mem/test_MEJA_PERAN_susunan.py`, `tests_mem/test_MEJA_PERAN_pemenuhan.py`, `tests/test_bp_MEJA_dua_orang_mongo.py` (MongoDB asli),
   `features/desks/meja/__tests__/mejaKerja|mejaAman|mejaRincian|mejaSisa.test.js`, `utils/__tests__/penjagaIsian.test.js`,
   `features/mobile/__tests__/kembaliIsian.test.js`, `tests_mem/test_GB_G3-A_p3_meja.py`.
+- **INV-GUDANG-MENU-01 — menu Gudang & Logistik menurut gudang, bukan PT (T-41).** Gudang yang sama berisi sama untuk petugas, Admin, dan Manajer, PT
+  mana pun yang dipilih di layar lain. Pintunya kepala `X-Lingkup-Kerja` (`hooks/useMenuGudang.js` → `services/lingkup_gudang.siapkan`): yang
+  terbaca hanya PT penugasan akunnya (petugas gudang: semua PT di gudangnya), dan PT pemilik adalah saringan (`components/SaringanPt.jsx`).
+  Layar gudang tidak mengirim PT sendiri; unduhan memakai saringan yang sama; di luar menu itu semuanya tetap per PT. Bila bilah atas menunjuk
+  satu gudang, saringan dan kolom Gudang hilang di semua layar itu (`components/SaringanGudang.jsx`, `hooks/useKolomMenuGudang.js`). Keadaan stok
+  ("Tersedia", "Stok rendah", "Untuk pesanan", "Tertahan", "Habis") dihitung sekali di `stock_figures.keadaan_stok`; "Habis" hanya bila fisiknya
+  nol. Unduhan memuat semua PT hanya untuk daftar yang disebut di `lingkup_gudang.UNDUHAN_GUDANG`; daftar lain dan daftar baru tetap menurut
+  PT orangnya, dan hak berkas latarnya dinilai dengan aturan yang sama saat diunduh. Pemeriksa:
+  `scripts/guardrails/verify_menu_gudang.py`. Uji: `tests_mem/test_GUDANG1_menu_gudang.py`, `features/__tests__/gudang1MenuGudang.test.js`.
+- **INV-HPP-ROLL-01 — harga pokok roll yang masih kosong diisi Keuangan lewat satu pintu (U08).** `services/harga_pokok_roll.isi`, izin
+  `costing.set`: per PT, per artikel, warna, dan mutu roll (BS terpisah), ditulis hanya ke roll yang harga barangnya masih kosong
+  (`tanpa_harga`, satu saringan untuk layar, pengingat, dan Tutup Buku). Yang diisi harga barangnya; ongkos perbaikan yang sudah tercatat
+  ditambahkan di atasnya. Yang dijurnal selalu nilai roll sesudah dikurangi nilai bukunya sebelum itu, tepat sekali (atau ikut saldo awal).
+  Pembatalannya membalik sisa roll dan potongannya saat itu, jadi stok = buku sebelum dan sesudahnya. Stok awal masuk tanpa harga. Layar gudang
+  tidak menampilkan dan tidak menerima harga pokok. `costing.set` tidak ikut peran dasarnya dengan sendirinya. Pemeriksa:
+  `scripts/guardrails/verify_menu_gudang.py` butir 3 dan 4. Uji: `tests_mem/test_GUDANG1_harga_pokok.py`, `test_GUDANG1_tinjauan.py`,
+  `tests/test_bp_GUDANG1_mongo.py` (dua orang, server dihentikan paksa), `scripts/uji_mati/harga_pokok.py` (MongoDB asli, tiap langkah).
+- **INV-HPP-ROLL-02 — panjang roll berubah hanya bila harga yang dibaca masih sama.** Yang memotong, mengoreksi, mengirim, atau menjurnal nilai
+  roll mensyaratkan harga itu di tulisannya (`services/harga_roll.syarat`) dan mengulang bila Keuangan baru mengisinya
+  (`dengan_harga_terbaru`); dokumen yang memegang kunci saga ditunggu pengisi harga, dan yang terhenti menahannya
+  (`persediaan_berjalan.tunggu_pengubah_stok`). Pemeriksa: `scripts/guardrails/verify_harga_roll.py`. Uji:
+  `tests_mem/test_GUDANG1_harga_bersamaan.py`, `scripts/uji_mati/harga_pokok.py potong koreksi`.

@@ -40,6 +40,7 @@ from core_utils import (new_id, next_doc_number, now_iso, parse_decimal, safe_do
                        timeline_entry)
 from db import db
 from pagination import search_pattern
+from services import harga_roll
 from services import pintu_status
 from services.atomic_claim import tolak_kalah
 from services.book_date import tanggal_buku
@@ -1825,21 +1826,22 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
     from services.adaptasi_service import penyesuaian_tanpa_jurnal
     tanpa = await penyesuaian_tanpa_jurnal(roll.get("owner_entity_id") or "")
     new_len = round(have - qty, 3)
-    unit_cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
-    cost = round(unit_cost * qty, 2)
     at = now_iso()
     # INV-ATOMIC-01 — CAS roll: prasyarat status + sisa panjang sama seperti saat dibaca;
     # kalah (dua pengambilan bersamaan) → ditolak, bukan sisa roll negatif.
     # FIX-10 (SSOT-1) — roll habis → `consumed` lewat roll_state (daftar-izin + jejak); sisa > 0 → status tetap.
-    won = await _rs.transition(
-        roll["id"], "consumed" if new_len <= EPS else roll.get("status"), from_=roll.get("status"),
+    # GUDANG-1 — juga prasyarat harga: beban sample dijurnal dengan harga roll saat panjangnya berkurang.
+    won, roll = await harga_roll.dengan_harga_terbaru(roll, lambda r: _rs.transition(
+        r["id"], "consumed" if new_len <= EPS else r.get("status"), from_=r.get("status"),
         reason=f"bahan sample {cur.get('number') or sample_id}", actor=actor or "", action="sample_issue",
         ref={"type": "sample_request", "id": sample_id, "no": cur.get("number") or ""},
-        extra_filter={"length_remaining": roll.get("length_remaining"), **_rs.TIDAK_DITAHAN,
-                      "length_reserved": roll.get("length_reserved") if roll.get("length_reserved")
+        extra_filter={"length_remaining": r.get("length_remaining"), **_rs.TIDAK_DITAHAN, **harga_roll.syarat(r),
+                      "length_reserved": r.get("length_reserved") if r.get("length_reserved")
                       else {"$in": [None, 0, 0.0]}},
         extra_set={"length_remaining": max(new_len, 0.0)}, rebuild=False, return_doc=True,
-        projection={"_id": 0, "id": 1})   # saldo dibangun ulang di bawah
+        projection={"_id": 0, "id": 1}))   # saldo dibangun ulang di bawah
+    unit_cost = harga_roll.satuan(roll)
+    cost = round(unit_cost * qty, 2)
     if not won:
         raise RndError(f"Roll {roll.get('roll_no')} berubah (dipakai proses lain) sebelum bahan "
                        "diambil — muat ulang lalu coba lagi.")

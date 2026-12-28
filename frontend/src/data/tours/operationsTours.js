@@ -106,9 +106,9 @@ export const inventoryManagement = {
       placement: "bottom",
     },
     {
-      target: "inventory-warehouse-filters",
-      title: "Saring per gudang",
-      content: "Pilih satu gudang, atau Semua gudang untuk melihat jumlah keseluruhan.",
+      target: "location-scope-bar-trigger",
+      title: "Pilih gudang",
+      content: "Gudang dipilih di bilah atas. Semua daftar di menu ini mengikutinya.",
       placement: "bottom",
     },
   ],

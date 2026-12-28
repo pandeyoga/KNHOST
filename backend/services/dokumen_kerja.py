@@ -72,6 +72,7 @@ PINTU: Dict[str, Tuple[str, ...]] = {
     "cash_transaction": ("cash.view", "/api/cash-transactions", CAKUPAN), "cash_count": ("cash.view", "/api/cash-counts/{id}", DOKUMEN),
     "cash_out_request": ("cash.view", "/api/cash-out-requests/{id}", DOKUMEN), "fund_transfer": ("cash.view", "/api/fund-transfers/{id}", DOKUMEN),
     "journal_entry": ("accounting.view", "/api/gl/journal/{id}"), "bs_penurunan_nilai": ("accounting.view", ""),
+    "pengisian_harga_pokok": ("costing.view", ""),   # GUDANG-1
     "fixed_asset": ("fixed_asset.view", "/api/fixed-assets/{id}", AKTIF), "payroll_run": ("hr.view", "/api/hr/payroll/runs/{id}"),
     # antar PT
     "interco_transaction": ("interco.view", "/api/interco/transactions/{id}", PIHAK), "interco_return": ("interco.view", "/api/interco/returns/{id}", PIHAK),

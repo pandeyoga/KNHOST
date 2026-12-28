@@ -27,11 +27,14 @@ BARIS = [(v, r, a, (t.get("endpoint_per_izin") or {}).get(f"{r}.{a}", t["endpoin
 @pytest.fixture(scope="module")
 async def kepala_untuk(klien, akun, sesi, peran_tanpa_acuan):
     """Sesi akun berperan kustom Tanpa Acuan yang memegang TEPAT satu pasangan izin (satu peran per pasangan)."""
+    from nominal_registry import PRASYARAT
     simpan: dict = {}
 
     async def _kepala(res: str, act: str) -> dict:
         if (res, act) not in simpan:
-            rid = await peran_tanpa_acuan({res: [act]}, label=f"Tanpa Acuan {res}.{act}")
+            # izin bersyarat (M41 b, mis. `costing.view`) hanya berlaku bersama kelompok nominalnya
+            syarat = {"nominal": [PRASYARAT[(res, act)]]} if (res, act) in PRASYARAT else {}
+            rid = await peran_tanpa_acuan({res: [act], **syarat}, label=f"Tanpa Acuan {res}.{act}")
             simpan[(res, act)] = await sesi(await akun(rid))
         return simpan[(res, act)]
     return _kepala

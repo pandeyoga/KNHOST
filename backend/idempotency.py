@@ -116,6 +116,9 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/inventory/manual-receipts",
                        # ADAPTASI P1b — Barang Keluar Manual: buat draf / posting / batal dikirim ulang = satu tulisan.
                        "/api/inventory/manual-issues",
+                       # GUDANG-1 — isian harga pokok roll dan pembatalannya dikirim ulang = satu isian, satu jurnal (layanan
+                       # juga memakai id tetap dari kunci kirimnya).
+                       "/api/finance/harga-pokok",
                        # G3-A — retur ke pemasok dan SPK QC (4-point, cek acak) yang dibuat satu kali untuk beberapa PT:
                        # kirim ulang = dokumen yang sama, bukan satu set lagi.
                        "/api/purchase-returns", "/api/inspections/qc-4point", "/api/inspections/random-check")

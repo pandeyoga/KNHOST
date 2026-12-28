@@ -125,16 +125,18 @@ const G7L5_PENCOCOKAN = ["tax-output-recon"];
 const G7L1_KUNJUNGAN = ["hr-visits"];
 // G7-L1 — Prospek dan Interaksi: dulu tab di dalam layar Pelanggan (`customers-crm`), kini tab hub sendiri; pemegangnya sama.
 const G7L1_CRM = ["crm-leads", "crm-interactions"];
+// GUDANG-1 (U08) — tab BARU Akuntansi › Buku Besar › Harga Pokok Stok (`costing.view`): admin, manajer (Finance mewarisi).
+const GUDANG1_HARGA_POKOK = ["stock-cost"];
 export const ROLE_REACH_ADDITIONS = {
   admin: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
-    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5B_ETALASE, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
+    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5B_ETALASE, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG, ...GUDANG1_HARGA_POKOK,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L6_TIM_RND, ...G7L5_PENCOCOKAN, ...G7L1_CRM],
   manager: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
-    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5B_ETALASE, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG,
+    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5B_ETALASE, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG, ...GUDANG1_HARGA_POKOK,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L6_TIM_RND, ...G7L5_PENCOCOKAN, ...G7L1_CRM,
     "finance-desk",       // MN-T1 — Beranda Keuangan › Perlu Tindakan (Meja Finance; manajer memegang payment_variance.decide)
     "approval-rules",     // D-04 — manajer membaca aturan (dulu lewat Master per Badan Usaha), tulis tetap settings.manage

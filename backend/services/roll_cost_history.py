@@ -19,6 +19,8 @@ menegakkannya tetap rekonsiliasi GL 1-1300 vs subledger.
 """
 from typing import Any, Dict, List, Optional
 
+from pymongo import UpdateOne
+
 from core_utils import new_id, now_iso
 from db import db
 
@@ -35,6 +37,9 @@ REASONS: Dict[str, str] = {
     "scrap_writeoff": "Dihapus-buku (scrap) — nilai roll menjadi 0",
     "scrap_writeoff_reversal": "Scrap dibatalkan — biaya roll dipulihkan",
     "bs_turun_mutu": "Turun mutu ke BS",   # BSK — `services/bs_nilai.turunkan_nilai` (spec §7.2)
+    # GUDANG-1 (U08) — `services/harga_pokok_roll`: roll stok awal / Barang Masuk Manual yang belum punya harga pokok
+    "pengisian_harga_pokok": "Harga pokok diisi (stok awal atau Barang Masuk Manual)",
+    "pengisian_harga_pokok_batal": "Isian harga pokok dibatalkan, harganya kembali kosong",
     # T8 DIBAYAR (2026-06c): `cycle_count_adjustment` DIHAPUS dari registry — tidak
     # ada satu pun penulisnya. Penyesuaian stock opname mengubah KUANTITAS roll
     # (`stock_count_service.apply_line`), bukan HPP/unit-nya, jadi tak ada perubahan
@@ -61,6 +66,21 @@ async def record(roll: Dict[str, Any], new_unit_cost: float, reason: str,
     else:
         await db[COLLECTION].insert_one(dict(entry))
     return entry
+
+
+async def record_banyak(isi: List[tuple], reason: str, *, actor: str = "sistem", ref_type: str = "", ref_id: str = "",
+                        ref_number: str = "", note: str = "") -> int:
+    """`record` untuk banyak roll sekaligus: `[(roll, harga baru, kunci)]`. Kuncinya wajib, jadi langkah yang diulang sesudah server
+    mati tidak menggandakan jejaknya."""
+    ops = []
+    for roll, harga, kunci in isi:
+        e = build_entry(roll, harga, reason, actor=actor, ref_type=ref_type, ref_id=ref_id, ref_number=ref_number, note=note)
+        if e is not None:
+            e["id"] = f"rch_{kunci}"
+            ops.append(UpdateOne({"id": e["id"]}, {"$setOnInsert": e}, upsert=True))
+    for i in range(0, len(ops), 500):
+        await db[COLLECTION].bulk_write(ops[i:i + 500], ordered=False)
+    return len(ops)
 
 
 def build_entry(roll: Dict[str, Any], new_unit_cost: float, reason: str,

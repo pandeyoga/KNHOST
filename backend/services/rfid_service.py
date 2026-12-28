@@ -511,6 +511,7 @@ async def rfid_locations(scope_ids: List[str], warehouse_id: Optional[str],
             state, label = "tracked", "Terlacak"
         out.append({
             "tag_id": t["id"], "epc": t["epc"], "sku": t.get("sku"), "product_name": t.get("product_name"),
+            "owner_entity_id": t.get("owner_entity_id") or "",   # T-41 — PT pemilik menjadi kolom di layar gudang
             "roll_no": t.get("roll_no"), "roll_status": roll.get("status"),
             "assigned_bin": (bin_info or {}).get("path") if bin_info else None,
             "assigned_bin_code": (bin_info or {}).get("code") if bin_info else None,

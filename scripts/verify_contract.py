@@ -195,6 +195,7 @@ CANONICAL_COLLECTIONS = {
     # ── BSK (Barang BS, spec §6.4) — penurunan nilai roll BS (jenis registri posting `bs_penurunan_nilai`); di dalam
     #    literal karena `verify_posting_coverage` membaca himpunan ini secara statik ──
     "bs_penurunan_nilai",
+    "pengisian_harga_pokok",   # GUDANG-1 — isian harga pokok roll stok awal (jenis registri posting yang sama namanya)
     # ── BSK-T10 (spec §6.5) — penghapusan barang BS (jenis registri posting `bs_penghapusan`) ──
     "bs_penghapusan",
     # ── RQC-T4 — buku pembantu akun Persediaan Retur Dalam Perjalanan (jenis registri `return_transit_value`) ──

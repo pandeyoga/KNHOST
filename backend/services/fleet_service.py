@@ -123,18 +123,20 @@ async def samakan_jalan(delivery_id: str) -> None:
         await release(delivery_id, kecuali=vid)
 
 
-async def availability(scope: Dict[str, Any], entity_id: Optional[str], saring_aset: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """`saring_aset` (G4-A) — ikut sertakan kendaraan dari daftar aset; dibaca lewat satu pintu `kendaraan_service.daftar`."""
+async def availability(scope: Dict[str, Any], entity_id: Any, saring_aset: Optional[Dict[str, Any]] = None,
+                       kiriman: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`saring_aset` (G4-A) — ikut sertakan kendaraan dari daftar aset; dibaca lewat satu pintu `kendaraan_service.daftar`. `kiriman` =
+    cakupan pengirimannya (nomor kiriman yang sedang dibawa sopir); kosong = `scope`."""
     from services import kendaraan_service
     vehicles = await list_vehicles(scope) if saring_aset is None else await kendaraan_service.daftar(scope, saring_aset)
-    drivers = await daftar_sopir(scope, entity_id or "")
+    drivers = await daftar_sopir(scope if kiriman is None else kiriman, entity_id or "")
     vsum = {s: sum(1 for v in vehicles if v.get("status") == s) for s in VEHICLE_STATUSES}
     dsum = {"available": sum(1 for d in drivers if d["status"] == "available"), "on_trip": sum(1 for d in drivers if d["status"] == "on_trip")}
     return {"vehicles": vehicles, "drivers": drivers, "vehicle_summary": vsum, "driver_summary": dsum,
             "vehicle_statuses": VEHICLE_STATUSES, "vehicle_types": VEHICLE_TYPES}
 
 
-async def daftar_sopir(scope: Dict[str, Any], entity_id: str = "") -> List[Dict[str, Any]]:
+async def daftar_sopir(scope: Dict[str, Any], entity_id: Any = "") -> List[Dict[str, Any]]:
     """Akun sopir + yang sedang di jalan sampai tanggal berapa. Nomor kirimannya hanya bila terjangkau pembacanya (`scope`)."""
     from services.logistics_service import list_drivers
     from services import kendaraan_service

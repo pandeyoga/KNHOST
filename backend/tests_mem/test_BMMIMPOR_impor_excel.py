@@ -152,9 +152,10 @@ async def test_templat_xlsx_sah_dan_contoh_tidak_diimpor(klien, h):
     assert wb.sheetnames == ["Woven", "Petunjuk"]
     judul = [c.value for c in wb["Woven"][1]]
     for kol in ("PT", "Kode Barang", "Kelompok", "Import / Lokal", "Grade", "Nama Barang", "LOT", "Warna", "SUPLIER",
-                "Lebar (m)", "Gramasi (g/m²)", "HPP per satuan", "Total Qty Roll", "Total Yard", "Yard Roll 1"):
+                "Lebar (m)", "Gramasi (g/m²)", "Total Qty Roll", "Total Yard", "Yard Roll 1"):
         assert kol in judul, kol
-    assert judul.index("HPP per satuan") < judul.index("Total Qty Roll")   # kolom opsional tidak di wilayah yard
+    assert judul.index("Gramasi (g/m²)") < judul.index("Total Qty Roll")   # kolom opsional tidak di wilayah yard
+    assert not [k for k in judul if "HPP" in str(k)]   # GUDANG-1 (U08) — harga pokok diisi Keuangan, bukan di berkas gudang
     contoh = [c.value for c in wb["Woven"][2]]
     assert contoh[judul.index("Status")] == "CONTOH" and contoh[judul.index("LOT")] == "000000"
     j = await _ok(klien, h, r.content, nama="templat.xlsx")   # baris CONTOH tidak diimpor
@@ -394,14 +395,14 @@ async def test_izin_cakupan_dan_mode(klien, db, h, kepala_admin, akun, sesi, per
     # token terikat pengguna: akun lain → TOKEN_KEDALUWARSA
     r = await _konfirmasi(klien, h, j["token"], {"PEMASOK IZIN": "PZN"})
     assert r.status_code == 409 and _kode(r) == "TOKEN_KEDALUWARSA", r.text
-    # HPP tanpa izin lihat HPP → baris ditolak
+    # berkas lama yang masih berkolom HPP: tanpa `costing.set` barisnya ditolak
     rows = [_baris("KAIN HPP", "BIRU", "PEMASOK IZIN", [30])]
     judul = _judul_woven()[:14] + ["HPP per satuan"] + _judul_woven()[14:]
     rows[0] = rows[0][:14] + [25000] + rows[0][14:]
     isi_hpp = _xlsx([{"nama": "Woven", "judul": judul, "baris": [{"baris": 2, "sel": rows[0]}]}])
     j = await _ok(klien, gudang, isi_hpp)
-    assert j["baris"][0]["status"] == "ditolak" and j["baris"][0]["alasan"].startswith("HPP diisi tetapi")
-    j = await _ok(klien, h, isi_hpp)   # admin berizin lihat HPP → masuk (HPP bukan yard roll)
+    assert j["baris"][0]["status"] == "ditolak" and j["baris"][0]["alasan"].startswith("Harga pokok diisi bagian Keuangan")
+    j = await _ok(klien, h, isi_hpp)   # admin boleh menetapkan harga pokok → masuk (HPP bukan yard roll)
     assert j["baris"][0]["status"] == "masuk" and j["baris"][0]["roll"] == 1
     # PT di luar penugasan
     lain = await sesi(await akun(await peran_tanpa_acuan({"inventory": ["view", "manual_in"]}), entitas=("ent_kanda",)),

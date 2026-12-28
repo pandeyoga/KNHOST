@@ -8,6 +8,8 @@ import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
@@ -36,7 +38,8 @@ export default function ManagerEscalationDashboard() {
   const [filterType, setFilterType] = useState("all");
   const [cari, setCari] = useState("");
   const [listMeta, setListMeta] = useState(null);
-  useEffect(() => { fetchEscalatedTasks(); }, []);
+  const { saringPt } = useEntityScope() || {};
+  useEffect(() => { fetchEscalatedTasks(); }, [saringPt]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchEscalatedTasks = async () => {
     setLoading(true);
@@ -96,6 +99,7 @@ export default function ManagerEscalationDashboard() {
             sort={[{ key: "created_at", dir: "desc" }]} />
         )}>
         <SearchInput value={cari} onChange={setCari} testId="escalation-cari" placeholder="Cari nomor, barang, atau gudang" />
+        <SaringanPt />
         <FilterSelect testId="filter-type" value={filterType} onChange={(v) => setFilterType(v || "all")} ariaLabel="Jenis tugas"
           options={[{ key: "all", label: "Masuk dan keluar", count: escalatedTasks.length },
             ...Object.entries(JENIS).map(([key, label]) => ({ key, label, count: escalatedTasks.filter((t) => t.task_type === key).length }))]} />

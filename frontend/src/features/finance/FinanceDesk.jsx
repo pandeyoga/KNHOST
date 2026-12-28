@@ -43,6 +43,7 @@ import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import EmptyState from "../../components/EmptyState";
+import OpeningCostBanner from "../../components/OpeningCostBanner";
 import useIsMobile from "../../hooks/useIsMobile";
 import { apiErrorText } from "../../utils/apiError";
 import { isMasked, NOMINAL_MASK, sumMoney } from "../../utils/formatters";
@@ -488,6 +489,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
   return (
     <div data-testid="finance-desk" className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <EntityScopeBanner testId="fin-desk-scope" />
+      {!pantauTab && <OpeningCostBanner onNavigate={(v) => go(v)} selectedEntity={selectedEntity} />}   {/* GUDANG-1 (U08) */}
       {!pantauTab && galat.map(([k, msg]) => (
         <ErrorNotice key={k} testId={`fin-desk-error-${k}`} onRetry={() => load()}
           onDismiss={k === "aksi" ? () => setErrors((x) => { const n = { ...x }; delete n.aksi; return n; }) : undefined}

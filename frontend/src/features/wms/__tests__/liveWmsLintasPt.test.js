@@ -50,7 +50,6 @@ jest.mock("../../../components/KNSelect", () => ({ value, onValueChange, options
     {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
   </select>
 ));
-jest.mock("../inventory/OpeningCostAlert", () => () => null);
 jest.mock("../../mobile/MobileShell", () => ({ tabs, tab }) => {
   const t = tabs.find((x) => x.id === tab) || tabs[0];
   return <div data-testid="stub-shell">{t.render({ setTab: () => {} })}</div>;

@@ -28,10 +28,17 @@ export default function EntitySwitcher({ lokasi = null, ...props }) {
 }
 
 function DenganLokasi({ lokasi, ...props }) {
-  const summary = useLocationScopeSummary(lokasi.value, lokasi.entityKey);
+  const sendiri = useLocationScopeSummary(lokasi.value, lokasi.entityKey, lokasi.ringkasan === undefined);
+  const summary = lokasi.ringkasan === undefined ? sendiri : lokasi.ringkasan;   // App sudah memuatnya untuk seluruh layar gudang
   if (props.hanyaLokasi && !summary?.view) return null;
   return <Pemilih {...props} lokasi={summary?.view ? { ...lokasi, summary } : null} />;
 }
+
+/** "Rancamalang · Gudang Woven": di HP cukup nama gudangnya (`entity-lokasi-awal` disembunyikan), supaya tidak terpotong. */
+const NamaLokasi = ({ nama }) => {
+  const i = nama.indexOf(" · ");
+  return i < 0 ? nama : <span className="min-w-0 truncate" title={nama}><span className="entity-lokasi-awal">{nama.slice(0, i + 3)}</span>{nama.slice(i + 3)}</span>;
+};
 
 const Pilihan = ({ aktif, testId, onClick, icon: Icon, children }) => (
   <button type="button" role="option" aria-selected={aktif} data-testid={testId}
@@ -81,7 +88,7 @@ function Pemilih({ entities = [], archived = [], value = "all", onChange, canSwi
       )}
       {lokasi && (
         <span className="entity-switcher-lokasi" data-semua={(namaPt && semuaGudang) || undefined} data-testid="location-scope-bar-label">
-          {namaPt && <span aria-hidden="true">· </span>}{semuaGudang ? "Semua gudang" : locationLabel(lokasi.summary)}
+          {namaPt && <span aria-hidden="true">· </span>}{semuaGudang ? "Semua gudang" : <NamaLokasi nama={locationLabel(lokasi.summary)} />}
           {lokasiBelum && !lokasi.quiet && <AlertTriangle size={14} className="text-kn-warning-text" aria-label="Lokasi kerja belum diatur" />}
           {lokasi.summary.restricted && <Lock size={12} aria-label="dibatasi" />}
         </span>

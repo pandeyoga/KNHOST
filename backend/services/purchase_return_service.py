@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 from db import db
+from services import harga_roll
 from services import hak_roll, pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc, to_cents, from_cents
@@ -1280,7 +1281,7 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
                          "returned_ref": {**ref, "induk": r["id"], "induk_no": r.get("roll_no", "")},
                          "is_remnant": False, "created_at": now_iso(), "updated_at": now_iso()}
                 won = await db.inventory_rolls.find_one_and_update(
-                    {**q, "id": r["id"], "status": r["status"], "$expr": {"$gte": [_FREE_LEN, take - 0.001]}},
+                    {**q, "id": r["id"], "status": r["status"], "$expr": {"$gte": [_FREE_LEN, take - 0.001]}, **harga_roll.syarat(r)},
                     [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
                                "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
                                "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T

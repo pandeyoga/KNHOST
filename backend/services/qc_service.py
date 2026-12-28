@@ -15,6 +15,7 @@ tetap utuh. TIDAK pernah $inc balance langsung.
 import logging
 from typing import Any, Dict, List, Optional
 from db import db
+from services import harga_roll
 from services import pintu_status
 from core_utils import now_iso, new_id, DEFAULT_ENTITY_ID, safe_doc
 from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
@@ -130,13 +131,18 @@ async def _consume_quarantine(
                 **set_doc,
             })
             child.update(tanda(child["id"], take))
-            await db.inventory_rolls.update_one(
-                {"id": roll["id"]},
-                {"$set": {"length_remaining": round(rlen - take, 2),
-                          "length_initial": round(float(roll["length_initial"]) - take, 2),
-                          "updated_at": now_iso()},
-                 "$push": {"belah_tertunda": tanda_belah(child, roll, ref.get("id") or "")}},   # G7-T
-            )
+
+            async def tulis(r: Dict[str, Any], child=child, rlen=rlen, take=take) -> int:
+                child.update(harga_roll.foto(r))
+                return (await db.inventory_rolls.update_one(
+                    {"id": r["id"], **harga_roll.syarat(r)},
+                    {"$set": {"length_remaining": round(rlen - take, 2),
+                              "length_initial": round(float(r["length_initial"]) - take, 2),
+                              "updated_at": now_iso()},
+                     "$push": {"belah_tertunda": tanda_belah(child, r, ref.get("id") or "")}})).matched_count   # G7-T
+            ok, _ = await harga_roll.dengan_harga_terbaru(roll, tulis)
+            if not ok:
+                raise ValueError(f"Roll {roll.get('roll_no') or roll['id']} berubah bersamaan. Muat ulang lalu ulangi keputusan QC.")
             child = await insert_child_roll(child, roll)
             roll["length_remaining"] = round(rlen - take, 2)
             moved_id, moved_len = child["id"], take
