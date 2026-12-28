@@ -107,7 +107,7 @@ Keputusan yang diambil di sini, bisa diubah pemilik:
 5. Usulan harga: kontrak atau PO terbaru di PT itu, lalu rata-rata stoknya, lalu HPP perkiraan. Potongan harga dan PPN dari paket PP-07 belum disambungkan; titiknya
    `hpp_perkiraan.usulan_harga_pokok`.
 6. Manajer melihat daftarnya tetapi tidak mengisi. Beri `Isi harga pokok` di layar Peran bila perlu.
-7. Petugas gudang tidak lagi melihat perintah perbaikan, rencana kirim, dan jemput retur yang barangnya di gudang lain. Dulu ketiganya tampil karena PT-nya sama.
+7. Perintah perbaikan, rencana kirim, dan jemput retur di daftar petugas gudang kini hanya yang menyangkut gudangnya, sama dengan yang dilihat Admin di gudang itu.
 8. Nilai rupiah di persetujuan opname, Barang BS, Stok di Mitra, dan Produksi Sendiri masih tampil di menu gudang, hanya bagi yang boleh melihat harga pokok (petugas
    gudang tidak). Itu nilai dokumen untuk keputusan, bukan tempat menentukan harga.
 9. Tiga "Gudang Utama" (Sukacita, Cipta Sandang, Kanda Fabric) tidak disentuh.
