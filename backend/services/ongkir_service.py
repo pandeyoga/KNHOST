@@ -91,7 +91,7 @@ _BERONGKIR = {"$or": [{"status": {"$nin": list(MATI)}}, {"departed_at": {"$nin":
 async def kiriman_truk(perjalanan_id: str) -> List[Dict[str, Any]]:
     """Pengiriman yang dibawa perjalanan ini, termasuk yang sesudah gagal kirim menjadi diambil sendiri (`truk_gagal`)."""
     return await db.logistics_deliveries.find({"$and": [{"$or": [{"perjalanan_id": perjalanan_id}, {"truk_gagal": perjalanan_id}]}, _BERONGKIR]},
-                                              {"_id": 0}).sort([("number", 1)]).to_list(200)
+                                              {"_id": 0}).sort([("number", 1)]).to_list(None)
 
 
 def pernah_gagal(k: Dict[str, Any], order_id: str = "") -> bool:

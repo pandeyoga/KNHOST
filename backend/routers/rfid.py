@@ -370,7 +370,7 @@ async def labels_for_document(request: Request, po_id: Optional[str] = None, lot
     if task_id:
         q["$or"] = [{"acquired.ref_id": task_id}, {"inbound_task_id": task_id}, {"qc_task_id": task_id}]
     rolls = await db.inventory_rolls.find(q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "length_initial": 1, "length_remaining": 1,
-                                             "unit": 1, "grade": 1, "lot": 1, "supplier_lot": 1, "dye_lot": 1, "warehouse_id": 1, "status": 1}).sort("roll_no", 1).to_list(500)
+                                             "unit": 1, "grade": 1, "lot": 1, "supplier_lot": 1, "dye_lot": 1, "warehouse_id": 1, "status": 1}).sort("roll_no", 1).to_list(None)
     pids = list({r.get("product_id") for r in rolls})
     names = {p["id"]: p.get("name") for p in await db.products.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(pids) or 1)}
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "po_number": 1}) if po_id else None

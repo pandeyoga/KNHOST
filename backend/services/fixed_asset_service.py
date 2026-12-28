@@ -466,7 +466,7 @@ async def get_asset(asset_id: str) -> Optional[Dict[str, Any]]:
     if not a:
         return None
     entries = await db.fin_depreciation_entries.find(
-        {"asset_id": asset_id}, {"_id": 0}).sort("period", 1).to_list(2000)
+        {"asset_id": asset_id}, {"_id": 0}).sort("period", 1).to_list(None)
     a["depreciation_entries"] = [safe_doc(e) for e in entries]
     a["schedule"] = depreciation_schedule(a, entries)
     a["method_label"] = dm.METHOD_LABEL[dm.method_of(a)]

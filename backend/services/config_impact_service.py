@@ -27,6 +27,8 @@ from dependencies import audit
 CLOSED_SO_STATUSES = {"cancelled", "expired", "done", "delivered", "shipped", "picked"}
 # Field yang tidak diikutkan sidik jari (berubah wajar tanpa perubahan nilai bisnis).
 FINGERPRINT_SKIP = {"_id"}
+#: Pesanan yang sudah selesai atau batal hanya ditampilkan sebanyak ini (terbaru); jumlah semuanya disebut (`closed_count`).
+CONTOH_SELESAI = 100
 
 
 class ImpactError(ValueError):
@@ -40,8 +42,12 @@ def fingerprint(doc: Dict[str, Any]) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
-async def _invoice_count(order_id: str) -> int:
-    return await db.invoices.count_documents({"order_id": order_id})
+async def _banyak_faktur(order_ids: List[str]) -> Dict[str, int]:
+    out: Dict[str, int] = {}
+    for bagian in (order_ids[i:i + 1000] for i in range(0, len(order_ids), 1000)):
+        async for r in db.invoices.aggregate([{"$match": {"order_id": {"$in": bagian}}}, {"$group": {"_id": "$order_id", "n": {"$sum": 1}}}]):
+            out[r["_id"]] = r["n"]
+    return out
 
 
 def _line_preview(items: List[Dict[str, Any]], product_id: str, old_price: float,
@@ -88,7 +94,12 @@ async def preview(product_id: str, new_price: float, current_doc_id: str = "",
     q: Dict[str, Any] = {"items.product_id": product_id}
     if entity_id and entity_id != "all":
         q["entity_id"] = entity_id
-    orders = await db.sales_orders.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+    # PP-05 (PG-746) — pesanan yang masih terbuka dibaca SEMUA; dulu 500 terbaru termasuk yang sudah selesai, jadi pesanan terbuka yang lebih
+    # lama tidak pernah ditawarkan dan harganya tetap salah.
+    selesai = {**q, "status": {"$in": sorted(CLOSED_SO_STATUSES)}}
+    orders = await db.sales_orders.find({**q, "status": {"$nin": sorted(CLOSED_SO_STATUSES)}}, {"_id": 0}).sort("created_at", -1).to_list(None)
+    orders += await db.sales_orders.find(selesai, {"_id": 0}).sort("created_at", -1).limit(CONTOH_SELESAI).to_list(CONTOH_SELESAI)
+    faktur = await _banyak_faktur([o["id"] for o in orders])
 
     editable: List[Dict[str, Any]] = []
     locked: List[Dict[str, Any]] = []
@@ -96,7 +107,7 @@ async def preview(product_id: str, new_price: float, current_doc_id: str = "",
         lines, delta = _line_preview(o.get("items"), product_id, old_price, new_price)
         if not lines:
             continue
-        inv = await _invoice_count(o["id"])
+        inv = faktur.get(o["id"], 0)
         status = (o.get("status") or "").lower()
         row = {
             "doc_type": "sales_order",
@@ -138,6 +149,7 @@ async def preview(product_id: str, new_price: float, current_doc_id: str = "",
         "summary": {
             "editable_count": len(editable),
             "locked_count": len(locked),
+            "closed_count": (tutup := await db.sales_orders.count_documents(selesai)), "closed_shown": min(tutup, CONTOH_SELESAI),
             "editable_delta_total": round(sum(d["delta"] for d in editable), 2),
             "locked_delta_total": round(sum(d["delta"] for d in locked), 2),
             "default_selected_count": len(default_selected),

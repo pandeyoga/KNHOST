@@ -594,13 +594,13 @@ async def _baseline_for(product_ids: List[str], entity_id: str, supplier_id: str
     rows = await db.md_samples.find(
         q, {"_id": 0, "id": 1, "number": 1, "product_id": 1, "spec_id": 1,
             "color_target": 1, "decision": 1, "sample_types": 1}
-    ).sort("created_at", -1).to_list(300)
+    ).sort("created_at", -1).to_list(None)
     specs = {}
     spec_ids = [r.get("spec_id") for r in rows if r.get("spec_id")]
     if spec_ids:
         specs = {s["id"]: s for s in await db.md_specs.find(
             {"id": {"$in": spec_ids}},
-            {"_id": 0, "id": 1, "product_id": 1}).to_list(300)}
+            {"_id": 0, "id": 1, "product_id": 1}).to_list(None)}
     matches = [r for r in rows
                if (r.get("product_id") or (specs.get(r.get("spec_id"), {}) or {}).get("product_id")) in product_ids]
     own = [r for r in matches if supplier_id and (r.get("decision") or {}).get("supplier_id") == supplier_id]
@@ -1813,7 +1813,7 @@ async def _spk_4poin_ada(rolls: List[Dict[str, Any]], tugas_pertama: str) -> Tup
             return safe_doc(await db[COLL].find_one({"id": ada["id"]}, {"_id": 0})), [], []
     ids = {r["id"] for r in rolls}
     terbuka = await db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "lines.roll_id": {"$in": list(ids)}},
-                                  {"_id": 0}).sort("created_at", -1).to_list(200)
+                                  {"_id": 0}).sort("created_at", -1).to_list(None)
     milik = {d["id"]: ids & {ln.get("roll_id") for ln in d.get("lines") or []} for d in terbuka}
     sisa = [r for r in rolls if not any(r["id"] in m for m in milik.values())]
     if terbuka and not sisa:

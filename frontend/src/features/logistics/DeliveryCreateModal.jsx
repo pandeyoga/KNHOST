@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import KNDatePicker from "../../components/KNDatePicker";
 import { KeyRound, Truck } from "lucide-react";
 import FormModal from "../../components/FormModal";
@@ -31,15 +31,31 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [loadingShips, setLoadingShips] = useState(true);
-  // UAT 24 Okt (audit UI tahap 2) — 61 SJ dulu tanpa cari.
+  // PP-05 (PG-401) — dicari dan dihitung server atas SEMUA surat jalan yang menunggu; dulu hanya 500 baris terbaru, jadi yang paling lama tidak bisa dipilih.
   const [shipQ, setShipQ] = useState("");
+  const [halaman, setHalaman] = useState(1);
+  const [total, setTotal] = useState(0);
+  const urutan = useRef(0), pertama = useRef(true);
 
   useEffect(() => {
-    unassignedShipments(params).then((rows) => {
-      setShips(rows);
-      const pre = rows.find((r) => idsOf(r).includes(preselectShipmentId));
-      if (pre) { setPicked(idsOf(pre)); applyShipment(pre, rows); }
-    }).catch((e) => setErr(apiErrorText(e, "Gagal memuat surat jalan."))).finally(() => setLoadingShips(false));
+    const ke = ++urutan.current;
+    const jeda = setTimeout(() => {
+      unassignedShipments({ ...params, page: halaman, page_size: 50, ...(shipQ.trim() ? { q: shipQ.trim() } : {}), ...(preselectShipmentId ? { sertakan: preselectShipmentId } : {}) }).then((d) => {
+        if (ke !== urutan.current) return;
+        const rows = Array.isArray(d) ? d : d?.items || [];
+        setTotal(Array.isArray(d) ? rows.length : d?.total || 0);
+        // yang sudah dicentang tetap di daftar walau tidak cocok dengan kata cari
+        setShips((lama) => { const tetap = halaman > 1 ? lama : lama.filter(isPicked); return [...tetap, ...rows.filter((r) => !tetap.some((x) => x.id === r.id))]; });
+        if (pertama.current) {
+          const pre = rows.find((r) => preselectShipmentId && idsOf(r).includes(preselectShipmentId));
+          if (pre) { setPicked(idsOf(pre)); applyShipment(pre); }
+        }
+        pertama.current = false; setLoadingShips(false);
+      }).catch((e) => { if (ke === urutan.current) { setErr(apiErrorText(e, "Gagal memuat surat jalan.")); setLoadingShips(false); } });
+    }, shipQ.trim() && halaman === 1 ? 300 : 0);
+    return () => clearTimeout(jeda);
+  }, [shipQ, halaman]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     fleetAvailability(params).then(setFleet).catch(() => setFleet({ vehicles: [], drivers: [] }));
   }, []); // eslint-disable-line
 
@@ -53,9 +69,7 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
   // baris) diberi tahu, tidak ditolak (nomor & tagihannya sudah ada).
   const splitSo = pickedRows.filter((s, i) => pickedRows.findIndex((x) => x.order_id === s.order_id
     && x.warehouse_id === s.warehouse_id) !== i).map((s) => s.order_number);
-  const shipTerm = shipQ.trim().toLowerCase();
-  const shownShips = shipTerm ? ships.filter((s) => isPicked(s) || [s.shipment_no, s.order_number, s.customer_name, s.product_name]
-    .some((v) => String(v || "").toLowerCase().includes(shipTerm))) : ships;
+  const sisa = total - ships.filter((s) => !isPicked(s)).length - (shipQ.trim() ? 0 : pickedRows.length);
   const blocked = (s) => pickedOrder && s.order_id !== pickedOrder && (isPickupOrder || s.fulfillment_method === "ambil");
 
   function applyShipment(s) {
@@ -96,15 +110,15 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
       <div className="grid gap-1">
         <label className="text-fs-12 font-bold text-kn-text-2">Surat jalan yang diangkut *</label>
         {loadingShips ? <p className="text-fs-12 text-kn-text-2">Memuat Surat Jalan…</p>
-          : ships.length === 0 ? <p className="text-fs-12 text-kn-text-2" data-testid="logistics-no-shipments">Semua surat jalan sudah punya pengiriman.</p> : (
+          : ships.length === 0 && !shipQ.trim() ? <p className="text-fs-12 text-kn-text-2" data-testid="logistics-no-shipments">Semua surat jalan sudah punya pengiriman.</p> : (
           <>
-          {ships.length > 8 && (
+          {(total > 8 || shipQ) && (
             <SearchInput testId="logistics-ship-search" placeholder="Cari nomor surat jalan, pesanan, pelanggan, atau barang"
-              ariaLabel="Cari Surat Jalan" value={shipQ} onChange={setShipQ} />
+              ariaLabel="Cari Surat Jalan" value={shipQ} onChange={(v) => { setHalaman(1); setShipQ(v); }} />
           )}
           <div className="max-h-[200px] overflow-auto rounded-lg border border-kn-divider divide-y divide-kn-divider">
-            {shownShips.length === 0 && <p className="px-2.5 py-2 text-fs-12 text-kn-text-2" data-testid="logistics-ship-nomatch">Tidak ada Surat Jalan yang cocok.</p>}
-            {shownShips.map((s) => (
+            {ships.length === 0 && <p className="px-2.5 py-2 text-fs-12 text-kn-text-2" data-testid="logistics-ship-nomatch">Tidak ada Surat Jalan yang cocok.</p>}
+            {ships.map((s) => (
               <label key={s.id} className={`flex items-center gap-2 px-2.5 py-1.5 text-fs-12 cursor-pointer hover:bg-kn-neutral-soft ${blocked(s) ? "opacity-50" : ""}`} data-testid={`logistics-ship-${s.id}`}>
                 <input type="checkbox" checked={isPicked(s)} onChange={() => toggle(s)} className="h-4 w-4 accent-kn-action" />
                 <span className="font-bold text-kn-action">{s.shipment_no}</span>
@@ -113,6 +127,7 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
                 <span className="text-kn-text-2 truncate">{[s.customer_name, s.product_name].filter(Boolean).join(", ") || "Data surat jalan tidak lengkap"}{Number(s.lines) > 1 ? `, ${s.lines} barang` : ""}{s.qty_text ? `, ${s.qty_text}` : Number(s.qty) > 0 ? `, ${formatQty(s.qty)} ${s.unit || ""}` : ""}</span>
               </label>
             ))}
+            {sisa > 0 && <div className="px-2.5 py-1.5"><Button kecil jenis="teks" testId="logistics-ship-lagi" onClick={() => setHalaman((h) => h + 1)}>Tampilkan lagi, masih ada {sisa.toLocaleString("id-ID")}</Button></div>}
           </div>
           </>
         )}

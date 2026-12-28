@@ -490,7 +490,7 @@ async def list_components(entity_id: str, *, active_only: bool = False) -> List[
     q: Dict[str, Any] = {"entity_id": entity_id}
     if active_only:
         q["is_active"] = {"$ne": False}
-    rows = await db.hr_pay_components.find(q, {"_id": 0}).sort([("sort", 1), ("code", 1)]).to_list(500)
+    rows = await db.hr_pay_components.find(q, {"_id": 0}).sort([("sort", 1), ("code", 1)]).to_list(None)
     return [safe_doc(r) for r in rows]
 
 

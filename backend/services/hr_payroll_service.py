@@ -902,7 +902,7 @@ async def get_run(run_id: str) -> Optional[Dict[str, Any]]:
     if not run:
         return None
     slips = [safe_doc(s) for s in await db.hr_payslips.find(
-        {"run_id": run_id}, {"_id": 0}).sort("employee_name", 1).to_list(5000)]
+        {"run_id": run_id}, {"_id": 0}).sort("employee_name", 1).to_list(None)]
     run["payslips"] = slips
     return run
 

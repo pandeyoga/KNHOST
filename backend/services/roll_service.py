@@ -1993,7 +1993,7 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
     held = [r for r in await db.inventory_rolls.find(
         {"reserved_ref.id": order_id, "product_id": product_id, "warehouse_id": warehouse_id,
          "status": {"$in": RELEASABLE_HELD_STATUSES}}, {"_id": 0},
-    ).sort("length_remaining", 1).to_list(10000) if r["id"] not in skip]
+    ).sort("length_remaining", 1).to_list(None) if r["id"] not in skip]
     remaining = qty
     released = 0.0
     segments = set()

@@ -194,7 +194,7 @@ async def list_credit_overrides(request: Request, status: str = None, scope: str
     query = await _cakupan_izin(actor, query)
     query = resolve_list_scope("credit_overrides", query, await entity_ctx(request))   # PK-45 (CR-04) — per PT
     rows = [cos.tampil(r) for r in await db.credit_overrides.find(query, {"_id": 0}).sort("created_at", -1)
-            .to_list(200)]
+            .to_list(None if status else 200)]
     if scope in cos.LINGKUP:
         rows = [r for r in rows if r["scope"] == scope]
     if str(valid or "").lower() in ("1", "true", "ya"):

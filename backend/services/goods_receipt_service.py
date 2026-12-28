@@ -1105,7 +1105,7 @@ async def list_rolls(grn_id: str, ctx: EntityContext) -> List[Dict[str, Any]]:
         {"grn_id": grn_id}, {"_id": 0, "id": 1, "roll_no": 1, "grn_line_no": 1, "length_initial": 1, "unit": 1,
                              "weight_kg": 1, "lot": 1, "dye_lot": 1, "grade": 1, "status": 1, "scan_source": 1,
                              "supplier_roll_no": 1, "actual_task_qty": 1, "declared_task_qty": 1,
-                             "created_at": 1}).sort("created_at", 1).to_list(2000)
+                             "created_at": 1}).sort("created_at", 1).to_list(None)
     for ln in grn.get("lines") or []:
         for r in (ln.get("counted") or {}).get("makloon_rolls") or []:
             rows.append({"id": r["id"], "roll_no": "", "grn_line_no": ln["line_no"], "length_initial": r["length"],
@@ -1124,7 +1124,7 @@ async def supplier_variance(ctx: EntityContext, since: str = "") -> List[Dict[st
     from services import location_scope   # FIX-1 (B3b matriks daftar) — petugas berpagar: GRN di lokasi tugasnya saja
     flt = location_scope.narrow("goods_receipts", flt, getattr(ctx, "warehouse_ids", None))
     agg: Dict[str, Dict[str, Any]] = {}
-    for g in await db.goods_receipts.find(flt, {"_id": 0}).sort("closed_at", -1).to_list(5000):
+    for g in await db.goods_receipts.find(flt, {"_id": 0}).sort("closed_at", -1).to_list(None):
         a = agg.setdefault(g["partner_id"], {
             "partner_id": g["partner_id"], "partner_name": g["partner_name"], "partner_type": g["partner_type"],
             "grn_count": 0, "lines": 0, "short_lines": 0, "short_qty": 0.0, "rolls_mismatch": 0, "not_arrived": 0,

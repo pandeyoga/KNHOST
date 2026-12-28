@@ -272,7 +272,7 @@ async def supplier_detail(supplier_id: str, scope_ids: List[str], scope_q: Dict[
     if with_contra_bons:
         cbs_out = []
         pol_cache: Dict[str, Dict[str, Any]] = {}
-        for cb in await cbs.list_contra_bons(scope_ids, "", supplier_id=supplier_id, limit=500):
+        for cb in await cbs.list_contra_bons(scope_ids, "", supplier_id=supplier_id, limit=None):
             if cb.get("status") in _CB_CLOSED:
                 continue
             if (_vk.BIAYA if cb.get("ap_ledger") == _vk.BIAYA else _vk.USAHA) not in ledgers:

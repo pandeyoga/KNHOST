@@ -155,7 +155,7 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
         {"reserved_ref.id": task.get("order_id"), "product_id": task.get("product_id"),
          "warehouse_id": task.get("warehouse_id"), "status": {"$nin": ["delivered", "in_transit_sales", "cancelled"]}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "bin_id": 1, "bin_code": 1, "location_code": 1, "length_remaining": 1,
-         "unit": 1, "status": 1}).sort("roll_no", 1).to_list(500)
+         "unit": 1, "status": 1}).sort("roll_no", 1).to_list(None)
     lain = await _roll_tugas_lain(task, picked)
     rolls = [r for r in rolls if r["id"] not in lain]
     from services.roll_ditolak_pesanan import tanda_banyak   # G3-C — roll pesanan ini yang ditolak MD Quality/QC

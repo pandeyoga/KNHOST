@@ -379,7 +379,7 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
 
     if not want or want == "design_acc":
         for d in await db.md_specs.find({**base, "status": "review"}, {"_id": 0}
-                                        ).sort("created_at", -1).to_list(200):
+                                        ).sort("created_at", -1).to_list(None):
             from services.rnd_spec_service import kode_sku_acc   # KODE (Task 3) — dialog ACC: SKU otomatis/wajib
             await _add("design_acc", d, title=d.get("title") or "(tanpa judul)",
                        amount=_as_float(d.get("target_price")),
@@ -390,7 +390,7 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
     if not want or want == "sample_acc":
         cur = db.md_samples.find({**base, "status": {"$in": ["in_progress", "assessed"]}},
                                  {"_id": 0}).sort("created_at", -1)
-        for d in await cur.to_list(200):
+        for d in await cur.to_list(None):
             if (d.get("decision") or {}).get("supplier_id"):
                 continue
             rounds = d.get("rounds") or []
@@ -414,7 +414,7 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
     if not want or want == "purchase_request":
         for d in await db.purchase_requisitions.find(
                 {**base, "status": "pending_approval"}, {"_id": 0}
-        ).sort("created_at", -1).to_list(200):
+        ).sort("created_at", -1).to_list(None):
             await _add("purchase_request", d,
                        title=(d.get("reason") or f"{len(d.get('items') or [])} item kebutuhan"),
                        amount=_as_float(d.get("total_est_amount")),
@@ -425,7 +425,7 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
 
         # G1-H — order makloon tanpa PR, atau yang nilainya naik sesudah lahir: aturan dan jenjangnya aturan PR.
         for d in await db.makloon_orders.find({**base, "approval_status": "pending", "status": {"$ne": "cancelled"}}, {"_id": 0}
-                                              ).sort("created_at", -1).to_list(200):
+                                              ).sort("created_at", -1).to_list(None):
             minta = makloon_persetujuan.sebagai_permintaan(d)
             await _add("purchase_request", minta, title=" · ".join(x for x in (d.get("final_output_name"), d["approval_request"].get("note")) if x),
                        amount=minta["total_est_amount"], requester=minta["created_by"], since=minta["created_at"],
@@ -434,7 +434,7 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
     if not want or want == "po_custom":
         for d in await db.special_orders.find({**base, "status": "pending_approval"},
                                               {"_id": 0}
-                                              ).sort("created_at", -1).to_list(200):
+                                              ).sort("created_at", -1).to_list(None):
             ci = d.get("custom_item") or {}
             await _add("po_custom", d,
                        title=ci.get("description") or "Pesanan khusus",
@@ -448,7 +448,7 @@ async def my_queue(actor: Dict[str, Any], entity_id: str = "",
     if not want or want == "makloon_claim":
         cur = db.makloon_orders.find({**base, "steps.claim.status": "pending_approval"},
                                      {"_id": 0}).sort("updated_at", -1)
-        for d in await cur.to_list(200):
+        for d in await cur.to_list(None):
             for s in d.get("steps") or []:
                 cl = s.get("claim") or {}
                 if cl.get("status") != "pending_approval":

@@ -10,7 +10,7 @@ Tahapan ambil sendiri: prepared (menunggu diambil) → delivered (serah terima t
 import logging
 import secrets
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from db import db
@@ -80,13 +80,40 @@ def _is_pickup_order(so: Optional[Dict[str, Any]], ship: Optional[Dict[str, Any]
 
 
 async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Surat Jalan yang belum diangkut pengiriman logistik mana pun.
-    Pesanan AMBIL SENDIRI: alamat kirim TIDAK dibocorkan; moda disarankan `self_pickup`."""
+    """Semua Surat Jalan yang belum diangkut (`halaman_belum_diangkut` tanpa dipotong)."""
+    return (await halaman_belum_diangkut(scope))[0]
+
+
+async def halaman_belum_diangkut(scope: Dict[str, Any], *, cari: str = "", page: int = 1, page_size: int = 0,
+                                 sertakan: str = "") -> Tuple[List[Dict[str, Any]], int]:
+    """(satu halaman, jumlah semuanya) nomor Surat Jalan yang belum diangkut pengiriman mana pun, terbaru dulu; `page_size` 0 = semuanya.
+    Pesanan AMBIL SENDIRI: alamat kirim TIDAK dibocorkan; moda disarankan `self_pickup`.
+
+    PP-05 (PG-401) — semua nomornya dibaca ringan dulu (cari dan hitung atas semuanya), isinya hanya untuk yang tampil. Dulu dibaca 500
+    baris barang terbaru, jadi surat jalan yang paling lama menunggu tidak bisa dipilih. `sertakan` = id yang selalu ikut (dibuka dari barisnya)."""
+    from services.muat_data import peta_dokumen
+    from services.shipment_load_service import group_rows, load_key
     q = {**scope, "logistics_id": {"$in": [None, ""]}, "status": {"$nin": ["cancelled", "void"]}}
-    out = await lengkapi_tujuan(await db.shipments.find(q, {"_id": 0, "rolls": 0}).sort("created_at", -1).to_list(500))
+    ringan = await db.shipments.find(q, {"_id": 0, "id": 1, "entity_id": 1, "shipment_no": 1, "batch_id": 1, "order_id": 1, "order_number": 1,
+                                         "customer_name": 1, "product_name": 1, "sku": 1}).sort([("created_at", -1), ("id", -1)]).to_list(None)
+    muatan: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for r in ringan:
+        muatan.setdefault(load_key(r), []).append(r)
+    grup, teks = list(muatan.values()), (cari or "").strip().lower()
+    if teks:
+        pesanan = await peta_dokumen("sales_orders", [r.get("order_id") for r in ringan], ("customer_name",))
+        grup = [g for g in grup if teks in " ".join(str(x or "") for r in g for x in (
+            r.get("shipment_no"), r.get("order_number"), r.get("customer_name"), r.get("product_name"), r.get("sku"),
+            (pesanan.get(r.get("order_id")) or {}).get("customer_name"))).lower()]
+    total = len(grup)
+    if page_size:
+        awal = [g for g in grup if sertakan and page == 1 and any(r["id"] == sertakan for r in g)]
+        grup = awal + [g for g in grup[(page - 1) * page_size:page * page_size] if g not in awal]
+    ids = [r["id"] for g in grup for r in g]
+    isi = await peta_dokumen("shipments", ids)
+    rows = await lengkapi_tujuan([{k: v for k, v in isi[i].items() if k != "rolls"} for i in ids if i in isi])
     # G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (`shipment_ids` = semua baris barangnya), bukan per baris barang.
-    from services.shipment_load_service import group_rows
-    return group_rows(out)
+    return group_rows(rows), total
 
 
 async def lengkapi_tujuan(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -111,8 +138,7 @@ async def lengkapi_tujuan(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 async def jumlah_belum_diangkut(scope: Dict[str, Any]) -> int:
-    """G5-D — jumlah nomor Surat Jalan yang belum diangkut (kunci muatan = `shipment_load_service.load_key`). Daftarnya memuat 500
-    baris terbaru, jadi menghitung isi daftar berhenti di situ."""
+    """G5-D — jumlah nomor Surat Jalan yang belum diangkut (kunci muatan = `shipment_load_service.load_key`), tanpa membaca isinya."""
     def isi(kolom: str, lain: Any) -> Dict[str, Any]:
         return {"$cond": [{"$in": [{"$ifNull": [f"${kolom}", ""]}, [""]]}, lain, f"${kolom}"]}
     r = await db.shipments.aggregate([
@@ -412,11 +438,11 @@ async def count_deliveries(scope: Dict[str, Any], status: str = "", q: str = "",
 
 async def list_deliveries(scope: Dict[str, Any], status: str = "", q: str = "",
                           order_id: str = "", driver_user_id: str = "", mode: str = "",
-                          active_only: bool = False, *, skip: int = 0, limit: int = LIST_DEFAULT) -> List[Dict[str, Any]]:
+                          active_only: bool = False, *, skip: int = 0, limit: Optional[int] = LIST_DEFAULT) -> List[Dict[str, Any]]:
+    """`limit=None` = semuanya (untuk yang menghitung angka)."""
     query = _list_query(scope, status, q, order_id, driver_user_id, mode, active_only)
-    rows = await (db[COLL].find(query, {"_id": 0}).sort("created_at", -1)
-                  .skip(max(0, int(skip or 0))).limit(max(1, min(int(limit or LIST_DEFAULT), LIST_MAX)))
-                  .to_list(LIST_MAX))
+    kursor = db[COLL].find(query, {"_id": 0}).sort("created_at", -1).skip(max(0, int(skip or 0)))
+    rows = await (kursor.to_list(None) if limit is None else kursor.limit(max(1, min(int(limit or LIST_DEFAULT), LIST_MAX))).to_list(LIST_MAX))
     if driver_user_id:
         # Tugas sopir: urutan rute manual dulu (route_order), lalu ETA terdekat, lalu terbaru.
         rows.sort(key=lambda r: (r.get("route_order") or 9999, r.get("eta") or "9999-12-31", r.get("created_at") or ""))
@@ -461,9 +487,9 @@ async def dashboard(scope: Dict[str, Any], shipment_scope: Dict[str, Any], entit
     armada, dan yang baru selesai."""
     sm = await summary(scope)
     today = sm["today"]
-    active = [_compact(d) for d in await list_deliveries(scope, active_only=True)]
+    active = [_compact(d) for d in await list_deliveries(scope, active_only=True, limit=None)]
     active.sort(key=lambda r: (not r["is_late"], r.get("eta") or "9999-12-31", r.get("created_at") or ""))
-    unassigned = await unassigned_shipments(shipment_scope)
+    unassigned, belum = await halaman_belum_diangkut(shipment_scope, page_size=12)
     recent_rows = await db[COLL].find({**scope, "status": {"$in": list(HISTORY_STATUSES)}},
                                       {"_id": 0, "photos": 0, "timeline": 0, "positions": 0}) \
         .sort("updated_at", -1).to_list(8)
@@ -476,7 +502,7 @@ async def dashboard(scope: Dict[str, Any], shipment_scope: Dict[str, Any], entit
         "total": sm["total"], "late": sm["late"],
         "kpi": {
             "active": len(active),
-            "unassigned_sj": await jumlah_belum_diangkut(shipment_scope),
+            "unassigned_sj": belum,
             "waiting_pickup": sum(1 for r in active if r["mode"] == "self_pickup"),
             "in_transit": sm["counts"].get("in_transit", 0),
             "eta_today": sum(1 for r in active if r.get("eta") == today),
@@ -485,7 +511,7 @@ async def dashboard(scope: Dict[str, Any], shipment_scope: Dict[str, Any], entit
             "failed_open": await db[COLL].count_documents({"$and": [scope or {}, {"status": "failed", "digantikan": None}]}),
         },
         "active": active,
-        "unassigned": unassigned[:12],
+        "unassigned": unassigned,
         "recent": [_compact(_enrich(safe_doc(r))) for r in recent_rows],
         "fleet": {"vehicle_summary": fl["vehicle_summary"], "driver_summary": fl["driver_summary"],
                   "vehicles": fl["vehicles"], "drivers": fl["drivers"]},

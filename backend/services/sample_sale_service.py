@@ -131,12 +131,12 @@ async def catalogue_templates_for(entity_id: str) -> List[Dict[str, Any]]:
                                     {"_id": 0, "template_id": 1, "base_unit": 1}):
         if (p.get("base_unit") or "yard") == "yard":
             tids.add(p["template_id"])
-    rows = await db.product_templates.find({"id": {"$in": list(tids)}}, {"_id": 0, "id": 1, "name": 1, "code": 1}).sort("name", 1).to_list(2000)
+    rows = await db.product_templates.find({"id": {"$in": list(tids)}}, {"_id": 0, "id": 1, "name": 1, "code": 1}).sort("name", 1).to_list(None)
     return rows
 
 
 async def build_catalogue(template_id: str, entity_id: str, soft_product_id: str = "") -> Dict[str, Any]:
-    prods = await db.products.find({"template_id": template_id}, {"_id": 0}).sort("color", 1).to_list(500)
+    prods = await db.products.find({"template_id": template_id}, {"_id": 0}).sort("color", 1).to_list(None)
     if not prods:
         raise HTTPException(status_code=404, detail="Artikel (template) tidak ditemukan / belum punya warna.")
     q = await catalogue_qty(entity_id)   # KF-T7 — isi katalog PT ini

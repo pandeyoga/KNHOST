@@ -109,7 +109,7 @@ async def _sales_order_stages(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     })
 
     # Stage 2 — Pengiriman (Surat Jalan).
-    shipments = await db.shipments.find({"order_id": oid}, {"_id": 0}).sort("created_at", 1).to_list(200)
+    shipments = await db.shipments.find({"order_id": oid}, {"_id": 0}).sort("created_at", 1).to_list(None)
     stages.append({
         "key": "shipment", "label": "Pengiriman (Surat Jalan)",
         "empty_hint": "Belum ada pengiriman.",
@@ -138,7 +138,7 @@ async def _sales_order_stages(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     })
 
     # Stage 4 — Pembayaran (AR Receipt) yang dialokasikan ke order ini.
-    receipts = await db.ar_receipts.find({"allocations.order_id": oid}, {"_id": 0}).sort("receipt_date", 1).to_list(100)
+    receipts = await db.ar_receipts.find({"allocations.order_id": oid}, {"_id": 0}).sort("receipt_date", 1).to_list(None)
     rec_docs = []
     for r in receipts:
         applied = 0.0
@@ -160,7 +160,7 @@ async def _sales_order_stages(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     })
 
     # Stage 4b — PK-44 (IA-13) — Retur Jual atas pesanan ini (tautannya dari peta yang sama dengan Jejak Dokumen).
-    rets = await db.sales_returns.find({"order_id": oid}, {"_id": 0}).sort("created_at", 1).to_list(100)
+    rets = await db.sales_returns.find({"order_id": oid}, {"_id": 0}).sort("created_at", 1).to_list(None)
     stages.append({
         "key": "return", "label": "Retur Jual",
         "empty_hint": "Belum ada retur.",
@@ -224,7 +224,7 @@ async def _purchase_order_stages(po: Dict[str, Any]) -> List[Dict[str, Any]]:
     # Stage 2 — Penerimaan Barang (GRN) via wms_tasks inbound.
     tasks = await db.wms_tasks.find(
         {"po_id": poid, "flow_type": "inbound"}, {"_id": 0}
-    ).sort("created_at", 1).to_list(200)
+    ).sort("created_at", 1).to_list(None)
     stages.append({
         "key": "grn", "label": "Penerimaan Barang (GRN)",
         "empty_hint": "Belum ada penerimaan barang.",
@@ -238,7 +238,7 @@ async def _purchase_order_stages(po: Dict[str, Any]) -> List[Dict[str, Any]]:
     })
 
     # Stage 3 — Landed Cost (voucher po_ids).
-    vouchers = await db.landed_cost_vouchers.find({"po_ids": poid}, {"_id": 0}).sort("created_at", 1).to_list(100)
+    vouchers = await db.landed_cost_vouchers.find({"po_ids": poid}, {"_id": 0}).sort("created_at", 1).to_list(None)
     stages.append({
         "key": "landed_cost", "label": "Biaya Masuk (Landed Cost)",
         "empty_hint": "Belum ada biaya masuk.",
@@ -252,7 +252,7 @@ async def _purchase_order_stages(po: Dict[str, Any]) -> List[Dict[str, Any]]:
     })
 
     # Stage 4 — Tagihan Pemasok (po_id).
-    bills = await db.vendor_bills.find({"po_id": poid}, {"_id": 0}).sort("created_at", 1).to_list(100)
+    bills = await db.vendor_bills.find({"po_id": poid}, {"_id": 0}).sort("created_at", 1).to_list(None)
     stages.append({
         "key": "bill", "label": "Tagihan Pemasok",
         "empty_hint": "Belum ada tagihan pemasok.",

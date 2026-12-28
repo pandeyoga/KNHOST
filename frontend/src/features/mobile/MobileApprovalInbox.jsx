@@ -50,7 +50,7 @@ export function usePendingApprovals({ canPrice = true, canSpecial = true } = {})
         .catch((e) => { setPrices([]); setErrors((x) => ({ ...x, price: loadErr(e, "harga khusus") })); });
     }
     if (canSpecial) {
-      axios.get(`${API}/special-orders`)
+      axios.get(`${API}/special-orders`, { params: { status: "pending_approval" } })
         .then((r) => { setSpecials(asList(r.data).filter((s) => SPECIAL_WAITING.includes(s.status))); setErrors((x) => ({ ...x, special: "" })); })
         .catch((e) => { setSpecials([]); setErrors((x) => ({ ...x, special: loadErr(e, "pesanan khusus") })); });
     }

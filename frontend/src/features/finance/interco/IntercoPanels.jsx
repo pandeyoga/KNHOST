@@ -17,7 +17,9 @@ import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
 import { HelpTip } from "../../../components/ListPageParts";
 import ListToolbar from "../../../components/ListToolbar";
+import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import { usePaymentMethods } from "../../../config/paymentMethods";
 import { Angka } from "../tabelUang";
@@ -80,23 +82,22 @@ export function AksiTransaksi({ r, ringkas = false, onAdvance, onCancel, onTax, 
 /** Pola UI 16 Nov (04_POLA_UI §2.A · M35/M36): SATU bilah daftar — cari · Status ▾ · Peran ▾ · jumlah · + Transaksi Baru
  *  (satu-satunya tombol buat di layar ini). `onCreate` kosong (tanpa izin) → tombol tidak tampil. */
 export function TransactionsPanel({
-  rows, fStatus, fRole, setFStatus, setFRole, onView, onCreate, loading = false, error = "", onRetry, activeKey, ...aksi
+  daftar, cari, setCari, fStatus, fRole, setFStatus, setFRole, onView, onCreate, loading = false, error = "", onRetry, activeKey, ...aksi
 }) {
-  const srch = useListSearch(rows, null, { testId: "interco-tx", placeholder: "Cari nomor, PT, atau barang" });
-  const tersaring = Boolean(srch.q.trim() || fStatus || fRole);
+  const tersaring = Boolean(cari.trim() || fStatus || fRole);
   return (
     <div className="space-y-2">
-      <ListToolbar testId="interco-tx-toolbar" count={`${srch.shown.length} transaksi`}
+      <ListToolbar testId="interco-tx-toolbar" count={`${daftar.total} transaksi`}
         actions={onCreate && <Button jenis="utama" icon={Plus} testId="interco-create-btn" onClick={onCreate}>Transaksi baru</Button>}>
-        {srch.searchBox}
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari nomor, PT, atau barang" testId="interco-tx-search" />
         <FilterSelect testId="interco-filter-status" ariaLabel="Status" value={fStatus || ""} onChange={(v) => setFStatus(v || "")}
           options={STATUS_FILTERS.map((o) => ({ key: o.value, label: o.label }))} />
         <FilterSelect testId="interco-filter-role" ariaLabel="Peran" value={fRole || ""} onChange={(v) => setFRole(v || "")}
           options={ROLE_FILTERS.map((o) => ({ key: o.value, label: o.label }))} />
       </ListToolbar>
-      <ResponsiveTable halaman={false} testId="interco-transactions-table" rows={srch.pageRows} rowTestId={(r) => `interco-row-${r.id}`}
+      <ResponsiveTable halaman={false} testId="interco-transactions-table" rows={daftar.items} rowTestId={(r) => `interco-row-${r.id}`}
         what="transaksi antar-PT" loading={loading} error={error} onRetry={onRetry} onRowClick={onView} activeKey={activeKey}
-        filtered={tersaring} onReset={() => { srch.setQ(""); setFStatus(""); setFRole(""); }}
+        filtered={tersaring} onReset={() => { setCari(""); setFStatus(""); setFRole(""); }}
         empty={tersaring ? "Tidak ada transaksi yang cocok dengan saringan." : "Belum ada transaksi antar-PT."}
         columns={[
           { key: "number", header: "Nomor", mobile: "title", render: (r) => (
@@ -117,7 +118,7 @@ export function TransactionsPanel({
           { key: "pajak", header: "Faktur pajak", render: (r) => <span data-testid={`interco-tax-cell-${r.id}`}><KetPajak r={r} /></span> },
         ]}
         actions={(r) => <AksiTransaksi r={r} ringkas {...aksi} />} />
-      {srch.pager}
+      <PaginationBar {...propHalaman(daftar)} label="transaksi" testId="interco-tx-halaman" />
     </div>
   );
 }

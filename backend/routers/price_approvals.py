@@ -193,7 +193,7 @@ async def list_price_approvals(
     query = resolve_list_scope("price_approvals", query, ctx, entity_id)
     # Row-level: sales hanya melihat pengajuannya sendiri
     query = await pemilik_dokumen.saring("price_approvals", query, user)   # PR-T4 — satu aturan dengan unduhan
-    rows = await db.price_approvals.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
+    rows = await db.price_approvals.find(query, {"_id": 0}).sort("created_at", -1).to_list(None if status else 300)
     return [_decorate(safe_doc(r)) for r in rows]
 
 

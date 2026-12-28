@@ -1969,7 +1969,7 @@ def _revenue_eligible(order: Dict[str, Any]) -> bool:
 async def _order_shipments(order_id: str) -> List[Dict[str, Any]]:
     return await db.shipments.find(
         {"order_id": order_id, "status": {"$nin": list(SHIPMENT_DEAD)}}, {"_id": 0}
-    ).sort("created_at", 1).to_list(500)
+    ).sort("created_at", 1).to_list(None)
 
 
 async def kode_akun_rekening(entity_id: str) -> set:

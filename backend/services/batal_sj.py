@@ -36,7 +36,7 @@ async def _baris(order_id: str, shipment_no: str, *, hidup: bool = True) -> List
     q: Dict[str, Any] = {"order_id": order_id, "shipment_no": shipment_no}
     if hidup:
         q["status"] = {"$nin": list(MATI)}
-    return await db.shipments.find(q, {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(500)
+    return await db.shipments.find(q, {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None)
 
 
 # ── boleh atau tidak ────────────────────────────────────────────────────────────────────────────────────────────────

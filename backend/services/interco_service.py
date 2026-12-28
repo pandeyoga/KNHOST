@@ -542,9 +542,14 @@ async def get_one(interco_id: str) -> Optional[Dict[str, Any]]:
     return pair
 
 
+CARI_TRANSAKSI = ("number", "counterpart_number", "seller_entity_name", "buyer_entity_name", "items.product_name", "items.sku", "notes")
+
+
 async def list_transactions(scope_entity_ids: List[str], entity_id: str = "",
                             status: str = "", role: str = "",
-                            limit: int = 200, refund_open: bool = False) -> List[Dict[str, Any]]:
+                            limit: int = 200, refund_open: bool = False, halaman: Optional[Dict[str, Any]] = None) -> Any:
+    """`halaman` {page, page_size, q} → satu halaman {items, total, …} (PP-05: daftar lama tetap bisa dibuka); tanpa itu = `limit` terbaru.
+    `refund_open` selalu lengkap: itulah pilihan dokumen yang refundnya dicatat."""
     q: Dict[str, Any] = {"entity_id": {"$in": scope_entity_ids} if scope_entity_ids else None}
     if entity_id and entity_id != "all":
         q["entity_id"] = entity_id
@@ -559,7 +564,11 @@ async def list_transactions(scope_entity_ids: List[str], entity_id: str = "",
         q.update({"role": "seller", "returned_amount": {"$gt": 0}, "status": {"$nin": ["draft", "cancelled"]}})
     if q.get("entity_id") is None:
         q.pop("entity_id")
-    rows = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    if halaman and not refund_open:
+        from pagination import build_search, envelope, fetch_page, merge_query
+        rows, total = await fetch_page(db[COLL_ICT], merge_query(q, build_search(halaman["q"], CARI_TRANSAKSI)), halaman["page"], halaman["page_size"])
+        return envelope([safe_doc(r) for r in rows], total, halaman["page"], halaman["page_size"])
+    rows = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", -1).to_list(None if refund_open else limit)
     if refund_open:
         rows = [{**r, "refund_left": refund_left_of(r)} for r in rows if refund_left_of(r) > EPS]
     return [safe_doc(r) for r in rows]
@@ -1040,13 +1049,14 @@ async def _update_account_balance(seller_entity_id: str, buyer_entity_id: str) -
     menerbitkan transaksi arah balik. Sejak sekarang identitas baris memuat arah
     dagang DAN peran, jadi dua arah hidup berdampingan.
     """
-    docs = await db[COLL_ICT].find({
+    # PP-05 (PG-1162) — hanya yang masih terbuka, SEMUANYA: dulu 1.000 transaksi pertama termasuk yang sudah lunas, jadi sesudah seribu
+    # transaksi lunas utang yang baru tidak pernah masuk saldo.
+    open_docs = await db[COLL_ICT].find({
         "seller_entity_id": seller_entity_id,
         "buyer_entity_id": buyer_entity_id,
         "role": "seller",
-        "status": {"$in": list(OPEN_STATUSES) + ["settled"]},
-    }, {"_id": 0}).to_list(1000)
-    open_docs = [d for d in docs if d.get("status") in OPEN_STATUSES]
+        "status": {"$in": list(OPEN_STATUSES)},
+    }, {"_id": 0, "grand_total": 1, "settled_amount": 1, "returned_amount": 1}).to_list(None)
     gross = sum(float(d.get("grand_total") or 0) for d in open_docs)
     settled = sum(float(d.get("settled_amount") or 0) for d in open_docs)
     # FASE G-6b — barang yang DIRETUR mengurangi utang antar-PT persis seperti
@@ -1160,7 +1170,7 @@ async def list_accounts(scope_entity_ids: List[str]) -> List[Dict[str, Any]]:
         return []
     q = {"$or": [{"from_entity_id": {"$in": scope_entity_ids}},
                  {"to_entity_id": {"$in": scope_entity_ids}}]}
-    rows = await db[COLL_ICA].find(q, {"_id": 0}).sort("outstanding", -1).to_list(1000)
+    rows = await db[COLL_ICA].find(q, {"_id": 0}).sort("outstanding", -1).to_list(None)
     # UAT 24 Okt (audit UI tahap 2) — G1-31: baris saldo adalah CACHE yang dihitung ulang hanya saat dokumen
     # berubah lewat layanan ini. Di data acuan cache KSC→CST tertinggal (Rp 7.015.200, 2 dokumen) padahal dokumen
     # terbuka saat ini 1 (Rp 6.993.000 — angka yang sama dengan Jadwal Bayar). Angka yang DITAMPILKAN kini dibaca
@@ -1327,7 +1337,7 @@ async def create_settlement(payload: Dict[str, Any], actor: str = "", idempotenc
     if method == "netting":
         reverse_open = await db[COLL_ICT].find({
             "seller_entity_id": payer, "buyer_entity_id": payee, "role": "seller",
-            "status": {"$in": list(OPEN_STATUSES)}}, {"_id": 0}).sort("created_at", 1).to_list(1000)
+            "status": {"$in": list(OPEN_STATUSES)}}, {"_id": 0}).sort("created_at", 1).to_list(None)
         ar_reverse = round(sum(
             float(d.get("grand_total") or 0) - float(d.get("settled_amount") or 0)
             - float(d.get("returned_amount") or 0) for d in reverse_open), 2)
@@ -1772,7 +1782,7 @@ async def payment_schedule(scope_entity_ids: List[str], payer: str = "", payee: 
         q["buyer_entity_id"] = payer
     if payee:
         q["seller_entity_id"] = payee
-    docs = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", 1).to_list(2000)
+    docs = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", 1).to_list(None)
     # PK-43 (UX-08) — dokumen kembar (pembeli) yang jurnalnya gagal: pelunasan ditolak server (409), jadi barisnya
     # ditandai tidak bisa dilunasi dulu.
     cp_gagal = {d["id"] async for d in db[COLL_ICT].find(
@@ -2190,7 +2200,7 @@ async def pair_journal(pair_id: str) -> Dict[str, Any]:
 
     # ── FASE G-6b: retur antar-PT (dokumen + jurnalnya) ─────────────────────
     returns = await db.interco_returns.find(
-        {"origin_pair_id": pair_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
+        {"origin_pair_id": pair_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     return_jes: List[Dict[str, Any]] = []
     seen_rp = {r["return_pair_id"] for r in returns}
     for rp in sorted(seen_rp):
@@ -2821,7 +2831,7 @@ async def supply_for_order(order_id: str, buyer_entity_id: str = "") -> List[Dic
         "due_date": 1, "seller_entity_id": 1, "seller_entity_name": 1,
         "warehouse_transfer_status": 1, "warehouse_transfer_code": 1,
         "source_request_number": 1, "pair_id": 1,
-    }).sort("created_at", 1).to_list(200)
+    }).sort("created_at", 1).to_list(None)
     out: List[Dict[str, Any]] = []
     for d in docs:
         out.append({
