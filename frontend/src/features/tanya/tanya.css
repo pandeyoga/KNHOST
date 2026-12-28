@@ -1,5 +1,6 @@
 .tanya-page { display: flex; flex-direction: column; gap: var(--sp-4); }
-.tanya-rules { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; font-size: 12px; color: var(--kn-text-2); }
+.tanya-rules { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 6px 12px; font-size: 12px; color: var(--kn-text-2);
+  background: var(--kn-side); border: 1px solid var(--kn-line); border-radius: var(--r-lg); }
 .tanya-rule { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .tanya-rule-value { font-weight: 600; color: var(--kn-text); }
 .tanya-rules-btn { margin-left: auto; }

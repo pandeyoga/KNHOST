@@ -11,7 +11,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Trash2, X } from "lucide-react";
 import usePagedList from "../../../hooks/usePagedList";
-import FilterChips from "../../../components/FilterChips";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
 import FormModal from "../../../components/FormModal";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -39,7 +40,7 @@ export const hapusCsvKolom = (lihatNilai) => [
   { header: "Alasan", key: "alasan" },
 ];
 
-export default function BsPenghapusanView({ entityId = "", perms = {}, refreshKey = 0, awal = null, fokus = null }) {
+export default function BsPenghapusanView({ aksi, entityId = "", perms = {}, refreshKey = 0, awal = null, fokus = null }) {
   const lihatNilai = can(perms, "costing", "view");
   const bolehSetuju = can(perms, "bs", "approve");
   const [status, setStatus] = useState(awal?.status || "");
@@ -112,11 +113,12 @@ export default function BsPenghapusanView({ entityId = "", perms = {}, refreshKe
   const aksiBisa = bolehSetuju && detail?.status === "menunggu";
   return (
     <section className="grid gap-3" data-testid="bs-hapus-list">
-      <div className="grid gap-3">
-        <FilterChips testId="bs-hapus-status" ariaLabel="Status pengajuan hapus" value={status} onChange={(k) => setStatus(k || "")} clearable options={HAPUS_STATUS_OPSI} />
-        {fokusGalat && <ErrorNotice message={fokusGalat} onDismiss={() => setFokusGalat("")} testId="bs-hapus-fokus-galat" />}
-        {galat && !detail && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="bs-hapus-galat" />}
-      </div>
+      {fokusGalat && <ErrorNotice message={fokusGalat} onDismiss={() => setFokusGalat("")} testId="bs-hapus-fokus-galat" />}
+      {galat && !detail && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="bs-hapus-galat" />}
+      <ListToolbar testId="bs-hapus-bilah" actions={aksi} count={paged.loading && !paged.items.length ? "" : `${formatQty(paged.total ?? paged.items.length)} pengajuan`}>
+        <FilterSelect testId="bs-hapus-status" ariaLabel="Status pengajuan hapus" value={status} onChange={(k) => setStatus(k || "")}
+          options={[{ key: "", label: "Semua status" }, ...HAPUS_STATUS_OPSI.filter((o) => o.key)]} />
+      </ListToolbar>
       {paged.error ? (
         <ErrorNotice message={paged.error} onRetry={refresh} testId="bs-hapus-error" />
       ) : (

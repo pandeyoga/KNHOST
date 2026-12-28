@@ -71,8 +71,7 @@ export default function MakloonClaimsView({ currentUser, selectedEntity }) {
     <div data-testid="makloon-claims-view" className="view-container">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="claims-error" />
       <PageHeader icon={Scale} title={<span data-testid="makloon-claims-title">Klaim Selisih Makloon</span>}
-        help="Hasil makloon di luar batas selisih kontrak: potong tagihan, minta ganti rugi, atau terima."
-        actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="claims-refresh" onClick={load} />} />
+        help="Hasil makloon di luar batas selisih kontrak: potong tagihan, minta ganti rugi, atau terima." />
       <MetricRow testId="claims-stats" items={[
         { label: "Selisih terbuka", value: String(stats.open ?? 0), icon: AlertTriangle, tone: "var(--kn-warning-text)",
           onClick: () => setStatus(status === "open" ? "" : "open"), active: status === "open" },
@@ -82,7 +81,7 @@ export default function MakloonClaimsView({ currentUser, selectedEntity }) {
           onClick: () => setStatus(status === "approved" ? "" : "approved"), active: status === "approved" },
         { label: "Semua klaim", value: String(stats.total ?? 0), icon: Scale, onClick: () => setStatus(""), active: !status },
       ]} />
-      <ListToolbar testId="claims-bilah" count={`${filtered.length} klaim`}>
+      <ListToolbar testId="claims-bilah" count={`${filtered.length} klaim`} actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="claims-refresh" onClick={load} />}>
         <SearchInput value={q} onChange={setQ} testId="claims-search" placeholder="Cari nomor pesanan, mitra, atau barang" className="min-w-[220px] flex-1 sm:max-w-[340px]" />
         <FilterSelect testId="claims-filters" ariaLabel="Status klaim" value={status} onChange={(v) => setStatus(v || "")}
           options={FILTERS.map((f) => ({ key: f.key, label: f.label, count: f.key ? stats[f.key] : undefined }))} />

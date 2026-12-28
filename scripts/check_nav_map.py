@@ -348,8 +348,9 @@ def check_tabs(verbose=False):
     hdr("CHECK 2: WMS tabs (wms-tab-*) + Orders tabs")
     issues = 0
     ops = OPS_VIEW.read_text()
-    if not re.search(r'data-testid=\{`wms-tab-\$\{[^}]+\}`\}', ops):
-        bad("OperationsView.jsx: render testid `wms-tab-${tab.id}` tidak ditemukan"); issues += 1
+    # U09 (28 Des) — tabnya digambar `PageTabs testId="wms-tab"`, yang memberi tiap tab testid `wms-tab-<id>`.
+    if not re.search(r'<PageTabs\b[^>]*?testId="wms-tab"', ops, re.S):
+        bad("OperationsView.jsx: PageTabs ber-testId `wms-tab` tidak ditemukan"); issues += 1
     # parse WMS_TABS array ids
     m = re.search(r'WMS_TABS\s*=\s*\[(.*?)\];', ops, re.S)
     tab_ids = set(re.findall(r'id:\s*"([^"]+)"', m.group(1))) if m else set()
@@ -459,7 +460,7 @@ def check_depth(entries, verbose=False):
         max_depth = 2
     # WMS items punya tab (deep-link tab) → +1
     ops = OPS_VIEW.read_text()
-    if "wms-tab-" in ops:
+    if '"wms-tab"' in ops:
         max_depth = 3
     if max_depth > MAX_DEPTH:
         bad(f"Kedalaman IA {max_depth} > {MAX_DEPTH}"); return 1

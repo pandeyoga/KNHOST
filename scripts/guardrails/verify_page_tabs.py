@@ -209,7 +209,7 @@ def main() -> int:
         return 0
     base = load_baseline(NAME)
     g = Guard("INV-UI-12", "tab maksimal 2 tingkat — tab/pil buatan sendiri hanya boleh berkurang")
-    if not base:
+    if not (BASE_DIR / f"{NAME}.json").exists():   # baseline kosong (0 pola) = sudah bersih, bukan hilang
         g.add("baseline scripts/guardrails/baselines/page_tabs.json tidak ada — jalankan dengan --init SEKALI.")
         return g.finish()
     g.bump(len(cur) + len(base))

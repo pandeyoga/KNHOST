@@ -119,7 +119,7 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
   // Dua ringkasan bersusunan sama: per mitra dan per artikel.
   const ringkas = (nama, judul, list, id, label, barisId) => rows.length > 0 && list.length > 0 && (
     <section className="mt-5 space-y-2">
-      <h3 className="text-fs-14 font-bold">{judul}</h3>
+      <ListToolbar judul={judul} />
       <ResponsiveTable testId={nama} rows={list} rowKey={(m) => m[id] || label(m)} rowTestId={barisId} what="ringkasan" columns={[
         { key: "nama", header: judul, mobile: "title", render: (m) => <b>{label(m)}</b> },
         { key: "spk", header: "SPK", align: "right" },

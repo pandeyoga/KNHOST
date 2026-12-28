@@ -195,25 +195,28 @@ describe("U8 — EntityScopeBanner: empat teks persis, tanpa id PT", () => {
     expect(norm(q("entity-scope-banner").textContent)).toBe(TXT.reportAll);
   });
 
-  test("tanpa meta: dihitung dari useEntityScope (satu PT dipilih; Semua PT → gabungan nama konteks)", async () => {
+  test("tanpa meta: dihitung dari useEntityScope; satu PT yang sama dengan bilah atas tidak diulang (pemilik, T-38)", async () => {
     const Banner = load();
     await mount(<div><Banner /><Banner variant="form" testId="f" /></div>, { selectedEntity: "ent_ksc" });
-    expect(norm(q("entity-scope-banner").textContent)).toBe(TXT.reportOne);
+    expect(q("entity-scope-banner")).toBeNull();
     expect(norm(q("f").textContent)).toBe(TXT.formOne);
     document.body.innerHTML = "";
     await mount(<Banner />, { selectedEntity: "all" });
     expect(norm(q("entity-scope-banner").textContent)).toContain("Penjumlahan semua PT (Sukacita, Kanda, Cipta)");
     document.body.innerHTML = "";
-    // Akun ber-satu-PT yang memilih "Semua PT" melihat banner satu PT (ASUMSI spesifikasi).
+    // Akun ber-satu-PT: isinya memang satu PT itu, tidak ditulis. PT yang BERBEDA dari bilah atas tetap ditulis.
     await mount(<Banner />, { selectedEntity: "all", entities: [ENTS[1]] });
-    expect(norm(q("entity-scope-banner").textContent)).toBe("Angka untuk CV Kanda Suka");
+    expect(q("entity-scope-banner")).toBeNull();
+    document.body.innerHTML = "";
+    await mount(<Banner meta={META_ONE} />, { selectedEntity: "ent_kanda" });
+    expect(norm(q("entity-scope-banner").textContent)).toBe(TXT.reportOne);
   });
 
   test("nama dari server yang ternyata id (PT tanpa nama) tidak pernah tampil", async () => {
     const Banner = load();
     const bare = { mode: "single", entity_ids: ["ent_x"], entities: [{ id: "ent_x", short_name: "ent_x", legal_name: "ent_x" }],
       eliminated: false, label: "ent_x" };
-    await mount(<Banner meta={bare} />, { entities: [] });
+    await mount(<Banner meta={bare} />);
     expect(norm(q("entity-scope-banner").textContent)).toBe("Angka untuk Entitas aktif");
     expect(document.body.textContent).not.toContain("ent_");
   });

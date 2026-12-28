@@ -10,6 +10,7 @@
  * Keluar 1 bila ada yang merah. Yang diukur (tiap butir "benar dari berapa"):
  *   bentuk kosong      satu bentuk: ikon di ubin, kalimat di tengah, di dalam kartu, tidak ditimpa garis baris, dan tidak memenuhi layar
  *   aturan tab         pindah isi halaman di bilah putih paling atas; tab kedua menempel di kepala kartunya; paling banyak dua tingkat, tujuh tab
+ *   di dalam kartu     tidak ada tulisan atau tombol yang melayang di latar halaman; hanya tab, pita keterangan, dan kartu
  *   daftar berbatas    tidak ada daftar lebih dari 25 baris (papan: 10 kartu) dan 1,5 layar tanpa halaman atau gulir sendiri
  *   judul sekali       judul tidak diulang jejak menu
  *   tab ditunjuk       tab yang ditunjuk kursor tidak sewarna dengan tab yang aktif
@@ -56,6 +57,8 @@ function ukur(opsi) {
   const catat = (jenis, ok, ket) => { const c = (h.cek[jenis] ||= [0, 0]); c[1] += 1; if (ok) c[0] += 1; else h.beda.push(`${jenis}: ${ket}`); };
   const PAGE = token("--kn-page"), BIRU = token("--kn-action"), MERAH = token("--kn-danger-text");
   const akar = document.querySelector("#main-content") || document.querySelector("main, .m-shell") || document.body;
+  // latar terdekatnya = latar halaman (tidak ada kartu, pita, atau bilah di antaranya)
+  const dasar = (e) => { for (let x = e; x && x !== document.documentElement; x = x.parentElement) { if (x === akar) return true; const g = gaya(x); if (!bening(g.backgroundColor) || g.backgroundImage !== "none") return false; } return true; };
 
   // ── kontras: warna huruf di atas semua lapis latarnya
   const terang = (c) => { const f = (v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
@@ -105,7 +108,7 @@ function ukur(opsi) {
     if (gaya(e).display === "inline" && [...(e.parentElement?.childNodes || [])].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;   // kata tebal di tengah kalimat
     const td = e.closest("td"); if (td && td.colSpan < 2) continue;
     if (e.parentElement && [...e.parentElement.children].some((x) => x !== e && tampak(x) && kotak(x).right <= kotak(e).left + 2 && Math.abs(kotak(x).top - kotak(e).top) < 14 && teks(x))) continue;   // nilai di samping labelnya
-    catat("bentuk kosong", !dekat(latar(e), PAGE), `teks biasa di latar halaman "${t.slice(0, 40)}", ${nama(e)}`);
+    catat("bentuk kosong", !dasar(e), `teks biasa di latar halaman "${t.slice(0, 40)}", ${nama(e)}`);
   }
   // ── satu aturan tab (INV-UI-14): bilah atas menempel di bawah bilah judul, tab kedua menempel di kepala kartunya, tidak ada bentuk lain
   const DALAM_KARTU = '[role="dialog"], .modal-overlay, .m-sheet, .section-card, .kn-bagian, .form-section', bilahTab = [...akar.querySelectorAll(".tab-bar")].filter((e) => tampak(e) && !e.closest(DALAM_KARTU));
@@ -122,6 +125,21 @@ function ukur(opsi) {
     catat("aturan tab", celah < 1.5 || celah > 7, `tab kedua berjarak ${Math.round(celah)} px dari isinya, ${nama(e)}`);
   }
   for (const e of akar.querySelectorAll(".filter-chips")) if (tampak(e) && !e.closest(`${DALAM_KARTU}, .kn-toolbar, .rt, form`)) catat("aturan tab", false, `pil bulat lepas di latar, ${nama(e)}`);
+
+  // ── tidak ada yang melayang: di latar halaman hanya boleh ada tab, pita keterangan, dan kartu. Tulisan atau tombol yang latar terdekatnya
+  //    warna halaman = belum punya kartu (T-02, T-09, T-33, T-38). Tombol setinggi atau selebar kartu (kartu angka, kepala kelompok yang bisa dibuka) adalah kartu.
+  const lepas = new Map();
+  const jalanLepas = document.createTreeWalker(akar, NodeFilter.SHOW_ELEMENT);
+  while (jalanLepas.nextNode()) {
+    const e = jalanLepas.currentNode, kendali = e.matches("button, input, select, textarea, a.secondary-button, a.primary-button, .search-box, .field");
+    const tulis = !kendali && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if ((!kendali && !tulis) || !tampak(e) || (kendali && (kotak(e).height > 52 || (kotak(e).width > innerWidth * 0.55 && !bening(gaya(e).backgroundColor)))) || e.closest('[role="dialog"], .hub-tabs-wrap, .no-print-lepas') || !dasar(kendali ? e.parentElement : e)) continue;
+    // Keterangan satu-dua baris di dekat kartunya boleh (paragraf tanpa isian; tautan di dalam kalimat ikut).
+    const par = e.closest("p, [role=note], [role=status], [role=alert]"); if (par && kotak(par).height <= 44 && !par.querySelector("button:not(.link-button, [class*=underline], [class*=help]), input, select")) continue;
+    const wadah = e.closest("[data-testid]"), k = wadah && wadah !== akar ? wadah.dataset.testid : nama(e);
+    if (!lepas.has(k)) lepas.set(k, teks(e).slice(0, 36) || e.getAttribute("aria-label") || e.tagName.toLowerCase());
+  }
+  catat("di dalam kartu", lepas.size === 0, [...lepas].slice(0, 7).map(([k, t]) => `${k} "${t}"`).join(" · "));
 
   // ── daftar tanpa batas
   for (const w of akar.querySelectorAll("tbody, ul, ol, div, section")) {

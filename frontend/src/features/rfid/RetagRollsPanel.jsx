@@ -10,6 +10,7 @@ import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import HelpTip from "../../components/HelpTip";
 import { canCurrent } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
 import PrintRfidDialog from "./PrintRfidDialog";
@@ -86,22 +87,20 @@ export default function RetagRollsPanel({ whId }) {
   return (
     <div className="space-y-2" data-testid="rfid-retag-panel">
       {msg && <div data-testid="rfid-retag-msg" role="status" className="text-fs-13 font-semibold text-kn-success-text">{msg}</div>}
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="mr-auto text-fs-14 font-bold" data-testid="rfid-retag-card">Roll yang sudah bertag ({rows.length})</h3>
+      <ListToolbar testId="rfid-retag-toolbar" judul={<span data-testid="rfid-retag-card">Roll yang sudah bertag ({rows.length})</span>} actions={(<>
         <Button testId="rfid-retag-selectall" disabled={!pickable.length} onClick={() => setSelected((x) => toggleAll(x, pickable))}>{allSel ? "Batal pilih semua" : `Pilih semua hasil (${pickable.length})`}</Button>
         <Button jenis="utama" icon={Tag} testId="rfid-retag-open" disabled={!selected.length} onClick={() => { setMsg(""); setOpen(true); }}>Ganti tag ({selected.length})</Button>
-      </div>
-      <p className="text-fs-13 text-kn-text-2" data-testid="rfid-retag-hint">Label baru memakai kode tag baru. Tag lama berlaku sampai label barunya tercetak, lalu label lama dicabut.</p>
-      <ListToolbar testId="rfid-retag-toolbar" count={filtering ? `${shown.length} dari ${rows.length} roll` : `${rows.length} roll`}>
+      </>)} count={filtering ? `${shown.length} dari ${rows.length} roll` : `${rows.length} roll`}>
         <form onSubmit={cari} className="flex min-w-0 items-center gap-2" data-testid="rfid-retag-search-form">
           <SearchInput value={term} onChange={setTerm} testId="rfid-retag-search" placeholder="Cari artikel, produk, lot, atau nomor roll" />
           <Button type="submit" icon={Search} testId="rfid-retag-search-btn">Cari</Button>
         </form>
         {rows.length > 0 && [["artikel", "Saring artikel", "Semua artikel"], ["product", "Saring produk", "Semua produk"], ["lot", "Saring lot", "Semua lot"], ["warehouse", "Saring gudang", "Semua gudang"]].map(([k, aria, semua]) => (
           <FilterSelect key={k} testId={`rfid-retag-f-${k}`} ariaLabel={aria} clearable allLabel={semua} value={filter[k]} onChange={setF(k)} options={opts[k]} />))}
-      </ListToolbar>
-      <p className="text-fs-13 text-kn-text-2" data-testid="rfid-retag-summary">{selectionSummary(selected, rows)}
+        <HelpTip testId="rfid-retag-hint" label="Tentang ganti tag" text="Label baru memakai kode tag baru. Tag lama berlaku sampai label barunya tercetak, lalu label lama dicabut." />
+      <p className="basis-full text-fs-13 text-kn-text-2" data-testid="rfid-retag-summary">{selectionSummary(selected, rows)}
         {selected.length > 0 && <Button jenis="teks" kecil className="ml-2" testId="rfid-retag-clear" onClick={() => setSelected([])}>Kosongkan pilihan</Button>}</p>
+      </ListToolbar>
       {meta?.truncated && <p className="text-fs-12 text-kn-warning-text" data-testid="rfid-retag-truncated">Hanya {meta.limit} roll pertama yang tampil. Persempit pencarian.</p>}
       <ResponsiveTable testId="rfid-retag-table" terpilih={(r) => selPos.has(r.id)} rows={shown} rowKey="id" rowTestId={(r) => `rfid-retag-row-${r.id}`} what="roll bertag" loading={st.loading} error={st.error} onRetry={() => load()}
         filtered={filtering} onReset={() => setFilter(NO_RETAG_FILTER)} empty="Tidak ada roll bertag yang cocok." columns={[

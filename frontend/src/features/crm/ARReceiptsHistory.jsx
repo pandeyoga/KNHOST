@@ -175,10 +175,9 @@ export default function ARReceiptsHistory({ refreshKey, selectedEntity, currentU
   const rinci = rows.find((r) => r.id === buka) || null;
   const filtered = !!search.trim() || unverified;
   return (
-    <section className="mt-5" data-testid="ar-receipts-history">
-      <h2 className="mb-2 text-fs-16 font-semibold">Riwayat penerimaan</h2>
+    <section className="mt-4" data-testid="ar-receipts-history">
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="ar-history-action-error" />
-      <ListToolbar testId="ar-history-toolbar" count={paged.total > 0 ? `${paged.total} penerimaan` : ""} actions={
+      <ListToolbar judul="Riwayat penerimaan" testId="ar-history-toolbar" count={paged.total > 0 ? `${paged.total} penerimaan` : ""} actions={
         <IconButton icon={paged.loading ? Loader2 : RefreshCw} label="Muat ulang" testId="ar-history-refresh" onClick={paged.refresh} />}>
         <SearchInput value={search} onChange={(v) => { setSearch(v); if (!v) setSorot(""); }} placeholder="Cari nomor kwitansi atau pelanggan" testId="ar-history-search" />
         <label className="inline-flex min-h-[36px] items-center gap-2 text-fs-13" data-testid="ar-history-unverified">

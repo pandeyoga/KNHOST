@@ -441,6 +441,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 40px;
   margin: -12px -14px 12px; padding: 6px 14px; border-bottom: 1px solid var(--kn-line); border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0; background: var(--kn-side);
 }
+.kn-bagian .kn-toolbar { border-color: var(--kn-divider); box-shadow: none; }
 .kn-bagian .rt { border-color: var(--kn-divider); border-radius: 10px; box-shadow: none; }
 :is(.kn-modal-card, .kn-detail-frame, .kn-jendela-panel, .m-sheet) .kn-bagian { border-color: var(--kn-divider); border-radius: 10px; box-shadow: none; }
 :is(.kn-modal-card, .kn-detail-frame, .kn-jendela-panel, .m-sheet) .kn-bagian-kepala { min-height: 36px; padding-block: 4px; border-color: var(--kn-divider); border-radius: 9px 9px 0 0; }
@@ -1114,6 +1115,9 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 :is(.space-y-2, .space-y-3, .space-y-4) > :is(.kn-toolbar, div:has(> .kn-toolbar:last-child)) + :is(.rt, div:has(> .rt:first-child)) { margin-top: 0; }
 :is(.section-card, .m-card, .kn-modal-card, .kn-detail-frame, .kn-jendela-panel) .kn-toolbar { border-color: var(--kn-divider); box-shadow: none; }
 :is(.section-card:not(.section-pad), .m-card) > .kn-toolbar { margin-bottom: 0; border-width: 0 0 1px; border-radius: 0; }
+/* Bilah berjudul di atas daftar aturan (bukan tabel): juga satu kartu. */
+.kn-toolbar:has(+ .kn-aturan, + div > .kn-aturan:first-child) { margin-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0; box-shadow: none; }
+.kn-toolbar + .kn-aturan, .kn-toolbar + div > .kn-aturan:first-child { border-top-left-radius: 0; border-top-right-radius: 0; }
 .kn-toolbar-count { padding: 3px 10px; border: 1px solid var(--kn-line); border-radius: 999px; background: var(--kn-surface); font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-text); font-variant-numeric: tabular-nums; }
 .kn-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 @media (max-width: 640px) {

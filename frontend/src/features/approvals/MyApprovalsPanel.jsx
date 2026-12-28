@@ -169,16 +169,14 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
   return (
     <div data-testid="my-approvals-view">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="my-approvals-error" />
-      <div className="mb-1 flex items-center gap-1">
-        <h2 className="text-fs-14 font-semibold text-kn-text" data-testid="my-approvals-title">{embedded ? "Matriks divisi" : "Persetujuan Saya"}</h2>
-        <HelpTip text="Dokumen yang menunggu keputusan menurut matriks persetujuan divisi: ACC desain, ACC sample, PO custom, permintaan pembelian, dan klaim selisih makloon. Setiap keputusan tercatat di jejak persetujuan." />
-      </div>
       <EnforcementPills cfg={data?.config || {}} actorRole={data?.actor?.role_label || currentUser?.role} />
       {msg && (
         <div data-testid="my-approvals-msg" role="status" className={`notice-bar mb-2 ${msg.ok ? "success" : "danger"}`}><span>{msg.text}</span></div>
       )}
 
-      <ListToolbar testId="my-approvals-bar"
+      <ListToolbar testId="my-approvals-bar" judul={<>
+        <span data-testid="my-approvals-title">{embedded ? "Matriks divisi" : "Persetujuan Saya"}</span>
+        <HelpTip text="Dokumen yang menunggu keputusan menurut matriks persetujuan divisi: ACC desain, ACC sample, PO custom, permintaan pembelian, dan klaim selisih makloon. Setiap keputusan tercatat di jejak persetujuan." /></>}
         count={<span data-testid="my-approvals-summary">{data?.total || 0} menunggu, {data?.actionable || 0} bisa Anda putuskan</span>}>
         <SearchInput value={d.q} onChange={d.setQ} placeholder="Cari nomor, judul, atau pengaju" testId="my-approvals-search" />
         <FilterSelect testId="my-approvals-stage" ariaLabel="Tahap" value={stage} onChange={setStage}

@@ -6,10 +6,14 @@
  *     actions={<Button jenis="utama" icon={Plus} onClick={buat}>Buat pesanan</Button>}>
  *     <SearchInput … /> <FilterSelect … />
  *   </ListToolbar>
+ *
+ * `judul` = nama daftarnya, untuk layar yang memuat lebih dari satu daftar: judul, saringan, dan tabelnya menjadi satu kartu
+ * (jangan menulis judul melayang di atas tabel).
  */
-export default function ListToolbar({ children, actions, count, testId, className = "" }) {
+export default function ListToolbar({ judul, children, actions, count, testId, className = "" }) {
   return (
     <div className={`kn-toolbar${className ? ` ${className}` : ""}`} data-testid={testId}>
+      {judul && <h2 className="text-fs-14 font-bold text-kn-text">{judul}</h2>}
       {children}
       {count != null && count !== "" && (
         <span className="kn-toolbar-count" data-testid={testId ? `${testId}-count` : undefined}>{count}</span>

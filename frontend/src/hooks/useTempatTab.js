@@ -26,6 +26,12 @@ export function daftarTempatTab(el) {
   kabari();
 }
 
+let ujung = null;           // ujung kanan bilah tab menu
+/** Dipanggil `HubTabs`: tempat isian atau tombol yang berlaku untuk semua tab menu itu (mis. "Cari di semua pengaturan"). */
+export function daftarUjungBilah(el) { if (ujung !== el) { ujung = el; kabari(); } }
+/** Elemen di ujung kanan bilah tab menu, atau null bila bilahnya tidak ada (pemanggil menggambar di tempatnya). */
+export const useUjungBilah = () => useSyncExternalStore(dengar, () => ujung, () => null);
+
 /** → { jenis, el, jarak }. `jangkar` = ref elemen di tempat asalnya; `ada` = ada tab yang ditampilkan. */
 export default function useTempatTab(jangkar, ada) {
   const id = useId();

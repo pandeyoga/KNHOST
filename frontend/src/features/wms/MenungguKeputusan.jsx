@@ -26,7 +26,7 @@ export default function MenungguKeputusan({ entityId = "all", onBuka, versi = 0 
   if (gagal) return <ErrorNotice message="Daftar yang menunggu keputusan gagal dimuat." onRetry={muat} testId="wms-home-boards-galat" />;
   if (!papan.length) return null;
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-x-1 text-fs-13" data-testid="wms-home-boards">
+    <div className="kn-toolbar gap-x-1 text-fs-13" data-testid="wms-home-boards">
       <span className="text-kn-text-2">Menunggu keputusan:</span>
       {papan.map((b) => (
         <Button key={b.key} jenis="teks" kecil testId={`wms-home-board-${b.key}`} onClick={() => onBuka(b.key)}>{b.count} {NAMA[b.key]}</Button>

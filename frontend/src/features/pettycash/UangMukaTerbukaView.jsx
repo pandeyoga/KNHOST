@@ -32,6 +32,7 @@ import { TenggatBadge, tenggatLencana } from "./pettyCashShared";
 import { Bagian } from "../../components/Kotak";
 import { IconButton } from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
+import ListToolbar from "../../components/ListToolbar";
 
 const rp = (v) => formatCurrency(Number(v) || 0);
 const ada = (v) => Math.abs(Number(v) || 0) >= 0.005;
@@ -71,10 +72,8 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
   useEffect(() => { load(); }, [load]);
 
   const kepala = (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-fs-16 font-bold" data-testid="umt-title">Uang muka terbuka</h2>
-      {scoped && (
-        <div className="flex items-center gap-2">
+    <ListToolbar className="!mb-0" judul={<span data-testid="umt-title">Uang muka terbuka</span>} actions={scoped && (
+        <>
           {bolehPindah && (
             <button type="button" className="link-button whitespace-nowrap text-fs-13" data-testid="umt-open-cutover"
               onClick={() => go("uang-muka-pemasok")}>
@@ -82,9 +81,8 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
             </button>
           )}
           <IconButton icon={RefreshCw} label="Muat ulang" testId="umt-refresh" onClick={load} />
-        </div>
-      )}
-    </div>
+        </>
+      )} />
   );
   if (!scoped) {
     return (

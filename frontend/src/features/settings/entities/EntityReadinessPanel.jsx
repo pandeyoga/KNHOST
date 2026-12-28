@@ -14,6 +14,7 @@ import { RefreshCw } from "lucide-react";
 import { IconButton } from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
 import ListToolbar from "../../../components/ListToolbar";
+import { Kotak } from "../../../components/Kotak";
 import EntityCompletionSteps from "./EntityCompletionSteps";
 import { getReadiness, errText } from "./entityApi";
 import { formatDecimal } from "../../../utils/formatters";
@@ -59,7 +60,7 @@ export default function EntityReadinessPanel({ entities = [], selectedEntity = "
         ) : null}
         {bantuan}
       </ListToolbar>
-      <EntityCompletionSteps
+      <Kotak><EntityCompletionSteps
         entityId={entityId}
         data={data}
         loading={loading}
@@ -67,7 +68,7 @@ export default function EntityReadinessPanel({ entities = [], selectedEntity = "
         onUpdated={(r) => (r ? setData(r) : load())}
         testId="readiness-steps"
         tanpaKepala
-      />
+      /></Kotak>
     </div>
   );
 }

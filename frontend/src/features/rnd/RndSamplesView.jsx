@@ -19,6 +19,7 @@ import OkNotice from "../../components/OkNotice";
 import LineFilter from "../../components/LineFilter";
 import DetailModal from "../../components/DetailModal";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
+import HelpTip from "../../components/HelpTip";
 import PageTabs from "../../components/PageTabs";
 import SaringHp from "../../components/SaringHp";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown
@@ -175,6 +176,25 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
   const kartu = (key, label, tid) => ({ label, value: counts[key] || 0, testId: `rnd-samples-kpi-${tid}`, active: statusFilter === key,
     tone: key === TERLAMBAT ? "var(--kn-danger-text)" : undefined, onClick: () => setStatusFilter(statusFilter === key ? "" : key) });
 
+  // Satu bilah untuk papan, daftar, dan galeri; galeri menambahkan saringan hasil dan buktinya di bilah yang sama.
+  const bilah = (tambahan, jumlah, kata = "permintaan") => (
+    <ListToolbar testId="rnd-samples-toolbar" count={<><span data-testid="rnd-samples-kpi-total">{jumlah ?? filtered.length}</span> {kata}</>}
+      actions={canCreate && <Button jenis="utama" icon={Plus} testId="rnd-sample-create-button" onClick={() => setShowForm(true)} disabled={!scopeWritable}
+        title={scopeWritable ? undefined : WRITE_BLOCK_HINT}>{createLabel}</Button>}>
+      <SearchInput testId="rnd-samples-search" className="sm:!w-44" placeholder="Cari nomor atau judul" value={q} onChange={setQ} />
+      <SaringHp testId="rnd-samples-saring" aktif={[statusFilter, type, lineFilter, minRevision].filter(Boolean).length} onReset={() => { resetFilters(); setType(""); setLineFilter(""); }}>
+        <FilterSelect testId="rnd-samples-status" ariaLabel="Status sample" value={statusFilter} onChange={(v) => setStatusFilter(v || "")} options={statusOptions} />
+        <FilterSelect testId="rnd-samples-filters" ariaLabel="Jenis sampling" value={type} onChange={(v) => setType(v || "")} options={typeOptions} />
+        {gallery && <FilterSelect testId="rnd-samples-purpose" ariaLabel="Tujuan sample" value={galleryPurpose} onChange={setGalleryPurpose} options={PURPOSE_OPTIONS} />}
+        <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="rnd-samples" allowed={currentUser?.allowed_line_codes} testId="rnd-samples-line-filter" />
+        <FilterSelect testId="rnd-samples-revision-filter" ariaLabel="Revisi" value={minRevision} onChange={(v) => setMinRevision(v || "")}
+          options={REVISION_FILTER_OPTIONS.map((o) => ({ key: o.value, label: o.label }))} />
+      </SaringHp>
+      {tambahan}
+      {gallery && meta.notes && <HelpTip testId="rnd-samples-type-notes" text={cleanRndNote(meta.notes)} label={`Tentang ${typeLbl.toLowerCase() || "jenis ini"}`} />}
+    </ListToolbar>
+  );
+
   return (
     <div data-testid="rnd-samples-view" data-mode={mode} className="view-container">
       <PageHeader title={<span data-testid="rnd-samples-title">{TITLE[purpose] || "Sample R&D"}</span>}
@@ -190,23 +210,9 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
 
       {/* L-01: satu bilah tab (cara menampilkan); semua yang lain adalah saringan dalam satu bilah. */}
       <PageTabs testId="rnd-samples-tabs" value={mode} onChange={setMode} tabs={SAMPLE_MODES} ariaLabel="Tampilan sample" />
-      <ListToolbar testId="rnd-samples-toolbar" count={<><span data-testid="rnd-samples-kpi-total">{filtered.length}</span> permintaan</>}
-        actions={canCreate && <Button jenis="utama" icon={Plus} testId="rnd-sample-create-button" onClick={() => setShowForm(true)} disabled={!scopeWritable}
-          title={scopeWritable ? undefined : WRITE_BLOCK_HINT}>{createLabel}</Button>}>
-        <SearchInput testId="rnd-samples-search" className="sm:!w-44" placeholder="Cari nomor atau judul" value={q} onChange={setQ} />
-        <SaringHp testId="rnd-samples-saring" aktif={[statusFilter, type, lineFilter, minRevision].filter(Boolean).length} onReset={() => { resetFilters(); setType(""); setLineFilter(""); }}>
-          <FilterSelect testId="rnd-samples-status" ariaLabel="Status sample" value={statusFilter} onChange={(v) => setStatusFilter(v || "")} options={statusOptions} />
-          <FilterSelect testId="rnd-samples-filters" ariaLabel="Jenis sampling" value={type} onChange={(v) => setType(v || "")} options={typeOptions} />
-          {gallery && <FilterSelect testId="rnd-samples-purpose" ariaLabel="Tujuan sample" value={galleryPurpose} onChange={setGalleryPurpose} options={PURPOSE_OPTIONS} />}
-          <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="rnd-samples" allowed={currentUser?.allowed_line_codes} testId="rnd-samples-line-filter" />
-          <FilterSelect testId="rnd-samples-revision-filter" ariaLabel="Revisi" value={minRevision} onChange={(v) => setMinRevision(v || "")}
-            options={REVISION_FILTER_OPTIONS.map((o) => ({ key: o.value, label: o.label }))} />
-        </SaringHp>
-      </ListToolbar>
-      {gallery && meta.notes && <p className="mb-2 text-fs-14 text-kn-text-2" data-testid="rnd-samples-type-notes">{cleanRndNote(meta.notes)}</p>}
-
+      {!gallery && bilah()}
       {gallery ? (
-        <SampleGalleryPanel rows={filtered} code={type} label={typeLbl} loading={loading} emptyNode={emptyNode} onOpen={openSample} />
+        <SampleGalleryPanel rows={filtered} code={type} label={typeLbl} loading={loading} emptyNode={emptyNode} onOpen={openSample} bilah={bilah} />
       ) : mode === "list" ? (
         <SampleListTable rows={filtered} types={types} onOpen={(id) => openSample(id)} ujiUlang={purpose === "revalidation"} semuaPT={!selectedEntity || selectedEntity === "all"}
           loading={loading} filtered={hasFilter} onReset={resetFilters} empty={kosong} />

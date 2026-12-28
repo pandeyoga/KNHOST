@@ -74,11 +74,7 @@ export default function MakloonClaimRecapView({ selectedEntity }) {
   return (
     <section className="view-container" data-testid="makloon-claim-recap">
       <PageHeader icon={Scale} title={<span data-testid="recap-title">Kinerja Mitra Makloon</span>}
-        help="Skor mitra (hasil dibanding target, klaim, dan hasil proses) lalu rekap susut, piutang klaim, dan potongan tagihan tiap mitra dalam satu periode."
-        actions={denied ? null : <>
-          <IconButton icon={RefreshCw} label="Muat ulang" testId="recap-reload" onClick={load} disabled={busy} />
-          <Button icon={Download} testId="recap-download-xlsx" onClick={download} sibuk={busy}>Unduh Excel</Button>
-        </>} />
+        help="Skor mitra (hasil dibanding target, klaim, dan hasil proses) lalu rekap susut, piutang klaim, dan potongan tagihan tiap mitra dalam satu periode." />
       {/* Skor mitra dirender sesudah rekap dimuat sekali (urutan muat stabil; 403 rekap tetap menampilkan skor). */}
       {loadedOnce && (
         <MakloonPartnerScorePanel selectedEntity={selectedEntity} focusPartner={focusPartner}
@@ -90,7 +86,10 @@ export default function MakloonClaimRecapView({ selectedEntity }) {
           susut makloon. Skor mitra di atas tetap bisa dipakai.
         </p>
       ) : (<>
-      <ListToolbar testId="recap-saringan">
+      <ListToolbar testId="recap-saringan" actions={<>
+        <IconButton icon={RefreshCw} label="Muat ulang" testId="recap-reload" onClick={load} disabled={busy} />
+        <Button icon={Download} testId="recap-download-xlsx" onClick={download} sibuk={busy}>Unduh Excel</Button>
+      </>}>
         <DateRangeFilter testId="recap" start={from} end={to} startTestId="recap-from" endTestId="recap-to"
           onChange={({ start, end }) => { setFrom(start); setTo(end); setOffset(0); }} />
         <FilterSelect testId="recap-partner" ariaLabel="Mitra makloon" value={partner} onChange={(v) => { setPartner(v || ""); setOffset(0); }}

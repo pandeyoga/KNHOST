@@ -6,6 +6,7 @@ import EmptyState from "../../components/EmptyState";
 import PaginationBar from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
+import { ListToolbar } from "../../components/ListToolbar";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { formatCurrency } from "../../utils/formatters";
 import { actorLabel } from "../../utils/actorLabel";
@@ -81,14 +82,13 @@ export function ApprovalLogSection({ rows = [], onlyViolations, onToggleViolatio
   const d = useDaftarLokal(rows, null, { pageSize: 10, reset: String(onlyViolations) });
   return (
     <section className="mt-6">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-fs-14 font-semibold text-kn-text">Jejak persetujuan</h3>
+      <ListToolbar judul="Jejak persetujuan">
         <label className="flex min-h-touch items-center gap-2 text-fs-13 text-kn-text sm:min-h-0">
           <input type="checkbox" checked={onlyViolations} data-testid="my-approvals-log-violations"
             onChange={(e) => onToggleViolations(e.target.checked)} />
           Hanya percobaan yang ditolak
         </label>
-      </div>
+      </ListToolbar>
       <ResponsiveTable testId="my-approvals-log" columns={KOLOM_JEJAK} rows={d.pageRows} what="jejak"
         empty={<EmptyState compact testId="my-approvals-log-state" title="Belum ada jejak keputusan." />}
         footer={rows.length > 10 && (

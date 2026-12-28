@@ -12,7 +12,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useTabTerlihat from "../hooks/useTabTerlihat";
-import { daftarTempatTab } from "../hooks/useTempatTab";
+import { daftarTempatTab, daftarUjungBilah, useUjungBilah } from "../hooks/useTempatTab";
 
 const TabButton = ({ t, active, onSelect }) => (
   <button
@@ -36,6 +36,12 @@ export const HubTabs = (props) => {
   return atas ? createPortal(<Bilah {...props} />, atas) : <Bilah {...props} />;
 };
 
+/** Isian atau tombol yang berlaku untuk semua tab menu: duduk di ujung kanan bilah tabnya, atau di tempatnya bila bilahnya tidak ada. */
+export function DiUjungBilah({ children }) {
+  const ujung = useUjungBilah();
+  return ujung ? createPortal(children, ujung) : children;
+}
+
 function Bilah({ hubId, tabs, activeView, onSelect }) {
   const barRef = useRef(null);
   useTabTerlihat(barRef, ".tab-button.active", activeView, tabs?.length);
@@ -53,6 +59,7 @@ function Bilah({ hubId, tabs, activeView, onSelect }) {
   const activeSection = (tabs.find((t) => t.view === activeView) || {}).section || "";
   return (
     <nav className="hub-tabs-wrap no-print" aria-label="Tab menu">
+      <div className="kn-tab-baris">
       <div ref={barRef} data-testid={`hub-tabs-${hubId}`} className="tab-bar hub-tabs">
         {sections.map((s, i) => (
           <span key={s.name || "_"} className="hub-tabs-section" title={s.name || undefined}
@@ -61,6 +68,8 @@ function Bilah({ hubId, tabs, activeView, onSelect }) {
             {s.tabs.map((t) => <TabButton key={t.view} t={t} active={t.view === activeView} onSelect={onSelect} />)}
           </span>
         ))}
+      </div>
+      <div ref={daftarUjungBilah} className="kn-tab-aksi" />
       </div>
       {activeSection && sections.length > 1 && (
         <p className="hub-tabs-caption" data-testid={`hub-section-caption-${hubId}`}>{activeSection}</p>

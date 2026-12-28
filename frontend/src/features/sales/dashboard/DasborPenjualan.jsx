@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { Kotak } from "../../../components/Kotak";
 import ExportMenu from "../../../components/ExportMenu";
 import { useAppNav } from "../../../context/AppNavContext";
 import { API } from "../../../services/apiClient";
@@ -128,7 +129,7 @@ function TidakDihitung({ d, onBuka }) {
   const isi = (d.tidak_dihitung || []).filter((x) => x.jumlah > 0);
   if (!isi.length) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-13 text-kn-text-2" data-testid="penjualan-tidak-dihitung">
+    <div className="kn-toolbar text-fs-13 text-kn-text-2" data-testid="penjualan-tidak-dihitung">
       <span>Tidak dihitung:</span>
       {isi.map((x) => (
         <Button key={x.kunci} jenis="teks" kecil onClick={() => onBuka(x)} testId={`penjualan-sebab-${x.kunci}`}>
@@ -141,10 +142,10 @@ function TidakDihitung({ d, onBuka }) {
 
 function ArtiAngka({ d }) {
   return (
-    <footer className="border-t border-kn-divider pt-3 text-fs-12 text-kn-text-2" data-testid="penjualan-arti">
+    <Kotak judul="Arti angkanya" kelasIsi="grid gap-1 text-fs-13 text-kn-text-2" testId="penjualan-arti">
       <p><b>Pesanan:</b> {d.definisi.pesanan}</p>
       <p><b>Terkirim:</b> {d.definisi.terkirim}{d.nominal_tampil && d.sample_terkirim ? ` Termasuk sample berbayar ${rupiah(d.sample_terkirim)}.` : ""}</p>
       {d.data.siap && d.data.per && <p>Data sampai {formatDateTime(d.data.per)}.</p>}
-    </footer>
+    </Kotak>
   );
 }
