@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""C5 — pesanan berjalan yang akan tertahan begitu versi "syarat bayar di semua jalur" dipasang. HANYA MEMBACA.
+
+    python scripts/lapor_pesanan_akan_tertahan.py                    # semua PT, hanya yang baru tertahan karena versi ini
+    python scripts/lapor_pesanan_akan_tertahan.py --pt ent_x         # satu PT
+    python scripts/lapor_pesanan_akan_tertahan.py --semua            # juga yang hari ini memang sudah tertahan
+    python scripts/lapor_pesanan_akan_tertahan.py --csv daftar.csv   # sekaligus disimpan sebagai berkas
+
+Isinya: nomor, pelanggan, PT, sebabnya, telat berapa hari, dan sudah di gudang atau belum, supaya Finance bisa menagih atau menyiapkan izinnya
+lebih dulu. Dijalankan dengan kode versi BARU terhadap basis data yang masih dipakai versi lama (`MONGO_URL`, `DB_NAME`; cukup akun baca).
+Penilaiannya fungsi yang sama dengan pintunya (`dispatch_payment_gate.evaluate`, `credit_gate.evaluate`); saldonya dihitung dari dokumen tanpa
+disimpan, dan setiap tulisan ke basis data ditolak skrip ini. Menjalankannya pada DATA NYATA = keputusan pemilik (`00_ATURAN_EKSEKUSI.md` §6).
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import csv
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "backend"))
+
+KOLOM = ("nomor", "pelanggan", "pt", "sebab", "telat_hari", "di_gudang", "jalan_keluar", "baru")
+JUDUL = {"nomor": "Nomor", "pelanggan": "Pelanggan", "pt": "PT", "sebab": "Sebabnya", "telat_hari": "Telat (hari)", "di_gudang": "Di gudang",
+         "jalan_keluar": "Jalan keluarnya", "baru": "Baru"}
+DI_GUDANG = {"confirmed": "sudah", "partially_picked": "sudah, sebagian diambil", "picked": "sudah, siap dikirim", "partially_shipped": "sudah, sebagian terkirim"}
+TULISAN = ("insert_one", "insert_many", "update_one", "update_many", "replace_one", "delete_one", "delete_many", "find_one_and_update",
+           "find_one_and_replace", "find_one_and_delete", "bulk_write", "create_index", "create_indexes", "drop", "rename")
+
+
+def tolak_tulisan(koleksi: Any) -> None:
+    """Semua tulisan lewat koleksi basis data ini gagal, dari kode mana pun."""
+    def gagal(nama):
+        def _(*_a, **_k):
+            raise RuntimeError(f"Skrip ini hanya membaca; `{nama}` ditolak.")
+        return _
+    for nama in TULISAN:
+        setattr(type(koleksi), nama, gagal(nama))
+
+
+async def lapor(pt: str = "", semua: bool = False) -> List[Dict[str, Any]]:
+    """Baris menurut `KOLOM`, yang paling lama telat dulu. `semua=False`: hanya yang hari ini belum tertahan."""
+    from db import db
+    from services import credit_gate as cg
+    from services import customer_balance_service as cbs
+    from services import dispatch_payment_gate as dpg
+    from services.fulfillment_status import PRE_FULFILL
+    from services.group_partner_service import entity_short
+    from services.syarat_kirim import BAYAR, KREDIT, JUDUL as SEBAB
+    q: Dict[str, Any] = {"status": {"$in": [*(PRE_FULFILL - {"draft"}), *DI_GUDANG]}, "order_type": {"$ne": "sample"}, **({"entity_id": pt} if pt else {})}
+    nama_pt = {e["id"]: entity_short(e) async for e in db.business_entities.find({}, {"_id": 0})}
+    saldo: Dict[tuple, Dict[str, Any]] = {}
+    cache: Dict[str, Any] = {}
+    out = []
+    for so in await db.sales_orders.find(q, {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None):
+        belum = so["status"] in PRE_FULFILL
+        pasangan = (so.get("customer_id") or "", so.get("entity_id") or "")
+        if pasangan not in saldo:
+            saldo[pasangan] = cbs.with_days(await cbs.compute(*pasangan)) or {}
+        bayar = (await dpg.evaluate(so, cache))["blocked"]
+        kredit = await cg.evaluate(customer_id=pasangan[0], entity_id=pasangan[1], checkpoint=cg.LEPAS_GUDANG if belum else cg.SURAT_JALAN, order=so,
+                                   saldo=saldo[pasangan])
+        alasan = [r["code"] for r in kredit["reasons"] if r["result"] in (cg.TAHAN, cg.TOLAK)] if kredit["result"] in (cg.TAHAN, cg.TOLAK) else []
+        if so.get("credit_hold") and not alasan:
+            alasan = [r.get("code") for r in (so.get("credit_hold_info") or {}).get("reasons") or []] or [KREDIT]
+        if not bayar and not alasan:
+            continue
+        # Hari ini: pesanan CBD/DP biasa sudah menunggu bayar sebelum ke gudang, dan surat jalannya sudah ditahan; pesanan khusus langsung disiapkan.
+        baru = bool(alasan and not so.get("credit_hold")) or bool(bayar and belum and so.get("source_special_order_id"))
+        if not baru and not semua:
+            continue
+        jalan = (["pesanan ini dibayar, atau izin kirim tanpa lunas"] if bayar else []) + (
+            ["blokirnya dibuka"] if "BLOKIR_MANUAL" in alasan else ["tagihan telatnya dibayar, atau izin kredit"] if alasan else [])
+        out.append({"nomor": so.get("number") or so["id"], "pelanggan": so.get("customer_name") or "", "pt": nama_pt.get(pasangan[1], pasangan[1]),
+                    "sebab": ", ".join(([SEBAB[BAYAR]] if bayar else []) + [SEBAB.get(k, SEBAB[KREDIT]) for k in alasan]),
+                    "telat_hari": kredit["overdue"].get("days", 0) if "TELAT" in alasan else 0,
+                    "di_gudang": "belum, menunggu barang" if so["status"] == "waiting_stock" else "belum" if belum else DI_GUDANG[so["status"]],
+                    "jalan_keluar": "; ".join(jalan), "baru": "ya" if baru else "tidak"})
+    return sorted(out, key=lambda r: (r["baru"] != "ya", -r["telat_hari"], r["pt"], r["pelanggan"], r["nomor"]))
+
+
+async def jalankan(argv=None) -> int:
+    p = argparse.ArgumentParser(description="Pesanan berjalan yang akan tertahan syarat bayar sesudah versi C5 dipasang (hanya membaca).")
+    p.add_argument("--pt", default="", help="id satu PT")
+    p.add_argument("--semua", action="store_true", help="juga yang hari ini memang sudah tertahan")
+    p.add_argument("--csv", default="", help="simpan juga ke berkas ini")
+    a = p.parse_args(argv)
+    from db import db
+    tolak_tulisan(db.sales_orders)
+    rows = await lapor(a.pt, a.semua)
+    if a.csv:
+        with open(a.csv, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow([JUDUL[k] for k in KOLOM])
+            w.writerows([[r[k] for k in KOLOM] for r in rows])
+    lebar = {k: max(len(JUDUL[k]), *(len(str(r[k])) for r in rows)) if rows else len(JUDUL[k]) for k in KOLOM}
+    for r in [JUDUL, *rows]:
+        print("  ".join(str(r[k]).ljust(lebar[k]) for k in KOLOM).rstrip())
+    di = sum(r["di_gudang"].startswith("sudah") for r in rows)
+    print(f"\n{len(rows)} pesanan, {len({r['pelanggan'] for r in rows})} pelanggan · belum di gudang {len(rows) - di} · sudah di gudang {di}. Tidak ada yang ditulis.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(jalankan()))

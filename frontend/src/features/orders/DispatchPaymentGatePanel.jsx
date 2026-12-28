@@ -134,9 +134,17 @@ export default function DispatchPaymentGatePanel({ orderId, currentUser, onChang
       {order?.pay_hold?.due_at && (
         <p className="text-fs-12 font-semibold text-kn-warning-text" data-testid={`${testPrefix}-batas`}>{teksBatas(order.pay_hold.due_at)}</p>
       )}
-      {canReport && (
-        <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`${testPrefix}-lapor-open`}
-                onClick={() => setLapor(true)}>Lapor bayar</button>
+      {(canReport || canReceipt) && (
+        <div className="flex flex-wrap gap-2">
+          {canReport && (
+            <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`${testPrefix}-lapor-open`}
+                    onClick={() => setLapor(true)}>Lapor bayar</button>
+          )}
+          {canReceipt && (
+            <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`${testPrefix}-receipt-open`}
+                    onClick={() => setPaying(true)}>{cashOnly ? "Terima tunai" : "Terima pembayaran"} ({formatCurrency(gate.shortfall)})</button>
+          )}
+        </div>
       )}
       {lapor && (
         <LaporBayarDialog order={order} shortfall={gate.shortfall} camera={camera} onClose={() => setLapor(false)}
@@ -146,10 +154,6 @@ export default function DispatchPaymentGatePanel({ orderId, currentUser, onChang
         <PayReportList reports={reports.items} canDecide={canDecide && reports.bisa_putuskan !== false}
                        canCreate={can(perms, "payment_report", "create") && reports.bisa_lapor !== false}
                        onChanged={() => { loadReports(); load(); onChanged?.(); }} />
-      )}
-      {canReceipt && (
-        <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`${testPrefix}-receipt-open`}
-                onClick={() => setPaying(true)}>{cashOnly ? "Terima tunai" : "Terima pembayaran"} ({formatCurrency(gate.shortfall)})</button>
       )}
       {paying && (
         <ReceivePaymentModal customerId={customerId} customerName={customerName} preselectOrderId={orderId} cashOnly={cashOnly}
