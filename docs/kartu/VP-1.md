@@ -79,6 +79,8 @@ Semua di `services/varian_pemasok_service.py` kecuali disebut lain. "Artikel ber
 | VP-4, VP-5, VP-8 | `pastikan(artikel_id, warna, mutu, pemasok_id, actor=, entity_id=, asal=)` | `{produk, dibuat}`. `warna` = kode pilihan ("sama dengan warna …") atau `{label: …}` untuk warna baru; tidak pernah dicocokkan dari namanya. Aman dipanggil bersamaan |
 | VP-5 | `artikel_dari_pemasok(identitas)` | Saringan artikel yang punya varian dari pemasok ini, artikel lama dan baru |
 | VP-5 | `cari(artikel_id, kode_warna, mutu, identitas)` | Varian yang sudah ada, atau kosong |
+| Semua | `artikel.pemasok[].awalan` | Kode varian pemasok itu sebelum nomor warna (`CT-WV26000004-L-GST`); dipakai kotak cari (`kode_produk_service.cabang_kode_artikel`, `untuk_dicari`) |
+| VP-4, VP-5 | `kode_produk_service.pemasok_kembar`, `satukan_identitas` (VP-2) | Perusahaan yang sama di buku PT lain: satu identitas, satu kode, satu varian |
 
 Yang perlu diketahui pemakainya:
 * **VP-3**: `variants.js` masih menggabung varian menurut isi labelnya, dan label dua pemasok memang sama. Penggabungan itu harus diganti `kelompok_jual` sebelum sakelarnya menyala.

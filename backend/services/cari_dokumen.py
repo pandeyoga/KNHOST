@@ -99,7 +99,7 @@ async def id_barang(teks: str, dasar: Optional[Dict[str, Any]] = None, actor: Op
 
 async def kueri_induk(teks: str, dasar: Optional[Dict[str, Any]] = None, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Saringan `product_templates` dari kotak cari: nama atau kode induk seperti terlihat pelaku."""
-    from services.kode_produk_service import cabang_kode_artikel, cocok_cari_produk
+    from services.kode_produk_service import cabang_kode_artikel, cocok_cari_produk, untuk_dicari
     teks, dasar = teks.strip(), dasar or {}
     if not teks:
         return dasar
@@ -108,8 +108,8 @@ async def kueri_induk(teks: str, dasar: Optional[Dict[str, Any]] = None, actor: 
     if not tersembunyi:
         return q
     return merge_query(dasar, {"id": {"$in": [
-        t["id"] async for t in db.product_templates.find(q, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1, "kode_lama": 1})
-        if cocok_cari_produk({"sku": t.get("sku_prefix"), "name": t.get("name"), "kode_lama": t.get("kode_lama")}, teks, tersembunyi)]}})
+        t["id"] async for t in db.product_templates.find(q, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1, "kode_lama": 1, "pemasok": 1})
+        if cocok_cari_produk(untuk_dicari(t), teks, tersembunyi)]}})
 
 
 async def seperti_terlihat(rows: List[Dict[str, Any]], actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:

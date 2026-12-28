@@ -263,8 +263,9 @@ Key Fields:
   #   sumbu hanya color & grade (400 SUMBU_TIDAK_DIDUKUNG). Induk format lama (KNWVN…, TMP-…) tetap sampai diganti kodenya.
   #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
   #   VP-1 (U01, 28 Des 2026) — artikel yang pemasoknya di varian: sku_prefix PENDEK {PT}-{KAT}{YY}{NNNNNN}, kode_baru: true (indeks unik `uq_kode_artikel`),
-  #   pemasok[] {identitas, supplier_id, nama, kode, asal, nomor, sejak} (nomor = versi_pemasok; hanya ditulis varian_pemasok_service.daftarkan), tanpa
-  #   supplier_id/supplier/origin. Lahir hanya bila `katalog.pemasok_kedua` PT pendaftarnya menyala; artikel lama dipindahkan alat VP-2. Batas 300 warna.
+  #   pemasok[] {identitas, supplier_id, nama, kode, asal, nomor, awalan, sejak} (nomor = versi_pemasok; hanya ditulis varian_pemasok_service.daftarkan), tanpa
+  #   supplier_id/supplier/origin. Pindahan dari kode panjang: kode sebelumnya di `kode_lama[]`, nilai sebelumnya di koleksi `pindah_pemasok` {id, artikel, batch,
+  #   sebelum, sesudah} (per artikel & varian; hanya dibaca alat pembaliknya, dihapus sesudah dibalik). Lahir hanya bila `katalog.pemasok_kedua` PT pendaftarnya menyala; artikel lama dipindahkan alat VP-2. Batas 300 warna.
   #   KODE Task 4 — ganti kode produk LAMA di tempat (services/kode_migrasi_service.py, scripts/ganti_kode_produk.py
   #   --rencana | --terapkan --rencana FILE --backup-ok): product_id tetap; induk diberi sku_prefix baru, kode_lama[]
   #   (kode artikel lama), pt_pendaftar, category, origin, supplier_id/supplier, sumbu color/grade saja,
@@ -4543,6 +4544,8 @@ Key Fields:
   id, code (format: SUP-NNNNN), name, npwp, pic_name, phone, email, address,
   city, goods_type (jenis barang), payment_term_code, lead_time_days (Depth #3),
   entity_id, notes, status, created_by, created_at, updated_at
+  identitas_bersama string? VP-2 — perusahaan yang sama di buku beberapa PT: id baris pemasok yang utama; identitas & kode singkatnya satu untuk semuanya
+    (`kode_produk_service.satukan_identitas`/`lepaskan_identitas`; `POST /suppliers {sama_dengan}`, `PATCH /suppliers/{id} {sama_dengan}`; calonnya `GET /suppliers/kembar`).
   kode_singkat (KODE) — kode pemasok 3 karakter A–Z0–9 di kode produk baru (`KF-WV26000001-L-ABC`); diisi admin.
     Unik PER IDENTITAS (KODE Task 6, P-10/R-15): identitas = `grp:<group_entity_id>` untuk salinan pemasok grup
     (`sup_grp_<tuan>_<mitra>`, satu PT mitra = satu pemasok di semua buku PT), selain itu id baris
@@ -4593,6 +4596,18 @@ Aturan:      klaim identitas lain → 409 berpesan nama pemasok lain. Dilepas ha
              tidak memakai kodenya, > 600 detik `KLAIM_BASI_DETIK`) dan membuat klaim untuk kode yang dipakai tepat satu
              identitas. Pengganti indeks unik per baris `suppliers.uq_kode_singkat` (dibuang; kini `ix_kode_singkat` non-unik).
 ⚠️ JANGAN BUAT koleksi klaim kode pemasok kedua (mis. `supplier_code_claims`, `kode_pemasok_klaim`) — pakai koleksi ini.
+```
+
+### pindah_pemasok  [VP-2 IMPLEMENTED — nilai sebelum artikel dipindahkan ke kode pendek, 28 Des 2026]
+```
+Collection:  pindah_pemasok     (tanpa endpoint; hanya `services/varian_pemasok_migrasi.py`)
+Key Fields:
+  _id, id      string   id artikel (`product_templates`) atau id varian (`products`)
+  artikel      string   id artikelnya
+  batch        string   satu jalan alat (`vpm_…`)
+  A, B         object   dokumen artikel: langkah A (pemasok ke varian) dan B (kode dipendekkan) {at, sebelum, sesudah, selesai, kode}
+  sebelum, sesudah      dokumen varian: isian yang ditulis, sebelum dan sesudahnya
+Aturan:      ditulis SEBELUM dokumennya diubah; dihapus sesudah artikelnya dibalik. Bila dihapus sebelum itu, artikelnya tidak bisa dibalik lagi oleh alatnya.
 ```
 
 ### supplier_price_lists

@@ -1274,7 +1274,11 @@ async def terapkan(berkas: Any, *, backup_ok: bool, aktor: str = "skrip ganti_ko
                                       "keterangan": " · ".join(dict.fromkeys(a["ket"]))})
     for a in siap:
         try:
-            hasil["diterapkan"].append(await _terapkan_artikel(a, batch, aktor))
+            selesai = await _terapkan_artikel(a, batch, aktor)
+            hasil["diterapkan"].append(selesai)
+            from services import varian_pemasok_migrasi as vpm, varian_pemasok_service as vps
+            if await vps.dibuka(a["pt_id"]):   # VP-2 — PT yang artikelnya boleh dari beberapa pemasok langsung memakai bentuk barunya
+                selesai["kode_pendek"] = (await vpm.pindahkan(a["id"], batch=batch, aktor=aktor))["kode_baru"]
         except Exception as exc:  # noqa: BLE001 — satu artikel gagal tidak menghentikan yang lain; tercatat & bisa diulang
             d = getattr(exc, "detail", None)
             hasil["gagal"].append({"induk_id": a["id"], "kode_lama": a["kode_lama"],

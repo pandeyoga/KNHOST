@@ -163,6 +163,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "special_order_convert_to_so": "services.special_order_service:lanjutkan_jadi_pesanan",
     "putus_rekening": "services.bank_account_change_service:lanjutkan",
     "makloon_kiriman": "services.makloon_kiriman_service:lanjutkan_kiriman",   # KB-06, lewat kedatangannya
+    **{a: "services.varian_pemasok_migrasi:lanjutkan" for a in ("pindah_pemasok_varian", "pindah_pemasok_varian_balik")},   # VP-2
 }
 #: G7-T2 — kunci yang melepasnya merusak data begitu langkah tertentu tertulis: pemeriksanya mengembalikan sebabnya (kosong =
 #: boleh dilepas). Hanya untuk aksi yang punya pelanjut.

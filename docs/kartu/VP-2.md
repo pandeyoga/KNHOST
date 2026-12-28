@@ -1,0 +1,91 @@
+# Kartu pekerjaan: memindahkan artikel yang sudah ada ke bentuk "satu artikel, beberapa pemasok"
+
+> Paket VP-2 dari `docs/gelombang-besar/SPEK_VARIAN_PEMASOK.md` §1.6 sampai §1.8 (U01, V3). Alat saja; **belum dijalankan di data nyata**.
+
+## 1. Pekerjaannya
+id: `artikel.pindah_ke_kode_pendek` (alat, bukan tombol) dan `pemasok.samakan_antar_pt`
+Kejadian usahanya: artikel yang sudah ada (CERUTY Gistex `CT-WV26000004-L-GST`) disiapkan supaya pemasok kedua bisa masuk tanpa mengubah kode varian, label, atau stoknya.
+
+## 2. Sudah ada?
+Perintah yang dijalankan: `python scripts/guardrails/verify_pintu_pekerjaan.py --cari kode`
+Yang ditemukan dan mengapa bukan pekerjaan yang sama: `ganti_kode_produk.py` mengganti kode format LAMA dan mengubah kode variannya. Alat ini memendekkan kode artikel format baru
+dan tidak mengubah kode varian. Mesin salinan kodenya dipakai bersama (`kode_migrasi_service._salinan_induk`, potret sebelum, pemulihan).
+
+## 3. Pintu resminya
+Fungsi di server: `services/varian_pemasok_migrasi.py` (`susun_rencana`, `terapkan`, `pindahkan`, `balikkan`, `hitungan`); pemasok antar-PT `services/kode_produk_service.py:satukan_identitas`.
+Layar yang mengisi formulirnya: tidak ada untuk pemindahan (skrip `backend/scripts/varian_pemasok.py`); untuk pemasok baru, form Pemasok menawarkannya (`features/purchasing/PemasokSama.jsx`).
+
+## 4. Siapa lagi yang memanggil
+Alat ganti kode lama (`kode_migrasi_service.terapkan`): di PT yang sakelarnya menyala, artikel yang baru diganti kodenya langsung dipindahkan ke bentuk ini. Penyapu pekerjaan terhenti:
+meneruskan artikel yang prosesnya mati. Komputer, HP, alat pindai, Pusat Persetujuan, lonceng, Tanya KN, impor: tidak ada.
+
+## 5. Yang ikut berubah
+Kode artikel (`sku_prefix`), dan salinannya di kain dasar artikel dan barang lain serta tarif insentif tingkat artikel: ikut berubah, ikut kembali saat dibalik.
+Isian pemasok di varian: ditambah. Kode varian, nama, harga, roll, saldo, tag, label, antrean cetak, nomor dokumen, PO, jurnal: tidak disentuh (dihitung sebelum dan sesudah, INV-VP-02).
+Cetakan dan dokumen lama tetap menulis kode varian yang sama. Kode artikel lama tetap bisa dicari (`kode_lama`).
+
+## 6. Cara membatalkannya
+Lewat: `varian_pemasok.py --batalkan ID --backup-ok`, satu per satu.
+Yang dikembalikan: semua isian artikel dan variannya persis seperti semula, termasuk waktu ubahnya, dan salinan kodenya. Varian baru dari pemasok yang sama yang lahir sesudah pemindahan disesuaikan ke
+bentuk lama. Ditolak bila sudah ada varian dari pemasok kedua. Dua pemasok yang disamakan bisa dilepas selama belum ada barangnya.
+
+## 7. Cara lama yang ditutup di perubahan yang sama
+Tidak ada cara lama. Artikel berkode format lama (`KNKNT0008`) tidak disentuh sampai kodenya diganti.
+
+## 8. Angka yang terpengaruh
+Tidak ada. Pembandingnya INV-VP-02 di alatnya sendiri: roll dan panjangnya per barang, PT, gudang, dan status; nilai roll per PT; saldo semua akun buku besar; isi mutasi, lot, tag, saldo stok; kode, nama, dan harga barang;
+nomor semua dokumen bernomor.
+
+## 9. Jalur tidak lancar
+Dibatalkan: bagian 6. Ditolak: artikel bermasalah dilewati dan disebut sebabnya (`MASALAH`), tidak ada yang ditulis. Baru sebagian: artikel dikerjakan satu per satu, yang selesai tetap berlaku.
+Diubah belakangan: harga atau warna yang diubah sesudah pemindahan tetap bertahan saat dibalik (`test_dibalik_sesudah_ada_varian_baru_dari_pemasok_yang_sama`).
+Dua orang bersamaan: `test_dua_jalan_bersamaan`; penyimpanan barang di artikel yang sedang dipindahkan ditolak sebentar oleh kuncinya.
+Mati di tengah: `test_mati_di_setiap_tulisan_lalu_dilanjutkan` mematikan prosesnya sebelum setiap tulisan, maju dan mundur, lalu menjalankannya lagi; hasilnya sama dengan yang tidak pernah mati. Tanpa dijalankan ulang, penyapu
+meneruskannya (`test_penyapu_meneruskan_yang_mati`).
+Stok berubah di tengah (roll terjual): berhenti dan artikelnya kembali sendiri (`test_stok_berubah_di_tengah_dibalik_sendiri`).
+Data lama: kode varian tanpa akhiran mutu, varian nonaktif, pemasok grup, PO yang pemasoknya diketik, barang khusus `MTO-`, artikel tanpa varian: ada di datanya. Bulan sudah ditutup: tidak ada jurnal.
+
+## 10. Yang belum pasti
+Keputusan yang diambil dan bisa diubah pemilik:
+1. **Beda hitungan seluruh data → semua artikel di jalan itu dibalik.** Alatnya tidak pernah menyentuh stok, jadi beda berarti gudang sedang bekerja saat alat berjalan. Membaliknya tidak menghilangkan apa pun; jalankan
+   lagi saat gudang tutup.
+2. **Yang dibandingkan lebih banyak dari §1.8**: semua akun buku besar, bukan hanya persediaan, dan semua nomor dokumen.
+3. **Barang campur dihitung dari PO yang sah dan Barang Masuk Manual yang terposting.** Pemasok yang diketik dianggap sama bila namanya sama dengan pemasok barangnya.
+4. **Dua baris pemasok disamakan oleh orang, satu per satu.** Nama atau NPWP sama hanya menjadi tawaran. Kode yang sudah dipakai barang tidak bisa diganti, jadi baris itu yang harus menjadi yang utama; bila kedua kodenya
+   sudah dipakai, keduanya tetap dua pemasok.
+5. **Tawaran "perusahaan yang sama" di form Pemasok hanya muncul di PT yang sakelarnya menyala**, dan hanya untuk pemasok baru. Yang sudah ada disamakan lewat alat (`--tautkan`), sebaiknya sebelum sakelarnya dinyalakan.
+6. **Nilai sebelum dipindahkan disimpan di koleksi sendiri (`pindah_pemasok`)**, bukan di barang dan artikelnya, supaya tidak ikut terkirim ke layar. Bila koleksi itu dihapus, artikelnya tidak bisa dibalik lagi.
+7. **Kotak cari artikel tetap mengenal kode pemasok** ("GST", "-L-") dan kode artikel yang lama. Bagi yang tidak boleh melihat pemasok, keduanya tidak menemukan apa pun, sama seperti sebelumnya.
+8. **Artikel mirip**: jenis kain, tahap, dan satuannya sama, lalu nama yang satu termuat di nama yang lain atau kemiripannya 86% ke atas. Daftarnya boleh kepanjangan; yang menentukan MD.
+
+Yang keliru atau kurang di spesifikasi:
+* §1.8 langkah A "pemeriksa kembar tidak mengenalinya selagi setengah jalan" benar, tetapi tidak terjadi: semua penyimpan varian memakai kunci artikel yang sama.
+* Teks pemasok di satu barang bisa diganti lewat API tanpa mengganti kodenya. Sesudah dipindahkan, teksnya disamakan dengan pemasok artikelnya, dan menggantinya ditolak.
+
+Belum dikerjakan di sini: kode cadangan `000` untuk stok yang pemasoknya tidak diketahui (§1.6d; dipakai opname dan pendaftaran awal, jadi bersama VP-5), dan pemasok berbeda per baris varian di alat ganti kode lama
+(sekarang satu pemasok per artikel; varian dari pemasok lain ditambahkan sesudahnya).
+
+## 11. Cara memakainya (atas perintah pemilik)
+```bash
+bash deploy/backup.sh                                                    # cadangan dulu, saat gudang tidak bekerja
+python backend/scripts/varian_pemasok.py --rencana --keluaran /tmp/vp    # baca rencana.xlsx; selesaikan yang bermasalah; serahkan lembar "Artikel mirip" ke MD
+python backend/scripts/varian_pemasok.py --tautkan UTAMA SALINAN --backup-ok     # untuk pemasok antar-PT yang memang sama
+python backend/scripts/varian_pemasok.py --terapkan --artikel ID --backup-ok     # satu artikel dulu, lihat hasilnya di Induk & Varian
+python backend/scripts/varian_pemasok.py --terapkan --backup-ok --keluaran /tmp/vp
+python scripts/verify_data_integrity.py --only varian_pemasok
+```
+Sakelarnya baru dinyalakan sesudah VP-3, VP-4, dan VP-5 terpasang. Selama masih mati, artikel yang dibuat sesudah pemindahan lahir berkode panjang; jalankan `--terapkan` sekali lagi sebelum sakelarnya dinyalakan.
+
+## 12. Bukti di salinan data contoh
+Data contoh ditambah tiruan opname 22 Des (CERUTY Gistex `CT-WV26000004-L-GST`, 29 warna, 213 roll, tanpa harga beli) dan empat artikel yang dibuat lewat aplikasi: 8 artikel, 46 varian,
+243 roll. Tidak ada data nyata yang dibaca atau ditulis.
+
+| Langkah | Hasil |
+|---|---|
+| `--rencana` | 280 koleksi sama persis, tidak ada yang ditulis |
+| `--terapkan` | 8 dipindahkan, 0 gagal; hitungan INV-VP-02 sama persis. Yang berubah hanya `products` (46), `product_templates` (8), catatan audit, dan `pindah_pemasok` (54) |
+| `--terapkan` sekali lagi | 8 dilewati; semua koleksi sama persis |
+| `--batalkan` kedelapannya | Semua koleksi sama persis dengan sebelum dipindahkan, kecuali catatan audit |
+| Sakelar masih mati, 31 langkah tulis sesudah pemindahan | Jawaban dan dokumen yang lahir sama, termasuk impor Barang Masuk Manual dan CSV. Yang beda: mengganti teks pemasok satu barang kini ditolak |
+| Sakelar masih mati, 1.595 jawaban baca sesudah pemindahan | Yang berubah hanya kode artikelnya yang menjadi pendek, isian pemasoknya, dan contoh pemakaian kode di halaman pemasok. Sepuluh jawaban lain berisi umur dalam menit atau hari, jam cetak, dan jumlah catatan, yang memang berganti tiap jalan |
+

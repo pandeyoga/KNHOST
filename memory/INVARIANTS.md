@@ -424,3 +424,9 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `services/kode_produk_service.py` dan `frontend/src/utils/polaKode.js`. Pemeriksa: `scripts/guardrails/verify_varian_pemasok.py` (kode) dan
   `varian_pemasok_service.periksa_data` lewat `scripts/verify_data_integrity.py --only varian_pemasok` (data). Uji: `tests_mem/test_VP1_varian_pemasok.py`,
   `tests/test_bp_VP1_varian_pemasok_serentak.py` (MongoDB asli), `catalog/__tests__/VarianPemasok.test.jsx`.
+- **INV-VP-02 — memindahkan artikel ke kode pendek tidak mengubah stok, nilai, atau nomor apa pun** (VP-2, 28 Des 2026). Alatnya menghitung sendiri sebelum dan
+  sesudah, per artikel dan untuk seluruh data (`varian_pemasok_migrasi.hitungan`: roll dan panjangnya per barang, PT, gudang, status; nilai roll per PT; saldo
+  semua akun; mutasi, lot, tag, label, antrean cetak; kode, nama, harga barang; semua nomor dokumen). Beda satu saja: berhenti dan dibalik. Satu artikel dikerjakan di
+  dalam kuncinya, aman diulang, dan yang mati di tengah diteruskan. Dibalik kembali persis selama belum ada varian dari pemasok kedua. Kain yang mirip hanya didaftar
+  (V3). Alat: `backend/scripts/varian_pemasok.py`; di data nyata hanya atas perintah pemilik, sesudah cadangan. Uji: `tests/test_bp_VP2_migrasi_mongo.py` (MongoDB
+  asli, dimatikan sebelum setiap tulisan), `tests_mem/test_VP2_pemasok_antar_pt.py`.

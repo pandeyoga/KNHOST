@@ -311,6 +311,8 @@ async def create_template(data: Dict[str, Any], actor_name: str) -> Dict[str, An
         doc["sku_prefix"] = await kps.kode_artikel_baru(**arg)
     except kps.KodeBelumLengkap as exc:   # master berubah di antara pemeriksaan dan konsumsi
         raise galat_kode_kurang(exc) from exc
+    for e in doc.get("pemasok") or []:   # VP-1 — pemasok pertama dari impor: kodenya baru lengkap sesudah nomor artikel terbit
+        e["awalan"] = vps.awalan(doc, e["asal"], e["kode"])
     await db.product_templates.insert_one(doc)
     out = safe_doc(doc)
     out["domain_warnings"] = check["warnings"]
@@ -592,12 +594,14 @@ async def _induk_terlihat(search: str, actor, manage: bool, filters, kolom):
     if teks:
         rx = {"$regex": re.escape(teks), "$options": "i"}
         q = {"$and": [q, {"$or": [{"name": rx}, {"category": rx}, *kps.cabang_kode_artikel(teks)]}]}
-        kolom = {*kolom, "name", "category", "sku_prefix", "kode_lama"}
-    rows = [t async for t in db.product_templates.find(q, {"_id": 0, "id": 1, **{k: 1 for k in kolom}}).sort([("created_at", -1), ("id", 1)])]
+        kolom = {*kolom, "name", "category", "sku_prefix"}
+    bantu = ("kode_lama", "pemasok") if teks else ()   # hanya untuk mencocokkan, tidak ikut dikembalikan
+    rows = [t async for t in db.product_templates.find(q, {"_id": 0, "id": 1, **{k: 1 for k in (*kolom, *bantu)}}).sort([("created_at", -1), ("id", 1)])]
     tersembunyi = await hidden_for_user(actor) if teks else set()
     if tersembunyi:
         rows = [t for t in rows if teks.lower() in str(t.get("category") or "").lower()
-                or cocok_cari_produk({"sku": t.get("sku_prefix"), "name": t.get("name"), "kode_lama": t.get("kode_lama")}, teks, tersembunyi)]
+                or cocok_cari_produk(kps.untuk_dicari(t), teks, tersembunyi)]
+    rows = [{k: v for k, v in t.items() if k not in bantu} for t in rows] if bantu else rows
     if not manage:   # tanpa izin kelola, induk tanpa varian terlihat tidak ditampilkan
         punya = set(await db.products.distinct("template_id", visible_query(actor, {"template_id": {"$nin": [None, ""]}})))
         rows = [t for t in rows if t["id"] in punya]

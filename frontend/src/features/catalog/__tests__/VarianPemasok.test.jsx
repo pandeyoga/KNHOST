@@ -101,6 +101,19 @@ test("Buat kombinasi untuk pemasok kedua: semua warna belum ada, nomor warnanya 
   expect(mockPost.mock.calls[0][1]).toMatchObject({ supplier_id: "sup_gzf", asal: "impor" });
 });
 
+test("dua pemasok, belum dipilih: tidak menulis 'sudah ada' dari pemasok campuran, tombolnya meminta pemasok", async () => {
+  const SRT = { identitas: "sup_srt", supplier_id: "sup_srt", nama: "Suritex", kode: "SRT", asal: "lokal", nomor: 2 };
+  await tampil(<GenerateVariants template={artikel({ pemasok_lain_boleh: true, pemasok: [GST, SRT],
+    variants: [varian("GST", "L", "sup_gst", "HITAM", 1, 1, "Gistex"), varian("SRT", "L", "sup_srt", "MAUVE", 2, 2, "Suritex")] })} onClose={() => {}} onDone={() => {}} />);
+  expect(q("generate-count").textContent).toBe("Pilih pemasoknya dulu");
+  expect(q("generate-preview-0")).toBeNull();
+  await act(async () => q("generate-submit").click());
+  expect(q("generate-error").textContent).toBe("Pilih pemasok varian ini.");
+  await pilih("generate-pemasok", "sup_srt");
+  expect(q("generate-count").textContent).toBe("1 kombinasi baru· 1 sudah ada");
+  expect(q("generate-preview-sku-0").textContent).toBe(`${KODE}-L-SRT-001-A`);
+});
+
 test("artikel yang belum punya varian: pemasok wajib dipilih dulu", async () => {
   await tampil(<GenerateVariants template={artikel({ pemasok: [], variants: [] })} onClose={() => {}} onDone={() => {}} />);
   await act(async () => q("generate-submit").click());

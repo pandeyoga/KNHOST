@@ -226,7 +226,8 @@ async def test_sakelar_mati_artikel_pendek_hanya_satu_pemasok(klien, kepala_admi
 async def test_pemasok_yang_tercatat_tanpa_varian_bukan_pemasok_pertama(klien, kepala_admin, db, master):
     """Server mati sesudah pemasoknya tercatat, sebelum variannya ditulis: tidak mengunci artikel ke pemasok yang tidak punya barang."""
     tpl = await _artikel(klien, kepala_admin, "VP1 E")
-    e = {"identitas": SRT, "supplier_id": SRT, "nama": "Suritex", "kode": "SRT", "asal": "lokal", "nomor": 1, "sejak": "2026-12-28T00:00:00+00:00"}
+    e = {"identitas": SRT, "supplier_id": SRT, "nama": "Suritex", "kode": "SRT", "asal": "lokal", "nomor": 1, "awalan": f"{tpl['sku_prefix']}-L-SRT",
+         "sejak": "2026-12-28T00:00:00+00:00"}
     await db.product_templates.update_one({"id": tpl["id"]}, {"$set": {"pt_pendaftar": ST, "pemasok": [e]}})
     v = await _varian(klien, kepala_admin, tpl["id"], supplier_id=GST)
     assert {p["versi_pemasok"] for p in v.values()} == {2}
@@ -300,6 +301,27 @@ async def test_daftar_artikel_menurut_pemasok_dan_kode_lama(klien, kepala_admin,
     await db.product_templates.update_one({"id": tpl["id"]}, {"$set": {"kode_lama": [f"{tpl['sku_prefix']}-I-GZF"]}})
     r = await klien.get("/api/product-templates", headers=kepala_admin, params={"search": f"{tpl['sku_prefix']}-I-GZF"})
     assert [t["id"] for t in r.json()] == [tpl["id"]], "kode artikel sebelum dipendekkan tetap menemukan artikelnya"
+
+
+async def test_artikel_pendek_tetap_ketemu_lewat_kode_pemasoknya(klien, kepala_admin, akun, sesi, db, master):
+    """"GST" dan kode artikel yang dulu tetap menemukan artikel Gistex sesudah kodenya dipendekkan. Sales tetap tidak bisa memakai kotak cari untuk menebak pemasok."""
+    tpl = await _artikel(klien, kepala_admin, "VP1 A")
+    await _varian(klien, kepala_admin, tpl["id"], supplier_id=GST)
+    penuh = f"{tpl['sku_prefix']}-L-GST"
+    assert (await db.product_templates.find_one({"id": tpl["id"]}))["pemasok"][0]["awalan"] == penuh
+    await db.product_templates.update_one({"id": tpl["id"]}, {"$set": {"kode_lama": [penuh]}})
+    sales = await sesi(await akun("sales", entitas=(KF,)), entitas=KF)
+
+    async def cari(h, teks):
+        r = await klien.get("/api/product-templates", headers=h, params={"search": teks})
+        assert r.status_code == 200, r.text
+        return tpl["id"] in {t["id"] for t in (r.json() if isinstance(r.json(), list) else r.json()["items"])}
+    for teks in ("GST", "-L-GST", penuh, penuh.lower(), f'"{penuh}"', tpl["sku_prefix"]):
+        assert await cari(kepala_admin, teks), teks
+    assert not await cari(kepala_admin, "SRT")
+    assert await cari(sales, tpl["sku_prefix"])
+    for teks in ("GST", "-L-GST", "-L-", penuh, penuh.lower(), f'"{penuh}"', f" {penuh} "):
+        assert not await cari(sales, teks), teks
 
 
 async def test_nomor_urut_artikel_membaca_kode_pendek(db, master):

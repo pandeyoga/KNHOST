@@ -490,11 +490,17 @@ def pola_cari_luas(teks: str) -> str:
 
 
 def cabang_kode_artikel(teks: str) -> list:
-    """Cabang `$or` kotak cari artikel menurut kodenya: kode sekarang (longgar), atau — untuk artikel yang kodenya sudah
-    dipendekkan (VP-1) — kode sebelumnya, sama persis. Hasilnya disaring lagi `cocok_cari_produk` untuk pelaku yang sebagian
-    kodenya disamarkan."""
-    return [{"sku_prefix": {"$regex": pola_cari_luas(teks), "$options": "i"}},
-            {**(kueri_kode_lama(teks) or {"kode_lama": None}), "pemasok": {"$exists": True}}]
+    """Cabang `$or` kotak cari artikel menurut kodenya: kode sekarang (longgar), dan untuk artikel yang pemasoknya di varian
+    (VP-1) juga awalan kode variannya per pemasok (`CT-WV26000004-L-GST`, jadi "GST" tetap menemukan artikel Gistex) atau kode
+    sebelumnya, sama persis. Hasilnya disaring lagi `cocok_cari_produk` untuk pelaku yang sebagian kodenya disamarkan."""
+    rx = {"$regex": pola_cari_luas(teks), "$options": "i"}
+    return [{"sku_prefix": rx}, {"pemasok.awalan": rx}, {**(kueri_kode_lama(teks) or {"kode_lama": None}), "pemasok": {"$exists": True}}]
+
+
+def _kode_rahasia(teks: str, hidden: Set[str]) -> bool:
+    """Kode lengkap yang memuat asal/pemasok, diketik pelaku yang tidak boleh melihatnya: mencocokkannya membenarkan tebakannya."""
+    d = urai_kode(str(teks or "").strip().upper())
+    return bool(d and d["asal"] and sku_terlihat(teks.strip().upper(), hidden) != teks.strip().upper())
 
 
 def cocok_cari_produk(produk: Optional[Dict[str, Any]], teks: str, hidden: Set[str]) -> Optional[str]:
@@ -507,10 +513,10 @@ def cocok_cari_produk(produk: Optional[Dict[str, Any]], teks: str, hidden: Set[s
     t = str(teks or "").strip()
     if not t or not produk:
         return None
-    if cocok_kode_lama(produk, t):
+    if cocok_kode_lama(produk, t) and not ("awalan" in produk and _kode_rahasia(t, hidden)):   # kode lama ARTIKEL memuat pemasoknya
         return LEWAT_KODE_LAMA
     rx = re.compile(search_pattern(t), re.IGNORECASE)
-    if rx.search(sku_terlihat(produk.get("sku"), hidden)):
+    if any(rx.search(sku_terlihat(k, hidden)) for k in (produk.get("sku"), *(produk.get("awalan") or []))):
         return "sku"
     if rx.search(nama_terlihat(produk, hidden)):
         return "name"
@@ -529,6 +535,12 @@ def nama_terlihat(produk: Dict[str, Any], hidden: Set[str]) -> str:
     va = produk.get("variant_attrs") if isinstance(produk.get("variant_attrs"), dict) else {}
     grades = {str(g).strip() for g in (produk.get("grade"), va.get("grade"), fv._grade_of(produk)) if str(g or "").strip()}
     return fv._strip_name(nama, grades, set(hidden)) if grades else nama
+
+
+def untuk_dicari(tpl: Dict[str, Any]) -> Dict[str, Any]:
+    """Artikel dalam bentuk yang dibaca `cocok_cari_produk`."""
+    return {"sku": tpl.get("sku_prefix"), "name": tpl.get("name"), "kode_lama": tpl.get("kode_lama"),
+            "awalan": [e.get("awalan") for e in tpl.get("pemasok") or [] if e.get("awalan")]}
 
 
 async def produk_lewat_kode(teks: str) -> Optional[Dict[str, Any]]:
@@ -703,7 +715,7 @@ async def rampungkan_kode_pemasok(prep: Dict[str, Any], kode: str) -> list:
     q = {**_q_identitas(prep["identitas"]), "kode_singkat": {"$ne": kode}}
     salinan = set(prep.get("salinan") or [])
     ikut = [s["id"] async for s in db.suppliers.find(q, {"_id": 0, "id": 1}) if s["id"] in salinan]
-    if prep["identitas"].startswith("grp:"):
+    if prep["identitas"].startswith("grp:") or salinan:
         await db.suppliers.update_many(q, {"$set": {"kode_singkat": kode, "updated_at": now_iso()}})
     for k in prep.get("lama") or []:
         await lepas_klaim_kode_pemasok(k, prep["identitas"])
@@ -714,6 +726,97 @@ async def batalkan_kode_pemasok(prep: Optional[Dict[str, Any]], kode: str) -> No
     """Tulisan baris gagal sesudah `siapkan_kode_pemasok` → klaim yang baru dibuat dilepas."""
     if prep and prep.get("klaim_baru"):
         await lepas_klaim_kode_pemasok(kode, prep["identitas"])
+
+
+# ─── VP-2: satu perusahaan di buku beberapa PT ───────────────────────────────────────────────────────────────────────
+_BENTUK_USAHA = {"PT", "CV", "UD", "PD", "TBK", "FIRMA", "MR", "MRS"}
+
+
+def nama_usaha_baku(nama: Any) -> str:
+    """Nama perusahaan untuk DIBANDINGKAN: huruf besar, tanpa tanda baca dan bentuk usaha ("PT. Gistex" = "GISTEX")."""
+    return " ".join(k for k in re.sub(r"[^A-Z0-9 ]", " ", str(nama or "").upper()).split() if k not in _BENTUK_USAHA)
+
+
+def npwp_baku(npwp: Any) -> str:
+    angka = re.sub(r"\D", "", str(npwp or ""))
+    return angka if angka.strip("0") else ""
+
+
+async def pemasok_kembar(nama: Any, npwp: Any, entity_id: str, kecuali: str = "") -> list:
+    """Pemasok bernama atau ber-NPWP sama di buku PT LAIN, satu baris per identitas: calon perusahaan yang sama. Hanya membaca;
+    orang yang menentukan (nama sama belum tentu perusahaan sama)."""
+    n, w = nama_usaha_baku(nama), npwp_baku(npwp)
+    sendiri = identitas_pemasok(await db.suppliers.find_one({"id": kecuali}, _PROJ_IDENTITAS)) if kecuali else ""
+    rows = [s async for s in db.suppliers.find({"group_entity_id": {"$in": [None, ""]}, "id": {"$ne": kecuali}, "status": {"$ne": "inactive"}},
+                                               {**_PROJ_IDENTITAS, "npwp": 1})]
+    cocok = [s for s in rows if str(s.get("entity_id") or "") != str(entity_id or "") and identitas_pemasok(s) != sendiri
+             and ((n and nama_usaha_baku(s.get("name")) == n) or (w and npwp_baku(s.get("npwp")) == w))]
+    return wakil_per_identitas(cocok)
+
+
+def _tolak(kode: str, pesan: str) -> HTTPException:
+    return HTTPException(status_code=409, detail={"code": kode, "message": pesan})
+
+
+async def _boleh_satu_identitas(utama: Optional[Dict[str, Any]], pt_salinan: str) -> str:
+    if not utama:
+        raise HTTPException(status_code=404, detail={"code": "PEMASOK_TIDAK_ADA", "message": "Pemasok yang disamakan tidak ditemukan."})
+    if utama.get("group_entity_id"):
+        raise _tolak("PEMASOK_GRUP", f"{utama.get('name')} adalah PT grup sendiri, dan salinannya sudah memakai satu kode bersama.")
+    if str(utama.get("entity_id") or "") == str(pt_salinan or ""):
+        raise _tolak("PT_SAMA", f"{utama.get('name')} sudah ada di buku PT yang sama. Pakai baris itu, jangan membuat yang kedua.")
+    return identitas_pemasok(utama)
+
+
+async def salinan_baru(utama_id: str, entity_id: str) -> Dict[str, Any]:
+    """Isian pemasok BARU di PT `entity_id` yang perusahaannya sama dengan `utama_id` di PT lain → `{identitas_bersama, kode_singkat}`."""
+    utama = await db.suppliers.find_one({"id": utama_id}, _PROJ_IDENTITAS)
+    ident = await _boleh_satu_identitas(utama, entity_id)
+    return {"identitas_bersama": ident, "kode_singkat": str(utama.get("kode_singkat") or "")}
+
+
+async def satukan_identitas(utama_id: str, salinan_id: str) -> Dict[str, Any]:
+    """Dua baris pemasok di buku PT berbeda = satu perusahaan: baris `salinan_id` memakai identitas dan kode singkat `utama_id`, sehingga
+    barangnya menjadi satu varian, bukan dua (spesifikasi §0 nomor 5). Kode salinan yang SUDAH dipakai kode barang tidak bisa
+    diganti → 409; tukar urutannya bila yang utama belum dipakai. Aman diulang."""
+    utama = await db.suppliers.find_one({"id": utama_id}, _PROJ_IDENTITAS)
+    salinan = await db.suppliers.find_one({"id": salinan_id}, _PROJ_IDENTITAS)
+    if not salinan or salinan.get("group_entity_id"):
+        raise _tolak("PEMASOK_GRUP" if salinan else "PEMASOK_TIDAK_ADA", "Pemasok yang akan disamakan harus pemasok biasa yang ada di master.")
+    ident = await _boleh_satu_identitas(utama, salinan.get("entity_id"))
+    lama = identitas_pemasok(salinan)
+    kode_u, kode_s = str(utama.get("kode_singkat") or ""), str(salinan.get("kode_singkat") or "")
+    if lama == ident:
+        return {"identitas": ident, "kode_singkat": kode_u, "berubah": []}
+    dipakai = await contoh_pemakai("pemasok", salinan_id) or str((await db.product_templates.find_one(
+        {"pemasok.identitas": lama}, {"_id": 0, "sku_prefix": 1}) or {}).get("sku_prefix") or "")
+    if dipakai and kode_s != kode_u:
+        raise _tolak("IDENTITAS_SUDAH_DIPAKAI", (
+            f"Kode {kode_s} milik {salinan.get('name')} sudah dipakai kode barang {dipakai}, jadi tidak bisa diganti. Bila {utama.get('name')} belum punya kode "
+            "barang, jadikan yang ini sebagai yang utama."))
+    kode = kode_u or kode_s
+    if kode and not kode_u:   # kodenya pindah pemilik lebih dulu, supaya tidak sempat direbut pemasok lain
+        await db[KOLEKSI_KLAIM].update_one({"_id": kode, "identitas": lama}, {"$set": {"identitas": ident}})
+        await klaim_kode_pemasok(kode, ident)
+        await db.suppliers.update_many(_q_identitas(ident), {"$set": {"kode_singkat": kode, "updated_at": now_iso()}})
+    anggota = [r["id"] for r in await salinan_identitas(lama)]
+    await db.suppliers.update_many({"id": {"$in": anggota}}, {"$set": {"identitas_bersama": ident, "kode_singkat": kode, "updated_at": now_iso()}})
+    if kode_s and kode_s != kode:
+        await lepas_klaim_kode_pemasok(kode_s, lama)
+    return {"identitas": ident, "kode_singkat": kode, "berubah": anggota}
+
+
+async def lepaskan_identitas(salinan_id: str) -> Dict[str, Any]:
+    """Kebalikan `satukan_identitas`: barisnya menjadi pemasok sendiri lagi, tanpa kode singkat (kodenya milik yang utama). Ditolak bila
+    sudah ada barang yang memakai baris ini."""
+    s = await db.suppliers.find_one({"id": salinan_id}, _PROJ_IDENTITAS)
+    if not s or not s.get("identitas_bersama"):
+        raise _tolak("BUKAN_SALINAN", "Pemasok ini tidak sedang disamakan dengan pemasok PT lain.")
+    barang = await db.products.find_one({"supplier_id": salinan_id, "sku": {"$regex": f"^[A-Z]{{2}}-[A-Z]{{2}}\\d{{8}}{_POLA_ASAL_SUP}-"}}, {"_id": 0, "sku": 1})
+    if barang:
+        raise _tolak("IDENTITAS_SUDAH_DIPAKAI", f"Barang {barang['sku']} sudah tercatat dari pemasok ini, jadi tidak bisa dipisahkan lagi.")
+    await db.suppliers.update_one({"id": salinan_id}, {"$set": {"kode_singkat": "", "updated_at": now_iso()}, "$unset": {"identitas_bersama": ""}})
+    return {"id": salinan_id, "identitas": salinan_id}
 
 
 async def kode_bersama_grup() -> Dict[str, str]:
