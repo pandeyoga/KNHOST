@@ -43,6 +43,7 @@ class SupplierContractCreate(BaseModel):
     aux_fees: List[ContractAuxFee] = Field(default_factory=list)
     min_charge: MoneyDecimal = Field(0, ge=0)
     currency: str = "IDR"
+    price_includes_ppn: Optional[bool] = None   # PP-07 — kontrak harga beli: harganya sudah termasuk PPN? None = pengaturan PT saat dicatat
     # ── Standar proses (D-05) & toleransi selisih (D-09) ───────────────────
     shrinkage_pct: QtyDecimal = Field(0, ge=0, le=100)
     tolerance_pct: OptQtyDecimal = Field(None, ge=0, le=100)
@@ -73,6 +74,7 @@ class SupplierContractPatch(BaseModel):
     ppi: Optional[QtyDecimal] = Field(None, ge=0)
     aux_fees: Optional[List[ContractAuxFee]] = None
     min_charge: Optional[MoneyDecimal] = Field(None, ge=0)
+    price_includes_ppn: Optional[bool] = None
     shrinkage_pct: Optional[QtyDecimal] = Field(None, ge=0, le=100)
     tolerance_pct: Optional[QtyDecimal] = Field(None, ge=0, le=100)
     reset_tolerance: Optional[bool] = None   # L01 — kembali ke kebijakan global (null)

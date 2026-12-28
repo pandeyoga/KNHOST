@@ -1,15 +1,18 @@
 /**
  * ExpenseBillParts (G4-C VB-2, T10) — bagian rincian TAGIHAN BIAYA (pemasok non-produk) di `VendorBillDetailPanel`:
  *  · ExpenseBillLines — baris uraian + akun beban + nilai (tanpa barang, qty, harga PO);
- *  · ExpenseBillAttachments — lampiran faktur: lihat (izin lihat), unggah saat draf (`expense_bill.update`,
- *    `POST /expense-bills/{id}/attachments`). Berkas dimuat lewat axios (`AttachmentGallery`), tanpa token di URL.
+ *  · ExpenseBillAttachments — lampiran bukti SEMUA jenis tagihan (PP-12): lihat (izin lihat), unggah dan hapus selama belum disahkan
+ *    (`POST /vendor-bills/{id}/attachments`, izin per jenis di server). Berkas dimuat lewat axios (`AttachmentGallery`), tanpa token di URL.
  */
 import { useRef, useState } from "react";
 import { Paperclip, Upload } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
+import { API } from "../../services/apiClient";
+import { askConfirm } from "../../services/confirmService";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import AttachmentGallery from "../../components/AttachmentThumb";
 import apiErrorText from "../../utils/apiError";
+import useIntentKey from "../../hooks/useIntentKey";
+import { hapusBukti, niatBerkas, unggahBukti } from "./aksiTagihan";
 import { Angka, KakiTotal } from "../finance/tabelUang";
 
 export const tagihanBiaya = (bill) => bill?.bill_type === "expense";
@@ -34,12 +37,13 @@ export function ExpenseBillLines({ bill }) {
 
 export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
   const input = useRef(null);
+  const intent = useIntentKey("vb-bukti");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const list = (bill?.attachments || []).filter((a) => a && a.id && !a.is_deleted);
-  const items = list.map((a) => ({ url: `${API}/expense-bills/${bill.id}/attachments/${a.id}`, filename: a.filename,
+  const items = list.map((a) => ({ url: `${API}/vendor-bills/${bill.id}/attachments/${a.id}`, filename: a.filename,
     content_type: a.content_type }));
-  const bolehUnggah = canUpload && bill?.status === "draft";
+  const bolehUnggah = canUpload && (bill?.status === "draft" || (!tagihanBiaya(bill) && bill?.status === "pending_approval"));
 
   async function unggah(e) {
     const file = e.target.files?.[0];
@@ -47,12 +51,21 @@ export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
     if (!file) return;
     setBusy(true); setErr("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      await axios.post(`${API}/expense-bills/${bill.id}/attachments`, fd);
+      await intent.send(niatBerkas(bill.id, file), (k) => unggahBukti(bill.id, file, k));
       onUploaded?.();
     } catch (ex) {
       setErr(apiErrorText(ex, "Lampiran belum bisa diunggah."));
+    } finally { setBusy(false); }
+  }
+
+  async function hapus(_it, i) {
+    if (busy || !(await askConfirm({ title: `Hapus lampiran ${list[i].filename || "ini"}?`, confirmLabel: "Hapus", danger: true }))) return;
+    setBusy(true); setErr("");
+    try {
+      await intent.send({ bill: bill.id, hapus: list[i].id }, (k) => hapusBukti(bill.id, list[i].id, k));
+      onUploaded?.();
+    } catch (ex) {
+      setErr(apiErrorText(ex, "Lampiran belum bisa dihapus."));
     } finally { setBusy(false); }
   }
 
@@ -70,7 +83,7 @@ export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
       </div>
       {err && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid="eb-attachment-error">{err}</p>}
       <div className="mt-1.5">
-        <AttachmentGallery items={items} showName testId="eb-attachment" emptyText="Belum ada lampiran." />
+        <AttachmentGallery items={items} showName testId="eb-attachment" emptyText="Belum ada lampiran." onHapus={bolehUnggah ? hapus : null} />
       </div>
     </div>
   );

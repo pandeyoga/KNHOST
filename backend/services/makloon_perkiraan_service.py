@@ -128,16 +128,17 @@ async def biaya_per_satuan(product_id: str, qty: float, *, entity_id: str, kontr
 
 
 async def _harga_po(rows: List[Dict[str, Any]]) -> Dict[tuple, float]:
-    """{(po_id, product_id): harga per satuan dasar} baris PO terbuka (harga dokumen × qty dokumen ÷ qty dasar)."""
+    """{(po_id, product_id): harga per satuan dasar} baris PO terbuka (harga neto dokumen × qty dokumen ÷ qty dasar; `po_pricing`)."""
+    from services.po_pricing import KOLOM, po_line_net_unit_price
     ids = sorted({r["doc_id"] for r in rows if r.get("doc_id")})
     out: Dict[tuple, float] = {}
     if not ids:
         return out
-    async for po in db.purchase_orders.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "items": 1}):
+    async for po in db.purchase_orders.find({"id": {"$in": ids}}, {**KOLOM, "id": 1}):
         for it in po.get("items") or []:
             q_doc = float(it.get("quantity", it.get("qty", 0)) or 0)
             base = float(it.get("quantity_base") or it.get("base_quantity") or 0) or q_doc
-            harga = float(it.get("unit_price", it.get("price", 0)) or 0)
+            harga = po_line_net_unit_price(po, product_id=it.get("product_id") or "") or float(it.get("unit_price") or 0)
             if base > 0 and it.get("product_id"):
                 out[(po["id"], it["product_id"])] = harga * q_doc / base
     return out

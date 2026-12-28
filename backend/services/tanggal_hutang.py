@@ -15,7 +15,7 @@ from db import db
 
 #: Isian tagihan yang dibutuhkan `tanggal_hutang` (untuk pemanggil yang memakai proyeksi).
 KOLOM = {"_id": 0, "id": 1, "bill_type": 1, "bill_date": 1, "bill_number": 1, "posted_at": 1, "ap_mode": 1,
-         "invoice_matched_at": 1}
+         "invoice_matched_at": 1, "tanggal_buku": 1}
 
 
 def tanggal(nilai: Any) -> str:
@@ -40,7 +40,7 @@ def _tanpa_jurnal(bill: Dict[str, Any]) -> str:
         return tanggal(bill.get("bill_date")) or tanggal(bill.get("posted_at"))
     if bill.get("bill_type") == "makloon_service" and bill.get("ap_mode") == "saat_faktur":
         return tanggal(bill.get("invoice_matched_at")) or tanggal(bill.get("posted_at"))
-    return tanggal(bill.get("posted_at")) or tanggal(bill.get("bill_date"))
+    return tanggal(bill.get("tanggal_buku")) or tanggal(bill.get("posted_at")) or tanggal(bill.get("bill_date"))
 
 
 async def tanggal_hutang(bills: List[Dict[str, Any]]) -> Dict[str, str]:

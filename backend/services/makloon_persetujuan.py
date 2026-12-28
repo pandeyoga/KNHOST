@@ -195,7 +195,8 @@ async def tahan_langkah(order: Dict[str, Any], seq: int, perbuatan: str) -> None
         await tolak_bila_menunggu(order, perbuatan)
 
 
-async def jasa_kontrak(order: Dict[str, Any], step: Dict[str, Any], *, hasil: float, bahan: float, roll: int = 0, lain: Any = None) -> Optional[float]:
+async def jasa_kontrak(order: Dict[str, Any], step: Dict[str, Any], *, hasil: float, bahan: float, roll: int = 0, lain: Any = None,
+                       warna: int = 0, ulang: int = 0) -> Optional[float]:
     """Jasa langkah menurut kontraknya sekarang (atau tarif satuannya bila tanpa kontrak), yang dipakai menagih saat hasilnya
     diterima. Bisa lebih besar daripada rencananya: ongkos di order diketik lebih rendah, tarif kontraknya naik, atau hasilnya
     lebih banyak. `lain` = bahan pembantu. None = borongan, atau belum bisa dihitung."""
@@ -209,7 +210,7 @@ async def jasa_kontrak(order: Dict[str, Any], step: Dict[str, Any], *, hasil: fl
     ketikan = {} if kontrak else {"tariff_basis": step.get("tariff_basis") or "lumpsum", "tariff_rate": step["tariff_rate"]}
     try:
         tarif = await cs.compute_tariff(product=produk, qty_base=bahan if dari_bahan else hasil, contract=kontrak, override=ketikan, roll_count=roll,
-                                        label=f"step{step.get('seq')}-nilai")
+                                        colors=warna, repeats=ulang, label=f"step{step.get('seq')}-nilai")
     except (cs.ContractError, uomr.UomRuleError):
         return None
     return float(parse_decimal(tarif.get("amount"), 2) + parse_decimal(step.get("aux_cost") if lain is None else lain, 2))

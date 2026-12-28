@@ -15,6 +15,7 @@ import doc_status_registry as kamus
 SETUJUI, PENUHI, KONFIRMASI, AMBIL, KIRIM, FAKTUR = "setujui", "penuhi_stok", "konfirmasi", "ambil", "kirim", "faktur"
 TERIMA, TINDAK, TAGIHAN, PERIKSA, PUTUS_PERIKSA = "terima", "tindak_lanjut", "cocokkan_tagihan", "periksa", "putus_periksa"
 PUTUSKAN, UANG, ULANG, KABARI, TAGIH, TAHU_BATAL = "putuskan", "proses_uang", "ulang", "kabari", "tagih", "tahu_batal"
+ISI_HARGA = "isi_harga"
 
 
 class Kunci(NamedTuple):
@@ -40,7 +41,7 @@ ATURAN: Dict[str, str] = {"ambil_barang": AMBIL, "retur_diperiksa": PERIKSA, "la
                           "faktur_lewat_tempo": TAGIH}
 #: Antrean Meja Saya dan meja kerja peran → pekerjaan barisnya. Tugas gudang dinilai per baris (`_gudang`).
 ANTREAN: Dict[str, str] = {
-    "so_acc": SETUJUI, "po_acc": SETUJUI, "retur_acc": SETUJUI, "so_konfirmasi": KONFIRMASI, "so_ditolak": TAHU_BATAL,
+    "so_acc": SETUJUI, "po_acc": SETUJUI, "retur_acc": SETUJUI, "retur_harga": ISI_HARGA, "so_konfirmasi": KONFIRMASI, "so_ditolak": TAHU_BATAL,
     "po_terima": TERIMA, "retur_terima_qc": PERIKSA,
     "perlu_verifikasi": KONFIRMASI, "siap_dikonfirmasi": KONFIRMASI, "menunggu_manajer": SETUJUI, "perlu_dipenuhi": PENUHI,   # Admin Sales
     "siap_faktur_pajak": FAKTUR, "retur_putus_nilai": PUTUSKAN, "retur_qc2_proses_uang": UANG,                                # Keuangan
@@ -92,6 +93,8 @@ def baris(antrean: str, r: Dict[str, Any]) -> Optional[Kunci]:
         status = str(r.get("status") or "")
         if jenis == "sales_return" and r.get("alur") == "qc2" and status == "approved":
             kerja = UANG
+        elif jenis == "purchase_return" and r.get("alur") == ISI_HARGA:   # PP-07 — tahapnya sama, pekerjaannya mengisi harga dulu
+            kerja = ISI_HARGA
         else:
             kerja = STATUS.get((jenis, status)) or (f"status:{status}" if jenis in kamus.JENIS and status else "")
     else:

@@ -252,6 +252,8 @@ async def partner_options(sample: Dict[str, Any]) -> List[Dict[str, Any]]:
                                            "is_group_entity": 1, "group_entity_short_name": 1}).sort("name", 1):
         if r.get("is_active") is False or r.get("status") in ("inactive", "archived"):
             continue
+        if r.get("group_entity_id") or r.get("partner_kind") == "entity" or r.get("is_group_entity"):   # PP-07 — PT sendiri bukan calon pemasok
+            continue
         out.append({**r, "kind": "supplier", "kind_label": "Pemasok"})
     want = set()
     for k in types_of(sample):
@@ -293,10 +295,11 @@ async def partner_processes(type_code: str, entity_id: str = "") -> List[str]:
 async def _supplier_snapshot(supplier_id: str, kinds: Optional[List[str]] = None,
                              entity_id: str = "") -> Dict[str, str]:
     """Peserta sample: pemasok, atau (MP-T3) mitra makloon yang mengerjakan proses jenis sample-nya."""
-    row = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "name": 1, "vendor_kind": 1})
+    row = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "id": 1, "name": 1, "npwp": 1, "vendor_kind": 1, "partner_kind": 1, "group_entity_id": 1})
     if row:
         from services import vendor_kind as _vk   # G4-C (VB-1) — sampel R&D hanya ke pemasok produk
-        _vk.tolak_bukan_produk(row, "pengiriman sampel R&D")   # G4-C R1 — 409 seragam
+        # PP-07 — dan bukan PT sendiri: dulu PT grup bisa menang, lalu pembeliannya selalu ditolak sesudah harga dikunci ke pelanggan.
+        await _vk.assert_pemasok_produk(row, doc_label="sampel R&D")
         return {"supplier_id": supplier_id, "supplier_name": row.get("name", ""), "partner_kind": "supplier"}
     mk = await db.makloons.find_one({"id": supplier_id}, {"_id": 0, "name": 1, "process_types": 1})
     if not mk:
@@ -1300,7 +1303,7 @@ def _isi_kontrak(cur: Dict[str, Any], decision: Dict[str, Any], prod: Dict[str, 
     """Isi kontrak harga pemenang dari keputusannya. Syaratnya di `decision.contract_pending`; pemasok dan harganya milik keputusannya."""
     syarat = decision.get("contract_pending") or {}
     makloon = decision.get("partner_kind") == "makloon"
-    basis = prod.get("base_unit") or cur.get("unit") or "meter"
+    basis = syarat.get("satuan") or prod.get("base_unit") or cur.get("unit") or "meter"
     if basis not in set(dr.values_of("tariff_basis")):
         basis = "lumpsum"
     if syarat.get("borongan"):
@@ -1503,6 +1506,31 @@ async def bind_decided_samples(spec_id: str, product_id: str, product_sku: str, 
     return n
 
 
+async def _basis_harga(satuan: str, product_id: str, cur: Dict[str, Any]) -> str:
+    """PP-07 — satuan harga yang diketik pemutusnya menjadi satuan kontraknya ("" = tidak diketik, ikut satuan barangnya). Satuan yang
+    tidak bisa dihitung ke satuan barangnya ditolak sebelum apa pun tersimpan: dulu Rp85.000 per kg tersimpan Rp85.000 per yard."""
+    from services import uom_rules_service as uomr
+    per = uomr.normalize_unit(satuan)
+    if not per:
+        return ""
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0}) if product_id else None
+    if not prod:   # SKU-nya belum lahir: gramasi dan lebar dari spesifikasinya
+        spec = await db.md_specs.find_one({"id": cur.get("spec_id") or ""}, {"_id": 0}) or {}
+        prod = {**specs._product_draft({**spec, "base_unit": spec.get("base_unit") or cur.get("unit")}, spec.get("title") or cur.get("title") or "barang ini", "", 0),   # noqa: SLF001
+                "status": "konsep"}
+    dasar = uomr.normalize_unit(prod.get("base_unit") or "meter")
+    if per == dasar:
+        return dasar
+    if per not in set(dr.values_of("tariff_basis")):
+        raise RndError(f"Harga per '{satuan}' belum bisa dipakai di kontrak. Tulis harganya per {dasar}, atau pilih satuan lain dari daftar.")
+    try:
+        await uomr.convert_with_trail(prod, 1, dasar, per)
+    except uomr.UomRuleError as exc:
+        raise RndError(f"Harga per {per} belum bisa dihitung ke {dasar}, satuan barangnya. Lengkapi gramasi dan lebarnya, atau tulis harganya "
+                       f"per {dasar}. Belum ada yang disimpan.") from exc
+    return per
+
+
 async def lanjutkan_putusan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
     """T-31 — putusan pemenang yang prosesnya mati: dijalankan lagi dari awal dengan isian dan pelaku yang tersimpan, di bawah kunci yang sama."""
     from services import niat
@@ -1596,6 +1624,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
             if not isinstance(exc.detail, str):
                 raise
             raise HTTPException(exc.status_code, f"{exc.detail} {saran}") from exc
+    basis_harga = "" if is_makloon else await _basis_harga(payload.get("supplier_uom") or "", product_id, cur)
     # INV-ATOMIC-01 — klaim atomik md_samples (status in_progress|assessed) sebelum warna,
     # kontrak, produk, dan OD disentuh; dua keputusan paralel → satu 409.
     from services import niat as _niat
@@ -1605,7 +1634,8 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
     syarat_kontrak = None
     prod = await db.products.find_one({"id": product_id}, {"_id": 0}) if product_id else None
     if bool(pol.get("auto_contract_on_decide", True)):
-        syarat_kontrak = {"moq": parse_decimal(payload.get("moq")), "lead_time_days": int(payload.get("lead_time_days") or 0),
+        syarat_kontrak = {**({"satuan": basis_harga} if basis_harga else {}), "moq": parse_decimal(payload.get("moq")),   # PP-07 — satuan harga yang diketik ikut ke kontraknya
+                          "lead_time_days": int(payload.get("lead_time_days") or 0),
                           "valid_to": (payload.get("valid_to") or "")[:10],
                           "borongan": is_makloon and (payload.get("tariff_mode") or "").strip().lower() == "borongan"}
         try:   # belum ada yang tersimpan → kunci dilepas, bisa diperbaiki & diulang
@@ -1625,7 +1655,6 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
                     "supplier_uom": (payload.get("supplier_uom") or "").strip(),
                     "supplier_item_name": (payload.get("supplier_item_name") or "").strip(),
                     "supplier_color": (payload.get("supplier_color_name") or payload.get("supplier_color_code") or "").strip(),
-                    "last_price": price,
                     "moq": parse_decimal(payload.get("moq")),
                     "lead_time_days": int(payload.get("lead_time_days") or 0),
                     "notes": f"Dari keputusan sample {cur.get('number')}",

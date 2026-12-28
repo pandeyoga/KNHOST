@@ -10,13 +10,14 @@ import { Receipt } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
+import { PILIHAN_PKP } from "../../purchasing/statusPkp";
 import useSimpanUsang from "../../../hooks/useSimpanUsang";
 import apiErrorText from "../../../utils/apiError";
 import { BELUM_BERUBAH } from "../../../utils/simpanUsang";
 import { useSaatBuka } from "../../../hooks/useSaatBuka";
 import { SupplierBankFields } from "../../purchasing/SupplierBankFields";
 
-const KOSONG = { name: "", npwp: "", pic_name: "", phone: "", email: "", address: "", city: "", goods_type: "",
+const KOSONG = { name: "", npwp: "", status_pkp: "", pic_name: "", phone: "", email: "", address: "", city: "", goods_type: "",
   payment_term_code: "", default_expense_account_code: "", bank: {}, notes: "" };
 
 const isiDari = (v) => ({ ...KOSONG, ...Object.fromEntries(Object.keys(KOSONG).map((k) => [k, v[k] ?? KOSONG[k]])) });
@@ -86,6 +87,10 @@ export default function ExpenseVendorModal({ open, vendor = null, onClose, onSav
         </Field>
         <Field label="NPWP">
           <input className="field" data-testid="expense-vendor-npwp" value={form.npwp} onChange={set("npwp")} />
+        </Field>
+        <Field label="Status PKP">
+          <KNSelect data-testid="expense-vendor-pkp" value={form.status_pkp || ""} className="field" options={PILIHAN_PKP}
+            onValueChange={(v) => setForm((f) => ({ ...f, status_pkp: v || "" }))} />
         </Field>
         <Field label="Akun beban bawaan">
           <KNSelect data-testid="expense-vendor-akun" value={form.default_expense_account_code} className="field"

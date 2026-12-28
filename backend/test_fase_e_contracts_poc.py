@@ -502,9 +502,7 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
 
     # ══════════════════════════════════════════════════════════════════════
     head("TEST 8 — Realisasi SEBAGIAN → PO: jejak kontrak + barang supplier + harga kontrak")
-    r = s.post(f"{API}/purchase-requisitions/{pr_id}/realize-po", json={
-        "supplier_id": SUP_A, "warehouse_id": WH, "line_nos": [1],
-        "notes": f"{MARK} realisasi baris 1"}, timeout=60)
+    r = s.post(f"{API}/purchase-requisitions/realize-many", json={"pr_refs": [{"pr_id": pr_id, "line_nos": [1]}], "supplier_id": SUP_A, "warehouse_id": WH, "notes": f"{MARK} realisasi baris 1"}, timeout=60)
     out = r.json() if r.ok else {}
     po1 = out.get("po") or {}
     if r.ok and "PO-" in po1.get("po_number", "") and len(po1.get("items", [])) == 1:
@@ -535,15 +533,12 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
     else:
         bad(f"Status realisasi PR salah: {prd.get('realization_status')}")
 
-    r = s.post(f"{API}/purchase-requisitions/{pr_id}/realize-po", json={
-        "supplier_id": SUP_A, "warehouse_id": WH, "line_nos": [1]}, timeout=30)
+    r = s.post(f"{API}/purchase-requisitions/realize-many", json={"pr_refs": [{"pr_id": pr_id, "line_nos": [1]}], "supplier_id": SUP_A, "warehouse_id": WH, }, timeout=30)
     ok("Realisasi ULANG baris yang sudah penuh DITOLAK 400 (anti dobel-PO)") \
         if r.status_code == 400 else bad(f"Seharusnya 400, dapat {r.status_code} {r.text[:200]}")
 
     # Realisasi baris 2 (obat celup, supplier B tanpa kontrak aktif → harga est PR)
-    r = s.post(f"{API}/purchase-requisitions/{pr_id}/realize-po", json={
-        "supplier_id": SUP_B, "warehouse_id": WH, "line_nos": [2],
-        "notes": f"{MARK} realisasi baris 2"}, timeout=60)
+    r = s.post(f"{API}/purchase-requisitions/realize-many", json={"pr_refs": [{"pr_id": pr_id, "line_nos": [2]}], "supplier_id": SUP_B, "warehouse_id": WH, "notes": f"{MARK} realisasi baris 2"}, timeout=60)
     out2 = r.json() if r.ok else {}
     po2 = out2.get("po") or {}
     if r.ok and po2.get("po_number"):
@@ -637,8 +632,8 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
     ok("Output langkah akhir ≠ produk PR DITOLAK 400 (jejak kebutuhan→realisasi tak putus)") \
         if r.status_code == 400 else bad(f"Seharusnya 400, dapat {r.status_code} {r.text[:250]}")
 
-    r = s.post(f"{API}/purchase-requisitions/{pr2_id}/realize-po",
-               json={"supplier_id": SUP_A, "warehouse_id": WH}, timeout=30)
+    r = s.post(f"{API}/purchase-requisitions/realize-many",
+               json={"pr_refs": [{"pr_id": pr2_id}], "supplier_id": SUP_A, "warehouse_id": WH}, timeout=30)
     ok("Realisasi ke PO pada PR yang semua barisnya `makloon` DITOLAK 400 dgn pesan jelas") \
         if r.status_code == 400 else bad(f"Seharusnya 400, dapat {r.status_code} {r.text[:250]}")
 
@@ -677,8 +672,8 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
     if pr3.get("status") != "approved":
         rr = s_mgr.post(f"{API}/purchase-requisitions/{pr3_id}/approve", json={}, timeout=30)
         pr3 = rr.json() if rr.ok else pr3
-    r = s.post(f"{API}/purchase-requisitions/{pr3_id}/realize-po",
-               json={"supplier_id": SUP_A, "warehouse_id": WH, "notes": f"{MARK} over budget"},
+    r = s.post(f"{API}/purchase-requisitions/realize-many",
+               json={"pr_refs": [{"pr_id": pr3_id}], "supplier_id": SUP_A, "warehouse_id": WH, "notes": f"{MARK} over budget"},
                timeout=60)
     if budget_made and rules_set:
         ok("PO hasil realisasi PR DITOLAK 400 karena melampaui anggaran (R6.3 konsisten)") \
@@ -694,8 +689,8 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
     if budget_id:
         s.delete(f"{API}/finance/budgets/{budget_id}", timeout=30)
     await db.budgets.delete_many({"note": {"$regex": MARK}})
-    r = s.post(f"{API}/purchase-requisitions/{pr3_id}/realize-po",
-               json={"supplier_id": SUP_A, "warehouse_id": WH, "notes": f"{MARK} setelah anggaran"},
+    r = s.post(f"{API}/purchase-requisitions/realize-many",
+               json={"pr_refs": [{"pr_id": pr3_id}], "supplier_id": SUP_A, "warehouse_id": WH, "notes": f"{MARK} setelah anggaran"},
                timeout=60)
     ok("Setelah anggaran dinormalkan, realisasi PR→PO berhasil (tidak ada efek samping)") \
         if r.ok else bad(f"Realisasi setelah reset anggaran gagal: {r.status_code} {r.text[:250]}")
@@ -718,8 +713,8 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
     r = s_sales.get(f"{API}/supplier-items", params={"entity_id": ENTITY}, timeout=30)
     ok("Sales DITOLAK 403 melihat Barang Supplier (data komersial pembelian)") \
         if r.status_code == 403 else bad(f"Sales seharusnya 403, dapat {r.status_code}")
-    r = s_sales.post(f"{API}/purchase-requisitions/{pr_id}/realize-po",
-                     json={"supplier_id": SUP_A, "warehouse_id": WH}, timeout=30)
+    r = s_sales.post(f"{API}/purchase-requisitions/realize-many",
+                     json={"pr_refs": [{"pr_id": pr_id}], "supplier_id": SUP_A, "warehouse_id": WH}, timeout=30)
     ok("Sales DITOLAK 403 merealisasikan PR ke PO") if r.status_code == 403 else \
         bad(f"Sales realize-po seharusnya 403, dapat {r.status_code}")
     r = s_mgr.get(f"{API}/purchase-requisitions/{pr_id}/sourcing", timeout=30)

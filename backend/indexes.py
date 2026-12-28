@@ -227,6 +227,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("payment_status", A)],
         [("created_at", D)],
         [("grir_clearings.gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
+        [("parent_po_id", A)], [("items.blanket_id", A)],   # PP-07 — sisa kontrak berjumlah dibaca tiap PO ditulis
+        [("supplier_id", A), ("items.product_id", A), ("created_at", D)],   # PP-07 — harga PO terakhir
+        [("kunci_kirim", A)],
     ],
     "goods_receipts": [   # GRN Fase 2
         [("entity_id", A), ("status", A), ("created_at", D)],
@@ -474,7 +477,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "vendor_bills": [
         [("entity_id", A), ("status", A), ("created_at", D)],
         [("supplier_id", A)],
-        [("po_id", A)],
+        [("po_id", A)], [("po_ids", A)],   # PP-12 — satu faktur boleh memuat beberapa PO
         [("makloon_order_id", A)],
         [("repair_order_id", A)],
         [("bill_number", A)],
@@ -1171,6 +1174,19 @@ async def ensure_performance_indexes() -> dict:
         uq_summary["failed"].append("vendor_bills.supplier_invoice")
         logger.error("[indexes] UNIK vendor_bills(entity_id,supplier_id,supplier_invoice_no) GAGAL "
                      "(nomor faktur pemasok kembar di data lama): %s", exc)
+    # PP-12 (PG-1132) — sama, tetapi huruf besar, spasi, dan tanda baca tidak membedakan nomor. Kolom kuncinya baru, jadi data lama tidak
+    # bisa menggagalkannya; nomor kembar di tagihan lama dicari pemeriksanya (`isi_tagihan.tolak_nomor_ganda`).
+    for coll_kunci, pihak_kunci, nama_kunci, aktif_kunci in (
+            ("vendor_bills", "supplier_id", "uq_supplier_invoice_kunci", ["draft", "pending_approval", "posted", "paid"]),
+            ("landed_cost_vouchers", "pihak_kunci", "uq_lc_faktur_kunci", ["draft", "pending_approval", "applied", "paid"])):
+        try:
+            await db[coll_kunci].create_index(
+                [("entity_id", ASCENDING), (pihak_kunci, ASCENDING), ("nomor_kunci", ASCENDING)], name=nama_kunci, unique=True, background=True,
+                partialFilterExpression={"nomor_kunci": {"$type": "string", "$gt": ""}, pihak_kunci: {"$type": "string", "$gt": ""},
+                                         "status": {"$in": aktif_kunci}})
+        except Exception as exc:  # noqa: BLE001
+            uq_summary["failed"].append(f"{coll_kunci}.nomor_kunci")
+            logger.error("[indexes] UNIK %s.nomor_kunci GAGAL: %s", coll_kunci, exc)
     try:
         # GRN Fase 2 (§4.6) — satu SJ aktif per (entitas, mitra, nomor, tahun); dua GRN tak bisa dihitung bersamaan.
         await db.goods_receipts.create_index(

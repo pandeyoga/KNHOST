@@ -142,8 +142,10 @@ class TestAlurG:
             sup = GET(T["manager"], "/api/suppliers").json()
             rows = sup.get("items", sup) if isinstance(sup, dict) else sup
             supplier = [s for s in rows if s["id"] != "sup_grp_ksc_kanda"][0]["id"]
-        r = POST(T["manager"], f"/api/purchase-requisitions/{pr_id}/realize-po",
-                 {"supplier_id": supplier, "warehouse_id": "wh_jakarta",
+        r = POST(T["manager"], "/api/purchase-requisitions/realize-many",
+                 # PP-07 (A20) — pemasok ini belum tentu punya harga untuk barangnya: harganya diisi di form, tidak lagi memakai harga jual.
+                 {"pr_refs": [{"pr_id": pr_id}], "supplier_id": supplier, "warehouse_id": "wh_jakarta",
+                  "items": [{"product_id": STATE["sugg"]["product_id"], "price": 25000}],
                   "notes": "TEST_iter276"})
         assert r.status_code in (200, 201), f"realize-po: {r.status_code} {D(r)}"
         out = r.json()

@@ -27,6 +27,7 @@ import { canPreview } from "../documents/preview/docPreviewRegistry";
 import { DocPill } from "../finance/cards/partyCards";
 import { CardItemLines, CardListBar, CardListFoot, useCardList } from "../finance/cards/cardListParts";
 import { PO_PAYMENT_LABEL } from "../admin/po/poUtils";
+import { HARGA_BELUM, nilaiRetur } from "./hargaRetur";
 
 const tgl = (s) => (s ? formatDate(s) : "—");
 
@@ -178,8 +179,8 @@ const KOLOM_BARANG_RETUR = [
   { key: "product", label: "Barang", render: (it) => <span className="font-medium">{it.product_name || it.sku || "Tanpa nama"}</span> },
   { key: "sku", label: "SKU", render: (it) => it.sku || "—" },
   { key: "qty", label: "Jumlah", align: "right", render: (it) => `${formatQty(it.quantity ?? 0)} ${it.unit || ""}`.trim() },
-  { key: "price", label: "Harga", align: "right", render: (it) => formatCurrency(it.price) },
-  { key: "subtotal", label: "Subtotal", align: "right", render: (it) => formatCurrency(it.subtotal) },
+  { key: "price", label: "Harga", align: "right", render: (it) => (it.harga_belum_diisi ? HARGA_BELUM : formatCurrency(it.price)) },
+  { key: "subtotal", label: "Subtotal", align: "right", render: (it) => (it.harga_belum_diisi ? "" : formatCurrency(it.subtotal)) },
 ];
 
 export function SupplierReturns({ supplierId, perms, allPt, ptOf }) {
@@ -196,7 +197,7 @@ export function SupplierReturns({ supplierId, perms, allPt, ptOf }) {
         { key: "created_at", header: "Tanggal", mobile: "subtitle", render: (r) => tgl(r.created_at) },
         { key: "po_number", header: "PO asal" },
         { key: "status", header: "Status", mobile: "badge", render: (r) => <DocPill status={r.status} /> },
-        { key: "total_amount", header: "Total", align: "right", mobile: "amount", render: (r) => formatCurrency(r.total_amount) },
+        { key: "total_amount", header: "Total", align: "right", mobile: "amount", render: (r) => nilaiRetur(r) },
       ]} below={(r) => (
         <div data-testid={`supplier-360-return-items-${r.id}`}>
           <CardItemLines testId={`supplier-360-return-items-${r.id}-lines`} columns={KOLOM_BARANG_RETUR} rows={r.items || []}

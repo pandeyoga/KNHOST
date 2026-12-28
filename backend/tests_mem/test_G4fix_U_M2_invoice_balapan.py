@@ -1,11 +1,11 @@
 """Perbaikan tinjauan akhir G4 (kursi uang) M-2 — balapan nomor invoice tagihan biaya → 409 berkalimat, bukan 500.
 
-`expense_bill_service.buat` / `ubah` memeriksa nomor invoice kembar (`_invoice_ganda`) lalu menulis; dua pembuat
+`expense_bill_service.buat` / `ubah` memeriksa nomor invoice kembar (`isi_tagihan.tolak_nomor_ganda`) lalu menulis; dua pembuat
 bersamaan (kunci idempoten berbeda) lolos pemeriksaan yang sama dan yang kalah ditolak indeks unik `uq_supplier_invoice`
 (`DuplicateKeyError`). Dulu tidak ditangkap → 500; `POST /vendor-bills` sudah menangkapnya (PK-05 SL-12).
 
 Database tiruan tidak memasang indeks unik parsial produksi: modul ini memasang indeks unik setara (tanpa saring
-status) dan meniru "kalah balapan" dengan melewati pemeriksaan awal (`_invoice_ganda` no-op), persis keadaan proses
+status) dan meniru "kalah balapan" dengan melewati pemeriksaan awal (`tolak_nomor_ganda` no-op), persis keadaan proses
 yang membaca sebelum pemenang menulis.
 """
 import pytest
@@ -34,11 +34,11 @@ def _isi(vid, inv):
 
 @pytest.fixture
 def lewati_cek_awal(monkeypatch):
-    from services import expense_bill_service as ebs
+    from services import isi_tagihan
 
     async def _lolos(*_a, **_k):
         return None
-    monkeypatch.setattr(ebs, "_invoice_ganda", _lolos)
+    monkeypatch.setattr(isi_tagihan, "tolak_nomor_ganda", _lolos)
 
 
 async def test_G4fix_M2_buat_kalah_balapan_409(klien, db, siap, lewati_cek_awal):

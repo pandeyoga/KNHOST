@@ -308,9 +308,9 @@ async def test_sisa_dibeli_dua_orang_bersamaan(klien, kepala_admin, db, d):
 
 async def test_pr_yang_berubah_sebelum_terkunci_tidak_dibeli_dua_kali(klien, kepala_admin, db, d, monkeypatch):
     """Orang kedua membaca PR sebelum orang pertama selesai; status PR tetap Disetujui karena baris lain masih terbuka."""
-    from services import pr_sourcing_service as src
+    from services import harga_beli
     pr = await _pr_biasa(db, d, 100, 40)
-    asli, sudah = src.resolve_line_sourcing, []
+    asli, sudah = harga_beli.cari, []   # PP-07 — titik selanya sama: saat harga barisnya dicari
 
     async def sela(**kw):
         if not sudah:
@@ -318,7 +318,7 @@ async def test_pr_yang_berubah_sebelum_terkunci_tidak_dibeli_dua_kali(klien, kep
             r = await beli_dari_pr(klien, kepala_admin, d, pr["id"], line_nos=[1])
             assert r.status_code == 200, r.text
         return await asli(**kw)
-    monkeypatch.setattr(src, "resolve_line_sourcing", sela)
+    monkeypatch.setattr(harga_beli, "cari", sela)
     r = await beli_dari_pr(klien, kepala_admin, d, pr["id"], line_nos=[1])
     assert r.status_code == 409, r.text
     kini = await baca_pr(db, pr["id"])

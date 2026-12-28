@@ -33,7 +33,7 @@ RUTE = [
     ("reimbursement_claims/", "reimbursement_claims", "lampiran", "path", "/api/kas-kecil/reimbursement/{d}/lampiran/{a}"),
     ("supplier_prepayments/", "supplier_prepayments", "attachments", "path", "/api/supplier-prepayments/{d}/attachments/{a}"),
     ("tax_remittances/", "tax_remittances", "attachments", "path", "/api/tax/remittances/{d}/attachments/{a}"),
-    ("vendor_bills/", "vendor_bills", "attachments", "path", "/api/expense-bills/{d}/attachments/{a}"),
+    ("vendor_bills/", "vendor_bills", "attachments", "path", "/api/vendor-bills/{d}/attachments/{a}"),
     ("kn7/payment_reports/", "payment_reports", "attachments", "storage_path", "/api/payment-reports/{d}/attachments/{a}"),
     ("kn7/price_approvals/", "price_approvals", "attachments", "storage_path", "/api/price-approvals/{d}/attachments/{a}/download"),
     ("kn7/so_approvals/", "sales_orders", "evidence", "storage_path", "/api/sales-orders/{d}/approvals/apr1/evidence/{a}/download"),

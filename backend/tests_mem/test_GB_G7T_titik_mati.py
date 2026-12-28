@@ -184,7 +184,7 @@ async def test_KB11_realisasi_pr_satu_po(klien, kepala_admin, db, dunia, mesin):
         return (p["status"], "saga_lock" in p, [(i.get("realized_qty") or 0, len(i.get("realizations") or [])) for i in p["items"]],
                 len(pos), await db.wms_tasks.count_documents({"po_id": {"$in": [x["id"] for x in pos]}}))
     await _tiap_titik(db, klien, kepala_admin, mesin, siapkan,
-                      lambda c: (f"/api/purchase-requisitions/{c}/realize-po", {"supplier_id": "sup_g7tm", "warehouse_id": "wh_g7tm"}), lihat)
+                      lambda c: ("/api/purchase-requisitions/realize-many", {"pr_refs": [{"pr_id": c}], "supplier_id": "sup_g7tm", "warehouse_id": "wh_g7tm"}), lihat)
 
 
 async def test_KB11_realisasi_pr_satu_order_makloon(klien, kepala_admin, db, mesin, monkeypatch):

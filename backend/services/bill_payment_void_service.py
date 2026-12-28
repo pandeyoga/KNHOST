@@ -194,12 +194,11 @@ def niat_batal(pay: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[
 
 async def turunan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: str, nama: str) -> None:
     """Yang ikut berubah sesudah pembayarannya ditandai batal; aman diulang."""
-    from services.vendor_bill_service import sync_po_billing
+    from services.tagihan_po_service import segarkan_po
     if pay.get("payment_intent_id"):
         await db.ap_payment_intents.update_one({"id": pay["payment_intent_id"]}, {"$set": {
             "voided_at": now_iso(), "voided_by": nama, "void_reason": alasan, "updated_at": now_iso()}})
-    if bill.get("po_id"):   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
-        await sync_po_billing(bill["po_id"])
+    await segarkan_po(bill)   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
 
 
 async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:

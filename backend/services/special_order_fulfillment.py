@@ -120,9 +120,24 @@ async def needs(od: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "supplier_id": dec.get("supplier_id", ""), "supplier_name": dec.get("supplier_name", ""),
                     "cost_price": float(dec.get("price") or 0), "contract_number": dec.get("contract_number", ""),
                     "contract_id": dec.get("contract_id", ""), "partner_kind": jenis,
+                    "moq_note": await _kurang_dari_moq(dec, prod, n) if jenis != "makloon" and (route or dflt["default_route"]) == "purchase" else "",
                     "sample_number": dec.get("sample_number", ""), **dflt,
                     "route": route, "effective_route": route or dflt["default_route"], "state": st})
     return out
+
+
+async def _kurang_dari_moq(dec: Dict[str, Any], prod: Optional[Dict[str, Any]], n: Dict[str, Any]) -> str:
+    """PP-07 — kebutuhan di bawah pesanan paling sedikit di kontrak pemenang: disebut sebelum dibeli, bukan sesudah pemasok menolak PO-nya."""
+    from services.harga_beli import _jumlah_di
+    k = await db.supplier_contracts.find_one({"id": dec.get("contract_id") or ""}, {"_id": 0, "moq": 1, "tariff_basis": 1}) or {}
+    paling = float(k.get("moq") or 0)
+    if paling <= 0 or not prod:
+        return ""
+    per = k.get("tariff_basis") or prod.get("base_unit") or ""
+    if await _jumlah_di(prod, float(n.get("quantity") or 0), n.get("unit") or "", per) >= paling - 0.001:
+        return ""
+    return (f"Kebutuhannya {float(n.get('quantity') or 0):g} {n.get('unit') or ''}, sedangkan {dec.get('supplier_name') or 'pemasok ini'} melayani paling sedikit "
+            f"{paling:g} {per}. Pastikan dulu ke pemasoknya sebelum dibeli.")
 
 
 def _need(rows: List[Dict[str, Any]], key: str) -> Dict[str, Any]:
@@ -264,7 +279,7 @@ def _warnings(n: Dict[str, Any]) -> List[str]:
     """Forecast makloon < kebutuhan → sisa kebutuhan terlihat (tindak lanjut lewat amandemen/permintaan tambahan)."""
     from services.special_order_permintaan import kalimat_lebih
     from services.special_order_status import angka
-    out = [x for x in [kalimat_lebih(n)] if x]
+    out = [x for x in [kalimat_lebih(n), n.get("moq_note") or ""] if x]
     if n.get("pengganti"):
         nomor = ", ".join(d["number"] for d in n["active_docs"] if d.get("ditolak"))
         out.append(f"{angka(n['pengganti'])} {n['unit']} ditolak QC ({nomor}) dan belum ada barang penggantinya. "
@@ -929,11 +944,10 @@ async def _realize_po(od, n, pr_id, wh, actor) -> Dict[str, Any]:
     if po and not srcg.jumlah_tercatat(pr, po["id"]):   # PO-nya baru lahir (mis. RFQ dimenangkan bersamaan)
         pr = await srcg.dengan_po_belum_tercatat(pr, po["id"])
     if not po:
-        from services import purchase_requisition_service as pr_svc
         eta, eta_warn = await _po_eta(od, n)
         await _save(od["id"], n["key"], {"eta_warning": eta_warn})
         try:
-            res = await pr_svc.convert_to_po(pr_id, n["supplier_id"], actor, warehouse_id=wh, line_nos=_baris_barang(pr, n),
+            res = await srcg.realize_to_po(pr_id, supplier_id=n["supplier_id"], actor=actor, warehouse_id=wh, line_nos=_baris_barang(pr, n),
                                              expected_delivery_date=eta,
                                              notes=f"Otomatis dari {_label(od)} · kontrak {n['contract_number'] or '-'}", dari_pesanan=True)
         except ValueError as exc:
@@ -956,8 +970,8 @@ async def _cost_in_unit(n: Dict[str, Any], unit: str, entity_id: str) -> float:
     if not lewat_makloon(n):
         return (await harga_beli(n, prod, unit))[0] or 0.0
     cost = float((await biaya_barang(n, prod, entity_id))["cost_price"] or 0)
-    from services.pr_sourcing_service import price_in_unit
-    return await price_in_unit(prod, cost, (prod.get("base_unit") or "").lower(), (unit or "").lower())
+    from services.harga_beli import ke_satuan
+    return await ke_satuan(prod, cost, (prod.get("base_unit") or "").lower(), (unit or "").lower())
 
 
 def _baris_mko(pr: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:

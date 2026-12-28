@@ -22,6 +22,7 @@ import apiErrorText from "../../../utils/apiError";
 import { formatCurrency, isMasked } from "../../../utils/formatters";
 import { adaNilai, angkaKirim } from "../../../utils/isianTertutup";
 import { Angka, Bagian, Isian } from "../daftarBagian";
+import { PILIHAN_PPN, teksPpn } from "../../admin/po/hargaBeli";
 import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 const TYPE_OPTS = [
@@ -70,6 +71,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
     input_product_id: k?.input_product_id || "",
     tariff_basis: k?.tariff_basis || "meter",
     tariff_rate: teksBaku(k?.tariff_rate ?? ""),
+    ppn: teksPpn(k?.price_includes_ppn),
     tariff_formula: k?.tariff_formula || "",
     tariff_qty_source: k?.tariff_qty_source || "output",
     ppi: teksBaku(k?.ppi ?? ""),
@@ -93,6 +95,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
       title: f.title, process_type: f.contract_type === "makloon" ? f.process_type : "",
       product_id: f.product_id, input_product_id: f.input_product_id,
       tariff_basis: f.tariff_basis, tariff_rate: angkaKirim(f.tariff_rate),
+      ...(f.contract_type === "purchase" && f.ppn ? { price_includes_ppn: f.ppn === "yes" } : {}),
       tariff_formula: f.tariff_formula, tariff_qty_source: f.tariff_qty_source,
       ppi: parseDecimal(f.ppi) || 0, min_charge: angkaKirim(f.min_charge),
       shrinkage_pct: parseDecimal(f.shrinkage_pct) || 0,
@@ -230,6 +233,7 @@ export default function ContractFormModal({ contract, selectedEntity, onClose, o
         <Bagian judul="Harga">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
             <Isian label="Harga, Rp"><MoneyInput testId="contract-rate" className="field" value={f.tariff_rate} onChange={(v) => set({ tariff_rate: v })} /></Isian>
+            {f.contract_type === "purchase" && <Isian label="Harga itu"><KNSelect data-testid="contract-price-incl" className="field" value={f.ppn} placeholder="Ikut pengaturan PPN" onValueChange={(v) => set({ ppn: v })} options={PILIHAN_PPN} /></Isian>}
             <Isian label="Dihitung per">
               <KNSelect data-testid="contract-basis" className="field" value={f.tariff_basis} onValueChange={(v) => set({ tariff_basis: v })} options={basisOptions} />
             </Isian>

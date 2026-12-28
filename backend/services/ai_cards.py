@@ -156,8 +156,9 @@ def _pattern(path: str) -> "re.Pattern[str]":
     return re.compile("^" + re.sub(r"\\\{[a-z_]+\\\}", "[^/]+", re.escape(path)) + "/?$")
 
 
-#: Pintu tulis kartu lama yang dialihkan ke endpoint layar (serah-terima b): draf PO → `POST /api/purchase-orders`.
-LEGACY_WRITE_PATHS: Tuple[Tuple[str, str], ...] = (("POST", "/api/purchase-orders"),)
+#: Pintu tulis kartu lama yang dialihkan ke endpoint layar (serah-terima b): draf PO → `POST /api/purchase-orders`, atau bila orangnya
+#: memilih memenuhi permintaan yang sudah ada, pintu permintaan ke PO (PP-07).
+LEGACY_WRITE_PATHS: Tuple[Tuple[str, str], ...] = (("POST", "/api/purchase-orders"), ("POST", "/api/purchase-requisitions/realize-many"))
 
 
 def write_allowed(method: str, path: str) -> bool:

@@ -31,7 +31,7 @@ export default function UnbilledReceiptsTab({ data, loading, canWrite = true }) 
   // G1-24 — GR tanpa tagihan belum bisa dikontrabon (kontrabon butuh tagihan terposting): jalan keluarnya catat tagihannya dulu.
   const catat = (r) => (canWrite ? (
     <a className="secondary-button btn-sm" data-testid={`cb-unbilled-make-${r.po_id}`}
-      href={`?view=vendor-bills&po=${encodeURIComponent(r.po_number || r.po_id)}`}
+      href={`?view=vendor-bills&po=${encodeURIComponent(r.po_id)}${r.entity_id ? `&entity=${encodeURIComponent(r.entity_id)}` : ""}`}
       title="Kontrabon baru bisa dibuat setelah tagihan pemasok dicatat dan diposting">Catat tagihan</a>
   ) : null);
   return (
