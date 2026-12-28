@@ -69,6 +69,13 @@ async def dispatch_task(
 async def _kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: str, shipment_no: Optional[str],
                  batch_id: str, muat: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Isi `dispatch_task`, dijalankan sambil memegang kunci pesanan tugas ini."""
+    return await _jalankan_kirim(await klaim_kirim(task, ship_qty, actor_name, shipment_no, batch_id, muat))
+
+
+async def klaim_kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: str, shipment_no: Optional[str] = None,
+                      batch_id: str = "", muat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Syarat kirim satu tugas, lalu kuncinya beserta niat lengkapnya → tugas yang sudah terkunci. Belum ada roll yang bergerak.
+    `terbit_sj` mengunci semua tugas satu truk lewat sini sebelum roll pertamanya keluar (PP-03)."""
     if task.get("flow_type") != "outbound":
         raise HTTPException(status_code=400, detail="Task ini bukan outbound task")
     if task.get("status") in NON_DISPATCHABLE:
@@ -127,6 +134,11 @@ async def _kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: st
         await _saga.release("wms_tasks", task["id"])
         raise HTTPException(status_code=409, detail=(
             f"Progres tugas berubah (siap kirim kini {max(fresh_max, 0)}) — muat ulang lalu kirim lagi."))
+    return fresh
+
+
+async def jalankan_klaim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Kirim tugas yang sudah dikunci `klaim_kirim` (atau yang kuncinya diambil alih) dengan niat di kuncinya."""
     return await _jalankan_kirim(fresh)
 
 
@@ -134,6 +146,9 @@ async def lanjutkan_kirim(doc: Dict[str, Any], actor: Dict[str, Any]) -> Tuple[D
     """G7-T (UANG-06) — teruskan kirim yang prosesnya mati (kunci `dispatch` terhenti)."""
     from services import niat
     async with kunci_pesanan(doc.get("order_id") or "", "kirim barang"):   # G6-B — kunci pesanan dulu, baru klaimnya
+        kini = await db.wms_tasks.find_one({"id": doc["id"]}, {"_id": 0}) or {}
+        if "saga_lock" not in kini:      # PP-03 — bagian dari surat jalan satu truk, yang baru dituntaskan utuh saat kunci pesanannya diambil
+            return safe_doc(kini), safe_doc(await db.shipments.find_one({"id": doc["saga_lock"]["niat"].get("shipment_id")}, {"_id": 0}) or {})
         return await _jalankan_kirim(await niat.ambil_kunci("wms_tasks", doc, "dispatch"))
 
 
@@ -295,7 +310,9 @@ async def _sesudah_kirim(shipment: Dict[str, Any], actor_name: str) -> None:
 
 
 async def dispatch_order_batch(order_id: str, warehouse_id: str, actor_name: str, rencana_id: str = "", *, perjalanan_id: str = "",
-                               roll_ids: Optional[List[str]] = None, cek_muat: bool = False) -> Dict[str, Any]:
-    """Satu muatan = satu nomor Surat Jalan (`terbit_sj`). Dari layar (`cek_muat=True`) truk dan daftar rollnya wajib disebut."""
+                               roll_ids: Optional[List[str]] = None, cek_muat: bool = False, truk: Optional[Dict[str, Any]] = None,
+                               actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Satu muatan = satu nomor Surat Jalan (`terbit_sj`). Dari layar (`cek_muat=True`) truk dan daftar rollnya wajib disebut. `truk` = truk
+    dan sopir yang dipilih di tombol Kirim untuk kiriman yang belum masuk perjalanan."""
     from services.terbit_sj import terbitkan
-    return await terbitkan(order_id, warehouse_id, {"name": actor_name}, rencana_id=rencana_id, perjalanan_id=perjalanan_id, roll_ids=roll_ids, cek_muat=cek_muat)
+    return await terbitkan(order_id, warehouse_id, actor or {"name": actor_name}, rencana_id=rencana_id, perjalanan_id=perjalanan_id, roll_ids=roll_ids, cek_muat=cek_muat, susun=truk)

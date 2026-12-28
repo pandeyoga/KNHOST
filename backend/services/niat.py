@@ -318,9 +318,9 @@ async def gagal(niat: Dict[str, Any], galat: Any) -> None:
     pegangan.selesai(COLL, niat["id"], bool(res.matched_count))
 
 
-async def _ambil(niat_id: str, paksa: bool = False) -> Dict[str, Any]:
+async def _ambil(niat_id: str, paksa: bool = False, mati: bool = False) -> Dict[str, Any]:
     basi = [{"gl_status": "failed"},
-            {"gl_status": "pending", "updated_at": {"$lt": batas_basi(PAKSA_MENIT) if paksa else batas_basi()}}]
+            {"gl_status": "pending", **({} if mati else {"updated_at": {"$lt": batas_basi(PAKSA_MENIT) if paksa else batas_basi()}})}]
     n = await db[COLL].find_one_and_update({"id": niat_id, "$or": basi}, {
         "$set": {"gl_status": "pending", "updated_at": now_iso()}, "$inc": {"percobaan": 1}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
@@ -331,12 +331,18 @@ async def _ambil(niat_id: str, paksa: bool = False) -> Dict[str, Any]:
     return n
 
 
-async def lanjutkan(niat_id: str, actor: Optional[Dict[str, Any]] = None, *, paksa: bool = False) -> Any:
+async def ambil_mati(niat_id: str) -> Dict[str, Any]:
+    """Ambil alih niat yang pemiliknya pasti sudah mati (lihat `lanjutkan(mati=)`), untuk ditutup pemanggilnya."""
+    return await _ambil(niat_id, mati=True)
+
+
+async def lanjutkan(niat_id: str, actor: Optional[Dict[str, Any]] = None, *, paksa: bool = False, mati: bool = False) -> Any:
     """Teruskan niat yang terhenti; tepat satu pemanggil. `paksa` = kunci kirim ulangnya sudah dinyatakan terputus: cukup
-    tanpa detak selama `PAKSA_MENIT`."""
+    tanpa detak selama `PAKSA_MENIT`. `mati` = pemanggil memegang kunci pesanan yang juga wajib dipegang pemilik niat ini, jadi
+    pemiliknya pasti sudah mati: umurnya tidak dilihat."""
     from services import uang_dobel
     from services.doc_events import atas_nama
-    n = await _ambil(niat_id, paksa)
+    n = await _ambil(niat_id, paksa, mati)
     try:
         await uang_dobel.periksa_niat(n)
         with atas_nama(n.get("actor")):

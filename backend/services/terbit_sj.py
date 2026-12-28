@@ -9,16 +9,22 @@ membagi roll ke beberapa truk sendiri. Layar wajib menyebut truknya (kiriman yan
 sesudahnya, atau milik truk lain, tidak ikut. Yang tertinggal di gudang disebut di jawabannya. Barang yang diambil sendiri atau dijemput
 kurir pelanggan tidak punya truk kita: rollnya dipilih saat diserahkan, boleh sebagian.
 
+SATU TOMBOL (`susun`). Kiriman yang diantar dan belum punya truk: tombol Kirim menyebut truk dan sopirnya, lalu perjalanannya disusun,
+daftar rollnya dicatat, dan surat jalannya terbit di niat yang sama. Perjalanan yang sudah disusun logistik selalu dipakai, tidak diganti.
+Surat jalannya tidak jadi terbit → perjalanan yang disusunnya ikut batal.
+
 SEMUA ATAU TIDAK. Seluruh isi truk diperiksa dulu, lalu semua rollnya keluar bersama (`roll_service.angkat_roll`), baru surat jalannya
 ditulis. Satu barang belum boleh jalan → tidak ada satu roll pun yang bergerak dan tidak ada yang dibukukan.
 
-TAHAN MATI. Rancangan lengkap (roll, id surat jalan) ditulis sebagai niat sebelum roll pertama bergerak. Nomor surat jalan dicatat
-sebelum dipakai, jadi meneruskan memakai nomor yang sama. Dua klik: yang kedua menunggu kunci pesanan, lalu diberi tahu bahwa surat
-jalan truk itu sudah terbit.
+TAHAN MATI. Rancangan lengkap (roll, id surat jalan) ditulis sebagai niat, lalu nomor surat jalannya dicatat dan semua tugas gudangnya
+dikunci, baru roll pertama bergerak. Siapa pun yang kemudian mengunci pesanannya (membatalkan pesanan, pindaian, sisa, atau truknya;
+`pesanan_tuntas`) menuntaskan dulu yang terhenti lewat `bereskan`: yang rollnya sudah keluar diteruskan sampai surat jalannya terbit, yang
+belum menggerakkan satu roll pun dibatalkan. Dua klik: yang kedua menunggu kunci pesanan, lalu diberi tahu bahwa surat jalan truk itu
+sudah terbit.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -104,15 +110,15 @@ async def rancang(order_id: str, warehouse_id: str, *, rencana_id: str = "", per
         siap = await roll_siap(order_id, warehouse_id, r["id"], so=order)
         if not siap:
             continue
-        truk = await dm.truk(order, r["id"])
+        truk = await dm.truk(order, r["id"], warehouse_id)
         if perjalanan_id and not any(t["perjalanan_id"] == perjalanan_id for t in truk):
             continue
         ikut = set()
-        for t in [x for x in truk if not perjalanan_id or x["perjalanan_id"] == perjalanan_id] or [None]:
+        for t in [x for x in truk if (not x["terbit"] if not perjalanan_id else x["perjalanan_id"] == perjalanan_id)] or [None]:
             isi = await dm.isi(order, r, warehouse_id, t["perjalanan_id"] if t else "", siap=siap)
             rolls = await dm.periksa(isi, roll_ids) if roll_ids is not None else isi["rolls"]
             if roll_ids is None and isi["sumber"] == dm.BELUM:
-                belum.append({"rencana_id": r["id"], **dm.ringkas_truk([t])[0]})
+                belum.append({"rencana_id": r["id"], **(dm.ringkas_truk([t])[0] if t else {})})
                 continue
             ikut |= {x["id"] for x in rolls}
             if rolls:
@@ -134,37 +140,43 @@ async def tolak_per_tugas(task: Dict[str, Any]) -> None:
 
 
 # ── menerbitkan ─────────────────────────────────────────────────────────────────────────────────────────────────────
-async def _sasaran(order_id: str, warehouse_id: str, rencana_id: str, perjalanan_id: str) -> tuple:
-    """(kiriman, truk) yang dimaksud layar. Kiriman yang diantar kita wajib punya truk; beberapa truk wajib dipilih (A08)."""
+async def _sasaran(order_id: str, warehouse_id: str, rencana_id: str, perjalanan_id: str, susun: Optional[Dict[str, Any]] = None) -> tuple:
+    """(kiriman, truk) yang dimaksud layar. Kiriman yang diantar kita wajib punya truk; beberapa truk wajib dipilih (A08). `susun` = truk yang
+    dipilih di tombol Kirim karena kirimannya belum masuk perjalanan mana pun → truk ""."""
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
     r = rk.satu(order, rencana_id)
     if not r:
         raise rk.galat("PILIH_KIRIMAN", "Pesanan ini dikirim ke beberapa tujuan. Pilih kiriman yang sedang dimuat.", 409)
-    pj = dm.pilih_truk(r, await dm.truk(order, r["id"]), perjalanan_id)
+    semua = await dm.truk(order, r["id"], warehouse_id)
+    if susun and not perjalanan_id and dm.perlu_truk(r):
+        ada = [t for t in semua if not t["terbit"]]
+        if ada:
+            raise rk.galat("TRUK_BERUBAH", f"Kiriman ini baru saja disusun ke {ada[0]['armada'] or ada[0]['number']} ({ada[0]['number']}). Muat ulang, periksa truknya, lalu kirim lagi.", 409)
+        return r["id"], ""
+    pj = dm.pilih_truk(r, semua, perjalanan_id)
     if pj:
         await dm.pastikan_belum_terbit(order_id, r["id"], pj, warehouse_id)
     return r["id"], pj
 
 
 async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, rencana_id: str = "", perjalanan_id: str = "",
-                    roll_ids: Optional[List[str]] = None, cek_muat: bool = False) -> Dict[str, Any]:
+                    roll_ids: Optional[List[str]] = None, cek_muat: bool = False, susun: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`cek_muat` (wajib bagi pemanggil dari layar): truk dan daftar rollnya harus disebut, dan semua syarat berangkat (bayar, QC, serah
-    terima potongan, label, cek muat, izin) dinilai di dalam kunci pesanan atas roll itu saja."""
+    terima potongan, label, cek muat, izin) dinilai di dalam kunci pesanan atas roll itu saja. `susun` = truk dan sopir (isian perjalanan)
+    untuk kiriman yang belum punya truk; diabaikan bila truknya sudah disebut."""
     from services import niat as _niat
     from services.shipment_service import TUNGGU_KIRIM   # G6-B — dua gudang satu pesanan: yang kedua menunggu gilirannya
-    async with kunci_pesanan(order_id, "menerbitkan surat jalan", tunggu=TUNGGU_KIRIM):
+    async with kunci_pesanan(order_id, "menerbitkan surat jalan", tunggu=TUNGGU_KIRIM, terbit=False):
         # Kunci pesanan sudah di tangan, jadi proses sebelumnya pasti mati: teruskan yang itu, jangan buat yang kedua.
-        terhenti = await db[_niat.COLL].find_one({"jenis": JENIS, "isi.order_id": order_id, "isi.warehouse_id": warehouse_id,
-                                                  "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0, "id": 1, "isi.kelompok": 1})
-        if terhenti:
-            hasil = await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
-            if not cek_muat or any(k["perjalanan_id"] == perjalanan_id and (not rencana_id or k["rencana_id"] == rencana_id) for k in terhenti["isi"]["kelompok"]):
+        for isi, hasil in await bereskan(order_id, actor):
+            if hasil and isi["warehouse_id"] == warehouse_id and (not cek_muat or any(
+                    k["perjalanan_id"] == perjalanan_id and (not rencana_id or k["rencana_id"] == rencana_id) for k in isi["kelompok"])):
                 return hasil      # truk yang sama; truk lain yang ditekan orang ini tetap diterbitkan di bawah
         from services import loading_check_service as lcs
         if cek_muat:
-            rencana_id, perjalanan_id = await _sasaran(order_id, warehouse_id, rencana_id, perjalanan_id)
+            rencana_id, perjalanan_id = await _sasaran(order_id, warehouse_id, rencana_id, perjalanan_id, susun)
             if roll_ids is None:
                 raise rk.galat("ROLL_BELUM_DIPILIH", "Daftar roll yang naik belum disebut. Muat ulang layar ini, periksa rollnya, lalu terbitkan lagi.", 409)
         r = await rancang(order_id, warehouse_id, rencana_id=rencana_id, perjalanan_id=perjalanan_id, roll_ids=roll_ids)
@@ -176,29 +188,123 @@ async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, 
         else:      # G3-C — roll yang ditahan tetap diperiksa sebelum nomor surat jalan pertama dipakai
             from services.roll_ditolak_pesanan import periksa_kirim
             await periksa_kirim(order_id, warehouse_id, naik)
-        kelompok = [{"id": new_id("shb"), "rencana_id": k["rencana_id"], "perjalanan_id": k["perjalanan_id"], "delivery_id": new_id("lgs"), "daftar_truk": True,
+        baru = await _perjalanan_baru(order_id, warehouse_id, r["kelompok"][0], susun) if cek_muat and susun and not perjalanan_id else None
+        kelompok = [{"id": new_id("shb"), "rencana_id": k["rencana_id"], "perjalanan_id": k["perjalanan_id"] or (baru or {}).get("id", ""), "delivery_id": new_id("lgs"), "daftar_truk": True,
                      "baris": [{"task_id": b["task_id"], "product_id": b["product_id"], "roll_ids": b["roll_ids"], "qty": b["qty"], "shipment_id": new_id("shp")}
                                for b in k["baris"]]} for k in r["kelompok"]]
         await _semua_boleh(order_id, r["entity_id"], kelompok)
         n = await _niat.mulai(JENIS, order_id, entity_id=r["entity_id"], number=r["order_number"], actor=actor, isi={
-            "order_id": order_id, "warehouse_id": warehouse_id, "kelompok": kelompok,
+            "order_id": order_id, "warehouse_id": warehouse_id, "kelompok": kelompok, **({"susun": baru} if baru else {}),
             "sisa": [{k: x.get(k) for k in ("roll_id", "roll_no", "product_name", "panjang", "satuan")} for x in r["sisa"]]})
         try:
             return await _jalankan(n, actor)
         except Exception as exc:
             if not await _tutup_bila_utuh(n):
+                await _tandai_gagal(n, exc)
                 await _niat.gagal(n, exc)
             raise
 
 
-async def _tutup_bila_utuh(n: Dict[str, Any]) -> bool:
-    """Belum ada roll yang bergerak dan belum ada surat jalan: niatnya ditutup, jadi boleh diulang dari awal dengan isi yang lain."""
+async def _perjalanan_baru(order_id: str, warehouse_id: str, k: Dict[str, Any], susun: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Isian perjalanan yang lahir bersama surat jalan ini; None = kirimannya tidak perlu truk. Jumlahnya = roll yang dipilih, jadi yang
+    ditinggal tetap bebas untuk truk berikutnya; semuanya terbawa → seluruh sisa kiriman."""
+    from services import kirim_ulang
+    from services.book_date import tanggal_buku
+    from services.rencana_keadaan import satu_pesanan
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
+    r = next(x for x in await satu_pesanan(order) if x["id"] == k["rencana_id"])
+    if not dm.perlu_truk(r):
+        return None
+    muat: Dict[str, float] = {}
+    for b in k["baris"]:
+        muat[b["product_id"]] = muat.get(b["product_id"], 0.0) + float(b["qty"])
+    baris, penuh = [], True
+    for b in r["belum_dimuat"]:
+        q = min(muat.get(b["product_id"], 0.0), float(b["qty_dasar"]))
+        muat[b["product_id"]] = muat.get(b["product_id"], 0.0) - q
+        penuh = penuh and q >= float(b["qty_dasar"]) - EPS
+        if q > EPS:
+            baris.append({"line_id": b["line_id"], "qty": round(float(b["qty"]) * q / float(b["qty_dasar"]), 4)})
+    gagal, _ = await kirim_ulang.cari(order, r["id"])
+    hari = tanggal_buku()
+    return {"id": new_id("pjl"), "tanggal": hari, "warehouse_id": warehouse_id, "baris": [] if penuh and not gagal else baris,
+            "alasan": f"Barangnya siap dan berangkat {'lebih awal' if (r.get('tanggal') or '') > hari else 'hari ini'} dari gudang",
+            **{f: susun.get(f) or "" for f in ("mode", "vehicle_id", "vehicle_plate", "driver_user_id", "driver_name", "ekspedisi_id", "service_level", "tracking_no")}}
+
+
+async def _susun_truk(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Langkah pertama tombol Kirim: perjalanannya. Id-nya sudah tertulis di niat, jadi meneruskan tidak membuat yang kedua."""
+    from services import perjalanan_service
+    s, k = n["isi"].get("susun"), n["isi"]["kelompok"][0]
+    if not s or await db.perjalanan_kirim.find_one({"id": s["id"]}, {"_id": 1}):
+        return
+    r = rk.satu(await db.sales_orders.find_one({"id": n["isi"]["order_id"]}, {"_id": 0}), k["rencana_id"])
+    if not r:
+        raise rk.galat("KIRIMAN_HILANG", "Kiriman ini sudah berubah. Muat ulang daftarnya.", 409)
+    orang = await db.users.find_one({"id": actor.get("id") or "__none__"}, {"_id": 0, "password_hash": 0}) or {}
+    await perjalanan_service.simpan({**s, "muatan": [{"order_id": n["isi"]["order_id"], "rencana_id": r["id"], "versi": r["versi"], "baris": s["baris"]}]}, {**orang, **actor}, id_baru=s["id"])
+
+
+async def bereskan(order_id: str, actor: Optional[Dict[str, Any]] = None) -> List[Tuple[Dict[str, Any], Optional[Dict[str, Any]]]]:
+    """Tuntaskan penerbitan pesanan ini yang prosesnya mati → `[(isi niatnya, hasilnya)]`; hasil None = belum ada roll yang bergerak, jadi
+    dibatalkan. Dipanggil sambil memegang kunci pesanan: pemilik niatnya pasti sudah mati, umurnya tidak dilihat."""
     from services import niat as _niat
-    kelompok = n["isi"]["kelompok"]
-    if await db.shipments.find_one({"batch_id": {"$in": [k["id"] for k in kelompok]}}, {"_id": 1}) or await _tertahan(kelompok):
+    out: List[Tuple[Dict[str, Any], Optional[Dict[str, Any]]]] = []
+    for n in await db[_niat.COLL].find({"jenis": JENIS, "isi.order_id": order_id, "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0}).sort("created_at", 1).to_list(None):
+        utuh = await _utuh(n["isi"]["kelompok"])
+        hasil = None if utuh else await _niat.lanjutkan(n["id"], actor, mati=True)
+        if utuh:
+            await _tutup_bila_utuh(await _niat.ambil_mati(n["id"]))
+        out.append((n["isi"], hasil))
+    return out
+
+
+def _sj(kelompok: List[Dict[str, Any]]) -> List[str]:
+    return [b["shipment_id"] for k in kelompok for b in k["baris"]]
+
+
+async def _utuh(kelompok: List[Dict[str, Any]]) -> bool:
+    """Belum ada roll yang bergerak dan belum ada surat jalannya. Kunci tugas gudang saja belum mengubah apa pun."""
+    return not (await db.shipments.find_one({"batch_id": {"$in": [k["id"] for k in kelompok]}}, {"_id": 1})
+                or await db.inventory_rolls.find_one({"ship_ref": {"$in": _sj(kelompok)}}, {"_id": 1}))
+
+
+async def _tugas_terkunci(kelompok: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return await db.wms_tasks.find({"saga_lock.niat.shipment_id": {"$in": _sj(kelompok)}}, {"_id": 0, "id": 1, "saga_lock": 1}).to_list(None)
+
+
+async def _tutup_bila_utuh(n: Dict[str, Any]) -> bool:
+    """Masih utuh: kunci tugasnya dilepas dan niatnya ditutup, jadi boleh diulang dari awal dengan isi yang lain."""
+    from services import atomic_claim as saga
+    from services import niat as _niat
+    if not await _utuh(n["isi"]["kelompok"]):
         return False
+    for t in await _tugas_terkunci(n["isi"]["kelompok"]):
+        await saga.release("wms_tasks", t["id"], t[saga.LOCK]["token"])
+    if n["isi"].get("susun"):
+        from services import perjalanan_service
+        await perjalanan_service.batalkan_kosong(n["isi"]["susun"]["id"], "Surat jalannya tidak jadi terbit", n.get("actor") or {})
     await _niat.tutup(n, batal=True)
     return True
+
+
+async def _tandai_gagal(n: Dict[str, Any], exc: Exception) -> None:
+    """Rollnya sudah keluar tetapi surat jalannya belum lengkap: tugas yang masih terkunci menyebut sebabnya di Kunci Saga."""
+    from services import atomic_claim as saga
+    from services.niat import _pesan
+    for t in await _tugas_terkunci(n["isi"]["kelompok"]):
+        if not t[saga.LOCK].get("failed_at"):
+            await saga.mark_failed("wms_tasks", t["id"], f"surat jalan satu truk terhenti: {_pesan(exc)}", t[saga.LOCK]["token"])
+
+
+async def terhenti(order_id: str, warehouse_id: str, rencana_id: str = "") -> Optional[Dict[str, Any]]:
+    """Surat jalan yang rollnya sudah keluar tetapi belum selesai ditulis, untuk layar muat: tombolnya melanjutkan, bukan mati."""
+    from services import niat as _niat
+    async for n in db[_niat.COLL].find({"jenis": JENIS, "isi.order_id": order_id, "isi.warehouse_id": warehouse_id, "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0}):
+        for k in n["isi"]["kelompok"]:
+            if (not rencana_id or k["rencana_id"] == rencana_id) and not await _utuh([k]):
+                return {"perjalanan_id": k["perjalanan_id"], "roll_ids": [i for b in k["baris"] for i in b.get("roll_ids") or []]}
+    return None
 
 
 async def pastikan_tuntas(perjalanan_id: str) -> None:
@@ -227,45 +333,71 @@ async def _semua_boleh(order_id: str, entity_id: str, kelompok: List[Dict[str, A
         await _rfz.assert_task_movable(t, "pengiriman outbound")
 
 
-async def _tertahan(kelompok: List[Dict[str, Any]]) -> bool:
-    ids = [b["shipment_id"] for k in kelompok for b in k["baris"]]
-    return bool(await db.wms_tasks.find_one({"saga_lock.niat.shipment_id": {"$in": ids}}, {"_id": 1})
-                or await db.inventory_rolls.find_one({"ship_ref": {"$in": ids}}, {"_id": 1}))
-
-
 async def lanjutkan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    async with kunci_pesanan(n["isi"]["order_id"], "meneruskan surat jalan"):
+    async with kunci_pesanan(n["isi"]["order_id"], "meneruskan surat jalan", terbit=False):
         try:
             return await _jalankan(n, actor)
-        except HTTPException:
-            await _tutup_bila_utuh(n)
+        except Exception as exc:
+            if not await _tutup_bila_utuh(n):
+                await _tandai_gagal(n, exc)
             raise
 
 
-async def _satu_baris(k: Dict[str, Any], b: Dict[str, Any], nomor: str, actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    from services import atomic_claim as saga
+def _muat(k: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
+    return {"shipment_id": b["shipment_id"], "roll_ids": b["roll_ids"], "perjalanan_id": k["perjalanan_id"], "daftar_truk": bool(k.get("daftar_truk") and k["perjalanan_id"])}
+
+
+async def _siapkan(n: Dict[str, Any], actor: Dict[str, Any], klaim: Dict[str, Dict[str, Any]]) -> None:
+    """Sebelum roll pertama bergerak: nomor surat jalannya dicatat, lalu semua tugas gudang di muatan ini dikunci beserta niatnya. Sejak itu
+    pembatal mana pun melihat barangnya sedang dikirim. `klaim` diisi tugas yang dikunci proses ini."""
+    from services.shipment_service import _next_shipment_no, klaim_kirim
     from services import niat as _niat
-    from services.shipment_service import dispatch_task, picked_roll_ids
+    milik = {t["id"] for t in await _tugas_terkunci(n["isi"]["kelompok"])}      # dikunci percobaan sebelumnya
+    for i, k in enumerate(n["isi"]["kelompok"]):
+        if not (n.get("langkah") or {}).get(f"nomor_{i}"):
+            await _niat.catat(n, **{f"nomor_{i}": await _next_shipment_no(n["entity_id"])})
+        for b in k["baris"]:      # satu tugas di dua truk: kunci pertamanya sudah menahan pembatal, truk kedua menguncinya lagi pada gilirannya
+            if not (b.get("roll_ids") and b.get("qty")) or b["task_id"] in milik or await db.shipments.find_one({"id": b["shipment_id"]}, {"_id": 1}):
+                continue
+            task = await db.wms_tasks.find_one({"id": b["task_id"]}, {"_id": 0})
+            if await _masih_perlu(task, b):
+                milik.add(b["task_id"])
+                klaim[b["shipment_id"]] = await klaim_kirim(task, b["qty"], actor.get("name", ""), n["langkah"][f"nomor_{i}"], k["id"], _muat(k, b))
+
+
+async def _masih_perlu(task: Optional[Dict[str, Any]], b: Dict[str, Any]) -> bool:
+    """Baris ini masih harus terbit. Tidak lagi bila rollnya keluar lewat surat jalan lain, atau isinya diganti roll lain (G3-C), selagi
+    proses ini terhenti. Roll yang sudah keluar untuk baris ini: surat jalannya WAJIB ada."""
+    from services.shipment_service import picked_roll_ids
+    if await db.inventory_rolls.find_one({"ship_ref": b["shipment_id"]}, {"_id": 1}):
+        return True
+    if b["roll_ids"] and not set(b["roll_ids"]) & {*picked_roll_ids(task or {}), (task or {}).get("roll_id")}:
+        return False
+    return bool(task) and round(float(task.get("picked_qty") or 0) - float(task.get("shipped_qty") or 0), 2) > EPS
+
+
+async def _satu_baris(k: Dict[str, Any], b: Dict[str, Any], nomor: str, actor: Dict[str, Any], klaim: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    from services import atomic_claim as saga
+    from services.shipment_service import dispatch_task, jalankan_klaim, sesudah_kirim
     ada = await db.shipments.find_one({"id": b["shipment_id"]}, {"_id": 0})
     task = await db.wms_tasks.find_one({"id": b["task_id"]}, {"_id": 0})
-    kunci = (task or {}).get(saga.LOCK) or {}
-    if (kunci.get("niat") or {}).get("shipment_id") == b["shipment_id"]:
-        await _niat.lanjutkan_kunci("wms_tasks", b["task_id"], actor)
-        return await db.shipments.find_one({"id": b["shipment_id"]}, {"_id": 0})
+    if (((task or {}).get(saga.LOCK) or {}).get("niat") or {}).get("shipment_id") == b["shipment_id"]:
+        # dikunci proses ini, atau oleh proses yang mati: kunci pesanannya di tangan, jadi kunci tugasnya diambil alih tanpa menunggu
+        milik = klaim.get(b["shipment_id"]) or await saga.ambil_alih("wms_tasks", b["task_id"], "dispatch", paksa=True)
+        if not milik:
+            raise rk.galat("TUGAS_DIPAKAI", f"Tugas gudang {task.get('product_name', '')} sedang diproses. Coba lagi sebentar lagi.", 409)
+        return (await jalankan_klaim(milik))[1]
     if ada:
-        return ada
-    keluar = await db.inventory_rolls.find_one({"ship_ref": b["shipment_id"]}, {"_id": 1})      # rollnya sudah keluar untuk baris ini: surat jalannya WAJIB ada
-    if not keluar and b["roll_ids"] and not set(b["roll_ids"]) & {*picked_roll_ids(task or {}), (task or {}).get("roll_id")}:
-        return None        # rollnya sudah keluar lewat surat jalan lain selagi proses ini terhenti
-    if not keluar and (not task or round(float(task.get("picked_qty") or 0) - float(task.get("shipped_qty") or 0), 2) <= EPS):
-        return None        # G3-C — isinya sudah diganti roll lain (rollnya ditolak) selagi proses ini terhenti
-    _t, shp = await dispatch_task(task, b["qty"], actor.get("name", ""), shipment_no=nomor, batch_id=k["id"],
-                                  muat={"shipment_id": b["shipment_id"], "roll_ids": b["roll_ids"], "perjalanan_id": k["perjalanan_id"],
-                                        "daftar_truk": bool(k.get("daftar_truk") and k["perjalanan_id"])})
+        if "pending" in (ada.get("gl_status"), ada.get("billing_status")):      # server mati sesudah surat jalannya tertulis: jurnal dan tagihannya dituntaskan sekarang
+            await sesudah_kirim(ada, actor.get("name", ""))
+        return await db.shipments.find_one({"id": b["shipment_id"]}, {"_id": 0})
+    if not await _masih_perlu(task, b):
+        return None
+    _t, shp = await dispatch_task(task, b["qty"], actor.get("name", ""), shipment_no=nomor, batch_id=k["id"], muat=_muat(k, b))
     return shp
 
 
-async def _angkat(n: Dict[str, Any]) -> None:
+async def _angkat(n: Dict[str, Any], actor: Dict[str, Any], klaim: Dict[str, Dict[str, Any]]) -> None:
     """Semua roll keluar bersama sebelum surat jalan pertama ditulis. Meneruskan proses yang mati: yang sudah keluar dilewati, dan baris
     yang surat jalannya sudah ada tidak disentuh lagi. Baris dari versi lama yang tidak menyebut rollnya diurus `ship_order_rolls`."""
     from services.roll_service import angkat_roll
@@ -273,7 +405,7 @@ async def _angkat(n: Dict[str, Any]) -> None:
     ada = {s["id"] async for s in db.shipments.find({"id": {"$in": [b["shipment_id"] for b in baris]}}, {"_id": 0, "id": 1})}
     sisa = [{**b, "warehouse_id": n["isi"]["warehouse_id"]} for b in baris if b["shipment_id"] not in ada]
     if sisa:
-        await angkat_roll(n["isi"]["order_id"], sisa)
+        await angkat_roll(n["isi"]["order_id"], sisa, sebelum=lambda: _siapkan(n, actor, klaim))
     for k in n["isi"]["kelompok"]:      # daftar truknya = roll surat jalannya, juga bila tadinya "semua yang sudah diambil"
         if k.get("daftar_truk") and k["perjalanan_id"]:
             await dm.tetapkan(n["isi"]["order_id"], k["rencana_id"], k["perjalanan_id"], n["isi"]["warehouse_id"],
@@ -285,13 +417,15 @@ async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import perjalanan_service
     from services.shipment_service import _next_shipment_no, catat_terbit
     hasil: List[Dict[str, Any]] = []
-    await _angkat(n)
+    klaim: Dict[str, Dict[str, Any]] = {}
+    await _susun_truk(n, actor)
+    await _angkat(n, actor, klaim)
     for i, k in enumerate(n["isi"]["kelompok"]):
         nomor = (n.get("langkah") or {}).get(f"nomor_{i}")
         if not nomor:
             nomor = await _next_shipment_no(n["entity_id"])
             await _niat.catat(n, **{f"nomor_{i}": nomor})
-        baris = [x for x in [await _satu_baris(k, b, nomor, actor) for b in k["baris"]] if x]
+        baris = [x for x in [await _satu_baris(k, b, nomor, actor, klaim) for b in k["baris"]] if x]
         if not baris:
             continue
         await _tautkan_pengganti(baris)

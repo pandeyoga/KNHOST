@@ -163,6 +163,7 @@ async def banyak(orders: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, A
                 # sampai + jalan + gagal + yang belum berangkat = seluruh barang kiriman ini
                 "sampai": dibawa(r, [s for s in s_r if s["id"] in keluar - di_jalan]), "jalan": dibawa(r, [s for s in s_r if s["id"] in di_jalan]),
                 "gagal": gagal,      # yang gagal dikirim, dan yang belum pernah berangkat (`lain`)
+                "belum_dimuat": sisa_baris(o, r, t_r, s_r, tetap),      # belum di surat jalan mana pun: isi truk berikutnya
                 "ada_sisa": keadaan not in ("selesai", "batal"),
                 "jumlah": {"dipesan": round(sum(b["qty_dasar"] for b in r["baris"]), 2),
                            "dicadangkan": round(sum(float(t.get("quantity") or 0) for t in t_r), 2),
@@ -173,7 +174,7 @@ async def banyak(orders: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, A
                     "id", "shipment_no", "shipment_ids", "qty_text", "qty_rolls", "stage", "stage_label", "logistics_id",
                     "logistics_number", "created_at")}}
                                        for x in (sls.summarize(g) for g in sls.group_docs(s_r))), key=lambda x: x["created_at"]),
-                "pengiriman": k_r, "perjalanan": jalan.get((o["id"], r["id"]), [])})
+                "pengiriman": k_r, "perjalanan": [{**p, "terbit": any(s.get("perjalanan_id") == p["id"] for s in s_r)} for p in jalan.get((o["id"], r["id"]), [])]})
         out[o["id"]] = rows
     return out
 

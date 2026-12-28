@@ -11,7 +11,7 @@ Catatan: alokasi penuh (configurable policy + mixed-lot confirmation UI +
 inter-company transfer) adalah Fase 1. Di sini fondasi: owner-scoped + FEFO +
 single-warehouse preference + split roll saat reservasi parsial.
 """
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 import asyncio
 import random
 import re
@@ -2191,15 +2191,17 @@ async def _berangkatkan(order_id: str, plan: List[Dict[str, Any]]) -> None:
             f"Roll {', '.join(kalah[:4]) or ids[0]} berubah saat dikirim — muat ulang lalu kirim lagi."))
 
 
-async def angkat_roll(order_id: str, baris: List[Dict[str, Any]]) -> None:
+async def angkat_roll(order_id: str, baris: List[Dict[str, Any]], sebelum: Optional[Callable[[], Awaitable[None]]] = None) -> None:
     """PP-03 (PG-981) — seluruh isi satu truk keluar gudang bersama-sama, sebelum surat jalan pertamanya ditulis. `baris` =
     `[{product_id, warehouse_id, qty, roll_ids, shipment_id}]`. Semua barang diperiksa dulu; satu yang belum boleh jalan → tidak ada
     satu roll pun yang bergerak. Aman diulang: roll yang sudah berangkat dengan surat jalannya dilewati, dan `ship_order_rolls`
-    menuntaskan mutasi serta saldonya."""
+    menuntaskan mutasi serta saldonya. `sebelum` = dijalankan sesudah semuanya lolos, tepat sebelum roll pertama bergerak."""
     plan: List[Dict[str, Any]] = []
     for b in baris:
         plan += [{**r, "_sj": b["shipment_id"]} for r in await _rencana_kirim(
             order_id, b["product_id"], b["warehouse_id"], round(float(b["qty"]), 2), b["roll_ids"], b["shipment_id"])]
+    if sebelum:
+        await sebelum()
     await _berangkatkan(order_id, plan)
 
 

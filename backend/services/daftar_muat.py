@@ -7,9 +7,11 @@ untuk salah satu dari beberapa truk.
     isi(...)       roll satu truk untuk layar muat, cek muat, dan surat jalan, beserta dari mana datangnya:
                      dipilih         petugas memindai atau memilihnya satu per satu; dipakai apa adanya
                      semua           hanya truk ini yang membawa barangnya, jadi semua roll yang sudah diambil naik truk ini
-                     belum_dipilih   barangnya dibagi ke beberapa truk dan petugas belum menyebut rollnya
-    ubah(...)      menambah atau mengeluarkan roll dari daftar, dipakai semua alat. Satu roll hanya di satu truk.
-    periksa(...)   roll yang disebut layar penekan tombol = roll di daftarnya, dan jumlahnya masuk akal terhadap jatah truknya
+                     belum_dipilih   barangnya dibagi ke beberapa truk dan petugas belum menyebut rollnya; daftarnya KOSONG
+    ubah(...)      menambah atau mengeluarkan roll dari daftar, dipakai semua alat. Satu roll hanya di satu truk. Mulai memilih = mulai
+                   dari kosong: roll yang tidak dipilih atau dipindai tidak naik.
+    periksa(...)   roll yang disebut layar penekan tombol = roll di daftarnya, dan jumlahnya masuk akal terhadap jatah truknya, dihitung
+                   bersama yang dimuat truk itu dari gudang lain
 
 Semua tulisan di bawah kunci pesanan. Satu roll milik satu pesanan, jadi dua orang yang memuat bersamaan bergantian di kunci itu dan
 roll yang sama tidak bisa tercatat di dua truk.
@@ -37,15 +39,19 @@ def perlu_truk(r: Dict[str, Any]) -> bool:
     return r.get("cara") == "kirim" and (r.get("kurir") or {}).get("jenis") != "kurir_pelanggan"
 
 
-async def truk(order: Dict[str, Any], rencana_id: str) -> List[Dict[str, Any]]:
-    """Muatan kiriman ini di tiap perjalanan yang masih disusun, urut nomor."""
+async def truk(order: Dict[str, Any], rencana_id: str, warehouse_id: str = "") -> List[Dict[str, Any]]:
+    """Muatan kiriman ini di tiap perjalanan yang masih disusun, urut nomor. `terbit` = surat jalannya dari gudang ini sudah terbit, jadi
+    truk itu tidak dimuati lagi."""
     from services.perjalanan_service import sebut
     out = []
     async for p in db.perjalanan_kirim.find({"status": "disusun", "muatan": {"$elemMatch": {"order_id": order["id"], "rencana_id": rencana_id}}},
                                             {"_id": 0, "timeline": 0, "photos": 0}).sort("number", 1):
         m = next(x for x in p["muatan"] if x["order_id"] == order["id"] and x["rencana_id"] == rencana_id)
         out.append({"perjalanan_id": p["id"], "number": p["number"], "armada": sebut(p), "tanggal": p.get("tanggal") or "", "baris": m.get("baris") or [],
-                    "roll": m.get("roll") or {}, "kirim_ulang": m.get("kirim_ulang") or []})
+                    "roll": m.get("roll") or {}, "kirim_ulang": m.get("kirim_ulang") or [], "terbit": False})
+    if warehouse_id and out:
+        sudah = {s["perjalanan_id"] for s in await terbit(order["id"], rencana_id, [t["perjalanan_id"] for t in out]) if s.get("daftar_truk") and s.get("warehouse_id") == warehouse_id}
+        out = [{**t, "terbit": t["perjalanan_id"] in sudah} for t in out]
     return out
 
 
@@ -80,14 +86,37 @@ async def terbit(order_id: str, rencana_id: str, perjalanan_ids: Iterable[str]) 
                                                                                   "warehouse_id": 1, "daftar_truk": 1, "rolls.roll_id": 1}).to_list(None)
 
 
-def bagi(siap: List[Dict[str, Any]], r: Dict[str, Any], semua: List[Dict[str, Any]], warehouse_id: str, sj: Iterable[Dict[str, Any]] = ()) -> Dict[str, Dict[str, Any]]:
-    """`{perjalanan: {rolls, sumber, belum: [barang]}}` dari roll yang sudah diambil. Tanpa basis data, supaya mudah diuji."""
+async def termuat(order_id: str, rencana_id: str, perjalanan_ids: Iterable[str]) -> Dict[str, Dict[str, float]]:
+    """`{perjalanan: {barang: jumlah}}` menurut surat jalan truk-truk ini yang masih berlaku. Truk tanpa surat jalan tidak disebut."""
+    out: Dict[str, Dict[str, float]] = {}
+    for s in await terbit(order_id, rencana_id, perjalanan_ids):
+        per = out.setdefault(s["perjalanan_id"], {})
+        per[s["product_id"]] = round(per.get(s["product_id"], 0.0) + float(s.get("qty") or 0), 2)
+    return out
+
+
+async def _dari_lain(semua: List[Dict[str, Any]], warehouse_id: str, sj: Iterable[Dict[str, Any]]) -> Dict[tuple, float]:
+    """`{(perjalanan, barang): jumlah}` yang sudah dimuat truk-truk ini di luar daftar gudang ini: surat jalannya, dan daftar roll gudang
+    lain yang surat jalannya belum terbit. Jatah truk berlaku untuk seluruh isinya, bukan per gudang."""
+    out: Dict[tuple, float] = {}
+    sudah = set()
+    for s in sj:
+        out[(s["perjalanan_id"], s["product_id"])] = out.get((s["perjalanan_id"], s["product_id"]), 0.0) + float(s.get("qty") or 0)
+        sudah |= {x.get("roll_id") for x in s.get("rolls") or []}
+    di = {x["roll_id"]: t["perjalanan_id"] for t in semua for w, isi_ in t["roll"].items() if w != warehouse_id for x in isi_ if x["roll_id"] not in sudah}
+    if di:
+        async for x in db.inventory_rolls.find({"id": {"$in": list(di)}}, {"_id": 0, "id": 1, "product_id": 1, "length_remaining": 1}):
+            out[(di[x["id"]], x["product_id"])] = out.get((di[x["id"]], x["product_id"]), 0.0) + float(x.get("length_remaining") or 0)
+    return out
+
+
+def bagi(siap: List[Dict[str, Any]], r: Dict[str, Any], semua: List[Dict[str, Any]], warehouse_id: str, keluar: Optional[Dict[tuple, float]] = None) -> Dict[str, Dict[str, Any]]:
+    """`{perjalanan: {rolls, sumber, belum: [barang]}}` dari roll yang sudah diambil. Tanpa basis data, supaya mudah diuji. Satu barang pun
+    belum dipilih → daftarnya kosong: roll barang lain tidak ikut diam-diam. `keluar` = `_dari_lain`."""
+    keluar = keluar or {}
     pegang = {x["roll_id"]: t["perjalanan_id"] for t in semua for isi_ in t["roll"].values() for x in isi_}
     per = {x["id"]: x for x in siap}
     porsi = {t["perjalanan_id"]: jatah(r, t["baris"]) for t in semua}
-    keluar: Dict[tuple, float] = {}
-    for s in sj:
-        keluar[(s["perjalanan_id"], s["product_id"])] = keluar.get((s["perjalanan_id"], s["product_id"]), 0.0) + float(s.get("qty") or 0)
     terbuka = [t for t in semua if warehouse_id not in t["roll"]]
 
     def membawa(t: Dict[str, Any], pid: str) -> bool:
@@ -112,7 +141,7 @@ def bagi(siap: List[Dict[str, Any]], r: Dict[str, Any], semua: List[Dict[str, An
                 rolls += bebas
             elif bebas:
                 belum.append(pid)
-        out[pj] = {"rolls": rolls, "sumber": BELUM if belum else SEMUA, "belum": belum}
+        out[pj] = {"rolls": [] if belum else rolls, "sumber": BELUM if belum else SEMUA, "belum": belum}
     return out
 
 
@@ -121,35 +150,40 @@ async def isi(order: Dict[str, Any], r: Dict[str, Any], warehouse_id: str, perja
     mana pun (termasuk isi truk ini). `perjalanan_id` kosong = kiriman tanpa truk: semua yang sudah diambil dan belum di daftar truk."""
     from services.loading_check_service import roll_siap
     siap = siap if siap is not None else await roll_siap(order["id"], warehouse_id, r["id"], so=order)
-    semua = await truk(order, r["id"])
+    semua = await truk(order, r["id"], warehouse_id)
     lain = {x["roll_id"]: t for t in semua if t["perjalanan_id"] != perjalanan_id for isi_ in t["roll"].values() for x in isi_}
     calon = [x for x in siap if x["id"] not in lain]
     ini = next((t for t in semua if t["perjalanan_id"] == perjalanan_id), None)
     if not ini:       # yang diambil tanpa pindai dan calonnya lebih banyak: orang yang menyebut rollnya
         jelas = [x for x in calon if x.get("pasti", True) or x.get("cukup")]
-        return {"rolls": jelas, "sumber": SEMUA if len(jelas) == len(calon) else BELUM, "calon": calon, "truk": semua, "jatah": {}, "ini": None}
-    hasil = bagi(siap, r, semua, warehouse_id, await terbit(order["id"], r["id"], [t["perjalanan_id"] for t in semua]))
-    return {**hasil[perjalanan_id], "calon": calon, "truk": semua, "jatah": jatah(r, ini["baris"]), "ini": ini}
+        return {**({"rolls": jelas, "sumber": SEMUA} if len(jelas) == len(calon) else {"rolls": [], "sumber": BELUM}), "calon": calon, "truk": semua, "jatah": {}, "ini": None}
+    keluar = await _dari_lain(semua, warehouse_id, await terbit(order["id"], r["id"], [t["perjalanan_id"] for t in semua]))
+    return {**bagi(siap, r, semua, warehouse_id, keluar)[perjalanan_id], "calon": calon, "truk": semua, "jatah": jatah(r, ini["baris"]), "ini": ini,
+            "dari_lain": {pid: round(q, 2) for (pj, pid), q in keluar.items() if pj == perjalanan_id}}
 
 
 def pilih_truk(r: Dict[str, Any], semua: List[Dict[str, Any]], perjalanan_id: str, *, wajib: bool = True) -> str:
-    """Id truk yang dimaksud. Satu truk: itu. Beberapa truk dan tidak disebut: diminta memilih. Belum ada truk: disusun dulu."""
+    """Id truk yang dimaksud. Satu truk: itu. Beberapa truk dan tidak disebut: diminta memilih. Belum ada truk: disusun dulu. Truk yang
+    surat jalannya dari gudang ini sudah terbit tidak lagi menjadi pilihan; ia hanya bisa disebut."""
     if perjalanan_id:
         if not any(t["perjalanan_id"] == perjalanan_id for t in semua):
             raise rk.galat("TRUK_BERUBAH", "Truk ini tidak lagi membawa kiriman itu, atau sudah berangkat. Muat ulang lalu pilih truknya lagi.", 409)
         return perjalanan_id
+    sudah = [t for t in semua if t.get("terbit")]
+    semua = [t for t in semua if not t.get("terbit")]
     if len(semua) == 1:
         return semua[0]["perjalanan_id"]
     if semua and wajib:
         raise rk.galat("PILIH_TRUK", f"Kiriman ini dibawa {len(semua)} truk: {', '.join(t['armada'] or t['number'] for t in semua)}. Pilih truk yang sedang dimuat.",
                        409, truk=ringkas_truk(semua))
     if not semua and wajib and perlu_truk(r):
-        raise rk.galat("BELUM_ADA_TRUK", "Kiriman ini belum masuk perjalanan. Susun perjalanannya dulu di Pengiriman, bagian Rencana kirim, lalu muat ke truknya.", 409)
+        raise rk.galat("BELUM_ADA_TRUK", ("Truk yang tadi dimuat sudah punya surat jalan. Pilih truk berikutnya untuk sisanya." if sudah else
+                                          "Kiriman ini belum masuk perjalanan. Pilih truknya saat menekan Kirim, atau susun perjalanannya di Pengiriman, bagian Rencana kirim."), 409)
     return ""
 
 
 def ringkas_truk(semua: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return [{k: t[k] for k in ("perjalanan_id", "number", "armada", "tanggal")} for t in semua]
+    return [{**{k: t[k] for k in ("perjalanan_id", "number", "armada", "tanggal")}, "terbit": bool(t.get("terbit"))} for t in semua]
 
 
 async def pemegang(roll_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
@@ -194,11 +228,14 @@ async def periksa(isi_: Dict[str, Any], roll_ids: Iterable[str]) -> List[Dict[st
 
 
 def periksa_jatah(isi_: Dict[str, Any], rolls: List[Dict[str, Any]]) -> None:
+    """Jatah satu truk dibandingkan seluruh isinya dari semua gudang, jadi kelebihannya ketahuan saat menyusun, bukan saat Berangkat."""
     for pid, batas in isi_["jatah"].items():
         panjang = [float(x.get("length_remaining") or 0) for x in rolls if x["product_id"] == pid]
-        if melebihi(sum(panjang), batas, panjang):
+        lain = (isi_.get("dari_lain") or {}).get(pid, 0.0)
+        if panjang and melebihi(sum(panjang) + lain, batas, panjang):
             raise rk.galat("LEBIH_JATAH", f"Truk {isi_['ini']['armada'] or isi_['ini']['number']} dijatah {qty_num_id(batas)}, sedangkan {len(panjang)} roll di daftarnya "
-                                          f"{qty_num_id(round(sum(panjang), 2))}. Keluarkan roll yang tidak naik, atau ubah jumlahnya di perjalanan.", 409)
+                                          f"{qty_num_id(round(sum(panjang), 2))}" + (f" dan {qty_num_id(lain)} lagi sudah dimuat dari gudang lain" if lain > EPS else "")
+                                          + ". Keluarkan roll yang tidak naik, atau ubah jumlahnya di perjalanan.", 409)
     if isi_["ini"] and isi_["jatah"]:
         lain = [x for x in rolls if x["product_id"] not in isi_["jatah"]]
         if lain:
@@ -230,12 +267,14 @@ async def ubah(order_id: str, warehouse_id: str, rencana_id: str, perjalanan_id:
         r = rk.satu(order, rencana_id) if order else None
         if not r:
             raise rk.galat("KIRIMAN_HILANG", "Kiriman ini sudah berubah. Muat ulang daftarnya.", 409)
-        pj = pilih_truk(r, await truk(order, r["id"]), perjalanan_id)
+        pj = pilih_truk(r, await truk(order, r["id"], warehouse_id), perjalanan_id)
         if not pj:
             raise rk.galat("TANPA_TRUK", "Barang ini tidak diantar truk kita, jadi rollnya dipilih langsung saat diserahkan.", 409)
         kini = await isi(order, r, warehouse_id, pj)
         await pastikan_belum_terbit(order_id, r["id"], pj, warehouse_id)
-        dulu: List[Dict[str, Any]] = [] if kosongkan else kini["ini"]["roll"].get(warehouse_id) if kini["sumber"] == DIPILIH else [
+        tambah = list(tambah)
+        # Memilih dimulai dari kosong. Hanya melepas satu dari daftar bawaan yang tampil tercentang berarti sisanya memang yang dilihatnya.
+        dulu: List[Dict[str, Any]] = [] if kosongkan or (kini["sumber"] != DIPILIH and (tambah or semua)) else kini["ini"]["roll"].get(warehouse_id) if kini["sumber"] == DIPILIH else [
             {"roll_id": x["id"], "oleh": actor.get("name", ""), "pada": now_iso(), "cara": "semua"} for x in kini["rolls"]]
         hidup = {x["id"]: x for x in kini["calon"]}
         dulu = [x for x in dulu if x["roll_id"] in hidup]

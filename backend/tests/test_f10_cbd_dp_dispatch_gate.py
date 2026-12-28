@@ -111,10 +111,10 @@ def _ready_to_ship(u, term, barang=1):
     c, tasks = u["wh"].call("GET", "/outbound/tasks")
     tl = [t for t in tasks if t.get("order_id") == so["id"]]
     assert tl and rolls, ("tugas/alokasi tidak terbentuk", tl, rolls)
-    by_wh = {t["warehouse_id"]: t for t in tl}
+    per = {(t["warehouse_id"], t["product_id"]): t for t in tl}      # satu gudang bisa menyimpan dua barang pesanan ini
     for r in rolls:
-        roll = DB.inventory_rolls.find_one({"id": r["roll_id"]}, {"_id": 0, "warehouse_id": 1})
-        c, b = u["wh"].call("POST", f"/outbound/tasks/{by_wh[roll['warehouse_id']]['id']}/scan-pick",
+        roll = DB.inventory_rolls.find_one({"id": r["roll_id"]}, {"_id": 0, "warehouse_id": 1, "product_id": 1})
+        c, b = u["wh"].call("POST", f"/outbound/tasks/{per[(roll['warehouse_id'], roll['product_id'])]['id']}/scan-pick",
                             params={"actual_qty": r["length"], "roll_id": r["roll_id"]})
         assert c == 200, (r, b)
     c, b = u["whadm"].call("POST", f"/outbound/so/{so['id']}/loading-check/override",

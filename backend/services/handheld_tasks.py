@@ -175,15 +175,13 @@ async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[s
         so = sos.get(oid) or {}
         r = rk.satu(so, rid) if so.get("items") else None
         siap = await roll_siap(oid, wid, rid, so=so)
-        truk = await dm.truk(so, r["id"]) if r else []
+        truk = [t for t in await dm.truk(so, r["id"], wid) if not t["terbit"]] if r else []      # yang surat jalannya sudah terbit tidak dimuati lagi
         ke = next((i for i, x in enumerate(rk.baca(so), 1) if x["id"] == rid), 0) if rid else 0
         for t in truk or [None]:
             muat = await dm.isi(so, r, wid, t["perjalanan_id"], siap=siap) if t else {"rolls": siap, "sumber": dm.SEMUA, "jatah": {}, "calon": siap}
             punya = [x for x in isi if not muat["jatah"] or x.get("product_id") in muat["jatah"]] or isi
             pilih = muat["sumber"] == dm.BELUM      # rollnya ditentukan bacaan alat
             expected = len([x for x in muat["calon"] if not muat["jatah"] or x["product_id"] in muat["jatah"]] if pilih else muat["rolls"])
-            if t and not expected and any(s.get("daftar_truk") and s.get("warehouse_id") == wid for s in await dm.terbit(oid, r["id"], [t["perjalanan_id"]])):
-                continue      # surat jalan truk ini sudah terbit
             pj = t["perjalanan_id"] if t else ""
             sess = await find_session(ctx, kind, doc := gabung_doc(oid, wid, pj, rid))
             done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or []))

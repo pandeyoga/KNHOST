@@ -66,8 +66,8 @@ async def _muatan(so: Dict[str, Any], order_id: str, warehouse_id: Optional[str]
     if not r or not warehouse_id:       # semua kiriman sekaligus, atau tanpa gudang (data lama)
         rolls = await roll_siap(order_id, warehouse_id, rid, so=so)
         return {"rid": rid, "pj": "", "rolls": rolls, "sumber": dm.SEMUA, "calon": rolls, "truk": [], "jatah": {}, "ini": None, "r": r}
-    semua = await dm.truk(so, r["id"])
-    pj = dm.pilih_truk(r, semua, perjalanan_id, wajib=wajib and len(semua) > 1)
+    semua = await dm.truk(so, r["id"], warehouse_id)
+    pj = dm.pilih_truk(r, semua, perjalanan_id, wajib=wajib and sum(not t["terbit"] for t in semua) > 1)
     return {"rid": rid, "pj": pj, "r": r, **await dm.isi(so, r, warehouse_id, pj, siap=await roll_siap(order_id, warehouse_id, rid, so=so))}
 
 
@@ -271,7 +271,8 @@ async def _mulai(order_id: str, scope_ids: List[str], actor_name: str, warehouse
         return safe_doc(existing)
     if pj:
         await dm.pastikan_belum_terbit(order_id, m["r"]["id"], pj, warehouse_id or "")
-    terbuka = m["sumber"] == dm.BELUM
+    # Gudang yang wajib cek muat, kirimannya belum punya truk (dipilih saat Kirim): yang dipindai saat memuat itulah isinya
+    terbuka = m["sumber"] == dm.BELUM or bool(not pj and m["r"] and dm.perlu_truk(m["r"]) and await wajib_cek(warehouse_id))
     rolls = _calon_truk(m) if terbuka else m["rolls"]
     from services import qc_pesanan
     await qc_pesanan.pastikan_muat(order_id, warehouse_id, rencana_id, rolls=rolls)   # GQ-1
@@ -361,7 +362,7 @@ async def _selesai(session_id: str, prog: Dict[str, Any]) -> Dict[str, Any]:
     except HTTPException:      # truknya berangkat, batal, atau kirimannya dikeluarkan: ceknya tidak berlaku lagi
         await _saga.release("rfid_verify_sessions", session_id)
         raise
-    terbuka = bool(prog.get("terbuka")) and m["sumber"] == dm.BELUM
+    terbuka = bool(prog.get("terbuka")) and (m["sumber"] == dm.BELUM or not m["pj"])
     rolls = _calon_truk(m) if terbuka else m["rolls"]
     snap = await _snapshot(rolls)
     await db.rfid_verify_sessions.update_one({"id": session_id}, {"$set": {
@@ -739,7 +740,7 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
     from services.cutting_service import pending_handoffs
     so = await _pesanan(order_id)
     m = await _muatan(so, order_id, warehouse_id, rencana_id, perjalanan_id)
-    rid, rolls = m["rid"], m["rolls"]
+    rid, rolls, terbuka = m["rid"], m["rolls"], [t for t in m["truk"] if not t["terbit"]]
     open_sess = await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id, rid, m["pj"]), {"_id": 0}, sort=[("created_at", -1)])
     last = berlaku_untuk(hasil_truk(so, warehouse_id, rid, m), rolls)
     terbit = [s["shipment_no"] for s in await dm.terbit(order_id, m["r"]["id"], [m["pj"]]) if s.get("daftar_truk") and s.get("warehouse_id") == warehouse_id] if m["pj"] else []
@@ -759,6 +760,7 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
         last = {**last, **{k: (done or {}).get(k) or [] for k in RADIO_FIELDS}}
     if open_sess:
         open_sess = {**open_sess, **{k: open_sess.get(k) or [] for k in RADIO_FIELDS}}
+    wajib, perlu = await wajib_cek(warehouse_id), bool(m["r"] and dm.perlu_truk(m["r"]) and not m["pj"] and not terbuka)
     return {"open_session": safe_doc(open_sess) if open_sess else None, "last_result": last,
             "last_scan_log": log, "by_warehouse": by_wh,
             # UAT v3 — layar Barang Keluar menawarkan [Buat tag simulasi] bila mode aktif & ada roll tanpa tag
@@ -768,14 +770,44 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
             "rolls": [_ringkas_roll(r) for r in rolls], "roll_susulan": roll_susulan(last, rolls),
             # PP-03 — truk yang dimuat, dari mana daftar rollnya, dan roll yang sudah diambil tetapi belum di truk mana pun
             "perjalanan_id": m["pj"], "rencana_id": (m["r"] or {}).get("id") or "", "truk": dm.ringkas_truk(m["truk"]), "sumber": m["sumber"], "jatah": m["jatah"], "sj_terbit": sorted(set(terbit)),
-            "perlu_truk": bool(m["r"] and dm.perlu_truk(m["r"]) and not m["truk"]), "pilih_truk": len(m["truk"]) > 1 and not m["pj"],
+            "perlu_truk": perlu, "susun": await _isian_truk(so, m, warehouse_id) if perlu else None, "wajib_cek": wajib, "centang": _centang(m, last, wajib), "pilih_truk": len(terbuka) > 1 and not m["pj"],
             "calon": [_ringkas_roll(r) for r in _calon_truk(m) if r["id"] not in {x["id"] for x in rolls}],
+            "terhenti": await _terhenti(order_id, warehouse_id, m),      # surat jalan yang servernya mati di tengah: tombolnya melanjutkan
             "potongan_belum_diterima": await pending_handoffs(order_id, roll_ids=[r["id"] for r in rolls]),      # PG-947 — tampil sebelum tombol kirim ditekan
             "ditolak": await _ditolak(rolls),
-            "qc": await qc_pesanan.untuk_muat(order_id, rolls, warehouse_id),   # GQ-1 — kalimat yang sama dengan penolakan server
+            # GQ-1 — kalimat yang sama dengan penolakan server; tampil juga sebelum rollnya dipilih, dari roll yang mungkin naik
+            "qc": await qc_pesanan.untuk_muat(order_id, rolls or _calon_truk(m), warehouse_id),
             # PREP-D2 — gedung bergate: cek muat handheld opsional (cadangan), gate OUT memvalidasi per trip.
             # FIX-3b (RFID-12) — hanya bila reader OUT sehat; selain itu alasan ditampilkan.
             **await _gate_view(warehouse_id)}
+
+
+def _centang(m: Dict[str, Any], last: Optional[Dict[str, Any]], wajib: bool) -> List[str]:
+    """Roll yang sudah tercentang saat layar Kirim dibuka: yang sudah diambil. Di gudang yang wajib cek muat hanya yang dipindai saat memuat
+    (hasil cek muatnya, atau daftar truk yang dipilih orang), tidak pernah dari pengambilannya."""
+    from services import daftar_muat as dm
+    if not wajib or m["sumber"] == dm.DIPILIH:
+        return [r["id"] for r in m["rolls"]]
+    dicek = {x["roll_id"] for x in (last or {}).get("manifest") or []} if (last or {}).get("result") in LOLOS else set()
+    return [r["id"] for r in m["rolls"] if r["id"] in dicek]
+
+
+async def _isian_truk(so: Dict[str, Any], m: Dict[str, Any], warehouse_id: Optional[str]) -> Dict[str, Any]:
+    """Isian awal truk di tombol Kirim: truk dan sopir yang terakhir dipakai gudang ini, kurir yang direncanakan, dan kabar ke logistik."""
+    from services import kabar_siap, perjalanan_service
+    from services.book_date import tanggal_buku
+    r = m["r"]
+    return {"terakhir": await perjalanan_service.truk_terakhir(warehouse_id or ""), "kurir": r.get("kurir") or {}, "tanggal": r.get("tanggal") or "", "hari_ini": tanggal_buku(),
+            "kabar": kabar_siap.terkirim(so, warehouse_id, r["id"])}
+
+
+async def _terhenti(order_id: str, warehouse_id: Optional[str], m: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    from services.terbit_sj import terhenti
+    x = await terhenti(order_id, warehouse_id, (m["r"] or {}).get("id") or "") if warehouse_id and m["r"] else None
+    if not x or (m["pj"] and x["perjalanan_id"] != m["pj"]):
+        return None
+    return {**x, "rolls": [{"id": r["id"], "roll_no": r.get("roll_no") or "", "product_id": r["product_id"], "panjang": round(float(r.get("length_remaining") or 0), 2), "satuan": r.get("unit") or "",
+                            "lot": r.get("lot") or ""} async for r in db.inventory_rolls.find({"id": {"$in": x["roll_ids"]}}, {"_id": 0})]}
 
 
 def _ringkas_roll(r: Dict[str, Any]) -> Dict[str, Any]:

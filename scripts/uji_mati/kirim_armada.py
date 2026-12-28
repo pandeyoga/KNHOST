@@ -3,15 +3,17 @@ yang dibagi dua truk: hanya truk yang ditekan yang terbit, dan rollnya roll di d
 atau pembatalan; sesudah menyala lagi satu klik ulang menuntaskannya tanpa nomor, mutasi, atau jurnal ganda.
 `ulang`: surat jalan yang gagal kirim berangkat lagi dengan kendaraan lain. Server mati di tengah keberangkatan; uang dan stok tidak
 bergerak, dan menekan Berangkat sekali lagi menuntaskannya dengan satu pengiriman baru.
+`tombol`: kiriman belum punya truk; satu tekanan Kirim menyusun perjalanannya, mencatat daftar rollnya, dan menerbitkan surat jalannya.
+Server mati di mana pun → tidak pernah ada dua perjalanan hidup, perjalanan kosong yang tertinggal, atau roll tanpa surat jalan.
 
-    kirim_armada.py [terbit|batal|ulang|truk] [titik pertama]
+    kirim_armada.py [terbit|batal|ulang|truk|tombol] [titik pertama]
 """
 import sys
 
 from alur import *  # noqa: F403
 from mati import tiap_titik
 
-APA = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("terbit", "batal", "ulang", "truk") else "terbit"
+APA = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("terbit", "batal", "ulang", "truk", "tombol") else "terbit"
 DARI = int(sys.argv[2]) if sys.argv[2:] else 1       # ekornya saja: tulisan ke-DARI sampai habis
 def paket(muatan, resi, hari_ke=2):
     eks = mdb.ekspedisi.find_one({"aktif": {"$ne": False}}) or wajib(post("/logistics/ekspedisi", {"nama": "Ekspedisi Uji Mati"}, **LOG), "ekspedisi")
@@ -61,9 +63,25 @@ def siap_truk():
     return {"so": so["id"], "pjl": satu, "rolls": [r["id"] for r in a + b], "truk": sorted(pilih), "isi": isi_truk(satu)}
 
 
+def siap_tombol():
+    a, b = roll_bebas(2), roll_bebas(1)
+    while a[0]["product_id"] == b[0]["product_id"] or a[0]["warehouse_id"] != b[0]["warehouse_id"]:
+        a, b = roll_bebas(2), roll_bebas(1)
+    isi = badan_so(a)
+    isi["items"] += badan_so(b)["items"]
+    so = wajib(post("/sales-orders", isi), "SO")
+    konfirmasi(so["id"])
+    ambil(so["id"])
+    rolls = [r["id"] for r in a + b]
+    wajib(post(f"/outbound/so/{so['id']}/loading-check/override", {"reason": "uji titik mati tanpa tag RFID", "warehouse_id": a[0]["warehouse_id"], "roll_ids": rolls}, u="manager"), "izin")
+    return {"so": so["id"], "rolls": rolls, "g": a[0]["warehouse_id"], "isi": {"roll_ids": rolls, "truk": {"mode": "own_fleet", "vehicle_plate": "D 77 UJI", "driver_name": "Pak Uji"}}}
+
+
 def siap():
     if APA == "ulang":
         return siap_ulang()
+    if APA == "tombol":
+        return siap_tombol()
     if APA == "truk":
         return siap_truk()
     a, b = roll_bebas(1), roll_bebas(1)
@@ -99,6 +117,11 @@ def lihat(c):
     keluar = sum(abs(m["quantity"]) * (1 if m["movement_type"] == "outbound_ship" else -1) for m in gerak)
     tugas_ = list(mdb.wms_tasks.find({"order_id": c["so"], "flow_type": "outbound"}))
     truk = {}
+    if APA == "tombol":
+        pj = list(mdb.perjalanan_kirim.find({"muatan.order_id": c["so"], "status": {"$ne": "batal"}}))
+        truk = {"perjalanan_hidup": len(pj), "isinya": sorted(x["roll_id"] for p in pj for m in p["muatan"] for z in (m.get("roll") or {}).values() for x in z) == sorted(c["rolls"]),
+                "satu_truk": len(pj) == 1 and {s["perjalanan_id"] for s in hidup} == {pj[0]["id"]}}
+        c = {**c, "pjl": pj[0]["id"] if pj else ""}
     if APA == "ulang":
         lama = mdb.logistics_deliveries.find_one({"perjalanan_id": c["satu"]})
         truk = {"lama": (lama["status"], bool(lama.get("digantikan"))), "perjalanan": [mdb.perjalanan_kirim.find_one({"id": x})["status"] for x in (c["satu"], c["pjl"])],
@@ -114,13 +137,15 @@ def lihat(c):
             "keluar_pas": round(keluar - sum(s["qty"] for s in hidup), 2), "je": sorted(j["source_type"] for j in je),
             "pengiriman": sorted(d["status"] for d in mdb.logistics_deliveries.find({"perjalanan_id": c["pjl"]})),
             "sj_di_pengiriman": sorted(len(d.get("shipment_ids") or []) for d in mdb.logistics_deliveries.find({"perjalanan_id": c["pjl"]})),
-            "gudang_asal": bool(mdb.perjalanan_kirim.find_one({"id": c["pjl"]}).get("warehouse_id")),
+            "gudang_asal": bool((mdb.perjalanan_kirim.find_one({"id": c["pjl"]}) or {}).get("warehouse_id")),
             "seimbang": abs(sum(saldo.values())) < 0.01}
 
 
 def pintu(c):
     if APA == "ulang":
         return "POST", f"/logistics/perjalanan/{c['pjl']}/berangkat", {}, LOG
+    if APA == "tombol":
+        return "POST", f"/outbound/so/{c['so']}/dispatch-batch", c["isi"], {**LOG, "params": {"warehouse_id": c["g"]}}
     return (("POST", f"/logistics/perjalanan/{c['pjl']}/surat-jalan", c["isi"], LOG) if APA in ("terbit", "truk")
             else ("POST", f"/logistics/surat-jalan/{c['sj']}/batal", {"alasan": "Salah muat barang"}, LOG))
 

@@ -2567,7 +2567,9 @@ async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str,
                 if r.get("warehouse_id"):
                     wh_ids.append(r["warehouse_id"])
             items_out.append({
-                "product_id": it["product_id"], "qty": round(float(it["quantity"]), 2),
+                # PP-03 — jumlah tugas gudangnya = jumlah rollnya (roll berangkat utuh), bukan jumlah yang diminta; yang diminta tetap tercatat
+                "product_id": it["product_id"], "qty": round(sum(x["length"] for x in roll_refs), 2) if roll_refs else round(float(it["quantity"]), 2),
+                "qty_diminta": round(float(it["quantity"]), 2), "qty_rolls": len(roll_refs),
                 "unit": it.get("unit", "meter"), "sku": it.get("sku", ""),
                 "product_name": it.get("product_name", ""),
                 "lots": sorted({r.get("lot") for r in reserved if r.get("lot")}),
@@ -2595,7 +2597,7 @@ async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str,
         "dest_warehouse_id": primary_wh,
         "status": "waiting_approval",
         "items": items_out,
-        "transfer_price": float(seller.get("subtotal") or 0),
+        "transfer_price": round(sum(round(x["qty"] * x["interco_unit_price"], 2) for x in items_out), 2),   # nilai roll yang pindah; dokumennya menyusul sama saat disetujui
         # P10.5 — SO peminta (dari permintaan internal): barang pindahan dicadangkan ke SO INI, bukan SO lain yang lebih lama.
         "linked_order_id": (buyer or {}).get("source_order_id") or seller.get("source_order_id") or None,
         # ── Jembatan G-6 (kunci anti dobel-posting) ──────────────────────────

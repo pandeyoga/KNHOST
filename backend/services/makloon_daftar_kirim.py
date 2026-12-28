@@ -232,10 +232,14 @@ async def tampilan(plan: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     sel_qty, sel_pct = _tol.selisih(qty, target)
     dalam = target <= 0 or _tol.dalam_batas(qty, bawah, atas)
     cocok = _tol.cocok_daftar(plan.get("approval"), ids, qty)
+    from services.loading_check_service import wajib_cek
+    draf = plan.get("status") == "draft"
+    izin = draf and await _izin_berlaku(plan)
     return {**safe_doc(dict(plan)), "target_qty": target, "toleransi_pct": pct, "bawah": bawah, "atas": atas,
             "total_qty": round(sum(float(r.get("length") or 0) for r in rolls), 2), "roll_count": len(rolls),
             "selisih_qty": sel_qty, "selisih_pct": sel_pct, "dalam_toleransi": dalam,
             "perlu_persetujuan": plan.get("status") in AKTIF and not dalam and not cocok,
+            "izin_muat": plan["izin_muat"] if izin else None, "wajib_cek": draf and not izin and await wajib_cek(plan.get("warehouse_id")),
             "kirim": {"roll_count": len(ids), "qty": qty}, "cek": await _progres(plan)}
 
 
@@ -452,6 +456,44 @@ async def setujui(mko_id: str, seq: int, *, alasan: str, actor: Dict[str, Any],
     return await tampilan(await _baca(plan["id"]))
 
 
+async def izinkan_tanpa_cek(mko_id: str, seq: int, *, alasan: str, actor: Dict[str, Any], rev: Optional[int] = None) -> Dict[str, Any]:
+    """PP-03 — izin mengirim tanpa cek muat, sama dengan pesanan (`loading_check_service.override`): bahan yang belum bertag tidak bisa dibaca
+    alat, jadi di gudang yang wajib cek muat ia perlu jalan yang beralasan. Berlaku untuk roll dan panjang di daftar ini saja; daftar yang
+    diubah sesudahnya perlu izin baru."""
+    from services.loading_check_service import wajib_cek
+    alasan = require_reason(alasan, label="Alasan mengirim tanpa cek muat")
+    seq, by = int(seq), _nama(actor)
+    plan = await _aktif_tersinkron(mko_id, seq, by)
+    _cocok_rev(plan, rev)
+    if plan["status"] == "loading":
+        _galat(409, "CEK_MUAT_BERJALAN", T_CEK_BERJALAN)
+    if plan["status"] == "draft" and not await wajib_cek(plan.get("warehouse_id")):
+        _galat(409, "IZIN_TIDAK_PERLU", "Gudang ini tidak mewajibkan cek muat, jadi bahannya bisa langsung dikirim menurut daftar.")
+    rolls = plan.get("rolls") or []
+    izin = {"by": by, "by_id": (actor or {}).get("id") or "", "at": now_iso(), "alasan": alasan, "rev": plan.get("rev"),
+            "manifest": [{"roll_id": r["roll_id"], "length": round(float(r.get("length") or 0), 2)} for r in rolls]}
+    dorong: Dict[str, Any] = {"history": _riwayat("izin_muat", by, f"{len(rolls)} roll tanpa cek muat: {alasan}")}
+    if plan.get("check"):
+        dorong["checks_riwayat"] = {"$each": [plan["check"]], "$slice": -MAKS_RIWAYAT_CEK}
+    res = await db.makloon_issue_plans.update_one(_cas(plan), {
+        "$set": {"status": "draft", "session_id": None, "check": None, "izin_muat": izin, "updated_at": izin["at"]}, "$push": dorong})
+    if not res.modified_count:
+        _berubah()
+    await audit(by, "makloon_issue_plan_check_overridden", SUMBER_AUDIT, plan["id"], {
+        "nomor": plan.get("nomor"), "roll_count": len(rolls), "status_sebelum": plan["status"]}, reason=alasan, scope_entity_id=plan.get("entity_id") or "")
+    return await tampilan(await _baca(plan["id"]))
+
+
+async def _izin_berlaku(plan: Dict[str, Any]) -> bool:
+    """Izin tanpa cek muat masih untuk daftar ini: revisi, roll, dan panjangnya sama dengan yang disetujui."""
+    izin = plan.get("izin_muat") or {}
+    if not izin or izin.get("rev") != plan.get("rev"):
+        return False
+    setuju = {m["roll_id"]: m["length"] for m in izin.get("manifest") or []}
+    kini = {r["id"]: round(float(r.get("length_remaining") or 0), 2) async for r in db.inventory_rolls.find({"id": {"$in": list(setuju)}}, {"_id": 0, "id": 1, "length_remaining": 1})}
+    return {r["roll_id"] for r in plan.get("rolls") or []} == set(setuju) and all(abs(kini.get(i, -1) - q) <= EPS for i, q in setuju.items())
+
+
 async def _simulasi_menyala(entity_id: str) -> bool:
     """`wms.rfid_simulation` PT (pembaca yang sama dengan modul RFID); galat baca = mati (aman)."""
     try:
@@ -477,7 +519,8 @@ async def tolak_kirim_langsung(mko_id: str, seq: int, warehouse_id: str) -> None
 async def _wajib_dicek(warehouse_id: str) -> None:
     from services.loading_check_service import wajib_cek
     if await wajib_cek(warehouse_id):
-        _galat(409, "WAJIB_CEK_MUAT", "Gudang ini mewajibkan cek muat sebelum barang keluar. Susun daftar kirimnya, cek muat dengan alat pindai, lalu kirim menurut daftar itu.")
+        _galat(409, "WAJIB_CEK_MUAT", "Gudang ini mewajibkan cek muat sebelum barang keluar. Susun daftar kirimnya, cek muat dengan alat pindai, lalu kirim menurut daftar itu. "
+                                      "Bila rollnya belum bertag, minta izin Kepala Gudang di daftar kirimnya.")
 
 
 async def _periksa_cek(plan: Dict[str, Any]) -> None:
@@ -555,7 +598,7 @@ async def kirim(mko_id: str, seq: int, *, actor: Dict[str, Any], can_approve: bo
     order, step = await _spk_langkah(mko_id, seq)
     if plan["status"] == "checked":
         await _periksa_cek(plan)
-    else:
+    elif not await _izin_berlaku(plan):
         await _wajib_dicek(plan.get("warehouse_id") or "")
     ids, _ = akan_dikirim(plan)
     if not ids:

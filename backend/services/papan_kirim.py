@@ -122,7 +122,7 @@ def _cocok(r: Dict[str, Any], s: SaringPapan, kini: str) -> bool:
             and (not s.kota or r["kota"].lower() == s.kota.strip().lower())
             and (not s.kurir or r["kurir_kunci"] == s.kurir or (s.kurir == "ekspedisi" and r["kurir_kunci"].startswith("eks:")))
             and (not s.bebas or (r["bisa_dimuat"] and not r["menunggu_setuju"]
-                                 and not any(p["status"] == "disusun" and not p["baris"] for p in r["perjalanan"])))
+                                 and not any(p["status"] == "disusun" and not p["baris"] and not p["terbit"] for p in r["perjalanan"])))
             and _cocok_kata(s.cari, r["order_number"], r["customer_name"], r["kota"], r["alamat_ringkas"], r["sales_name"],
                             *r.get("_barang", ()),
                             *(x["shipment_no"] for x in r["surat_jalan"])))

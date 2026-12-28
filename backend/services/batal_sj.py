@@ -121,7 +121,7 @@ async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict
     if not satu:
         raise HTTPException(status_code=404, detail="Surat jalan tidak ditemukan.")
     order_id, nomor = satu["order_id"], satu["shipment_no"]
-    async with kunci_pesanan(order_id, "membatalkan surat jalan"):
+    async with kunci_pesanan(order_id, "membatalkan surat jalan", terbit=False):      # penerbitan yang terhenti menolaknya (`_tahan_terbit`), bukan dituntaskan lalu dibatalkan
         terhenti = await db[_niat.COLL].find_one({"jenis": JENIS, "isi.order_id": order_id, "isi.shipment_no": nomor,
                                                   "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "id": 1})
         if terhenti:   # kunci pesanan di tangan: proses sebelumnya sudah mati, yang itu diteruskan

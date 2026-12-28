@@ -125,11 +125,8 @@ def isi_truk(pjl, ent="ent_ksc"):
 def terbit(oid, ent="ent_ksc"):
     """Kirim semua kiriman pesanan ini yang barangnya sudah diambil: tiap kiriman satu perjalanan."""
     for r in wajib(get(f"/sales-orders/{oid}/rencana-kirim", ent=ent), "rencana")["rencana"]:
-        ada = mdb.perjalanan_kirim.find_one({"status": "disusun", "muatan": {"$elemMatch": {"order_id": oid, "rencana_id": r["id"]}}})
-        sudah = ada and mdb.shipments.find_one({"perjalanan_id": ada["id"], "status": {"$ne": "cancelled"}})
-        if sudah:      # satu truk satu surat jalan: sisanya naik truk berikutnya
-            mdb.perjalanan_kirim.update_one({"id": ada["id"]}, {"$set": {"status": "selesai"}})
-            ada = None
+        terbit_ = mdb.shipments.distinct("perjalanan_id", {"order_id": oid, "status": {"$ne": "cancelled"}})      # satu truk satu surat jalan: sisanya naik truk berikutnya
+        ada = mdb.perjalanan_kirim.find_one({"status": "disusun", "id": {"$nin": terbit_}, "muatan": {"$elemMatch": {"order_id": oid, "rencana_id": r["id"]}}})
         pjl = ada["id"] if ada else susun_truk(oid, ent, rencana_id=r["id"])
         h = wajib(post(f"/logistics/perjalanan/{pjl}/surat-jalan", isi_truk(pjl, ent), ent=ent, **LOG), "surat jalan")
         if h["belum"]:
