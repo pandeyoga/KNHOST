@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: a34dbeee pada 2026-12-28 -->
+<!-- Dihasilkan dari commit: 61f50783 pada 2026-12-28 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -993,7 +993,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `roll_correction_service.py` | 482 | ADAPTASI P4 — UBAH DATA ROLL (ERP `POST /inventory/rolls/{id}/correct` + C5 `POST /api/handheld/rolls/{id}/cor |
 | `roll_cost_history.py` | 129 | services/roll_cost_history.py — JEJAK setiap perubahan HPP satu roll. |
 | `roll_ditolak_pesanan.py` | 700 | Roll yang sudah dipegang pesanan (atau disisihkan) lalu DITAHAN: MD Quality menolak warnanya, QC 4 poin gagal, |
-| `roll_hold_service.py` | 443 | Tahanan roll: SATU pintu, dan tiap tahanan punya PEMILIK (G3-C putaran 4). |
+| `roll_hold_service.py` | 448 | Tahanan roll: SATU pintu, dan tiap tahanan punya PEMILIK (G3-C putaran 4). |
 | `roll_service.py` | 3503 | Roll service (Fase 0.5) — Roll-as-SSOT inventory engine. |
 | `roll_state.py` | 398 | FIX-10 (audit 9 Nov 2026 B3a SSOT-1) — SATU penulis status roll (`inventory_rolls.status`). |
 | `roll_timeline_service.py` | 697 | JEJAK BARANG / INFO ROLL — SATU fungsi riwayat roll untuk ERP dan C5 (ADAPTASI P3, |

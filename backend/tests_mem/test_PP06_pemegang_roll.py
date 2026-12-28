@@ -263,6 +263,18 @@ async def test_melepas_dari_kartu_roll_membersihkan_antrean_spk(db, d):
     assert (await satu(db, r["id"]))["status"] == "available"
 
 
+async def test_periksa_acak_lepas_bersama_putusan_spknya(db, d):
+    pid = await barang(db, d, "Kain Periksa Acak", rol=(50,))
+    r, = await rolls(db, pid)
+    i = uid("ins")
+    await db.inspections.insert_one({"id": i, "number": "SPK-ACAK", "kind": "random_check", "status": "in_progress", "entity_id": KSC, "lines": [{"id": "l1", "roll_id": r["id"], "hold": True}]})
+    await rh.pasang(r["id"], rh.ACAK, "Random check QC SPK-ACAK", UJI, "SPK-ACAK")
+    assert "SPK-ACAK" in await galat(rh.release_roll(await satu(db, r["id"]), ALASAN, UJI))
+    await db.inspections.update_one({"id": i}, {"$set": {"status": "done"}})      # yang gagal tetap ditahan, lalu diputus orang dari kartu rollnya
+    await rh.release_roll(await satu(db, r["id"]), ALASAN, UJI)
+    assert (await satu(db, r["id"]))["status"] == "available"
+
+
 async def test_roll_yang_ditahan_dua_pihak_baru_bebas_sesudah_keduanya(db, d):
     pid = await barang(db, d, "Kain Dua Tahanan", rol=(50,))
     r, = await rolls(db, pid)

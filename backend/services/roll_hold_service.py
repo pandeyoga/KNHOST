@@ -415,7 +415,7 @@ def yang_bisa_dilepas(roll: Dict[str, Any], boleh_mutu: bool) -> List[str]:
 async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], boleh_mutu: bool = True) -> Dict[str, Any]:
     """QC-06 — lepas tahanan roll dari kartu roll: semua tahanan yang memang boleh dilepas pelakunya. PP-06 — alasannya sepanjang alasan melepas di
     SPK (`qc.hold_reason_min_chars`), jadi pintu ini tidak lebih longgar."""
-    from services.inspection_service import min_reason_len
+    from services.inspection_service import KIND_RANDOM_CHECK, OPEN_STATUSES, min_reason_len
     note, minimal = (note or "").strip(), await min_reason_len()
     if len(note) < minimal:
         raise ValueError(f"Alasan melepas wajib diisi (min. {minimal} huruf).")
@@ -425,6 +425,11 @@ async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], b
     if not bisa:
         await _segarkan_saldo(roll)
         raise ValueError(PESAN_MILIK_MD if MD in aktif(roll) else "Roll tidak sedang ditahan.")
+    if ACAK in bisa and (spk := await db.inspections.find_one({"kind": KIND_RANDOM_CHECK, "status": {"$in": list(OPEN_STATUSES)}, "lines.roll_id": roll["id"]},
+                                                              {"_id": 0, "number": 1})):
+        bisa = [p for p in bisa if p != ACAK]   # PG-316 — sama dengan di SPK: lepasnya bersama putusan SPK-nya
+        if not bisa:
+            raise ValueError(f"Roll ini sedang diperiksa acak di {spk.get('number') or 'SPK-nya'}. Putuskan SPK itu di Inspeksi; roll yang lulus lepas sendiri.")
     return await lepas(roll["id"], bisa, note, actor)
 
 
