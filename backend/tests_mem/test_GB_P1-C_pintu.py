@@ -139,3 +139,26 @@ async def test_pengiriman_berubah_keadaan_di_tengah_simpan(klien, db, orang, mon
     assert r.status_code == 409 and "Muat ulang" in str(r.json()["detail"]), r.text[:300]
     dok = await db.logistics_deliveries.find_one({"id": "dlv_t"})
     assert (dok["status"], dok["notes"]) == ("cancelled", "")
+
+
+@pytest.mark.parametrize("a, b, hasil", [
+    (True, True, True), (True, False, False), (False, True, False), (False, False, True), (False, None, True), (True, None, False),
+    (True, 1, True), (1, True, True), (True, "ya", False), ({"aktif": True, "n": 1}, {"aktif": True, "n": "1"}, True),
+    ([True, False], [True, True], False)])
+def test_sakelar_dibandingkan_apa_adanya(a, b, hasil):
+    from services.simpan_usang import sama
+    assert sama(a, b) is hasil
+
+
+async def test_sakelar_bisa_dimatikan(klien, db, orang):
+    """Menonaktifkan rekening: tidak ada orang lain yang mengubahnya, jadi tidak boleh ditolak "sudah diubah orang lain"."""
+    await db.bank_accounts.delete_one({"id": "bank_u"})
+    await db.bank_accounts.insert_one({"id": "bank_u", "entity_id": KSC, "code": "BCA-U", "name": "BCA Uji", "bank_name": "BCA", "account_number": "",
+                                       "is_active": True, "show_on_documents": True, "notes": "", "currency": "IDR", "purposes": []})
+    for isian in ("show_on_documents", "is_active"):
+        r = await klien.patch("/api/bank-accounts/bank_u", headers=orang["a"], json={isian: False, "dilihat": {isian: True}})
+        assert r.status_code == 200, r.text[:300]
+        assert (await db.bank_accounts.find_one({"id": "bank_u"}))[isian] is False
+    r = await klien.patch("/api/bank-accounts/bank_u", headers=orang["b"], json={"is_active": True, "dilihat": {"is_active": True}})
+    assert r.status_code == 200, r.text[:300]
+    assert (await db.bank_accounts.find_one({"id": "bank_u"}))["is_active"] is False, "yang tidak diubah penyimpannya tidak menghidupkan lagi"

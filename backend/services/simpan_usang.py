@@ -95,6 +95,8 @@ def sama(a: Any, b: Any, *, nol_bermakna: bool = False) -> bool:
         return all(sama(a.get(k), b.get(k)) for k in {*a, *b} if k != "line_id" or (k in a and k in b))
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         return len(a) == len(b) and all(sama(x, y) for x, y in zip(a, b))
+    if isinstance(a, bool) or isinstance(b, bool):   # sakelar: bukan angka, `_angka` tidak membacanya
+        return a == b
     if isinstance(a, (int, float)) or isinstance(b, (int, float)):
         x, y = _angka(a), _angka(b)
         return x is not None and y is not None and abs(x - y) <= 1e-6 * max(1.0, abs(x))
