@@ -5,8 +5,9 @@ Dipindahkan apa adanya dari penyelesaian penerimaan (`inbound_complete_service`,
 `line_total` ada, selain itu `price × (1 − discount_percent/100)`; lalu dikali `(1 − order_discount_percent/100)` (diskon
 kepala PO dibagi rata ke tiap baris); dibulatkan 4 desimal. Satuannya = satuan baris PO.
 
-PP-12 (PG-517) — PO yang harganya SUDAH termasuk PPN (`ppn_mode` "included"): PPN-nya dikeluarkan, karena PPN masukan bukan nilai
-barang. Nilai persediaan, Barang Belum Ditagih, dan harga pembanding faktur jadi sama-sama sebelum PPN.
+PP-07 — PO yang harganya sudah termasuk PPN: PPN-nya dikeluarkan dari harga neto, karena pajaknya dicatat sendiri dari faktur. Dulu barangnya
+bernilai termasuk PPN dan fakturnya membukukan selisih harga yang tidak ada. Hanya untuk PO yang lahir sesudah aturan ini (`nilai_tanpa_ppn`):
+PO lama yang barangnya mungkin sudah diterima tetap dihitung dengan cara saat ia diterima, supaya penerimaan dan fakturnya tetap sama.
 """
 from typing import Any, Dict, Optional
 
@@ -24,14 +25,6 @@ def _line_of(po: Dict[str, Any], product_id: str, line_id: str) -> Optional[Dict
     return None
 
 
-def _bagian_tanpa_ppn(po: Dict[str, Any]) -> float:
-    """1, atau bagian sebelum PPN dari harga PO yang sudah termasuk PPN (PT bukan PKP: PPN-nya 0, jadi tetap 1)."""
-    ppn, grand = float(po.get("ppn_amount") or 0), float(po.get("grand_total") or 0)
-    if po.get("ppn_mode") != "included" or ppn <= 0 or grand <= ppn:
-        return 1.0
-    return (grand - ppn) / grand
-
-
 def po_line_net_unit_price(po: Dict[str, Any], *, product_id: str = "", line_id: str = "") -> float:
     """Harga neto per satuan baris PO. Baris dicari lewat `line_id` (id baris PO, FN-02), lalu produk pertama yang
     cocok (perilaku penerimaan lama). Baris tidak ada → 0 (pemanggil memakai cadangannya sendiri)."""
@@ -47,4 +40,14 @@ def po_line_net_unit_price(po: Dict[str, Any], *, product_id: str = "", line_id:
     hdr = float((po or {}).get("order_discount_percent", 0) or 0)
     if hdr > 0:
         price *= (1 - hdr / 100.0)
-    return round(price * _bagian_tanpa_ppn(po or {}), 4)
+    return round(price * bagian_tanpa_ppn(po or {}), 4)
+
+
+#: Kolom PO yang dibaca hitungan ini, untuk pemanggil yang memuat sebagian isi PO.
+KOLOM = {"_id": 0, "items": 1, "order_discount_percent": 1, "net_subtotal": 1, "ppn_amount": 1, "ppn_mode": 1, "nilai_tanpa_ppn": 1}
+
+
+def bagian_tanpa_ppn(po: Dict[str, Any]) -> float:
+    """Bagian harga PO ini yang bukan PPN: 1 bila harganya memang belum termasuk PPN."""
+    neto, ppn = float(po.get("net_subtotal") or 0), float(po.get("ppn_amount") or 0)
+    return (neto - ppn) / neto if po.get("nilai_tanpa_ppn") and po.get("ppn_mode") == "included" and neto > ppn > 0 else 1.0

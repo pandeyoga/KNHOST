@@ -121,6 +121,18 @@ def _variance_pct(actual: float, base: float) -> float:
     return round((actual - base) / base * 100.0, 2)
 
 
+def harga_pembanding(po: Dict[str, Any], *, product_id: str = "", line_id: str = "") -> float:
+    """PP-12 (PG-517) — harga PO per satuan sesudah diskon dan SEBELUM PPN, pembanding harga di faktur. PO lama yang harganya termasuk PPN
+    dinilai termasuk PPN saat barangnya diterima (`po_pricing`, sebelum tanda `nilai_tanpa_ppn`): PPN-nya dikeluarkan di sini saja,
+    nilai barangnya tidak berubah."""
+    from services.po_pricing import po_line_net_unit_price
+    harga = po_line_net_unit_price(po, product_id=product_id, line_id=line_id)
+    ppn, total = float(po.get("ppn_amount") or 0), float(po.get("grand_total") or 0)
+    if po.get("ppn_mode") == "included" and not po.get("nilai_tanpa_ppn") and 0 < ppn < total:
+        harga = round(harga * (total - ppn) / total, 4)
+    return harga
+
+
 def evaluate_match(
     po: Dict[str, Any],
     priced_items: List[Dict[str, Any]],
@@ -144,10 +156,9 @@ def evaluate_match(
         diretur sebelum ditagih (`returned_unbilled`, per baris PO — PK-28; dasar retur GR/IR) di kedua mode.
       - remaining = base_qty − already_billed. Kelebihan di luar persen DAN rupiah → OVER_BILLED (blocked).
       - Harga dibandingkan SESUDAH diskon dan SEBELUM PPN (PP-12), baik di faktur (`faktor_neto` = diskon pesanan dan PPN yang sudah
-        termasuk) maupun di PO (`po_pricing`). Beda besar (`isi_tagihan.ukuran_beda`) → PRICE_VARIANCE (warning, butuh persetujuan);
+        termasuk) maupun di PO (`harga_pembanding`). Beda besar (`isi_tagihan.ukuran_beda`) → PRICE_VARIANCE (warning, butuh persetujuan);
         beda kecil dicatat di `notes`.
     """
-    from services.po_pricing import po_line_net_unit_price
     a = {"harga_pct": price_tol, "abaikan_rp": value_tol, "paling_besar_rp": 0.0}
     po_items = po_line_index(po)
     enriched: List[Dict[str, Any]] = []
@@ -203,7 +214,7 @@ def evaluate_match(
         diskon = float(bi.get("discount_percent") or 0)
         neto = (float(bi["line_total"]) / billed if bi.get("line_total") is not None and billed > 0
                 else price * (1 - diskon / 100.0)) * faktor_neto
-        po_neto = po_line_net_unit_price(po, product_id=pid or "", line_id=lk)
+        po_neto = harga_pembanding(po, product_id=pid or "", line_id=lk)
         beda = round(abs(neto - po_neto) * billed, 2)
         ukuran = ukuran_beda(beda, po_neto * billed, a) if po_neto > 0 else ""
         dasar_rp += po_neto * billed
@@ -399,7 +410,6 @@ async def sync_po_billing(po_id: str) -> Dict[str, Any]:
 async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
     """Susun konteks penagihan PO untuk pre-fill form Vendor Bill (per item:
     ordered / received / already_billed / billable)."""
-    from services.po_pricing import po_line_net_unit_price
     po = await ensure_line_ids(po)
     billed = await already_billed_map(po["id"])
     returned = await returned_unbilled_map(po["id"])   # PK-28 — retur sebelum ditagih tidak boleh ditagih lagi
@@ -431,7 +441,7 @@ async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
             "billable_ordered": round(max(ordered - prior - ret_q, 0.0), 4),
             "po_price": float(it.get("price", 0) or 0),
             "discount_percent": float(it.get("discount_percent", 0) or 0),
-            "po_net_price": po_line_net_unit_price(po, line_id=lid),
+            "po_net_price": harga_pembanding(po, line_id=lid),
         })
     return {
         # PP-12 — yang disepakati di PO ikut ke tagihannya: diskon pesanan, harga sudah/belum termasuk PPN, termin.
@@ -521,11 +531,10 @@ async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
     Faktur kampanye, jasa makloon, dan tanpa PO → `{}` (jurnalnya tidak berubah)."""
     if not bill.get("po_id") or bill.get("bill_type") in ("campaign_expense", "makloon_service"):
         return {}
-    from services.po_pricing import po_line_net_unit_price
+    from services.po_pricing import KOLOM, po_line_net_unit_price
     per_po: Dict[str, float] = {}
     for pid in po_tagihan(bill):
-        po = await db.purchase_orders.find_one({"id": pid}, {"_id": 0, "items": 1, "order_discount_percent": 1, "ppn_mode": 1,
-                                                             "ppn_amount": 1, "ppn_rate": 1, "grand_total": 1, "tax_snapshot": 1})
+        po = await db.purchase_orders.find_one({"id": pid}, KOLOM)
         if not po:
             return {}
         per_po[pid] = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)

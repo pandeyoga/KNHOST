@@ -48,6 +48,15 @@ async def test_tagihan_tanpa_mengubah_apa_pun_sama_dengan_po(d, db, nama, isi_po
     assert abs(await sisa_grir(p["id"])) <= 0.01   # Barang Belum Ditagih PO itu habis (harga pokok roll dibulatkan 4 desimal)
 
 
+async def test_po_lama_harga_termasuk_ppn_tidak_dituduh_berselisih(d, db):
+    """Barang PO lama ini diterima dengan nilai termasuk PPN. Fakturnya cocok (dulu "harga menyimpang -9,91%"), dan Barang Belum Ditagih
+    dihapus sebesar saat diterima, jadi nilai lamanya tidak bergeser."""
+    p = await po(d, termasuk_ppn=True, nilai_tanpa_ppn=False)
+    r = await tagih(d, p)
+    assert r.status_code == 200 and (r.json()["status"], r.json()["grand_total"], r.json()["match_exceptions"]) == ("posted", 10_000_000, []), r.text
+    assert r.json()["grir_amount"] == 10_000_000 and r.json()["price_variance_amount"] == -990_990.99
+
+
 async def test_diskon_yang_tidak_diberikan_pemasok_terlihat_sebagai_selisih(d):
     p = await po(d, diskon=10)
     r = await tagih(d, p, [{"product_id": d["pid"], "billed_qty": 1000, "discount_percent": 0}])

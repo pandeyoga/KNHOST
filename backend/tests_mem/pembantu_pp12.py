@@ -61,6 +61,7 @@ async def po(d: Dict[str, Any], *, qty=1000.0, harga=10_000.0, diterima=None, di
     p = {"id": pid, "po_number": f"PO/PP12/{pid[-6:]}", "entity_id": ent, "status": "approved", "supplier_id": supplier or d["sup"],
          "supplier_name": "Pemasok PP-12", "warehouse_id": d["wid"], "tax_mode": tax_mode, "ppn_mode": h["ppn_mode"], "ppn_amount": h["ppn_amount"],
          "order_discount_percent": h["order_discount_percent"], "grand_total": h["grand_total"], "total_amount": h["total_amount"],
+         "net_subtotal": h["net_subtotal"], "nilai_tanpa_ppn": True,   # PO sejak PP-07; PO lama dikirim lewat `**lain`
          "items": [{**h["items"][0], "line_id": "L1", "sku": d["pid"].upper(), "product_name": "Kain Uji PP-12", "unit": unit, "received_qty": diterima}],
          "created_at": now_iso(), **lain}
     await d["db"].purchase_orders.insert_one(dict(p))
