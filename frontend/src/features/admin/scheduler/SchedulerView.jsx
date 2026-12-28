@@ -246,7 +246,7 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
         <>
           <EscalationPanel esc={settings?.escalation || {}} stats={summary?.escalation || {}} perms={perms} saving={savingEsc} onSave={saveEscalation} />
           <JobTable jobs={jobs} loading={loading && !status} status={status} perms={perms} busyId={busyId} onRun={runJob} onPatch={patchJob}
-            onNavigate={onNavigate} saring={saring} onSaring={setSaring} actions={aksi} />
+            onNavigate={onNavigate} saring={saring} onSaring={setSaring} actions={aksi} error={actErr} onDismissError={() => setActErr("")} />
         </>
       )}
       {tab === "runs" && <RunTable runs={runs} loading={loading && !runs.length} jobs={jobs} jobId={runJobFilter} onJob={setRunJobFilter} saring={runStatus} onSaring={setRunStatus} batas={runs.length} />}
@@ -254,7 +254,7 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
         <WaSettingsPanel wa={wa} perms={perms} saving={savingWa} onSave={saveWa} onTest={testWa} testing={testing} onPreviewDigest={() => openDigest("admin")} />
       )}
       {tab === "wa-outbox" && (
-        <WaOutboxTable items={outbox.items} stats={outbox.stats} loading={loading && !outbox.items.length} perms={perms} busyId={busyId} onRetry={retryWa} filter={outFilter} onFilter={setOutFilter} />
+        <WaOutboxTable items={outbox.items} stats={outbox.stats} loading={loading && !outbox.items.length} perms={perms} busyId={busyId} onRetry={retryWa} filter={outFilter} onFilter={setOutFilter} error={actErr} onDismissError={() => setActErr("")} />
       )}
 
       {/* Contoh Ringkasan Harian (R6.6) */}

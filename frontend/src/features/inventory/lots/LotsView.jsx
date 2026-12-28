@@ -235,7 +235,7 @@ export default function LotsView({ user, warehouses = [], entityId }) {
 
   return (
     <div data-testid="lots-view" className="space-y-3">
-      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="lots-error" />
+      <ErrorNotice message={activeId ? "" : err} onDismiss={() => setErr("")} testId="lots-error" />
       <LotStatCards stats={stats} />
       <ListToolbar testId="lot-filters" actions={(
         <>
@@ -266,7 +266,7 @@ export default function LotsView({ user, warehouses = [], entityId }) {
           sort: [{ key: "created_at", dir: "desc" }] }} />
 
       {activeId && (
-        <LotDetailPanel lot={detail} loading={detailLoading} genealogy={genealogy}
+        <LotDetailPanel lot={detail} loading={detailLoading} error={err} onDismissError={() => setErr("")} genealogy={genealogy}
           genealogyLoading={genLoading} recall={recall} recallLoading={recallLoading}
           tab={tab} setTab={setTab} canEdit={canEdit} labelOf={labelOf} warehouses={warehouses}
           onClose={() => { if (!modal) tutupRincian(); }}

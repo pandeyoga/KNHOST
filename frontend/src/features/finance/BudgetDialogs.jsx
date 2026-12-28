@@ -86,10 +86,10 @@ function DaftarDokumen({ judul, docs, kosong, testId }) {
   );
 }
 
-export function BudgetDetailModal({ row, onClose, onEdit, onHistory, onDelete, lencana = null, akhiran = "" }) {
+export function BudgetDetailModal({ row, onClose, onEdit, onHistory, onDelete, lencana = null, akhiran = "", error = "", onDismissError }) {
   const angka = [["Anggaran", row.budget], ["Komitmen", row.committed], ["Realisasi", row.actual], ["Sisa", row.remaining]];
   return (
-    <DetailPopup open onClose={onClose} testId="budget-detail" title={row.label || row.key} badges={lencana}
+    <DetailPopup open onClose={onClose} error={error} onDismissError={onDismissError} testId="budget-detail" title={row.label || row.key} badges={lencana}
       subtitle={`${row.key}, ${periodeText({ month: row.month, year: row.year || "" })}${row.entity_name ? `, ${row.entity_name}` : ""}`}
       footer={(
         <div className="flex flex-wrap justify-end gap-2">

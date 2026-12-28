@@ -377,7 +377,7 @@ export default function BankReconciliationView({ user = null }) {
 
           {tab === "holding" && (
             <ReconHoldingPanel holding={holding} busy={busy} canEdit={canEditCash}
-              onAction={lineAction} onReload={loadData} onError={fail} onNotify={notify} />
+              onAction={lineAction} onReload={loadData} onError={fail} onNotify={notify} error={err} onDismissError={() => setErr("")} />
           )}
 
       {showImport && (

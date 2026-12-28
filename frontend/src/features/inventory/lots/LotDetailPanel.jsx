@@ -63,6 +63,7 @@ export default function LotDetailPanel({
   lot, loading, genealogy, genealogyLoading, recall, recallLoading,
   tab, setTab, onClose, onOpenLot, canEdit, labelOf, warehouses = [],
   onSaveIdentity, onSplit, onMerge, onRework, onStatus, onLabel, savingIdentity,
+  error = "", onDismissError,
 }) {
   const [draft, setDraft] = useState({ supplier_lot: "", dye_lot: "", shade_ref: "", note: "", internal_alias: "", reason: "" });
 
@@ -97,7 +98,7 @@ export default function LotDetailPanel({
 
   if (!lot) {
     return (
-      <DetailPopup open onClose={onClose} title="Lot" testId="lot-detail" maxWidth="max-w-5xl">
+      <DetailPopup open onClose={onClose} error={error} onDismissError={onDismissError} title="Lot" testId="lot-detail" maxWidth="max-w-5xl">
         {loading ? <LoadingLine text="Memuat lot…" testId="lot-detail-loading" /> : <p>Lot ini belum bisa dibuka. Tutup lalu coba lagi.</p>}
       </DetailPopup>
     );
@@ -120,7 +121,7 @@ export default function LotDetailPanel({
     </>
   );
   return (
-    <DetailPopup open onClose={onClose} testId="lot-detail" maxWidth="max-w-5xl" title={lot.lot_number}
+    <DetailPopup open onClose={onClose} error={error} onDismissError={onDismissError} testId="lot-detail" maxWidth="max-w-5xl" title={lot.lot_number}
       subtitle={[lot.product_name, labelOf("stage", lot.stage), `${lot.roll_count} roll, sisa ${formatQty(lot.qty_remaining)} ${lot.unit}`].filter(Boolean).join(" · ")}
       badges={<LotStatusPill value={lot.lot_status} label={labelOf("lot_status", lot.lot_status)} testId="lot-detail-status" />} actions={aksi}>
       <div data-testid="lot-detail-panel" className="grid gap-4 text-fs-14">

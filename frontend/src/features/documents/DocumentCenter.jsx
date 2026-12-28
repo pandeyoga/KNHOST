@@ -149,7 +149,7 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
             options={[{ key: "all", label: "Semua PT" }, ...entities.map((e) => ({ key: e.id, label: e.short_name || e.legal_name || e.id }))]} />
         )}
       </ListToolbar>
-      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="dc-error" />
+      <ErrorNotice message={buka ? "" : err} onDismiss={() => setErr("")} testId="dc-error" />
 
       <ResponsiveTable testId="dc-table" columns={kolom} rows={d.pageRows} rowKey="source_id" what="dokumen" loading={loading} error={galat} onRetry={load}
         rowTestId={(x) => `dc-row-${x.source_id}`} onRowClick={setBuka} activeKey={buka?.source_id} actions={aksi}
@@ -162,7 +162,7 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
               { key: "status", header: "Status", render: (x) => dcStatus(x.status) }, { key: "verification_code", header: "Kode tanda tangan" }] }} />)} />
 
       {buka && (
-        <DetailPopup open onClose={() => setBuka(null)} title={buka.number || "Dokumen"} subtitle={[jenis.label, buka.party].filter(Boolean).join(" · ")}
+        <DetailPopup open onClose={() => setBuka(null)} error={err} onDismissError={() => setErr("")} title={buka.number || "Dokumen"} subtitle={[jenis.label, buka.party].filter(Boolean).join(" · ")}
           badges={buka.status ? <StatusBadge status={buka.status} label={dcStatus(buka.status)} /> : null} testId="dc-preview-modal" maxWidth="max-w-4xl"
           footer={<>
             {buka.trace_type && <Button icon={Route} onClick={() => lacak(buka)} testId="dc-rinci-jejak">Jejak dokumen</Button>}

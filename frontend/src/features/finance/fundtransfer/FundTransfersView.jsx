@@ -154,7 +154,7 @@ export default function FundTransfersView({ currentUser, selectedEntity, focusDo
       <PageHeader icon={ArrowRightLeft} title="Pindah Dana" help={TEKS_BANTU} testId="ft-header" />
       <EntityScopeBanner testId="ft-scope" />
       <FocusNotice {...fokus} testId="ft-focus-notice" />
-      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="ft-error" />
+      <ErrorNotice message={rinci ? "" : err} onDismiss={() => setErr("")} testId="ft-error" />
       <ListToolbar testId="ft-toolbar"
         count={paged.total > 0 ? <span data-testid="ft-count">{paged.total} dokumen</span> : null}
         actions={can(perms, "cash", "create") ? (
@@ -194,7 +194,7 @@ export default function FundTransfersView({ currentUser, selectedEntity, focusDo
               filters: [["status", "eq", status]], sort: [{ key: "tanggal_kirim", dir: "desc" }] }} />) : null} />
 
       {rinci && (
-        <DetailPopup open onClose={() => setRinciId("")} testId="ft-detail" title={`Pindah dana ${rinci.number || ""}`}
+        <DetailPopup open onClose={() => setRinciId("")} error={err} onDismissError={() => setErr("")} testId="ft-detail" title={`Pindah dana ${rinci.number || ""}`}
           subtitle={`${rinci.rekening_asal} ke ${rinci.rekening_tujuan}`} badges={<StatusDana d={rinci} />}
           footer={(
             <BarisAksi d={rinci} rincian aksi={aksiPindahDana(rinci, perms)} mati={sibukId === rinci.id} onSetujui={() => setujui(rinci)}

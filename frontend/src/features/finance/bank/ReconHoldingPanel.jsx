@@ -54,7 +54,7 @@ const REASONS = [
 ];
 
 export default function ReconHoldingPanel({ holding, busy, onAction, onReload, onError,
-  onNotify, canEdit = true }) {   // uji peran kustom 18 Nov (agen A): alokasi & batal titipan = `cash.create`
+  onNotify, canEdit = true, error = "", onDismissError }) {   // uji peran kustom 18 Nov (agen A): alokasi & batal titipan = `cash.create`
   const [bukaId, setBukaId] = useState("");        // titipan yang rinciannya terbuka
   const [target, setTarget] = useState(null);      // baris titipan yang sedang dialokasikan
   const [customerId, setCustomerId] = useState("");
@@ -108,7 +108,7 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
    * buntu ("kok tidak bisa?") berubah jadi jalan terusan.
    */
   async function openCase(h) {
-    setOpening(h.id);
+    setOpening(h.id); onDismissError?.();
     try {
       const body = {
         case_type: "dana_tak_dikenal",
@@ -202,7 +202,7 @@ export default function ReconHoldingPanel({ holding, busy, onAction, onReload, o
         footer={items.length > 0 ? <PaginationBar {...h.bar} testId="recon-holding-pager" label="titipan" exportConfig={{ columns: CSV, ...h.unduh, filename: "dana-titipan" }} /> : null} />
 
       {buka && (
-        <DetailPopup open onClose={() => setBukaId("")} testId="recon-holding-detail" title={buka.description || "Dana titipan"}
+        <DetailPopup open onClose={() => setBukaId("")} error={error} onDismissError={onDismissError} testId="recon-holding-detail" title={buka.description || "Dana titipan"}
           subtitle={`${fmtDate(buka.stmt_date)}${buka.counterparty ? ` · pihak: ${buka.counterparty}` : ""}`} badges={jurnalGagal(buka)}
           footer={(
             <>

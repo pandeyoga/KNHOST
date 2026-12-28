@@ -142,7 +142,7 @@ export function BatasPengingat({ job, canEdit }) {
 const NamaLayar = { "ar-aging": "Umur Piutang", "vendor-bills": "Tagihan Pemasok", "fixed-assets": "Aset Tetap", budget: "Anggaran",
   production: "Produksi", operations: "Operasi Gudang" };
 
-export function JobTable({ jobs, loading, status, perms, busyId, onRun, onPatch, onNavigate, saring, onSaring, actions }) {
+export function JobTable({ jobs, loading, status, perms, busyId, onRun, onPatch, onNavigate, saring, onSaring, actions, error = "", onDismissError }) {
   const [bukaId, setBukaId] = useState("");
   const rows = useMemo(() => (jobs || []).filter((j) => (saring !== "aktif" || j.enabled) && (saring !== "nonaktif" || !j.enabled) && (saring !== "gagal" || ["failed", "sebagian"].includes(j.last_status))), [jobs, saring]);
   const srch = useListSearch(rows, (j) => [j.label, j.description, j.recipients], { testId: "jobs", pageSize: 20 });
@@ -174,7 +174,7 @@ export function JobTable({ jobs, loading, status, perms, busyId, onRun, onPatch,
         rowTestId={(j) => `job-row-${j.id}`} onRowClick={(j) => setBukaId(j.id)} activeKey={bukaId} actions={perms.run ? (j) => jalankan(j) : undefined}
         filtered={!!(srch.q.trim() || saring)} onReset={() => { srch.setQ(""); onSaring(""); }}
         empty={(srch.q.trim() || saring) ? null : <span data-testid="job-empty">Belum ada pengingat yang terdaftar.</span>} />
-      <DetailPopup open={!!buka} onClose={() => setBukaId("")} title={buka?.label || ""} testId="job-detail-panel" maxWidth="max-w-2xl"
+      <DetailPopup open={!!buka} onClose={() => setBukaId("")} error={error} onDismissError={onDismissError} title={buka?.label || ""} testId="job-detail-panel" maxWidth="max-w-2xl"
         badges={buka ? <RunStatusBadge status={buka.last_status} /> : null}
         footer={buka ? (
           <>
