@@ -403,9 +403,9 @@ async def fin_vendor_bills(args, fc: FinCall):
         page += 1
     rows = [{"number": b.get("bill_number"), "supplier": b.get("supplier_name") or "", "bill_date": str(b.get("bill_date") or "")[:10],
              "due_date": str(b.get("due_date") or "")[:10], "status": b.get("status"),
-             "total": _num(b.get("grand_total") or b.get("total_amount")), "paid": _num(b.get("amount_paid")),
+             "total": _num(b.get("total_amount") if b.get("grand_total") is None else b.get("grand_total")), "paid": _num(b.get("amount_paid")),
              "outstanding": _num(b.get("outstanding") if b.get("outstanding") is not None
-                                 else _num(b.get("grand_total") or b.get("total_amount")) - _num(b.get("amount_paid"))),
+                                 else _num(b.get("total_amount") if b.get("grand_total") is None else b.get("grand_total")) - _num(b.get("amount_paid"))),
              "notes": b.get("notes") or ""} for b in bills]
     return await _result(fc, "fin_vendor_bills", args, title="Tagihan pemasok", columns=[
         _txt("number", "Nomor tagihan"), _txt("supplier", "Pemasok"), _txt("bill_date", "Tanggal"),

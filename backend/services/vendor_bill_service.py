@@ -13,7 +13,7 @@ Prinsip:
 import re
 from typing import Any, Dict, List, Optional
 from db import db
-from core_utils import now_iso, rupiah
+from core_utils import now_iso, rupiah, total_dokumen
 from services.isi_tagihan import bagi_per_po, baris_po, po_tagihan, saringan_po, tagihan_dibukukan, ukuran_beda
 
 # Status bill yang dipakai dedupe nomor invoice supplier (semua yang belum batal).
@@ -304,16 +304,14 @@ def bill_financials(bill: Dict[str, Any]) -> Dict[str, Any]:
 
     PK-19 (FX-07) — sisa yang DITUTUP keputusan selisih bayar ("Tutup sisa hutang", `ap_variance_closed`, berjurnal
     Dr 2-1100 / Cr 4-9000) bukan hutang lagi; dibatalkan → kembali jadi sisa (field dikosongkan)."""
-    grand = float(bill.get("grand_total", 0) or 0)
-    if grand <= 0:
-        grand = float(bill.get("total_amount", 0) or 0)
+    grand = total_dokumen(bill)   # PP-12 — nol = barang gratis, bukan "tidak terisi"
     paid = float(bill.get("amount_paid", 0) or 0)
     closed = float(bill.get("ap_variance_closed", 0) or 0)
     outstanding = round(max(grand - paid - closed, 0.0), 2)
-    if paid <= 0.01 and closed <= 0.01:
-        pay_status = "unpaid"
-    elif outstanding <= 0.01:
+    if outstanding <= 0.01:
         pay_status = "paid"
+    elif paid <= 0.01 and closed <= 0.01:
+        pay_status = "unpaid"
     else:
         pay_status = "partial"
     return {
@@ -410,7 +408,7 @@ async def sync_po_billing(po_id: str) -> Dict[str, Any]:
         for it in baris_po(b, po_id):
             pid = it.get("product_id")
             billed_qty[pid] = billed_qty.get(pid, 0.0) + float(it.get("billed_qty", 0) or 0)
-    grand = float(po.get("grand_total", 0) or po.get("total_amount", 0) or 0)
+    grand = total_dokumen(po)
     if po.get("status") == "closed_short":   # L02 LN-023-T02 — sisa yang dibatalkan tidak akan ditagih
         ordered = sum(float(i.get("quantity") or 0) * float(i.get("price") or 0) for i in po.get("items") or [])
         received = sum(float(i.get("received_qty") or 0) * float(i.get("price") or 0) for i in po.get("items") or [])

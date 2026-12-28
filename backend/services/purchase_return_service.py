@@ -61,6 +61,13 @@ async def next_debit_note_number(entity_id: Optional[str] = None) -> str:
                                  scheme="shared", kind="dn_retur_beli")
 
 
+def _tolak_beda_pemasok(ret: Dict[str, Any], po: Optional[Dict[str, Any]], langkah: str) -> None:
+    """PP-12 — nota debit selalu ke pemasok PO-nya (`isi_tagihan.beda_pemasok`): diperiksa saat dibuat, disetujui, dan diterima pemasoknya."""
+    from services.isi_tagihan import beda_pemasok
+    if po and (beda := beda_pemasok(ret, po)):
+        raise ValueError(f"Retur ini tidak bisa dicatat: {beda}. {langkah}")
+
+
 async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> Dict[str, Any]:
     """Buat dokumen retur beli (draft/pending). `doc_id` (G7-T2) = id tetap: diulang sesudah server mati tidak membuat yang kedua."""
     if doc_id and (ada := await db.purchase_returns.find_one({"id": doc_id}, {"_id": 0})):
@@ -90,6 +97,7 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
                                    "retur pembelian")
         supplier_id = supplier_id or po.get("supplier_id", "")
         supplier_name = supplier_name or po.get("supplier_name", "")
+        _tolak_beda_pemasok({"supplier_id": supplier_id, "supplier_name": supplier_name}, po, "Pilih pemasok itu, atau kosongkan PO-nya.")
         warehouse_id = warehouse_id or po.get("warehouse_id", "")
         entity_id = (payload.entity_id or po.get("entity_id")
                      or active_entity_or(DEFAULT_ENTITY_ID))
@@ -321,6 +329,7 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
             outcome=ret.get("supplier_outcome") or prs.OUTCOME_AP_CREDIT)
     if ret["status"] not in ("draft", "pending_approval"):
         raise ValueError(f"Retur {ret['number']} sudah {ret['status']}")
+    _tolak_beda_pemasok(ret, await db.purchase_orders.find_one({"id": ret.get("po_id") or "-"}, {"_id": 0}), "Tolak retur ini, lalu buat lagi untuk pemasok yang mengirim barangnya.")
     await _barang_retur_qc_ada(ret)
     from services.nilai_retur_beli import pastikan_dilihat, terkini
     kini, dilihat = await terkini(ret), ret.get("grand_total") if nilai_diperiksa is None else nilai_diperiksa   # PP-12 — menurut tagihan dan PO-nya sekarang
@@ -481,16 +490,17 @@ async def _bukukan(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
     actor, notes, outcome = n["actor"], n["notes"], n["outcome"]
     refund_account_code, refund_account_id = n["refund_account_code"], n["refund_account_id"]
     remedy = (ret.get("remedy") or {}).get("choice") if ret.get("source") == "qc_reject" else None
+    from services import nilai_retur_beli as _nilai
+    if "nilai" in n and not ret.get("ap_basis") and (ret.get("stock_adjusted") or not await _sudah_keluar(ret)):
+        try:   # PP-12 — PO-nya sudah terkunci: nilainya tidak bisa berubah lagi sesudah ini. Lain dari yang dilihat = ditolak selagi belum ada yang keluar.
+            # Yang dibandingkan retur seutuhnya, seperti yang tampil di layar; roll yang ditolak pemasok baru dikeluarkan sesudahnya.
+            await _nilai.pastikan_dilihat(ret, await _nilai.terkini(ret), n["nilai"])
+        except _nilai.AngkaBerubah as exc:
+            raise _niat.belum_berubah(exc)
     isi_baru: Dict[str, Any] = {}
     if not ret.get("stock_adjusted"):
         isi_baru = n.get("tolakan") or {}   # P2-A — ditulis bersama `stock_adjusted` di bawah
         ret = {**ret, **isi_baru}
-    from services import nilai_retur_beli as _nilai
-    if "nilai" in n and not ret.get("ap_basis") and (ret.get("stock_adjusted") or not await _sudah_keluar(ret)):
-        try:   # PP-12 — PO-nya sudah terkunci: nilainya tidak bisa berubah lagi sesudah ini. Lain dari yang dilihat = ditolak selagi belum ada yang keluar
-            await _nilai.pastikan_dilihat(ret, await _nilai.terkini(ret), n["nilai"], tulis=not isi_baru)
-        except _nilai.AngkaBerubah as exc:
-            raise _niat.belum_berubah(exc)
     if not ret.get("stock_adjusted"):
         segments, effects = set(), []
         try:
@@ -729,8 +739,9 @@ async def _tuntaskan_kirim(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
 async def supplier_accept(return_id: str, actor: str, outcome: str = prs.OUTCOME_AP_CREDIT,
                           notes: str = "", refund_account_code: str = "",
                           rejected_rolls: Optional[List[Dict[str, Any]]] = None,
-                          refund_account_id: str = "") -> Dict[str, Any]:
-    """shipped_supplier → accepted_supplier. Supplier terima retur → finalisasi (stok + DN + AP + GL).
+                          refund_account_id: str = "", nilai_diperiksa: Any = None) -> Dict[str, Any]:
+    """shipped_supplier → accepted_supplier. Supplier terima retur → finalisasi (stok + DN + AP + GL). PP-12 — `nilai_diperiksa` = nilai retur
+    yang dilihat pencatatnya (kosong = yang tersimpan, yaitu yang disetujui); yang akan dibukukan lain dari itu → `AngkaBerubah`.
 
     23 Okt — supplier boleh menerima SEBAGIAN: `rejected_rolls` [{roll_id, reason}] keluar dari retur SEBELUM
     finalisasi (tidak dikonsumsi, tidak masuk Nota Debit/GL) dan menunggu "barang kembali" per roll
@@ -743,11 +754,16 @@ async def supplier_accept(return_id: str, actor: str, outcome: str = prs.OUTCOME
     if outcome not in prs.SUPPLIER_OUTCOMES:
         raise ValueError(f"Outcome supplier tidak valid: '{outcome}'. Pilihan: {', '.join(sorted(prs.SUPPLIER_OUTCOMES))}.")
     prs.assert_transition(ret.get("supplier_status"), prs.ACCEPTED)
+    _tolak_beda_pemasok(ret, await db.purchase_orders.find_one({"id": ret.get("po_id") or "-"}, {"_id": 0}), "Catat \"Pemasok menolak\", lalu buat retur untuk pemasok yang mengirim barangnya.")
+    from services.nilai_retur_beli import pastikan_dilihat, terkini
+    kini, dilihat = await terkini(ret), ret.get("grand_total") if nilai_diperiksa is None else nilai_diperiksa
+    _harga.wajib_berharga(kini)
+    await pastikan_dilihat(ret, kini, dilihat)
     sudah = {e.get("roll_id") for e in ret.get("supplier_rejected_rolls") or []}   # tercatat oleh percobaan lama yang tidak tuntas
     rej = [r for r in (rejected_rolls or []) if (r or {}).get("roll_id") and r["roll_id"] not in sudah]
     return await _finalize_supplier_return_financials(
         ret, actor=actor, notes=notes, outcome=outcome, refund_account_code=refund_account_code,
-        refund_account_id=refund_account_id, tolakan=await _tolakan_pemasok(ret, rej, actor) if rej else None)
+        refund_account_id=refund_account_id, tolakan=await _tolakan_pemasok(ret, rej, actor) if rej else None, dilihat=dilihat)
 
 
 async def _retotal(ret: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:

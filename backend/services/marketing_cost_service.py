@@ -10,7 +10,7 @@ from typing import Any, Dict, List
 
 from fastapi import HTTPException
 
-from core_utils import new_id, next_doc_number, now_iso
+from core_utils import new_id, next_doc_number, now_iso, total_dokumen
 from db import db
 from services import atomic_claim as _saga
 from services import gl_service as gl
@@ -261,7 +261,7 @@ async def approve_campaign_bill(bill: Dict[str, Any], actor: Dict[str, Any]) -> 
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.tagihan_kampanye.*` (satu pembantu).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("tagihan_kampanye", bill, actor, bill.get("entity_id", ""),
-                                     nominal=float(bill.get("grand_total") or bill.get("total_amount") or 0),
+                                     nominal=total_dokumen(bill),
                                      pengaju=[bill.get("created_by_id")])
     from services import isi_tagihan as isi
     await isi.periksa_lampiran(bill)

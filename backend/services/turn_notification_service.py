@@ -20,7 +20,7 @@ import logging
 from typing import Any, Dict, Iterable, List, Optional
 
 from db import db
-from core_utils import now_iso, rupiah
+from core_utils import now_iso, rupiah, total_dokumen
 logger = logging.getLogger(__name__)
 
 
@@ -295,7 +295,7 @@ async def notify_turn(coll: str, doc: Dict[str, Any], *, stale_days: int = 0) ->
     if stale_days and _is_stale(doc, stale_days):
         return 0   # dokumen lama saat sapuan pertama: ditandai diam-diam, tidak membanjiri lonceng
     owner = await _owner_user_id(doc) if rule.get("owner") else ""
-    total = doc.get("grand_total") or doc.get("total_amount")
+    total = total_dokumen(doc)
     tahap = "harga belum diisi" if rule is ISI_HARGA else f"tahap: {stage_text(status)}"
     body = " · ".join(x for x in [_party(doc), rupiah(float(total)) if total else "", tahap] if x)
     # G3-A — giliran yang dikerjakan di gudang dikirim ke petugas gudangnya (PT mana pun), per gudang tempat barangnya;

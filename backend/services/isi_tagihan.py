@@ -91,6 +91,15 @@ def kunci_nama(nama: Any) -> str:
     return re.sub(r"[\W_]+", "", str(nama or "")).upper()
 
 
+def beda_pemasok(dok: Dict[str, Any], po: Dict[str, Any]) -> str:
+    """Tagihan atau retur ini bukan milik pemasok PO-nya → kalimatnya ("" = sama). Dibandingkan id-nya; dokumen dan PO lama yang belum punya id
+    dibandingkan namanya. PO bisa berganti pemasok sesudah dokumennya dicatat; hutang dan nota debit selalu ke pemasok PO-nya."""
+    a, b = dok.get("supplier_id") or "", po.get("supplier_id") or ""
+    if (a == b) if a and b else kunci_nama(dok.get("supplier_name")) == kunci_nama(po.get("supplier_name")):
+        return ""
+    return f"PO {po.get('po_number') or ''} atas nama {po.get('supplier_name') or 'pemasok lain'}, bukan {dok.get('supplier_name') or 'pemasok ini'}"
+
+
 def _pola_nomor(kunci: str) -> str:
     """Pola pencari nomor yang kuncinya sama, untuk tagihan lama yang belum menyimpan kuncinya."""
     out = r"^[\W_]*"
@@ -459,7 +468,8 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
     dibuat, dikirim, disetujui, dan diperiksa lagi di kontrabon.
 
     → `{items, match_status, exceptions, within_tolerance, selisih_rp}`: `matched` boleh disahkan satu orang berapa pun nilainya (C12);
-    `warning` menunggu orang yang melihat selisihnya; `blocked` = menagih lebih banyak dari yang diterima, tidak bisa dikirim. Selisih harga
+    `warning` menunggu orang yang melihat selisihnya; `blocked` = menagih lebih banyak dari yang diterima, atau pemasoknya bukan pemasok PO-nya
+    (`beda_pemasok`), tidak bisa menjadi hutang. Selisih harga
     dinilai per baris, per PO bersama faktur sebelumnya, dan per faktur. `dibukukan` = keputusan untuk tagihan yang sudah menunggu: hanya
     tagihan lain yang sudah menjadi hutang yang mengurangi sisanya, supaya dua yang menunggu tidak saling menahan. Selain itu yang menunggu
     ikut dihitung, supaya barang yang sama tidak dicatat dua kali."""
@@ -492,6 +502,9 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
                            faktor_neto=faktor, faktor_po=faktor_po(po, bill))
         hasil.update(zip(nomor_baris, m["items"]))
         exc += [{**e, "po_id": pid} for e in m["exceptions"]]
+        if beda := beda_pemasok(bill, po):
+            lihat(pid, "supplier_mismatch", beda)
+            status.append("blocked")
         catatan += m["notes"]
         status.append(m["match_status"])
         selisih += m["selisih_rp"]
@@ -513,14 +526,17 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
             "notes": catatan, "within_tolerance": st != "blocked", "selisih_rp": round(selisih, 2)}
 
 
+def kalimat_selisih(e: Dict[str, Any]) -> str:
+    """Satu selisih: "Kain A: ditagih 100, diterima 90". Yang menyangkut seluruh tagihannya (PPN, pemasok) tidak punya nama barang."""
+    nama = e.get("product_name") or e.get("sku") or ""
+    return f"{nama}: {e.get('detail') or ''}" if nama else str(e.get("detail") or "")
+
+
 def teks_selisih(bill: Dict[str, Any]) -> str:
     """Selisih tagihan dalam satu kalimat, untuk setiap pintu yang memutusnya (layar Tagihan, Pusat Persetujuan, HP, beranda, lonceng)."""
     if (bill.get("invoice_variance_request") or {}).get("status") == "menunggu":
         return str(bill["invoice_variance_request"].get("keterangan") or "")
-    out = []
-    for e in bill.get("match_exceptions") or []:
-        nama = e.get("product_name") or e.get("sku") or ""
-        out.append(f"{nama}: {e.get('detail') or ''}" if nama else str(e.get("detail") or ""))
+    out = [kalimat_selisih(e) for e in bill.get("match_exceptions") or []]
     return ". ".join(x.strip().rstrip(".") for x in out if x.strip())
 
 

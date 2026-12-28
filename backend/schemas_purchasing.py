@@ -572,6 +572,8 @@ class SupplierAcceptInput(BaseModel):
     refund_account_id: str = ""
     # 23 Okt — supplier menerima SEBAGIAN: roll yang ia tolak tidak ikut Nota Debit dan menunggu "barang kembali".
     rejected_rolls: List[SupplierRollRejectIn] = []
+    # PP-12 — nilai retur seutuhnya yang tampil di layar pencatatnya; tidak dikirim = yang tersimpan (yang disetujui).
+    nilai_dilihat: Optional[float] = None
 
 
 class SupplierRejectInput(BaseModel):

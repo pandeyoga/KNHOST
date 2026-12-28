@@ -10,6 +10,7 @@ import DocumentActionsBar from "../documents/DocumentActionsBar";
 import DocRefsPanel from "../documents/trace/DocRefsPanel";
 import GrnDocVariance from "./GrnDocVariance";
 import VendorBillPayments from "./VendorBillPayments";
+import { labelDitahan } from "./tagihanPo";
 import { can } from "../../config/roles";
 import ErrorNotice from "../../components/ErrorNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -31,12 +32,12 @@ import { ExpenseBillAttachments, ExpenseBillLines, tagihanBiaya } from "./Expens
  */
 // Label sama dengan daftar Tagihan Pemasok.
 const STATUS = { draft: "Draf", pending_approval: "Menunggu persetujuan", posted: "Terposting", paid: "Lunas", cancelled: "Dibatalkan", awaiting_invoice: "Menunggu faktur" };
-const COCOK = { matched: ["success", "check", "Cocok"], warning: ["warning", "alert", "Selisih"], blocked: ["danger", "ban", "Lebih tagih"] };
+const COCOK = { matched: ["success", "check", "Cocok"], warning: ["warning", "alert", "Selisih"], blocked: ["danger", "ban"] };
 const StatusPill = ({ status }) => <StatusBadge status={status} domain="vendor_bill" label={STATUS[status]} testId="vb-detail-status" />;
-function MatchPill({ status }) {
-  if (!COCOK[status]) return null;
-  const [tone, icon, label] = COCOK[status];
-  return <StatusBadge tone={tone} icon={icon} label={label} testId="vb-detail-match" />;
+function MatchPill({ bill }) {
+  if (!COCOK[bill.match_status]) return null;
+  const [tone, icon, label] = COCOK[bill.match_status];
+  return <StatusBadge tone={tone} icon={icon} label={label || labelDitahan(bill)} testId="vb-detail-match" />;
 }
 const keterangan = (bill, biaya) => [bill.supplier_name,
   biaya ? "Tagihan biaya (pemasok non-produk)" : bill.repair_order_id ? `Ongkos perbaikan ${bill.repair_number || ""}`.trim() : bill.bill_type === "makloon_service" ? "Jasa makloon" : bill.po_number ? `PO ${bill.po_number}` : "Tanpa PO",
@@ -108,7 +109,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="kn-modal-title" data-testid="vb-detail-number">{bill.bill_number}</h2>
               <StatusPill status={bill.status} />
-              {!biaya && <MatchPill status={bill.match_status} />}
+              {!biaya && <MatchPill bill={bill} />}
               <AskKnButton type="vendor_bill" id={bill.id} label={bill.bill_number} />
             </div>
             <p className="text-fs-12 text-kn-text-2 mt-0.5" data-testid="vb-detail-subtitle">

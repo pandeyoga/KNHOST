@@ -64,3 +64,15 @@ def barang_termasuk_ppn(po: Optional[Dict[str, Any]]) -> bool:
     """PO lama yang harganya sudah termasuk PPN: barangnya dulu dinilai beserta PPN-nya, jadi Barang Belum Ditagihnya juga dihapus beserta
     PPN-nya. SATU tanda untuk tagihan (`vendor_bill_service`) dan retur (`nilai_retur_beli`)."""
     return bool(po) and tanpa_ppn(po) < bagian_tanpa_ppn(po)
+
+
+#: Sakelar "Izinkan diskon" di Pengaturan Pembelian mengatur diskon BARU. Diskon yang sudah disepakati di PO tetap dihitung: di revisi, saat
+#: perubahan yang ditolak kembali ke isi semula, dan di tagihannya. Diteruskan sebagai `settings` ke `compute_order_pricing`.
+DISKON_DISEPAKATI = {"purchasing": {"allow_item_discount": True, "allow_order_discount": True}}
+
+
+async def sakelar_diskon(entity_id: str) -> Dict[str, bool]:
+    """{barang, pesanan}: diskon baru boleh dicatat di PO PT ini?"""
+    from services.config_service import get_effective_settings
+    beli = (await get_effective_settings(entity_id)).get("purchasing") or {}
+    return {"barang": beli.get("allow_item_discount") is not False, "pesanan": beli.get("allow_order_discount") is not False}

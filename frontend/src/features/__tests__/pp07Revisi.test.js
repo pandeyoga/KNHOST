@@ -154,6 +154,17 @@ test("revisi sesudah ada barang diterima: pemasok dan seluruh pilihan PPN terkun
   expect(q("po-amend-tax-note").textContent).toContain("sudah diterima");
   expect(q("po-amend-supplier-select").disabled).toBe(true);
   expect(q("po-amend-supplier-note").textContent).toContain("buat PO baru");
+  expect([q("po-amend-order-discount").disabled, Number(q("po-amend-order-discount").value)]).toEqual([true, 2]);   // PP-12 — sama dengan harga dan diskon barisnya
+  expect(q("po-amend-order-discount-locked").textContent).toContain("terkunci");
+});
+
+test("sakelar diskon dimatikan: diskon yang sudah disepakati tetap dihitung, barang tambahan tidak", async () => {
+  const dulu = mockApi.get.getMockImplementation();
+  mockApi.get.mockImplementation((u, c) => (u.endsWith("/settings/effective") ? Promise.resolve({ data: { purchasing: { allow_item_discount: false, allow_order_discount: false }, tax: { is_pkp: false } } }) : dulu(u, c)));
+  await pasang(<POAmendModal po={PO} suppliers={PEMASOK} onSubmit={() => {}} onClose={() => {}} />);
+  // 100 × 111.000 − 10 % + 10 × 7.000 − 5 %, lalu diskon pesanan 2 %
+  expect(q("po-amend-est-net").textContent.replace(/\D/g, "")).toBe(String(Math.round((9990000 + 66500) * 0.98)));
+  expect(q("po-amend-discount-off").textContent).toContain("Yang sudah disepakati di PO ini tetap berlaku");
 });
 
 test("revisi selama barangnya sedang dihitung: pemasok terkunci dengan alasannya, PPN belum", async () => {

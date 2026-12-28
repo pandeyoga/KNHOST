@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
-from core_utils import now_iso, safe_doc
+from core_utils import now_iso, safe_doc, total_dokumen
 from services import gl_service as _gl
 
 EPS = 0.01
@@ -68,7 +68,7 @@ async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[s
         oldest = min((p.get("date") or p.get("created_at") or "" for p in adv_pay), default="")
         age = _age_days(oldest)
         rec = await _gl.order_revenue_recognized(o["id"])
-        grand = float(o.get("grand_total") or o.get("total_amount") or 0)
+        grand = total_dokumen(o)
         row = {
             "order_id": o["id"], "order_number": o.get("number", ""), "status": o.get("status", ""),
             "entity_id": o.get("entity_id", ""), "grand_total": round(grand, 2),

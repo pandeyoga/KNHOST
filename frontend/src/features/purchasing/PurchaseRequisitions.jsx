@@ -113,7 +113,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
         { label: "Jadi PO", value: h.jumlah("converted"), testId: "pr-metric-converted", ...kartu("converted") },
       ]} />
       <OkNotice message={toast} onDismiss={() => setToast("")} testId="pr-toast" />
-      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="pr-error" />
+      <ErrorNotice message={rinci ? "" : galat} onDismiss={() => setGalat("")} testId="pr-error" />
       <FocusNotice {...fokus} />
 
       <ListToolbar testId="pr-toolbar" count={`${h.total} permintaan`}
@@ -147,7 +147,7 @@ export default function PurchaseRequisitions({ currentUser, selectedEntity = "al
           exportConfig={{ filename: "permintaan-pembelian", columns: KOLOM_UNDUH_PR, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
-        <DetailPanel pr={rinci} suppliers={suppliers} warehouses={warehouses} currentUser={currentUser}
+        <DetailPanel pr={rinci} error={galat} onDismissError={() => setGalat("")} suppliers={suppliers} warehouses={warehouses} currentUser={currentUser}
           onBack={() => setRinci(null)} onChanged={(msg) => { setToast(msg); h.refresh(); }}
           reload={(id) => openDetail(id).catch((e) => setGalat(apiErrorText(e)))} />
       )}

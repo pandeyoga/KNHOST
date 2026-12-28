@@ -53,7 +53,7 @@ from pagination import search_pattern
 from services import gl_service
 from services.book_date import tanggal_buku
 from services.config_resolver import value_of
-from services.isi_tagihan import po_tagihan
+from services.isi_tagihan import kalimat_selisih, po_tagihan
 from services.vendor_bill_service import already_billed_many, bill_financials, po_line_id
 
 COLL = "contra_bons"
@@ -1286,8 +1286,7 @@ async def verify(cb_id: str, actor: Dict[str, Any],
         for b in cb.get("bills", []):
             for e in ((b.get("match") or {}).get("exceptions") or []):
                 if e.get("key") in keys:
-                    details.append(f"{e.get('bill_number')} · {e.get('product_name')}: "
-                                   f"{e.get('detail')}")
+                    details.append(f"{e.get('bill_number')}, {kalimat_selisih(e)}")
         raise ContraBonError(
             f"Masih ada {pending} selisih 3-way di luar toleransi yang belum diputus. "
             "Setiap selisih wajib diputus berlabel (terima / potong / sengketakan) sebelum "
