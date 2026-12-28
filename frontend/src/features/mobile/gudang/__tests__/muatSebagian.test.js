@@ -101,5 +101,6 @@ test("hasil opname besar di komputer: baris per halaman, saringannya dikerjakan 
   await render(<RollReconcileTable sid="cb1" rec={BESAR} binName={() => ""} />); await tunggu(400);
   expect(document.body.textContent).toContain("BD-0"); expect(document.body.textContent).not.toContain("HL-300");
   expect(teks("roll-reconcile-halaman-bar")).toContain("dari 3804 roll");
+  expect(q("roll-reconcile-halaman-export")).not.toBeNull();   // seluruh hasilnya bisa diunduh, bukan hanya halaman ini
   expect(panggilan("/api/cycle-count/sessions/cb1/roll-reconcile").every((p) => p.page)).toBe(true);
 });
