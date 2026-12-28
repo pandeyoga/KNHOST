@@ -56,6 +56,10 @@ export default function MejaKerja({
   // Semua antrean kosong: yang baru selesai tidak punya tempat lagi untuk dikabarkan selain judulnya.
   useEffect(() => { if (!aktif && proses?.tahap === "siap") { setPernah(true); onPakai(proses.id); } }, [aktif, proses, onPakai]);
 
+  // Di HP langkah berikutnya dibaca dari atas: posisi gulir daftar sebelumnya tidak ikut terbawa.
+  const kotak = useRef(null); const tadi = useRef(langkah);
+  useEffect(() => { if (sempit && langkah > tadi.current) kotak.current?.scrollIntoView?.({ block: "start" }); tadi.current = langkah; }, [sempit, langkah]);
+
   const mundur = () => tinggalkan(() => setLangkah((n) => Math.max(0, n - 1)));
   const lapis = sempit && !!aktif && langkah > 0;
   const diKepala = useSubpageBack(mundur, lapis, langkah === 2 ? (aktif?.nama_pendek || aktif?.label || "") : "");
@@ -84,7 +88,7 @@ export default function MejaKerja({
       isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser} onAction={onAction} onOpenFull={onOpenFull} canOpenFull={canOpenFull}
       sempit={sempit} langkah={langkah} onLangkah={setLangkah} onKembali={mundur} kembali={!diKepala} testPrefix={p} />
   );
-  if (sempit) return <div data-testid={`${p}-meja`} data-langkah={langkah} className="grid grid-cols-[minmax(0,1fr)] gap-4">{langkah === 0 ? <>{atas}{daftar}</> : isi}</div>;
+  if (sempit) return <div ref={kotak} data-testid={`${p}-meja`} data-langkah={langkah} className="grid scroll-mt-16 grid-cols-[minmax(0,1fr)] gap-4">{langkah === 0 ? <>{atas}{daftar}</> : isi}</div>;
   return (
     <div ref={setDua} data-testid={`${p}-meja`} style={{ height: tinggi ? Math.max(480, tinggi) : 700 }}
       className="grid grid-cols-[296px_minmax(0,1fr)] gap-3 min-[1400px]:grid-cols-[312px_minmax(0,1fr)] min-[1560px]:grid-cols-[330px_minmax(0,1fr)]">

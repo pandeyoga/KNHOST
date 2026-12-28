@@ -16,8 +16,8 @@ const KOLOM = [
   { key: "barang", header: "Barang", mobile: "title", className: "w-full max-w-0", tetap: true,
     render: (b) => (
       <span className="block">
-        <span className="block truncate font-semibold" title={[b.product_name, b.sku].filter(Boolean).join(" · ")}>{b.product_name}</span>
-        {!b.kurang && <span className="block truncate text-fs-12 font-normal text-kn-text-2">{formatCurrency(b.price)} per {b.unit || "satuan"}{b.discount_percent > 0 ? `, diskon ${formatQty(b.discount_percent)}%` : ""}</span>}
+        <span className="block whitespace-normal break-words font-semibold" title={[b.product_name, b.sku].filter(Boolean).join(" · ")}>{b.product_name}</span>
+        {!b.kurang && <span className="block whitespace-normal text-fs-12 font-normal text-kn-text-2">{formatCurrency(b.price)} per {b.unit || "satuan"}{b.discount_percent > 0 ? `, diskon ${formatQty(b.discount_percent)}%` : ""}</span>}
       </span>
     ) },
   { key: "jumlah", header: "Jumlah", align: "right", tetap: true, render: (b) => `${formatQty(b.kurang ? b.backorder_qty : b.quantity)} ${b.unit || ""}` },

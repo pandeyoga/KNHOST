@@ -220,10 +220,13 @@ test("HP: tiga langkah, Kembali satu-satu, dan selesai tetap di rincian berikutn
   layarSempit();
   await mount(<Meja awal={[antrean("a", "barang", 2), antrean("c", "uang", 1)]} />);
   expect(q("m-isi")).toBeNull();
+  const asli = Element.prototype.scrollIntoView; const gulir = jest.fn(); Element.prototype.scrollIntoView = gulir;
   await klik("m-queue-a"); expect(q("m-kerja")).toBeNull();
   await klik("m-row-a1"); expect(teks(q("m-kerja-nomor"))).toBe("A-1"); expect(q("m-row-a1")).toBeNull();
+  expect(gulir).toHaveBeenCalledTimes(2);   // tiap langkah maju dibaca dari atas
   await selesaikan("a", "a1", "A-1 dilepas.");
   expect(teks(q("m-kerja-nomor"))).toBe("A-2"); expect(teks(q("m-kabar"))).toContain("A-1 dilepas.");
   await klik("m-kerja-kembali"); expect(q("m-row-a2")).not.toBeNull();
   await klik("m-kembali"); expect(q("m-queue-c")).not.toBeNull();
+  expect(gulir).toHaveBeenCalledTimes(2); Element.prototype.scrollIntoView = asli;
 });

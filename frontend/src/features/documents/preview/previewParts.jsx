@@ -33,7 +33,9 @@ export function PreviewLines({ columns = [], rows = [], testId = "doc-preview-li
     const angka = [...columns].reverse().find((c) => c.align === "right");
     return (
       <ResponsiveTable testId={testId} mode="cards" halaman={false} rows={rows} rowKey={(r, i) => r.id || r.line_id || r.product_id || i} rowTestId={(_, i) => `${testId}-row-${i}`} cardFields={columns.length}
-        columns={columns.map((c, i) => ({ key: c.key, header: c.label, align: c.align, render: c.render, wrap: true, mobileWrap: true,
+        columns={columns.map((c, i) => ({ key: c.key, header: c.label, align: c.align, wrap: true,
+          // judul kartu turun baris: nama barang yang mirip dibedakan ujungnya (warna, grade)
+          render: i === 0 ? (r, n) => <span className="block whitespace-normal break-words">{c.render ? c.render(r, n) : r[c.key]}</span> : c.render, mobileWrap: true,
           mobile: i === 0 ? "title" : c === angka ? "amount" : "field" }))} />
     );
   }
