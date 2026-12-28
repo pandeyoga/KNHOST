@@ -166,16 +166,15 @@ async def test_G6B_T2_U5_lebih_murah_biaya_turun(klien, kepala_admin, db):
 
 
 async def test_G6B_T2_U6_toleransi_bertanggal_pada_tanggal_faktur(klien, kepala_admin, db):
-    """Toleransi 5 % baru berlaku besok → faktur bertanggal hari ini dinilai dengan 0 % → di atas toleransi (400). Selisihnya Rp 60.000:
-    di atas "selisih kecil yang diabaikan" (Rp 50.000), yang sejak PP-12 berlaku sama untuk tagihan barang dan jasa."""
+    """Toleransi 1 % baru berlaku besok → faktur bertanggal hari ini dinilai dengan 0 % → di atas toleransi (400)."""
     from datetime import timedelta
 
     from services.book_date import tanggal_buku
     import datetime as _dt
     besok = (_dt.date.fromisoformat(tanggal_buku()) + timedelta(days=1)).isoformat()
     mko, bill, *_ = await spk(db)
-    async with toleransi(5.0, effective_from=besok), terpetakan():
-        r = await cocokkan(klien, kepala_admin, mko, 2_060_000, invoice_date=tanggal_buku())
+    async with toleransi(1.0, effective_from=besok), terpetakan():
+        r = await cocokkan(klien, kepala_admin, mko, 2_010_000, invoice_date=tanggal_buku())
     assert r.status_code == 400 and "di atas toleransi" in r.json()["detail"], r.text
     assert (await db.vendor_bills.find_one({"id": bill}, {"_id": 0}))["status"] == "awaiting_invoice"
 

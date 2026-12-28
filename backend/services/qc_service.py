@@ -202,14 +202,19 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
     qty_base = round(qty, 2)
     qty_purchase = await _purchase_qty_of_pieces(product, list(qrolls or []), qty_base, unit) if qrolls else qty_base
     subtotal = round(price * qty_purchase, 2)
-    # P19 QC-04 — PPN ikut dibalik seperti retur manual (KN-B21); dulu retur QC penuh menyisakan hutang PPN
-    from services.purchase_return_service import po_ppn_rate
-    ppn_rate = po_ppn_rate(po)
-    ppn_amount = round(subtotal * ppn_rate / 100.0, 2)
+    ret_id = f"pret_{op}" if op else new_id("pret")
+    baris = {"product_id": task["product_id"], "sku": product.get("sku", ""),
+             "product_name": product.get("name", task.get("product_name", "")),
+             "quantity": qty_purchase, "unit": unit, "qty_base": qty_base, "unit_base": base_unit, "price": price, "subtotal": subtotal,
+             "reason": reason or "QC reject", "condition": "rejected_qc"}
+    # P19 QC-04 — PPN ikut dibalik seperti retur manual (KN-B21). PP-12 — nilainya dari hitungan yang sama dengan retur manual.
+    from services import nilai_retur_beli as _nilai
+    nilai = await _nilai.hargai([baris], po, kecuali=ret_id) if po else {
+        "items": [baris], "total_amount": subtotal, "ppn_rate": 0.0, "ppn_amount": 0.0, "grand_total": subtotal}
     number = await _next_return_number((po or {}).get("entity_id", DEFAULT_ENTITY_ID))   # KP-T5 — PT dokumen (N1)
     now = now_iso()
     doc = {
-        "id": f"pret_{op}" if op else new_id("pret"), "number": number,
+        "id": ret_id, "number": number,
         "supplier_id": (po or {}).get("supplier_id", ""),
         "supplier_name": (po or {}).get("supplier_name", ""),
         "po_id": (po or {}).get("id", task.get("po_id")),
@@ -217,16 +222,7 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
         "warehouse_id": task["warehouse_id"],
         "warehouse_name": task.get("warehouse_name", ""),
         "entity_id": (po or {}).get("entity_id", DEFAULT_ENTITY_ID),
-        "items": [{
-            "product_id": task["product_id"], "sku": product.get("sku", ""),
-            "product_name": product.get("name", task.get("product_name", "")),
-            "quantity": qty_purchase, "unit": unit,
-            "qty_base": qty_base, "unit_base": base_unit,
-            "price": price, "subtotal": subtotal,
-            "reason": reason or "QC reject", "condition": "rejected_qc",
-        }],
-        "total_amount": subtotal,
-        "ppn_rate": ppn_rate, "ppn_amount": ppn_amount, "grand_total": round(subtotal + ppn_amount, 2),
+        **nilai,
         "reason": reason or "Ditolak saat inspeksi QC penerimaan",
         "notes": f"Auto dari QC penerimaan task {task['id']}",
         "source": "qc_reject",

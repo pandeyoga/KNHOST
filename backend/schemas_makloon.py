@@ -5,7 +5,7 @@ Di-re-export dari schemas.py. Patch memakai GenericPatch (data dict) seperti sup
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from services.text_normalize import PhoneStr
-from core_utils import MoneyDecimal, OptQtyDecimal, QtyDecimal
+from core_utils import MoneyDecimal, PpnFaktur, OptQtyDecimal, QtyDecimal
 from domain_registry import values_of
 
 # R7 — nilai enum TIDAK boleh hardcode: satu registry (Fase A · PS-01).
@@ -180,7 +180,7 @@ class MakloonReceiveIn(BaseModel):
     actual_byproduct_qty: QtyDecimal = Field(0, ge=0)
     tariff: MoneyDecimal = Field(0, ge=0)             # ongkos jasa aktual (0 = hitung dari kontrak)
     aux_cost: MoneyDecimal = Field(0, ge=0)           # bahan pembantu (obat celup) aktual
-    ppn: MoneyDecimal = Field(0, ge=0)                # PPN atas jasa (opsional)
+    ppn: PpnFaktur = Field(0, ge=0)                # PPN atas jasa (opsional)
     output_warehouse_id: str = ""
     byproduct_lot: str = ""
     supplier_invoice_no: str = ""
@@ -203,7 +203,7 @@ class MakloonServiceIn(BaseModel):
     step_seq: int = Field(..., ge=1)
     tariff: MoneyDecimal = Field(0, ge=0)      # 0 = hitung dari kontrak/basis langkah
     aux_cost: MoneyDecimal = Field(0, ge=0)
-    ppn: MoneyDecimal = Field(0, ge=0)
+    ppn: PpnFaktur = Field(0, ge=0)
     supplier_invoice_no: str = ""
     colors: int = Field(0, ge=0)               # jumlah warna (kasa dibuat per warna)
     repeats: int = Field(0, ge=0)

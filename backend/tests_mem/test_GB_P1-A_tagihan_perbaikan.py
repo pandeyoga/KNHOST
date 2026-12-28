@@ -162,7 +162,7 @@ async def test_selisih_besar_diajukan_lalu_diputus(db):
     pt, m = await pt_uji("RP1D"), await _mitra(db)
     await resolver.set_value("makloon.toleransi_selisih_faktur_pct", 1, scope_type="entity", scope_id=pt, reason="uji RP1", actor="uji")
     ro = await _terima((await _terkirim(db, pt, mitra=m))[0])
-    isi = {"supplier_invoice_no": "INV-D1", "net_amount": 110_000}   # selisih Rp 60.000: di atas "selisih kecil yang diabaikan" (PP-12, Rp 50.000)
+    isi = {"supplier_invoice_no": "INV-D1", "net_amount": 60_000}
     with pytest.raises(HTTPException) as e:
         await ap.match_invoice(ro["id"], 1, isi, actor_name="uji")
     assert e.value.status_code == 400
@@ -173,10 +173,10 @@ async def test_selisih_besar_diajukan_lalu_diputus(db):
     assert ro["number"] in rq["keterangan"] and "langkah" not in rq["keterangan"]
     from services import approval_backlog_service as abs_
     assert (await abs_._row_links("vendor_bill", [b]))[b["id"]]["focus_type"] == "repair_order"
-    out = await ap.putus_selisih(ro["id"], 1, b["id"], setuju=True, request_id=rq["id"], nominal=60_000,
+    out = await ap.putus_selisih(ro["id"], 1, b["id"], setuju=True, request_id=rq["id"], nominal=10_000,
                                  actor={"id": "u_pemutus_rp1", "name": "Pemutus RP1", "role": "admin"})
     assert out["keputusan"] == "disetujui"
-    assert await _saldo(db, pt) == {SEDIA: 110_000, HUTANG: -110_000}
+    assert await _saldo(db, pt) == {SEDIA: 60_000, HUTANG: -60_000}
 
 
 async def test_pt_yang_menagih_saat_terima(db):

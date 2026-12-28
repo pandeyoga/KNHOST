@@ -329,7 +329,7 @@ GB4B_KUNCI = 2
 GBP1A_KUNCI = 1
 #: GQ-1 — QC pesanan (`qc.pesanan_sebelum_muat`, `qc.pesanan_contoh_gagal_semua`), berizin `settings.manage`.
 GQ1_KUNCI = 2
-PP12_KUNCI = 3   # PP-12: selisih tagihan terbesar tanpa persetujuan, dan jarak tanggal tagihan ke belakang dan ke depan
+PP12_KUNCI = 4   # PP-12: selisih tagihan barang terbesar, jarak tanggal ke belakang dan ke depan, dan selisih kecil faktur jasa
 # TAMPILAN-2 (U04, 28 Des) — `ui.menu_produksi_sendiri` (izin `settings.manage`): menu produksi sendiri tampil atau tidak.
 TPL2_KUNCI = 1
 #: G2-D — `allocation.allow_intercompany` dan `allocation.allow_partial` tidak pernah dibaca mesin: ditandai tidak dipakai.

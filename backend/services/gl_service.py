@@ -2951,8 +2951,9 @@ async def post_subcon_service_invoice(*, bill_id: str, entity_id: str, net_amoun
         lines.append({"account_code": ACC_PPN_IN, "debit": ppn, "credit": 0.0,
                       "description": f"PPN Masukan jasa makloon {invoice_no}".strip()})
     if abs(pembulatan) > EPS:
-        lines.append({"account_code": ACC_SUSPENSE, "debit": max(pembulatan, 0.0), "credit": max(-pembulatan, 0.0),
-                      "description": "Selisih pembulatan"})
+        # Akun yang sama dengan pembulatan lain di pembukuan; akun penampung (1-9999) menahan tutup buku.
+        lines.append({"account_code": ACC_PENDAPATAN_LAIN, "debit": max(pembulatan, 0.0), "credit": max(-pembulatan, 0.0),
+                      "description": "Pembulatan"})
     lines.append({"account_code": ACC_HUTANG, "debit": 0.0, "credit": grand,
                   "description": f"Hutang jasa makloon — {makloon_name} {invoice_no}".strip()})
     return await _insert_entry(
@@ -3372,27 +3373,26 @@ async def post_vendor_bill(bill: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     # G4-C (VB-2) — tagihan biaya tanpa PO: Dr beban TIAP akun baris (dijumlah per akun), tanggal = tanggal tagihan.
     is_expense = bill.get("bill_type") == "expense"
     debit_acc = (bill.get("expense_account_code") or ACC_BEBAN_PEMASARAN) if is_campaign else ACC_GRIR
-    variance = round(float(bill.get("price_variance_amount") or 0), 2)
-    split = (not is_campaign and not is_expense and bill.get("grir_amount") is not None and abs(variance) > 0.005
+    # PP-12 (PG-1117) — faktur untuk beberapa PO: satu baris Barang Belum Ditagih dan satu baris selisih harga per PO, supaya sisa tiap PO
+    # tetap terbaca dan selisih yang berlawanan tidak saling menutup.
+    per_po = bill.get("grir_per_po") or []
+    selisih_po = [(x.get("po_id") or "", round(float(x.get("price_variance_amount") or 0), 2)) for x in per_po or [bill]]
+    split = (not is_campaign and not is_expense and bill.get("grir_amount") is not None and any(abs(v) > 0.005 for _, v in selisih_po)
              and bool(await account_for("pembelian.selisih_harga", bill.get("entity_id") or None)))
     selisih_desc = f"Selisih harga terhadap PO {bill.get('po_number') or ''} — {num}".replace("  ", " ")
-    # PP-12 (PG-1117) — faktur untuk beberapa PO: satu baris Barang Belum Ditagih per PO, supaya sisa tiap PO tetap terbaca.
-    per_po = bill.get("grir_per_po") or []
+    baris_selisih = [{"account_key": "pembelian.selisih_harga", "debit": max(v, 0.0), "credit": max(-v, 0.0), "description": selisih_desc,
+                      **({"po_id": pid} if per_po else {})} for pid, v in selisih_po if split and abs(v) > 0.005]
     lines: List[Dict[str, Any]] = _baris_beban_tagihan(bill, num) if is_expense else [
         {"account_code": debit_acc, "debit": round(float(x["grir_amount" if split else "net_amount"]), 2), "credit": 0.0,
          "description": f"Tagihan supplier {num}", "po_id": x["po_id"]} for x in per_po] if per_po else [
         {"account_code": debit_acc, "debit": round(float(bill["grir_amount"]), 2) if split else net, "credit": 0.0,
          "description": (f"Biaya kampanye {bill.get('campaign_name', '')} {num}" if is_campaign
                          else f"Tagihan supplier {num}")}]
-    if split and variance > 0:
-        lines.append({"account_key": "pembelian.selisih_harga", "debit": variance, "credit": 0.0,
-                      "description": selisih_desc})
+    lines += [x for x in baris_selisih if x["debit"]]
     if ppn > EPS:
         lines.append({"account_code": ACC_PPN_IN, "debit": ppn, "credit": 0.0,
                       "description": f"PPN Masukan {num}"})
-    if split and variance < 0:
-        lines.append({"account_key": "pembelian.selisih_harga", "debit": 0.0, "credit": -variance,
-                      "description": selisih_desc})
+    lines += [x for x in baris_selisih if x["credit"]]
     diff = round(grand - sum(float(ln["debit"]) for ln in lines) + sum(float(ln["credit"]) for ln in lines), 2)
     if abs(diff) > EPS:
         if diff > 0:
@@ -4232,6 +4232,8 @@ async def purchase_return_basis(ret: Dict[str, Any], outcome: str = "ap_credit")
     lewat kontrabon. Dulu `gr_ir`, sehingga hutang dan akun barang belum ditagih sama-sama tersisa sebesar nota debitnya."""
     if (outcome or "").lower() == "refund":
         return "kas"
+    if ret.get("belum_ditagih"):   # PP-12 — PO-nya sudah punya faktur, tetapi bukan untuk barang yang diretur ini
+        return "gr_ir"
     from services.isi_tagihan import saringan_po
     po_id = ret.get("po_id")
     if not po_id or await db.vendor_bills.find_one(
@@ -4281,6 +4283,12 @@ async def purchase_return_book_lines(ret: Dict[str, Any], lines: List[Dict[str, 
     return out
 
 
+def retur_belum_ditagih(ret: Dict[str, Any]) -> float:
+    """PP-12 — bagian retur yang barangnya belum ditagih, di retur yang sebagian barangnya sudah: tidak ikut nota debit, menghapus Barang
+    Belum Ditagih. Retur yang seluruhnya belum ditagih berdasar `gr_ir` dan tidak memakai ini."""
+    return round(float(ret.get("nilai_belum_ditagih") or 0), 2)
+
+
 async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float = 0.0,
                                label: str = "", outcome: str = "ap_credit",
                                cash_account_code: str = "", ap_basis: str = "",
@@ -4311,8 +4319,11 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
     else:
         debit_acc, debit_amt = ACC_GRIR, net
         debit_desc = f"Retur beli {label} (Nota Debit) — barang belum ditagih"
+    belum = retur_belum_ditagih(ret) if basis != "gr_ir" else 0.0
+    net = round(net + belum, 2)
     lines = [{"account_code": debit_acc, "debit": debit_amt, "credit": 0.0,
               "description": debit_desc},
+             *([{"account_code": ACC_GRIR, "debit": belum, "credit": 0.0, "description": f"Retur beli {label}: bagian yang belum ditagih"}] if belum > EPS else []),
              {"account_code": ACC_PERSEDIAAN, "debit": 0.0, "credit": net,
               "description": f"Barang keluar retur beli {label}"}]
     if ppn > EPS and basis != "gr_ir":

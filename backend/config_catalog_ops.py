@@ -419,13 +419,22 @@ E("makloon.toleransi_selisih_faktur_pct", group="pembelian", section="makloon", 
   label="Toleransi selisih faktur jasa makloon",
   help="Faktur mitra makloon yang nilai jasanya berbeda dari nilai jasa yang diterima sampai persen ini dicocokkan "
        "langsung; selisihnya menambah atau mengurangi nilai kain hasil. Di atas persen ini faktur harus diajukan dengan "
-       "alasan dan disetujui pemegang izin menyetujui tagihan pemasok. Isi 0 = setiap selisih di atas “Selisih kecil "
-       "tagihan yang diabaikan” harus disetujui.",
+       "alasan dan disetujui pemegang izin menyetujui tagihan pemasok. Isi 0 = setiap selisih di atas Rp 1 harus disetujui.",
   impact="Faktur jasa makloon dengan selisih kecil tidak lagi menunggu persetujuan; nilai kain hasil dan hutang ke mitra "
          "ikut selisihnya. " + KALIMAT_BERTANGGAL,
   example="0,5 → nilai jasa diterima Rp 20.000.000, faktur Rp 20.100.000 (0,5 %) dicocokkan langsung; Rp 20.200.000 diajukan",
   consumers=("services/isi_tagihan.py:ambang",), risk="high",
   permission=("settings", "manage"), bertanggal=True)
+
+# PP-12 — batas rupiah jasa berdiri sendiri: melonggarkan tagihan barang atau kontrabon tidak ikut melonggarkan faktur jasa.
+E("makloon.selisih_faktur_diabaikan_rp", group="pembelian", section="isi-tagihan", type="money", default=0, min=0, step=1000, unit="Rp",
+  scopes=G, permission=("settings", "manage"), bertanggal=False,
+  label="Selisih kecil faktur jasa yang diabaikan",
+  help="Faktur mitra makloon atau perbaikan yang nilai jasanya berbeda sampai angka ini dicocokkan langsung tanpa persetujuan. Berdiri sendiri: "
+       "tidak mengikuti pengaturan tagihan barang dan kontrabon. Isi 0 = setiap selisih di atas Rp 1 harus disetujui.",
+  impact="Menaikkan angka ini membuat selisih kecil pada faktur jasa langsung menjadi hutang tanpa dilihat orang lain.",
+  example="Rp 5.000 · nilai jasa Rp 20.000.000, faktur Rp 20.004.000 → dicocokkan langsung; Rp 20.006.000 → diajukan",
+  consumers=("services/isi_tagihan.py:ambang",), risk="medium", related=("makloon.toleransi_selisih_faktur_pct",))
 
 # MP-T5b (K-74, permintaan klien 16 Nov) — pengeluaran bahan dari gudang greige/PFD/PFP wajib menyebut peruntukannya.
 E("makloon.peruntukan_wajib_tahap", group="pembelian", section="makloon", type="list", items="options",

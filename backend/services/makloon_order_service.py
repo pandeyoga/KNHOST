@@ -1755,7 +1755,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     _k = order.get("saga_lock") or {}
     if not _lanjut and _k.get("action") == "makloon_receive_step" and _saga.terhenti(_k) \
             and (_k.get("niat") or {}).get("seq") == int(seq):
-        return await lanjutkan_terima_hasil(order, {"name": actor_name})
+        # PP-12 — PPN atau nomor faktur yang salah ketik dibetulkan di sini; dulu pengulangannya memakai isian lama dan tertolak terus.
+        return await lanjutkan_terima_hasil(order, {"name": actor_name}, betul=data)
     step = _find_step(order, seq)
     if step.get("status") != "issued":
         raise HTTPException(status_code=409, detail=f"Step {seq} belum di-issue / sudah diterima")
@@ -1775,9 +1776,6 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await tolak_bila_kiriman_tertunda(step)
     if not can_set_service_value:   # PK-38 (IA-08) — sebelum klaim & konsumsi roll input
         data = _nilai_jasa_dari_kontrak(data, step)
-    if not _lanjut:   # PP-12 — nomor faktur dan PPN yang diketik di penerimaan (cara "saat terima")
-        from services import makloon_ap_service as _ap_isi
-        await _ap_isi.periksa_terima(order, step, data)
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum roll hasil lahir (jurnal WIP → persediaan).
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="dokumen makloon")
@@ -1882,8 +1880,14 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         lain = parse_decimal(data.get("aux_cost") if data.get("aux_cost") is not None else step.get("aux_cost"), 2)
         ketik = parse_decimal(data.get("tariff"), 2)
         jasa = float((ketik or max(parse_decimal(step.get("tariff"), 2) - parse_decimal(kir_jasa, 2), 0)) + lain) + kir_jasa
-        ongkos = None if ketik > 0 else await mpj.jasa_kontrak(order, step, hasil=actual_out + kir_q, bahan=float(step.get("input_qty") or 0),
-                                                               roll=len(rolls_in), lain=lain)
+        di_mitra = [float(r.get("length_remaining") or 0) async for r in db.inventory_rolls.find(   # PP-12 — bahan yang benar-benar akan dihitung
+            {"bucket_ref.id": step.get("issue_ref"), "status": "subcon"}, {"_id": 0, "length_remaining": 1})]
+        bahan = round(sum(di_mitra) + sum(float(x.get("consumed_qty") or 0) for x in kir), 4) or float(step.get("input_qty") or 0)
+        ongkos = None if ketik > 0 else await mpj.jasa_kontrak(order, step, hasil=actual_out + kir_q, bahan=bahan, roll=len(rolls_in), lain=lain,
+                                                               warna=int(data.get("colors") or 0), ulang=int(data.get("repeats") or 0))
+        from services import makloon_ap_service as _ap_isi
+        ditagih = float(ketik + lain) if ketik > 0 else (jasa if ongkos is None else ongkos) - kir_jasa
+        await _ap_isi.periksa_terima(order, step, data, max(round(ditagih, 2), 0.0))   # PP-12 — PPN dan nomor fakturnya, sebelum bahannya terpakai
         await mpj.periksa_ketikan(order, seq, jenis=mpj.ONGKOS, jasa=jasa, kontrak=ongkos, actor_name=actor_name)
         order = await _saga.claim("makloon_orders", mko_id, "makloon_receive_step", actor=actor_name,
                                   precondition={**mpj.TIDAK_MENUNGGU, "steps": {"$elemMatch": {"seq": step["seq"], "status": "issued",
@@ -2297,9 +2301,16 @@ async def janji_ikut(order: Optional[Dict[str, Any]]) -> None:
     await kedatangan_berubah(order, *(x for x in (o.get("final_output_product_id"), *(s.get("output_product_id") for s in o.get("steps") or [])) if x))
 
 
-async def lanjutkan_terima_hasil(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """G7-T (KB-06) — teruskan penerimaan hasil langkah yang prosesnya mati, dengan isian permintaan pertama."""
+async def lanjutkan_terima_hasil(doc: Dict[str, Any], actor: Dict[str, Any], betul: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """G7-T (KB-06) — teruskan penerimaan hasil langkah yang prosesnya mati, dengan isian permintaan pertama. `betul` = isian orang yang
+    mengulangnya: yang hanya menyangkut tagihannya (`makloon_ap_service.ISIAN_TAGIHAN`) menggantikan yang lama, dan tersimpan di kuncinya."""
+    from services.makloon_ap_service import ISIAN_TAGIHAN
     n = doc[_saga.LOCK]["niat"]
+    baru = {k: betul[k] for k in ISIAN_TAGIHAN if betul and betul.get(k) not in (None, "") and betul[k] != n["data"].get(k)}
+    if baru:
+        n = {**n, "data": {**n["data"], **baru}}
+        await db.makloon_orders.update_one({"id": doc["id"], "saga_lock.token": doc[_saga.LOCK].get("token")},
+                                           {"$set": {f"saga_lock.niat.data.{k}": v for k, v in baru.items()}})
     return await receive_step(doc["id"], n["seq"], n["data"], actor_name=n.get("pelaku") or actor.get("name") or "system",
                               can_set_service_value=bool(n.get("nilai_jasa")), _lanjut=True)
 

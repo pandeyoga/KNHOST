@@ -33,14 +33,15 @@ K_HARI_LALU = "purchasing.bill_date_max_past_days"
 K_HARI_DEPAN = "purchasing.bill_date_max_future_days"
 K_LAMPIRAN = "tagihan_biaya.wajib_lampiran"
 K_JASA = "makloon.toleransi_selisih_faktur_pct"
+K_JASA_RP = "makloon.selisih_faktur_diabaikan_rp"
 LETAK = "Pengaturan › Pembelian, makloon & tagihan pemasok"
 
 #: Status PKP pemasok/mitra di datanya. Kosong = belum diisi (data lama): PPN tidak ditolak.
 STATUS_PKP = ("", "pkp", "non_pkp")
-#: Tempat nomor faktur pemasok dicatat → (kolom pemasok, kolom nomor dokumen, status aktif). PP-15 menambah sumber lain di sini.
+#: Tempat nomor faktur pemasok dicatat → (kolom nama pemasok, kolom nomor dokumen, status aktif). PP-15 menambah sumber lain di sini.
 SUMBER_NOMOR: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
-    "vendor_bills": ("supplier_id", "bill_number", ("draft", "pending_approval", "posted", "paid")),
-    "landed_cost_vouchers": ("supplier_id", "voucher_number", ("draft", "pending_approval", "applied", "paid")),
+    "vendor_bills": ("supplier_name", "bill_number", ("draft", "pending_approval", "posted", "paid")),
+    "landed_cost_vouchers": ("provider_name", "voucher_number", ("draft", "pending_approval", "applied", "paid")),
 }
 #: Jenis tagihan yang bebannya milik bulan tagihannya; barang dan jasa melunasi Barang Belum Ditagih pada hari dibukukan.
 BEBAN = ("expense", "campaign_expense")
@@ -80,8 +81,25 @@ def periksa_status_pkp(nilai: Any) -> str:
 
 # ── nomor faktur ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def kunci_nomor(nomor: Any) -> str:
-    """Nomor faktur untuk dibandingkan: huruf besar, tanpa spasi dan tanda baca ("inv/12-001" = "INV 12001")."""
-    return re.sub(r"[\W_]+", "", str(nomor or "")).upper()
+    """Nomor faktur untuk dibandingkan: huruf besar, tanpa spasi dan tanda baca ("inv/12-001" = "INV 12 001"). Pemisah di antara dua angka
+    tetap berarti: "1/12" bukan "11/2"."""
+    return re.sub(r"(?<!\d)-|-(?!\d)", "", re.sub(r"[\W_]+", "-", str(nomor or "").strip())).upper()
+
+
+def kunci_nama(nama: Any) -> str:
+    """Nama pemasok atau penyedia untuk dibandingkan bila id-nya tidak ada: huruf besar, spasi, dan tanda baca tidak membedakan."""
+    return re.sub(r"[\W_]+", "", str(nama or "")).upper()
+
+
+def _pola_nomor(kunci: str) -> str:
+    """Pola pencari nomor yang kuncinya sama, untuk tagihan lama yang belum menyimpan kuncinya."""
+    out = r"^[\W_]*"
+    for i, c in enumerate(kunci):
+        if c == "-":
+            out += r"[\W_]+"
+        else:
+            out += c + (r"[\W_]*" if not (c.isdigit() and kunci[i + 1:i + 2].isdigit()) and kunci[i + 1:i + 2] != "-" else "")
+    return out + "$"
 
 
 def pesan_nomor_ganda(nomor: str, di: str = "", tertulis: str = "", draf: bool = False, saran: str = "") -> str:
@@ -95,18 +113,24 @@ def pesan_nomor_ganda(nomor: str, di: str = "", tertulis: str = "", draf: bool =
 async def tolak_nomor_ganda(entity_id: str, pihak_id: str, nomor: str, *, kecuali: str = "", koleksi: str = "vendor_bills",
                             nama_pihak: str = "", saran: str = "") -> None:
     """Satu nomor faktur satu tagihan aktif per pemasok per PT. Huruf besar, spasi, dan tanda baca tidak membedakan nomor. Dicari di
-    dokumennya sendiri, jadi tagihan lama ikut terbaca; dua orang bersamaan ditahan indeks `uq_supplier_invoice_kunci`."""
-    k = kunci_nomor(nomor)
-    if not k:
+    dokumennya sendiri, jadi tagihan lama ikut terbaca; dua orang bersamaan ditahan indeks `uq_supplier_invoice_kunci`. `nama_pihak` diisi bila
+    pemasoknya bisa tanpa id (penyedia biaya masuk yang hanya diketik, PO lama): namanya ikut dibandingkan, jadi yang diketik dan yang dipilih
+    dari data pemasok dikenali sebagai orang yang sama. Tanpa id dan tanpa nama tidak ada yang bisa dibandingkan."""
+    k, nama = kunci_nomor(nomor), kunci_nama(nama_pihak)
+    if not k or not (pihak_id or nama):
         return
-    kol_pihak, kol_nomor, aktif = SUMBER_NOMOR[koleksi]
+    kol_nama, kol_nomor, aktif = SUMBER_NOMOR[koleksi]
     q: Dict[str, Any] = {"entity_id": entity_id, "status": {"$in": list(aktif)},
-                         "supplier_invoice_no": {"$regex": r"^[\W_]*" + r"[\W_]*".join(re.escape(c) for c in k) + r"[\W_]*$",
-                                                 "$options": "i"}}
-    q[kol_pihak if pihak_id else "provider_name"] = pihak_id or nama_pihak
+                         "supplier_invoice_no": {"$regex": _pola_nomor(k), "$options": "i"}}
+    if not nama:
+        q["supplier_id"] = pihak_id
     if kecuali:
         q["id"] = {"$ne": kecuali}
-    ada = await db[koleksi].find_one(q, {"_id": 0, kol_nomor: 1, "supplier_invoice_no": 1, "status": 1})
+    ada = None
+    async for x in db[koleksi].find(q, {"_id": 0, kol_nomor: 1, kol_nama: 1, "supplier_id": 1, "supplier_invoice_no": 1, "status": 1}):
+        if not nama or (pihak_id and x.get("supplier_id") == pihak_id) or kunci_nama(x.get(kol_nama)) == nama:
+            ada = x
+            break
     if ada:
         raise tolak(pesan_nomor_ganda(nomor, ada.get(kol_nomor) or "tagihan lain", ada.get("supplier_invoice_no") or "",
                                       ada.get("status") == "draft", saran), 409)
@@ -313,17 +337,18 @@ async def periksa_nsfp(nsfp: Any, kecuali: str = "") -> str:
 
 # ── beda kecil, beda besar ─────────────────────────────────────────────────────────────────────────────────────────────
 async def ambang(entity_id: str, *, jasa: bool = False, tanggal: Any = None) -> Dict[str, float]:
-    """Batas beda antara faktur dan pembandingnya (PO + barang diterima, atau nilai jasa yang diterima). Aturannya satu untuk semua cara:
-    selisih receh diabaikan, di dalam persen DAN di bawah rupiah terbesar = beda kecil, selain itu beda besar. Persen untuk jasa punya
-    pengaturannya sendiri (O9-2, bawaan 0), dibaca pada tanggal faktur; batas rupiahnya sama dengan tagihan lain."""
+    """Batas beda antara faktur dan pembandingnya. Cara menilainya satu (`ukuran_beda`), angkanya dua:
+    barang = selisih receh kontrabon, persen, dan batas rupiah per faktur; jasa = pengaturannya sendiri, bawaan 0 semuanya, jadi setiap
+    selisih di atas pembulatan Rp 1 menunggu persetujuan (O9-2). Longgarnya barang tidak pernah ikut melonggarkan jasa."""
     from services import three_way_policy as tw
     from services.config_resolver import nilai_pada, value_of
-    t = await tw.tolerances(entity_id or "")
-    a = {"jumlah_pct": t["qty_pct"], "harga_pct": t["price_pct"], "abaikan_rp": t["value_rp"],
-         "paling_besar_rp": float(await value_of(K_BEDA_PALING_BESAR, {"entity_id": entity_id or ""}) or 0)}
+    ctx = {"entity_id": entity_id or ""}
     if jasa:
-        a["harga_pct"] = float(await nilai_pada(K_JASA, {"entity_id": entity_id or ""}, tanggal or None) or 0)
-    return a
+        return {"jumlah_pct": 0.0, "harga_pct": float(await nilai_pada(K_JASA, ctx, tanggal or None) or 0),
+                "abaikan_rp": float(await value_of(K_JASA_RP, ctx) or 0), "paling_besar_rp": 0.0}
+    t = await tw.tolerances(entity_id or "")
+    return {"jumlah_pct": t["qty_pct"], "harga_pct": t["price_pct"], "abaikan_rp": t["value_rp"],
+            "paling_besar_rp": float(await value_of(K_BEDA_PALING_BESAR, ctx) or 0)}
 
 
 def ukuran_beda(selisih: float, dasar: float, a: Dict[str, float]) -> str:
@@ -365,25 +390,78 @@ def porsi_po(bill: Dict[str, Any], po_id: str) -> float:
     return nilai(baris_po(bill, po_id)) / semua if semua else 0.0
 
 
-async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """Isi tagihan barang dibandingkan dengan PO dan barang yang SUDAH DITERIMA, dikurangi yang sudah ditagih dan diretur. Dipakai saat
-    dibuat, dikirim, dan diperiksa lagi di kontrabon.
+def bagi_per_po(bill: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
+    """SATU pembaca uang tagihan per PO: total, PPN, dibayar, ditutup, dan sisanya, menurut nilai baris tiap PO, tepat sampai sen (sisa
+    pembulatannya di PO terakhir). Dipakai ringkasan PO, hutang per PO, Barang Belum Ditagih, dan nilai retur."""
+    from services.vendor_bill_service import bill_financials
+    f, ids = bill_financials(bill), po_tagihan(bill)
+    out: Dict[str, Dict[str, float]] = {i: {} for i in ids}
+    for k, v in (("grand_total", f["grand_total"]), ("ppn_amount", bill.get("ppn_amount")), ("amount_paid", f["amount_paid"]),
+                 ("ditutup", bill.get("ap_variance_closed"))):
+        sisa = sen(v)
+        for n, i in enumerate(ids):
+            bagian = sisa if n == len(ids) - 1 else int(round(sen(v) * porsi_po(bill, i)))
+            sisa -= bagian
+            out[i][k] = bagian / 100
+    for x in out.values():
+        x["outstanding"] = max(round(x["grand_total"] - x["amount_paid"] - x["ditutup"], 2), 0.0)
+        x["neto"] = round(x["grand_total"] - x["ppn_amount"], 2)
+    return out
 
-    → `{items, match_status, exceptions, within_tolerance, selisih_rp}`: `matched` boleh disahkan satu orang berapa pun nilainya (C12);
-    `warning` menunggu orang yang melihat selisihnya; `blocked` = menagih lebih banyak dari yang diterima, tidak bisa dikirim."""
-    from services.vendor_bill_service import already_billed_map, evaluate_match, returned_unbilled_map
-    ent = bill.get("entity_id") or ""
-    a = await ambang(ent)
+
+async def po_yang_ditagih(po_ids: Iterable[str], status: Any) -> set:
+    """PO mana saja yang sudah punya tagihan berstatus ini, juga yang ada di faktur gabungan. `status` = daftar, atau syarat Mongo."""
+    ids = set(po_ids)
+    if not ids:
+        return set()
+    q = {**saringan_po(ids), "status": status if isinstance(status, dict) else {"$in": sorted(status)}}
+    return {p async for b in db.vendor_bills.find(q, {"_id": 0, "po_id": 1, "po_ids": 1}) for p in po_tagihan(b)} & ids
+
+
+def faktor_neto(bill: Dict[str, Any]) -> float:
+    """Pengali nilai baris faktur menjadi sesudah diskon pesanan dan sebelum PPN."""
     efektif = 0.0
     if bill.get("ppn_mode") == "included" and float(bill.get("ppn_amount") or 0) > 0:
         g = float(bill.get("grand_total") or 0)
         efektif = float(bill["ppn_amount"]) / (g - float(bill["ppn_amount"])) if g > float(bill["ppn_amount"]) else 0.0
-    faktor = (1 - float(bill.get("order_discount_percent") or 0) / 100.0) / (1 + efektif)
+    return (1 - float(bill.get("order_discount_percent") or 0) / 100.0) / (1 + efektif)
+
+
+async def selisih_sebelumnya(po: Dict[str, Any], kecuali: str = "") -> float:
+    """Selisih harga PO ini di faktur-faktur yang sudah menjadi hutang tanpa dilihat orang kedua. Yang sudah disetujui karena selisihnya
+    tidak dihitung lagi. Dengan ini satu selisih besar tidak bisa lewat dengan dipecah ke banyak faktur."""
+    from services.vendor_bill_service import AP_BILL_STATUSES, line_key, selisih_harga
+    total = 0.0
+    q = {**saringan_po([po["id"]]), "status": {"$in": sorted(AP_BILL_STATUSES)}, "approved_by": {"$in": [None, ""]}, "id": {"$ne": kecuali}}
+    async for b in db.vendor_bills.find(q, {"_id": 0}):
+        faktor = faktor_neto(b)
+        total += sum(selisih_harga(po, it, line_key(po, it), faktor)[2] for it in baris_po(b, po["id"]))
+    return round(total, 2)
+
+
+async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Isi tagihan barang dibandingkan dengan PO dan barang yang SUDAH DITERIMA, dikurangi yang sudah ditagih dan diretur. Dipakai saat
+    dibuat, dikirim, disetujui, dan diperiksa lagi di kontrabon.
+
+    → `{items, match_status, exceptions, within_tolerance, selisih_rp}`: `matched` boleh disahkan satu orang berapa pun nilainya (C12);
+    `warning` menunggu orang yang melihat selisihnya; `blocked` = menagih lebih banyak dari yang diterima, tidak bisa dikirim. Selisih harga
+    dinilai per baris, per PO bersama faktur sebelumnya, dan per faktur."""
+    from services.vendor_bill_service import already_billed_map, evaluate_match, returned_unbilled_map
+    a = await ambang(bill.get("entity_id") or "")
+    faktor = faktor_neto(bill)
     hasil: Dict[int, Dict[str, Any]] = {}
     exc: List[Dict[str, Any]] = []
     catatan: List[str] = []
-    status, selisih, dasar = [], 0.0, 0.0
+    status, selisih = [], 0.0
     pos = dict(sertakan_po or {})
+
+    def lihat(pid: str, jenis: str, detail: str, nilai: float = 0.0) -> None:
+        status.append("warning")
+        exc.append({"po_id": pid, "type": jenis, "product_id": "", "sku": "", "product_name": "", "amount": round(nilai, 2), "detail": detail})
+
+    def besar(nilai: float, dasar: float = 0.0) -> bool:
+        """Melewati batas rupiah saja; persennya sudah dinilai per baris."""
+        return ukuran_beda(nilai, dasar or nilai, {**a, "harga_pct": 100.0}) == "besar"
     for pid in po_tagihan(bill):
         po = pos.get(pid) or await db.purchase_orders.find_one({"id": pid}, {"_id": 0})
         nomor_baris = [i for i, it in enumerate(bill.get("items") or []) if (it.get("po_id") or bill.get("po_id")) == pid]
@@ -399,22 +477,19 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
         catatan += m["notes"]
         status.append(m["match_status"])
         selisih += m["selisih_rp"]
-        dasar += m["dasar_rp"]
+        if m["selisih_rp"] > 0.005 and not any(e["type"] == "price_variance" for e in m["exceptions"]):
+            lalu = await selisih_sebelumnya(po, kecuali or bill.get("id") or "")
+            if lalu and besar(lalu + m["selisih_rp"]):
+                lihat(pid, "value_variance", f"Selisih harga PO {po.get('po_number') or ''} {rupiah(m['selisih_rp'])}, bersama faktur PO ini yang sebelumnya "
+                      f"{rupiah(lalu + m['selisih_rp'])}, di atas batas {rupiah(a['paling_besar_rp'])}", lalu + m["selisih_rp"])
         if _po_tanpa_ppn(po) and float(bill.get("ppn_amount") or 0) > 0:
-            status.append("warning")
-            exc.append({"po_id": pid, "type": "ppn_variance", "product_id": "", "sku": "", "product_name": "",
-                        "detail": f"PO {po.get('po_number') or ''} disepakati tanpa PPN, fakturnya memuat PPN {rupiah(bill['ppn_amount'])}"})
-    if "blocked" not in status and ukuran_beda(selisih, dasar, {**a, "harga_pct": 100.0}) == "besar" and \
-            not any(e["type"] == "price_variance" for e in exc):
-        status.append("warning")
-        exc.append({"po_id": bill.get("po_id") or "", "type": "value_variance", "product_id": "", "sku": "", "product_name": "",
-                    "amount": round(selisih, 2),
-                    "detail": f"Selisih harga seluruh tagihan {rupiah(selisih)}, di atas batas {rupiah(a['paling_besar_rp'])}"})
+            lihat(pid, "ppn_variance", f"PO {po.get('po_number') or ''} disepakati tanpa PPN, fakturnya memuat PPN {rupiah(bill['ppn_amount'])}")
+    if besar(selisih) and not any(e["type"] in ("price_variance", "value_variance") for e in exc):
+        lihat(bill.get("po_id") or "", "value_variance",
+              f"Selisih harga seluruh tagihan {rupiah(selisih)}, di atas batas {rupiah(a['paling_besar_rp'])}", selisih)
     hitungan = float(bill.get("ppn_hitungan") or 0)   # tagihan dari sebelum aturan ini tidak menyimpannya: PPN-nya hitungan sistem sendiri
     if float(bill.get("ppn_amount") or 0) > 0 and hitungan and ukuran_beda(hitungan - float(bill["ppn_amount"]), hitungan, a) == "besar":
-        status.append("warning")
-        exc.append({"po_id": bill.get("po_id") or "", "type": "ppn_variance", "product_id": "", "sku": "", "product_name": "",
-                    "detail": f"PPN di faktur {rupiah(bill['ppn_amount'])}, hitungannya {rupiah(hitungan)}"})
+        lihat(bill.get("po_id") or "", "ppn_variance", f"PPN di faktur {rupiah(bill['ppn_amount'])}, hitungannya {rupiah(hitungan)}")
     st = "blocked" if "blocked" in status else "warning" if "warning" in status else "matched"
     return {"items": [hasil[i] for i in range(len(bill.get("items") or []))], "match_status": st, "exceptions": exc,
             "notes": catatan, "within_tolerance": st != "blocked", "selisih_rp": round(selisih, 2)}

@@ -90,6 +90,18 @@ def dua_faktur_bersilang():
     return [a[0], b[0]].count(200) == 1 and beres(p), a, b
 
 
+def selisih_dipecah():
+    """Lima faktur @ +5 % (Rp 250.000 tiap faktur) atas satu PO; dua terakhir serentak. Batasnya Rp 1.000.000 per PO: tepat satu yang menunggu."""
+    p = po(300, 100_000)
+
+    def naik(no):
+        return lambda: post("/vendor-bills", {**isi([p], no), "items": [{"product_id": PRD, "po_id": p, "billed_qty": 50, "price": 105_000}]})
+    for _ in range(3):
+        wajib(naik(uid("P"))(), "faktur pecahan")
+    a, b = serentak(naik(uid("P")), naik(uid("P")))
+    return [a[0], b[0]] == [200, 200] and sorted([a[1]["status"], b[1]["status"]]) == ["pending_approval", "posted"] and beres([p]), a, b
+
+
 def biaya(no):
     return lambda: post("/expense-bills", {"vendor_id": VEN, "supplier_invoice_no": no, "lines": [{"description": "Uji", "expense_account_code": "6-4100", "amount": 1000}]})
 
@@ -113,8 +125,22 @@ def biaya_masuk(no):
     return lambda: post("/landed-costs", {"po_ids": [p], "supplier_id": VEN, "supplier_invoice_no": no, "ppn_amount": 110, "cost_lines": [{"amount": 1000}]})
 
 
-buruk = 0
+def unduhan_per_po():
+    """Unduhan Pesanan Pembelian (agregasi MongoDB) dan ringkasan di PO membagi faktur gabungan dengan angka yang sama."""
+    p = [po(), po(harga=9_999), po(diterima=33, harga=1_234)]
+    b = wajib(post("/vendor-bills", {**isi(p, uid("G")), "items": [{"product_id": PRD, "po_id": i, "billed_qty": q} for i, q in zip(p, (100, 100, 33))]}), "faktur tiga PO")
+    baris = wajib(post("/export-center/preview", {"dataset": "purchase_orders", "columns": ["po_number", "billed_total", "outstanding"], "limit": 10,
+                                                "filter": {"op": "and", "items": [{"field": "po_number", "cmp": "in", "value": [i.upper() for i in p]}]}}), "unduhan")["rows"]
+    unduh = {r["po_number"].lower(): (r["billed_total"], r["outstanding"]) for r in baris}
+    ringkas = {i: mdb.purchase_orders.find_one({"id": i})["billed_total"] for i in p}
+    ok = all(abs(unduh[i][0] - ringkas[i]) <= 0.011 and unduh[i][0] == unduh[i][1] for i in p) and round(sum(ringkas.values()), 2) == b["grand_total"]
+    print(f"unduhan per PO: {'sama' if ok else f'BURUK {unduh} {ringkas}'}", flush=True)
+    return not ok
+
+
+buruk = unduhan_per_po()
 for nama, babak in (("nomor sama, dua PO", nomor_sama_dua_po), ("sisa barang yang sama", sisa_sama), ("dua faktur bersilang di dua PO", dua_faktur_bersilang),
+                    ("selisih dipecah ke banyak faktur", selisih_dipecah),
                     ("nomor sama, biaya x kampanye", nomor_sama(biaya, kampanye)), ("nomor sama, biaya masuk", nomor_sama(biaya_masuk, biaya_masuk, "landed_cost_vouchers"))):
     menang = []
     for ke in range(int(sys.argv[1]) if sys.argv[1:] else 4):
@@ -149,14 +175,24 @@ def siap_kampanye():
     return b
 
 
+def siap_menunggu():
+    """Tagihan PO yang harganya di luar batas, menunggu orang lain."""
+    p = po()
+    b = wajib(post("/vendor-bills", {**isi([p], uid("W")), "items": [{"product_id": PRD, "po_id": p, "billed_qty": 100, "price": 20_000}]}), "menunggu")
+    mdb.vendor_bills.update_one({"id": b["id"]}, {"$set": {"created_by_id": "orang_lain"}})
+    return {**b, "po": p}
+
+
 def lihat_satu(c):
     b = mdb.vendor_bills.find_one({"id": c["id"]})
     je = [j["date"] for j in mdb.journal_entries.find({"source_id": c["id"], "status": {"$ne": "void"}})]
-    return {"tagihan": (b["status"], b.get("gl_status"), "saga_lock" in b), "buku": buku([c["id"]]), "tanggal": je}
+    p = mdb.purchase_orders.find_one({"id": c.get("po")}) or {}
+    return {"tagihan": (b["status"], b.get("gl_status"), "saga_lock" in b), "buku": buku([c["id"]]), "tanggal": je, "po": (p.get("billed_total"), "saga_lock" in p)}
 
 
 if len(sys.argv) > 2:
     ks = None if sys.argv[2] == "mati" else [int(x) for x in sys.argv[2].split(",")]
     buruk += tiap_titik("faktur untuk dua PO", lambda: {"pos": [po(), po()], "no": uid("M")}, lambda c: ("POST", "/vendor-bills", isi(c["pos"], c["no"]), {"key": "it" + c["no"]}), lihat_po, ks)
+    buruk += tiap_titik("setujui tagihan PO", siap_menunggu, lambda c: ("POST", f"/vendor-bills/{c['id']}/approve", {}, {"key": "itw" + c["id"]}), lihat_satu, ks)
     buruk += tiap_titik("setujui tagihan kampanye", siap_kampanye, lambda c: ("POST", f"/vendor-bills/{c['id']}/approve", {}, {"key": "itk" + c["id"]}), lihat_satu, ks)
 sys.exit(bool(buruk))

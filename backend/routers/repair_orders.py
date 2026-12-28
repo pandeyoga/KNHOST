@@ -3,6 +3,7 @@ Izin `repair_order` (view/create/send/receive/cancel). Logika di `services/repai
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from core_utils import PpnFaktur
 from pydantic import BaseModel, Field
 
 from dependencies import audit, require_permission
@@ -202,7 +203,7 @@ class FakturIn(BaseModel):
     supplier_invoice_no: str = Field(..., min_length=1, max_length=80)
     invoice_date: str = ""
     net_amount: float = Field(..., ge=0)
-    ppn_amount: float = Field(0, ge=0)
+    ppn_amount: PpnFaktur = Field(0, ge=0)
     bill_id: str = Field("", max_length=80)
     alasan: str = Field("", max_length=300)
 

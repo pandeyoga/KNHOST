@@ -527,7 +527,7 @@ async def find_entities(args, user, ctx, session_id=None) -> Dict[str, Any]:
 
 
 _DOC_EXTRA = {
-    "vendor_bill": ("bill_date", "bill_type", "supplier_invoice_no", "net_amount", "input_faktur_status", "posted_at", "po_id"),
+    "vendor_bill": ("bill_date", "bill_type", "supplier_invoice_no", "net_amount", "input_faktur_status", "posted_at", "po_id", "po_ids"),
     "sales_return": ("order_number", "return_type", "complaint_label", "complaint_note", "notes", "approved_at", "goods_arrived_at",
                      "inspect_done_at", "inspection_number", "stock_adjusted", "reject_reason"),
     "purchase_return": ("po_number", "reason", "total_amount", "debit_note_number", "warehouse_name", "approved_at",

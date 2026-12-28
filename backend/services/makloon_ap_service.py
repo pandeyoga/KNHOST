@@ -469,16 +469,17 @@ async def _isi_faktur(order: Dict[str, Any], step: Dict[str, Any], bill: Dict[st
     return {**k, **p, "tax_mode": "ppn" if ppn else "non_ppn"}
 
 
-async def periksa_terima(order: Dict[str, Any], step: Dict[str, Any], data: Dict[str, Any]) -> None:
-    """Sebelum hasil diterima, untuk PT yang menagih "saat terima": nomor faktur dan PPN yang diketik di penerimaan diperiksa sebelum
-    bahannya dipakai. Tarif yang belum diketik dihitung sesudahnya; batas PPN-nya diperiksa lagi di `kolom_terima`."""
+#: Isian penerimaan yang hanya menyangkut tagihannya: boleh dibetulkan saat penerimaan yang terhenti diulang. Kain, roll, dan ongkosnya
+#: tidak: bahannya sudah terpakai dan ongkosnya sudah lewat pemeriksaan persetujuan.
+ISIAN_TAGIHAN = ("ppn", "supplier_invoice_no")
+
+
+async def periksa_terima(order: Dict[str, Any], step: Dict[str, Any], data: Dict[str, Any], neto: float) -> None:
+    """Untuk PT yang menagih "saat terima": nomor faktur dan PPN yang diketik di penerimaan diperiksa SEBELUM bahannya terpakai, terhadap
+    ongkos yang akan ditagih (`neto` = yang diketik, atau hitungan tarif kontraknya dari hasil nyata). Ditolak = tidak ada yang berubah."""
     eid = order.get("entity_id") or ""
-    if await ap_mode(eid) == MODE_FAKTUR:
-        return
-    ppn, tarif = round(float(data.get("ppn") or 0), 2), round(float(data.get("tariff") or 0), 2)
-    if ppn or str(data.get("supplier_invoice_no") or "").strip():
-        await kolom_terima(eid, step, mode=MODE_LAMA, neto=round(tarif + float(data.get("aux_cost") or 0), 2) if tarif else 1e12, ppn=ppn,
-                           nomor=data.get("supplier_invoice_no"))
+    if await ap_mode(eid) != MODE_FAKTUR and (float(data.get("ppn") or 0) or str(data.get("supplier_invoice_no") or "").strip()):
+        await kolom_terima(eid, step, mode=MODE_LAMA, neto=neto, ppn=round(float(data.get("ppn") or 0), 2), nomor=data.get("supplier_invoice_no"))
 
 
 async def kolom_terima(entity_id: str, step: Dict[str, Any], *, mode: str, neto: float, ppn: float = 0.0, nomor: Any = "",

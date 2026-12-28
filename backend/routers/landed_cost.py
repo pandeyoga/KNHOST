@@ -51,9 +51,7 @@ async def po_landed_cost_context(po_id: str, request: Request) -> Dict[str, Any]
 async def landed_cost_payables(request: Request, entity_id: str = None) -> Dict[str, Any]:
     """Ringkasan hutang biaya landed cost (voucher applied yang belum lunas)."""
     await require_permission(request, "landed_cost", "view")
-    q: Dict[str, Any] = {"status": {"$in": list(PAYABLE_VOUCHER_STATUSES)}}
-    if entity_id and entity_id != "all":
-        q["entity_id"] = entity_id
+    q = resolve_list_scope("landed_costs", {"status": {"$in": list(PAYABLE_VOUCHER_STATUSES)}}, await entity_ctx(request), entity_id)
     vouchers = await db.landed_cost_vouchers.find(q, {"_id": 0}).to_list(2000)
     total_outstanding = 0.0
     total_applied = 0.0
@@ -155,6 +153,8 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
     if payload.supplier_id and not penyedia:
         raise HTTPException(status_code=400, detail="Penyedia jasa tidak ditemukan di data pemasok.")
     nama_penyedia = (penyedia.get("name") or payload.provider_name or "").strip()
+    from services import group_partner_service as _grp   # PT grup menagih lewat Antar Entitas, juga bila namanya hanya diketik
+    await _grp.assert_supplier_not_group_entity(penyedia or {"name": nama_penyedia}, doc_label="Biaya masuk")
     kepala = await isi.kepala(entity_id=entity_id, pihak_id=payload.supplier_id, nama_pihak=nama_penyedia, nomor=payload.supplier_invoice_no,
                               tanggal=payload.voucher_date, jatuh_tempo_isian=payload.due_date, koleksi="landed_cost_vouchers")
     kepala.pop("pihak")
@@ -177,7 +177,7 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
         "id": new_id("lcv"),
         "voucher_number": voucher_number,
         "provider_name": nama_penyedia, "supplier_id": payload.supplier_id,
-        "pihak_kunci": payload.supplier_id or isi.kunci_nomor(nama_penyedia), **kepala, **pajak,
+        **kepala, **pajak,
         "po_ids": list(payload.po_ids),
         "po_numbers": po_numbers,
         "entity_id": entity_id,
@@ -207,6 +207,7 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }
+    voucher["pihak_kunci"] = isi.kunci_nama(nama_penyedia) or payload.supplier_id or voucher["id"]   # tanpa nama: tidak sama dengan siapa pun
     await isi.lahirkan_biaya_masuk(voucher)
     # FASE G-4 — voucher biaya masuk menaut ke SEMUA PO yang dibebaninya.
     from services import doc_refs_service as _refs

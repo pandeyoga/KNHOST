@@ -8,7 +8,7 @@ Goods Receipt (GR/roll). Kontrak field TIDAK berubah (kode menang)."""
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 from services.text_normalize import PhoneStr
-from core_utils import MoneyDecimal, OptQtyDecimal, QtyDecimal
+from core_utils import MoneyDecimal, OptQtyDecimal, PpnFaktur, QtyDecimal
 from input_rules import ReasonStr
 from schemas_return_rolls import ReturnRollDetail, SupplierRollRejectIn  # 23 Okt — retur per roll
 
@@ -281,7 +281,7 @@ class VendorBillCreate(BaseModel):
     match_mode: str = "received"      # PP-12 — DIABAIKAN: selalu dicocokkan dengan barang yang diterima
     items: List[VendorBillItemInput]
     order_discount_percent: Optional[float] = Field(None, ge=0, le=100)   # PP-12: tidak dikirim = diskon pesanan di PO
-    ppn_amount: Optional[MoneyDecimal] = Field(None, ge=0)   # PP-12 — PPN yang tertulis di faktur; tidak dikirim = dihitung
+    ppn_amount: Optional[PpnFaktur] = Field(None, ge=0)   # PP-12 — PPN yang tertulis di faktur; tidak dikirim = dihitung
     tax_mode: str = ""                # "" ikut PO/config | "ppn" | "non_ppn"
     notes: str = ""
     entity_id: str = ""
@@ -314,7 +314,7 @@ class ExpenseBillCreate(BaseModel):
     due_date: str = ""                # kosong = tanggal tagihan + termin vendor (dihitung pembaca hutang)
     lines: List[ExpenseBillLine]
     tax_mode: str = "non_ppn"         # non_ppn | ppn
-    ppn_amount: MoneyDecimal = Field(0.0, ge=0)   # PPN sesuai faktur (≤ DPP × tarif PPN PT pada tanggal tagihan)
+    ppn_amount: PpnFaktur = Field(0.0, ge=0)   # PPN sesuai faktur (≤ DPP × tarif PPN PT pada tanggal tagihan)
     notes: str = ""
 
 
@@ -354,7 +354,7 @@ class LandedCostCreate(BaseModel):
     po_ids: List[str]                 # PO referensi (≥1) sumber roll yang dibebani
     provider_name: str = ""           # penyedia jasa (forwarder/bea cukai/asuransi)
     supplier_id: str = Field("", max_length=80)   # PP-12 — penyedia yang ada di data pemasok (NPWP, status PKP, termin); kosong = nama saja
-    ppn_amount: MoneyDecimal = Field(0.0, ge=0)   # PP-12 — PPN di faktur penyedia; tidak masuk harga pokok barang
+    ppn_amount: PpnFaktur = Field(0.0, ge=0)   # PP-12 — PPN di faktur penyedia; tidak masuk harga pokok barang
     supplier_invoice_no: str = ""     # nomor invoice penyedia (dedupe)
     basis: str = "value"              # value (proporsional nilai) | quantity (panjang)
     cost_lines: List[LandedCostLineInput]

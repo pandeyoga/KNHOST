@@ -102,7 +102,7 @@ async def test_nomor_ganda_huruf_dan_tanda_tidak_membedakan(d, kanda, db, pintu)
     no = f"INV/{uid('x')[-8:].upper()}-001"
     r, _ = await PINTU[pintu](d, faktur(nomor=no))
     assert r.status_code == 200, r.text
-    for tulisan in (no, no.lower(), no.replace("/", " ").replace("-", ""), f"  {no} "):
+    for tulisan in (no, no.lower(), no.replace("/", "").replace("-", " . "), f"  {no} "):
         r, _ = await PINTU[pintu](d, faktur(nomor=tulisan))
         assert r.status_code == 409 and "sudah pernah ditagihkan di" in r.json()["detail"], (tulisan, r.text)
     # PG-542 — PT lain punya buku sendiri: pemasok yang sama boleh memakai nomor yang sama di sana

@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso, rupiah
-from services.isi_tagihan import baris_po, po_tagihan, porsi_po, saringan_po, ukuran_beda
+from services.isi_tagihan import bagi_per_po, baris_po, po_tagihan, saringan_po, ukuran_beda
 
 # Status bill yang dipakai dedupe nomor invoice supplier (semua yang belum batal).
 ACTIVE_BILL_STATUSES = {"draft", "pending_approval", "posted", "paid"}
@@ -133,6 +133,36 @@ def harga_pembanding(po: Dict[str, Any], *, product_id: str = "", line_id: str =
     return harga
 
 
+def selisih_harga(po: Dict[str, Any], it: Dict[str, Any], lk: str, faktor: float) -> tuple:
+    """(harga di faktur, harga di PO, selisih rupiahnya) satu baris tagihan, per satuan PO, sesudah diskon dan sebelum PPN."""
+    billed = float(it.get("billed_qty", it.get("quantity", 0)) or 0)
+    if billed <= 0 or not any(x.get("product_id") == it.get("product_id") for x in po.get("items") or []):
+        return 0.0, 0.0, 0.0
+    if it.get("line_total") is not None:
+        neto = float(it["line_total"]) / billed * faktor
+    else:
+        neto = harga_per_satuan_po(it) * (1 - float(it.get("discount_percent") or 0) / 100.0) * faktor
+    po_neto = harga_pembanding(po, product_id=it.get("product_id") or "", line_id=lk)
+    return neto, po_neto, round(abs(neto - po_neto) * billed, 2)
+
+
+def harga_per_satuan_po(it: Dict[str, Any]) -> float:
+    """Harga faktur per satuan PO: fakturnya boleh memakai satuan lain (Rp 10.000 per meter = Rp 9.144 per yard)."""
+    billed, qty = float(it.get("billed_qty", it.get("quantity", 0)) or 0), float(it.get("quantity") or 0)
+    harga = float(it.get("price") or 0)
+    return harga * qty / billed if billed > 0 and qty > 0 else harga
+
+
+def pembulatan_satuan(it: Dict[str, Any]) -> float:
+    """Kelebihan yang hanya lahir dari pembulatan: jumlah di faktur bersatuan lain ditulis sampai sekian angka di belakang koma, jadi setengah
+    angka terakhirnya (dalam satuan PO) bukan barang. Satuan yang sama: 0."""
+    billed, qty = float(it.get("billed_qty") or 0), round(float(it.get("quantity") or 0), 4)
+    if billed <= 0 or qty <= 0 or not it.get("po_unit") or (it.get("unit") or "") == it["po_unit"]:
+        return 0.0
+    angka = len(f"{qty:.4f}".rstrip("0").split(".")[1])
+    return round(0.5 * 10 ** -angka * billed / qty, 6)
+
+
 def evaluate_match(
     po: Dict[str, Any],
     priced_items: List[Dict[str, Any]],
@@ -189,10 +219,11 @@ def evaluate_match(
         messages: List[str] = []
         # ── qty match ──
         qty_status = "ok"
+        bulat = pembulatan_satuan(bi) + 1e-6
         tol_qty = abs(remaining) * (qty_tol / 100.0)
-        # KN-D16 — ambang RUPIAH bersama (kontrabon): selisih kecil bernilai ≤ value_tol bukan pengecualian.
-        over_value = max(0.0, billed - remaining) * price
-        if billed > remaining + tol_qty + 1e-6 and over_value > value_tol + 0.01:
+        # KN-D16 — ambang RUPIAH bersama (kontrabon): selisih kecil bernilai ≤ value_tol bukan pengecualian. Kelebihannya dalam satuan PO.
+        over_value = max(0.0, billed - remaining) * harga_per_satuan_po({"price": po_price, **bi})
+        if billed > remaining + tol_qty + bulat and over_value > value_tol + 0.01:
             qty_status = "over_billed"
             blocked = True
             msg = (f"Tagih {_n(billed)} melebihi sisa yang boleh ditagih {_n(remaining)} "
@@ -202,7 +233,7 @@ def evaluate_match(
                                "billed_qty": billed, "received_qty": received, "qty_diff": round(billed - remaining, 4),
                                "variance_percent": _variance_pct(billed, remaining) if remaining > 0 else 100.0,
                                "amount": round(over_value, 2)})
-        elif billed > remaining + 1e-6:   # S2 (pelatihan 18 Nov) — menagih lebih dari yang diterima, sekecil apa pun, dilihat orang lain
+        elif billed > remaining + bulat:   # S2 (pelatihan 18 Nov) — menagih lebih dari yang diterima, sekecil apa pun, dilihat orang lain
             qty_status = "within_tolerance"
             warning = True
             msg = f"Tagih {_n(billed)} sedikit di atas sisa {_n(remaining)} namun dalam toleransi {_n(qty_tol)}%"
@@ -211,19 +242,16 @@ def evaluate_match(
 
         # ── price match ──
         price_status = "ok"
-        diskon = float(bi.get("discount_percent") or 0)
-        neto = (float(bi["line_total"]) / billed if bi.get("line_total") is not None and billed > 0
-                else price * (1 - diskon / 100.0)) * faktor_neto
-        po_neto = harga_pembanding(po, product_id=pid or "", line_id=lk)
-        beda = round(abs(neto - po_neto) * billed, 2)
-        ukuran = ukuran_beda(beda, po_neto * billed, a) if po_neto > 0 else ""
+        neto, po_neto, beda = selisih_harga(po, {"price": po_price, **bi}, lk, faktor_neto)
+        ukuran = ukuran_beda(beda, po_neto * billed, a)   # PO gratis (harga 0 atau diskon 100 %) ikut dinilai: berapa pun harganya adalah selisih
         dasar_rp += po_neto * billed
-        selisih_rp += beda if po_neto > 0 else 0.0
+        selisih_rp += beda
         pvar = _variance_pct(neto, po_neto)
         if ukuran:
             # S2 (pelatihan 18 Nov) — angka gaya Indonesia (dulu "Harga 15000 menyimpang +7.14% dari harga PO 14000").
             bersih = " bersih" if abs(neto - price) > 0.005 or abs(po_neto - po_price) > 0.005 else ""
-            msg = (f"Harga{bersih} {rupiah(neto)} menyimpang {'+' if pvar > 0 else ''}{_n(pvar)}% dari harga PO {rupiah(po_neto)}")
+            persen = f"menyimpang {'+' if pvar > 0 else ''}{_n(pvar)}% dari harga PO" if po_neto > 0 else "padahal di PO"
+            msg = f"Harga{bersih} {rupiah(neto)} {persen} {rupiah(po_neto)}"
             if ukuran == "besar":
                 price_status = "price_variance"
                 warning = True
@@ -292,15 +320,16 @@ def bill_financials(bill: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def hutang_per_po(po_ids: List[str]) -> Dict[str, Dict[str, float]]:
-    """G1-C (SKM-04) — dibayar & sisa hutang per PO = Σ `bill_financials` tagihannya yang sudah diakui; PO tanpa tagihan
-    tidak ada di hasil (belum berhutang). Unduhan Pesanan Pembelian memakai rumus yang sama."""
+    """G1-C (SKM-04) — dibayar & sisa hutang per PO = Σ bagian PO itu di tagihannya yang sudah diakui (`isi_tagihan.bagi_per_po`); PO tanpa
+    tagihan tidak ada di hasil (belum berhutang). Unduhan Pesanan Pembelian memakai rumus yang sama."""
     out: Dict[str, Dict[str, float]] = {}
-    async for b in db.vendor_bills.find({"po_id": {"$in": list(po_ids)}, "status": {"$in": sorted(AP_BILL_STATUSES)}},
-                                        {"_id": 0, "po_id": 1, "grand_total": 1, "total_amount": 1, "amount_paid": 1,
-                                         "ap_variance_closed": 1}):
-        f, r = bill_financials(b), out.setdefault(b["po_id"], {"amount_paid": 0.0, "outstanding": 0.0})
-        for k in r:
-            r[k] = round(r[k] + f[k], 2)
+    ids = set(po_ids)
+    async for b in db.vendor_bills.find({**saringan_po(ids), "status": {"$in": sorted(AP_BILL_STATUSES)}}, {"_id": 0}):
+        for pid, f in bagi_per_po(b).items():
+            if pid in ids:
+                r = out.setdefault(pid, {"amount_paid": 0.0, "outstanding": 0.0})
+                for k in r:
+                    r[k] = round(r[k] + f[k], 2)
     return out
 
 
@@ -385,7 +414,7 @@ async def sync_po_billing(po_id: str) -> Dict[str, Any]:
     async for b in db.vendor_bills.find(
         {**saringan_po([po_id]), "status": {"$in": list(AP_BILL_STATUSES)}}, {"_id": 0}
     ):
-        billed_total += float(b.get("grand_total", 0) or 0) * porsi_po(b, po_id)
+        billed_total += bagi_per_po(b)[po_id]["grand_total"]
         bill_count += 1
         for it in baris_po(b, po_id):
             pid = it.get("product_id")
@@ -517,11 +546,15 @@ async def returned_unbilled_map(po_id: str) -> Dict[str, float]:
     lines = po_line_index(po)
     out: Dict[str, float] = {}
     for r in rets:
-        if r["id"] not in belum:
-            continue
         for it in r.get("items") or []:
-            k = line_key(po, it)
-            out[k] = out.get(k, 0.0) + await _qty_in_po_unit(lines.get(k) or {}, it)
+            it = {**it, "product_id": it.get("produk_po") or it.get("product_id")}   # roll yang mutunya turun: barang PO-nya
+            bagian = 1.0
+            if r["id"] not in belum:   # PP-12 — nota debit yang sebagian barangnya belum ditagih: bagian itu tidak bisa ditagih lagi
+                qty = float(it.get("qty_base") or it.get("quantity") or 0)
+                bagian = float(it.get("qty_belum_ditagih") or 0) / qty if qty else 0.0
+            if bagian > 0:
+                k = line_key(po, it)
+                out[k] = out.get(k, 0.0) + await _qty_in_po_unit(lines.get(k) or {}, it) * bagian
     return {k: round(v, 4) for k, v in out.items()}
 
 
@@ -546,13 +579,11 @@ async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
     neto = round(grand - round(float(bill.get("ppn_amount", 0) or 0), 2), 2)
     variance = round(neto - grir, 2)
     out = {"grir_amount": grir, "price_variance_amount": variance, "price_variance_posted": abs(variance) <= 0.005}
-    if len(per_po) > 1:   # PP-12 — satu faktur untuk beberapa PO: tiap PO melunasi Barang Belum Ditagihnya sendiri
-        sisa, bagian = neto, []
-        for i, (pid, nilai) in enumerate(per_po.items()):
-            n = sisa if i == len(per_po) - 1 else round(neto * porsi_po(bill, pid), 2)
-            sisa = round(sisa - n, 2)
-            bagian.append({"po_id": pid, "grir_amount": nilai, "net_amount": n, "price_variance_amount": round(n - nilai, 2)})
-        out["grir_per_po"] = bagian
+    if len(per_po) > 1:   # PP-12 — satu faktur untuk beberapa PO: tiap PO melunasi Barang Belum Ditagihnya sendiri, selisihnya tidak saling menutup
+        bagi = bagi_per_po(bill)
+        out["grir_per_po"] = [{"po_id": pid, "grir_amount": nilai, "net_amount": bagi[pid]["neto"],
+                               "price_variance_amount": round(bagi[pid]["neto"] - nilai, 2)} for pid, nilai in per_po.items()]
+        out["price_variance_posted"] = all(abs(x["price_variance_amount"]) <= 0.005 for x in out["grir_per_po"])
     return out
 
 

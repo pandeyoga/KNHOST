@@ -269,6 +269,21 @@ def _factor_validator(value: Any) -> Any:
 QtyDecimal = Annotated[float, BeforeValidator(_qty_validator)]
 FactorDecimal = Annotated[float, BeforeValidator(_factor_validator)]
 MoneyDecimal = Annotated[float, BeforeValidator(_money_validator)]
+
+
+def _ppn_tidak_negatif(v: Any) -> Any:
+    from pydantic_core import PydanticCustomError
+    try:
+        negatif = float(parse_decimal(v)) < 0
+    except (TypeError, ValueError):
+        return v   # bukan angka: ditolak pemeriksa angkanya
+    if negatif:
+        raise PydanticCustomError("ppn_negatif", "PPN tidak boleh negatif. Tulis seperti di fakturnya, atau kosongkan bila tanpa PPN.")
+    return v
+
+
+#: PP-12 — PPN yang tertulis di faktur pemasok: di bawah nol ditolak dengan kalimat yang sama di semua pintu.
+PpnFaktur = Annotated[MoneyDecimal, BeforeValidator(_ppn_tidak_negatif)]
 OptQtyDecimal = Annotated[Optional[float], BeforeValidator(
     lambda v: None if v in (None, "") else _qty_validator(v))]
 OptMoneyDecimal = Annotated[Optional[float], BeforeValidator(

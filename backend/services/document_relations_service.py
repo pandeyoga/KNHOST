@@ -252,16 +252,16 @@ async def _purchase_order_stages(po: Dict[str, Any]) -> List[Dict[str, Any]]:
     })
 
     # Stage 4 — Tagihan Pemasok (po_id).
-    from services.isi_tagihan import saringan_po
+    from services.isi_tagihan import bagi_per_po, po_tagihan, saringan_po   # PP-12 — faktur beberapa PO: nilai bagian PO ini
     bills = await db.vendor_bills.find(saringan_po([poid]), {"_id": 0}).sort("created_at", 1).to_list(100)
     stages.append({
         "key": "bill", "label": "Tagihan Pemasok",
         "empty_hint": "Belum ada tagihan pemasok.",
         "docs": [_node(
             type="vendor_bill", id=b["id"], number=b.get("number") or b.get("bill_number"),
-            title=b.get("supplier_name") or "Tagihan Pemasok",
+            title=(b.get("supplier_name") or "Tagihan Pemasok") + (" (bagian PO ini)" if len(po_tagihan(b)) > 1 else ""),
             status=b.get("status") or b.get("payment_status"), date=b.get("created_at"),
-            amount=b.get("grand_total") or b.get("total_amount") or b.get("amount"),   # termasuk PPN, sama dgn rincian
+            amount=bagi_per_po(b)[poid]["grand_total"] or b.get("amount"),   # termasuk PPN, sama dgn rincian
             link=_link("vendor_bill", b),
         ) for b in bills],
     })

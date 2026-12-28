@@ -430,6 +430,7 @@ KUNCI_UANG_GUDANG = frozenset({
     "rate", "unit_value", "interco_unit_price", "unit_cost_snapshot", "transfer_price", "grade_impairment_amount",
     "shortfall_value", "output_unit_cost", "hpp_per_unit", "inventory_amount", "approved_amount", "net_amount",
     "credit_amount", "refund_amount", "compensation_amount", "impairment_amount", "nilai_buku", "nilai_barang", "stock_value",
+    "nilai_belum_ditagih", "harga_ketik",   # PP-12 — retur ke pemasok
     "debit", "credit",   # rencana jurnal di rincian retur
     "ordered_value", "received_value", "returned_value", "cancelled_value", "payable_value", "estimated_value",   # rincian pesanan beli
     "gross_total", "net_total", "net_ppn", "billed_total", "unbilled_total", "total_outstanding", "grir_balance",
@@ -740,7 +741,7 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "purchase_order": ("harga_beli",), "purchase_requisition": ("harga_beli",), "purchase_return": ("harga_beli",),
     "makloon_order": ("harga_beli",),   # G1-H — nilai order makloon yang menunggu persetujuan
     "landed_cost": ("harga_beli",), "makloon_claim": ("harga_beli",), "makloon_loss": ("harga_pokok",),
-    "po_variance": ("harga_beli",), "vendor_bill": ("hutang",), "contra_bon_verify": ("hutang",),
+    "po_variance": ("harga_beli",), "vendor_bill": ("hutang", "harga_beli"), "contra_bon_verify": ("hutang",),
     "expense_bill": ("hutang",),   # G4-C T9 — tagihan biaya menunggu ACC
     "supplier_prepayment": ("hutang",),   # G5-B — uang muka pemasok menunggu ACC
     "contra_bon_approve": ("hutang",), "contra_bon_dispute": ("hutang",), "amendment": ("harga_jual", "hutang"),

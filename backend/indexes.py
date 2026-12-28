@@ -1155,7 +1155,8 @@ async def ensure_performance_indexes() -> dict:
         try:
             await db[coll_kunci].create_index(
                 [("entity_id", ASCENDING), (pihak_kunci, ASCENDING), ("nomor_kunci", ASCENDING)], name=nama_kunci, unique=True, background=True,
-                partialFilterExpression={"nomor_kunci": {"$type": "string", "$gt": ""}, "status": {"$in": aktif_kunci}})
+                partialFilterExpression={"nomor_kunci": {"$type": "string", "$gt": ""}, pihak_kunci: {"$type": "string", "$gt": ""},
+                                         "status": {"$in": aktif_kunci}})
         except Exception as exc:  # noqa: BLE001
             uq_summary["failed"].append(f"{coll_kunci}.nomor_kunci")
             logger.error("[indexes] UNIK %s.nomor_kunci GAGAL: %s", coll_kunci, exc)

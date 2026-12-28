@@ -806,8 +806,8 @@ E("purchasing.bill_diff_max_rupiah", sensitif_baca=False,
   group="pembelian", section="isi-tagihan", type="money", default=1000000,
   min=0, step=100000, unit="Rp", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False, simulate="bill_match",
   label="Selisih tagihan terbesar tanpa persetujuan",
-  help="Selisih harga di tagihan pemasok (atau nilai jasa di faktur mitra makloon) yang persennya masih di dalam batas tetap menunggu "
-       "persetujuan bila jumlah rupiahnya di atas angka ini. Isi 0 = hanya persennya yang dilihat.",
+  help="Selisih harga di tagihan barang yang persennya masih di dalam batas tetap menunggu persetujuan bila jumlah rupiahnya di atas angka "
+       "ini. Dihitung per tagihan, dan per PO bersama tagihan PO itu yang sebelumnya. Isi 0 = hanya persennya yang dilihat.",
   impact="Menurunkan angka ini membuat lebih banyak tagihan berselisih menunggu persetujuan. Tagihan yang cocok tidak terpengaruh.",
   example="Batas Rp 1.000.000 · faktur 6.000 yard Rp 28.500, PO Rp 27.500 (selisih 3,6% = Rp 6.000.000) → menunggu persetujuan",
   consumers=("services/isi_tagihan.py:ambang",), risk="medium",

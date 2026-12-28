@@ -965,10 +965,9 @@ async def _keu_hutang(scope: Dict[str, Any], entity_ids: List[str], perms: Optio
     # G1-A (09-CC-05) — tagihan pemasok yang masih bersisa (SATU pembaca `vendor_bill_service.open_payables`): tagihan
     # tanpa PO (kampanye, jasa makloon, voucher biaya masuk, nanti tagihan biaya) ikut, lewat / ≤ n hari jatuh tempo. PO
     # yang sudah punya tagihan berhutang tidak tampil lagi sebagai PO (jatuh temponya milik tagihan).
+    from services.isi_tagihan import po_yang_ditagih
     from services.vendor_bill_service import PAYABLE_BILL_STATUSES, open_payables
-    po_bertagihan = set(await db.vendor_bills.distinct(
-        "po_id", {"po_id": {"$in": [p["id"] for p in pos]}, "status": {"$in": list(PAYABLE_BILL_STATUSES)}})) \
-        if pos else set()
+    po_bertagihan = await po_yang_ditagih([p["id"] for p in pos], PAYABLE_BILL_STATUSES)
     pos = [p for p in pos if p["id"] not in po_bertagihan]
     # G4-C T8 (M25) — tagihan biaya hanya untuk pemegang `expense_bill.view`, tagihan usaha hanya untuk pemegang
     # `vendor_bill.view` (antreannya sendiri tetap berpintu `vendor_bill.view`, `desk_queue_access`).

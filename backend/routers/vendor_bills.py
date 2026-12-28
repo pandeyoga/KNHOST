@@ -323,9 +323,9 @@ async def list_vendor_bills(
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = _saring_status({}, status)
     if po_id:
-        query["po_id"] = po_id
+        query = merge_query(query, isi.saringan_po([po_id]))
     if supplier_id:
-        query["supplier_id"] = supplier_id
+        query = merge_query(query, {"supplier_id": supplier_id})
     query = vk.saring_tagihan(resolve_list_scope("vendor_bills", query, ctx, entity_id), terlihat, ledger)
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
@@ -349,7 +349,7 @@ async def get_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
     if not bill or vk.ledger_tagihan(bill) not in terlihat:
         raise HTTPException(status_code=404, detail="Vendor Bill tidak ditemukan")
     assert_entity_access(bill, "vendor_bills", ctx)
-    out = _hydrate(bill)
+    out = _hydrate(await tps.terkini(bill))   # PP-12 — yang belum disahkan dicocokkan dengan keadaan sekarang
     # Pelatihan 18 Nov (uji variasi V5) — toleransi selisih bayar supplier PT ini (`payment.variance_ap_tolerance_rupiah`)
     # ikut dikirim supaya form Bayar pemasok bisa memberi tahu SEBELUM simpan bahwa kurang bayar receh ditutup otomatis.
     from services.config_resolver import resolve as _resolve
@@ -555,25 +555,27 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
     await _dc.tolak_bila_pelaku_sama("tagihan_pemasok", bill, actor, bill.get("entity_id", ""),
                                      nominal=float(bill.get("grand_total") or bill.get("total_amount") or 0),
                                      pengaju=[bill.get("created_by_id")])
-    await isi.periksa_lampiran(bill)
-    # PK-37 (K-03) — PERIKSA periode sebelum tanda setuju ditulis (`_post_bill` memeriksa lagi untuk jalur ajukan).
-    await isi.periksa_bulan(bill)
-    # PK-39 (K-12) — tagihan TANPA PO berakun beban: PERIKSA anggaran sebelum tanda setuju ditulis. Tagihan ber-PO
-    # sudah dicakup komitmen PO; tagihan jasa makloon (tanpa akun beban) tidak menghasilkan sasaran.
-    extra: Dict[str, Any] = {}
-    if not bill.get("po_id"):
-        from services import budget_service as _bs
-        targets = await _bs.bill_budget_targets(bill)
-        if targets:
-            try:
-                extra["budget_check"] = await _bs.enforce_budget(bill.get("entity_id", ""), targets,
-                                                                 when="bill_approve", date="", actor=actor)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await db.vendor_bills.update_one(
-        {"id": bill_id, "status": "pending_approval"},
-        {"$set": {"approval_status": "approved", "approved_by": actor["name"], "approved_at": now_iso(), **extra}})
-    return await _post_bill(bill_id, actor, note=f"disetujui oleh {actor.get('role')}")
+    async with tps.kunci_po(isi.po_tagihan(bill), "vendor_bill_submit", actor):
+        bill = await tps.cocokkan_lagi(bill) if isi.po_tagihan(bill) else bill
+        await isi.periksa_lampiran(bill)
+        # PK-37 (K-03) — PERIKSA periode sebelum tanda setuju ditulis (`_post_bill` memeriksa lagi untuk jalur ajukan).
+        await isi.periksa_bulan(bill)
+        # PK-39 (K-12) — tagihan TANPA PO berakun beban: PERIKSA anggaran sebelum tanda setuju ditulis. Tagihan ber-PO
+        # sudah dicakup komitmen PO; tagihan jasa makloon (tanpa akun beban) tidak menghasilkan sasaran.
+        extra: Dict[str, Any] = {}
+        if not bill.get("po_id"):
+            from services import budget_service as _bs
+            targets = await _bs.bill_budget_targets(bill)
+            if targets:
+                try:
+                    extra["budget_check"] = await _bs.enforce_budget(bill.get("entity_id", ""), targets,
+                                                                     when="bill_approve", date="", actor=actor)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await db.vendor_bills.update_one(
+            {"id": bill_id, "status": "pending_approval"},
+            {"$set": {"approval_status": "approved", "approved_by": actor["name"], "approved_at": now_iso(), **extra}})
+        return await _post_bill(bill_id, actor, note=f"disetujui oleh {actor.get('role')}")
 
 
 @router.post("/vendor-bills/{bill_id}/reject")

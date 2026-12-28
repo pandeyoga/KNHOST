@@ -184,9 +184,8 @@ async def _pesanan_berfaktur(ids: List[str], terbaca: set) -> set:
 
 
 async def _po_bertagihan(ids: List[str], _terbaca: set) -> set:
-    from services.isi_tagihan import saringan_po
-    q = {**saringan_po(ids), "status": {"$nin": ["void", "cancelled", "rejected"]}}
-    return (set(await db.vendor_bills.distinct("po_id", q)) | set(await db.vendor_bills.distinct("po_ids", q))) & set(ids)
+    from services.isi_tagihan import po_yang_ditagih
+    return await po_yang_ditagih(ids, {"$nin": ["void", "cancelled", "rejected"]})
 
 
 async def _retur_beli_terkirim(ids: List[str], _terbaca: set) -> set:

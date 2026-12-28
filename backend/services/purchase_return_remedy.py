@@ -64,11 +64,8 @@ async def record_choice(pret: Dict[str, Any], remedy: Dict[str, Any], actor: Dic
 
 
 async def po_billed(po_id: str) -> bool:
-    if not po_id:
-        return False
-    from services.isi_tagihan import saringan_po
-    return bool(await db.vendor_bills.find_one({**saringan_po([po_id]), "status": {"$in": ["posted", "paid"]}},
-                                               {"_id": 0, "id": 1}))
+    from services.isi_tagihan import po_yang_ditagih
+    return bool(po_id and await po_yang_ditagih([po_id], ("posted", "paid")))
 
 
 def _line(ret: Dict[str, Any]) -> Dict[str, Any]:
@@ -128,7 +125,7 @@ async def apply_on_approve(ret: Dict[str, Any], actor: str) -> Dict[str, Any]:
     #    kali lewat `gl_service.post_purchase_return` dengan `ap_basis` = `gr_ir` untuk ganti barang / belum ditagih
     #    (pembalik GR-IR neto tanpa PPN, + nilai buku roll PK-27) atau `hutang` untuk potong tagihan yang sudah ditagih
     #    (Nota Debit ke Hutang). `gl_mode` di bawah hanya keterangan untuk layar & uji.
-    out["gl_mode"] = "debit_note_ap" if (choice == "bill_cut" and billed) else "grir_reversal_net"
+    out["gl_mode"] = "debit_note_ap" if (choice == "bill_cut" and billed and not ret.get("belum_ditagih")) else "grir_reversal_net"
     # 3) PO — sekali (`remedy.po_applied`).
     if po_id and not rem.get("po_applied"):
         out.update(await (_reopen_for_replacement(ret, ln, actor) if choice == "replace"

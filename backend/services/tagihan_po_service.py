@@ -58,8 +58,8 @@ def periksa_po(pos: List[Dict[str, Any]], entity_id: str) -> str:
     for po in pos:
         _tolak_status_po(po)
         nomor = po.get("po_number") or ""
-        if (po.get("supplier_id") or "") != (utama.get("supplier_id") or ""):
-            raise isi.tolak(f"PO {nomor} dari pemasok lain. Satu tagihan hanya untuk satu pemasok.")
+        if po is not utama and not _pemasok_sama(po, utama):
+            raise isi.tolak(f"PO {nomor} dari pemasok lain, atau pemasoknya belum jelas. Satu tagihan hanya untuk satu pemasok.")
         if (po.get("entity_id") or "") != (utama.get("entity_id") or ""):
             raise isi.tolak(f"PO {nomor} milik PT lain. Satu tagihan hanya untuk satu PT.")
         if _mode(po) != _mode(utama):
@@ -71,6 +71,14 @@ def periksa_po(pos: List[Dict[str, Any]], entity_id: str) -> str:
     if entity_id and entity_id != pt:
         raise isi.tolak("PT tagihan mengikuti PO-nya. Pindah ke PT pemilik PO itu, lalu buat tagihannya.")
     return pt
+
+
+def _pemasok_sama(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    """Dibandingkan id-nya. Tanpa id (PO lama), namanya; yang kosong tidak pernah sama dengan apa pun."""
+    if a.get("supplier_id") or b.get("supplier_id"):
+        return a.get("supplier_id") == b.get("supplier_id")
+    nama = isi.kunci_nama(a.get("supplier_name"))
+    return bool(nama) and nama == isi.kunci_nama(b.get("supplier_name"))
 
 
 def _mode(po: Dict[str, Any]) -> str:
@@ -108,6 +116,7 @@ async def konteks(po: Dict[str, Any]) -> Dict[str, Any]:
     ctx["ppn"] = await isi.aturan_ppn_layar(ent, p, po.get("tax_mode") or "", po.get("ppn_mode") or "")
     ctx["supplier_npwp"] = p.get("npwp") or ctx["supplier_npwp"]
     ctx["wajib_lampiran"] = await isi.wajib_lampiran(ent)
+    ctx["selisih_sebelumnya"] = await isi.selisih_sebelumnya(po)
     tetap = await u.load_fixed_factors()
     barang = {x["id"]: x async for x in db.products.find({"id": {"$in": [i.get("product_id") for i in ctx["items"]]}}, {"_id": 0})}
     for it in ctx["items"]:
@@ -180,6 +189,7 @@ async def susun(payload: Any, pos: List[Dict[str, Any]], actor: Dict[str, Any], 
     utama = pos[0]
     per_id = {p["id"]: await ensure_line_ids(p) for p in pos}
     kepala = await isi.kepala(entity_id=entity_id, pihak_id=utama.get("supplier_id") or "", nomor=payload.supplier_invoice_no,
+                              nama_pihak="" if utama.get("supplier_id") else utama.get("supplier_name") or "",
                               tanggal=payload.bill_date, jatuh_tempo_isian=payload.due_date,
                               termin=utama.get("payment_term") or utama.get("payment_term_code"))
     pemasok = kepala.pop("pihak")
@@ -212,6 +222,29 @@ def kolom_cocok(m: Dict[str, Any]) -> Dict[str, Any]:
     perlu = m["match_status"] == "warning"
     return {"items": m["items"], "match_status": m["match_status"], "match_exceptions": m["exceptions"], "match_notes": m["notes"],
             "within_tolerance": m["within_tolerance"], "approval_required": perlu, "required_approval_role": "manager" if perlu else ""}
+
+
+async def terkini(bill: Dict[str, Any]) -> Dict[str, Any]:
+    """Tagihan PO yang belum menjadi hutang, dengan pencocokan menurut keadaan SEKARANG: selagi menunggu, barangnya bisa diretur, PO-nya
+    diubah, atau faktur lain masuk. Dipakai semua pintu yang menampilkan atau memutusnya (A18); tidak menulis apa pun."""
+    if bill.get("status") not in ("draft", "pending_approval") or not isi.po_tagihan(bill):
+        return bill
+    return {**bill, **kolom_cocok(await isi.cocokkan_po(bill, kecuali=bill["id"]))}
+
+
+async def cocokkan_lagi(bill: Dict[str, Any]) -> Dict[str, Any]:
+    """Saat disetujui, di bawah `kunci_po`: isi terbarunya disimpan. Berubah dari yang diajukan → 409 supaya dilihat dulu; melebihi barang
+    yang ada → 400, tagihannya tetap menunggu."""
+    baru = await terkini(bill)
+    lama, kini = isi.teks_selisih(bill), isi.teks_selisih(baru)
+    if (lama, bill.get("match_status")) == (kini, baru["match_status"]):
+        return baru
+    await db.vendor_bills.update_one({"id": bill["id"], "status": "pending_approval"}, {"$set": {
+        **{k: baru[k] for k in ("items", "match_status", "match_exceptions", "match_notes", "within_tolerance")}, "updated_at": now_iso()}})
+    if baru["match_status"] == "blocked":
+        raise isi.tolak(f"Tagihan ini tidak bisa disetujui: {kini}. Tolak tagihannya, lalu catat lagi sebesar barang yang masih ada.")
+    raise isi.tolak(f"Isi tagihan ini berubah sejak diajukan: {kini or 'sekarang cocok dengan PO dan barang yang diterima'}. Periksa lagi, lalu "
+                    "setujui sekali lagi.", 409)
 
 
 async def periksa_ppn_tersimpan(bill: Dict[str, Any]) -> None:

@@ -909,7 +909,7 @@ async def enforce_po_budget(po: Dict[str, Any], when: str, actor: Dict[str, Any]
 
 
 async def bill_budget_targets(bill: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Tagihan pemasok TANPA PO yang berakun beban (`expense_account_code`) → akun itu, nilai DPP. Tagihan ber-PO
+    """Tagihan pemasok TANPA PO yang berakun beban (`expense_account_code`) → akun itu, sebesar beban yang dijurnal. Tagihan ber-PO
     (dicakup komitmen PO) dan tagihan jasa makloon (lawan akunnya persediaan dalam proses) tidak diperiksa."""
     if bill.get("po_id"):
         return []
@@ -925,9 +925,8 @@ async def bill_budget_targets(bill: Dict[str, Any]) -> List[Dict[str, Any]]:
     code = (bill.get("expense_account_code") or "").strip()
     if not code or not await _is_expense(code, bill.get("entity_id") or ""):
         return []
-    dpp = bill.get("dpp") or bill.get("net_subtotal") or \
-        (float(bill.get("grand_total") or 0) - float(bill.get("ppn_amount") or 0))
-    return [{"dimension": DIM_ACCOUNT, "key": code, "amount": _r(dpp)}]
+    # PP-12 — yang diperiksa = beban yang dijurnal (`gl_service.post_vendor_bill`: total tanpa PPN). `dpp` bisa 11/12-nya (DPP nilai lain).
+    return [{"dimension": DIM_ACCOUNT, "key": code, "amount": _r(float(bill.get("grand_total") or 0) - float(bill.get("ppn_amount") or 0))}]
 
 
 async def cash_budget_targets(txn: Dict[str, Any]) -> List[Dict[str, Any]]:

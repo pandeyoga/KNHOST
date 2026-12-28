@@ -40,8 +40,8 @@ E("contra_bon.qty_tolerance_percent", group="pembelian", section="tagihan", type
 
 E("contra_bon.value_tolerance_rupiah", group="pembelian", section="isi-tagihan", type="money", default=50000,
   min=0, step=10000, unit="Rp", scopes=G,
-  label="Selisih kecil tagihan yang diabaikan",
-  help="Berlaku saat tagihan dicatat dan saat diperiksa di kontrabon. Selisih yang nilainya di bawah angka ini diabaikan walau persennya besar, supaya petugas tidak perlu "
+  label="Selisih kecil tagihan barang yang diabaikan",
+  help="Hanya untuk tagihan barang; faktur jasa punya angkanya sendiri. Berlaku saat tagihan dicatat dan saat diperiksa di kontrabon. Selisih yang nilainya di bawah angka ini diabaikan walau persennya besar, supaya petugas tidak perlu "
        "menulis alasan untuk uang receh. Isi 0 = tidak ada selisih yang diabaikan karena kecil.",
   impact="Menyaring pengecualian bernilai kecil agar antrean keputusan tetap bermakna.",
   example="Ambang Rp 50.000 · selisih 0,4 meter senilai Rp 18.000 → diabaikan (lolos)",
