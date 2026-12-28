@@ -11,6 +11,7 @@ dan entri persetujuan `kredit` di pesanan). Field (spesifikasi "Data"):
   valid_until      ISO | ""                  diisi saat disetujui = waktu putus + `ar.izin_kredit_masa_berlaku_hari`
   reason_code/label                          dari master alasan (`amendment_reasons`, applies_to `credit_override`)
   used_by          [{order_id, amount, at}]  jejak pemakaian
+  dilihat          {alasan[], telat, perlu}  C5 — yang dilihat pemberinya; izinnya berlaku untuk itu saja
 """
 from __future__ import annotations
 
@@ -154,6 +155,14 @@ async def periksa_wewenang(co: Dict[str, Any], decision: str, actor: Dict[str, A
                                     tindakan="approve" if decision == "approve" else "reject")   # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
 
 
+async def _dilihat(co: Dict[str, Any], amount: float) -> Dict[str, Any]:
+    """C5 — keadaan kredit saat izinnya diputus: izinnya berlaku untuk alasan ini, sampai nilai ini (`credit_gate.menutup`)."""
+    from services import credit_gate as cg
+    order = await db.sales_orders.find_one({"id": co.get("order_id") or "-"}, {"_id": 0}) if co.get("scope") == "pesanan" else None
+    return cg.potret_izin(await cg.evaluate(customer_id=co["customer_id"], entity_id=co.get("entity_id", ""), checkpoint=cg.PERIKSA_ULANG,
+                                            order=order, order_amount=0 if order else amount))
+
+
 async def decide(override_id: str, decision: str, reason: str, actor: Dict[str, Any], *,
                  periksa: bool = True, amount: Optional[float] = None) -> Dict[str, Any]:
     """Putus izin kredit `pending`: wewenang (`periksa_wewenang`; pintu pesanan sudah menilainya sebelum memegang pesanan) → tulis
@@ -175,7 +184,7 @@ async def decide(override_id: str, decision: str, reason: str, actor: Dict[str, 
                             "decision_reason": (reason or "").strip(), "decided_at": now}
     if new_status == "approved":
         sets.update(valid_until=await masa_berlaku(co.get("entity_id", ""), now), amount=amt,
-                    remaining_amount=round(amt, 2), scope=co.get("scope") or "pelanggan")
+                    remaining_amount=round(amt, 2), scope=co.get("scope") or "pelanggan", dilihat=await _dilihat(co, amt))
     updated = await db[COLL].find_one_and_update({"id": override_id, "status": "pending"}, {"$set": sets},
                                                  projection={"_id": 0}, return_document=True)
     if not updated:

@@ -399,7 +399,7 @@ STATIK=(
   "guard:pesanan_ke_gudang (INV-KE-GUDANG-01, lepas ke gudang + terima pindah + saldo satu pintu)|python scripts/guardrails/verify_pesanan_ke_gudang.py"
   # C5 (catatan pemilik 28 Des 2026) — INV-SYARAT-KIRIM-01. Tugas gudang atau surat jalan yang lahir tanpa `services/syarat_kirim.py`
   # (CBD lunas, DP masuk, tidak menunggak) = MERAH, di jalur mana pun.
-  "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 17 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
+  "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 19 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
   "guard:syarat_kirim (INV-SYARAT-KIRIM-01, syarat bayar sebelum tugas gudang dan surat jalan)|python scripts/guardrails/verify_syarat_kirim.py"
   # PP-12 — INV-ISI-TAGIHAN-01. Cara mencatat tagihan yang baru (foto, Tanya KN, impor) tidak boleh punya pemeriksaan sendiri.
   "guard:isi_tagihan SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_isi_tagihan.py --self-test"

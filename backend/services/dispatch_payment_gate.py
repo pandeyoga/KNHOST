@@ -178,6 +178,9 @@ def _message(st: Dict[str, Any]) -> str:
     if st.get("basis") == "terverifikasi" and st.get("paid_recorded", 0) > st["paid"] + titipan + EPS:
         msg += (f"Pembayaran tercatat {rupiah(st['paid_recorded'])} — sebagian belum cocok dengan mutasi bank; "
                 "cocokkan di Rekonsiliasi Bank. ")
+    if st.get("release_exceeded"):
+        msg += (f"Izin kirim tanpa lunas yang lama hanya sampai kekurangan {rupiah(st['release_exceeded']['shortfall_at_release'])}; "
+                "nilai pesanannya sudah naik. ")
     return msg + ("Catat pembayaran di Uang Masuk, atau minta Finance/Manager memberi pengecualian berizin di "
                   "detail SO.")
 
@@ -226,11 +229,15 @@ async def evaluate(order: Dict[str, Any], cache: Optional[Dict] = None) -> Dict[
     applies = pct > 0 and grand > 0 and mode != "off" and not order.get("is_sample")
     paid, titipan, basis = await _dibayar(order, cache) if applies else (paid_recorded, 0.0, "tercatat")
     shortfall = round(max(0.0, required - paid), 2)
+    # C5 — izinnya berlaku sampai kekurangan yang dilihat pemberinya: pesanan yang dinaikkan sesudahnya perlu izin baru
+    lampau = release if release and release.get("shortfall_at_release") is not None and shortfall > float(release["shortfall_at_release"]) + EPS else None
+    if lampau:
+        release = None
     st = {"applies": applies, "mode": mode, "basis": basis, "paid_recorded": paid_recorded, "term_code": code,
           "paid_titipan_pending": titipan,
           "term_name": order.get("payment_term_name") or (term or {}).get("name") or code,
           "dp_percent": pct, "grand_total": grand, "required": required, "paid": paid, "shortfall": shortfall,
-          "released": release, "blocked": bool(applies and shortfall > EPS and not release)}
+          "released": release, "release_exceeded": lampau, "blocked": bool(applies and shortfall > EPS and not release)}
     st["message"] = _message(st) if st["blocked"] else ""
     return st
 
@@ -262,14 +269,17 @@ async def release(order: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> 
         raise HTTPException(status_code=400, detail="Termin pesanan ini tidak menahan pengiriman — tidak perlu pengecualian.")
     if st["released"]:
         raise HTTPException(status_code=409, detail="Pesanan ini sudah punya pengecualian kirim.")
+    lama = st["release_exceeded"]
     if not st["blocked"]:
         raise HTTPException(status_code=400, detail="Pembayaran sudah memenuhi termin — tidak perlu pengecualian.")
     rel = {"by": actor.get("name", ""), "by_id": actor.get("id", ""), "by_role": actor.get("role", ""),
            "at": now_iso(), "reason": reason, "paid_at_release": st["paid"], "required_at_release": st["required"],
            "shortfall_at_release": st["shortfall"], "term_code": st["term_code"]}
     res = await db.sales_orders.update_one(
-        {"id": order["id"], "$or": [{"dispatch_payment_release": {"$exists": False}}, {"dispatch_payment_release": None}]},
-        {"$set": {"dispatch_payment_release": rel, "updated_at": now_iso()}})
+        {"id": order["id"], **({"dispatch_payment_release.at": lama.get("at")} if lama else {
+            "$or": [{"dispatch_payment_release": {"$exists": False}}, {"dispatch_payment_release": None}]})},
+        {"$set": {"dispatch_payment_release": rel, "updated_at": now_iso()},
+         **({"$push": {"dispatch_payment_release_history": {**lama, "superseded_at": now_iso(), "superseded_by": actor.get("name", "")}}} if lama else {})})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Pesanan ini sudah punya pengecualian kirim.")
     await audit(actor.get("name", ""), "dispatch_payment_released", "sales_order", order["id"],

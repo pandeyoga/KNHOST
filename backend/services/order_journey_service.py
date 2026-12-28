@@ -213,7 +213,7 @@ async def _bayar_dicek(order: Dict[str, Any], status: str) -> Dict[str, Any]:
     disetujui = bool(status) and status not in _STATUS_PRA_SETUJU
     if not disetujui:
         return {"skipped": False, "na": False, "done": False, "wajib": False, "at": "", "detail": ""}
-    izin = bool(order.get("dispatch_payment_release"))
+    izin = bool(order.get("dispatch_payment_release")) and not (st or {}).get("release_exceeded")
     if izin or not (st and st["blocked"]):
         return {"skipped": False, "na": False, "done": True, "wajib": True, "at": "",
                 "detail": "Pengecualian berizin — kirim tanpa lunas" if izin else "Pembayaran dicek Finance"}

@@ -10,6 +10,8 @@ jest.mock("../../components/KNSelect", () => ({ __esModule: true, default: ({ op
   <span>{options.map((o) => <button key={o.value} type="button" data-testid={`${id}-${o.value}`} onClick={() => onValueChange(o.value)}>{o.label}</button>)}</span>) }));
 
 import OrderCreditHold, { barangTertahan } from "../orders/OrderCreditHold";
+import { GateSummary } from "../orders/DispatchPaymentGatePanel";
+import { isHeldForPayment } from "../orders/payReport/payReportApi";
 import { releaseView } from "../orders/OrderReleaseSummary";
 import { sebabBelumBolehKirim } from "../wms/outbound/sebabKirim";
 import { BarisBelumTurun, PitaBelumTurun, TahanKirimNote } from "../wms/outbound/TahanKirim";
@@ -129,4 +131,15 @@ test("sebabnya mengikuti alasan yang menahan: plafon hanya disebut bila memang i
   expect(sebabKredit(o("TELAT", "LEWAT_PLAFON"))).toBe("pelanggan menunggak dan batas kredit pelanggan terlampaui");
   expect(sebabKredit(o())).toBe("menunggu izin kredit");
   expect(releaseMessage({ order: { ...o("TELAT"), number: "SO-1" }, release_state: { waiting: "kredit" } })).toBe("SO-1 diperiksa, pelanggan menunggak; dilepas ke gudang otomatis sesudah dibayar atau diizinkan Finance.");
+});
+
+test("izin kirim tanpa lunas yang nilainya terlampaui: tertahan lagi dan disebut sampai berapa berlakunya", async () => {
+  const lama = { by: "Sri", at: "2026-12-28T01:00:00+00:00", reason: "transfer sore", shortfall_at_release: 1000000 };
+  const gate = { applies: true, blocked: true, released: null, release_exceeded: lama, required: 10000000, paid: 0, shortfall: 10000000, dp_percent: 100, term_name: "CBD" };
+  const el = document.createElement("div");
+  const akar = createRoot(el);
+  await act(async () => { akar.render(<GateSummary gate={gate} />); });
+  expect(el.querySelector('[data-testid="gate-release-exceeded"]').textContent).toMatch(/sampai kekurangan Rp\s?1\.000\.000.*perlu izin baru/);
+  expect(isHeldForPayment({ status: "approved", dispatch_payment_release: lama }, gate)).toBe(true);
+  await act(async () => { akar.unmount(); });
 });

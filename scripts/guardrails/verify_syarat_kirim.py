@@ -51,6 +51,11 @@ WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/pay_hold_service.py", "clear_if_paid"): {"tanda_lanjut", "lanjutkan"},
     ("services/niat.py", "sapu"): {"sapu_syarat"},
     (PINTU, "periksa"): {"evaluate", "tertahan"},
+    # pesanan yang berakhir kehilangan tandanya, jumlah yang bertambah ikut dinilai, izin hanya untuk alasannya
+    ("services/alokasi_pesanan.py", "simpan_pesanan"): {"cabut_bila_berakhir"},
+    ("services/so_override_service.py", "_regen_tasks"): {"_jumlah_yang_boleh"},
+    ("services/so_override_service.py", "_jumlah_yang_boleh"): {"belum_boleh", "sisihkan"},
+    ("services/credit_gate.py", "_cari_izin"): {"menutup"},
 }
 BOLEH_LOLOS = {("services/so_lifecycle_service.py", "_akibat_lepas"), ("services/fulfillment_status.py", "_lahirkan_tugas")}
 SAKELAR = ("ar.periksa_kredit_lepas_gudang", "ar.periksa_kredit_surat_jalan")
@@ -165,6 +170,9 @@ UJI: List[Tuple[str, str, Optional[str], str]] = [   # (nama, berkas, teks lama 
     ("[2]", "services/trip_service.py", None, "async def x(s):\n    await db.shipments.insert_one(s)\n"),
     ("[2]", "services/trip_service.py", None, "async def x(s):\n    await db.shipments.update_one({'id': 1}, {'$setOnInsert': s}, upsert=True)\n"),
     ("[3]", "services/so_lifecycle_service.py", "        await _syarat.pastikan_lepas(order_id, dari, actor)\n", ""),
+    ("[3]", "services/alokasi_pesanan.py", "    ubah = await syarat_kirim.cabut_bila_berakhir(saring, ubah)", "    ubah = dict(ubah)"),
+    ("[3]", "services/so_override_service.py", "    jumlah, menunggu = await _jumlah_yang_boleh(order_id, pasang, actor_name)",
+     "    jumlah, menunggu = {a[\"id\"]: a[\"quantity\"] for _, a in pasang if a}, set()"),
     ("[3]", "services/fulfillment_status.py", "    if not lolos and await syarat_kirim.tahan_tugas(order, [a.get(\"id\") for a in alokasi], actor_name):\n        return []\n", ""),
     ("[3]", "services/fulfillment_status.py", "            await syarat_kirim.pastikan_tugas(order, actor)\n", "            pass\n"),
     ("[3]", "services/loading_check_service.py", "    await syarat_kirim.pastikan_kirim(order_id)\n", ""),

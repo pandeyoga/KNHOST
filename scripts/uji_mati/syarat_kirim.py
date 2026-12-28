@@ -1,5 +1,5 @@
 """Titik mati syarat bayar (C5): pesanan yang ditahan dibayar atau diizinkan, servernya mati sebelum tugas gudangnya turun.
-    syarat_kirim.py izin|tanpa_lunas|bayar|khusus|khusus_tiba|sisa [k,k,… | n]
+    syarat_kirim.py izin|tanpa_lunas|bayar|khusus|khusus_tiba|sisa|ditutup|banyak [k,k,… | n]
 Sesudah server menyala lagi: semuanya terjadi (tugasnya turun tepat sekali) atau belum sama sekali; menekan lagi tidak menggandakan.
 
 izin         tempo, pelanggan menunggak sesudah pesanan dibuat → izin kredit disetujui
@@ -8,11 +8,15 @@ bayar        CBD belum dibayar → kwitansinya dicatat
 khusus       pesanan khusus CBD, barangnya sudah dipesan → Finance mengizinkan kirim tanpa lunas
 khusus_tiba  barang pesanan khusus CBD diterima sebelum dibayar → dipesan dan ditahan, tidak pernah separuh
 sisa         60 sudah di gudang, 40 baru datang saat pelanggannya menunggak → izin kredit disetujui
+ditutup      60 terkirim, 40 datang dan tertahan karena menunggak → sisanya ditutup; tunggakannya lalu dibayar: tidak ada tugas yang lahir
+banyak       5 pesanan tertahan karena menunggak → tunggakannya dibayar: kwitansinya dijawab dulu, sebagian pesanannya turun di latar
 """
+import os
 import sys
 import time
 import uuid
 
+import mati
 from alur import *  # noqa: F403
 from mati import kini, tiap_titik
 
@@ -49,6 +53,23 @@ def barang(*panjang, p=""):
     return p
 
 
+def _selesai():
+    return not mdb.sales_orders.count_documents({"id": {"$in": BANYAK}, "$or": [{"credit_hold": True}, {"lepas_lanjut": {"$ne": None}}, {"status": {"$ne": "confirmed"}}]})
+
+
+def _tunggu_latar(asli):
+    """Permintaannya sudah dijawab, pekerjaan di latarnya belum: tunggu selesai, atau sampai prosesnya mati sebelum tulisan ke-k."""
+    def panggil(self, *a, **kw):
+        r = asli(self, *a, **kw)
+        for _ in range(400 if r[0] == 200 and a[1] == "/ar-receipts" else 0):
+            if _selesai() or os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                break
+            time.sleep(0.05)
+        time.sleep(0.3)
+        return r
+    return panggil
+
+
 def menunggak(c):
     """Satu tagihan lama Rp 1.000.000 yang telat 20 hari (batas bawaan 14), beserta jurnalnya."""
     tgl, oid, sj = hari(-20), uid("so"), uid("sj")
@@ -58,6 +79,7 @@ def menunggak(c):
     mdb.journal_entries.insert_one({"id": uid("je"), "number": f"JE-{sj}", "date": tgl, "entity_id": PT, "status": "posted", "source_type": "shipment_revenue",
                                     "source_id": sj, "ref": {"order_id": oid}, "total_debit": 1_000_000.0, "total_credit": 1_000_000.0, "lines": [
                                         {"account_code": "1-1200", "debit": 1_000_000.0, "credit": 0.0}, {"account_code": "4-1000", "debit": 0.0, "credit": 1_000_000.0}]})
+    return oid
 
 
 def pesan(term, *panjang, qty=100):
@@ -73,10 +95,23 @@ def ajukan_izin(h):
 
 
 def siap():
-    if JENIS == "sisa":
+    if JENIS == "banyak":
+        h = pesan("NET30", 100)
+        h["semua"] = [h["so"]] + [wajib(post("/sales-orders", {
+            "customer_id": h["cus"], "shipping_address_id": f"adr_{h['cus']}", "entity_id": PT, "payment_term_code": "NET30", "delivery_date": hari(3),
+            "items": [{"product_id": barang(100), "quantity": 100, "unit": "meter"}]}), "SO")["id"] for _ in range(4)]
+        h["lama"] = menunggak(h["cus"])
+        assert [konfirmasi(o)[0] for o in h["semua"]] == [409] * 5
+        BANYAK[:] = h["semua"]
+        return h
+    if JENIS in ("sisa", "ditutup"):
         h = pesan("NET30", 60)
         wajib(konfirmasi(h["so"]), "lepas")
-        menunggak(h["cus"])
+        if JENIS == "ditutup":
+            [wajib(x, "ambil") for x in ambil(h["so"])]
+            lewati_cek_muat(h["so"])
+            wajib(post(f"/outbound/tasks/{tugas(h['so'])[0]['id']}/dispatch", {}), "kirim")
+        h["lama"] = menunggak(h["cus"])
         barang(40, p=h["prd"])
         # barang yang tiba selagi pesanannya dikunci orang diisikan begitu kuncinya lepas (`backorder_service.isi_yang_dilepas`)
         mdb.sales_orders.update_one({"id": h["so"]}, {"$set": {"backorder_fill_retry": [h["prd"]]}})
@@ -85,7 +120,8 @@ def siap():
             if (mdb.sales_orders.find_one({"id": h["so"]}).get("tugas_tertahan") or {}).get("alokasi"):
                 break
             time.sleep(0.1)
-        h = ajukan_izin(h)
+        if JENIS == "sisa":
+            h = ajukan_izin(h)
         belum, dipesan = 1, 100
     elif JENIS == "izin":
         h = pesan("NET30", 100)
@@ -110,6 +146,11 @@ def siap():
 
 
 def aksi(h):
+    if JENIS == "ditutup":
+        return "POST", f"/sales-orders/{h['so']}/close-remaining", {"reason": "pelanggan tidak jadi mengambil sisanya"}, {}
+    if JENIS == "banyak":
+        return "POST", "/ar-receipts", {"customer_id": h["cus"], "entity_id": PT, "amount": 1_000_000, "method": "transfer", "account_id": BANK[PT],
+                                        "reference_no": h["kunci"], "allocations": [{"order_id": h["lama"], "amount": 1_000_000}]}, {"key": h["kunci"], "u": "finance"}
     if "izin" in h:
         return "POST", f"/credit-overrides/{h['izin']}/decision", {"decision": "approve", "reason": "ada giro mundur"}, {"u": "manager"}
     if JENIS == "bayar":
@@ -121,6 +162,12 @@ def aksi(h):
 
 
 def lihat(h):
+    if JENIS == "banyak":
+        per = [(mdb.sales_orders.find_one({"id": o}), [t["quantity"] for t in tugas(o)]) for o in h["semua"]]
+        return {i: (s["status"], "saga_lock" in s, bool(s.get("credit_hold")), bool(s.get("lepas_lanjut")), t) for i, (s, t) in enumerate(per)}
+    if JENIS == "ditutup" and (mdb.sales_orders.find_one({"id": h["so"]}) or {}).get("closed_short") and mdb.sales_orders.find_one({"id": h["lama"]}).get("payment_status") != "paid":
+        post("/ar-receipts", {"customer_id": h["cus"], "entity_id": PT, "amount": 1_000_000, "method": "transfer", "account_id": BANK[PT], "reference_no": h["kunci"],
+                              "allocations": [{"order_id": h["lama"], "amount": 1_000_000}]}, key=h["kunci"], u="finance")   # tunggakannya dibayar sesudah ditutup
     so = mdb.sales_orders.find_one({"id": h["so"]})
     ov = mdb.credit_overrides.find_one({"id": h.get("izin", "-")}) or {}
     od = mdb.special_orders.find_one({"id": h.get("od", "-")}) or {}
@@ -130,6 +177,10 @@ def lihat(h):
             "kwitansi": sorted((r["status"], r.get("gl_status")) for r in mdb.ar_receipts.find({"allocations.order_id": h["so"]})),
             "khusus": (len(od.get("outbound_task_ids") or []), bool(od.get("shipping_error")), len(od.get("status_history") or []))}
 
+
+BANYAK = []
+if JENIS == "banyak":
+    mati.Server.__call__ = _tunggu_latar(mati.Server.__call__)
 
 if __name__ == "__main__":
     sys.exit(bool(tiap_titik("syarat bayar " + JENIS, siap, aksi, lihat, ks)))

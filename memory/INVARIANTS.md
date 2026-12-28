@@ -345,7 +345,10 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   pesanannya. Hitungannya tetap `dispatch_payment_gate.evaluate` dan `credit_gate.evaluate`; batas menunggaknya `ar.overdue_block_days`, sama
   dengan saat pesanan dibuat. Plafon tidak menahan di gudang kecuali `ar.periksa_plafon_di_gudang` menyala. Yang tertahan: barangnya tetap dipesan, tugasnya turun sendiri tepat sekali begitu dibayar atau diizinkan (tanda
   `lepas_lanjut` ditulis bersama pembukaan tahannya, penyapu meneruskan bila servernya mati). Orang gudang melihat sebab dan jalannya tanpa
-  angka uang. Pesanan contoh memakai gerbang bayar Meja Sample; surat jalan pengembalian barang retur tidak dinilai. Pemeriksa:
+  angka uang. Pesanan yang berakhir (batal, kedaluwarsa, sisanya ditutup) kehilangan semua tanda tahannya di tulisan yang sama
+  (`alokasi_pesanan.simpan_pesanan`) dan tidak pernah melahirkan tugas lagi. Jumlah yang bertambah lewat tugas yang sudah ada dinilai seperti
+  tugas baru. Izin hanya untuk alasan dan sampai nilai yang dilihat pemberinya (`credit_gate.menutup`, `shortfall_at_release`). Pesanan contoh
+  memakai gerbang bayar Meja Sample; surat jalan pengembalian barang retur tidak dinilai. Pemeriksa:
   `scripts/guardrails/verify_syarat_kirim.py`. Uji: `tests_mem/test_C5_*.py`, `tests/test_bp_C5_syarat_kirim_mongo.py` (MongoDB asli).
 - **INV-ROLL-02 — status roll hanya berpindah lewat `services/roll_state.py`, dan roll yang dipegang retur ke pemasok hanya dipindah retur itu.**
   Retur lewat pemasok yang disetujui menahan rollnya (`services/retur_beli_roll.py`, tanda `supplier_return_ref`); pintu lain ditolak di

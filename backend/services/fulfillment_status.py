@@ -80,6 +80,19 @@ async def kurang_tugas(order: Dict[str, Any]) -> bool:
         {"order_id": order["id"], "flow_type": "outbound"}, {"_id": 0}).to_list(None)))
 
 
+async def cabut_tanda_basi(order_id: str) -> None:
+    """C5 — `tugas_tertahan` dicabut bila tidak ada lagi barang pesanan ini yang menunggu tugas (jumlahnya diturunkan, barisnya dibatalkan)."""
+    from services import syarat_kirim
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    if not syarat_kirim.tertunda(order):
+        return
+    tugas = await db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound"}, {"_id": 0}).to_list(None)
+    jalan = {t.get("allocation_id") for t in tugas if t.get("status") != "cancelled"}
+    ditunggu = set(order[syarat_kirim.TERTAHAN].get("alokasi") or []) - jalan
+    if not any(belum_bertugas(order, tugas)) and not any(a.get("id") in ditunggu for a in order.get("allocations") or []):
+        await syarat_kirim.bereskan(order_id)
+
+
 async def recompute_so_status(order_id: str) -> str:
     """Hitung ulang status SO dari task outbound. Return status final (atau lama bila tak berubah).
 
@@ -193,10 +206,12 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
     if only_alloc_ids:
         only_alloc_ids = {*only_alloc_ids, *(x for ids in lahir.values() for x in ids)}
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    if not order or order.get("status") in TERMINAL_SO:
-        return []
     from services import doc_refs_service as _refs
     from services import syarat_kirim
+    if not order or syarat_kirim.berakhir(order):   # C5 — juga yang sisanya sudah ditutup: yang tertahan ikut tertutup
+        if syarat_kirim.tertunda(order):
+            await syarat_kirim.bereskan(order_id)
+        return []
     ada = await db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound"},
                                   {"_id": 0, "id": 1, "allocation_id": 1, "task_subtype": 1, "line_product_id": 1, "product_id": 1,
                                    "quantity": 1, "status": 1}).to_list(None)

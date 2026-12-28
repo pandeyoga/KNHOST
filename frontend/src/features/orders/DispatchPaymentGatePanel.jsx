@@ -64,6 +64,11 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
           Pengecualian oleh {rel.by} ({new Date(rel.at).toLocaleString("id-ID")}): “{rel.reason}”
         </p>
       )}
+      {gate.release_exceeded && (   // C5 — izinnya berlaku sampai kekurangan yang dilihat pemberinya
+        <p className="mt-0.5" data-testid={`${testPrefix}-release-exceeded`}>
+          Izin dari {gate.release_exceeded.by} hanya sampai kekurangan {formatCurrency(gate.release_exceeded.shortfall_at_release)}. Kekurangannya sekarang lebih besar, jadi perlu izin baru.
+        </p>
+      )}
       {gate.blocked && (
         <p className="mt-0.5 text-fs-12" data-testid={`${testPrefix}-hint`}>
           {/* R21 — tertahan sebelum gudang: sales melapor bayar, Finance memutus (bukan "Uang Masuk" yang ditolak server). */}

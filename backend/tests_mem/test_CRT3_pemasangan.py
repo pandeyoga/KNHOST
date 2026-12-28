@@ -345,8 +345,7 @@ async def test_CRT3_titik_surat_jalan_menahan(db):
             await lcs.dispatch_guard(oid)
         assert e.value.status_code == 409 and "ditahan kredit" in e.value.detail
         await atur("ar.periksa_kredit_surat_jalan", False, KANDA)
-        with pytest.raises(HTTPException):                          # tahanan tetap berlaku walau titik dimatikan
-            await lcs.dispatch_guard(oid)
+        await lcs.dispatch_guard(oid)                               # C5 — titik gudang dimatikan: yang ditahannya ikut lepas
     finally:
         await cabut("ar.periksa_kredit_surat_jalan", KANDA)
 

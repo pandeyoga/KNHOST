@@ -188,10 +188,10 @@ async def wajib_bayar_sebelum_gudang(order: Optional[Dict[str, Any]]) -> bool:
     langsung dihitung terbayar dan `start` tidak pernah menahan — pengecekan Finance terlompati. Bukan predikat buka
     tahan: `clear_if_paid` / `buka_tahan_bayar` tetap memakai penanda (`ditahan`)."""
     o = order or {}
-    if o.get("status") not in STATUS_SEBELUM_GUDANG or o.get("dispatch_payment_release"):
+    if o.get("status") not in STATUS_SEBELUM_GUDANG:
         return False
     st = await _status_gerbang(o)
-    return bool(st and st["applies"])
+    return bool(st and st["applies"] and not st["released"])   # C5 — izin yang nilainya terlampaui tidak dihitung
 
 
 async def sisa_wajib_sebelum_gudang(order: Optional[Dict[str, Any]]) -> Optional[float]:

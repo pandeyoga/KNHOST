@@ -72,7 +72,8 @@ export const STATUS_SEBELUM_GUDANG = ["reserved", "waiting_approval", "waiting_s
  */
 export function isHeldForPayment(order, gate = null) {
   if (!order || !STATUS_SEBELUM_GUDANG.includes(order.status)) return false;
-  if (order.dispatch_payment_release || order.order_type === "sample") return false;
+  if (order.order_type === "sample") return false;
+  if (order.dispatch_payment_release && !gate?.release_exceeded) return false;   // C5 — izin yang nilainya terlampaui = belum diizinkan
   if (gate && typeof gate.applies === "boolean") return gate.applies && !gate.released;
   return order.pay_hold != null || order.release?.waiting === "bayar";
 }

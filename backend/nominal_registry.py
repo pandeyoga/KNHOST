@@ -308,7 +308,11 @@ KUNCI_PENJUALAN = frozenset({
     "savings_per_unit", "price_per_unit", "previous_price_per_unit", "excess",
     # Putaran susulan (M36 d) — piutang buku besar PER PESANAN di alur pesanan (`/sales-orders/{id}/journey`).
     "ar_ledger",
+    # C5 — wajib bayar dan kekurangannya di gerbang bayar, tahan bayar, dan izin kirim tanpa lunas.
+    "required", "shortfall", "required_at_release", "shortfall_at_release",
 })
+#: Wadah yang semua angkanya uang, apa pun nama isiannya: potret kredit pesanan.
+WADAH_UANG = frozenset({"exposure", "limit"})
 #: G5-A — kartu angka beranda & laporan: penjualan hari ini/bulan ini dan uang masuk bulan ini (nama kuncinya tidak memuat
 #: kata uang, jadi tidak tertangkap `POLA_UANG`).
 KUNCI_KPI_PENJUALAN = KUNCI_PENJUALAN | frozenset({"today", "mtd", "collected_mtd"})

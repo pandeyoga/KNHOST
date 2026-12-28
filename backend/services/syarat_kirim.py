@@ -22,8 +22,10 @@ Penjaga: `scripts/guardrails/verify_syarat_kirim.py` (INV-SYARAT-KIRIM-01).
 """
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import logging
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Set
 
 from fastapi import HTTPException
 
@@ -34,6 +36,8 @@ logger = logging.getLogger(__name__)
 BAYAR, KREDIT, CONTOH = "bayar", "kredit", "contoh"
 SISTEM = {"id": "", "name": "Sistem", "role": "system"}
 MATI = ("cancelled", "expired", "rejected", "done")
+#: Pesanan yang masih bisa melahirkan tugas gudang. Yang sisanya sudah ditutup (`closed_short`) tidak menunggu apa pun lagi walau statusnya "terkirim".
+HIDUP = {"status": {"$nin": list(MATI)}, "closed_short": {"$in": [None, False, {}]}}
 LANJUT, TERTAHAN = "lepas_lanjut", "tugas_tertahan"
 
 #: Yang dibaca orang gudang: sebab dan jalannya, tanpa angka uang.
@@ -129,10 +133,15 @@ async def pastikan_lepas(order_id: str, dari: List[str], actor: Dict[str, Any]) 
     raise Tertahan(list(sebab), (sebab.get(CONTOH) or sebab[KREDIT])["pesan"])
 
 
+async def belum_boleh(order: Dict[str, Any], actor_name: str) -> List[Dict[str, Any]]:
+    """Barang tambahan pesanan yang sudah di gudang: sebabnya belum boleh disiapkan, `[]` = boleh."""
+    from services.credit_gate import LEPAS_GUDANG
+    return await periksa(order, LEPAS_GUDANG, {"id": "", "name": actor_name})
+
+
 async def tahan_tugas(order: Dict[str, Any], alokasi: Iterable[str], actor_name: str) -> bool:
     """Tugas susulan pesanan yang sudah di gudang: True = belum boleh lahir (pesanannya ditandai), False = boleh."""
-    from services.credit_gate import LEPAS_GUDANG
-    sebab = await periksa(order, LEPAS_GUDANG, {"id": "", "name": actor_name})
+    sebab = await belum_boleh(order, actor_name)
     if sebab:
         await tandai(order["id"], [s["kode"] for s in sebab], alokasi)
     return bool(sebab)
@@ -154,7 +163,7 @@ async def tandai(order_id: str, sebab: List[str], alokasi: Iterable[str], lengka
     """Barangnya sudah dipesan, tugas gudangnya menunggu syarat bayar. `lengkap=False` = penandanya ditulis lebih dulu dan masih ada
     langkah sesudahnya (pesanan khusus); yang terputus di antaranya diulang `sapu`."""
     now, ids = now_iso(), sorted({a for a in alokasi if a})
-    hidup = {"id": order_id, "status": {"$nin": list(MATI)}}
+    hidup = {"id": order_id, **HIDUP}
     if not (await db.sales_orders.update_one({**hidup, TERTAHAN: None}, {"$set": {
             TERTAHAN: {"sejak": now, "sebab": sebab, "alokasi": ids, "lengkap": lengkap}, "updated_at": now}})).modified_count:
         await db.sales_orders.update_one({**hidup, TERTAHAN: {"$ne": None}}, {
@@ -169,6 +178,28 @@ async def penahanan_lengkap(order_id: str) -> None:
         await nilai_ulang(await _muat(order_id))
 
 
+def berakhir(order: Dict[str, Any]) -> bool:
+    """Tidak ada lagi barang pesanan ini yang akan disiapkan: pasangan `HIDUP`."""
+    return order.get("status") in MATI or bool(order.get("closed_short"))
+
+
+async def cabut_bila_berakhir(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi tulisan pesanan, ditambah pencabutan semua tanda tahannya bila tulisan itu mengakhiri pesanannya (dibatalkan, kedaluwarsa, sisanya
+    ditutup, selesai). Dipanggil `alokasi_pesanan.simpan_pesanan`, pintu semua akhir itu: satu tulisan, jadi tidak ada tanda yang tertinggal."""
+    isi = ubah.get("$set") or {}
+    if not berakhir(isi):
+        return ubah
+    so = await db.sales_orders.find_one(saring, {"_id": 0, "credit_hold": 1, "credit_hold_info": 1, TERTAHAN: 1, LANJUT: 1}) or {}
+    cabut = {k: "" for k in (TERTAHAN, LANJUT) if so.get(k) is not None}
+    out = {**ubah, **({"$unset": {**(ubah.get("$unset") or {}), **cabut}} if cabut else {})}
+    if so.get("credit_hold"):
+        riwayat = {**(so.get("credit_hold_info") or {}), "released_at": now_iso(), "released_by": "Sistem", "release_reason": "Pesanannya berakhir",
+                   "release_result": "", "override_id": ""}
+        out["$set"] = {**isi, "credit_hold": False, "credit_hold_info": None}
+        out["$push"] = {**(ubah.get("$push") or {}), "credit_hold_history": riwayat}
+    return out
+
+
 async def _segarkan(order_id: str) -> None:
     from services.credit_gate import _segarkan_tahap
     await _segarkan_tahap(order_id)
@@ -180,6 +211,32 @@ async def bereskan(order_id: str) -> None:
                                            {"$unset": {TERTAHAN: "", LANJUT: ""}})
     if res.modified_count:
         await _segarkan(order_id)
+
+
+# ── yang boleh menyusul di latar ────────────────────────────────────────────────────────────────────────────────────
+#: Sekali uang masuk atau izin diputus: sebanyak ini pesanan (tertua dulu) turun sebelum dijawab, sisanya menyusul di latar.
+LANGSUNG = 3
+#: Jeda sebelum yang di latar mulai (detik): jawabannya terkirim dulu, tidak berebut dengannya.
+JEDA_LATAR = 1.0
+LATAR: Set[asyncio.Task] = set()
+
+
+def menyusul(kerja: Callable[[str], Awaitable[Any]], order_ids: List[str]) -> None:
+    """`kerja(pesanan)` satu per satu di latar, di luar konteks permintaannya (kunci dan pelakunya sudah bukan miliknya). Server mati sebelum
+    selesai: pesanannya masih bertanda, jadi diteruskan `sapu`."""
+    async def jalan() -> None:
+        from services import pegangan
+        await asyncio.sleep(JEDA_LATAR)
+        for oid in order_ids:
+            try:
+                with pegangan.lingkup():
+                    await kerja(oid)
+            except Exception as exc:  # noqa: BLE001 — satu pesanan tidak menahan yang lain; `sapu` mengulang
+                logger.warning("[C5] %s belum turun di latar, diulang penyapu: %s", oid, getattr(exc, "detail", exc))
+    if order_ids:
+        t = asyncio.get_running_loop().create_task(jalan(), context=contextvars.Context())
+        LATAR.add(t)
+        t.add_done_callback(LATAR.discard)
 
 
 # ── sebelum surat jalan terbit ──────────────────────────────────────────────────────────────────────────────────────
@@ -215,7 +272,7 @@ async def lanjutkan(order_id: str, actor: Optional[Dict[str, Any]], why: str) ->
     from services import so_release_service as rel
     from services.fulfillment_status import PRE_FULFILL, lahirkan_tugas
     so = await _muat(order_id)
-    if not so or so.get("status") in MATI:
+    if not so or berakhir(so):
         await bereskan(order_id)
         return False
     pelaku = actor or SISTEM
@@ -263,7 +320,7 @@ async def sapu() -> int:
     """Penyapu berkala (`niat.sapu`): pesanan yang syaratnya sudah terpenuhi tetapi tugasnya belum turun, karena servernya mati di antaranya
     atau syaratnya berubah tanpa kabar. Yang masih tertahan hanya dibaca. → yang turun."""
     n = 0
-    q = {"status": {"$nin": list(MATI)}, "$or": [{LANJUT: {"$ne": None}}, {TERTAHAN: {"$ne": None}}, {"credit_hold": True},
+    q = {**HIDUP, "$or": [{LANJUT: {"$ne": None}}, {TERTAHAN: {"$ne": None}}, {"credit_hold": True},
                                                  {"status": "approved", "pay_hold": {"$ne": None}}]}
     for so in await db.sales_orders.find(q, {"_id": 0}).to_list(None):
         try:
@@ -306,7 +363,7 @@ async def catatan_meja(order_ids: Iterable[str]) -> Dict[str, Dict[str, str]]:
 async def belum_turun(saring: Dict[str, Any], gudang: Optional[List[str]]) -> List[Dict[str, Any]]:
     """Pesanan yang barangnya sudah dipesan di gudang tetapi tugas ambilnya menunggu syarat bayar. `gudang` = gudang pembacanya."""
     from services.muat_data import produk_untuk
-    rows = await db.sales_orders.find({**saring, TERTAHAN: {"$ne": None}, "status": {"$nin": list(MATI)}}, {
+    rows = await db.sales_orders.find({**saring, TERTAHAN: {"$ne": None}, **HIDUP}, {
         "_id": 0, "id": 1, "number": 1, "customer_name": 1, "entity_id": 1, "allocations": 1, TERTAHAN: 1, "credit_hold_info": 1,
         "source_special_order_id": 1}).sort([("created_at", 1), ("id", 1)]).to_list(None)
     punya: Dict[str, set] = {}
