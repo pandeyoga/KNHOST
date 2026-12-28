@@ -535,6 +535,30 @@ async def _hasil_maju(out_steps: List[Dict[str, Any]], material_qty: float, enti
     return q
 
 
+async def bahan_mundur(out_steps: List[Dict[str, Any]], maju: List[Dict[str, Any]], qty: float, entity_id: str,
+                       mesin: Dict[str, Any]) -> Dict[str, Any]:
+    """Kebutuhan tiap langkah untuk `qty` hasil akhir: kebalikan faktor maju SPK. → `{bahan: [bahan langkah 1…n], hasil: [hasil langkah 1…n], qty,
+    akhir}`; `qty` = bahan langkah pertama yang dipakai SPK (dibulatkan ke atas 0,01), `akhir` = estimasi hasilnya. Semua faktor harus > 0.
+    Dipakai rencana SPK dan Perkiraan Hasil Jadi (GUDANG-2), supaya angkanya satu."""
+    import math
+    need, bahan, hasil = float(qty or 0), [], []
+    for fx in reversed(maju):
+        hasil.insert(0, need)
+        need = need / float(fx["est"]["factor"])
+        bahan.insert(0, need)
+    material_qty = round(math.ceil(round(need * 100, 6)) / 100, 2)
+    # Tinjauan putaran 1 — mesin maju SPK membulatkan 3 desimal di tiap langkah, jadi kebalikan faktor yang
+    # dibulatkan ke atas 0,01 kadang tetap sedikit di bawah target (472 yd → 85,13 kg → 471,997 yd; baris PR
+    # tertinggal "Sebagian" berremah). Diperiksa dengan rantai maju yang sama; kurang → tambah 0,01.
+    akhir = await _hasil_maju(out_steps, material_qty, entity_id, mesin)
+    for _ in range(_MAKS_TAMBAH):
+        if akhir >= float(qty or 0) - 1e-9:
+            break
+        material_qty = round(material_qty + 0.01, 2)
+        akhir = await _hasil_maju(out_steps, material_qty, entity_id, mesin)
+    return {"bahan": bahan, "hasil": hasil, "qty": material_qty, "akhir": akhir}
+
+
 def _peringatan(n: int, st: Dict[str, Any], fx: Dict[str, Any]) -> List[str]:
     est = fx["est"]
     lbl = f"Langkah {n} ({fx['stage'].get('label') or st.get('stage_code') or st.get('process_type') or '-'})"
@@ -659,7 +683,6 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str, kontrak_pili
     kebijakan; `makloon_order_service.step_forward_estimate`). Dulu yield resep × (1 − susut) tanpa konversi satuan:
     4.500 yd greige "butuh 4.500 kg benang". Langkah yang tidak bisa dihitung (GSM/lebar kosong, satuan beda) →
     `qty_ready=False`, `material_qty=None`, peringatan per langkah; tidak pernah diam-diam 1:1."""
-    import math
     base = {"ready": False, "qty_ready": False, "source": "rute", "output_product_id": product_id,
             "target_output_qty": qty, "explain": [], "warnings": []}
     rr = await rantai_rute(product_id, entity_id, kontrak_pilihan)
@@ -681,27 +704,17 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str, kontrak_pili
     qty_ready = all(float(fx["est"].get("factor") or 0) > 0 for fx in maju)
     material_qty = None
     if qty_ready:
-        need = float(qty or 0)
+        m = await bahan_mundur(out_steps, maju, qty, entity_id, mesin)
         for n in range(len(out_steps), 0, -1):
             est = maju[n - 1]["est"]
             f = float(est["factor"])
             tahap = maju[n - 1]["stage"].get("label") or out_steps[n - 1].get("stage_code") or "-"
-            explain.append(f"Langkah {n} ({tahap}): {need:.3f} "
+            explain.append(f"Langkah {n} ({tahap}): {m['hasil'][n - 1]:.3f} "
                            f"{est.get('output_unit')} ÷ {f:.6g} {est.get('output_unit')}/{est.get('input_unit')} "
                            f"({_METODE.get(est['method'], est['method'])}, susut {est.get('shrinkage_pct', 0):g}% "
-                           f"{est.get('shrinkage_source') or ''}) = {need / f:.3f} {est.get('input_unit')}"
+                           f"{est.get('shrinkage_source') or ''}) = {m['bahan'][n - 1]:.3f} {est.get('input_unit')}"
                            .replace(" )", ")"))
-            need = need / f
-        material_qty = round(math.ceil(round(need * 100, 6)) / 100, 2)
-        # Tinjauan putaran 1 — mesin maju SPK membulatkan 3 desimal di tiap langkah, jadi kebalikan faktor yang
-        # dibulatkan ke atas 0,01 kadang tetap sedikit di bawah target (472 yd → 85,13 kg → 471,997 yd; baris PR
-        # tertinggal "Sebagian" berremah). Diperiksa dengan rantai maju yang sama; kurang → tambah 0,01.
-        akhir = await _hasil_maju(out_steps, material_qty, entity_id, mesin)
-        for _ in range(_MAKS_TAMBAH):
-            if akhir >= float(qty or 0) - 1e-9:
-                break
-            material_qty = round(material_qty + 0.01, 2)
-            akhir = await _hasil_maju(out_steps, material_qty, entity_id, mesin)
+        material_qty, akhir = m["qty"], m["akhir"]
     mat = await db.products.find_one({"id": material_pid}, {"_id": 0, "sku": 1, "name": 1, "base_unit": 1,
                                                              "stage": 1}) or {}
     unit_out = (maju[-1]["est"].get("output_unit") if maju else "") or prod.get("base_unit") or ""

@@ -102,6 +102,9 @@ export const cancelYieldRule = (id, alasan) =>
   axios.post(`${API}/makloon-hasil/aturan/${id}/batal`, { alasan }).then((r) => r.data);
 export const fetchEstimate = (productId) =>
   axios.get(`${API}/makloon-perkiraan`, { params: { product_id: productId } }).then((r) => r.data);
+/** GUDANG-2 — bahan untuk sekian barang: tiap tingkat dari barang jadi ke bahan pertama. `bahanId` = pilihan orang bila belum ada rutenya. */
+export const fetchKebutuhan = (productId, qty, bahanId = "") =>
+  axios.get(`${API}/makloon-perkiraan/kebutuhan`, { params: { product_id: productId, qty, ...(bahanId ? { bahan_id: bahanId } : {}) } }).then((r) => r.data);
 export const fetchEstimateFromMaterial = (productId, qty) =>
   axios.get(`${API}/makloon-perkiraan/dari-bahan`, { params: { product_id: productId, ...(qty != null ? { qty } : {}) } })
     .then((r) => r.data);
