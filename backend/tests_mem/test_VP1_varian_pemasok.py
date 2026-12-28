@@ -88,7 +88,7 @@ async def test_dua_pemasok_warna_sama_di_satu_artikel(klien, kepala_admin, db, m
     gzf = (await _pastikan(tpl["id"], "HITAM", "A", GZF))["produk"]
     assert gzf["sku"] == f"KF-VA{YY}000001-I-GZF-001-A" and gzf["origin"] == "impor"
     a = gst[f"KF-VA{YY}000001-L-GST-001-A"]
-    assert {a["kelompok_jual"], srt["kelompok_jual"], gzf["kelompok_jual"]} == {f"{tpl['id']}:001:A"}, "satu kelompok jual"
+    assert {a["kelompok_jual"], srt["kelompok_jual"], gzf["kelompok_jual"]} == {f"{tpl['id']}:001"}, "satu kelompok jual"
     assert [x["versi_pemasok"] for x in (a, srt, gzf)] == [1, 2, 3]
     assert len({x["variant_key"] for x in (a, srt, gzf)}) == 3
     # Sudah ada → dipakai, tidak dibuat dua kali.
@@ -159,7 +159,7 @@ async def test_roll_gistex_turun_mutu_tidak_masuk_b_suritex(klien, kepala_admin,
     ke = rencana["ke"]
     assert ke["id"] != b_srt["id"], "roll Gistex tidak boleh pindah ke barang Suritex"
     assert ke["sku"] == f"KF-VB{YY}000001-L-GST-001-B"
-    assert ke["supplier_id"] == GST and ke["versi_pemasok"] == 1 and ke["kelompok_jual"] == f"{tpl['id']}:001:B"
+    assert ke["supplier_id"] == GST and ke["versi_pemasok"] == 1 and ke["kelompok_jual"] == f"{tpl['id']}:001"
     assert ke["variant_options"]["supplier"] == GST
 
 

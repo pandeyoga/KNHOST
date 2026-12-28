@@ -167,7 +167,9 @@ PELANJUT_KUNCI: Dict[str, str] = {
 }
 #: G7-T2 — kunci yang melepasnya merusak data begitu langkah tertentu tertulis: pemeriksanya mengembalikan sebabnya (kosong =
 #: boleh dilepas). Hanya untuk aksi yang punya pelanjut.
-TAHAN_LEPAS: Dict[str, str] = {"order_close_remaining": "services.so_close_remaining_service:alasan_jangan_lepas"}
+TAHAN_LEPAS: Dict[str, str] = {"order_close_remaining": "services.so_close_remaining_service:alasan_jangan_lepas",
+                               "pindah_pemasok_varian": "services.varian_pemasok_migrasi:alasan_jangan_lepas",   # VP-2, artikel setengah dipindahkan
+                               "pindah_pemasok_varian_balik": "services.varian_pemasok_migrasi:alasan_jangan_lepas"}
 #: G7-T3 — kunci tanpa niat yang cukup DILEPAS bila prosesnya mati. Syaratnya salah satu: hanya ada satu tulisan akhir yang
 #: sekaligus melepas kuncinya, jadi yang tertinggal berarti belum ada yang berubah; atau sisanya sudah dituntaskan pintu lain
 #: (disebut di sini) yang selama ini justru tertahan kunci ini. Aksi yang memindahkan uang atau barang tidak boleh di sini.

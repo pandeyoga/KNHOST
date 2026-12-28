@@ -34,7 +34,7 @@ WARNA = ["HITAM", "BW", "MOCCA", "NAVY", "MAUVE", "MARUN", "DUSTY PINK", "SAGE",
 UTUH = ("inventory_rolls", "inventory_balances", "inventory_movements", "inventory_lots", "rfid_tags", "roll_label_prints", "rfid_print_jobs", "purchase_orders",
         "manual_receipts", "sales_orders", "journal_entries", "suppliers", "business_entities", "number_sequences", "klaim_kode_pemasok")
 #: Yang ditulis alatnya, dan harus kembali persis saat dibalik.
-DITULIS = ("products", "product_templates", "incentive_rates", "pindah_pemasok")
+DITULIS = ("products", "product_templates", "incentive_rates", "md_specs", "pindah_pemasok", "migrations")
 
 
 def _jalan(coro):
@@ -105,7 +105,8 @@ def _isi():
         _roll(_varian(CERUTY, i, w, akhiran=i != 2), n)   # 002 = kode lama tanpa akhiran mutu
     _roll(_varian(CERUTY, 1, "HITAM", "B", needs_review=True), 2, biaya=11000.0)
     _varian(CERUTY, 3, "MOCCA", "B", status="inactive")
-    _artikel("tpl_ultra", "CERUTY ULTRAFINE L", "CT-WV26000003-L-SRT", "sup_srt", ["HITAM"])
+    _artikel("tpl_ultra", "CERUTY ULTRAFINE L", "CT-WV26000003-L-SRT", "sup_srt", ["HITAM"],
+             base_fabric_alts=[{"template_id": CERUTY, "name": "CERUTY", "sku_prefix": "CT-WV26000004-L-GST"}, {"template_id": "tpl_ul", "name": "CERUTY UL", "sku_prefix": "CT-WV26000002-L-BAG"}])
     _roll(_varian("tpl_ultra", 1, "HITAM"), 10, biaya=12500.0)
     _artikel("tpl_ul", "CERUTY UL", "CT-WV26000002-L-BAG", "sup_bag", ["MOCCA", "BW"], base_fabric_template_id=CERUTY, base_fabric_name="CERUTY", base_fabric_sku_prefix="CT-WV26000004-L-GST",
              base_fabric_alts=[{"template_id": CERUTY, "name": "CERUTY", "sku_prefix": "CT-WV26000004-L-GST"}])
@@ -120,6 +121,8 @@ def _isi():
     DB.product_templates.insert_one({"id": "tpl_mto", "name": "Pesanan khusus", "sku_prefix": "MTO-0001", "status": "active", "axes": []})
     DB.incentive_rates.insert_many([{"id": "tarif_1", "template_id": CERUTY, "product_id": "", "target_code": "CT-WV26000004-L-GST", "rate": 500},
                                     {"id": "tarif_2", "template_id": CERUTY, "product_id": f"prod_{CERUTY}_1_A", "target_code": "CT-WV26000004-L-GST-001-A", "rate": 700}])
+    DB.md_specs.insert_one({"id": "spec_1", "title": "Uji print di atas CERUTY", "base_fabric_template_id": CERUTY, "base_fabric_name": "CERUTY",
+                            "base_fabric_sku_prefix": "CT-WV26000004-L-GST"})
     DB.purchase_orders.insert_many([
         {"id": "po_1", "po_number": "CST/PO-00001", "status": "completed", "supplier_id": "sup_srt", "items": [{"product_id": f"prod_{CERUTY}_5_A", "sku": "CT-WV26000004-L-GST-005-A"}]},
         {"id": "po_2", "po_number": "CST/PO-00002", "status": "cancelled", "supplier_id": "sup_srt", "items": [{"product_id": f"prod_{CERUTY}_6_A"}]},
@@ -212,7 +215,7 @@ def test_rencana_hanya_membaca(isi, tmp_path):
     assert {frozenset((CERUTY, "tpl_ultra")), frozenset((CERUTY, "tpl_ul"))} <= pasangan and all(m["putusan_md"] == "" for m in r["artikel_mirip"])
     from openpyxl import load_workbook
     wb = load_workbook(tmp_path / "rencana.xlsx")
-    assert wb.sheetnames == ["Ringkasan", "Artikel", "Varian", "Pemasok antar-PT", "Barang campur", "Artikel mirip"]
+    assert wb.sheetnames == ["Ringkasan", "Artikel", "Varian", "Kode format lama", "Pemasok antar-PT", "Barang campur", "Artikel mirip"]
 
 
 # ─── dijalankan, diulang, dibalik ────────────────────────────────────────────────────────────────────────────────────
@@ -235,7 +238,7 @@ def test_dijalankan_dua_kali_sama_lalu_dibalik_persis(isi, tmp_path):
         asal = lama[p["id"]]
         assert (p["sku"], p["name"], p["price"], p["variant_label"], p["variant_attrs"]) == tuple(asal[k] for k in ("sku", "name", "price", "variant_label", "variant_attrs"))
         assert p["variant_options"] == {**asal["variant_options"], "supplier": "sup_gst"} and p["variant_key"] != asal["variant_key"]
-        assert p["versi_pemasok"] == 1 and p["kelompok_jual"] == f"{CERUTY}:{p['nomor_warna']:03d}:{p['grade']}"
+        assert p["versi_pemasok"] == 1 and p["kelompok_jual"] == f"{CERUTY}:{p['nomor_warna']:03d}"
         assert bool(p.get("pemasok_campur")) == (p["id"] == f"prod_{CERUTY}_5_A")
     # Salinan kode artikel di tempat lain.
     ul = DB.product_templates.find_one({"id": "tpl_ul"})
@@ -340,7 +343,7 @@ def test_dibalik_ditolak_bila_sudah_ada_pemasok_kedua(isi):
     assert e.value.detail["code"] == "PEMASOK_KEDUA_BELUM_DIBUKA"
     DB.system_settings.insert_one({"scope": CT, "katalog": {"pemasok_kedua": True}})
     baru = _jalan(vps.pastikan(CERUTY, "MAUVE", "A", "sup_srt", actor=aktor, entity_id=CT))["produk"]
-    assert baru["sku"] == "CT-WV26000004-L-SRT-005-A" and baru["kelompok_jual"] == f"{CERUTY}:005:A"
+    assert baru["sku"] == "CT-WV26000004-L-SRT-005-A" and baru["kelompok_jual"] == f"{CERUTY}:005"
     sebelum = _semua()
     h = _alat("--batalkan", CERUTY, "--backup-ok")
     assert h.returncode == 3 and "Suritex" in h.stderr, h.stderr

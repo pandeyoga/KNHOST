@@ -428,6 +428,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-VP-02 — memindahkan artikel ke kode pendek tidak mengubah stok, nilai, atau nomor apa pun** (VP-2, 28 Des 2026). Alatnya menghitung sendiri sebelum dan
   sesudah, per artikel dan untuk seluruh data (`varian_pemasok_migrasi.hitungan`: roll dan panjangnya per barang, PT, gudang, status; nilai roll per PT; saldo
   semua akun; mutasi, lot, tag, label, antrean cetak; kode, nama, harga barang; semua nomor dokumen). Beda satu saja: berhenti dan dibalik. Satu artikel dikerjakan di
-  dalam kuncinya, aman diulang, dan yang mati di tengah diteruskan. Dibalik kembali persis selama belum ada varian dari pemasok kedua. Kain yang mirip hanya didaftar
-  (V3). Alat: `backend/scripts/varian_pemasok.py`; di data nyata hanya atas perintah pemilik, sesudah cadangan. Uji: `tests/test_bp_VP2_migrasi_mongo.py` (MongoDB
-  asli, dimatikan sebelum setiap tulisan), `tests_mem/test_VP2_pemasok_antar_pt.py`.
+  dalam kuncinya, aman diulang, dan yang mati di tengah diteruskan atau langsung dibatalkan. Artikel yang tidak rapi, atau yang kode pendeknya sama dengan artikel lain,
+  dilewati sendiri tanpa menghentikan yang lain. Dibalik kembali persis, dalam urutan apa pun, selama belum ada varian dari pemasok kedua; yang sudah diganti orang
+  sesudahnya dibiarkan dan disebut. Sebelum memasang versi aplikasi yang lama: `--batalkan-semua`. Sakelar `katalog.pemasok_kedua` ditolak selama PT itu masih punya
+  artikel berkode panjang (`varian_pemasok_service.periksa_nyala`), dan berstatus `not_used` sampai VP-3 sampai VP-5 terpasang. Kain yang mirip hanya didaftar (V3). Alat: `backend/scripts/varian_pemasok.py`; di data nyata hanya atas perintah pemilik, sesudah cadangan. Uji: `tests/test_bp_VP2_migrasi_mongo.py` (MongoDB
+  asli, dimatikan sebelum setiap tulisan), `tests/test_bp_VP2_jalur_sulit_mongo.py`, `tests_mem/test_VP2_pemasok_antar_pt.py`, `tests_mem/test_VP2_sakelar_dan_kunci.py`.

@@ -10,7 +10,8 @@ Istilah
                             `nomor` = `versi_pemasok` (1, 2, 3 …), tetap untuk satu pemasok di seluruh artikel; `awalan` = kode variannya
                             sebelum nomor warna (`CT-WV26000004-L-GST`), dipakai kotak cari.
   kelompok jual             semua varian yang artikel, nomor warna, dan mutunya sama; bedanya hanya pemasok. Kuncinya
-                            `<id artikel>:<nomor warna>:<mutu>` (`products.kelompok_jual`).
+                            `<id artikel>:<nomor warna>` (`products.kelompok_jual`). Kunci ini dibaca semua layar, jadi hanya memuat
+                            yang boleh dilihat semua orang; pembaca di server yang perlu satu mutu memakai `saudara_versi`.
 
 Aturan
   * Pemasok kedua hanya dibuka oleh sakelar `katalog.pemasok_kedua` (per PT pendaftar artikel), dan hanya di artikel berkode
@@ -47,6 +48,56 @@ async def dibuka(entity_id: str) -> bool:
     return bool(await value_of(SAKELAR, {"entity_id": entity_id or ""}))
 
 
+async def _artikel_per_pt() -> Dict[str, Dict[str, int]]:
+    """id PT pendaftar → `{panjang, pendek}`: artikel aktif berformat baru yang kodenya masih memuat pemasok, dan yang pemasoknya sudah di varian."""
+    out: Dict[str, Dict[str, int]] = {}
+    async for t in db.product_templates.find({"status": {"$ne": "archived"}}, {"_id": 0, "sku_prefix": 1, "pt_pendaftar": 1}):
+        d = kps.urai_kode(kps.kode_baku(t.get("sku_prefix")))
+        if d and not d["warna"]:
+            out.setdefault(str(t.get("pt_pendaftar") or ""), {"panjang": 0, "pendek": 0})["panjang" if d["asal"] else "pendek"] += 1
+    return out
+
+
+async def periksa_nyala(entity_ids: Optional[List[str]], terjadwal: bool = False) -> None:
+    """Sebelum sakelarnya disimpan menyala (`config_resolver.set_value`, simpan beberapa PT sekaligus): PT yang masih punya artikel berkode
+    panjang ditolak dengan `ValueError` siap tampil, karena pemasok keduanya akan menjadi artikel kedua. `None` = semua PT aktif."""
+    q: Dict[str, Any] = {"status": {"$in": [None, "active"]}} if entity_ids is None else {"id": {"$in": entity_ids}}
+    jumlah = await _artikel_per_pt()
+    sisa = [(e.get("short_name") or e.get("name") or e["id"], jumlah.get(e["id"], {}).get("panjang", 0))
+            async for e in db.business_entities.find(q, {"_id": 0, "id": 1, "short_name": 1, "name": 1}).sort("id", 1)]
+    sisa = [(nama, n) for nama, n in sisa if n]
+    if sisa:
+        raise ValueError("Belum bisa dinyalakan: " + ", ".join(f"{n} artikel {nama}" for nama, n in sisa) + " masih berkode panjang (kodenya memuat pemasok). "
+                         "Minta tim aplikasi menjalankan varian_pemasok.py --rencana lalu --terapkan, kemudian nyalakan lagi.")
+    if terjadwal:
+        raise ValueError("Sakelar ini dinyalakan langsung, tidak bisa dijadwalkan: artikel berkode panjang bisa bertambah sebelum tanggalnya tiba.")
+
+
+#: Penanda di `migrations`: ada artikel berbentuk baru di basis data ini. Versi aplikasi sebelum VP-1 tidak mengenal bentuknya.
+PENANDA = "pindah_pemasok_varian"
+KEMBALI_KE_VERSI_LAMA = "Sebelum kembali ke versi aplikasi yang lama, kembalikan semuanya dulu: varian_pemasok.py --batalkan-semua."
+
+
+async def tandai_keadaan() -> int:
+    """Samakan penanda dengan isinya sekarang; tidak ada lagi artikel berbentuk baru → penandanya dihapus. → jumlah artikelnya."""
+    n = await db.product_templates.count_documents({"pemasok": {"$exists": True}})
+    tercatat = (await db.migrations.find_one({"_id": PENANDA}, {"artikel": 1}) or {}).get("artikel") or 0
+    if n and n != tercatat:
+        await db.migrations.update_one({"_id": PENANDA}, {"$set": {"id": PENANDA, "artikel": n, "at": now_iso(), "catatan": KEMBALI_KE_VERSI_LAMA}}, upsert=True)
+    elif not n and tercatat:
+        await db.migrations.delete_one({"_id": PENANDA})
+    return n
+
+
+async def catatan_sakelar(entity_id: str) -> Dict[str, str]:
+    """Keterangan di kartu pengaturannya: keadaan artikel PT ini, dan syarat kembali ke versi lama. Belum ada yang dipindahkan → `{}`."""
+    n = (await _artikel_per_pt()).get(entity_id) or {}
+    if not n.get("pendek"):
+        return {}
+    belum = f", {n['panjang']} belum" if n["panjang"] else ""
+    return {"catatan": f"{n['pendek']} artikel PT ini sudah berkode pendek{belum}. {KEMBALI_KE_VERSI_LAMA}"}
+
+
 def kode_pendek(tpl: Optional[Dict[str, Any]]) -> bool:
     d = kps.urai_kode(str((tpl or {}).get("sku_prefix") or ""))
     return bool(d and not d["asal"])
@@ -69,8 +120,12 @@ def awalan(tpl: Dict[str, Any], asal: str, kode: str) -> str:
     return kps.awalan_pemasok(prefix, kps.kode_asal(asal), kode) if kps.urai_kode(prefix) else ""
 
 
-def susun_kelompok(template_id: str, nomor_warna: int, grade: Any) -> str:
-    return f"{template_id}:{int(nomor_warna):03d}:{str(grade or '').strip().upper() or kps.GRADE_BAWAAN}"
+def susun_kelompok(template_id: str, nomor_warna: int) -> str:
+    return f"{template_id}:{int(nomor_warna):03d}"
+
+
+def _mutu(prod: Dict[str, Any]) -> str:
+    return str(prod.get("grade") or "").strip().upper() or kps.GRADE_BAWAAN
 
 
 def kelompok_jual(prod: Dict[str, Any]) -> str:
@@ -80,10 +135,11 @@ def kelompok_jual(prod: Dict[str, Any]) -> str:
 
 
 async def saudara_versi(prod: Dict[str, Any], proj: Optional[Dict[str, int]] = None) -> List[Dict[str, Any]]:
-    """Semua varian satu kelompok jual (termasuk barang ini sendiri), urut versi pemasok. Hanya membaca."""
+    """Semua versi satu warna DAN mutu (termasuk barang ini sendiri), urut versi pemasok. Hanya membaca, untuk dipakai di server."""
     if not prod.get("kelompok_jual"):
         return [prod]
-    rows = [p async for p in db.products.find({"kelompok_jual": prod["kelompok_jual"]}, proj or {"_id": 0})]
+    rows = [p async for p in db.products.find({"kelompok_jual": prod["kelompok_jual"]}, {**proj, "grade": 1} if proj else {"_id": 0})
+            if _mutu(p) == _mutu(prod)]
     return sorted(rows, key=lambda p: (int(p.get("versi_pemasok") or 0), str(p.get("sku") or "")))
 
 
@@ -345,45 +401,80 @@ async def _acuan_harga(template_id: str, warna: str, mutu: str) -> Optional[Dict
 
 # ─── INV-VP-01, bagian datanya ────────────────────────────────────────────────────────────────────────────────────────
 
-async def periksa_data(artikel_id: str = "") -> List[str]:
-    """Semua artikel bersumbu pemasok (atau satu saja) dan variannya sesuai aturannya? [] = ya. Hanya membaca
-    (`scripts/verify_data_integrity.py`, alat pemindahan VP-2)."""
+def periksa_artikel(t: Dict[str, Any], anak: List[Dict[str, Any]], kode: Dict[str, str]) -> List[str]:
+    """Satu artikel bersumbu pemasok dan variannya sesuai aturannya? [] = ya. `kode` = identitas → kode singkat di master. Tidak membaca
+    database, jadi dipakai juga untuk hasil yang BELUM ditulis (rencana pemindahan VP-2)."""
     out: List[str] = []
-    kode = {}
-    async for s in db.suppliers.find({"kode_singkat": {"$gt": ""}}, kps._PROJ_IDENTITAS):
-        kode[kps.identitas_pemasok(s)] = s["kode_singkat"]
-    async for t in db.product_templates.find({"pemasok": {"$exists": True}, **({"id": artikel_id} if artikel_id else {})}, {"_id": 0, "id": 1, "sku_prefix": 1, "pemasok": 1, "kode_baru": 1}):
-        art, daftar = t.get("sku_prefix") or t["id"], t.get("pemasok") or []
-        if kode_pendek(t) and not t.get("kode_baru"):
-            out.append(f"{art}: kode pendek tanpa tanda unik (`kode_baru`)")
-        for k in ("identitas", "nomor", "kode"):
-            if len({e.get(k) for e in daftar}) != len(daftar):
-                out.append(f"{art}: dua pemasok ber-{k} sama")
-        for e in daftar:
-            if e.get("awalan") != awalan(t, e["asal"], e["kode"]):
-                out.append(f"{art}: awalan kode {e.get('nama')} tidak sesuai ({e.get('awalan')})")
-            if kode.get(e["identitas"], e["kode"]) != e["kode"]:
-                out.append(f"{art}: kode singkat {e.get('nama')} di artikel {e['kode']}, di master {kode[e['identitas']]}")
-        warna: Dict[int, set] = {}
-        nomor: Dict[str, set] = {}
-        async for p in db.products.find({"template_id": t["id"]}, {
-                "_id": 0, "sku": 1, "variant_options": 1, "variant_attrs": 1, "nomor_warna": 1, "grade": 1, "kelompok_jual": 1,
-                "versi_pemasok": 1, "supplier_id": 1, "origin": 1}):
-            sku, e, d = p.get("sku") or "", entri(t, identitas_varian(p)), kps.urai_kode(p.get("sku") or "")
-            if not e or not d or not d["warna"]:
-                out.append(f"{sku}: tanpa pemasok yang tercatat di artikelnya" if not e else f"{sku}: bukan kode varian")
-                continue
-            if (d["asal"], d["sup"]) != (kps.kode_asal(e["asal"]), e["kode"]) or kps.artikel_pendek(sku) != kps.artikel_pendek(art):
-                out.append(f"{sku}: ruas asal/pemasok/artikel kode tidak sama dengan pemasok variannya ({e['kode']})")
-            if (int(d["warna"]), d["grade"] or kps.GRADE_BAWAAN) != (int(p.get("nomor_warna") or 0), str(p.get("grade") or "A").upper()):
-                out.append(f"{sku}: nomor warna atau mutunya beda dengan kodenya")
-            if p.get("kelompok_jual") != susun_kelompok(t["id"], int(d["warna"]), p.get("grade")) or p.get("versi_pemasok") != e["nomor"]:
-                out.append(f"{sku}: kelompok jual atau nomor versinya tidak sesuai")
-            if SUMBU_PEMASOK in (p.get("variant_attrs") or {}):
-                out.append(f"{sku}: pemasok ikut di label varian (terlihat sales)")
-            w = str((p.get("variant_options") or {}).get("color") or "")
-            warna.setdefault(int(d["warna"]), set()).add(w)
-            nomor.setdefault(w, set()).add(int(d["warna"]))
-        out += [f"{art}: nomor warna {n:03d} dipakai {len(w)} warna ({', '.join(sorted(w))})" for n, w in warna.items() if len(w) > 1]
-        out += [f"{art}: warna {w} punya {len(n)} nomor" for w, n in nomor.items() if len(n) > 1]
+    art, daftar = t.get("sku_prefix") or t["id"], t.get("pemasok") or []
+    if art != kps.kode_baku(art):
+        out.append(f"{art!r}: kodenya memuat spasi atau huruf kecil")
+    if kode_pendek(t) and not t.get("kode_baru"):
+        out.append(f"{art}: kode pendek tanpa tanda unik (`kode_baru`)")
+    for k in ("identitas", "nomor", "kode"):
+        if len({e.get(k) for e in daftar}) != len(daftar):
+            out.append(f"{art}: dua pemasok ber-{k} sama")
+    for e in daftar:
+        if e.get("awalan") != awalan(t, e["asal"], e["kode"]):
+            out.append(f"{art}: awalan kode {e.get('nama')} tidak sesuai ({e.get('awalan')})")
+        if kode.get(e["identitas"], e["kode"]) != e["kode"]:
+            out.append(f"{art}: kode singkat {e.get('nama')} di artikel {e['kode']}, di master {kode[e['identitas']]}")
+    warna: Dict[int, set] = {}
+    nomor: Dict[str, set] = {}
+    for p in anak:
+        sku, e, d = p.get("sku") or "", entri(t, identitas_varian(p)), kps.urai_kode(p.get("sku") or "")
+        if not e or not d or not d["warna"]:
+            out.append(f"{sku}: tanpa pemasok yang tercatat di artikelnya" if not e else f"{sku}: bukan kode varian")
+            continue
+        if sku != kps.kode_baku(sku):
+            out.append(f"{sku!r}: kodenya memuat spasi atau huruf kecil")
+        if (d["asal"], d["sup"]) != (kps.kode_asal(e["asal"]), e["kode"]) or kps.artikel_pendek(sku) != kps.artikel_pendek(art):
+            out.append(f"{sku}: ruas asal/pemasok/artikel kode tidak sama dengan pemasok variannya ({e['kode']})")
+        if (int(d["warna"]), d["grade"] or kps.GRADE_BAWAAN) != (int(p.get("nomor_warna") or 0), _mutu(p)):
+            out.append(f"{sku}: nomor warna atau mutunya ({_mutu(p)}) beda dengan kodenya")
+        if p.get("kelompok_jual") != susun_kelompok(t["id"], int(d["warna"])) or p.get("versi_pemasok") != e["nomor"]:
+            out.append(f"{sku}: kelompok jual atau nomor versinya tidak sesuai")
+        if SUMBU_PEMASOK in (p.get("variant_attrs") or {}):
+            out.append(f"{sku}: pemasok ikut di label varian (terlihat sales)")
+        w = str((p.get("variant_options") or {}).get("color") or "")
+        warna.setdefault(int(d["warna"]), set()).add(w)
+        nomor.setdefault(w, set()).add(int(d["warna"]))
+    out += [f"{art}: nomor warna {n:03d} dipakai {len(w)} warna ({', '.join(sorted(w))})" for n, w in warna.items() if len(w) > 1]
+    out += [f"{art}: warna {w or '(kosong)'} punya {len(n)} nomor" for w, n in nomor.items() if len(n) > 1]
+    return out
+
+
+async def kode_master() -> Dict[str, str]:
+    """Identitas pemasok → kode singkatnya di master."""
+    return {kps.identitas_pemasok(s): s["kode_singkat"] async for s in db.suppliers.find({"kode_singkat": {"$gt": ""}}, kps._PROJ_IDENTITAS)}
+
+
+async def periksa_data(artikel_id: str = "") -> List[str]:
+    """Semua artikel bersumbu pemasok (atau satu saja) dan variannya sesuai aturannya, dan salinan kode artikelnya di tempat lain sama
+    dengan kodenya? [] = ya. Hanya membaca (`scripts/verify_data_integrity.py`, alat pemindahan VP-2)."""
+    out: List[str] = []
+    kode = await kode_master()
+    async for t in db.product_templates.find({"pemasok": {"$exists": True}, **({"id": artikel_id} if artikel_id else {})},
+                                             {"_id": 0, "id": 1, "sku_prefix": 1, "pemasok": 1, "kode_baru": 1}):
+        anak = [p async for p in db.products.find({"template_id": t["id"]}, {
+            "_id": 0, "sku": 1, "variant_options": 1, "variant_attrs": 1, "nomor_warna": 1, "grade": 1, "kelompok_jual": 1, "versi_pemasok": 1})]
+        out += periksa_artikel(t, anak, kode)
+    return out if artikel_id else out + await _periksa_salinan()
+
+
+async def _periksa_salinan() -> List[str]:
+    """Kode artikel berformat baru yang disalin ke kain dasar, kain pengganti, spesifikasi, dan tarif masih kode artikelnya sekarang?"""
+    from services.kode_migrasi_service import _SALINAN_INDUK
+    kode = {t["id"]: t["sku_prefix"] async for t in db.product_templates.find({}, {"_id": 0, "id": 1, "sku_prefix": 1})
+            if kps.urai_kode(str(t.get("sku_prefix") or ""))}
+    beda = lambda tid, isi: tid in kode and isi and isi != kode[tid]  # noqa: E731
+    out: List[str] = []
+    for coll, field, q in _SALINAN_INDUK:
+        kunci = next(k for k, v in q.items() if v == "{tid}")
+        saring = {**{k: v for k, v in q.items() if k != kunci}, kunci: {"$in": sorted(kode)}}
+        async for d in db[coll].find(saring, {"_id": 0, "id": 1, kunci: 1, field: 1}):
+            if beda(d.get(kunci), d.get(field)):
+                out.append(f"{coll} {d.get('id')}: {field} {d[field]}, artikelnya kini {kode[d[kunci]]}")
+    async for t in db.product_templates.find({"base_fabric_alts.template_id": {"$in": sorted(kode)}}, {"_id": 0, "id": 1, "base_fabric_alts": 1}):
+        out += [f"product_templates {t['id']}: kain pengganti {x['sku_prefix']}, artikelnya kini {kode[x['template_id']]}"
+                for x in t["base_fabric_alts"] if beda(x.get("template_id"), x.get("sku_prefix"))]
     return out

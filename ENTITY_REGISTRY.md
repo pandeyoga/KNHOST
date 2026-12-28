@@ -231,7 +231,8 @@ Key Fields:
   variant_options.supplier string? VP-1 — identitas pemasok varian (`kode_produk_service.identitas_pemasok`); sumbu sistem, ikut `variant_key`, tidak ada di
                       `variant_attrs`/`variant_label`/nama. Hanya di artikel yang ber-`pemasok[]`
   versi_pemasok int?  VP-1 — nomor pemasok di artikelnya (1, 2, 3), tetap; boleh dilihat sales ("Versi 2")
-  kelompok_jual string? VP-1 — `<id artikel>:<nomor warna>:<mutu>`; semua versi pemasok satu warna dan mutu berkunci sama (indeks `ix_kelompok_jual`)
+  kelompok_jual string? VP-1 — `<id artikel>:<nomor warna>`; semua versi pemasok satu warna berkunci sama (indeks `ix_kelompok_jual`). Dibaca semua layar;
+                        per mutu hanya di server (`varian_pemasok_service.saudara_versi`)
   origin      string? lokal | impor — asal (induk berkode baru: diwarisi dari induk); tersembunyi tanpa field_visibility.origin
   kode_lama   list[string]? KODE — kode sebelum diganti ke format baru (ditulis alat ganti kode, Task 4) — DISIMPAN HURUF BESAR.
                       Dicari PERSIS (teks dibandingkan huruf besar; `kode_produk_service.kueri_kode_lama`/`cocok_kode_lama`) oleh GET /products?q=, /inventory/rolls?q=, /inventory/roll-groups?q=, katalog Daftar
@@ -4606,8 +4607,10 @@ Key Fields:
   artikel      string   id artikelnya
   batch        string   satu jalan alat (`vpm_…`)
   A, B         object   dokumen artikel: langkah A (pemasok ke varian) dan B (kode dipendekkan) {at, sebelum, sesudah, selesai, kode}
-  sebelum, sesudah      dokumen varian: isian yang ditulis, sebelum dan sesudahnya
+  sebelum, sesudah, isian   dokumen varian: isian yang ditulis (atau dibuang), nilai sebelum dan sesudahnya
 Aturan:      ditulis SEBELUM dokumennya diubah; dihapus sesudah artikelnya dibalik. Bila dihapus sebelum itu, artikelnya tidak bisa dibalik lagi oleh alatnya.
+             Penanda keadaannya: `migrations` `_id` `pindah_pemasok_varian` {artikel, at, catatan}, ada hanya selama ada artikel berkode pendek; disamakan setiap
+             start server (`varian_pemasok_service.tandai_keadaan`) dan ditulis di log.
 ```
 
 ### supplier_price_lists

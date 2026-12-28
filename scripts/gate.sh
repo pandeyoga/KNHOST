@@ -704,7 +704,7 @@ fi
 # tengah ACC, handfeel), dan bahan makloon tidak dibeli dua kali. Di sini karena POC FASE F berhenti di TEST 5, sebelum bagian kontraknya. ±60 dtk.
 if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "python -m pytest backend/tests_mem/test_T31_kontrak_pemenang.py backend/tests_mem/test_T31_warna_tegas_dan_kontrak.py backend/tests_mem/test_T31_warna_labdip_varian.py -n 0 -q"
-  run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py -n 0 -q"
+  run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py backend/tests_mem/test_VP2_sakelar_dan_kunci.py -n 0 -q"
   run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
 else
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"

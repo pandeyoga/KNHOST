@@ -49,7 +49,7 @@ Bulan sudah ditutup: tidak ada jurnal.
 Keputusan yang diambil dan bisa diubah pemilik:
 1. **Tanda artikel "pemasok di varian" adalah daftar `pemasok` di artikelnya**, bukan bentuk kodenya. Alasannya: di antara langkah A dan B pemindahan, kodenya masih panjang tetapi variannya sudah
    memuat pemasok.
-2. **`kelompok_jual` memakai id artikel**, bukan kodenya (`ptpl_x:023:A`), supaya kuncinya tidak berubah saat kode artikel dipendekkan.
+2. **`kelompok_jual` memakai id artikel**, bukan kodenya (`ptpl_x:023`), supaya kuncinya tidak berubah saat kode artikel dipendekkan. Satu kunci untuk satu warna.
 3. **Batas 300 warna hanya untuk artikel yang pemasoknya di varian.** Artikel lama tetap 50, karena selama sakelar mati kelakuannya harus sama persis. (Spesifikasi §1.3 menaikkannya untuk semua.)
 4. **Asal pemasok baru diisi dari data pemasoknya** dan masih bisa diganti saat memilih. Sesudah tercatat di artikel, tetap.
 5. **Nama warna tidak boleh memuat nama atau kode pemasok** ("43 Suritex"). Nama warna dibaca sales dan pelanggan; tanpa aturan ini penyamarannya bocor lewat ketikan. Tidak ada di spesifikasi.
@@ -70,8 +70,8 @@ Semua di `services/varian_pemasok_service.py` kecuali disebut lain. "Artikel ber
 | Untuk | Fungsi | Isinya |
 |---|---|---|
 | Semua | `dibuka(entity_id)` | Sakelar per PT. Satu-satunya pembaca `katalog.pemasok_kedua` |
-| Semua | `kelompok_jual(barang)` | Kunci kelompok jual, selalu terisi. Barang di artikel lama menjadi kelompoknya sendiri (`satu:<id>`), jadi tidak perlu cabang |
-| VP-3 | `saudara_versi(barang, proj)` | Semua versi satu warna dan mutu, urut `versi_pemasok`. `products.kelompok_jual` berindeks (`ix_kelompok_jual`) |
+| Semua | `kelompok_jual(barang)` | Kunci kelompok satu warna, selalu terisi, boleh dikirim ke layar mana pun. Barang di artikel lama menjadi kelompoknya sendiri (`satu:<id>`), jadi tidak perlu cabang. Layar yang menampilkan mutu mengelompokkan menurut kunci ini **ditambah** mutunya |
+| VP-3 | `saudara_versi(barang, proj)` | Di server: semua versi satu warna dan mutu, urut `versi_pemasok`. `products.kelompok_jual` berindeks (`ix_kelompok_jual`) |
 | VP-3 | `products.versi_pemasok` | 1, 2, 3: tetap untuk satu pemasok di seluruh artikel, dan boleh dikirim ke sales ("Versi 2") |
 | VP-3 | Layar: `sebutanPemasok(artikel, varian)` di `features/catalog/kodeProduk.js` | Nama pemasok, atau "Versi 2" bagi yang tidak boleh melihatnya |
 | VP-4 | `kode_produk_service.pemasok_barang(barang, artikel, pemasok)` | Pemasok satu barang beserta identitasnya; satu-satunya tempat yang memilih antara varian dan artikel lama |

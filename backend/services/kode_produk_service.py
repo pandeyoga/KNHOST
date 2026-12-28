@@ -320,6 +320,11 @@ async def nomor_warna_berikut(template_id: str) -> int:
 
 # ─── pengurai & penyamaran ────────────────────────────────────────────────────────────────────────────────────────────
 
+def kode_baku(kode: Any) -> str:
+    """Penulisan baku satu kode: tanpa spasi tepi, huruf besar. Kode tersimpan yang berbeda dari ini tidak rapi."""
+    return str(kode or "").strip().upper()
+
+
 def urai_kode(sku: str) -> Optional[Dict[str, str]]:
     """Kelompok regex kode format baru (segmen yang tidak ada = ""); None bila bukan format baru. Tiga bentuk dikenali:
     artikel pendek (`asal`/`sup`/`warna` ""), artikel lama (`warna` ""), dan varian. Kode varian tanpa akhiran grade (kode
@@ -1073,6 +1078,9 @@ async def contoh_pemakai(jenis: str, id_: str) -> str:
         rx = f"^[A-Z]{{2}}-[A-Z]{{2}}\\d{{8}}-[LI]-{k}(-|$)"
         seq_q = None
     contoh = await _contoh_kode(rx)
+    if not contoh and jenis == "pemasok":   # pemasok tercatat di artikel berkode pendek, variannya belum lahir: kodenya sudah dipesan di sana
+        art = await db.product_templates.find_one({"pemasok.kode": kode}, {"_id": 0, "sku_prefix": 1, "pemasok": 1}) or {}
+        contoh = next((str(e.get("awalan") or art.get("sku_prefix") or "") for e in art.get("pemasok") or [] if e.get("kode") == kode), "")
     if contoh:
         return contoh
     if seq_q is not None:

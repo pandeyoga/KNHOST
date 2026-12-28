@@ -331,6 +331,8 @@ GBP1A_KUNCI = 1
 GQ1_KUNCI = 2
 #: VP-1 — sakelar satu artikel beberapa pemasok (`katalog.pemasok_kedua`), berizin `settings.manage`.
 VP1_KUNCI = 1
+#: VP-2 — ditandai tidak dipakai sampai VP-3 sampai VP-5 terpasang.
+VP1_TIDAK_DIPAKAI = 1
 # TAMPILAN-2 (U04, 28 Des) — `ui.menu_produksi_sendiri` (izin `settings.manage`): menu produksi sendiri tampil atau tidak.
 TPL2_KUNCI = 1
 #: G2-D — `allocation.allow_intercompany` dan `allocation.allow_partial` tidak pernah dibaca mesin: ditandai tidak dipakai.
@@ -381,7 +383,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
         + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
         + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI \
-        + GB2C_KUNCI - GB2D_TIDAK_DIPAKAI + GQ1_KUNCI + VP1_KUNCI + TPL2_KUNCI
+        + GB2C_KUNCI - GB2D_TIDAK_DIPAKAI + GQ1_KUNCI + VP1_KUNCI - VP1_TIDAK_DIPAKAI + TPL2_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
