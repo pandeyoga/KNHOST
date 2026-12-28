@@ -16,7 +16,7 @@ IZIN = {"nominal": ["harga_jual", "harga_pokok"], "accounting": ["view", "manage
         "process_recipe": ["view", "create", "update", "delete"],
         "purchase_requisition": ["view", "create", "update", "approve", "reject"], "purchase_order": ["view", "create", "update", "approve"],
         "supplier": ["view", "update", "create", "delete"], "inventory": ["view", "pegging", "update"], "product": ["view"],
-        "order": ["view", "create", "update", "approve", "delete"], "contra_bon": ["view"], "makloon_order": ["view", "create"]}
+        "order": ["view", "create", "update", "approve"], "contra_bon": ["view"], "makloon_order": ["view", "create"]}
 
 
 def _doc(koleksi: str, ent: str, **kw) -> dict:

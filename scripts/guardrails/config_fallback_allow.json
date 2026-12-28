@@ -44,20 +44,6 @@
    "alasan": "Bukan pengaturan: isian permintaan (`payload`); bila kosong baris berikutnya membaca pengaturan lewat `_config`."
   },
   {
-   "file": "backend/services/lot_service.py",
-   "key": "lot.enforcement_mode",
-   "line_text": "payload.get(\"enforcement_mode\") or \"\"",
-   "jenis": "bukan_pengaturan",
-   "alasan": "Bukan pengaturan: isian permintaan simpan (`payload`); kosong = tidak diubah."
-  },
-  {
-   "file": "backend/services/contract_service.py",
-   "key": "makloon.contract_mode",
-   "line_text": "payload.get(\"contract_mode\") or \"\"",
-   "jenis": "bukan_pengaturan",
-   "alasan": "Bukan pengaturan: isian permintaan simpan (`payload`); kosong = tidak diubah."
-  },
-  {
    "file": "backend/routers/inbound_scan_label.py",
    "key": "receiving.label_variance_tolerance_percent",
    "line_text": "await value_of(\"receiving.label_variance_tolerance_percent\", {\"entity_id\": entity_id or \"\"}) or 0",
