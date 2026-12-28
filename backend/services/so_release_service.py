@@ -102,6 +102,38 @@ async def try_release(order_id: str, actor: Dict[str, Any]) -> Optional[Dict[str
     return out   # `release.released_at/by` ditulis pintunya (`so_lifecycle_service._akibat_lepas`)
 
 
+#: Izin yang dipegang SEMUANYA oleh penekan "Periksa & lepas ke gudang": melepas pesanan, dan memeriksa kelengkapannya.
+IZIN_PERIKSA = (("order", "confirm"), ("order", "verify"))
+
+
+async def _pastikan_boleh_periksa(order: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """403 bila penekan tidak memegang salah satu `IZIN_PERIKSA` (kalimatnya menyebut izin yang kurang), atau bila pesanan belum
+    diperiksa dan Aturan Persetujuan "Verifikasi administratif pesanan" menunjuk peran lain (PP-02, PG-025; dulu hanya dijaga di
+    cara lama `/verify` yang tidak punya tombol)."""
+    from dependencies import denied, has_permission
+    sudah = (order.get("verification") or {}).get("status") == "verified"
+    for izin in IZIN_PERIKSA[:1] if sudah else IZIN_PERIKSA:
+        if not await has_permission(actor, *izin):
+            raise denied([izin])
+    if not sudah:
+        from services.approval_policy_service import assert_can_decide
+        await assert_can_decide("so_verify", order.get("entity_id") or None, 0.0, actor)
+
+
+async def wewenang_periksa(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Untuk layar: `{boleh, pesan, siapa}` dengan syarat yang sama dengan pintunya. `siapa` = peran yang memenuhinya."""
+    from services.approval_policy_service import role_label, roles_allowed
+    from services.notification_audience import roles_with_permission
+    boleh, pesan = True, ""
+    try:
+        await _pastikan_boleh_periksa(order, actor)
+    except HTTPException as exc:
+        boleh, pesan = False, str(exc.detail)
+    peran = [set(await roles_with_permission(*izin)) for izin in IZIN_PERIKSA]
+    batas = await roles_allowed("so_verify", order.get("entity_id") or None)   # kosong = semua pemegang izinnya
+    return {"boleh": boleh, "pesan": pesan, "siapa": [role_label(r) for r in sorted(peran[0] & peran[1]) if not batas or r in batas]}
+
+
 async def review_and_release(order_id: str, actor: Dict[str, Any], note: str = "", hold: bool = False) -> Dict[str, Any]:
     """Satu tombol Admin Sales: verifikasi → ajukan gerbang → lepas (atau tunggu ACC / tahan)."""
     from services import so_verify_service as ver
@@ -111,11 +143,8 @@ async def review_and_release(order_id: str, actor: Dict[str, Any], note: str = "
     if order.get("status") not in OPEN_FOR_REVIEW:
         raise HTTPException(status_code=409, detail=(
             f"Pesanan {order.get('number')} sudah dilepas/ditutup (status {order.get('status')})."))
+    await _pastikan_boleh_periksa(order, actor)
     if (order.get("verification") or {}).get("status") != "verified":
-        # PP-02 (PG-025): siapa yang boleh memeriksa kelengkapan mengikuti izin `order.verify` dan Aturan Persetujuan jenis ini.
-        # Dulu hanya dijaga di cara lama `/verify` yang tidak punya tombol, jadi pembatasannya tidak berpengaruh.
-        from services.approval_policy_service import assert_can_decide
-        await assert_can_decide("so_verify", order.get("entity_id") or None, 0.0, actor)
         try:
             await ver.verify(order, actor, note)
         except ver.VerifyError as exc:

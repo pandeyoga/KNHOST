@@ -523,6 +523,7 @@ async def reset_value(payload: ConfigValueIn, request: Request) -> Dict[str, Any
     try:
         async with _satu_penyimpan():
             await _tolak_usang([payload])
+            await _periksa_pasangan([payload.model_copy(update={"value": entry["default"]})])
             row = await resolver.set_value(
                 payload.key, entry["default"], scope_type=payload.scope_type,
                 scope_id=payload.scope_id, actor=actor.get("name", ""), actor_id=actor.get("id", ""),

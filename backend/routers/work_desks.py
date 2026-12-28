@@ -117,10 +117,12 @@ async def sales_admin_desk(request: Request, entity_id: str = Query("")) -> Dict
 
 @router.get("/sales-orders/{order_id}/verification")
 async def verification_preview(order_id: str, request: Request) -> Dict[str, Any]:
-    """Daftar periksa kelengkapan (read-only) — dipakai dialog sebelum Verifikasi."""
-    await require_permission(request, "order", "view")
+    """Daftar periksa kelengkapan (read-only) — dipakai dialog sebelum Periksa & lepas. `wewenang` (PP-02) = boleh-tidaknya
+    pembacanya menekan tombol itu dan siapa saja yang boleh, dengan syarat yang sama dengan pintunya."""
+    actor = await require_permission(request, "order", "view")
     order = await _order_in_scope(request, order_id)
-    return await verify_svc.preview(order)
+    from services.so_release_service import wewenang_periksa
+    return {**await verify_svc.preview(order), "wewenang": await wewenang_periksa(order, actor)}
 
 
 @router.get("/sales-admin/orders/{order_id}/fulfillment")

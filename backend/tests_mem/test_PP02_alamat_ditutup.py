@@ -85,7 +85,7 @@ async def test_PG572_akun_kategori_beban(klien, db, kepala_admin):
     r = await klien.post(jalan, headers=h, json={"code": "uji_pp02", "label": "Uji PP-02", "account_code": "6-4100"})
     assert r.status_code == 200, r.text
     baris = r.json()["id"]
-    r = await klien.patch(f"{jalan}/{baris}", headers=h, json={"data": {"account_code": "1-1300"}})
+    r = await klien.patch(f"{jalan}/{baris}", headers=h, json={"data": {"account_code": "1-1300"}, "dilihat": {"account_code": "6-4100"}})
     assert r.status_code == 400 and "bukan akun beban" in r.text, r.text
     # data lama yang akunnya sudah salah tetap bisa disimpan selama akunnya tidak diganti
     from services.entity_master_service import spec
@@ -128,6 +128,15 @@ async def test_toleransi_satuan_tidak_boleh_terbalik(klien, kepala_admin):
     r = await simpan(warn_pct=6)                      # sama dengan batas blokir: boleh
     assert r.status_code == 200, r.text
 
+    # "Pakai nilai bawaan sistem" menulis angka juga: bawaan batas tolak (5%) lebih kecil dari batas peringatan yang berlaku (6%).
+    async def bawaan(k):
+        return await klien.post("/api/config/values/reset", headers=h, json={"key": f"uom.{k}", "scope_type": "global", "scope_id": "", "reason": "uji PP-02"})
+    r = await bawaan("block_pct")
+    assert r.status_code == 400 and "tidak boleh lebih besar" in r.text, r.text
+    from services import config_resolver
+    assert float(await config_resolver.value_of("uom.block_pct")) == 6
+    assert [(await bawaan(k)).status_code for k in ("warn_pct", "block_pct")] == [200, 200]
+
 
 async def test_PG025_batas_pemeriksa_berlaku_di_tombolnya(klien, db, kepala_admin, akun, sesi):
     """Dulu Aturan Persetujuan "Verifikasi administratif pesanan" hanya dijaga jalan yang tidak punya tombol."""
@@ -149,6 +158,39 @@ async def test_PG025_batas_pemeriksa_berlaku_di_tombolnya(klien, db, kepala_admi
     assert r.status_code == 200, r.text
     r = await klien.post(lepas, headers=adm_sales, json={"hold": True})
     assert r.status_code == 409 and r.json()["detail"]["checks"], r.text
+
+
+async def test_periksa_lepas_menyebut_izin_yang_kurang_dan_siapa_yang_berhak(klien, db, kepala_admin, akun, sesi):
+    """Tombol "Periksa & lepas" menuntut dua izin; layar dan penolakannya membaca syarat yang sama."""
+    h = {**kepala_admin, "X-Entity-Id": KSC}
+    await db.sales_orders.insert_one({"id": "so_pp02w", "number": "KSC/SO-PP02W", "entity_id": KSC, "status": "reserved", "items": [],
+                                      "customer_name": "Uji", "shipping_address": {}, "pending_approvals": []})
+    lepas, periksa = "/api/sales-orders/so_pp02w/review-release", "/api/sales-orders/so_pp02w/verification"
+
+    async def wewenang(k):
+        r = await klien.get(periksa, headers=k)
+        assert r.status_code == 200, r.text
+        return r.json()["wewenang"]
+    adm_sales, adm_sample, gudang = [await sesi(await akun(p)) for p in ("sales_admin", "sample_admin", "warehouse")]
+    w = await wewenang(adm_sales)
+    assert w["boleh"] and not w["pesan"] and "Admin Sales" in w["siapa"], w
+    for siapa, kurang in ((adm_sample, "Verifikasi"), (gudang, "Konfirmasi")):   # Admin Sample: boleh melepas, tidak boleh memeriksa
+        r = await klien.post(lepas, headers=siapa, json={"hold": True})
+        assert r.status_code == 403 and f"“{kurang}”" in r.json()["detail"], r.text
+        w = await wewenang(siapa)
+        assert (w["boleh"], w["pesan"]) == (False, r.json()["detail"]) and "Admin Sales" in w["siapa"], w
+    r = await klien.put("/api/approval-policies/so_verify", headers=h, json={
+        "entity_id": KSC, "expected_version": 0, "reason": "uji PP-02", "levels": [{"level": 1, "tiers": [{"min_amount": 0, "roles": ["manager"]}]}]})
+    assert r.status_code == 200, r.text
+    w = await wewenang(adm_sales)
+    r = await klien.post(lepas, headers=adm_sales, json={"hold": True})
+    assert r.status_code == 403 and (w["boleh"], w["pesan"]) == (False, r.json()["detail"]) and len(w["siapa"]) == 1, (w, r.text)
+    kp = (await klien.get("/api/sales/keep-pending", headers={**adm_sales, "X-Entity-Id": KSC}, params={"entity_id": KSC})).json()
+    assert kp["wewenang"] == w, "layar Keep & Pending membaca jawaban yang sama"
+    assert (await klien.delete("/api/approval-policies/so_verify", headers=h, params={"entity_id": KSC, "reason": "uji PP-02 selesai"})).status_code == 200
+    # Sudah diperiksa: tinggal melepas, jadi izin memeriksa tidak ditanya lagi.
+    await db.sales_orders.update_one({"id": "so_pp02w"}, {"$set": {"verification": {"status": "verified", "by": "Uji"}}})
+    assert (await wewenang(adm_sample))["boleh"] is True
 
 
 async def test_PG165_status_desain_tidak_lewat_isian_biasa(klien, db, kepala_admin):

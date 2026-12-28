@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { apiErrorText } from "../../utils/apiError";
 import { formatDateTime } from "../../utils/formatters";
+import { kalimatPemeriksa } from "../../utils/periksaPesanan";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
@@ -60,12 +61,13 @@ export default function VerifyOrderDialog({
   const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
   const sudah = data?.verification?.status === "verified";
   // Sudah diverifikasi (mis. data lama) tetap boleh dilepas lewat tombol yang sama.
-  const bisa = !!data?.verifiable && !!data?.ready;
+  const berhak = data?.wewenang?.boleh !== false;   // PP-02 — syarat yang sama dengan pintunya, dijawab server
+  const bisa = berhak && !!data?.verifiable && !!data?.ready;
 
   const footer = (
     <div className="flex items-center justify-end gap-2">
       <Button testId="verify-cancel" onClick={onClose} disabled={busy}>{bisa ? "Batal" : "Tutup"}</Button>
-      {(bisa || !sudah) && (
+      {berhak && (bisa || !sudah) && (
         <Button jenis="utama" testId="verify-submit" sibuk={busy} disabled={loading || !bisa}
                 title={!data?.verifiable
                   ? "Pesanan ini sudah dilepas ke gudang / ditutup."
@@ -98,6 +100,7 @@ export default function VerifyOrderDialog({
 
             {/* ── KANAN: hasil pemeriksaan ── */}
             <div className="grid gap-2">
+              {!berhak && <p className="notice-bar warning" data-testid="verify-wewenang">{data.wewenang.pesan} {kalimatPemeriksa(data.wewenang)}</p>}
               {sudah && (
                 <div data-testid="verify-already"
                      className="rounded-lg border border-kn-success-soft bg-kn-success-soft px-3 py-2">

@@ -58,7 +58,6 @@ const CSV_COLUMNS = [
 export default function OrdersView({
   orders,
   onApprove,
-  onConfirm,
   onCancel,
   onGenerateDocument,
   onReleaseReservation,
@@ -211,7 +210,7 @@ export default function OrdersView({
 
       {sel && (
         <OrderWindow key={sel.id} order={sel} user={user} onClose={() => setSelectedOrder(null)} onRefresh={refreshBoth}
-          onApprove={withRefresh(onApprove)} onConfirm={withRefresh(onConfirm)} onCancel={withRefresh(onCancel)}
+          onApprove={withRefresh(onApprove)} onCancel={withRefresh(onCancel)}
           onGenerateDocument={onGenerateDocument} onReleaseReservation={withRefresh(onReleaseReservation)}
           onSubmitForApproval={withRefresh(onSubmitForApproval)} onMarkDelivered={withRefresh(onMarkDelivered)}
           onOpenDocument={onOpenDocument} />
