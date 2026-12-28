@@ -20,6 +20,7 @@ import { formatDate, formatQty } from "../../utils/formatters";
 // G1-E (SJ-2, keputusan O13-1) — satu baris = satu NOMOR Surat Jalan (server mengelompokkan; `shipment_ids` = semua baris
 // barangnya). Memilih baris memilih seluruh nomor itu: satu kertas SJ naik SATU kendaraan (server juga menyertakannya).
 const idsOf = (s) => (s?.shipment_ids?.length ? s.shipment_ids : [s?.id].filter(Boolean));
+const SEHALAMAN = 50;
 const EMPTY = { courier_name: "", service_level: "", tracking_no: "", shipping_cost: 0, vehicle_id: "", vehicle_plate: "", driver_name: "", driver_user_id: "", eta: "", destination: "", receiver_phone: "", notes: "" };
 
 export default function DeliveryCreateModal({ params, onClose, onCreated, preselectShipmentId = "" }) {
@@ -40,7 +41,7 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
   useEffect(() => {
     const ke = ++urutan.current;
     const jeda = setTimeout(() => {
-      unassignedShipments({ ...params, page: halaman, page_size: 50, ...(shipQ.trim() ? { q: shipQ.trim() } : {}), ...(preselectShipmentId ? { sertakan: preselectShipmentId } : {}) }).then((d) => {
+      unassignedShipments({ ...params, page: halaman, page_size: SEHALAMAN, ...(shipQ.trim() ? { q: shipQ.trim() } : {}), ...(preselectShipmentId ? { sertakan: preselectShipmentId } : {}) }).then((d) => {
         if (ke !== urutan.current) return;
         const rows = Array.isArray(d) ? d : d?.items || [];
         setTotal(Array.isArray(d) ? rows.length : d?.total || 0);
@@ -69,7 +70,7 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
   // baris) diberi tahu, tidak ditolak (nomor & tagihannya sudah ada).
   const splitSo = pickedRows.filter((s, i) => pickedRows.findIndex((x) => x.order_id === s.order_id
     && x.warehouse_id === s.warehouse_id) !== i).map((s) => s.order_number);
-  const sisa = total - ships.filter((s) => !isPicked(s)).length - (shipQ.trim() ? 0 : pickedRows.length);
+  const sisa = Math.max(0, total - halaman * SEHALAMAN);
   const blocked = (s) => pickedOrder && s.order_id !== pickedOrder && (isPickupOrder || s.fulfillment_method === "ambil");
 
   function applyShipment(s) {

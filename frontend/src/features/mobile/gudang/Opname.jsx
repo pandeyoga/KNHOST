@@ -24,7 +24,7 @@ import { useEntityScope } from "../../../context/EntityScopeContext";
 import { entityFull } from "../../../utils/entityLabel";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import OpnamePerPt, { CatatanOpname } from "../../inventory/OpnamePerPt";
-import { belumDiisi, kalimatTemuan, kodeTakDikenal, setujuiOpname, simpanTemuan, tutupBukanRoll } from "../../inventory/temuanOpname";
+import { belumDiisi, kabarSetuju, kalimatTemuan, kodeTakDikenal, setujuiOpname, simpanTemuan, tutupBukanRoll } from "../../inventory/temuanOpname";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -48,8 +48,8 @@ export async function putuskanOpname(id, setuju) {
   const reason = await askReason({ title: "Setujui hasil opname?", message: ["Stok disesuaikan dengan hasil hitung.", sisa].filter(Boolean).join(" "), reasonLabel: "Catatan persetujuan", confirmLabel: "Setujui" });
   const data = reason && await setujuiOpname(id, reason);
   if (!data) return false;
-  if (data.recount?.length) notifySuccess("Ada yang harus dihitung lagi", data.message);
-  else notifySuccess("Opname disetujui", ["Stok sudah disesuaikan.", data.message].filter(Boolean).join(" "));
+  const kabar = kabarSetuju(data);
+  notifySuccess(kabar.judul, kabar.teks);
   return true;
 }
 

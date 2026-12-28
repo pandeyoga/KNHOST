@@ -19,6 +19,7 @@ semua dihitung dari situ, jadi angkanya tidak bisa berbeda.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Dict, Iterable, List, Optional, Set
 
@@ -165,7 +166,8 @@ def untuk_pembaca(session: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
 async def untuk_cetak(session: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
     """Isi sesi di atas kertas untuk akun ini = yang tampil di layarnya (`untuk_pembaca`)."""
     from entity_scope import allowed_entities_for
-    return untuk_pt(session, await allowed_entities_for(user))
+    from services.isi_opname import muat
+    return untuk_pt(await muat(session), await allowed_entities_for(user))
 
 
 def _terlihat(x: Dict[str, Any], boleh: Set[str]) -> bool:
@@ -198,7 +200,7 @@ def untuk_pt(session: Dict[str, Any], pts: Optional[Iterable[str]]) -> Dict[str,
         out["roll_count"] = {**{k: v for k, v in rc.items() if k != "ops"}, "expected": harap, "scans": pindai,
                              **{k: {r: v for r, v in rc[k].items() if r not in lain}
                                 for k in ("missing_recounts", "missing_adjustments") if isinstance(rc.get(k), dict)},
-                             **({"owners": [o for o in rc["owners"] if o in boleh]} if rc.get("owners") else {})}
+                             **{k: [o for o in rc[k] if o in boleh] for k in ("owners", "pt") if rc.get(k)}}
     return {**out, "barang_pt_lain": disembunyikan} if disembunyikan else out
 
 
@@ -419,12 +421,12 @@ def keterangan(b: Dict[str, Any], putus: bool) -> str:
     return f"{teks}. Label perlu dicetak ulang" if b.get("label") else teks
 
 
-def ringkas(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+def ringkas(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None, baris: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """`baris_hasil` dikelompokkan per PT pemilik barang: `dihitung`, `cocok`, `salah_tempat`, `selisih` (barang/roll yang stoknya
     berubah), `lebih` & `kurang` (panjang), `hilang`, `temuan`, `belum_ketemu`, `tertahan` (roll), `journal_ids`. Tanpa nilai
     rupiah: ringkasan ini dibaca petugas gudang."""
     rows: Dict[str, Dict[str, Any]] = {p: _baris(p) for p in pt_sesi(session)}
-    for b in baris_hasil(session, rec):
+    for b in baris_hasil(session, rec) if baris is None else baris:
         if not b["pt"]:   # kode yang belum diisi, atau roll PT di luar akses pemindainya
             continue
         row, k = rows.setdefault(b["pt"], _baris(b["pt"])), b["keadaan"]
@@ -441,11 +443,11 @@ def ringkas(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None) -> Li
     return [rows[k] for k in sorted(rows)]
 
 
-def tindak_lanjut(session: Dict[str, Any], rec: Dict[str, Any], lanjutan: str = "") -> Dict[str, Any]:
+def tindak_lanjut(session: Dict[str, Any], rec: Dict[str, Any], lanjutan: str = "", baris: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Yang tidak diselesaikan opname per roll ini, beserta kalimatnya untuk semua layar dan kertas: `belum_ketemu`, `kode` (kode
     belum diisi), `tertahan`, `label` (perlu cetak ulang), `bukan_roll` (kode yang ditutup, rinciannya di `ditutup`). `lanjutan` =
     nama opname hitung ulang yang meneruskannya."""
-    baris = baris_hasil(session, rec)
+    baris = baris_hasil(session, rec) if baris is None else baris
     n = {k: sum(1 for b in baris if b["keadaan"] == k) for k in ("belum_ketemu", "kode", "tertahan")}
     n["label"] = sum(1 for b in baris if b.get("label"))
     tutup = ditutup(session)
@@ -469,6 +471,51 @@ def tindak_lanjut(session: Dict[str, Any], rec: Dict[str, Any], lanjutan: str = 
     return {**n, "ditutup": tutup, "kalimat": " ".join(kalimat)}
 
 
+#: Baris yang dikirim ke layar tanpa diminta per halaman. Di bawahnya layar memegang semuanya, seperti sebelumnya.
+BARIS_LAYAR = 400
+_TANPA_UBAH_STOK = frozenset({"wrong_address", "foreign", "tag_damaged", "unreadable", "moved_after_cutoff"})
+
+
+def kelompok(asal: str, b: Dict[str, Any]) -> str:
+    """Kelompok satu baris di HP: `selisih` (stoknya berubah), `hilang` (belum ketemu), `catatan` (salah rak atau label), `cocok`; ""
+    = bergerak sesudah hitung dimulai, tidak ditampilkan di situ."""
+    if asal != "lines":
+        return "" if asal != "missing" else "selisih" if b.get("recount") or b.get("adjustment") else "hilang"
+    beda = set(b.get("kinds") or []) - {"matched", "delta_in"}
+    return "cocok" if not beda else "selisih" if beda - _TANPA_UBAH_STOK else "catatan"
+
+
+def untuk_layar(rec: Dict[str, Any], halaman: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """PP-05 (PG-913) — hasil `reconcile` yang dikirim ke layar. Angkanya selalu atas SEMUA roll; barisnya paling banyak `BARIS_LAYAR`
+    (`baris.has_more`), sisanya diminta per halaman. Yang perlu ditindak didahulukan: kode tak dikenal, selisih, lalu yang belum ketemu.
+
+    `halaman` {page, page_size, q, keadaan, kelompok} → satu halaman `items` (tiap baris membawa `asal`), tanpa ketiga daftarnya."""
+    if not rec.get("enabled"):
+        return rec
+    asal = ("lines", "missing", "moved_after_cutoff")
+    semua = [(a, b) for a in asal for b in rec.get(a) or []]
+    n = {k: 0 for k in ("selisih", "hilang", "catatan", "cocok")}
+    for a, b in semua:
+        if k := kelompok(a, b):
+            n[k] += 1
+    rec = {**rec, "kelompok": n, "belum_diisi": sum(1 for b in rec["lines"] if not b.get("roll_id") and status_sesuai(b) != "applied"
+                                                  and not ((t := temuan(b)).get("owner_entity_id") or t.get("bukan_roll")))}
+    if halaman is None:
+        rec["baris"] = {"total": len(semua), "has_more": len(semua) > BARIS_LAYAR}
+        if len(semua) <= BARIS_LAYAR:
+            return rec
+        urut = {"selisih": 0, "catatan": 1, "hilang": 2, "cocok": 3}
+        ambil = sorted(semua, key=lambda x: (bool(x[1].get("roll_id")), urut.get(kelompok(*x), 4)))[:BARIS_LAYAR]
+        return {**rec, **{a: [b for x, b in ambil if x == a] for a in asal}}
+    q, keadaan, kel = (halaman.get("q") or "").strip().lower(), halaman.get("keadaan") or "", halaman.get("kelompok") or ""
+    cocok = [(a, b) for a, b in semua if (not keadaan or keadaan in (b.get("kinds") or [a]))
+             and (not kel or kelompok(a, b) == kel) and (not q or q in f"{b.get('roll_no') or ''} {b.get('code') or ''}".lower())]
+    awal, ukuran = (halaman["page"] - 1) * halaman["page_size"], halaman["page_size"]
+    from pagination import envelope
+    return {**{k: v for k, v in rec.items() if k not in asal},
+            **envelope([{**b, "asal": a} for a, b in cocok[awal:awal + ukuran]], len(cocok), halaman["page"], ukuran)}
+
+
 async def lanjutan(session: Dict[str, Any]) -> Dict[str, Any]:
     """{id, name, status} opname hitung ulang yang meneruskan sesi ini; {} bila tidak ada."""
     sid = session.get("followup_session_id")
@@ -477,8 +524,15 @@ async def lanjutan(session: Dict[str, Any]) -> Dict[str, Any]:
 
 async def rincian_hasil(session: Dict[str, Any], rec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Bagian hasil yang sama untuk semua layar: `per_pt`, dan untuk opname per roll `tindak_lanjut` serta `lanjutan`."""
-    out: Dict[str, Any] = {"per_pt": ringkas(session, rec)}
-    if rec:
-        terus = await lanjutan(session)
-        out.update({"lanjutan": terus or None, "tindak_lanjut": tindak_lanjut(session, rec, terus.get("name") or "")})
-    return out
+    from services import isi_opname
+    terus = await lanjutan(session) if rec else {}
+
+    def hitung() -> Dict[str, Any]:
+        baris = baris_hasil(session, rec)
+        out: Dict[str, Any] = {"per_pt": ringkas(session, rec, baris)}
+        if rec:
+            out.update({"lanjutan": terus or None, "tindak_lanjut": tindak_lanjut(session, rec, terus.get("name") or "", baris)})
+        return out
+    # PP-05 — puluhan ribu roll dihitung di utas lain, supaya orang lain di aplikasi tidak ikut menunggu
+    besar = len((rec or {}).get("lines") or []) + len((rec or {}).get("missing") or []) > isi_opname.BATAS_SATU_DOKUMEN
+    return await asyncio.to_thread(hitung) if besar else hitung()

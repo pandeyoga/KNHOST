@@ -608,6 +608,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("warehouse_id", A)],
         [("number", A)],
     ],
+    # PP-05 — isi opname besar, satu dokumen per roll (`services/isi_opname.py`)
+    "cycle_count_lines": [
+        [("potret", A), ("jenis", A), ("urut", A)],
+        [("session_id", A), ("jenis", A), ("ber_roll", A)],
+    ],
     "makloon_orders": [
         [("entity_id", A), ("status", A)],
         [("po_id", A)],
@@ -816,6 +821,7 @@ ID_INDEX_COLLECTIONS: List[str] = [
     # dokumen WMS
     "putaway_orders", "warehouse_transfers", "shipments", "logistics_deliveries", "goods_receipts", "wms_tasks",
     "cycle_count_sessions", "inspections", "makloon_orders", "repair_orders", "mdq_cuts", "internal_requests",
+    "cycle_count_lines",   # PP-05 — id-nya memuat rollnya: satu roll dipindai dua orang bersamaan tetap satu baris
     # dokumen order/mitra yang dibaca jalur gudang
     "sales_orders", "purchase_orders", "sales_returns", "purchase_returns", "special_orders",
     "interco_transactions", "interco_returns", "customers", "suppliers", "business_entities", "users",
@@ -1613,6 +1619,8 @@ RFID_AB_INDEXES: List[Dict[str, Any]] = [
      "partial": {"qc_task_id": _REF}},
     {"collection": "inventory_rolls", "name": "ix_rfidab_reg_session", "keys": [("registration.session_id", A)],
      "partial": {"registration.session_id": _REF}},
+    # PP-05 — memindai roll (opname, `find_roll`) mencari id, nomor, atau EPC-nya: tanpa indeks ini setiap pindaian membaca seluruh roll
+    {"collection": "inventory_rolls", "name": "ix_rfidab_epc", "keys": [("rfid_epc", A)], "partial": {"rfid_epc": _REF}},
     {"collection": "inventory_rolls", "name": "ix_rfidab_parent_roll", "keys": [("parent_roll_id", A)],
      "partial": {"parent_roll_id": _REF}},
     # Review ulang I-3/N-2/N-4 — daftar "tag belum dicetak" (penanda positif `label_pending`, dipasang `encode_tag`),

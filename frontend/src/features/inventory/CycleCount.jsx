@@ -27,6 +27,7 @@ import DetailPopup from "../../components/DetailPopup";
 import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import { kabarSetuju } from "./temuanOpname";
 import SearchInput from "../../components/SearchInput";
 import { askReason } from "../../services/confirmService";
 import { parseDecimal } from "../../utils/decimalInput";
@@ -183,8 +184,8 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
     }
     await loadSession(selectedSession.id);
     await loadSessions();
-    const { recount, message } = hasil?.data || {};   // G3-A — opname per roll: yang belum selesai disebut di sini juga
-    notifySuccess(recount?.length ? "Sebagian perlu dihitung ulang" : "Opname disetujui", recount?.length ? message : ["Stok dan jurnal selisihnya sudah dicatat.", message].filter(Boolean).join(" "));
+    const kabar = kabarSetuju(hasil?.data || {}, "Stok dan jurnal selisihnya sudah dicatat.");   // G3-A — opname per roll: yang belum selesai disebut di sini juga
+    notifySuccess(kabar.judul, kabar.teks);
   };
 
   const rejectSession = async () => {
