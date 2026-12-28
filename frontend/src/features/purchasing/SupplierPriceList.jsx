@@ -10,6 +10,8 @@ import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { askConfirm } from "../../services/confirmService";
 import FormModal from "../../components/FormModal";
+import KNSelect from "../../components/KNSelect";
+import { PILIHAN_PPN, teksPpn } from "../admin/po/hargaBeli";
 import apiErrorText from "../../utils/apiError";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { adaNilai, angkaKirim } from "../../utils/isianTertutup";
@@ -23,18 +25,18 @@ import { parseDecimal, teksBaku } from "../../utils/decimalInput";
  */
 const EMPTY = {
   product_id: "", price: "", unit: "", min_qty: "0", lead_time_days: "0",
-  valid_from: "", valid_until: "", notes: "",
+  valid_from: "", valid_until: "", notes: "", ppn: "",
 };
 const isiDari = (en) => ({
   product_id: en.product_id, price: teksBaku(en.price ?? ""), unit: en.unit || "",
   min_qty: teksBaku(en.min_qty ?? "0"), lead_time_days: String(en.lead_time_days ?? "0"),
   valid_from: (en.valid_from || "").slice(0, 10), valid_until: (en.valid_until || "").slice(0, 10),
-  notes: en.notes || "",
+  notes: en.notes || "", ppn: teksPpn(en.price_includes_ppn),
 });
 const badan = (f) => ({
   price: angkaKirim(f.price), unit: f.unit || "meter",
   min_qty: parseDecimal(f.min_qty) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
-  valid_from: f.valid_from, valid_until: f.valid_until, notes: f.notes,
+  valid_from: f.valid_from, valid_until: f.valid_until, notes: f.notes, ...(f.ppn ? { price_includes_ppn: f.ppn === "yes" } : {}),
 });
 const masa = (en) => (en.valid_from && en.valid_until ? `${formatDate(en.valid_from)} sampai ${formatDate(en.valid_until)}`
   : en.valid_until ? `sampai ${formatDate(en.valid_until)}` : en.valid_from ? `sejak ${formatDate(en.valid_from)}` : "Terus");
@@ -124,7 +126,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   const ubah = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   const columns = [
     { key: "product_name", header: "Barang", mobile: "title", render: (en) => <><b>{en.sku}</b> {en.product_name}{en.status === "inactive" && <Samping>tidak aktif</Samping>}</> },
-    { key: "price", header: "Harga", mobile: "amount", align: "right", render: (en) => <><b className="tabular-nums" data-testid={`price-entry-amount-${en.id}`}>{formatCurrency(en.price)}</b><Samping>per {en.unit}</Samping></> },
+    { key: "price", header: "Harga", mobile: "amount", align: "right", render: (en) => <><b className="tabular-nums" data-testid={`price-entry-amount-${en.id}`}>{formatCurrency(en.price)}</b><Samping>per {en.unit}{typeof en.price_includes_ppn === "boolean" ? `, ${en.price_includes_ppn ? "sudah" : "belum"} termasuk PPN` : ""}</Samping></> },
     { key: "min_qty", header: "Pesan paling sedikit", align: "right", render: (en) => (en.min_qty > 0 ? <>{formatQty(en.min_qty)}<Samping>{en.unit}</Samping></> : "—") },
     { key: "lead_time_days", header: "Lama kirim", align: "right", render: (en) => (en.lead_time_days > 0 ? `${en.lead_time_days} hari` : "—") },
     { key: "valid_until", header: "Berlaku", mobile: "subtitle", render: (en) => masa(en) },
@@ -157,6 +159,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
             <ProductSelect triggerTestId="price-product-select" value={form.product_id} disabled={!!editId} label="Pilih barang" supplierId={supplierId} onSelect={onSelectProduct} />
           </Isian>
           <Isian label="Harga per satuan *"><MoneyInput testId="price-amount-input" value={form.price} onChange={ubah("price")} className="field" /></Isian>
+          <Isian label="Harga itu"><KNSelect data-testid="price-incl-input" className="field" value={form.ppn} placeholder="Ikut pengaturan PPN" onValueChange={ubah("ppn")} options={PILIHAN_PPN} /></Isian>
           <Isian label="Satuan"><input data-testid="price-unit-input" value={form.unit} onChange={(e) => ubah("unit")(e.target.value)} className="field" placeholder="meter" /></Isian>
           <Isian label="Pesan paling sedikit"><Angka penuh label="Pesan paling sedikit" testId="price-minqty-input" value={form.min_qty} onChange={ubah("min_qty")} /></Isian>
           <Isian label="Lama kirim, hari"><Angka penuh label="Lama kirim" testId="price-leadtime-input" value={form.lead_time_days} onChange={ubah("lead_time_days")} /></Isian>

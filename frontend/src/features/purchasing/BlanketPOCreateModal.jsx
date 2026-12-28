@@ -4,7 +4,7 @@ import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
 import { Plus, Trash2, FileStack } from "lucide-react";
 import FormModal from "../../components/FormModal";
-import { formatCurrency, formatDecimal } from "../../utils/formatters";
+import { formatCurrency, formatDecimal, isMasked } from "../../utils/formatters";
 import Button, { IconButton } from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -14,7 +14,8 @@ import ProductSelect from "../../components/ProductSelect";
 import { useBarangDikenal } from "../../hooks/useKatalog";
 import { GroupEntityNotice, isGroupEntityPartner, supplierOptionLabel }
   from "../../components/GroupEntityBadge";
-import { cariHarga } from "../admin/po/hargaBeli";
+import { adaHarga, cariHarga, dariTeksPpn, hargaBersih, PILIHAN_PPN, teksPpn } from "../admin/po/hargaBeli";
+import { tunjukIsian } from "../../hooks/useFocusDoc";
 import { Angka, Bagian, DaftarNilai, Isian, Samping } from "./daftarBagian";
 
 /** Buat kontrak pembelian: jumlah dan harga per barang + batas nilai (0 = dihitung server dari jumlah × harga). */
@@ -30,7 +31,8 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   // PB-01 — syarat komersial kontrak → turun ke tiap call-off.
   const [paymentTermCode, setPaymentTermCode] = useState("");
   const [taxMode, setTaxMode] = useState("");
-  const [priceIncl, setPriceIncl] = useState("");   // "" ikut config | "yes" | "no"
+  const [priceIncl, setPriceIncl] = useState("");   // "" ikut config | "yes" | "no"; satu kontrak satu dasar PPN
+  const [ppnDipilih, setPpnDipilih] = useState(false);   // dipilih orang, bukan ikut sumber harga barang pertamanya
   const [paymentTerms, setPaymentTerms] = useState([]);
   const [rows, setRows] = useState([{ product_id: "", contract_qty: "", contract_price: "", unit: "" }]);
   const [products, ingatBarang] = useBarangDikenal(rows.map((r) => r.product_id));   // G5-D — barang dicari di server
@@ -63,7 +65,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   function reset() {
     setSupplierId(""); setSupplierName(""); setSupplierContact(""); setWarehouseId("");
     setValidFrom(""); setValidUntil(""); setValueCap(""); setNotes("");
-    setPaymentTermCode(""); setTaxMode(""); setPriceIncl("");
+    setPaymentTermCode(""); setTaxMode(""); setPriceIncl(""); setPpnDipilih(false);
     setRows([{ product_id: "", contract_qty: "", contract_price: "", unit: "" }]);
   }
 
@@ -96,12 +98,21 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
 
   function handleSupplier(v) {
     setSupplierId(v);
+    // Harga dan dasar PPN pemasok lama dilepas; yang diketik orang tetap.
+    const ppn = ppnDipilih || rows.some((r) => r.diketik) ? priceIncl : "";
+    setPriceIncl(ppn);
+    setRows((rs) => rs.map((r) => (r.diketik ? { ...r, asal: null } : { ...r, contract_price: "", asal: null })));
     if (v) {
       const s = suppliers.find((x) => x.id === v);
       setSupplierName(s?.name || "");
       setSupplierContact([s?.pic_name, s?.phone].filter(Boolean).join(" · "));
-      rows.forEach((r, i) => { if (r.product_id && !r.diketik) isiHarga(i, r, v); });
+      isiSemua(rows, v, ppn);
     }
+  }
+  function pilihPpn(v) { setPriceIncl(v); setPpnDipilih(Boolean(v)); isiSemua(rows, supplierId, v); }
+  /** Satu per satu: barang pertama yang punya harga menentukan dasar PPN-nya bila belum dipilih, yang berikutnya dihitung ke sana. */
+  async function isiSemua(baris, pemasok, ppn) {
+    for (const [i, r] of baris.entries()) if (r.product_id && !r.diketik && pemasok) ppn = await isiHarga(i, r, pemasok, ppn);
   }
 
   function setRow(i, patch, prod = null) {
@@ -115,9 +126,15 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
     const kini = { ...rows[i], ...patch, ...(prod ? { unit: prod.base_unit || "meter" } : {}) };
     if ((prod || patch.unit !== undefined) && kini.product_id && supplierId && !kini.diketik) isiHarga(i, kini);
   }
-  function isiHarga(i, baris, pemasok = supplierId) {
-    cariHarga({ pemasok, barang: baris.product_id, jumlah: baris.contract_qty, satuan: baris.unit, pt: selectedEntity }).then((h) =>
-      setRows((rs) => rs.map((r, k) => (k === i && r.product_id === baris.product_id && r.unit === baris.unit && !r.diketik ? { ...r, contract_price: h.price || "", asal: h } : r)))).catch(() => {});
+  /** Harga kontrak = harga pemasoknya sesudah diskon (kontrak tidak punya kolom diskon), beserta dasar PPN-nya. → dasar PPN yang dipakai. */
+  async function isiHarga(i, baris, pemasok = supplierId, ppn = priceIncl) {
+    try {
+      const h = await cariHarga({ pemasok, barang: baris.product_id, jumlah: baris.contract_qty, satuan: baris.unit, pt: selectedEntity, termasukPpn: dariTeksPpn(ppn) });
+      setRows((rs) => rs.map((r, k) => (k === i && r.product_id === baris.product_id && r.unit === baris.unit && !r.diketik ? { ...r, contract_price: hargaBersih(h), asal: h } : r)));
+      if (ppn || !adaHarga(h.price)) return ppn;
+      setPriceIncl(teksPpn(h.price_includes_ppn));
+      return teksPpn(h.price_includes_ppn);
+    } catch { return ppn; }
   }
   function addRow() { setRows((rs) => [...rs, { product_id: "", contract_qty: "", contract_price: "", unit: "" }]); }
   function delRow(i) { setRows((rs) => (rs.length === 1 ? rs : rs.filter((_, idx) => idx !== i))); }
@@ -127,18 +144,16 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   const effectiveCap = Number(valueCap) > 0 ? Number(valueCap) : computedTotal;
 
   async function submit() {
-    if (!warehouseId) { setErr("Pilih gudang penerima."); return; }
-    if (!supplierId && !supplierName.trim()) { setErr("Pilih pemasok atau isi namanya."); return; }
-    const items = rows
-      .filter((r) => r.product_id && Number(r.contract_qty) > 0)
-      .map((r) => ({
-        product_id: r.product_id,
-        contract_qty: Number(r.contract_qty),
-        contract_price: Number(r.contract_price) || 0,
-        unit: r.unit || "",
-      }));
-    if (items.length === 0) { setErr("Isi minimal satu barang beserta jumlahnya."); return; }
-    if (items.some((it) => !(it.contract_price > 0))) { setErr("Isi harga sepakat tiap barangnya."); return; }
+    const kurang = (pesan, testId) => { setErr(pesan); setTimeout(() => tunjukIsian(testId), 0); };
+    if (!warehouseId) { kurang("Pilih gudang penerima.", "blanket-warehouse-select"); return; }
+    if (!supplierId && !supplierName.trim()) { kurang("Pilih pemasok atau isi namanya.", "blanket-supplier-select"); return; }
+    const isi = rows.map((r, i) => ({ ...r, i })).filter((r) => r.product_id);
+    if (isi.length === 0) { kurang("Isi minimal satu barang beserta jumlahnya.", "blanket-item-product-0"); return; }
+    const tanpaJumlah = isi.find((r) => !(Number(r.contract_qty) > 0));
+    if (tanpaJumlah) { kurang("Isi jumlah kontrak tiap barangnya, atau hapus barisnya.", `blanket-item-qty-${tanpaJumlah.i}`); return; }
+    const tanpaHarga = isi.find((r) => !adaHarga(r.contract_price));
+    if (tanpaHarga) { kurang(tanpaHarga.asal?.note || "Isi harga sepakat tiap barangnya.", `blanket-item-price-${tanpaHarga.i}`); return; }
+    const items = isi.map((r) => ({ product_id: r.product_id, contract_qty: Number(r.contract_qty), contract_price: isMasked(r.contract_price) ? 0 : Number(r.contract_price) || 0, unit: r.unit || "" }));
     if (validFrom && validUntil && validUntil < validFrom) {
       setErr("Tanggal berakhir tidak boleh sebelum tanggal mulai."); return;
     }
@@ -173,7 +188,8 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
       placeholder="Satuan" disabled={!r.product_id} data-testid={`blanket-item-unit-${i}`} /> },
     { key: "harga", header: "Harga per satuan", align: "right", render: (r, i) => <><MoneyInput value={r.contract_price} onChange={(v) => setRow(i, { contract_price: v, diketik: true })}
       className="field !w-32 text-right" placeholder="Belum ada" testId={`blanket-item-price-${i}`} />
-      {!r.diketik && r.asal && <Samping testId={`blanket-item-price-source-${i}`} perlu={!(r.asal.price > 0)}>{r.asal.price > 0 ? r.asal.source_label : r.asal.note}</Samping>}</> },
+      {!r.diketik && r.asal && <Samping testId={`blanket-item-price-source-${i}`} perlu={!adaHarga(r.asal.price)}>{adaHarga(r.asal.price)
+        ? `${r.asal.source_label}${Number(r.asal.discount_percent) > 0 ? `, sesudah diskon ${formatDecimal(r.asal.discount_percent)}%` : ""}` : r.asal.note}</Samping>}</> },
   ];
 
   return (
@@ -212,8 +228,8 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
                 ...paymentTerms.map((t) => ({ value: t.code, label: teksTermin(t) }))]} /></Isian>
             <Isian label="PPN"><KNSelect value={taxMode} onValueChange={setTaxMode} className="field w-full" data-testid="blanket-tax-mode"
               options={[{ value: "", label: IKUT_PT }, { value: "ppn", label: "Kena PPN" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
-            <Isian label="Harga"><KNSelect value={priceIncl} onValueChange={setPriceIncl} className="field w-full" data-testid="blanket-price-incl"
-              options={[{ value: "", label: IKUT_PT }, { value: "no", label: "Belum termasuk PPN" }, { value: "yes", label: "Sudah termasuk PPN" }]} /></Isian>
+            <Isian label="Harga"><KNSelect value={priceIncl} onValueChange={pilihPpn} className="field w-full" data-testid="blanket-price-incl"
+              options={[...(priceIncl ? [] : [{ value: "", label: IKUT_PT }]), ...PILIHAN_PPN]} /></Isian>
           </div>
         </Bagian>
         <Isian label="Catatan"><textarea data-testid="blanket-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field w-full" rows="2" /></Isian>

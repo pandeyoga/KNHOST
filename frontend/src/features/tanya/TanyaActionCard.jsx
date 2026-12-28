@@ -8,11 +8,12 @@ import { toast } from "../../hooks/use-toast";
 import { askConfirm } from "../../services/confirmService";
 import { docStatusLabel } from "../../utils/docStatus";
 import { entityShortById } from "../../utils/entityLabel";
-import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDateTime, formatDecimal, formatQty } from "../../utils/formatters";
 import { kpiValueParts } from "../finance/financeShared";
 import { confirmAction, dismissAction, fetchAction, secondAction } from "./tanyaApi";
 import StatusBadge from "../../components/StatusBadge";
 import DecimalInput from "../../components/DecimalInput";
+import { parseDecimal } from "../../utils/decimalInput";
 import BuatPOModal from "../admin/po/BuatPOModal";   // PP-07 — form PO yang sama dengan layar pembelian
 import { adaHarga } from "../admin/po/hargaBeli";
 import { apiErrorText } from "../../utils/apiError";
@@ -60,7 +61,8 @@ function PoLines({ pos, qty, setQty, editable, periksa, onPeriksa }) {
     return (
     <div key={pi} className="tanya-action-po" data-testid={`tanya-action-po-${pi}`}>
       <div className="tanya-action-po-head">{po.supplier_name} · {cek ? "sudah diperiksa di form PO" : `dikirim ke ${asal.ship_to_site_name || asal.warehouse_name || "belum dipilih"}`}
-        {po.expected_delivery_date ? ` · perkiraan datang ${formatDate(po.expected_delivery_date)}` : ""}</div>
+        {po.expected_delivery_date ? ` · perkiraan datang ${formatDate(po.expected_delivery_date)}` : ""}
+        {typeof po.price_includes_ppn === "boolean" ? ` · harga ${po.price_includes_ppn ? "sudah" : "belum"} termasuk PPN` : ""}</div>
       {po.items.map((it, ii) => (
         <div key={ii} className="tanya-action-line">
           <span className="tanya-action-name">{it.product_name}</span>
@@ -69,7 +71,7 @@ function PoLines({ pos, qty, setQty, editable, periksa, onPeriksa }) {
               aria-label={`Jumlah ${it.product_name}`}
               onChange={(v) => setQty((q) => ({ ...q, [`${pi}-${ii}`]: v }))} data-testid={`tanya-action-qty-${pi}-${ii}`} />
           ) : <b>{formatQty(it.quantity)}</b>}
-          <span className="tanya-action-unit">{it.unit} × {adaHarga(it.price) ? formatCurrency(it.price) : "harga belum ada"}</span>
+          <span className="tanya-action-unit">{it.unit} × {adaHarga(it.price) ? `${formatCurrency(it.price)}${Number(it.discount_percent) > 0 ? `, diskon ${formatDecimal(it.discount_percent)}%` : ""}` : "harga belum ada"}</span>
         </div>
       ))}
       {editable && !cek && (asal.open_requests || []).length > 0 && (
@@ -408,10 +410,12 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
   // berada di mode gabungan, jadi "Semua PT" di kepala aplikasi berarti PT rumahnya sendiri.
   const wrongPt = !canWrite || (selectedEntity !== "all" && selectedEntity !== doc.entity_id);
   const pos = doc.payload?.pos || [];
-  // Draf yang belum lengkap, atau barangnya sudah diminta, diperiksa dulu di form Buat PO.
+  // Draf yang belum lengkap diperiksa dulu di form Buat PO. Jumlah yang dikosongkan bukan nol: harus diisi, atau ditulis 0 bila tidak jadi dipesan.
+  const jumlah = (po, pi, it, ii) => qty[`${pi}-${ii}`] ?? it.quantity;
+  const kosong = pos.some((po, pi) => !periksa[pi] && (po.items || []).some((it, ii) => String(jumlah(po, pi, it, ii)).trim() === ""));
   const belum = doc.type === "draft_po" && pos.some((po, pi) => !periksa[pi] && ("open_requests" in po)
-    && (!(po.ship_to_site_id || po.warehouse_id) || po.items.some((it) => !adaHarga(it.price) || !it.expected_grade) || (po.open_requests || []).length > 0));
-  const edits = (cek = periksa) => ({ pos: (doc.payload.pos || []).map((po, pi) => cek[pi] || ({ items: po.items.map((it, ii) => ({ quantity: Number(qty[`${pi}-${ii}`] ?? it.quantity) })) })) });
+    && (!(po.ship_to_site_id || po.warehouse_id) || po.items.some((it) => !adaHarga(it.price) || !it.expected_grade)));
+  const edits = (cek = periksa) => ({ pos: (doc.payload.pos || []).map((po, pi) => cek[pi] || ({ items: po.items.map((it, ii) => ({ quantity: parseDecimal(jumlah(po, pi, it, ii)) || 0 })) })) });
   const act = async (fn, okMsg) => {
     setBusy(true);
     try {
@@ -439,8 +443,9 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
       {doc.type === "draft_po" ? <PoLines pos={doc.payload.pos} qty={qty} setQty={setQty} editable={pending && !wrongPt} periksa={periksa} onPeriksa={(i) => { setGalatForm(null); setForm(i); }} /> : <Reminders items={doc.payload.reminders} />}
       {pending ? (
         <div className="tanya-answer-actions tanya-action-buttons">
-          <Button jenis="utama" kecil sibuk={busy} disabled={wrongPt || belum} title={belum ? "Periksa dulu di form PO" : undefined} testId="tanya-action-confirm" onClick={() => act(() => confirmAction(proposalId, doc.type === "draft_po" ? edits() : null), "Tindakan dijalankan")}>{doc.type === "draft_po" ? "Setujui & buat PO" : "Setujui & kirim ke sales"}</Button>
+          <Button jenis="utama" kecil sibuk={busy} disabled={wrongPt || belum || kosong} title={kosong ? "Isi jumlahnya, atau tulis 0 bila tidak jadi dipesan" : belum ? "Periksa dulu di form PO" : undefined} testId="tanya-action-confirm" onClick={() => act(() => confirmAction(proposalId, doc.type === "draft_po" ? edits() : null), "Tindakan dijalankan")}>{doc.type === "draft_po" ? "Setujui & buat PO" : "Setujui & kirim ke sales"}</Button>
           <Button kecil disabled={busy} testId="tanya-action-dismiss" onClick={() => act(() => dismissAction(proposalId), "Draf diabaikan")}>Abaikan</Button>
+          {kosong && <p className="tanya-action-hint" data-testid="tanya-action-kosong">Isi jumlah yang kosong, atau tulis 0 bila barangnya tidak jadi dipesan.</p>}
           {wrongPt && <p className="tanya-action-hint" data-testid="tanya-action-pt-hint">Pindah ke {ptName} untuk menyetujui.</p>}
         </div>
       ) : <Outcome doc={doc} />}
@@ -464,7 +469,7 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
 /** Isi form Buat PO dari draf kartu, atau dari isi yang tadi sudah diperiksa. */
 const awalDariKartu = (po, cek, qty, pi) => ({
   supplier_id: po.supplier_id, supplier_name: po.supplier_name, ship_to_site_id: po.ship_to_site_id || "", expected_delivery_date: po.expected_delivery_date || "", notes: "",
-  ...(cek || {}), pr_refs: undefined,
+  price_includes_ppn: po.price_includes_ppn ?? null, ...(cek ? { ...cek, ppnDipilih: true } : {}), pr_refs: undefined,
   items: (cek?.items || po.items).map((it, ii) => ({ ...it, sku: po.items.find((x) => x.product_id === it.product_id)?.sku, name: po.items.find((x) => x.product_id === it.product_id)?.product_name,
-    quantity: cek ? it.quantity : Number(qty[`${pi}-${ii}`] ?? it.quantity), diketik: Boolean(cek) })),
+    quantity: cek ? it.quantity : qty[`${pi}-${ii}`] ?? it.quantity, diketik: Boolean(cek) && Number(it.price) > 0, diskonDiketik: Boolean(cek) && Number(it.price) > 0 })),
 });

@@ -14,7 +14,7 @@ import UomConvertHint from "../../../components/UomConvertHint";
 import useUomConversions from "../../../hooks/useUomConversions";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { parseDecimal } from "../../../utils/decimalInput";
-import { adaHarga, cariHarga, kalimatHarga } from "./hargaBeli";
+import { adaHarga, cariHarga, kalimatHarga, lepasHarga, pasangHarga } from "./hargaBeli";
 import POBudgetPanel from "./POBudgetPanel";
 import ProductColorChip from "../../../components/ProductColorChip";
 import ProductSelect from "../../../components/ProductSelect";
@@ -28,6 +28,9 @@ function CatatanBaris({ r }) {
   const bagian = [
     r.pr?.length > 0 && <span key="pr" data-testid={`po-item-pr-${r.i}`} className={r.satuanBeda ? "text-kn-warning-text" : ""}>
       {r.satuanBeda ? "Satuannya beda antar permintaan. Buat PO-nya sendiri-sendiri." : r.pr.map((x) => `${x.number} sisa ${formatQty(x.sisa)} ${r.unit}`).join(", ")}</span>,
+    r.dulu && <span key="dulu" data-testid={`po-item-dulu-${r.i}`} className="text-kn-warning-text">Jumlah dan satuannya mengikuti permintaan, tadinya {r.dulu}</span>,
+    r.pr?.length > 0 && parseDecimal(r.quantity) > r.sisa + 0.0005 && <span key="lebih" data-testid={`po-item-lebih-${r.i}`} className="text-kn-warning-text">
+      Lebih {formatQty(Math.round((parseDecimal(r.quantity) - r.sisa) * 1000) / 1000)} {r.unit} dari permintaannya. Boleh, dengan alasan</span>,
     r.qty_rolls != null && <span key="roll" data-testid={`po-item-qty-${r.i}`}>{formatQty(r.qty_rolls)} roll</span>,
     r.inspection_requested && <span key="periksa" data-testid={`po-item-inspection-${r.i}`}>Minta diperiksa dulu</span>,
     harga && <span key="harga" data-testid={`po-item-price-source-${r.i}`} className={ragu ? "text-kn-warning-text" : ""}>{harga}</span>,
@@ -38,7 +41,7 @@ function CatatanBaris({ r }) {
 /**
  * POCreateForm — isi jendela "Buat pesanan pembelian" (kerangka dan simpannya `BuatPOModal`), dipakai semua pintu PO (PP-07).
  * Harga dicari server menurut pemasok, barang, jumlah, dan SATUAN yang sedang dipilih; yang belum diketahui dibiarkan kosong.
- * Baris dari permintaan (`it.pr`) memakai satuan permintaannya dan jumlahnya tidak melebihi sisanya.
+ * Baris dari permintaan (`it.pr`) memakai satuan permintaannya; membeli melebihi sisanya boleh dengan alasan. Barang lain boleh ikut di PO yang sama.
  */
 export default function POCreateForm({
   formData, setFormData,
@@ -108,26 +111,31 @@ export default function POCreateForm({
   })();
 
   function handleSupplierSelect(v) {
+    // Harga, diskon, dan dasar PPN pemasok lama dilepas; yang diketik orang tetap.
+    const lepas = { items: formData.items.map(lepasHarga), ...(formData.ppnDipilih || formData.items.some((i) => i.diketik) ? {} : { price_includes_ppn: null }) };
     if (v) {
       const s = suppliers.find((x) => x.id === v);
       setFormData({
-        ...formData, supplier_id: v,
+        ...formData, ...lepas, supplier_id: v,
         supplier_name: s?.name || "",
         supplier_contact: s ? [s.pic_name, s.phone].filter(Boolean).join(" · ") : formData.supplier_contact,
       });
     } else {
-      setFormData({ ...formData, supplier_id: "", supplier_name: "" });
+      setFormData({ ...formData, ...lepas, supplier_id: "", supplier_name: "" });
     }
-    if (newItem.product_id) resolveItemPrice({ ...newItem }, v);
+    if (newItem.product_id) { const item = lepasHarga(newItem); setNewItem(item); resolveItemPrice(item, v); }
   }
 
-  /** Harga barang yang sedang diisi, per satuan yang dipilih. Yang diketik orang tidak ditimpa kecuali satuannya diganti: angkanya milik satuan lama. */
-  async function resolveItemPrice(item, pemasok = formData.supplier_id, timpa = false) {
+  /** Dasar PPN untuk harga barang yang sedang diisi: pilihan orang, atau yang sudah dipakai barang lain di PO ini; null = dasar sumbernya. */
+  const dasarBaru = (f = formData) => (f.ppnDipilih || f.items.length ? f.price_includes_ppn : f.tax_mode === "non_ppn" ? false : null);
+  /** Harga barang yang sedang diisi, per satuan yang dipilih, beserta diskonnya. Yang diketik orang tidak ditimpa kecuali satuannya diganti:
+      angkanya milik satuan lama. */
+  async function resolveItemPrice(item, pemasok = formData.supplier_id, timpa = false, termasukPpn = dasarBaru()) {
     if (!item.product_id) return;
     try {
-      const h = await cariHarga({ pemasok, barang: item.product_id, jumlah: num(item.quantity), satuan: item.unit, pt });
-      setNewItem((cur) => (cur.product_id !== item.product_id || (cur.unit || "") !== (item.unit || "") ? cur : { ...cur, asal: h, unit: cur.unit || h.unit,
-        ...(!cur.diketik || timpa ? { price: h.price || "", diketik: false, discount_percent: h.discount_percent || cur.discount_percent || 0 } : {}) }));
+      const h = await cariHarga({ pemasok, barang: item.product_id, jumlah: num(item.quantity), satuan: item.unit, pt, termasukPpn });
+      setNewItem((cur) => (cur.product_id !== item.product_id || (cur.unit || "") !== (item.unit || "") ? cur
+        : { ...pasangHarga({ ...cur, ...(timpa ? { diketik: false } : {}) }, h), unit: cur.unit || h.unit }));
     } catch { /* isian harga tetap bisa diketik */ }
   }
 
@@ -136,7 +144,7 @@ export default function POCreateForm({
     onProductPicked?.(prod);
     // Default grade dari master produk (bisa diganti) — dulu kosong tanpa label,
     // pengguna baru tahu wajib saat "Tambah Item" ditolak.
-    const item = { ...newItem, product_id: v, unit: prod?.base_unit || "", price: "", diketik: false, asal: null, expected_grade: prod?.default_grade || prod?.grade || "" };
+    const item = { ...newItem, product_id: v, unit: prod?.base_unit || "", price: "", diketik: false, discount_percent: 0, diskonDiketik: false, asal: null, expected_grade: prod?.default_grade || prod?.grade || "" };
     setNewItem(item);
     resolveItemPrice(item);
   }
@@ -165,6 +173,12 @@ export default function POCreateForm({
   function handleItemUnitChange(v) {
     setNewItem({ ...newItem, unit: v });
     resolveItemPrice({ ...newItem, unit: v }, formData.supplier_id, true);
+  }
+  /** Pilihan PPN: harga yang ditemukan sendiri dihitung ulang ke dasar itu; harga ketikan tetap angkanya. */
+  function pilihPpn(isi) {
+    const f = { ...formData, ...isi };
+    setFormData(f);
+    if (newItem.product_id && !newItem.diketik) resolveItemPrice(newItem, f.supplier_id, false, dasarBaru(f));
   }
   const ubahBaris = (k, isi) => setFormData({ ...formData, items: formData.items.map((it, i) => (i === k ? { ...it, ...isi } : it)) });
   const lewat = formData.expected_delivery_date && formData.expected_delivery_date < todayWib();
@@ -205,8 +219,8 @@ export default function POCreateForm({
           {lewat && <span data-testid="po-date-past" className="mt-1 block text-fs-12 text-kn-warning-text">Tanggal ini sudah lewat. Isi tanggal datang yang baru.</span>}</Isian>
         <Isian label="Termin bayar"><KNSelect data-testid="po-payment-term" className="field" value={formData.payment_term_code || ""} onValueChange={(v) => setFormData({ ...formData, payment_term_code: v })}
           options={[{ value: "", label: "Ikut kontrak atau pemasoknya" }, ...terms.map((t) => ({ value: t.code, label: [t.code, t.name].filter(Boolean).join(", ") }))]} /></Isian>
-        {!dariPr && <Isian label="Alasan membeli jadi"><input data-testid="po-route-reason-input" value={formData.route_reason || ""} className="field" placeholder="Wajib bila barangnya juga bisa dibuat di makloon"
-          onChange={(e) => setFormData({ ...formData, route_reason: e.target.value })} /></Isian>}
+        <Isian label="Alasan membeli jadi"><input data-testid="po-route-reason-input" value={formData.route_reason || ""} className="field" placeholder="Wajib bila barangnya juga bisa dibuat di makloon"
+          onChange={(e) => setFormData({ ...formData, route_reason: e.target.value })} /></Isian>
         <Isian label="Catatan" className="sm:col-span-2"><textarea data-testid="po-notes-input" value={formData.notes} className="field" rows={2} placeholder="Boleh kosong"
           onChange={(e) => setFormData({ ...formData, notes: e.target.value })} /></Isian>
       </div>
@@ -218,7 +232,6 @@ export default function POCreateForm({
             {onPenuhi && <Button kecil testId="po-fulfil-requests" onClick={() => onPenuhi(terbuka)}>Penuhi permintaan itu</Button>}
           </div>
         )}
-        {!dariPr && <>
         <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-6">
           <Isian label="Pilih barang" className="col-span-2 sm:col-span-4">
             <ProductSelect compact triggerTestId="item-product-select" value={newItem.product_id} label="Pilih barang" stage={stage} supplierId={formData.supplier_id} onSelect={handleItemProductSelect}
@@ -235,7 +248,7 @@ export default function POCreateForm({
           <Isian label={`Harga per ${satuan}`}><DecimalInput data-testid="item-price-input" min={0} value={newItem.price} placeholder="Belum ada" onChange={(v) => setNewItem({ ...newItem, price: v, diketik: true })} /></Isian>
           <Isian label="Diskon, %"><DecimalInput data-testid="item-discount-input" min="0" max="100" disabled={!pricing.allowItem} className="field text-right"
             title={pricing.allowItem ? undefined : "Diskon barang dimatikan di Pengaturan Pembelian"} value={pricing.allowItem ? newItem.discount_percent : 0}
-            onChange={(v) => setNewItem({ ...newItem, discount_percent: parseDecimal(v) || 0 })} /></Isian>
+            onChange={(v) => setNewItem({ ...newItem, discount_percent: parseDecimal(v) || 0, diskonDiketik: true })} /></Isian>
           <Button testId="add-item-button" onClick={onAddItem}>Tambahkan</Button>
         </div>
         {/* Panjang 1 PANEL berbeda per pesanan → isinya ditulis di baris dokumen; hanya muncul untuk satuan yang masternya "faktor per dokumen". */}
@@ -255,7 +268,6 @@ export default function POCreateForm({
         {asal?.price > 0 && num(newItem.price) > asal.price && (
           <p data-testid="po-price-warning" className="mt-1 text-fs-12 text-kn-warning-text">Harga di atas yang tercatat ({formatCurrency(asal.price)}). PO mungkin perlu disetujui dulu.</p>
         )}
-        </>}
         {formData.items.length > 0 && (
           <div className="mt-3">
             <ResponsiveTable testId="po-items" what="barang" rows={formData.items.map((it, i) => ({ ...it, i, p: products.find((pr) => pr.id === it.product_id) || it }))} rowKey="i" rowTestId={(r) => `po-item-row-${r.i}`} columns={[
@@ -264,10 +276,11 @@ export default function POCreateForm({
                 <DecimalInput data-testid={`po-item-qty-input-${r.i}`} aria-label={`Jumlah ${r.p?.name || r.p?.sku || ""}`} min={0} suffix={r.unit} value={r.quantity} onChange={(v) => ubahBaris(r.i, { quantity: v })} />) },
               { key: "price", header: "Harga per satuan", align: "right", mobileWrap: true, lebar: 150, render: (r) => (
                 <DecimalInput data-testid={`po-item-price-${r.i}`} aria-label={`Harga ${r.p?.name || r.p?.sku || ""}`} min={0} placeholder="Belum ada" value={r.price} onChange={(v) => ubahBaris(r.i, { price: v, diketik: true })} />) },
-              { key: "disc", header: "Diskon", align: "right", lebar: 80, render: (r) => <span data-testid={`po-item-disc-${r.i}`}>{clampPct(r.discount_percent) > 0 ? `${clampPct(r.discount_percent)}%` : "—"}</span> },
-              { key: "grade", header: "Grade", lebar: 150, render: (r) => (r.pr?.length
-                ? <KNSelect data-testid={`po-item-grade-${r.i}`} className="field" value={r.expected_grade || ""} placeholder="Pilih" options={gradeOptions} onValueChange={(v) => ubahBaris(r.i, { expected_grade: v })} />
-                : <span data-testid={`po-item-grade-${r.i}`}>{r.expected_grade || "—"}</span>) },
+              { key: "disc", header: "Diskon, %", align: "right", lebar: 90, render: (r) => (
+                <DecimalInput data-testid={`po-item-disc-${r.i}`} aria-label={`Diskon ${r.p?.name || r.p?.sku || ""}`} min="0" max="100" placeholder="0" disabled={!pricing.allowItem} value={pricing.allowItem ? r.discount_percent || "" : 0}
+                  onChange={(v) => ubahBaris(r.i, { discount_percent: parseDecimal(v) || 0, diskonDiketik: true })} />) },
+              { key: "grade", header: "Grade", lebar: 150, render: (r) => (
+                <KNSelect data-testid={`po-item-grade-${r.i}`} className="field" value={r.expected_grade || ""} placeholder="Pilih" options={gradeOptions} onValueChange={(v) => ubahBaris(r.i, { expected_grade: v })} />) },
               { key: "total", header: "Subtotal", align: "right", lebar: 130, render: (r) => {
                 if (isMasked(r.price)) return <b data-testid={`po-item-linetotal-${r.i}`}>{r.price}</b>;
                 const sub = round2(num(r.price) * num(r.quantity));   // KN-D19
@@ -285,11 +298,11 @@ export default function POCreateForm({
               <Isian label="Diskon pesanan, %"><DecimalInput data-testid="order-discount-input" min="0" max="100" placeholder="0" disabled={!pricing.allowOrder} className="field text-right"
                 title={pricing.allowOrder ? undefined : "Diskon pesanan dimatikan di Pengaturan Pembelian"} value={pricing.allowOrder ? formData.order_discount_percent : 0}
                 onChange={(v) => setFormData({ ...formData, order_discount_percent: parseDecimal(v) || 0 })} /></Isian>
-              <Isian label="PPN"><KNSelect data-testid="po-tax-mode-select" value={formData.tax_mode || ""} onValueChange={(v) => setFormData({ ...formData, tax_mode: v })} className="field"
+              <Isian label="PPN"><KNSelect data-testid="po-tax-mode-select" value={formData.tax_mode || ""} onValueChange={(v) => pilihPpn({ tax_mode: v })} className="field"
                 options={[{ value: "", label: taxCfg.is_pkp ? `PPN ${formatDecimal(taxCfg.ppn_rate)}%, mengikuti pengaturan` : "Tanpa PPN (bukan PKP)" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
               {!pricing.noTax && <Isian label="Harga dari pemasok"><KNSelect data-testid="po-price-incl" className="field" value={formData.price_includes_ppn === true ? "yes" : formData.price_includes_ppn === false ? "no" : ""}
-                onValueChange={(v) => setFormData({ ...formData, price_includes_ppn: v === "" ? null : v === "yes" })}
-                options={[{ value: "", label: "Ikut pengaturan" }, { value: "no", label: "Belum termasuk PPN" }, { value: "yes", label: "Sudah termasuk PPN" }]} /></Isian>}
+                onValueChange={(v) => pilihPpn({ price_includes_ppn: v === "yes", ppnDipilih: true })}
+                options={[...(typeof formData.price_includes_ppn === "boolean" ? [] : [{ value: "", label: "Ikut pengaturan" }]), { value: "no", label: "Belum termasuk PPN" }, { value: "yes", label: "Sudah termasuk PPN" }]} /></Isian>}
             </div>
             <Bagian judul="Perkiraan total" testId="po-pricing-summary"><DaftarNilai kolom={1} isi={ringkas} /></Bagian>
           </div>

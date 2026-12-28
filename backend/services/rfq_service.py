@@ -209,7 +209,8 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     _pr_doc = (await db.purchase_requisitions.find_one({"id": rfq["pr_id"]}, {"_id": 0})
                if rfq.get("pr_id") else None)
     penawar = next((x for x in rfq.get("suppliers") or [] if x.get("supplier_id") == supplier_id), {})
-    ppn = isi["price_includes_ppn"] if isi.get("price_includes_ppn") is not None else harga_beli.dasar_ppn(penawar)   # harga dan dasar PPN-nya satu penawaran
+    ppn = harga_beli.dasar_ppn(penawar)   # harga dan dasar PPN-nya satu penawaran; yang tidak menyebutnya ditanyakan saat menetapkan
+    ppn = isi.get("price_includes_ppn") if ppn is None else ppn
     isian = [{"product_id": ln["product_id"], "quantity": float(ln["quantity"]), "unit": ln.get("unit") or "",
               "harga_tetap": {"source": "rfq", "price": float(ln["price"]), "discount_percent": 0, "termasuk_ppn": ppn, "kalimat": "Harga penawaran yang dimenangkan"},
               "qty_rolls": ln.get("qty_rolls"), **{k: ln[k] for k in ("unit_factor", "unit_factor_to") if ln.get(k)}} for ln in lines]

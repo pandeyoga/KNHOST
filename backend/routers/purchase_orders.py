@@ -490,7 +490,7 @@ async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_i
     return {**{k: src[k] for k in ("price", "unit", "source", "source_price", "source_unit", "source_ref", "contract_id", "contract_number", "blanket_id",
                                    "blanket_number", "blanket_unit", "blanket_remaining", "supplier_item_id", "supplier_sku", "supplier_item_name", "expected_grade",
                                    "discount_percent", "price_includes_ppn", "source_includes_ppn", "payment_term_code", "lead_time_days", "moq", "moq_unit", "below_moq", "explain")},
-            "source_label": harga_beli.SUMBER.get(src["source"], ""),
+            "source_label": harga_beli.SUMBER.get(src["source"], ""), "ppn_default": src["ppn_bawaan"],
             "note": "" if src["price"] > 0 or not supplier_id else harga_beli.pesan_belum_ada(src, prod),
             "open_requests": await permintaan_disetujui([product_id], eid)}
 

@@ -4,17 +4,18 @@
  * disebut supaya dipilih. Baris yang sudah ada barangnya datang selalu mengikuti PO (terkunci di formulir dan di server).
  */
 import { formatCurrency, formatDate, formatDecimal, isMasked } from "../../../utils/formatters";
+import { teksPpn } from "./hargaBeli";
 
 /** Isian formulir revisi dari isi PO. */
 export const isianRevisi = (po) => ({
   supplierId: po.supplier_id || "", supplierName: po.supplier_name || "", supplierContact: po.supplier_contact || "",
   siteId: po.ship_to_site_id || "", eta: String(po.expected_delivery_date || "").slice(0, 10), notes: po.notes || "",
-  orderDisc: isMasked(po.order_discount_percent) ? 0 : Number(po.order_discount_percent || 0), taxMode: po.tax_mode || "", termin: po.payment_term_code || "", hargaPpn: po.price_includes_ppn === true ? "yes" : po.price_includes_ppn === false ? "no" : "",
+  orderDisc: isMasked(po.order_discount_percent) ? 0 : Number(po.order_discount_percent || 0), taxMode: po.tax_mode || "", termin: po.payment_term_code || "", hargaPpn: teksPpn(po.price_includes_ppn ?? ({ included: true, excluded: false }[po.ppn_mode])),
   items: (po.items || []).map((it) => ({
     product_id: it.product_id, sku: it.sku, product_name: it.product_name, quantity: Number(it.quantity || 0), unit: it.unit || "meter",
     price: isMasked(it.price) ? it.price : Number(it.price || 0),
     discount_percent: isMasked(it.discount_percent) ? it.discount_percent : Number(it.discount_percent || 0),
-    received_qty: Number(it.received_qty || 0),
+    received_qty: Number(it.received_qty || 0), ...(it.price_source ? { price_source: it.price_source } : {}),
   })),
 });
 

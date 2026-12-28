@@ -28,6 +28,7 @@ import PemilikBarang, { usePemilikBarang } from "../../components/PemilikBarang"
 import { FULFILLMENT_OPTIONS } from "./supplier-items/supplierItemsApi";
 import ProductSelect from "../../components/ProductSelect";
 import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
+import { tunjukIsian } from "../../hooks/useFocusDoc";
 
 export default function PrCreateModal({ open = true, warehouses, suppliers, selectedEntity, onCancel, onCreated }) {
   const [lines, setLines] = useState([]);
@@ -57,8 +58,6 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
     } catch (e) { setErr(apiErrorText(e, "Warna lain dari artikel ini gagal dimuat. Pilih artikelnya lagi.")); }
   };
   const colorOptions = useMemo(() => colorOptionsOf(varian), [varian]);
-  const [bawaan, setBawaan] = useState(0);
-  useEffect(() => { axios.get(`${API}/settings/effective`).then((r) => setBawaan(Number(r.data?.inventory?.reorder?.jumlah_bawaan) || 0)).catch(() => {}); }, []);
   // Barang yang sudah diminta dan belum dibeli disebut begitu dipilih, supaya tidak diminta dua kali.
   const [sudah, setSudah] = useState({});
   const niat = useIntentKey("permintaan-beli");
@@ -66,7 +65,10 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
   useEffect(() => {
     if (!lineKey) { setEligible(null); return; }
     axios.get(`${API}/purchase-requisitions/eligible-suppliers`, { params: { product_ids: lineKey } })
-      .then((r) => { setEligible(r.data); setSudah(r.data?.open_requests || {}); }).catch(() => setEligible(null));
+      .then((r) => { setEligible(r.data); setSudah(r.data?.open_requests || {});
+        // Jumlah sekali pesan yang berlaku dihitung server (`services/titik_pesan.py`, sama dengan Saran Beli); yang sudah diketik tidak ditimpa.
+        setLines((ls) => ls.map((l) => (l.quantity === null ? { ...l, quantity: Number(r.data?.order_qty?.[l.product_id]) || "" } : l))); })
+      .catch(() => { setEligible(null); setLines((ls) => ls.map((l) => (l.quantity === null ? { ...l, quantity: "" } : l))); });
   }, [lineKey]);
   const supplierChoices = useMemo(() => {
     if (!eligible || showAllSup) return suppliers;
@@ -91,7 +93,7 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
       product_id: p.id, sku: p.sku, product_name: p.name, supplier_alias: p.supplier_alias,
       kn_color: p.color_name || p.variant_attrs?.color || "",
       // PP-07 — jumlah bawaan sama dengan Saran Beli; harganya dikosongkan supaya dihitung dari pemasoknya (dulu terisi harga jual).
-      quantity: Number(jumlahPesan(p, bawaan)) || "", unit: p.base_unit || "", est_price: "",
+      quantity: null, unit: p.base_unit || "", est_price: "",
       fulfillment_mode: "purchase",
     }]);
     setPickProduct(""); setPickArticle(null); setVarian([]); setErr("");
@@ -101,6 +103,8 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
 
   async function submit() {
     if (lines.length === 0) { setErr("Tambahkan minimal satu barang."); return; }
+    const kosong = lines.findIndex((l) => !(Number(l.quantity) > 0));
+    if (kosong >= 0) { setErr(`Isi jumlah ${lines[kosong].sku || lines[kosong].product_name}, atau hapus barisnya.`); tunjukIsian(`pr-qty-${kosong}`); return; }
     if (!siteId) { setErr("Pilih lokasi kirim."); return; }
     if (pemilik.kurang) { setErr("Pilih dulu permintaan ini untuk PT mana."); return; }
     setBusy(true); setErr("");
@@ -214,9 +218,6 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
     </FormModal>
   );
 }
-
-/** Jumlah sekali pesan yang berlaku: milik barangnya bila ia punya titik pesan sendiri, selain itu bawaan PT (`services/titik_pesan.py`). */
-const jumlahPesan = (p, bawaan) => (p.titik_pesan_sendiri || (Number(p.reorder_point) || 0) !== 300 || (Number(p.reorder_qty) || 0) !== 500 ? Number(p.reorder_qty) || bawaan : bawaan);
 
 /** Opsi warna (varian) dari artikel terpilih: warna KN + warna versi supplier. */
 function colorOptionsOf(varian) {

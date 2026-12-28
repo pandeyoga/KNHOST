@@ -126,7 +126,11 @@ async def eligible_suppliers(request: Request, product_ids: str = Query("")) -> 
     for pt in resolve_scope_ids(await entity_ctx(request), None) if pids else []:
         for t in await src.permintaan_disetujui(pids, pt, status=svc.OPEN_PR_STATUSES):
             sudah.setdefault(t["product_id"], []).append(t)
-    return {"by_product": by_product, "common": common, "open_requests": sudah}
+    # Jumlah sekali pesan yang berlaku, dari hitungan yang sama dengan Saran Beli; form mengisinya selama jumlahnya belum diketik.
+    from services import titik_pesan as _tp
+    bawaan = await _tp.bawaan((await entity_ctx(request)).active_entity_id) if pids else (0.0, 0.0)
+    pesan = {p["id"]: _tp.berlaku(p, bawaan)[1] async for p in db.products.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, **_tp.KOLOM})} if pids else {}
+    return {"by_product": by_product, "common": common, "open_requests": sudah, "order_qty": pesan}
 
 
 @router.post("/purchase-requisitions")

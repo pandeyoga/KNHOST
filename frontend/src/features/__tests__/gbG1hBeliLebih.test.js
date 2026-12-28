@@ -60,7 +60,7 @@ const PEMASOK = [{ id: "s1", name: "Pemenang" }];
 const jawabPembelian = (u) => (u.endsWith("/suppliers") ? PEMASOK
   : u.endsWith("/resolve-sourcing") ? { price: 9000, unit: "yard", source: "contract", source_label: "kontrak harga", contract_number: "SCT-1", open_requests: [] }
     : u.endsWith("/payment-terms") ? [] : {
-      lines: [{ line_no: 1, product_id: "p1", product_name: "Kain", quantity: 100, unit: "yard", fulfillment_mode: "purchase", remaining_qty: 100, realizations: [] }], summary: {} });
+      lines: [{ line_no: 1, product_id: "p1", product_name: "Kain", quantity: 100, unit: "yard", fulfillment_mode: "purchase", remaining_qty: 100, realizations: [] }], summary: {}, order_qty: { p1: 100 } });
 
 beforeEach(() => {
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });

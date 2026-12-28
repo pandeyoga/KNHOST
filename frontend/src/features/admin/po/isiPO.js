@@ -4,7 +4,7 @@ import { isMasked } from "../../../utils/formatters";
 
 export const formKosong = () => ({
   supplier_id: "", supplier_name: "", supplier_contact: "", warehouse_id: "", ship_to_site_id: "", items: [], expected_delivery_date: "", notes: "",
-  order_discount_percent: 0, tax_mode: "", payment_term_code: "", price_includes_ppn: null,
+  order_discount_percent: 0, tax_mode: "", payment_term_code: "", price_includes_ppn: null, ppnDipilih: false,   // belum dipilih orang: ikut sumber harganya
   budget_dimension: "account", budget_key: "",   // R6.3 — tag anggaran (opsional)
 });
 
@@ -35,17 +35,36 @@ export function dariPermintaan(prs, pilih = {}) {
     permintaan: prs.map((p) => ({ id: p.id, number: p.number })) };
 }
 
+/** "Penuhi permintaan itu": barang permintaannya ditambahkan ke isi form. Barang yang sudah diketik tetap, dan yang sama ditautkan ke
+    permintaannya dengan jumlah dan harga ketikannya; satuannya beda = mengikuti permintaannya, dan disebut di barisnya. `isi` = `dariPermintaan`. */
+export function gabungPermintaan(form, isi) {
+  const minta = Object.fromEntries(isi.items.map((i) => [i.product_id, i])), sudah = new Set();
+  const lama = form.items.map((i) => {
+    const m = minta[i.product_id];
+    if (!m) return i;
+    sudah.add(i.product_id);
+    const taut = { pr: [...(i.pr || []), ...m.pr], sisa: Math.round(((i.sisa || 0) + m.sisa) * 1000) / 1000, satuanBeda: i.satuanBeda || m.satuanBeda, perkiraan: i.perkiraan || m.perkiraan };
+    return (i.unit || "") === (m.unit || "") ? { ...i, ...taut }
+      : { ...i, ...taut, unit: m.unit, quantity: m.quantity, price: "", diketik: false, asal: null, unit_factor: m.unit_factor, unit_factor_to: m.unit_factor_to, dulu: `${i.quantity} ${i.unit}` };
+  });
+  return { ...form, items: [...lama, ...isi.items.filter((i) => !sudah.has(i.product_id))], permintaan: [...(form.permintaan || []), ...isi.permintaan],
+    supplier_id: form.supplier_id || isi.supplier_id, supplier_name: form.supplier_name || isi.supplier_name, ship_to_site_id: form.ship_to_site_id || isi.ship_to_site_id,
+    expected_delivery_date: form.expected_delivery_date || isi.expected_delivery_date };
+}
+
 const KOLOM = ["product_id", "quantity", "unit", "price", "discount_percent", "expected_grade", "qty_rolls", "unit_factor", "unit_factor_to", "inspection_requested"];
-const baris = (it) => ({ ...Object.fromEntries(KOLOM.filter((k) => it[k] !== undefined).map((k) => [k, it[k]])),
-  quantity: parseDecimal(it.quantity) || 0, discount_percent: Number(it.discount_percent) || 0,
-  price: isMasked(it.price) ? 0 : parseDecimal(it.price) || 0,   // yang tidak tampil untuk akun ini diisi server
-  ...(it.unit_factor ? {} : { unit_factor: null }) });
+const baris = (it) => {
+  const tertutup = isMasked(it.price);   // tidak tampil untuk akun ini: harga dan diskonnya dicari server bersama, kecuali diskonnya diketik
+  const { discount_percent: _d, ...isi } = Object.fromEntries(KOLOM.filter((k) => it[k] !== undefined).map((k) => [k, it[k]]));
+  return { ...isi, quantity: parseDecimal(it.quantity) || 0, price: tertutup ? 0 : parseDecimal(it.price) || 0,
+    ...((tertutup || isMasked(it.discount_percent)) && !it.diskonDiketik ? {} : { discount_percent: Number(it.discount_percent) || 0 }), ...(it.unit_factor ? {} : { unit_factor: null }) };
+};
 
 /** Isi form → isi permintaan ke server; `pr_refs` ada bila PO-nya memenuhi permintaan. */
 export function kirimanPO(form) {
-  const { permintaan, items, ...kepala } = form;
+  const { permintaan, items, ppnDipilih: _p, ...kepala } = form;
   const isi = { ...kepala, items: items.map(baris) };
-  if (!permintaan?.length) return isi;
+  if (!permintaan?.length || !items.some((it) => it.pr?.length)) return isi;
   const nomor = {};
   items.forEach((it) => (it.pr || []).forEach((p) => { (nomor[p.pr_id] = nomor[p.pr_id] || []).push(p.line_no); }));
   delete isi.supplier_name; delete isi.supplier_contact;

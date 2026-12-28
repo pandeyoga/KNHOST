@@ -22,6 +22,8 @@ import StatusBadge from "../../components/StatusBadge";
 import { DaftarNilai, Isian, Samping } from "./daftarBagian";
 import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 import useIntentKey from "../../hooks/useIntentKey";
+import { tunjukIsian } from "../../hooks/useFocusDoc";
+import { PILIHAN_PPN, teksPpn } from "../admin/po/hargaBeli";
 
 export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged }) {
   const [rfq, setRfq] = useState(null);
@@ -30,13 +32,12 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
   const [err, setErr] = useState("");
   const lebih = useAlasanLebih();
   const jalur = useAlasanLebih("ALASAN_JALUR");            // penawaran tanpa permintaan, untuk barang yang biasanya dimakloon
-  const terpisah = useAlasanLebih("PERMINTAAN_TERBUKA");   // PP-07 — barangnya sudah diminta lewat permintaan lain
   const [lewatOk, setLewatOk] = useState(null);             // penawaran yang masa berlakunya lewat: kalimat servernya, menunggu dipastikan
   const [hargaPpn, setHargaPpn] = useState("");
   const niat = useIntentKey("pemenang");
   const [quoteFor, setQuoteFor] = useState(null);   // supplier_id being quoted
   const [quoteLines, setQuoteLines] = useState({}); // line_id -> price
-  const [quoteMeta, setQuoteMeta] = useState({ lead_time_days: "", valid_until: "" });
+  const [quoteMeta, setQuoteMeta] = useState({ lead_time_days: "", valid_until: "", ppn: "" });
   const [awardMode, setAwardMode] = useState("full");
   const [fullSupplier, setFullSupplier] = useState("");
   const [lineAwards, setLineAwards] = useState({}); // line_id -> supplier_id
@@ -69,7 +70,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
   function openQuote(sup) {
     setQuoteFor(sup.supplier_id);
     setQuoteLines((sup.lines || []).reduce((a, l) => ({ ...a, [l.line_id]: l.price || "" }), {}));
-    setQuoteMeta({ lead_time_days: sup.lead_time_days || "", valid_until: sup.valid_until || "" });
+    setQuoteMeta({ lead_time_days: sup.lead_time_days || "", valid_until: sup.valid_until || "", ppn: teksPpn(sup.price_includes_ppn) });
   }
 
   async function action(fn, okMsg) {
@@ -79,12 +80,13 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
       const d = e?.response?.data?.detail;
       if (d?.code === "PENAWARAN_LEWAT") { setLewatOk(d.message); return; }
       if (d?.code === "PENAWARAN_BERUBAH") await load();
-      setErr(([terpisah, jalur].find((a) => a.kode === d?.code) || lebih).galat(e, "Tindakan gagal."));
+      setErr((jalur.menangani(d?.code) ? jalur : lebih).galat(e, "Tindakan gagal."));
     }
     finally { setBusy(false); }
   }
 
   async function submitQuote() {
+    if (!quoteMeta.ppn) { setErr("Pilih dulu harga penawarannya sudah termasuk PPN atau belum."); tunjukIsian("rfq-quote-price-incl"); return; }
     const lama = Object.fromEntries(((rfq.suppliers || []).find((s) => s.supplier_id === quoteFor)?.lines || []).map((l) => [l.line_id, l]));
     const lines = (rfq.items || []).map((it) => {
       const harga = quoteLines[it.line_id];
@@ -94,7 +96,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
     await action(async () => {
       await axios.post(`${API}/rfqs/${rfqId}/quote`, {
         supplier_id: quoteFor, lines,
-        lead_time_days: Number(quoteMeta.lead_time_days || 0), valid_until: quoteMeta.valid_until || "",
+        lead_time_days: Number(quoteMeta.lead_time_days || 0), valid_until: quoteMeta.valid_until || "", ...(quoteMeta.ppn ? { price_includes_ppn: quoteMeta.ppn === "yes" } : {}),
       });
       setQuoteFor(null);
     }, "Penawaran tersimpan.");
@@ -113,10 +115,10 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
       ? { mode: "full", full_supplier_id: fullSupplier }
       : { mode: "line", line_awards: (rfq.items || []).map((it) => ({ line_id: it.line_id, supplier_id: lineAwards[it.line_id] })) };
     // `seen` = penawaran yang sedang tampil: diubah orang lain di selanya → ditolak dan dimuat ulang, bukan menjadi PO dengan harga lain.
-    const isi = { ...body, over_reason: lebih.kirim, ...(terpisah.kirim ? { separate_reason: terpisah.kirim } : {}), ...(jalur.kirim ? { route_reason: jalur.kirim } : {}), ...(hargaPpn ? { price_includes_ppn: hargaPpn === "yes" } : {}),
+    const isi = { ...body, over_reason: lebih.kirim, ...(jalur.kirim ? { route_reason: jalur.kirim } : {}), ...(hargaPpn ? { price_includes_ppn: hargaPpn === "yes" } : {}),
       ...(lewat === true ? { accept_expired: true } : {}), seen: Object.fromEntries((rfq.suppliers || []).filter((s) => s.quoted_at).map((s) => [s.supplier_id, s.quoted_at])) };
     setLewatOk(null);
-    await action(async () => { await niat.send(isi, (kunci) => axios.post(`${API}/rfqs/${rfqId}/award`, isi, { headers: { "Idempotency-Key": kunci } })); [lebih, terpisah, jalur].forEach((a) => a.kosongkan()); },
+    await action(async () => { await niat.send(isi, (kunci) => axios.post(`${API}/rfqs/${rfqId}/award`, isi, { headers: { "Idempotency-Key": kunci } })); [lebih, jalur].forEach((a) => a.kosongkan()); },
       "Pemenang dipilih, PO dibuat.");
   }
 
@@ -130,6 +132,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
 
   const pemasok = rfq.suppliers || [];
   const quotedSuppliers = pemasok.filter((s) => s.quote_status === "quoted");
+  const belumDisebut = quotedSuppliers.filter((s) => typeof s.price_includes_ppn !== "boolean");   // penawaran lama yang tidak menyebut dasar PPN-nya
   const lowest = compare?.lowest_per_line || {};
   const priceMap = compare?.price_map || {};
   const totalDari = (id) => compare?.suppliers?.find((x) => x.supplier_id === id)?.total;
@@ -180,6 +183,8 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
               columns={[
                 { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 260 },
                 { key: "tawar", header: "Penawaran", mobile: "subtitle", render: (s) => (s.quote_status === "quoted" ? "Sudah masuk" : "Belum masuk") },
+                { key: "ppn", header: "Harganya", mobile: "subtitle", render: (s) => (s.quote_status !== "quoted" ? "—" : <span data-testid={`rfq-ppn-${s.supplier_id}`}>{
+                  PILIHAN_PPN.find((x) => x.value === teksPpn(s.price_includes_ppn))?.label || "Ikut pengaturan PPN"}</span>) },
                 { key: "sampai", header: "Berlaku sampai", mobile: "subtitle", render: (s) => (s.valid_until ? <Samping perlu={s.valid_until.slice(0, 10) < todayWib()} testId={`rfq-valid-${s.supplier_id}`}>
                   {formatDate(s.valid_until)}{s.valid_until.slice(0, 10) < todayWib() ? ", sudah lewat" : ""}</Samping> : "—") },
                 { key: "lead", header: "Lama kirim", align: "right", mobile: "subtitle", render: (s) => (s.quote_status === "quoted" ? `${s.lead_time_days || 0} hari` : "—") },
@@ -211,10 +216,9 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
                       .map((s) => ({ value: s.supplier_id, label: `${s.supplier_name}, ${formatCurrency(priceMap[s.supplier_id][it.line_id])}` }))} />
                 </Isian>
               ))}
-              <Isian label="Harga penawaran"><KNSelect data-testid="rfq-award-price-incl" className="field" value={hargaPpn} onValueChange={setHargaPpn}
-                options={[{ value: "", label: "Ikut pengaturan PPN" }, { value: "no", label: "Belum termasuk PPN" }, { value: "yes", label: "Sudah termasuk PPN" }]} /></Isian>
+              {belumDisebut.length > 0 && <Isian label={`Harga penawaran ${belumDisebut.map((s) => s.supplier_name).join(", ")}`}><KNSelect data-testid="rfq-award-price-incl" className="field" value={hargaPpn} onValueChange={setHargaPpn}
+                options={[{ value: "", label: "Ikut pengaturan PPN" }, ...PILIHAN_PPN]} /></Isian>}
               <AlasanLebih lebih={lebih} testId="rfq-award-over-reason" />
-              <AlasanLebih lebih={terpisah} testId="rfq-award-separate-reason" />
               <AlasanLebih lebih={jalur} testId="rfq-award-route-reason" />
               {lewatOk && (
                 <div className="notice-bar warning" data-testid="rfq-award-expired"><span className="min-w-0">{lewatOk}</span>
@@ -240,6 +244,8 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
             </Isian>
           ))}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Isian label="Harga di atas *" className="sm:col-span-2"><KNSelect data-testid="rfq-quote-price-incl" className="field" value={quoteMeta.ppn} placeholder="Sudah atau belum termasuk PPN"
+              onValueChange={(v) => setQuoteMeta((m) => ({ ...m, ppn: v }))} options={PILIHAN_PPN} /></Isian>
             <Isian label="Lama kirim (hari)">
               <input type="number" value={quoteMeta.lead_time_days} className="field text-right" data-testid="rfq-quote-lead"
                 onChange={(e) => setQuoteMeta((m) => ({ ...m, lead_time_days: e.target.value }))} /></Isian>

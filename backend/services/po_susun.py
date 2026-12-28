@@ -194,14 +194,16 @@ async def termin(kode: str, entity_id: str, *, supplier_id: str, baris: Iterable
     return hasil
 
 
-def harga_termasuk_ppn(pilihan: Optional[bool], baris: Iterable[Dict[str, Any]], induk: Optional[Dict[str, Any]], bawaan: bool) -> bool:
+def harga_termasuk_ppn(pilihan: Optional[bool], baris: Iterable[Dict[str, Any]], induk: Optional[Dict[str, Any]], bawaan: bool, tax_mode: str = "") -> bool:
     """Dasar PPN satu PO: yang dipilih orang → kontrak yang ditarik → dasar semua harganya bila sama → pengaturan PT. Baris yang dasarnya lain
-    dihitung ke sana oleh `rakit`, jadi nilainya tetap."""
+    dihitung ke sana oleh `rakit`, jadi nilainya tetap. PO tanpa PPN memakai harga tanpa PPN: PPN di harga lamanya tidak ikut dibayar."""
     if pilihan is not None:
         return pilihan
     if induk:
         dari_kontrak = harga_beli.dasar_ppn(induk)
         return bawaan if dari_kontrak is None else dari_kontrak
+    if (tax_mode or "").strip().lower() == "non_ppn":
+        return False
     tanda = [(b.get("_ikut") or {}).get("termasuk_ppn") for b in baris]
     return harga_beli.pilih_dasar([bawaan if t is None else t for t in tanda], bawaan)
 
@@ -246,7 +248,7 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
     from role_registry import role_label
     satu_termin = await termin(kode_termin, entity_id, supplier_id=pemasok["id"], baris=baris, induk=induk)
     at = await harga_beli.aturan(entity_id)
-    ppn_termasuk = harga_termasuk_ppn(termasuk_ppn, baris, induk, at["termasuk_ppn"])
+    ppn_termasuk = harga_termasuk_ppn(termasuk_ppn, baris, induk, at["termasuk_ppn"], tax_mode)
     disamakan = samakan_ppn(baris, ppn_termasuk, at["faktor"])
     datang = perkiraan_datang(tanggal, baris, pemasok)
     peringatan = [f"{b['sku']}: jumlahnya di bawah pesanan paling sedikit {b['_ikut']['moq']:g} {b['_ikut']['moq_unit']}. Pastikan dulu ke pemasoknya."

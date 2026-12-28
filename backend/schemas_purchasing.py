@@ -465,7 +465,7 @@ class RFQAward(BaseModel):
     full_supplier_id: str = ""        # bila mode=full
     line_awards: List[RFQLineAward] = []  # bila mode=line
     over_reason: str = ""             # G7-T3 — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
-    price_includes_ppn: Optional[bool] = None   # PP-07 — None = menurut penawarannya; diisi = membetulkannya saat menetapkan
+    price_includes_ppn: Optional[bool] = None   # PP-07 — untuk penawaran yang tidak menyebut dasar PPN-nya; None = pengaturan PT
     route_reason: str = Field("", max_length=300)
     accept_expired: bool = False      # penawaran yang masa berlakunya lewat sudah dipastikan ke pemasoknya
     seen: Dict[str, str] = {}         # pemasok → `quoted_at` penawaran yang tampil di layar penetapnya

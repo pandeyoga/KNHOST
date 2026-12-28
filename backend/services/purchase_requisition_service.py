@@ -80,7 +80,7 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
         est_price = round(float(getattr(it, "est_price", 0) or 0), 2)
         qty = float(getattr(it, "quantity", 0) or 0)
         if qty <= 0:
-            raise ValueError("Quantity item harus > 0")
+            raise ValueError("Isi jumlah tiap barangnya, lebih dari 0.")
         sku = ""
         name = (getattr(it, "description", "") or "").strip()
         prod: Dict[str, Any] = {}

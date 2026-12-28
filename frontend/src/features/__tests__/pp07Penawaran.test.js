@@ -56,13 +56,21 @@ test("penawaran diubah orang lain: dimuat ulang", async () => {
   expect(document.body.textContent).toContain("baru saja diubah Ani");
 });
 
-test("barang yang sudah diminta dan barang yang biasanya dimakloon: alasannya diisi di sini", async () => {
-  mockApi.post.mockRejectedValueOnce(tolak("PERMINTAAN_TERBUKA", "PR-1 belum dibeli.")).mockRejectedValueOnce(tolak("ALASAN_JALUR", "rute utama K-1 adalah makloon"));
-  await klik("rfq-award-submit");
-  await isi("rfq-award-separate-reason-isi", "contoh toko");
+test("barang yang biasanya dimakloon: alasannya diisi di sini; penawaran lama yang tidak menyebut PPN ditanyakan", async () => {
+  mockApi.post.mockRejectedValueOnce(tolak("ALASAN_JALUR", "rute utama K-1 adalah makloon"));
   await klik("rfq-award-submit");
   await isi("rfq-award-route-reason-isi", "makloon penuh");
   await isi("rfq-award-price-incl", "yes");
   await klik("rfq-award-submit");
-  expect(kiriman()[2]).toMatchObject({ separate_reason: "contoh toko", route_reason: "makloon penuh", price_includes_ppn: true });
+  expect(kiriman()[1]).toMatchObject({ route_reason: "makloon penuh", price_includes_ppn: true });
+});
+
+test("penawaran menyebut harganya sudah termasuk PPN atau belum, dan ikut tersimpan", async () => {
+  await klik("rfq-quote-btn-s1");
+  await klik("rfq-quote-save");
+  expect(document.body.textContent).toContain("sudah termasuk PPN atau belum");
+  expect(mockApi.post).not.toHaveBeenCalled();
+  await isi("rfq-quote-price-incl", "yes");
+  await klik("rfq-quote-save");
+  expect(mockApi.post.mock.calls[0]).toMatchObject(["/api/rfqs/r1/quote", { supplier_id: "s1", price_includes_ppn: true, lines: [{ line_id: "L1", price: 1000 }] }]);
 });

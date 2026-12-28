@@ -47,11 +47,13 @@ const CSV = [
 export default function BlanketPOView({ currentUser, selectedEntity }) {
   const [status, setStatus] = useState("");
   const [cari, setCari] = useState("");
+  const [ragu, setRagu] = useState(false);   // PP-07 — hanya kontrak yang harganya sama dengan harga jual dan belum dipastikan
   const [buat, setBuat] = useState(false);
   const [rinci, setRinci] = useState(null);
   const [notice, setNotice] = useState("");
   const [galat, setGalat] = useState("");
-  const h = useDaftarBerstatus("/purchase-orders/blanket", { params: cakupan(selectedEntity), status, search: cari });
+  const h = useDaftarBerstatus("/purchase-orders/blanket", { params: { ...cakupan(selectedEntity), ...(ragu ? { harga_ragu: true } : {}) }, status, search: cari });
+  const perluPasti = Number(h.raw?.harga_ragu || 0);
   useEffect(() => { setRinci(null); }, [selectedEntity]);
   const bolehBuat = can(currentUser?.permissions, "purchase_order", "create");   // POST /purchase-orders/blanket
   const semua = STATUS.reduce((n, [k]) => n + h.jumlah(k), 0);
@@ -63,6 +65,12 @@ export default function BlanketPOView({ currentUser, selectedEntity }) {
       <PageHeader title="Kontrak Pembelian" testId="blanket-title" help={BANTUAN} />
       <MetricRow testId="blanket-angka" items={[kartu("", "Semua kontrak"), kartu("active", "Aktif"), kartu("exhausted", "Habis"),
         kartu("expired", "Lewat masa berlaku")]} />
+      {(perluPasti > 0 || ragu) && (
+        <div className="notice-bar warning" data-testid="blanket-harga-ragu"><span className="min-w-0">{perluPasti > 0
+          ? `Harga beli di ${perluPasti} kontrak sama persis dengan harga jual barangnya, jadi belum dipakai di PO mana pun. Buka kontraknya, lalu pastikan harganya.`
+          : "Semua harga kontrak sudah dipastikan."}</span>
+          <Button kecil testId="blanket-harga-ragu-tampil" onClick={() => setRagu(!ragu)}>{ragu ? "Tampilkan semua kontrak" : "Tampilkan kontraknya"}</Button></div>
+      )}
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="blanket-notice" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="blanket-error" />
       <ListToolbar testId="blanket-toolbar" count={`${h.total} kontrak`}
@@ -73,7 +81,7 @@ export default function BlanketPOView({ currentUser, selectedEntity }) {
       </ListToolbar>
       <ResponsiveTable testId="blanket-list" what="kontrak pembelian" rows={h.items} columns={KOLOM} loading={h.loading} error={h.error} onRetry={h.refresh}
         onRowClick={(b) => setRinci(b.id)} activeKey={rinci} rowTestId={(b) => `blanket-row-${b.id}`}
-        filtered={Boolean(cari || status)} onReset={() => { setCari(""); setStatus(""); }}
+        filtered={Boolean(cari || status || ragu)} onReset={() => { setCari(""); setStatus(""); setRagu(false); }}
         empty="Belum ada kontrak. Buat kontrak untuk mengunci harga dan jumlah dengan pemasok."
         footer={<PaginationBar testId="blanket-pager" label="kontrak" {...propHalaman(h)}
           exportConfig={{ filename: "kontrak-pembelian", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
