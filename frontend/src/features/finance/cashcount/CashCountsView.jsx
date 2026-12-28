@@ -186,7 +186,7 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
       <PageHeader icon={Calculator} title="Opname Kas" help={TEKS_BANTU} testId="opk-header" />
       <EntityScopeBanner testId="opk-scope" />
       <FocusNotice {...fokus} testId="opk-focus-notice" />
-      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="opk-error" />
+      <ErrorNotice message={rinci ? "" : err} onDismiss={() => setErr("")} testId="opk-error" />
       <ListToolbar testId="opk-toolbar"
         count={paged.total > 0 ? <span data-testid="opk-count">{paged.total} opname</span> : null}
         actions={can(perms, "cash", "create") ? (
@@ -226,7 +226,7 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
               sort: [{ key: "dihitung_pada", dir: "desc" }] }} />) : null} />
 
       {rinci && (
-        <DetailPopup open onClose={() => setRinciId("")} testId="opk-detail" title={`Opname ${rinci.number || ""}`} subtitle={`${rinci.account_name} · ${jenisKas(rinci)}`}
+        <DetailPopup open onClose={() => setRinciId("")} error={err} onDismissError={() => setErr("")} testId="opk-detail" title={`Opname ${rinci.number || ""}`} subtitle={`${rinci.account_name} · ${jenisKas(rinci)}`}
           badges={<StatusOpname d={rinci} />}
           footer={<BarisAksi d={rinci} rincian aksi={aksiOpname(rinci, perms, currentUser)} mati={sibukId === rinci.id}
             onSetujui={() => { setRinciId(""); setSetujui(rinci); }} onTolak={() => tolak(rinci)} onBatal={() => batal(rinci)} onTeruskan={() => teruskan(rinci)} />}>

@@ -220,7 +220,7 @@ export default function CashHoldingsView({ currentUser = null }) {
       <PageHeader testId="cth-header" title="Titipan Sales" help={TEKS_BANTU} />
       <EntityScopeBanner testId="cth-scope" />
       <OkNotice message={msg} onDismiss={() => setMsg("")} testId="cth-msg" />
-      <ErrorNotice message={actErr} onDismiss={() => setActErr("")} testId="cth-action-error" />
+      <ErrorNotice message={buka ? "" : actErr} onDismiss={() => setActErr("")} testId="cth-action-error" />
 
       <MetricRow testId="cth-kpis" items={[
         { label: "Setoran menunggu diterima", value: formatCurrency(deps.amount_total || 0), testId: "cth-kpi-setoran",
@@ -260,7 +260,7 @@ export default function CashHoldingsView({ currentUser = null }) {
         <p className="text-fs-13 text-kn-text-2" data-testid="cth-deposits-more">Menampilkan {(deps.items || []).length} dari {deps.total} setoran. Cari nama sales untuk mempersempit.</p>)}
 
       {buka && (
-        <RincianSales key={`${buka.holder_user_id}-${muatKe}`} sales={buka} params={params} perms={currentUser?.permissions} onClose={() => setBuka(null)}
+        <RincianSales key={`${buka.holder_user_id}-${muatKe}`} sales={buka} params={params} perms={currentUser?.permissions} onClose={() => setBuka(null)} error={actErr} onDismissError={() => setActErr("")}
           setoran={(deps.items || []).filter((d) => d.holder_user_id === buka.holder_user_id)} tombolSetoran={tombolSetoran} alasan={alasan} />
       )}
 
@@ -286,7 +286,7 @@ export default function CashHoldingsView({ currentUser = null }) {
 }
 
 /** Rincian satu orang: setorannya yang menunggu diterima, lalu kwitansi tunai yang membentuk titipannya. */
-function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, onClose }) {
+function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, onClose, error, onDismissError }) {
   const [data, setData] = useState({ state: "loading", items: [], total: 0, error: "" });
   const [page, setPage] = useState(1);
   const muat = useCallback(async () => {
@@ -308,7 +308,7 @@ function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, on
     return out;
   };
   return (
-    <DetailPopup open onClose={onClose} testId="cth-detail" title={sales.nama} subtitle="Titipan tunai sales">
+    <DetailPopup open onClose={onClose} error={error} onDismissError={onDismissError} testId="cth-detail" title={sales.nama} subtitle="Titipan tunai sales">
       <div className="grid gap-4">
         {setoran.map((d) => (
           <section key={d.id} className="rounded-xl border border-kn-divider p-3" data-testid={`cth-rinci-setoran-${d.id}`}>

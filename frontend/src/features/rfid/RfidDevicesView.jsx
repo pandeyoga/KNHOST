@@ -230,7 +230,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
   return (
     <div data-testid="rfid-devices-view">
       {!embedded && <PageHeader icon={Wifi} testId="rfid-devices-head" title="Perangkat RFID" />}
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError(null)} testId="rfid-devices-error" />
+      <ErrorNotice message={buka ? "" : error} onRetry={load} onDismiss={() => setError(null)} testId="rfid-devices-error" />
       <OkNotice message={msg} onDismiss={() => setMsg("")} testId="rfid-devices-msg" />
       <MetricRow testId="rfid-dev-angka" items={[
         kartu("menyala", "Menyala", "Sinyal terakhir masih baru", "rfid-dev-online", "var(--kn-success-text)"),
@@ -258,7 +258,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
         filtered={!!(srch.q.trim() || jenis || saring || whId)} onReset={() => { srch.setQ(""); setJenis(""); setSaring(""); setWhId(""); }}
         empty={(srch.q.trim() || jenis || saring || whId) ? null : isAdmin ? "Belum ada perangkat. Pakai Buat perangkat bawaan untuk membuat gerbang tiap gudang sekaligus." : "Belum ada perangkat RFID terdaftar."} />
 
-      <DetailPopup open={!!buka} onClose={() => setBukaId("")} title={buka?.name || buka?.code || ""} subtitle={buka?.code} testId="rfid-device-rincian"
+      <DetailPopup open={!!buka} onClose={() => setBukaId("")} error={error} onDismissError={() => setError(null)} title={buka?.name || buka?.code || ""} subtitle={buka?.code} testId="rfid-device-rincian"
         maxWidth="max-w-2xl" badges={buka ? <LencanaKeadaan d={buka} /> : null} footer={buka ? aksi(buka) : null}>
         {buka ? (
           <Rincian isi={[["Jenis", jenisArah(buka)], ["Gudang", buka.warehouse_name || "Belum dipilih"], ["Letak", buka.location || "Belum diisi"],

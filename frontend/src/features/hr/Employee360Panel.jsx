@@ -30,6 +30,7 @@ export default function Employee360Panel({ employeeId, currentUser, onBack, onEd
   const [tab, setTab] = useState("attendance");
   const [slip, setSlip] = useState(null);
   const [dl, setDl] = useState("");
+  const [galatUnduh, setGalatUnduh] = useState("");
   const canManage = can(currentUser?.permissions, "hr", "update");   // Sisir gerbang peran (2026-10-20) — ubah karyawan
 
   useEffect(() => { load(); }, [employeeId]); // eslint-disable-line
@@ -41,14 +42,14 @@ export default function Employee360Panel({ employeeId, currentUser, onBack, onEd
   }
 
   async function downloadPayslip(slip) {
-    setDl(slip.id);
+    setDl(slip.id); setGalatUnduh("");
     try {
       const r = await axios.get(`${API}/hr/payslips/${slip.id}/pdf`, { responseType: "blob" });
       const url = URL.createObjectURL(r.data);
       const a = document.createElement("a");
       a.href = url; a.download = `slip-gaji-${slip.number || slip.period || slip.id}.pdf`;
       document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-    } catch (e) { onError?.("Gagal mengunduh slip gaji."); }
+    } catch (e) { setGalatUnduh("Slip gaji belum bisa diunduh. Coba lagi."); }
     finally { setDl(""); }
   }
 
@@ -156,7 +157,7 @@ export default function Employee360Panel({ employeeId, currentUser, onBack, onEd
         {pii && <div className="mt-4"><EmployeeTaxOpeningSection employee={data} currentUser={currentUser} /></div>}
       </DetailPopup>
 
-      <DetailPopup open={Boolean(slip)} onClose={() => setSlip(null)} testId="employee-360-slip" maxWidth="max-w-lg"
+      <DetailPopup open={Boolean(slip)} onClose={() => setSlip(null)} error={galatUnduh} onDismissError={() => setGalatUnduh("")} testId="employee-360-slip" maxWidth="max-w-lg"
         title={slip ? `Slip gaji ${periode(slip.period)}` : "Slip gaji"} subtitle={slip?.number || ""} badges={slip && <StatusGaji status={slip.status} />}
         actions={slip && <Button kecil icon={Download} sibuk={dl === slip.id} testId="employee-360-payslip-download" onClick={() => downloadPayslip(slip)}>Unduh slip PDF</Button>}>
         {slip && (

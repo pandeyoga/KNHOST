@@ -160,7 +160,7 @@ export default function ARReceiptsHistory({ refreshKey, selectedEntity, currentU
       testId: "ar-void-confirm",
     });
     if (reason === null) return;
-    setVoiding(r.id);
+    setVoiding(r.id); setError("");
     try {
       await axios.post(`${API}/ar-receipts/${r.id}/void`, null, { params: { reason } });
       await paged.refresh();
@@ -176,7 +176,7 @@ export default function ARReceiptsHistory({ refreshKey, selectedEntity, currentU
   const filtered = !!search.trim() || unverified;
   return (
     <section className="mt-4" data-testid="ar-receipts-history">
-      <ErrorNotice message={error} onDismiss={() => setError("")} testId="ar-history-action-error" />
+      <ErrorNotice message={rinci ? "" : error} onDismiss={() => setError("")} testId="ar-history-action-error" />
       <ListToolbar judul="Riwayat penerimaan" testId="ar-history-toolbar" count={paged.total > 0 ? `${paged.total} penerimaan` : ""} actions={
         <IconButton icon={paged.loading ? Loader2 : RefreshCw} label="Muat ulang" testId="ar-history-refresh" onClick={paged.refresh} />}>
         <SearchInput value={search} onChange={(v) => { setSearch(v); if (!v) setSorot(""); }} placeholder="Cari nomor kwitansi atau pelanggan" testId="ar-history-search" />
@@ -221,7 +221,7 @@ export default function ARReceiptsHistory({ refreshKey, selectedEntity, currentU
               sort: [{ key: "receipt_date", dir: "desc" }] }} />
         ) : null} />
       {rinci && (
-        <DetailPopup open onClose={() => setBuka("")} title={rinci.number} subtitle={rinci.customer_name} testId="ar-history-detail"
+        <DetailPopup open onClose={() => setBuka("")} error={error} onDismissError={() => setError("")} title={rinci.number} subtitle={rinci.customer_name} testId="ar-history-detail"
           badges={<LencanaKwitansi r={rinci} isCash={pm.isCash} />}>
           <RincianKwitansi r={rinci} pm={pm} perms={perms} currentUser={currentUser} canVoid={canVoid} voiding={voiding === rinci.id}
             onVoid={() => voidReceipt(rinci)} />

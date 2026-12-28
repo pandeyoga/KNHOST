@@ -29,7 +29,7 @@ import { askConfirm, askText } from "@/services/confirmService";
 const NO_MANAGE = "Peran Anda tidak diberi wewenang mengelola akun/peran ini.";
 
 export default function AccountList({ entities = [], currentUser, selectedEntity,
-  onChanged, onError, bantuan = null, muatUlang = null, versi = 0 }) {
+  onChanged, onError, error: galatAksi = "", onDismissError, bantuan = null, muatUlang = null, versi = 0 }) {
   const minimalSandi = useAturanSandi();
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
@@ -136,7 +136,7 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
   ], [entityName]);
 
   const act = async (fn, id, okMsg) => {
-    setBusy(id);
+    setBusy(id); onDismissError?.();
     try {
       const res = await fn(id);
       onChanged?.(typeof okMsg === "function" ? okMsg(res) : okMsg);
@@ -160,6 +160,7 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
       testId: "account-reset-pwd",
     });
     if (pwd === null) return;
+    onDismissError?.();
     if (pwd.length < minimalSandi) {
       onError?.(`Kata sandi baru minimal ${minimalSandi} karakter.`);
       return;
@@ -255,7 +256,7 @@ export default function AccountList({ entities = [], currentUser, selectedEntity
           </div>
         ) : null} />
 
-      <DetailPopup open={!!akun} onClose={() => setBuka("")} title={akun?.name || ""} subtitle={akun?.email || ""}
+      <DetailPopup open={!!akun} onClose={() => setBuka("")} error={galatAksi} onDismissError={onDismissError} title={akun?.name || ""} subtitle={akun?.email || ""}
         testId="account-rincian" maxWidth="max-w-xl" badges={akun ? statusAkun(akun) : null}
         footer={akun && (canEditUser || canDeactivateUser) ? (
           <>

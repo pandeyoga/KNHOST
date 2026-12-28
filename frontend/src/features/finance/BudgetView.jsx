@@ -147,6 +147,7 @@ export default function BudgetView({ selectedEntity, currentUser }) {
       confirmLabel: "Hapus Anggaran", danger: true, testId: "budget-delete-confirm",
     });
     if (reason === null) return;
+    setError("");
     try {
       await axios.delete(`${API}/finance/budgets/${row.id}`, { params: reason.trim() ? { reason: reason.trim() } : {} });
       setDetailRow(null); notify("Anggaran dihapus."); await load();
@@ -210,7 +211,7 @@ export default function BudgetView({ selectedEntity, currentUser }) {
         <BudgetFormModal open dimension={tab} keys={keys} busy={formBusy} error={formError}
           onSubmit={submitForm} onCancel={() => setShowForm(false)} />
       )}
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="budget-error" />
+      <ErrorNotice message={detailRow ? "" : error} onRetry={load} onDismiss={() => setError("")} testId="budget-error" />
       <OkNotice message={msg} onDismiss={() => setMsg("")} testId="budget-notice" />
       <BudgetRulesPanel rules={rules} isAdmin={canConfigRules} onSave={saveRules} defaultAccount={keys.default_po_account} />
       <AlertsStrip alerts={data?.alerts || []} dimension={tab} onStatus={setStatus} onDimension={gantiDimensi} />
@@ -241,7 +242,7 @@ export default function BudgetView({ selectedEntity, currentUser }) {
       )}
 
       {detailRow && (
-        <BudgetDetailModal row={detailRow} akhiran={`-${combined ? `${detailRow.entity_id}-` : ""}${detailRow.key}`} onClose={() => setDetailRow(null)}
+        <BudgetDetailModal row={detailRow} akhiran={`-${combined ? `${detailRow.entity_id}-` : ""}${detailRow.key}`} onClose={() => setDetailRow(null)} error={error} onDismissError={() => setError("")}
           onEdit={ubah} onHistory={riwayat} onDelete={removeBudget}
           lencana={<StatusBadge tone={STATUS_META[detailRow.status]?.tone} icon={STATUS_META[detailRow.status]?.icon} label={STATUS_META[detailRow.status]?.label || "Aman"} />} />
       )}

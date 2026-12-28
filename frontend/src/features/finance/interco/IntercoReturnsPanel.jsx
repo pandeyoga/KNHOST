@@ -51,7 +51,7 @@ const KOLOM = [
   { key: "fisik", header: "Barang fisik", wrap: true, render: (r) => <span className={r.status === "approved" ? "text-kn-warning-text" : ""}>{barangFisik(r)}</span> },
 ];
 
-export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, canCancelApproved = false, canChangeRolls = false, activeEntityId, onApprove, onTask, onCancel, onChanged,
+export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, canCancelApproved = false, canChangeRolls = false, activeEntityId, onApprove, onTask, onCancel, onChanged, error = "", onDismissError,
   onRollsChanged, focusId = "", loading = false }) {
   const [buka, setBuka] = useState("");
   const [askCancel, setAskCancel] = useState(null);
@@ -88,7 +88,7 @@ export default function IntercoReturnsPanel({ rows, canWrite, canDecideRolls, ca
         empty="Belum ada retur antar-PT. Retur dibuat dari Transaksi Antar-PT, tombol Retur pada transaksi yang barangnya sudah berpindah."
         columns={KOLOM} onRowClick={(r) => setBuka(r.id)} actions={canWrite ? (r) => aksi(r) : undefined} />
 
-      <DetailPopup open={!!rinci} onClose={() => setBuka("")} testId="interco-ret-rincian" maxWidth="max-w-4xl" title={rinci?.number || ""}
+      <DetailPopup open={!!rinci} onClose={() => setBuka("")} error={error} onDismissError={onDismissError} testId="interco-ret-rincian" maxWidth="max-w-4xl" title={rinci?.number || ""}
         subtitle={rinci ? `Atas transaksi ${rinci.origin_number}, ${fmtDate(rinci.doc_date)}` : ""} badges={rinci && <StatusRetur r={rinci} />} footer={rinci && canWrite ? aksi(rinci, true) : null}>
         {rinci && (
           <div className="space-y-4">

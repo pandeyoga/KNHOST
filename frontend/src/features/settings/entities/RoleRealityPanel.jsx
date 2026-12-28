@@ -66,7 +66,7 @@ function Kesimpulan({ verdict, testId }) {
   return <StatusBadge tone={v.tone} icon={v.icon} label={v.label} title={v.hint} testId={testId} />;
 }
 
-export default function RoleRealityPanel({ canManage = false, onChanged, onError, bantuan = null, muatUlang = null, versi = 0 }) {
+export default function RoleRealityPanel({ canManage = false, onChanged, bantuan = null, muatUlang = null, versi = 0 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -109,7 +109,7 @@ export default function RoleRealityPanel({ canManage = false, onChanged, onError
     if (!(await askConfirm({ title: `Ubah peran ${row.name} menjadi ${jadi}?`,
       message: "Menu dan hak aksesnya mengikuti peran baru. Semua sesinya dicabut dan ia harus masuk lagi.",
       confirmLabel: "Ya, ubah peran", testId: "role-reality-confirm" }))) return;
-    setBusy(row.user_id);
+    setBusy(row.user_id); setError("");
     try {
       const res = await applyRoleReality(row.user_id, row.suggested_role);
       setOpen("");
@@ -118,7 +118,6 @@ export default function RoleRealityPanel({ canManage = false, onChanged, onError
       await load();
     } catch (e) {
       setError(errText(e, "Gagal menerapkan peran usulan."));
-      onError?.(errText(e, "Gagal menerapkan peran usulan."));
     } finally {
       setBusy("");
     }
@@ -158,7 +157,7 @@ export default function RoleRealityPanel({ canManage = false, onChanged, onError
             sudah dikenali izinnya, sisanya belum ikut menilai.</span>
         </p>
       ) : null}
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="role-reality-error" />
+      <ErrorNotice message={baris ? "" : error} onRetry={load} onDismiss={() => setError("")} testId="role-reality-error" />
 
       <ResponsiveTable testId="role-reality-table" rows={daftar.pageRows} rowKey="user_id" what="akun"
         rowTestId={(r) => `role-reality-row-${r.user_id}`} loading={loading && !data} onRowClick={(r) => setOpen(r.user_id)}
@@ -187,7 +186,7 @@ export default function RoleRealityPanel({ canManage = false, onChanged, onError
         </details>
       )}
 
-      <DetailPopup open={!!baris} onClose={() => setOpen("")} title={baris?.name || ""} testId="role-reality-rincian"
+      <DetailPopup open={!!baris} onClose={() => setOpen("")} error={error} onDismissError={() => setError("")} title={baris?.name || ""} testId="role-reality-rincian"
         maxWidth="max-w-4xl" badges={baris ? <Kesimpulan verdict={baris.verdict} /> : null}
         subtitle={baris ? [roleLabel(baris.role), baris.email, baris.home_entity_name].filter(Boolean).join(" · ") : ""}
         footer={baris && canManage && baris.suggested_role ? (

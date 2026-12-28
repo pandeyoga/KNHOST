@@ -315,7 +315,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
 
   return (
     <div className="space-y-4" data-testid="rfid-print-panel">
-      {error && <ErrorNotice message={error} onDismiss={() => setError("")} testId="rfid-print-error" />}
+      <ErrorNotice message={activeJob ? "" : error} onDismiss={() => setError("")} testId="rfid-print-error" />
       {msg && <div data-testid="rfid-print-msg" role="status" className="text-fs-13 font-semibold text-kn-success-text">{msg}</div>}
 
       <section className="space-y-2" data-testid="rfid-print-candidates">
@@ -420,7 +420,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
 
       {/* Rincian cetakan + verifikasi = jendela (INV-UI-08), bukan saudara di bawah daftar. */}
       {activeJob && (
-        <DetailPopup open onClose={tutupJob} title={`Cetakan ${activeJob.job_number}`} subtitle={`${activeJob.item_count} ${activeJob.kind === "qr_label" ? "label QR, tanpa tag RFID" : "tag RFID"}`}
+        <DetailPopup open onClose={tutupJob} error={error} onDismissError={() => setError("")} title={`Cetakan ${activeJob.job_number}`} subtitle={`${activeJob.item_count} ${activeJob.kind === "qr_label" ? "label QR, tanpa tag RFID" : "tag RFID"}`}
           maxWidth="max-w-5xl" testId="rfid-job-detail-modal"
           footer={(
             <div className="flex flex-wrap justify-end gap-2">

@@ -387,7 +387,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
       {tab === "schedule" && <IntercoPaymentSchedule selectedEntity={selectedEntity} entities={entities} />}
       {tab === "returns" && (
         <IntercoReturnsPanel
-          rows={returns} canWrite={canWrite} focusId={sorot} loading={busy}
+          rows={returns} canWrite={canWrite} focusId={sorot} loading={busy} error={err} onDismissError={() => setErr("")}
           canDecideRolls={can(perms, "interco", "decide_rolls")} activeEntityId={entityId}
           canChangeRolls={can(perms, "interco", "return")} canCancelApproved={can(perms, "interco", "return") && can(perms, "interco", "approve")}
           onRollsChanged={(r, hasil) => { showMsg(`Roll retur ${r.number} diganti${hasil?.tugas_ditutup ? `. Tugas gudang ${hasil.tugas_ditutup} ditutup, buat lagi` : ""}`); refresh(); }}
