@@ -425,6 +425,8 @@ Di luar rentang itu: PP-39 (makloon) dengan VP-9, PP-55 sampai PP-57 dengan VP-6
 
 ## 6. Pertanyaan untuk pemilik
 
+> **Dijawab 28 Des 2026: "Setuju ketiganya".** P1, P2, dan P3 mengikuti sarannya (V1, V2, V3 di `docs/audit/pintu-2026-12-27/KEPUTUSAN_PEMILIK.md`).
+
 **P1. Warna yang sama dari dua pemasok: bagaimana sales melihatnya?**
 Saran: satu warna tampil sekali, dengan tulisan "2 versi warna". Pesanan diambil dari satu versi. Dicampur hanya bila tokonya setuju, dan nama orang tokonya dicatat.
 Kalau tidak: sales melihat dua baris bernama sama, atau toko menerima dua celupan tanpa diberi tahu.
