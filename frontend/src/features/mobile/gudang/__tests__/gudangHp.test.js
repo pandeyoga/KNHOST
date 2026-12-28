@@ -317,3 +317,9 @@ test("Rak: gudang yang belum berisi roll tidak disebut semua sudah punya rak (GU
   await pasang(staf, { initialTab: "rak" });
   expect(document.body.textContent).toContain("Gudang ini belum berisi roll."); expect(document.body.textContent).not.toContain("sudah punya rak");
 });
+
+test("Rak: selama gudangnya masih dicari tidak menyebut semua roll sudah punya rak (GUDANG-2)", async () => {
+  jawab["/api/warehouses"] = []; jawab["/api/location-scope"] = { warehouse_ids: [] };
+  await pasang(staf, { initialTab: "rak" });
+  expect(document.body.textContent).not.toContain("sudah punya rak"); expect(document.body.textContent).toContain("Belum ada gudang tugas untuk akun ini.");
+});

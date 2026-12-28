@@ -9,7 +9,7 @@ export const gudangTeringat = () => { try { return localStorage.getItem(KUNCI) |
 
 /** `gudang` = tempat akun ini boleh bekerja (lokasi tugasnya); `semua` = seluruh gudang, untuk tujuan kiriman. Bawaan = lokasi kerjanya. */
 export function useGudangKerja() {
-  const { gudang: semua, nama } = useGudang();
+  const { gudang: semua, nama, siap } = useGudang();
   const [lokasi, setLokasi] = useState(null);
   const [id, setId] = useState(gudangTeringat);
   useEffect(() => {
@@ -24,7 +24,7 @@ export function useGudangKerja() {
   }, [gudang]);   // eslint-disable-line react-hooks/exhaustive-deps
   const boleh = useCallback((g) => gudang.some((x) => x.id === g), [gudang]);
   const pilih = (v) => { setId(v); try { localStorage.setItem(KUNCI, v); } catch { /* HP tanpa ruang simpan: pilihan hanya untuk layar ini */ } };
-  return { id: gudang.some((g) => g.id === id) ? id : "", pilih, gudang, semua, nama, boleh };
+  return { id: gudang.some((g) => g.id === id) ? id : "", pilih, gudang, semua, nama, boleh, siap: siap && lokasi !== null };
 }
 
 export default function PilihGudang({ nilai, onPilih, gudang, label = "Gudang", kecuali = "", testId = "hp-gudang", placeholder = "Pilih gudang" }) {

@@ -33,11 +33,12 @@ function jumlahBin(b) {
 export function susun(zones, isi = {}, milik = null) {
   return (zones || []).map((z) => {
     const lemari = z.racks.map((r) => {
+      const satu = r.levels.reduce((n, l) => n + l.bins.length, 0) <= 1;   // rak tanpa tingkat: alamatnya baris dan raknya saja
       const rak = r.levels.map((l) => {
         const bins = l.bins.map((b) => {
           const o = isi[b.id] || {};
           const x = { id: b.id, kode: b.code, node: b, roll: o.roll_count || 0, batas: b.capacity_rolls || null, satuan: o.occupied_by_unit || {}, milik: milik ? milik[b.id] || 0 : 0,
-            fungsi: o.function && o.function !== "storage" ? FUNCTION_LABEL[o.function] || "" : "", path: [z.name, r.name, namaTingkat(l.name)] };
+            fungsi: o.function && o.function !== "storage" ? FUNCTION_LABEL[o.function] || "" : "", path: [z.name, r.name, ...(satu ? [] : [namaTingkat(l.name)])] };
           return { ...x, jumlah: jumlahBin(x) };
         });
         return { id: l.id, nama: namaTingkat(l.name), node: l, bins, jumlah: jumlah(bins) };

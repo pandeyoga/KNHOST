@@ -79,7 +79,7 @@ export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) 
           onRowClick={(r) => (r.bin_id === bin.id ? undefined : centang(r, !pilih[r.id]))} activeKey={undefined}
           footer={<KNPager testId="lp-taruh-pager" label="roll" page={daftar.page} pageSize={daftar.pageSize} total={daftar.total} onChange={daftar.setPage} loading={daftar.loading} />}
           columns={[
-            { key: "pilih", header: "", mobile: "badge", tetap: true, render: (r) => <input type="checkbox" aria-label={`Pilih ${r.roll_no}`} data-testid={`lp-taruh-pilih-${r.id}`} checked={Boolean(pilih[r.id])} disabled={r.bin_id === bin.id}
+            { key: "pilih", header: "", mobile: "badge", tetap: true, render: (r) => <input type="checkbox" className="max-sm:h-6 max-sm:w-6" aria-label={`Pilih ${r.roll_no}`} data-testid={`lp-taruh-pilih-${r.id}`} checked={Boolean(pilih[r.id])} disabled={r.bin_id === bin.id}
               onClick={(e) => e.stopPropagation()} onChange={(e) => centang(r, e.target.checked)} /> },
             { key: "roll_no", header: "Roll", mobile: "title", tetap: true, render: (r) => <b>{r.roll_no}</b> },
             { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 230, tetap: true, render: (r) => r.product_name || r.sku },

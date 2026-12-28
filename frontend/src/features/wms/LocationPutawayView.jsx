@@ -66,7 +66,11 @@ export default function LocationPutawayView({ currentUser, selectedEntity }) {
   useLive(LIVE_TOPICS_WMS.stock, () => muat(), { anyEntity: true });
 
   const zones = useMemo(() => normalizeZones(loc?.zones), [loc]);
-  const bins = useMemo(() => (loc?.bins || []).map((b) => ({ ...b, path: alamatTingkat(b.path) })), [loc]);
+  const bins = useMemo(() => {   // rak tanpa tingkat: alamatnya "Baris A/A-01", tingkatnya tidak disebut
+    const n = {};
+    (loc?.bins || []).forEach((b) => { n[b.rack_id] = (n[b.rack_id] || 0) + 1; });
+    return (loc?.bins || []).map((b) => ({ ...b, path: n[b.rack_id] === 1 ? [b.zone, b.rack].filter(Boolean).join(", ") : alamatTingkat(b.path) }));
+  }, [loc]);
   const binOptions = useMemo(() => bins.map((b) => ({ value: b.bin_id, kode: b.code, batas: b.capacity_rolls || null, roll: b.roll_count || 0,
     label: `${b.code}, ${b.path}${b.capacity_rolls ? ` (${b.roll_count} dari ${b.capacity_rolls} roll)` : b.roll_count ? ` (${b.roll_count} roll)` : " (kosong)"}` })), [bins]);
   const milikPt = useMemo(() => (pohonPt ? rollPerBin(pohonPt) : null), [pohonPt]);
