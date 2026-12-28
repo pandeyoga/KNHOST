@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from core_utils import DEFAULT_ENTITY_ID, now_iso, parse_decimal, rupiah, safe_doc, timeline_entry
 from db import db
@@ -1043,13 +1043,13 @@ def _baris_rfq(pr: Dict[str, Any], ln: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [it for it in sama if ln.get("pr_line_no") and it.get("line_no") == ln["pr_line_no"]] or sama
 
 
-def periksa_sisa_rfq(pr: Dict[str, Any], baris: List[Dict[str, Any]], milik: Iterable[str] = (), alasan: str = "") -> Dict[str, float]:
+def periksa_sisa_rfq(pr: Dict[str, Any], baris: List[Dict[str, Any]], milik: Iterable[str] = (), alasan: str = "") -> List[Tuple[Dict[str, Any], float]]:
     """Yang dimenangkan masih ada sisanya di PR asalnya; sudah dibeli lewat PO lain → 409 menyebut PO itu, kecuali ada `alasan` membeli
-    lebih (PP-07, sama dengan PO dari permintaannya). → {baris RFQ: jumlah di atas sisanya}. `milik` = PO penetapan pemenang ini sendiri
+    lebih (PP-07, sama dengan PO dari permintaannya). → [(baris RFQ, jumlah di atas sisanya)]. `milik` = PO penetapan pemenang ini sendiri
     (kelanjutan yang terputus), tidak dihitung sebagai pembelian lain."""
     from fastapi import HTTPException
     from services.special_order_beli import ALASAN_MINIMAL
-    milik, lebih = set(milik), {}
+    milik, lebih = set(milik), []
     ensure_line_shape(pr)
     for ln in baris:
         asal = _baris_rfq(pr, ln)
@@ -1060,7 +1060,7 @@ def periksa_sisa_rfq(pr: Dict[str, Any], baris: List[Dict[str, Any]], milik: Ite
         if not asal or sisa + BEDA_MIN >= min(float(ln.get("quantity") or 0), total):
             continue
         if len((alasan or "").strip()) >= ALASAN_MINIMAL:
-            lebih[ln.get("line_id") or ln.get("product_id") or ""] = round(float(ln.get("quantity") or 0) - max(sisa, 0.0), 3)
+            lebih.append((ln, round(float(ln.get("quantity") or 0) - max(sisa, 0.0), 3)))
             continue
         nomor = ", ".join(dict.fromkeys(r.get("ref_number") or "" for it in asal for r in it.get("realizations") or []
                                         if not r.get("voided") and float(r.get("qty") or 0) > 0))
@@ -1087,9 +1087,8 @@ async def kunci_pr_rfq(rfq: Dict[str, Any], baris: List[Dict[str, Any]], actor: 
     pr = lanjutan or await _saga.claim("purchase_requisitions", pr["id"], "rfq_award", precondition={
         "status": {"$in": ["approved", "converted"]}}, actor=actor, niat={"rfq_id": rfq["id"]})
     try:
-        for lid, q in periksa_sisa_rfq(pr, baris, po_ids, alasan).items():
-            next(ln for ln in baris if (ln.get("line_id") or ln.get("product_id") or "") == lid)["over_request"] = {
-                "qty": q, "unit": next((x.get("unit") or "" for x in baris if (x.get("line_id") or x.get("product_id") or "") == lid), ""), "reason": alasan.strip(), "by": actor, "at": now_iso()}
+        for ln, q in periksa_sisa_rfq(pr, baris, po_ids, alasan):
+            ln["over_request"] = {"qty": q, "unit": ln.get("unit") or "", "reason": alasan.strip(), "by": actor, "at": now_iso()}
         return pr
     except Exception:
         await _saga.release("purchase_requisitions", pr["id"], pr[_saga.LOCK]["token"])
