@@ -192,13 +192,16 @@ async def ajukan(*, entity_id: str, roll_ids: List[str], alasan: str, actor: Dic
     if lama:
         return await _kirim_ulang(lama, entity_id, ids, nama)
     rolls = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}).to_list(len(ids) + 1)}
+    from services import pemegang_roll
     for rid in ids:
         if rid not in rolls or rolls[rid].get("owner_entity_id") != entity_id:
             raise galat(404, "ROLL_TIDAK_DITEMUKAN")
     for rid in ids:
         kode = _tolak_ajukan(rolls[rid])
-        if kode:
-            raise galat(409, kode, _nomor(rolls[rid]))
+        # PP-06 — di bengkel, dipegang retur, disisihkan: ditolak dengan kalimat yang sama dengan layar lain
+        sebab = await pemegang_roll.alasan([rolls[rid]], abaikan=("tahanan", "hapus_bs", "klaim_bs", "qc_datang")) if kode in ("", "ROLL_DIPESAN") else ""
+        if kode or sebab:
+            raise galat(409, kode or "ROLL_DIPEGANG", _nomor(rolls[rid]), pesan=sebab)
     items = [_barang(rolls[rid]) for rid in ids]
     total = sum(to_cents(it["nilai"]) for it in items) / 100
     potret = await dual_control.potret_keputusan("hapus_bs", entity_id, total)

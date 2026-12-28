@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 2bb37eee pada 2026-12-28 -->
+<!-- Dihasilkan dari commit: a34dbeee pada 2026-12-28 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -282,7 +282,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `payment_reports.py` | 8 | 270 | `/customers/{customer_id}/payment-reports`, `/payment-reports/{report_id}/attachments`, `/payment-reports/{report_id}/attachments/{att_id}`, `/payment-reports/{report_id}/terima`, `/payment-reports/{report_id}/tolak`, `/sales-orders/{order_id}/payment-reports` |
 | `payment_variance.py` | 8 | 216 | `/payment-variances`, `/payment-variances/assess`, `/payment-variances/meta`, `/payment-variances/pending`, `/payment-variances/receipt/{receipt_id}`, `/payment-variances/receipt/{receipt_id}/decide` … |
 | `pdf.py` | 12 | 413 | `/branding/{entity_id}`, `/branding/{entity_id}/identity`, `/doc-types`, `/documents/{doc_type}`, `/preview`, `/render/{doc_type}/{source_id}` … |
-| `pegging.py` | 3 | 133 | `/inventory/rolls/{roll_id}/earmark`, `/pegging/rolls` |
+| `pegging.py` | 3 | 135 | `/inventory/rolls/{roll_id}/earmark`, `/pegging/rolls` |
 | `penjualan_saya.py` | 5 | 121 | `/outstanding`, `/pesanan`, `/retur`, `/retur-belum-kembali`, `/ringkasan` |
 | `penyimpanan_foto.py` | 6 | 87 | `/admin/integrations/penyimpanan-foto`, `/admin/integrations/penyimpanan-foto/aktif`, `/admin/integrations/penyimpanan-foto/kosongkan`, `/admin/integrations/penyimpanan-foto/pindahkan`, `/admin/integrations/penyimpanan-foto/uji` |
 | `period_unlocks.py` | 6 | 130 | `/finance/period-unlocks`, `/finance/period-unlocks/active`, `/finance/period-unlocks/reclose-expired`, `/finance/period-unlocks/{plu_id}/approve`, `/finance/period-unlocks/{plu_id}/reject` |
@@ -307,7 +307,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `purchase_returns.py` | 22 | 468 | `/purchase-returns`, `/purchase-returns/price`, `/purchase-returns/source-rolls`, `/purchase-returns/status-counts`, `/purchase-returns/{return_id}`, `/purchase-returns/{return_id}/approve` … |
 | `push.py` | 5 | 87 | `/push/public-key`, `/push/status`, `/push/subscribe`, `/push/test`, `/push/unsubscribe` |
 | `putaway_orders.py` | 15 | 292 | `/putaway-orders`, `/putaway-orders/auto-draft`, `/putaway-orders/suggest`, `/putaway-orders/verify-labels`, `/putaway-orders/{order_id}`, `/putaway-orders/{order_id}/arrival-trips` … |
-| `qc_inspection.py` | 10 | 204 | `/inbound/qc/tasks/{task_id}/plan`, `/inbound/qc/tasks/{task_id}/rolls`, `/inbound/rolls/{roll_id}/inspect`, `/inventory/rolls/{roll_id}/grade-history`, `/inventory/rolls/{roll_id}/grade-override`, `/inventory/rolls/{roll_id}/hold` … |
+| `qc_inspection.py` | 10 | 207 | `/inbound/qc/tasks/{task_id}/plan`, `/inbound/qc/tasks/{task_id}/rolls`, `/inbound/rolls/{roll_id}/inspect`, `/inventory/rolls/{roll_id}/grade-history`, `/inventory/rolls/{roll_id}/grade-override`, `/inventory/rolls/{roll_id}/hold` … |
 | `qc_pesanan.py` | 2 | 51 | `/sales-orders/{order_id}/qc-request` |
 | `recurring_templates.py` | 14 | 149 | `/recurring-bills`, `/recurring-bills/{tid}`, `/recurring-bills/{tid}/end`, `/recurring-bills/{tid}/pause`, `/recurring-bills/{tid}/resume`, `/recurring-journals` … |
 | `reimbursements.py` | 13 | 233 | `/aturan`, `/karyawan`, `/{doc_id}`, `/{doc_id}/ajukan`, `/{doc_id}/anulir`, `/{doc_id}/approve` … |
@@ -448,9 +448,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `book_date.py` | 159 | PK-37 (GL-05, keputusan K-03) — SATU tanggal buku WIB dan kunci periode untuk dokumen, pembayaran, dan mutasi  |
 | `bs_karung.py` | 220 | BSK (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §6.1, §6.3, §7.1, §7.5, §14) — je |
 | `bs_nilai.py` | 472 | BSK (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §6.2, §6.4, §7.1–§7.2, §10, §11)  |
-| `bs_penghapusan.py` | 427 | BSK-T10 (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §6.5, §9, §10, §11, §14) — |
+| `bs_penghapusan.py` | 430 | BSK-T10 (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §6.5, §9, §10, §11, §14) — |
 | `bs_penjualan.py` | 405 | BSK-T6 (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §6.6, §8, §14; keputusan pemil |
-| `bs_po.py` | 203 | BSK-T5 (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §6.2, §7.3, §14) — BS dari PO. |
+| `bs_po.py` | 204 | BSK-T5 (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §6.2, §7.3, §14) — BS dari PO. |
 | `bs_regrade.py` | 325 | BSK-T4 (BS kiloan; spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §7.2, §12, §14; R5, R15) — tur |
 | `bs_stok.py` | 125 | BSK (spec §6.2, §13) — daftar Stok BS: semua roll dan karung ber-grade BS yang masih ada fisiknya, dengan kead |
 | `budget_service.py` | 953 | R6.3 — Budget Control penuh: Anggaran vs Komitmen vs Realisasi + enforcement. |
@@ -882,7 +882,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `purchase_requisition_service.py` | 651 | Depth #2 — Purchase Requisition (PR) service + Reorder/Replenishment. |
 | `purchase_return_doc_state.py` | 69 | FIX-6 — TABEL TRANSISI status DOKUMEN Retur Beli (`purchase_returns.status`). |
 | `purchase_return_remedy.py` | 356 | FIX-6 (keputusan pemilik 10 Nov 2026, D2 · audit B2a FLW-IN-11) — TOLAK QC + RETUR KE SUPPLIER dipilih PER KAS |
-| `purchase_return_service.py` | 1695 | Depth #1 — Retur Beli (Purchase Return / Nota Debit). |
+| `purchase_return_service.py` | 1699 | Depth #1 — Retur Beli (Purchase Return / Nota Debit). |
 | `purchase_return_state.py` | 66 | R4 — Supplier RMA lifecycle untuk Retur Beli (Purchase Return). |
 | `putaway_arrival_service.py` | 300 | PREP-C (K-GDG-10, K-RFID-10 — keputusan pemilik 8 Nov 2026) — TIBA BERTAHAP Putaway Order per trip. |
 | `putaway_draft_service.py` | 447 | PREP-C (K-GDG-10 + K-GDG-04, keputusan pemilik 8 Nov 2026) — DRAF Putaway Order otomatis. |
@@ -915,7 +915,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `return_compensation_service.py` | 159 | LN-092 — cutloss & diskon retur (KLR-01/02/06/07, owner 2026-10-19). |
 | `return_custody_service.py` | 152 | RQC-T3 — pemegang barang retur qc2: ambil dari pelanggan, tanda terima (cetak/WA), kembalikan ke pelanggan. |
 | `return_cutloss_split_service.py` | 497 | CUT-01..05 — pemecahan fisik roll cutloss setelah QC: potongan baik / BS / dibuang. |
-| `return_disposition_service.py` | 507 | LN-093 — tujuan barang retur berantai Sukacita → CST → supplier. |
+| `return_disposition_service.py` | 506 | LN-093 — tujuan barang retur berantai Sukacita → CST → supplier. |
 | `return_evidence_service.py` | 72 | L08 LN-080-T03 — kewajiban bukti (lampiran) retur per tahap, dapat dikonfigurasi per badan usaha. |
 | `return_exception_service.py` | 159 | LN-083/LN-092 — pengecualian retur (alasan + bukti foto + keputusan berwenang) dan gerbang settle. |
 | `return_grade_impairment.py` | 102 | LN-091-T02 — kerugian turun grade barang retur. |
@@ -993,7 +993,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `roll_correction_service.py` | 482 | ADAPTASI P4 — UBAH DATA ROLL (ERP `POST /inventory/rolls/{id}/correct` + C5 `POST /api/handheld/rolls/{id}/cor |
 | `roll_cost_history.py` | 129 | services/roll_cost_history.py — JEJAK setiap perubahan HPP satu roll. |
 | `roll_ditolak_pesanan.py` | 700 | Roll yang sudah dipegang pesanan (atau disisihkan) lalu DITAHAN: MD Quality menolak warnanya, QC 4 poin gagal, |
-| `roll_hold_service.py` | 436 | Tahanan roll: SATU pintu, dan tiap tahanan punya PEMILIK (G3-C putaran 4). |
+| `roll_hold_service.py` | 443 | Tahanan roll: SATU pintu, dan tiap tahanan punya PEMILIK (G3-C putaran 4). |
 | `roll_service.py` | 3503 | Roll service (Fase 0.5) — Roll-as-SSOT inventory engine. |
 | `roll_state.py` | 398 | FIX-10 (audit 9 Nov 2026 B3a SSOT-1) — SATU penulis status roll (`inventory_rolls.status`). |
 | `roll_timeline_service.py` | 697 | JEJAK BARANG / INFO ROLL — SATU fungsi riwayat roll untuk ERP dan C5 (ADAPTASI P3, |
@@ -1049,7 +1049,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `status_history.py` | 50 | SSOT bentuk satu entri `status_history[]` — dipakai SEMUA koleksi. |
 | `stock_analytics_service.py` | 527 | Stock Analytics service (Fase 5) — kelas laju jual + aging + nilai persediaan. |
 | `stock_availability.py` | 132 | K-04 (keputusan pemilik 26 Okt 2026) — SATU definisi stok "Tersedia" & "Stok rendah". |
-| `stock_bucket_service.py` | 905 | F2 — Multi-bucket Stock: operasi WIP & Hold (Pending SO) + papan bucket. |
+| `stock_bucket_service.py` | 914 | F2 — Multi-bucket Stock: operasi WIP & Hold (Pending SO) + papan bucket. |
 | `stock_count_roll_service.py` | 615 | L10 LN-101 — opname per roll: snapshot scope node → scan → rekonsiliasi → finalisasi. |
 | `stock_count_service.py` | 256 | P10 — stock opname: scope hitung per bin, adjustment per baris (CAS) + jurnal selisih. |
 | `stock_figures.py` | 833 | FIX-2 (audit 9 Nov 2026 — B3a STK-1…14/SSOT-4/DUP-1…4, B1 UI-06/07/40) — SATU layanan angka stok. |
@@ -1153,7 +1153,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pettycash` | 17 | 4400 |
 | `pos` | 33 | 3237 |
 | `pricing` | 1 | 153 |
-| `production` | 4 | 672 |
+| `production` | 4 | 673 |
 | `purchasing` | 141 | 21672 |
 | `rfid` | 50 | 9107 |
 | `rnd` | 69 | 6524 |

@@ -1302,12 +1302,16 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
                              "badan usaha retur, atau bukan barang baris ini.")
         await _pegang.tolak_bila_dipegang(await db.inventory_rolls.find({"id": {"$in": roll_ids}}, {
             "_id": 0, "id": 1, "roll_no": 1, "supplier_return_ref": 1}).to_list(None), ret["id"])
+        from services import pemegang_roll   # PP-06 — di bengkel, diajukan hapus, disisihkan: sebut pemegangnya. Yang dipesan sebagian dipakai bagian bebasnya.
+        dipilih = await db.inventory_rolls.find({"id": {"$in": roll_ids}, "status": {"$in": RETURNABLE_STATUSES}}, {"_id": 0}).to_list(None)
+        if sebab := await pemegang_roll.alasan([{**r, "length_reservations": []} for r in dipilih], abaikan=("tahanan", "qc_datang", "retur", "klaim_bs"), milik=[ret["id"]]):
+            raise ValueError(sebab)
         q = {**base_q, "id": {"$in": roll_ids}, "status": {"$in": RETURNABLE_STATUSES},
              **await _pegang.penanda_boleh({"id": {"$in": roll_ids}}, ret["id"])}
         order = {rid: i for i, rid in enumerate(roll_ids)}
         sort_key = lambda r: order.get(r["id"], 9999)  # noqa: E731
     else:
-        q = {**base_q, "warehouse_id": warehouse_id, "status": "available"}
+        q = {**base_q, "warehouse_id": warehouse_id, "status": "available", **_rs.BEBAS}
         sort_key = lambda r: (r.get("created_at", ""), float(r.get("length_remaining", 0)))  # noqa: E731
     ref = {"type": "purchase_return", "id": ret["id"], "baris": baris}
     effects = list(lama or [])

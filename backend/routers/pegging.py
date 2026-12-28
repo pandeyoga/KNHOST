@@ -68,6 +68,8 @@ async def list_earmarked(request: Request) -> List[Dict[str, Any]]:
     flt = resolve_list_scope("inventory_rolls", {"earmarked_for": {"$ne": None}}, ctx)
     rolls = await db.inventory_rolls.find(flt, {"_id": 0}
     ).sort("updated_at", -1).to_list(5000)
+    from services.roll_hold_service import tandai_aksi   # PP-06
+    await tandai_aksi(rolls)
     return await _enrich([safe_doc(r) for r in rolls])
 
 

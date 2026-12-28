@@ -239,6 +239,18 @@ async def test_roll_yang_dipesan_utuh_bisa_ditahan_dan_pesanannya_diganti(klien,
     assert "TRF-0001" in await galat(rh.hold_roll(p, "Sobek di pinggir", UJI)), "yang dipegang pindah gudang diurus di dokumennya"
 
 
+async def test_semua_daftar_roll_membawa_tombol_tahannya(klien, db, d):
+    """Tombolnya mengikuti `aksi_tahan` dari server: daftar yang tidak membawanya kehilangan tombol Tahan."""
+    pid, rid = await _sisihan(db, d)
+    tugas = uid("wms")
+    await db.wms_tasks.insert_one({"id": tugas, "entity_id": KSC, "owner_entity_id": KSC, "flow_type": "inbound", "status": "qc_pending", "product_id": pid, "warehouse_id": d["wid"]})
+    await db.inventory_rolls.update_one({"id": rid}, {"$set": {"qc_task_id": tugas}})
+    for alamat, isi in (("/inventory/rolls", {"product_id": pid}), ("/inventory/rolls", {"product_id": pid, "page": 1, "page_size": 20}), ("/pegging/rolls", {}), (f"/inbound/qc/tasks/{tugas}/rolls", {})):
+        r = await klien.get(f"/api{alamat}", headers=d["adm"], params=isi)
+        baris = r.json() if isinstance(r.json(), list) else r.json()["items"]
+        assert r.status_code == 200 and next(x for x in baris if x["id"] == rid)["aksi_tahan"] == {"aksi": "hold", "minimal": 5}, alamat
+
+
 async def test_melepas_dari_kartu_roll_membersihkan_antrean_spk(db, d):
     pid = await barang(db, d, "Kain Gagal QC", rol=(50,))
     r, = await rolls(db, pid)
@@ -435,6 +447,20 @@ async def test_usulan_hapus_bs_melewati_yang_keburu_habis(db, d):
     assert [it["hasil"] for it in out["items"]] == ["berubah", "dihapus"] and "opname" in out["items"][0]["catatan"], out
     assert (await satu(db, b["id"]))["status"] == "consumed"
     assert "Tolak pengajuan ini" in await galat(bh._setujui(await db.bs_penghapusan.find_one({"id": semua["id"]}, {"_id": 0}), "Setuju", UJI, None))
+
+
+async def test_roll_sisihan_tidak_diajukan_hapus_atau_diretur(db, d):
+    """Di data contoh ada satu: RL-16484 diajukan hapus padahal disisihkan untuk pelanggan."""
+    from services import bs_penghapusan as bh, purchase_return_service as prs
+    pid, rid = await _sisihan(db, d)
+    await atur(db, rid, grade="BS")
+    admin = await db.users.find_one({"role": "admin"}, {"_id": 0})
+    assert "Toko Sinar" in await galat(bh.ajukan(entity_id=KSC, roll_ids=[rid], alasan="Lapuk semua", actor=admin, kunci=uid("k")))
+    item = {"product_id": pid, "quantity": 50, "unit": "meter", "roll_ids": [rid]}
+    ret = {"id": uid("pret"), "number": "PRET-X"}
+    assert "Toko Sinar" in await galat(prs._consume_return_rolls(item, d["wid"], KSC, ret))
+    assert await galat(prs._consume_return_rolls({**item, "roll_ids": []}, d["wid"], KSC, ret)), "per jumlah pun tidak mengambilnya"
+    assert (await satu(db, rid))["status"] == "available"
 
 
 # ── PG-450: membuang barang retur ───────────────────────────────────────────────────────────────────────────────────
