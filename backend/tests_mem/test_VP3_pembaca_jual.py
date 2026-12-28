@@ -149,3 +149,27 @@ async def test_barang_keluar_manual_mengingatkan_versi_yang_tercampur(db):
         x = await aturan_lot(KSC, cus["id"], rol[a] + rol[b])
         assert "lebih dari satu versi warna" in x["pesan"] and not x["tolak"] and not any(n in x["pesan"] for n in PEMASOK)
     assert "versi" not in (await aturan_lot(KSC, "", rol[a] + rol[b]))["pesan"]
+
+
+async def test_pesanan_lanjutan_tanpa_nama_penyetuju_tidak_dikarang(klien, db, h):
+    """Pesanan khusus yang dijadikan pesanan jual dan memuat dua versi: toko belum pernah ditanya → tidak ada persetujuan, versinya ditahan."""
+    from schemas import SalesOrderCreate
+    from services import versi_warna
+    a, b = await warna(db, v1=50, v2=50)
+    cus = await toko(db)
+    adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    p = SalesOrderCreate(customer_id=cus["id"], entity_id=KSC, items=[baris(a, 5), baris(b, 5)])
+    v = await versi_warna.gerbang(p, customer=cus, entity_id=KSC, actor=adm, tetap=True)
+    assert v.setuju == [] and v.isi_pesanan() == {}, "persetujuan toko tidak boleh dikarang"
+    # di datanya: ditahan di surat jalan, boleh dicatat sesudahnya, dan pemeriksa data hanya mengeluh bila sudah terlanjur dikirim
+    from fastapi import HTTPException
+    o = {"id": "so_vp3_od", "number": "SO-VP3-OD", "entity_id": KSC, "customer_id": cus["id"], "status": "confirmed", "source_special_order_id": "od_1", "order_type": "regular",
+         "items": [{"product_id": x, "quantity": 5, "base_quantity": 5, "reserved_qty": 5, "versi_warna": n} for n, x in ((1, a), (2, b))]}
+    await db.sales_orders.insert_one(dict(o))
+    keluhan = lambda xs: [x for x in xs if o["number"] in x]  # noqa: E731
+    assert (await versi_warna.keadaan(o))["held"] and not keluhan(await versi_warna.periksa_data())
+    with pytest.raises(HTTPException) as e:
+        await versi_warna.pastikan_kirim(o["id"], [a])
+    assert e.value.detail["code"] == "VERSI_DITAHAN" and "Minta sales" in e.value.detail["message"]
+    await db.shipments.insert_one({"id": "shp_vp3_od", "order_id": o["id"], "product_id": a, "status": "dispatched"})
+    assert keluhan(await versi_warna.periksa_data())

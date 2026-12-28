@@ -22,7 +22,7 @@ Semua pembaca dan penulis pesanan yang diperiksa:
 
 | Tempat | Hasil |
 |---|---|
-| Pesanan baru (komputer, HP, kiriman HP tanpa sinyal, Jual BS, sample, pesanan khusus, pengganti retur) | satu pintu `create_order`, bertanya sebelum harga dihitung dan sebelum roll dipegang, dan sekali lagi sesudah roll dipegang. BS dan sample tidak ditanya. Pengganti retur memakai versi yang diretur |
+| Pesanan baru (komputer, HP, kiriman HP tanpa sinyal, Jual BS, sample, pesanan khusus, pengganti retur) | satu pintu `create_order`, bertanya sebelum harga dihitung dan sebelum roll dipegang, dan sekali lagi sesudah roll dipegang. BS dan sample tidak ditanya. Pengganti retur memakai versi yang diretur beserta persetujuan pesanan asalnya. Pesanan khusus yang memuat dua versi ditahan sampai sales mencatat kata tokonya |
 | Alokasi roll, isi Pending otomatis, Keputusan pemenuhan, titip dari PT lain, Ganti Roll, roll ditolak, lepas cadangan, ganti kota | semuanya per barang, jadi versi lain tidak pernah terpilih. Pending "tunggu satu versi" memakai penanda `versi_wait` |
 | Ubah pesanan, putusan Admin Sales, persetujuan manajer | pindah atau campur versi minta nama orang toko; pindah versi yang harganya sama tidak dihitung perubahan nilai |
 | Retur, tukar barang, koreksi roll, turun mutu | per barang; saudara mutu sudah satu pemasok sejak VP-1. Tidak diubah |

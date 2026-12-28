@@ -518,9 +518,10 @@ async def gerbang(payload: Any, *, customer: Dict[str, Any], entity_id: str, act
     if not kel:
         return Hasil()
     if tetap:
-        campur = campuran([{"product_id": it.product_id} for it in baris], prods.values())
-        setuju = [catatan(g.barang, g.versi, g.nama, _bawaan(payload.versi_approval), actor, "lanjutan") for g in campur.values()]
-        return Hasil(setuju=setuju)
+        # persetujuannya hanya yang diwarisi dari pesanan asal; tidak ada → tidak dicatat, dan versinya ditahan sampai sales mencatatnya
+        siapa = payload.versi_approval.model_dump() if payload.versi_approval else {}
+        campur = campuran([{"product_id": it.product_id} for it in baris], prods.values()) if str(siapa.get("approved_by") or "").strip() else {}
+        return Hasil(setuju=[catatan(g.barang, g.versi, g.nama, siapa, actor, "lanjutan") for g in campur.values()])
     from services.uom_service import load_fixed_factors
     faktor, ctx = await load_fixed_factors(), await _konteks(payload, customer, entity_id)
     masalah = []
@@ -544,12 +545,6 @@ async def gerbang(payload: Any, *, customer: Dict[str, Any], entity_id: str, act
         if pilihan == CAMPUR and len({m.g.nomor(p) for p in semua}) > 1:
             setuju.append(catatan(semua, (m.g.nomor(p) for p in semua), m.g.nama, penyetuju, actor, "checkout"))
     return Hasil(pilihan, frozenset(p for m in masalah for p in m.usulan[pilihan]), setuju, kel, ctx, customer["id"])
-
-
-def _bawaan(isian: Any) -> Dict[str, str]:
-    """Persetujuan yang diwarisi pesanan lanjutan; pesanan asalnya yang sudah memeriksanya."""
-    d = isian.model_dump() if isian else {}
-    return {"approved_by": str(d.get("approved_by") or "").strip() or "sesuai pesanan asal", "note": str(d.get("note") or "").strip()}
 
 
 def _susun_ulang(payload: Any, g: Kelompok, target: Dict[str, float], faktor: Dict[str, float]) -> None:
@@ -1021,15 +1016,19 @@ async def tandai_tugas(tasks: List[Dict[str, Any]]) -> None:
 
 async def periksa_data() -> List[str]:
     """INV-VP-03: pesanan yang memuat dua versi satu warna (mutu sama) punya catatan persetujuan toko, dan versi yang persetujuannya dicabut tidak
-    dikirim sesudahnya. [] = ya. Hanya membaca (`scripts/verify_data_integrity.py`)."""
+    dikirim sesudahnya. Pesanan lanjutan (dari retur atau pesanan khusus) boleh belum punya catatan selama belum ada yang dikirim: versinya masih
+    ditahan. [] = ya. Hanya membaca (`scripts/verify_data_integrity.py`)."""
     out: List[str] = []
     async for o in db.sales_orders.find({"items.versi_warna": {"$exists": True}, "order_type": {"$ne": "sample"}, "quality_class": {"$ne": "bs"},
                                          "status": {"$nin": ["cancelled", "expired", "rejected"]}},
-                                        {"_id": 0, "id": 1, "number": 1, "items.product_id": 1, "items.is_sample": 1, "versi_approvals": 1}):
+                                        {"_id": 0, "id": 1, "number": 1, "items.product_id": 1, "items.is_sample": 1, "versi_approvals": 1,
+                                         "source_special_order_id": 1, "replacement_for_return": 1}):
         for g in tercampur(o, await _muat(i["product_id"] for i in o["items"])).values():
             if _disetujui(o, g.barang):
                 continue
             tahan, a = _tertahan(o, g)
+            if not a and (o.get("source_special_order_id") or o.get("replacement_for_return")) and not await _dikirim(o["id"], tahan):
+                continue
             if not a:
                 out.append(f"{o['number']}: {g.nama} memuat {_dan([sebutan(n) for n in g.versi])} tanpa persetujuan toko")
                 continue
