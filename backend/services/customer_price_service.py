@@ -565,6 +565,46 @@ async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Opt
             "guard": await guard.settings_for(entity_id)}
 
 
+async def pelanggan_berharga(pagar: Dict[str, Any], *, actor: Optional[Dict[str, Any]] = None,
+                             search: str = "", skip: int = 0, limit: int = 25) -> Dict[str, Any]:
+    """PRODUK-1 (T-17) — pelanggan yang sudah punya harga sendiri, untuk layar yang dulu terbuka kosong: berapa barang yang berlaku,
+    menunggu persetujuan, terjadwal, berharga khusus, dan kapan terakhir berubah. Terbaru di atas.
+
+    `pagar` = saringan PT dan pemegang toko dari router; berlaku untuk harga pelanggan dan harga khususnya. Hitungan per
+    pelanggan memakai aturan yang sama dengan `grid`: barang aktif saja, satu barang dihitung sekali, "berlaku" menurut
+    `pricelist_service._active_candidates`, "khusus" menurut `price_approval_service.STANDING`."""
+    kini = now_iso()
+    ada = {p["id"] for p in await ep.barang_aktif("", actor)}
+    kolom = {"_id": 0, "customer_id": 1, "customer_name": 1, "product_id": 1, "status": 1, "is_listed": 1, "valid_from": 1,
+             "valid_until": 1, "updated_at": 1, "created_at": 1, "decided_at": 1}
+    baris: Dict[str, Dict[str, Any]] = {}
+
+    def milik(r: Dict[str, Any]) -> Dict[str, Any]:
+        b = baris.setdefault(r["customer_id"], {"customer_id": r["customer_id"], "name": r.get("customer_name") or "", "terakhir": "",
+                                                **{k: set() for k in ("berlaku", "menunggu", "terjadwal", "khusus")}})
+        b["terakhir"] = max(b["terakhir"], str(r.get("updated_at") or r.get("decided_at") or r.get("created_at") or ""))
+        return b
+    async for r in db[COLL].find({**pagar, "status": {"$in": [STATUS_ACTIVE, STATUS_PENDING]}}, kolom):
+        if r.get("product_id") not in ada or not r.get("customer_id"):
+            continue
+        if r["status"] == STATUS_PENDING:
+            milik(r)["menunggu"].add(r["product_id"])
+        elif ep._active_candidates([r], kini):  # noqa: SLF001 — satu definisi "berlaku"
+            milik(r)["berlaku"].add(r["product_id"])
+        elif r.get("is_listed", True) and ep.belum_mulai(r.get("valid_from") or "", kini):
+            milik(r)["terjadwal"].add(r["product_id"])
+    async for r in db[pas.COLL].find({"$and": [pagar, pas.STANDING]}, kolom):
+        if r.get("product_id") in ada and r.get("customer_id") and pas.is_active(r, kini):
+            milik(r)["khusus"].add(r["product_id"])
+    async for c in db.customers.find({"id": {"$in": list(baris)}}, {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "status": 1}):
+        baris[c["id"]].update(name=c.get("name") or baris[c["id"]]["name"], code=c.get("code") or "", city=c.get("city") or "")
+    kata = (search or "").strip().lower()
+    semua = [{**b, **{k: len(b[k]) for k in ("berlaku", "menunggu", "terjadwal", "khusus")}} for b in baris.values()
+             if not kata or kata in f"{b['name']} {b.get('code', '')} {b.get('city', '')}".lower()]
+    semua.sort(key=lambda b: (b["terakhir"], b["name"]), reverse=True)
+    return {"rows": semua[skip:skip + limit], "total": len(semua), "menunggu": sum(1 for b in semua if b["menunggu"])}
+
+
 # ─── Ekspor / impor CSV ───────────────────────────────────────────
 async def export_csv(entity_id: str, customer_id: str,
                      only_with_price: bool = False) -> Tuple[bytes, str]:

@@ -1210,12 +1210,17 @@ def _isian_induk(a: Dict[str, Any], rows: List[Dict[str, Any]], sup: Dict[str, A
              "options": [{"code": grade_sku_code(g), "label": g, "value": g, "hex": ""} for g in grades]}]
     perkiraan = (f" Lebar {a['lebar']:g} m & gramasi {a['gramasi']:g} g/m² PERKIRAAN (belum diukur; wajib untuk kain jadi) "
                  "— lengkapi di Master Produk." if a.get("perkiraan") else "")
-    return ProductTemplateCreate(
-        name=a["nama"], category=a["kat"].get("name") or a["kategori"], fabric_type=fabric, motif=motif, stage="finished",
-        description=(f"Didaftarkan dari impor Excel Barang Masuk Manual ({berkas[:120]}), pemasok {sup.get('name')}."
-                     f"{perkiraan} Harga jual belum diisi."),
+    isi = ProductTemplateCreate(
+        name=a["nama"], category=a["kat"].get("name") or a["kategori"], fabric_type=fabric, motif=motif, stage="finished", description="",
         base_unit=SATUAN, base_price=0, harga_pokok=0, gramasi=a["gramasi"], lebar=a["lebar"], pt_pendaftar=a["pt"],
         asal=a["asal"], supplier_id=sup["id"], axes=axes, line_code=lini, exclusivity="umum").model_dump()
+    # PRODUK-1 — asal-usulnya catatan kerja, bukan keterangan produk: dulu nama berkas dan pemasok tampil di katalog dan kasir.
+    isi["catatan_kerja"] = (f"Didaftarkan dari impor Excel Barang Masuk Manual ({berkas[:120]}), pemasok {sup.get('name')}."
+                            f"{perkiraan} Harga jual belum diisi.")
+    bawaan = {k: a[k] for k in ("lebar", "gramasi") if a.get("perkiraan") and all((b["isi"] or {}).get(k) is None for b in rows)}
+    if bawaan:
+        isi["perkiraan"] = bawaan
+    return isi
 
 
 async def _peta_varian(template_id: str, sup: Dict[str, Any]) -> Dict[Tuple[str, str], str]:

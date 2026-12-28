@@ -268,6 +268,9 @@ async def susun_induk_baru(data: Dict[str, Any], actor_name: str = "") -> Dict[s
         "yarn_count": (data.get("yarn_count") or "").strip(),
         "yarn_count_system": (data.get("yarn_count_system") or "").strip(),
         "description": (data.get("description") or "").strip(),
+        # PRODUK-1 — catatan pendaftaran dan ukuran yang masih angka bawaan (hanya dari impor, bukan isian layar).
+        **({"catatan_kerja": str(data["catatan_kerja"]).strip()} if data.get("catatan_kerja") else {}),
+        **({"perkiraan": dict(data["perkiraan"])} if data.get("perkiraan") else {}),
         "image": (data.get("image") or "").strip() or DEFAULT_IMAGE,
         "base_unit": (data.get("base_unit") or "meter").strip(),
         "base_price": round(float(data.get("base_price") or 0), 2),
@@ -463,7 +466,8 @@ async def update_template(template_id: str, patch: Dict[str, Any], dilihat: Opti
     tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0})
     if not tpl:
         return None
-    patch = await simpan_usang.periksa(tpl, patch, dilihat, uang=("base_price", "harga_pokok"))
+    from services import catatan_artikel
+    patch = await simpan_usang.periksa(catatan_artikel.seperti_dilihat(tpl), patch, dilihat, uang=("base_price", "harga_pokok"))
     if not patch:
         return safe_doc(tpl)
     allowed = ["name", "category", "fabric_type", "motif", "description", "image", "line_code", "exclusivity", "owner_sales_ids",
@@ -474,6 +478,7 @@ async def update_template(template_id: str, patch: Dict[str, Any], dilihat: Opti
     for k in allowed:
         if k in patch and patch[k] is not None:
             upd[k] = patch[k]
+    upd.update(catatan_artikel.susun_simpanan(tpl, upd))
     from services import master_status   # SEK-11
     await master_status.periksa("product_templates", upd, template_id)
     if "axes" in patch and patch["axes"] is not None:
@@ -668,7 +673,7 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
     tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0})
     if not tpl:
         raise ValueError("Template tidak ditemukan")
-    from services import catalog_rules, rnd_gate
+    from services import catalog_rules, catatan_artikel, rnd_gate
     tpl['axes'] = _normalize_axes(tpl.get('axes') or [], tpl)
     from services.catalog_access import template_for
     from services.product_variant_service import family_lock, check_duplicate
@@ -770,7 +775,7 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
             "gramasi": float(tpl.get("gramasi", 0) or 0), "lebar": lebar, "kg_per_meter": 0,
             "reorder_point": 0, "reorder_qty": 0,
             "image": tpl.get("image") or DEFAULT_IMAGE,
-            "description": tpl.get("description") or "",
+            "description": catatan_artikel.pisahkan(tpl)["description"],
             "media": [], "media_revision": 0,
             "lifecycle": lifecycle,
             "line_code": tpl.get("line_code") or "",

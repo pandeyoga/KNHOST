@@ -1,6 +1,7 @@
 """F1b (D-14) — Router **Daftar Harga per Pelanggan**.
 
   GET    /api/customer-prices?customer_id=&search=       — grid per produk (global·PT·pelanggan·khusus·efektif)
+  GET    /api/customer-prices/pelanggan?search=               — pelanggan yang sudah punya harga sendiri + jumlah barangnya
   GET    /api/customer-prices/records?customer_id=&product_id=&status=  — histori record
   GET    /api/customer-prices/quote?customer_id=&product_ids=&quantity= — harga efektif massal (POS/keranjang)
   GET    /api/customer-prices/floor?product_id=&price=                  — batas bawah + apakah butuh persetujuan
@@ -68,6 +69,19 @@ async def customer_price_grid(request: Request, customer_id: str = Query(...),
         rows = out.pop("rows")
         return {**out, **envelope(rows, out["total"], page, size)}
     return {**out, "truncated": out["total"] > len(out["rows"])}
+
+
+@router.get("/customer-prices/pelanggan")
+async def customer_price_owners(request: Request, entity_id: Optional[str] = Query(None), search: str = "") -> Dict[str, Any]:
+    """PRODUK-1 (T-17) — pelanggan yang sudah punya harga sendiri di PT ini (halaman; terakhir berubah di atas)."""
+    actor = await require_permission(request, "pricelist", "view")
+    ctx = await entity_ctx(request)
+    eid = _eid(entity_id, ctx)
+    _assert_entity(eid, ctx)
+    page, size, q, _ = get_page_params(request, default_size=25)
+    out = await svc.pelanggan_berharga(await owner_scope.saring_daftar("customer_prices", {}, ctx, eid),
+                                       actor=actor, search=search or q, skip=(page - 1) * size, limit=size)
+    return {**envelope(out["rows"], out["total"], page, size), "menunggu": out["menunggu"]}
 
 
 @router.get("/customer-prices/records")

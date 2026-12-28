@@ -268,15 +268,16 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
     allowed += ["line_code"]                        # FASE L — pembagian kerja MD
     allowed += ["base_fabric_template_id", "origin"]  # kain dasar master data · asal impor/lokal
     allowed += ["tax_treatment", "tax_item_code"]     # TX-T1 — disimpan & ditampilkan, belum dipakai mesin (L5)
-    from services import hpp_perkiraan as hpp
+    from services import catatan_artikel, hpp_perkiraan as hpp
     from services.catalog_access import product_for, template_for
     existing = await product_for(actor, product_id)
     hpp.tolak_yang_tidak_disimpan(payload.data, [*allowed, "hpp_perkiraan"], existing)
-    kiriman = await simpan_usang.periksa(existing, {k: v for k, v in payload.data.items() if k in allowed or k == "hpp_perkiraan"}, dilihat,
+    kiriman = await simpan_usang.periksa(catatan_artikel.seperti_dilihat(existing), {k: v for k, v in payload.data.items() if k in allowed or k == "hpp_perkiraan"}, dilihat,
                                          uang=("price", "hpp_perkiraan"))   # P1-C (D3)
     if payload.data and not kiriman:   # semua isian yang dikirim tidak diubah penyimpannya
         return safe_doc(existing)
     data = {k: v for k, v in kiriman.items() if k in allowed}
+    data.update(catatan_artikel.susun_simpanan(existing, data))
     await master_status.periksa("products", data, product_id)
     _pajak_produk(data)
     if "lifecycle" in data:

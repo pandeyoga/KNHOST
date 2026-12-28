@@ -2,7 +2,7 @@
 from fastapi import HTTPException
 from db import db
 from core_utils import strip_cost_fields
-from services import line_scope, product_exclusivity
+from services import catatan_artikel, line_scope, product_exclusivity
 
 
 def visible_query(actor, query=None):
@@ -21,6 +21,10 @@ async def product_for(actor, product_id):
 def public_product(product, actor, *, manage=False):
     out = strip_cost_fields(dict(product), actor.get("role"))
     out.pop("saga_lock", None)
+    if "description" in out or "catatan_kerja" in out:   # PRODUK-1 — catatan pendaftaran bukan keterangan untuk pelanggan
+        for k in ("catatan_kerja", "perkiraan"):
+            out.pop(k, None)
+        out.update(catatan_artikel.untuk_layar(product, manage=manage))
     media = [dict(m) for m in out.get("media", []) if not m.get("deleted") and (manage or m.get("status") == "approved")]
     for m in media:
         m.pop("path", None)
