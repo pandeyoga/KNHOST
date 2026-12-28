@@ -56,8 +56,12 @@ async def test_gudang_menyimpan_dan_mengirim_retur_tanpa_harga(klien, db, d, gud
     assert r.status_code == 200, r.text
     x = await _belum(db, r.json()["id"])
     assert (x["status"], x["items"][0]["quantity"]) == ("pending_approval" if kirim else "draft", 40)
+    if not kirim:   # drafnya bisa diajukan pembuatnya sendiri
+        r = await klien.post(f"/api/purchase-returns/{x['id']}/submit", headers=gudang)
+        assert r.status_code == 200 and (await _belum(db, x["id"]))["status"] == "pending_approval", r.text
     lihat = (await klien.get(f"/api/purchase-returns/{x['id']}", headers=gudang)).json()
     assert lihat["harga_belum"] is True and not [k for k in UANG if lihat.get(k) is not None] and lihat["items"][0].get("price") is None, lihat
+    assert "Isi harga beli" in str(lihat["posisi"]), lihat["posisi"]   # yang ditunggu: Pembelian, bukan penyetuju
     note = (await klien.get("/api/purchase-returns/price", headers=gudang, params={"supplier_id": d["sup"], "product_id": pid, "entity_id": KSC})).json()["note"]
     assert "Isi harganya" not in note and "Pembelian" in note, note   # orang gudang tidak disuruh mengisi yang terkunci
 
@@ -178,6 +182,16 @@ async def test_pengisi_harga_dihitung_pengaju_saat_aturan_dua_orang(klien, kepal
     monkeypatch.setattr(dc, "tolak_bila_pelaku_sama", catat)
     assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=m, json={})).status_code == 200
     assert u["id"] in dicatat
+
+
+async def test_roll_dikeluarkan_dari_retur_tanpa_harga(klien, kepala_admin, db, d):
+    """Satu roll batal diretur: jumlahnya turun, nilainya tetap kosong; sesudah harganya diisi dihitung dari sisanya."""
+    pid = await barang(db)
+    a, b = await _roll(db, d, pid), await _roll(db, d, pid, 60)
+    x = (await _retur(klien, kepala_admin, d, pid, roll_ids=[a, b])).json()
+    r = await klien.post(f"/api/purchase-returns/{x['id']}/roll-decisions", headers=kepala_admin, json={"decisions": [{"roll_id": b, "decision": "reject", "reason": "tidak jadi diretur"}]})
+    assert r.status_code == 200 and (await _belum(db, x["id"]))["items"][0]["quantity"] == 40, r.text
+    assert (await _isi(klien, kepala_admin, x["id"], 1_000)).json()["total_amount"] == 40_000
 
 
 # ═══ Tidak pernah dihitung nol diam-diam ══════════════════════════════════════════════════════════

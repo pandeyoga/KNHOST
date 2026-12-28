@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, Form, Request, HTTPException, Query, UploadFile
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
-from dependencies import require_permission, audit
+from dependencies import require_any_permission, require_permission, audit
 from core_utils import safe_doc
 from entity_scope import EntityContext, entity_ctx, resolve_list_scope, guard_doc, pastikan_akses, resolve_requested_entity
 from schemas import (PurchaseReturnCreate, PurchaseReturnDecision, PurchaseReturnPriceIn,
@@ -217,7 +217,8 @@ async def purchase_return_janji_terdampak(return_id: str, request: Request) -> D
 
 @router.post("/purchase-returns/{return_id}/submit")
 async def submit_purchase_return(return_id: str, request: Request) -> Dict[str, Any]:
-    user = await require_permission(request, "purchase_return", "update")
+    # PP-07 — yang boleh membuat retur boleh langsung mengajukannya (`submit_now`), jadi drafnya sendiri juga; dulu draf petugas gudang buntu (403).
+    user = await require_any_permission(request, [("purchase_return", "update"), ("purchase_return", "create")])
     await _guard(return_id, request)
     try:
         doc = await svc.submit_purchase_return(return_id, submitted_by=user.get("name", user.get("email", "")))
