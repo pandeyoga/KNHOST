@@ -24,7 +24,9 @@ Semua pembaca dan penulis pesanan yang diperiksa:
 |---|---|
 | Pesanan baru (komputer, HP, kiriman HP tanpa sinyal, Jual BS, sample, pesanan khusus, pengganti retur) | satu pintu `create_order`, bertanya sebelum harga dihitung dan sebelum roll dipegang, dan sekali lagi sesudah roll dipegang. BS dan sample tidak ditanya. Pengganti retur memakai versi yang diretur beserta persetujuan pesanan asalnya. Pesanan khusus yang memuat dua versi ditahan sampai sales mencatat kata tokonya |
 | Alokasi roll, isi Pending otomatis, Keputusan pemenuhan, titip dari PT lain, Ganti Roll, roll ditolak, lepas cadangan, ganti kota | semuanya per barang, jadi versi lain tidak pernah terpilih. Pending "tunggu satu versi" memakai penanda `versi_wait` |
-| Ubah pesanan, putusan Admin Sales, persetujuan manajer | pindah atau campur versi minta nama orang toko; pindah versi yang harganya sama tidak dihitung perubahan nilai |
+| Ubah pesanan, putusan Admin Sales, persetujuan manajer | dinilai dari isi akhir pesanan dibanding awalnya, bukan dari nama tombolnya: ganti, hapus lalu tambah, dua kali ubah, atau lewat warna lain sama-sama minta nama orang toko. Pindah versi yang harganya sama tidak dihitung perubahan nilai |
+| Harga PT, harga khusus toko, persetujuan harga | dibaca per warna: versi tanpa isian sendiri memakai harga versi lain warnanya (`pricelist_service`, `customer_price_service`, `price_approval_service`, `harga_pesanan`); layar harga menulis "ikut versi 1" |
+| Pindai ambil gudang (`outbound_picking`, `wms.advance_task`) | roll versi yang ditahan ditolak saat dipindai, bukan baru di surat jalan |
 | Retur, tukar barang, koreksi roll, turun mutu | per barang; saudara mutu sudah satu pemasok sejak VP-1. Tidak diubah |
 | Tugas ambil dan daftarnya (komputer dan HP), kartu Kiriman dan Pecah kiriman, daftar barang keluar, surat jalan | menyebut versinya dan kata toko; versi yang ditahan ditolak di `roll_ditolak_pesanan.periksa_kirim` dan `shipment_service._kirim` |
 | Cetakan: konfirmasi pesanan, penawaran, faktur komersial, surat pengambilan, rekap, surat jalan | "(versi 1)" hanya bila pesanannya tercampur, dan persetujuannya di catatan. Faktur Pajak tidak diubah |
@@ -57,7 +59,12 @@ Dibatalkan: pesanan batal melepas versinya lewat pintu biasa. Ditolak: tekanan k
 Baru sebagian: sesudah satu versi dikirim, versi lain hanya lewat pesanan baru; layarnya mengatakannya. Diubah belakangan: menambah versi lewat Ubah pesanan bertanya lagi; setuju diganti bukan setuju dicampur.
 Dua orang bersamaan: dua sales, versi 1 hampir habis, jeda -250 sampai +250 ms: satu mendapatkannya, yang lain ditanya lagi, tidak ada Pending diam-diam (`tests/test_bp_VP3_versi_serentak.py`, MongoDB asli).
 Persetujuan dicabut berpapasan dengan pesanan dilepas, barang diambil, dan barang dikirim: tidak ada surat jalan versi yang dilepas sesudah dicabut.
-Mati di tengah: `scripts/uji_mati/versi_warna.py buat|tawar|cabut`, server dimatikan sebelum tiap tulisan (14, 30, dan 30 titik, semuanya utuh). Sakelar dimatikan sesudah versi kedua ada: barangnya tetap dua
+Roll yang ditunjuk diambil orang lain: pesan aslinya ("Roll … sudah tidak tersedia") tampil bersama yang harus dilakukan; jawaban versi apa pun tidak mengulang pertanyaan yang sama. Stok tidak
+cukup untuk campur: sisanya Pending, seperti yang dijanjikan. "Bagi kiriman" yang kalah cepat ditanya lagi dan menyebut versi yang masih ada. Toko setuju lagi sesudah batal: permintaan penyatuan yang menunggu
+manajer ditutup, dan yang terlanjur dibuka manajer ditolak saat diputus. Keempatnya diuji dua orang bersamaan pada jeda yang sama.
+Mati di tengah: `scripts/uji_mati/versi_warna.py buat|bagi|roll|tawar|akal|cabut|lagi` dan `versi_warna_utuh.py retur|titip mati`, server dimatikan sebelum tiap tulisan.
+Sampai selesai lewat API: `versi_warna_utuh.py retur` (pesanan campur dikirim, diretur, ditukar, penggantinya dikirim dengan versi dan penyetuju yang sama) dan `titip` (versi 1 yang kurang diambil dari PT lain,
+pindah milik, lalu berangkat; versi 2 yang stoknya banyak tidak terpakai). Sakelar dimatikan sesudah versi kedua ada: barangnya tetap dua
 versi, jadi tetap ditanya; yang berhenti hanya penambahan pemasok baru. Data lama: pesanan tanpa versi tidak disentuh. Bulan sudah ditutup: tidak ada jurnal.
 Tanpa izin: yang tidak boleh mengubah pesanan tidak ditawari "toko sudah setuju" dan ditolak 403. Isi terbaca lewat pintu samping: nama pemasok dan mutu dicari di 964 jawaban, cetakan, dan kabar untuk sales;
 kalimat versi memakai nama warnanya saja (`field_visibility.nama_warna`), dan akhiran "(versi 1)" tidak menggagalkan penyaringan nama di layar maupun di berkas.
@@ -73,15 +80,20 @@ Keputusan yang diambil dan bisa diubah pemilik:
 7. **Toko yang sudah menolak tidak ditanya lagi lewat lonceng.** Tombol Tawarkan tetap ada di pesanannya.
 8. **Dua versi satu warna dihitung satu varian** di "4 barang, 36 varian", sama dengan kartunya.
 9. **Mencatat dan mencabut = izin yang sudah ada** (ubah pesanan dan mengajukan perubahan). Tidak ada izin baru.
+10. **Harga dibaca per warna** (pemilik belum menjawab): harga PT, harga khusus toko, dan persetujuan harga satu versi berlaku untuk semua versi warna itu, kecuali versinya diisi sendiri. Harga daftar barang
+    (`products.price`) disalin sekali saat versinya lahir. Bila pemilik memilih harga terpisah, cukup matikan pembacaan versi lain di empat layanan harga di bagian 4; tidak ada data yang perlu diubah.
+11. **Persetujuan campur berlaku untuk warna itu di pesanan itu sampai dicabut**, termasuk bila jumlahnya diubah belakangan.
+12. **Versi yang pernah dilepas toko dan versi yang semula dipesan diingat**: kembali ke versi yang semula tidak ditanya, masuk ke versi lain ditanya.
+13. **Barang yang hanya dijual dari stok** (tidak menerima Pending) tidak ditawari pilihan yang meninggalkan Pending.
 
 Titik sambung untuk paket lain:
 * **PP-03 (surat jalan, `terbit_sj.py`, `TrukKirim.jsx`)**: tidak disentuh. Pagarnya sudah ikut karena `terbitkan` memanggil `periksa_kirim`. Yang perlu ditambahkan di sana: `daftar_muat` memakai
-  `versi_warna.tandai_tugas` supaya versi yang ditahan tidak bisa dicentang, bukan baru ditolak saat Kirim; dan sesudah "Batal pindai" ada, roll yang ditahan cukup dikembalikan ke rak lalu sales menekan Satukan versi.
+  `versi_warna.tandai_tugas` supaya versi yang ditahan tidak bisa dicentang, bukan baru ditolak saat Kirim; dan sesudah "Batal pindai" ada, roll yang ditahan cukup dikembalikan ke rak lalu sales menekan Satukan versi. Pindaian ambil untuk versi yang ditahan sudah ditolak di `outbound_picking`. Layar pindai cek muat
+  belum menandainya: roll yang terlanjur diambil sebelum toko batal setuju tetap bisa dipindai di sana, dan penolakannya terjadi di `pastikan_muat` saat surat jalan terbit.
 * **PP-07 dan PP-12 (PO dan tagihan)**: tidak disentuh. "Beli lagi" untuk warna yang menunggu versi 1 harus memilih pemasok versi itu: barangnya sudah menunjuk ke sana, jadi cukup tidak menggantinya diam-diam.
 * **PP-24 (cetakan)**: nama "(versi 1)" dan kalimat persetujuan ditambahkan di satu tempat (`versi_warna.cetak`, dipanggil `pdf_service` sesudah `pdf_resolvers`).
 * **PP-27 (Ubah pesanan)**: layarnya memakai `VERSI_PERLU_SETUJU` dari server; jangan memeriksa versi di layar.
 
 Untuk paket berikutnya:
-* **Harga pelanggan disimpan per barang.** Versi yang baru lahir menyalin harga daftar, tetapi harga khusus satu toko dan harga PT untuk versi pertama belum berlaku untuk versi kedua. Layar menulis harga tiap versi bila
-  berbeda. Sebelum sakelarnya dibuka, putuskan: disalin saat versi lahir, atau dibaca per warna.
+* **Harga per warna** sudah berjalan (keputusan 10). Yang tersisa: jawaban pemilik sebelum sakelarnya dibuka.
 * Kiriman WhatsApp ke toko memakai cetakan yang sama (`pdf_service`), jadi "(versi 1)" dan persetujuannya ikut tanpa perubahan lain.

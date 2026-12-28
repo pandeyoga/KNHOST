@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: b8441577 pada 2026-12-28 -->
+<!-- Dihasilkan dari commit: 67e74a53 pada 2026-12-28 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -274,7 +274,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `notifications.py` | 5 | 125 | `/notifications`, `/notifications/generate`, `/notifications/read-all`, `/notifications/unread-count`, `/notifications/{notification_id}/read` |
 | `ocr_samples.py` | 7 | 89 | `/from-grn/{grn_id}`, `/runs`, `/runs/{run_id}`, `/{sample_id}`, `/{sample_id}/files/{page}` |
 | `order_changes.py` | 6 | 93 | `/sales-orders/{order_id}/change-context`, `/sales-orders/{order_id}/change-preview`, `/sales-orders/{order_id}/changes`, `/sales-orders/{order_id}/versi`, `/sales-orders/{order_id}/versi-approval`, `/sales-orders/{order_id}/versi-approval/{approval_id}/cabut` |
-| `outbound_picking.py` | 20 | 730 | `/outbound/filter-options`, `/outbound/loading-check/{session_id}/cancel`, `/outbound/loading-check/{session_id}/complete`, `/outbound/loading-check/{session_id}/scan`, `/outbound/loading-check/{session_id}/scan-label`, `/outbound/so/{order_id}/dispatch-batch` … |
+| `outbound_picking.py` | 20 | 732 | `/outbound/filter-options`, `/outbound/loading-check/{session_id}/cancel`, `/outbound/loading-check/{session_id}/complete`, `/outbound/loading-check/{session_id}/scan`, `/outbound/loading-check/{session_id}/scan-label`, `/outbound/so/{order_id}/dispatch-batch` … |
 | `outbound_picking_extra.py` | 4 | 78 | `/outbound/so/{order_id}/surat-jalan`, `/shipments`, `/shipments/loads`, `/shipments/{shipment_id}/surat-jalan` |
 | `payment_methods.py` | 2 | 47 | `/payment-methods`, `/sales-orders/{order_id}/payment-instruction` |
 | `payment_plans.py` | 15 | 349 | `/customers/{customer_id}/penalty-policy`, `/payment-plans`, `/payment-plans/by-doc/{doc_type}/{doc_id}`, `/payment-plans/meta`, `/payment-plans/preview`, `/payment-plans/{plan_id}` … |
@@ -291,7 +291,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `po_board.py` | 2 | 90 | `/purchase-orders/board`, `/purchase-orders/{po_id}/stage` |
 | `pos.py` | 8 | 142 | `/pos/best-sellers`, `/pos/featured`, `/pos/frequently-bought-together`, `/pos/highlights-config`, `/pos/recommendations`, `/pos/sections` … |
 | `posting_failures.py` | 4 | 123 | `/finance/posting-failures`, `/finance/posting-failures/count`, `/finance/posting-failures/niat_transaksi/{niat_id}/batalkan`, `/finance/posting-failures/{kind}/{doc_id}/retry` |
-| `price_approvals.py` | 15 | 632 | `/price-approvals`, `/price-approvals/effective`, `/price-approvals/hint`, `/price-approvals/stats/summary`, `/price-approvals/{approval_id}`, `/price-approvals/{approval_id}/approve` … |
+| `price_approvals.py` | 15 | 635 | `/price-approvals`, `/price-approvals/effective`, `/price-approvals/hint`, `/price-approvals/stats/summary`, `/price-approvals/{approval_id}`, `/price-approvals/{approval_id}/approve` … |
 | `pricelist.py` | 7 | 158 | `/pricelist`, `/pricelist/export`, `/pricelist/import`, `/pricelist/override/{product_id}`, `/pricelist/records`, `/pricelist/{price_id}` |
 | `process_recipes.py` | 5 | 147 | `/process-recipes`, `/process-recipes/forecast`, `/process-recipes/{recipe_id}` |
 | `product_media.py` | 9 | 191 | `/product-catalog/meta`, `/products/{product_id}/catalog-relations`, `/products/{product_id}/media`, `/products/{product_id}/media/from-design`, `/products/{product_id}/media/generate-mockup`, `/products/{product_id}/media/{media_id}` … |
@@ -327,7 +327,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `rnd.py` ⚠️>800 | 49 | 1113 | `/rnd/base-fabrics`, `/rnd/labdip-history`, `/rnd/lifecycle-board`, `/rnd/meta`, `/rnd/products/{product_id}/supplier-eligibility`, `/rnd/reports/designer-kpi` … |
 | `rnd_org.py` | 3 | 70 | `/rnd/divisions`, `/rnd/divisions/members` |
 | `saga_locks.py` | 4 | 298 | `/saga-locks`, `/saga-locks/{collection}/{doc_id}/inspect`, `/saga-locks/{collection}/{doc_id}/release`, `/saga-locks/{collection}/{doc_id}/resume` |
-| `sales_orders.py` ⚠️>800 | 3 | 963 | `/sales-orders`, `/sales-orders/{order_id}`, `/sales-orders/{order_id}/credit-recheck` |
+| `sales_orders.py` ⚠️>800 | 3 | 966 | `/sales-orders`, `/sales-orders/{order_id}`, `/sales-orders/{order_id}/credit-recheck` |
 | `sales_orders_extra.py` ⚠️>800 | 28 | 1003 | `/sales-orders`, `/sales-orders/cancel-requests`, `/sales-orders/frequent-products`, `/sales-orders/preview-allocation`, `/sales-orders/preview-lots`, `/sales-orders/preview-roll-reconcile` … |
 | `sales_p04.py` | 5 | 78 | `/customers/{customer_id}/grade-rules`, `/sales-orders/{order_id}/items/{product_id}/roll-candidates`, `/sales/keep-pending`, `/sales/stock-summary` |
 | `sales_return_exceptions.py` | 15 | 283 | `/sales-returns/cutloss/simulate`, `/sales-returns/discount/simulate`, `/sales-returns/{return_id}/compensation`, `/sales-returns/{return_id}/cutloss`, `/sales-returns/{return_id}/cutloss/{ctl_id}/return-shipment`, `/sales-returns/{return_id}/cutloss/{ctl_id}/split` … |
@@ -366,7 +366,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `warehouse_sites.py` | 6 | 91 | `/warehouse-sites`, `/warehouse-sites/seed-blueprint`, `/warehouse-sites/{site_id}`, `/warehouse-sites/{site_id}/receiving` |
 | `warehouses.py` | 11 | 380 | `/warehouse-sites/{site_id}/stock-tree`, `/warehouses`, `/warehouses/{warehouse_id}`, `/warehouses/{warehouse_id}/gate-policy`, `/warehouses/{warehouse_id}/locations`, `/warehouses/{warehouse_id}/occupancy` … |
 | `wilayah.py` | 7 | 49 | `/wilayah/countries`, `/wilayah/districts`, `/wilayah/postal-code/{code}`, `/wilayah/provinces`, `/wilayah/regencies`, `/wilayah/search` … |
-| `wms.py` | 6 | 246 | `/location-scope`, `/wms/my-location-scope`, `/wms/tasks`, `/wms/tasks/outbound-from-order/{order_id}`, `/wms/tasks/{task_id}/advance`, `/wms/tasks/{task_id}/takeover` |
+| `wms.py` | 6 | 249 | `/location-scope`, `/wms/my-location-scope`, `/wms/tasks`, `/wms/tasks/outbound-from-order/{order_id}`, `/wms/tasks/{task_id}/advance`, `/wms/tasks/{task_id}/takeover` |
 | `work_desks.py` | 11 | 291 | `/desks/me`, `/desks/so-tracker`, `/finance/desk`, `/md/desk`, `/sales-admin/desk`, `/sales-admin/orders/{order_id}/fulfillment` … |
 
 ## Backend — service
@@ -518,7 +518,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `customer_order_guard.py` | 150 | PLG-T10 (KP-5) — penjaga pesanan: SATU pemeriksaan pelanggan untuk semua jalur buat pesanan dari pelanggan. |
 | `customer_ownership.py` | 457 | PLG-T2 — PINTU KEPEMILIKAN TUNGGAL pelanggan (toko) + riwayat pemilik bertanggal (`customer_owner_history`). |
 | `customer_picker.py` | 186 | PLB-T2 (Tahap 2, T1 spec §6.3-§6.4) — pemilih toko di server. |
-| `customer_price_service.py` | 687 | F1b (D-14) — **Daftar Harga per Pelanggan** (customer pricelist) dengan histori, |
+| `customer_price_service.py` | 707 | F1b (D-14) — **Daftar Harga per Pelanggan** (customer pricelist) dengan histori, |
 | `customer_service.py` | 640 | Customer/CRM service (KN_17 CRM-lite). |
 | `customer_statement_service.py` | 177 | CR-T5 (RP-05) — REKENING KORAN PELANGGAN disusun dari BARIS JURNAL akun piutang, bukan dari dokumen. |
 | `customer_verification.py` | 199 | PLB-T9 (Tahap 2, T4 spec §6.7) — verifikasi toko: foto depan toko + lokasi, diputus orang lain (Admin Sales). |
@@ -626,7 +626,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `handheld_tasks.py` | 681 | PREP-G — daftar tugas per jenis + unduhan "yang diharapkan" per dokumen untuk C72 (pencocokan di perangkat & o |
 | `harga_beli.py` | 221 | PP-07 (A20) — SATU pencari harga beli untuk semua pintu pembelian. |
 | `harga_berlaku.py` | 86 | G6-C — SATU pembaca harga barang di satu pesanan untuk retur: nilai retur, perkiraannya di layar, cutloss, dan |
-| `harga_pesanan.py` | 132 | G1-I (X1-18) — harga nol tidak boleh masuk pesanan (satu pintu untuk semua pembuat baris pesanan). |
+| `harga_pesanan.py` | 135 | G1-I (X1-18) — harga nol tidak boleh masuk pesanan (satu pintu untuk semua pembuat baris pesanan). |
 | `harga_pokok_roll.py` | 527 | GUDANG-1 (T-36, U08) — SATU pintu mengisi harga pokok roll yang belum punya harga pokok: per PT, per artikel d |
 | `harga_roll.py` | 52 | GUDANG-1 — harga pokok roll dan panjangnya berubah bersama, atau tidak sama sekali. |
 | `hasil_baris.py` | 131 | Hasil satu baris SPK inspeksi (G3-C): satu simpan = satu hasil utuh dari satu orang. |
@@ -834,7 +834,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `period_unlock_service.py` | 309 | FASE G-5 — UNLOCK PERIODE BEROTORITAS ("wajib dua orang & menutup sendiri"). |
 | `periodic_posting.py` | 64 | PK-22 (FY-02, keputusan K-13) — tanggal buku jurnal PERIODIK: gaji, penyusutan aset, dan akrual insentif. |
 | `perjalanan_service.py` | 706 | G4-A — perjalanan: satu truk (atau satu serahan ke ekspedisi) yang membawa beberapa kiriman, boleh dari bebera |
-| `permintaan_perubahan_service.py` | 1229 | G6-B (gelombang besar, keputusan pemilik 6) — SATU pintu "Permintaan perubahan" pesanan penjualan. |
+| `permintaan_perubahan_service.py` | 1250 | G6-B (gelombang besar, keputusan pemilik 6) — SATU pintu "Permintaan perubahan" pesanan penjualan. |
 | `persediaan_berjalan.py` | 129 | G7-T3 — saldo awal persediaan tidak dihitung selagi ada barang yang stoknya sudah berubah tetapi jurnalnya bel |
 | `pesanan_ganti_kota.py` | 177 | G1-D (gelombang besar, tinjauan 3) — pesanan yang diubah jadi AMBIL SENDIRI tidak boleh memegang roll kota lai |
 | `pesanan_tuntas.py` | 83 | G6-B putaran 5 — kunci pesanan untuk semua pintu yang membaca HARGA atau JUMLAH pesanan: koreksi yang prosesny |
@@ -858,9 +858,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pr_persetujuan.py` | 185 | G1-H — persetujuan Permintaan Pembelian (PR): jenjangnya, dan SATU pintu untuk menyetujui. |
 | `pr_pisah_service.py` | 124 | G1-H — keluarkan sebagian baris satu PR ke PR baru; baris lainnya tetap berjalan di PR asalnya. |
 | `pr_sourcing_service.py` | 1665 | FASE E — SOURCING PR: routing `purchase|makloon` + realisasi PR → PO / Order Makloon. |
-| `price_approval_service.py` | 274 | Sub-fase 1.7 + F1b — bagian **BERSAMA** alur Harga Khusus (`price_approvals`). |
+| `price_approval_service.py` | 282 | Sub-fase 1.7 + F1b — bagian **BERSAMA** alur Harga Khusus (`price_approvals`). |
 | `price_guard_service.py` | 199 | F1b — SATU definisi **batas bawah harga jual** (price floor) untuk seluruh sistem. |
-| `pricelist_service.py` | 445 | F1a — Pricelist per-entitas (harga jual per-PT) dengan histori & tanggal efektif. |
+| `pricelist_service.py` | 470 | F1a — Pricelist per-entitas (harga jual per-PT) dengan histori & tanggal efektif. |
 | `printer_stuck_watch.py` | 94 | Sesi 15 — label tertahan: antrean label menunggu > N menit tanpa printer online di gudang itu. G1-B — label ya |
 | `process_recipe_service.py` | 114 | M1 — Process Recipe service: CRUD helper + forecast konversi (aman). |
 | `product_exclusivity.py` | 150 | PS-20 — Produk eksklusif per sales ("PO sendiri"). |
@@ -930,7 +930,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `return_qc2_precheck.py` | 277 | RQC — pemeriksaan awal retur di HP sales (spec retur QC dua tahap §5.5(1), §6.1, §12). |
 | `return_qc2_stock.py` | 309 | RQC-T4 — nilai barang retur qc2 SEJAK NOTA KREDIT (spec §5.5(3), §6.2, §7; keputusan pemilik RQ-6 membalik D5) |
 | `return_qc2_transit.py` | 436 | RQC-T5 — nilai dalam perjalanan roll retur qc2 SESUDAH nota kredit: mendarat saat barang tiba, ditandai hilang |
-| `return_replacement_service.py` | 537 | LN-090 T02/T03 — pesanan pengganti nyata untuk retur tukar barang (KLR-03/04/05, owner 2026-10-19). |
+| `return_replacement_service.py` | 536 | LN-090 T02/T03 — pesanan pengganti nyata untuk retur tukar barang (KLR-03/04/05, owner 2026-10-19). |
 | `return_ringkas_service.py` | 330 | G6-C — mengajukan retur jual dalam satu kali isi (komputer dan HP). |
 | `return_roll_settlement_service.py` | 940 | UAT 23 Okt (permintaan pemilik) — PENYELESAIAN RETUR PER ROLL, boleh bertahap. |
 | `return_rolls_service.py` | 349 | L08 LN-080 — retur hanya dari barang yang BENAR-BENAR terkirim (roll per SJ) + batas kumulatif atomik per SO. |
@@ -1090,7 +1090,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `variant_axes.py` | 56 | Sumbu varian yang dapat dikonfigurasi pemilik (rnd.variant_axes_default / _optional). |
 | `vendor_bill_service.py` | 635 | Vendor Bill service (Fase 5.2 — P0-2) — 3-Way Matching PO ↔ GR ↔ Bill. |
 | `vendor_kind.py` | 170 | G4-C (VB-1, keputusan pemilik F2, M17) — JENIS vendor di satu master `suppliers`. |
-| `versi_warna.py` | 1063 | VP-3 (`docs/gelombang-besar/SPEK_VARIAN_PEMASOK.md` §2) — satu warna dari beberapa pemasok di sisi PENJUALAN. |
+| `versi_warna.py` | 1270 | VP-3 (`docs/gelombang-besar/SPEK_VARIAN_PEMASOK.md` §2) — satu warna dari beberapa pemasok di sisi PENJUALAN. |
 | `wa_alert_service.py` | 302 | R6.5 — Kanal WhatsApp untuk notifikasi/alert (Kain Nusantara). |
 | `wa_connection.py` | 276 | KP-T8 (KP-16) — satu koneksi WhatsApp untuk dua pemakai: Pengingat (`alerts`) dan Kirim Dokumen (`documents`). |
 | `warehouse_profile_service.py` | 368 | FASE R0 — Profil gudang: site (lokasi), peran gedung, rules penyimpanan, gate config. |
@@ -1111,7 +1111,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 377 | 63225 |
+| `__tests__` | 377 | 63237 |
 | `admin` | 51 | 6681 |
 | `approvals` | 14 | 1843 |
 | `catalog` | 46 | 4619 |
@@ -1140,13 +1140,13 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `orders` | 43 | 5494 |
 | `pdf` | 5 | 1026 |
 | `pettycash` | 17 | 4400 |
-| `pos` | 33 | 3222 |
+| `pos` | 33 | 3237 |
 | `pricing` | 1 | 153 |
 | `production` | 3 | 569 |
 | `purchasing` | 135 | 21229 |
 | `rfid` | 50 | 9105 |
 | `rnd` | 69 | 6523 |
-| `sales` | 158 | 19211 |
+| `sales` | 158 | 19212 |
 | `sales_admin` | 18 | 2801 |
 | `samples` | 12 | 1135 |
 | `settings` | 83 | 13867 |
@@ -1176,7 +1176,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `backend/routers/sales_orders_extra.py` | 1003 | 800 |
 | `backend/routers/rfid.py` | 986 | 800 |
 | `backend/routers/cycle_count.py` | 971 | 800 |
-| `backend/routers/sales_orders.py` | 963 | 800 |
+| `backend/routers/sales_orders.py` | 966 | 800 |
 | `frontend/src/features/orders/OrderDetailPanel.jsx` | 715 | 500 |
 | `frontend/src/features/purchasing/makloon/MakloonWizard.jsx` | 709 | 500 |
 | `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 689 | 500 |

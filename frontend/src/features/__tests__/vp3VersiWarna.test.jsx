@@ -175,3 +175,15 @@ test("membagi kiriman: dua baris warna yang sama dibedakan versinya", () => {
   const b = (id, n) => ({ product: { id, name: "CERUTY MAUVE", base_unit: "yard", versi_warna: { nomor: n, jumlah: 2 } }, quantity: 5 });
   expect(barangKeranjang([b("a", 1), b("b", 2), { product: { id: "c", name: "LINEN" }, quantity: 1 }]).map((x) => x.nama)).toEqual(["CERUTY MAUVE, Versi 1", "CERUTY MAUVE, Versi 2", "LINEN"]);
 });
+
+test("pesanan dalam meter yang dibagi dua versi: jumlah seluruhnya tidak bergeser 0,01", () => {
+  const produk = (id) => ({ id, name: "MAUVE", base_unit: "yard", kelompok_jual: "t:1", versi_warna: { nomor: 1, jumlah: 2 } });
+  const f = 1.0936133;
+  const m = { product_id: "a", key: "t:1", versi: [{ product_id: "a", siap: 506 }, { product_id: "b", siap: 150 }],
+    proposals: { approved_mix: [{ product_id: "a", quantity: 506 }, { product_id: "b", quantity: Math.round((550 * f - 506) * 100) / 100 }] } };
+  const rencana = { problems: [m], options: [{ key: "approved_mix" }], lines: [{ key: "t:1", product_ids: ["a", "b"], versions: [{ product_id: "a", product: produk("a") }, { product_id: "b", product: produk("b") }] }] };
+  const hasil = terapkanVersi([{ product: produk("a"), quantity: 550, unit: "meter" }], rencana, "approved_mix");
+  expect(hasil.map((x) => x.product.id)).toEqual(["a", "b"]);
+  expect(Math.round(hasil.reduce((s, x) => s + x.quantity, 0) * 100) / 100).toBe(550);
+  expect(hasil[0].quantity * f).toBeLessThanOrEqual(506);
+});

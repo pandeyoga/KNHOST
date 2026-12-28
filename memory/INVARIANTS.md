@@ -453,7 +453,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   (`products.versi_pemasok`); bagi gudang barang yang berbeda, bagi sales satu warna yang menyebut "2 versi warna", tanpa nama pemasok. Satu versi tidak cukup, atau
   keranjang memuat dua versi → 409 berpilihan sebelum ada yang dicadangkan, dan sekali lagi bila didahului orang di antaranya. Toko setuju = dua baris dan catatan
   `sales_orders.versi_approvals` (orang toko, pencatat, waktu), tampil di detail pesanan, cetakan, dan tugas gudang. Dicabut sebelum dikirim → satu versi lagi, atau versi
-  itu ditahan di surat jalan. Satu pintu: `services/versi_warna.py`; di layar `components/VersiWarna.jsx`, `pos/pilihanVersi.js`, `orders/OrderVersiWarna.jsx`. Pemeriksa:
+  itu ditahan saat dipindai gudang dan di surat jalan. Perubahan pesanan dinilai dari isi akhirnya dibanding awalnya, bukan dari nama tombolnya. Harga PT dan harga khusus
+  toko dibaca per warna: versi tanpa isian sendiri memakai harga versi lain warnanya. Satu pintu: `services/versi_warna.py`; di layar `components/VersiWarna.jsx`, `pos/pilihanVersi.js`, `orders/OrderVersiWarna.jsx`. Pemeriksa:
   `scripts/guardrails/verify_versi_warna.py` (kode), `versi_warna.periksa_data` lewat `verify_data_integrity.py --only varian_pemasok` (data). Uji: `tests_mem/test_VP3_*.py`,
   `tests/test_bp_VP3_versi_serentak.py` (MongoDB asli), `features/__tests__/vp3VersiWarna.test.jsx`.
 - **INV-MEJA-01 — Meja Peran: satu susunan, satu tabel kelompok, satu angka** (T-08, U12, U13, 28 Des 2026). Keempat meja (Admin Sales, MD, Gudang,
