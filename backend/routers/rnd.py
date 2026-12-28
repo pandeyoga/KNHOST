@@ -758,6 +758,24 @@ async def decide_sample(sample_id: str, payload: SampleDecideBody,
     return doc
 
 
+class SampleContractBody(BaseModel):
+    valid_to: str = Field("", max_length=10)   # kosong = masa berlaku yang diisi saat memilih pemenang
+
+
+@router.post("/rnd/samples/{sample_id}/contract")
+async def create_winner_contract(sample_id: str, request: Request, payload: SampleContractBody = SampleContractBody()) -> Dict[str, Any]:
+    """T-31 — kontrak harga pemenang yang barangnya tidak lahir bersamanya. Haknya sama dengan memilih pemenang (`rnd.decide`)."""
+    actor = await require_permission(request, "rnd", "decide")
+    await _sample_guard(sample_id, await entity_ctx(request))
+    try:
+        doc = await smp.buat_kontrak_pemenang(sample_id, payload.valid_to, actor)
+    except RndError as exc:
+        raise _err(exc) from exc
+    await audit(actor.get("name", ""), "rnd_sample_contract_created", "md_samples", sample_id,
+                {"number": doc.get("number"), "contract_number": (doc.get("decision") or {}).get("contract_number")})
+    return doc
+
+
 class PicDecisionBody(BaseModel):
     action: str
     reason: str = ""

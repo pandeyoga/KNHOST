@@ -13,8 +13,8 @@ import { askReason } from "../../services/confirmService";
 import { approveSpec, releaseProduct } from "./rndApi";
 import { specOverride } from "./requiredTests";
 import { Bagian } from "../purchasing/daftarBagian";
-import { lifecycleMeta, variantText } from "./rndMeta";
-import KodeSkuAcc, { bolehAccSku, skuKirimAcc } from "./KodeSkuAcc";
+import { ketKontrak, lifecycleMeta, variantText } from "./rndMeta";
+import KodeSkuAcc, { TEGAS_KOSONG, bolehAccSku, skuKirimAcc } from "./KodeSkuAcc";
 
 // PR-T7 — `canApprove` (ACC spesifikasi: `rnd.assess` + `caps.approve_spec`) dan `canRelease` (rilis produk:
 // `rnd.decide` + `caps.approve_spec`) dihitung pemanggil dari izin + bendera server.
@@ -25,7 +25,7 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
   const prod = md.product;
   const [sku, setSku] = useState(spec?.sku_hint || "");
   const [showAcc, setShowAcc] = useState(false);
-  const [warnaSama, setWarnaSama] = useState(false);
+  const [tegas, setTegas] = useState(TEGAS_KOSONG);
   const decided = !!dec.supplier_id;
   const specOpen = spec && ["draft", "review"].includes(spec.status);
   const myVariant = (md.color?.supplier_variants || []).find((v) => v.supplier_id === dec.supplier_id);
@@ -33,7 +33,7 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
   const doApproveSpec = async () => {
     const ov = await specOverride(spec.id, "Setujui spesifikasi");
     if (ov === null) return;
-    onAct(async () => { await approveSpec(spec.id, { sku: skuKirimAcc(md.kode_sku, sku), name: spec.title, price: 0, note: `ACC dari permintaan ${sample.number}`, override_reason: ov, warna_sama: warnaSama }); setShowAcc(false); }, "Spesifikasi disetujui dan kode barangnya dibuat. Barang belum boleh dijual sampai dirilis.");
+    onAct(async () => { await approveSpec(spec.id, { sku: skuKirimAcc(md.kode_sku, sku), name: spec.title, price: 0, note: `ACC dari permintaan ${sample.number}`, override_reason: ov, ...tegas }); setShowAcc(false); }, "Spesifikasi disetujui dan kode barangnya dibuat. Barang belum boleh dijual sampai dirilis.");
   };
   const doRelease = async () => {
     const ov = await specOverride(spec.id, "Rilis barang");
@@ -50,8 +50,7 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
         : <span className="text-kn-warning-text" data-testid="sample-master-tanpa-induk">Induk barangnya belum dipilih. Pilih lewat Ubah di spesifikasi.</span> },
     { key: "acc", title: "Pemenang dan kontrak harga", done: decided,
       body: !decided ? redup("Menunggu pemenang dipilih") : <>{dec.supplier_name || "Sudah dipilih"}{dec.price != null ? `, ${formatCurrency(dec.price)}` : ""}{md.contract?.number
-        ? `, kontrak ${md.contract.number}` : <span className="text-kn-warning-text" data-testid="sample-master-kontrak-tunggu">{dec.contract_error ? `, kontraknya gagal dibuat: ${dec.contract_error}`
-          : md.contract_waiting ? ", kontraknya dibuat bersama barangnya" : ", kontraknya dibuat sendiri di Kontrak Harga"}</span>}</> },
+        ? `, kontrak ${md.contract.number}` : <span className="text-kn-warning-text" data-testid="sample-master-kontrak-tunggu">, kontrak {ketKontrak(md.contract_state, dec)}</span>}</> },
     ...(md.color ? [{ key: "color", title: "Warna di pemasok", done: !!myVariant,
       body: myVariant ? <>{md.color.code} {md.color.name}, di {myVariant.supplier_name}: {[myVariant.supplier_color_name, myVariant.supplier_color_code].filter(Boolean).join(", ") || "belum bernama"}</>
         : redup(`${md.color.code} ${md.color.name}, nama di pemasok diisi saat pemenang dipilih`) }] : []),
@@ -82,9 +81,9 @@ export default function SampleMasterDataPanel({ sample, canApprove = false, canR
             <Button disabled={busy} testId="sample-master-acc-spec-button" onClick={() => setShowAcc(true)}>Setujui spesifikasi dan buat kode barang</Button>
           ) : (
             <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-0 flex-1 basis-60"><KodeSkuAcc kodeSku={md.kode_sku} warnaSama={warnaSama} onWarnaSama={setWarnaSama} sku={sku} onSku={setSku} inputTestId="sample-master-sku-input" testId="sample-master-kode-sku" /></div>
+              <div className="min-w-0 flex-1 basis-60"><KodeSkuAcc kodeSku={md.kode_sku} tegas={tegas} onTegas={setTegas} sku={sku} onSku={setSku} inputTestId="sample-master-sku-input" testId="sample-master-kode-sku" /></div>
               <Button onClick={() => setShowAcc(false)}>Batal</Button>
-              <Button jenis="utama" disabled={busy || !bolehAccSku(md.kode_sku, sku, warnaSama)} testId="sample-master-acc-spec-confirm" onClick={doApproveSpec}>Buat kode barang</Button>
+              <Button jenis="utama" disabled={busy || !bolehAccSku(md.kode_sku, sku, tegas)} testId="sample-master-acc-spec-confirm" onClick={doApproveSpec}>Buat kode barang</Button>
             </div>
           )}
         </div>

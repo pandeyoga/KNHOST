@@ -12,9 +12,11 @@ bocor ke SO/PR/PO — dijaga `services/rnd_gate.py`.
 Tidak ada edit senyap: setiap transisi menulis `timeline[]` + audit log (router).
 Semua relasi dokumen memakai `doc_refs_service` (FASE G-4), bukan field ad-hoc.
 """
+import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
+from pymongo import ReturnDocument
 
 import domain_registry as dr
 from core_utils import new_id, next_doc_number, now_iso, parse_decimal, safe_doc, timeline_entry
@@ -72,6 +74,7 @@ async def kode_sku_acc(spec: Optional[Dict[str, Any]], sample: Optional[Dict[str
       * `konsep`      — SKU konsep yang dipilih dipakai (`sku`);
       * `otomatis`    — induk berkode baru: kode varian dibuat sistem, isian SKU tidak dipakai;
       * `wajib`       — induk berkode format lama: SKU wajib diketik.
+    `kontrak_lewat` (T-31) — {number, valid_to} pemenang yang masa berlaku kontraknya sudah lewat: tanggal barunya diminta saat ACC.
     `warna_beda` (T-31) — kalimat penolakan ACC bila varian yang dipilih berwarna lain dari labdipnya; `warna_ragu` — kalimat yang harus
     ditegaskan orangnya. `sample` = sample yang sedang dibuka: bila ia labdip yang belum diputus, warnanya yang menjadi acuan."""
     spec = spec or {}
@@ -95,6 +98,9 @@ async def kode_sku_acc(spec: Optional[Dict[str, Any]], sample: Optional[Dict[str
         hasil, pesan, _ = await _nilai_warna(spec, pilihan, await flow.acuan_warna(spec, sample))
         if hasil != flow.SAMA:
             out["warna_beda" if hasil == flow.BEDA else "warna_ragu"] = pesan
+    from services.rnd_sample_service import kontrak_lewat
+    if spec.get("id") and (lewat := await kontrak_lewat(spec["id"])):
+        out["kontrak_lewat"] = lewat
     return out
 
 
@@ -349,7 +355,7 @@ async def create_spec(payload: Dict[str, Any], *, entity_id: str, actor: str = "
 
 
 async def get_spec(spec_id: str) -> Optional[Dict[str, Any]]:
-    return safe_doc(await db[COLL].find_one({"id": spec_id}, {"_id": 0}))
+    return safe_doc(await db[COLL].find_one({"id": spec_id}, {"_id": 0, "saga_lock.niat": 0}))   # isian ACC yang sedang berjalan bukan untuk layar
 
 
 async def list_specs(query: Dict[str, Any], *, q: str = "", status: str = "",
@@ -363,7 +369,7 @@ async def list_specs(query: Dict[str, Any], *, q: str = "", status: str = "",
         rx = {"$regex": search_pattern(q), "$options": "i"}
         flt["$or"] = [{"number": rx}, {"title": rx}, {"sku_hint": rx},
                       {"color_target.name": rx}, {"color_target.code": rx}]
-    rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    rows = await db[COLL].find(flt, {"_id": 0, "saga_lock.niat": 0}).sort("created_at", -1).to_list(limit)
     return [safe_doc(r) for r in rows]
 
 
@@ -527,66 +533,141 @@ async def periksa_persetujuan(spec_id: str, payload: Dict[str, Any], actor: Dict
     cur = await db[COLL].find_one({"id": spec_id}, {"_id": 0}) or {}
     if warna:
         cur["color_target"] = warna
+    await _periksa_masa_berlaku(spec_id, payload)
     await pvs.check_duplicate((await _rancang_produk(cur, payload, actor, acuan))["prod"])
+
+
+async def _periksa_masa_berlaku(spec_id: str, payload: Dict[str, Any]) -> None:
+    """T-31 — pemenang yang masa berlaku kontraknya sudah lewat: tanggal barunya diminta sebelum barangnya lahir, supaya kontraknya ikut lahir."""
+    from services.rnd_sample_service import kontrak_lewat, tanggal_berlaku
+    lewat = await kontrak_lewat(spec_id)
+    if lewat and not tanggal_berlaku(payload.get("contract_valid_to")):
+        from services.book_date import tanggal_panjang
+        raise HTTPException(409, {"code": "KONTRAK_LEWAT", "message": (
+            f"Masa berlaku harga pemenang {lewat['number']} sudah lewat ({tanggal_panjang(lewat['valid_to'])}). Isi tanggal berlaku yang baru, hari ini atau "
+            "sesudahnya, supaya kontraknya dibuat bersama barangnya.")})
+
+
+AKSI_ACC = "rnd_catalog_approve"
 
 
 async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
                        acuan: Optional[Tuple[Dict[str, Any], str]] = None) -> Dict[str, Any]:
     """ACC spesifikasi → **produk lahir** berstatus `disetujui` (belum boleh dijual). `acuan` = warna acuan yang sudah dipakai pemeriksaan
-    di mukanya (keputusan pemenang yang sekaligus meng-ACC)."""
+    di mukanya (keputusan pemenang yang sekaligus meng-ACC).
+
+    T-31 — kuncinya menyimpan isian ACC dan hidup sampai sample pemenangnya terikat (kontrak, barang pemasok, rute). Server mati di
+    tengah → diteruskan penyapu atau ACC berikutnya (`lanjutkan_acc`), sekali saja."""
+    from services import atomic_claim as saga
+    from services import niat
+    from services import product_variant_service as pvs
     cur = await db[COLL].find_one({"id": spec_id}, {"_id": 0})
     if not cur:
         raise RndError("Spesifikasi tidak ditemukan.")
+    kunci = cur.get(saga.LOCK) or {}
+    if kunci.get("action") == AKSI_ACC:
+        if not ("niat" in kunci and saga.terhenti(kunci)):
+            await saga.tolak_kalah(COLL, spec_id)
+        await lanjutkan_acc(cur, actor)
+        cur = await db[COLL].find_one({"id": spec_id}, {"_id": 0})
+    actor_name = (actor or {}).get("name", "")
     if cur.get("status") == 'approved' and cur.get('product_id'):
         old = await db.products.find_one({'id': cur['product_id']}, {'_id': 0})
         if old:
-            return {'spec': safe_doc(cur), 'product': safe_doc(old)}
-    actor_name = (actor or {}).get("name", "")
+            await _ikat_yang_tertinggal(cur, payload, actor)
+            return {'spec': await get_spec(spec_id), 'product': safe_doc(old)}
+    await _periksa_masa_berlaku(spec_id, payload)
+    if acuan is None:
+        from services import rnd_flow_service as flow
+        acuan = await flow.acuan_warna(cur)
     r = await _rancang_produk(cur, payload, actor, acuan)
-    tegas = r["warna_ditegaskan"]
-    prod, target_product, sku, name = r["prod"], r["target_product"], r["sku"], r["name"]
-    tests_gap, tests_override = r["tests_gap"], r["tests_override"]
-    if cur.get("new_axis_values"):
-        await add_axis_values(r["tid"], cur["new_axis_values"], actor_name)   # UAT 24 Okt (P5.3)
-    from services import product_variant_service as pvs
-    from services import atomic_claim as saga
-    from services import rnd_required_tests as rtests
-    await saga.claim(COLL, spec_id, 'rnd_catalog_approve', precondition={'status': {'$in': ['draft', 'review']}}, actor=actor_name)
+    lk = await saga.claim(COLL, spec_id, AKSI_ACC, precondition={'status': {'$in': ['draft', 'review']}}, actor=actor_name, niat={
+        "isi": json.loads(json.dumps(payload, default=str)), "pelaku": niat.pelaku(actor), "acuan": list(acuan), "produk": r["prod"]["id"],
+        "catatan": {"required_tests_check": r["tests_gap"], "required_tests_override": r["tests_override"],
+                    **({"warna_ditegaskan": r["warna_ditegaskan"]} if r["warna_ditegaskan"] else {})}})
     try:
-        prod = await pvs.save_product(prod, actor=actor_name, existing=target_product, entity_id=cur.get('entity_id', ''))
+        if cur.get("new_axis_values"):
+            await add_axis_values(r["tid"], cur["new_axis_values"], actor_name)   # UAT 24 Okt (P5.3)
+        prod = await pvs.save_product(r["prod"], actor=actor_name, existing=r["target_product"], entity_id=cur.get('entity_id', ''))
     except Exception:
         await saga.release(COLL, spec_id)
         raise
-    sku = prod.get("sku") or sku   # KODE — SKU yang benar-benar lahir (kode baru dari penyusun kode), bukan isian/RND-
     try:
-        await db[COLL].update_one({"id": spec_id}, {
-        "$set": {"status": "approved", "lifecycle": "disetujui", "product_id": prod["id"],
-                 "template_id": prod['template_id'], 'variant_attrs': prod['variant_attrs'], 'variant_options': prod['variant_options'],
-                 "product_sku": sku, "approved_by": actor_name, "approved_at": now_iso(),
-                 "required_tests_check": tests_gap, "required_tests_override": tests_override,
-                 **({"warna_ditegaskan": tegas} if tegas else {}),
-                 "updated_at": now_iso()},
-        "$unset": {'saga_lock': ''},
-        "$push": {"timeline": {"$each": rtests.timeline_of(tests_override) + ([timeline_entry(
-            "color_confirmed", f"Warna {prod.get('color_name') or ''} ditegaskan sama dengan labdipnya", actor_name)] if tegas else []) + [timeline_entry(
-            "approved", f"Disetujui → produk {sku} lahir (belum boleh dijual)", actor_name,
-            payload.get("note") or "")]}}})
+        doc = await _catat_lahir(lk, prod)
     except Exception as exc:
         # SKU tertulis tapi relasi belum selesai: jangan lepas kunci atau mengulang penciptaan.
         await saga.mark_failed(COLL, spec_id, str(exc))
         raise
-    from services import special_order_link as _odl
-    await _odl.link_for_spec(spec_id, prod["id"])   # SKU dari Pesanan Khusus → katalog eksklusif pelanggan
-    from services import rnd_sample_service as _samples
-    await _samples.bind_decided_samples(spec_id, prod["id"], sku, actor_name)   # pemenang sudah dipilih lebih dulu
-    if cur.get("design_id"):
-        from services import design_studio_service as _studio
-        await _studio.log_external(cur["design_id"], actor, "master_product_created",
-                                   f"Spesifikasi {cur.get('number')} disetujui → master produk {sku}"
-                                   + (f" — {name}" if name else "") + " lahir (belum boleh dijual)",
-                                   spec_id=spec_id, spec_number=cur.get("number", ""),
-                                   product_id=prod["id"], product_sku=sku, product_name=name)
+    await niat.akibat(COLL, doc, _akibat_acc)
     return {"spec": await get_spec(spec_id), "product": safe_doc(prod)}
+
+
+async def _catat_lahir(lk: Dict[str, Any], prod: Dict[str, Any]) -> Dict[str, Any]:
+    """Tulis status disetujui beserta barangnya, di bawah kunci ACC yang tetap terpasang. → spesifikasinya."""
+    from services import atomic_claim as saga
+    from services import rnd_required_tests as rtests
+    n, sku = lk[saga.LOCK]["niat"], prod.get("sku") or ""   # KODE — SKU yang benar-benar lahir (kode baru dari penyusun kode), bukan isian/RND-
+    nama, catatan = n["pelaku"].get("name", ""), n["catatan"]
+    doc = await db[COLL].find_one_and_update({"id": lk["id"], f"{saga.LOCK}.token": lk[saga.LOCK]["token"]}, {
+        "$set": {"status": "approved", "lifecycle": "disetujui", "product_id": prod["id"],
+                 "template_id": prod['template_id'], 'variant_attrs': prod['variant_attrs'], 'variant_options': prod['variant_options'],
+                 "product_sku": sku, "approved_by": nama, "approved_at": now_iso(), **catatan, "updated_at": now_iso()},
+        "$push": {"timeline": {"$each": rtests.timeline_of(catatan["required_tests_override"]) + ([timeline_entry(
+            "color_confirmed", f"Warna {prod.get('color_name') or ''} ditegaskan sama dengan labdipnya", nama)] if catatan.get("warna_ditegaskan") else []) + [timeline_entry(
+                "approved", f"Disetujui → produk {sku} lahir (belum boleh dijual)", nama, n["isi"].get("note") or "")]}}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not doc:
+        await saga.tolak_kalah(COLL, lk["id"])
+    return doc
+
+
+async def _akibat_acc(doc: Dict[str, Any], n: Dict[str, Any]) -> None:
+    """Yang mengikuti barangnya lahir: eksklusif pesanan khusus, sample pemenangnya terikat, dan riwayat desainnya. Aman diulang."""
+    from services import design_studio_service as _studio
+    from services import rnd_sample_service as _samples
+    from services import special_order_link as _odl
+    pid, sku, pelaku = doc["product_id"], doc.get("product_sku", ""), n["pelaku"]
+    await _odl.link_for_spec(doc["id"], pid)   # SKU dari Pesanan Khusus → katalog eksklusif pelanggan
+    await _samples.bind_decided_samples(doc["id"], pid, sku, pelaku.get("name", ""), n["isi"].get("contract_valid_to") or "")   # pemenang sudah dipilih lebih dulu
+    if doc.get("design_id") and not await db.design_gallery.find_one({"id": doc["design_id"], "timeline": {"$elemMatch": {"product_id": pid, "spec_id": doc["id"]}}}, {"_id": 1}):
+        nama = (await db.products.find_one({"id": pid}, {"_id": 0, "name": 1}) or {}).get("name") or ""
+        await _studio.log_external(doc["design_id"], pelaku, "master_product_created",
+                                   f"Spesifikasi {doc.get('number')} disetujui → master produk {sku}"
+                                   + (f" — {nama}" if nama else "") + " lahir (belum boleh dijual)",
+                                   spec_id=doc["id"], spec_number=doc.get("number", ""),
+                                   product_id=pid, product_sku=sku, product_name=nama)
+
+
+async def lanjutkan_acc(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    """T-31 — ACC yang prosesnya mati: barang yang sudah lahir dipakai, lalu statusnya dan ikatan sample-nya dituntaskan."""
+    from services import niat
+    return await niat.teruskan(COLL, doc, AKSI_ACC, _teruskan_acc)
+
+
+async def _teruskan_acc(lk: Dict[str, Any], n: Dict[str, Any]) -> None:
+    from services import product_variant_service as pvs
+    if lk.get("status") != "approved" or not lk.get("product_id"):
+        prod = await db.products.find_one({"id": n["produk"], "spec_id": lk["id"]}, {"_id": 0})
+        if not prod:
+            r = await _rancang_produk(lk, n["isi"], n["pelaku"], tuple(n["acuan"]))
+            if lk.get("new_axis_values"):
+                await add_axis_values(r["tid"], lk["new_axis_values"], n["pelaku"].get("name", ""))
+            prod = await pvs.save_product({**r["prod"], "id": n["produk"]}, actor=n["pelaku"].get("name", ""), existing=r["target_product"], entity_id=lk.get("entity_id", ""))
+        lk = await _catat_lahir(lk, prod)
+    await _akibat_acc(lk, n)
+
+
+async def _ikat_yang_tertinggal(cur: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """ACC diulang pada spesifikasi yang barangnya sudah lahir: sample pemenang yang belum terikat dituntaskan."""
+    from services import atomic_claim as saga
+    from services import niat
+    from services.rnd_sample_service import belum_terikat
+    if not await belum_terikat(cur["id"], cur["product_id"]):
+        return
+    await _periksa_masa_berlaku(cur["id"], payload)
+    lk = await saga.claim(COLL, cur["id"], AKSI_ACC, precondition={"status": "approved", "product_id": cur["product_id"]}, actor=(actor or {}).get("name", ""),
+                          niat={"isi": json.loads(json.dumps(payload, default=str)), "pelaku": niat.pelaku(actor)})
+    await niat.akibat(COLL, lk, _akibat_acc)
 
 
 async def reject_spec(spec_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
