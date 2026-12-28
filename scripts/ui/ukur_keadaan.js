@@ -115,7 +115,7 @@ function ukur(opsi) {
   const atas = bilahTab.filter((e) => e.closest(".hub-tabs-wrap")), kedua = bilahTab.filter((e) => !e.closest(".hub-tabs-wrap")), judulAtas = document.querySelector(".topbar");
   for (const e of bilahTab) {
     const n = [...e.querySelectorAll(".tab-button")].filter(tampak).length;
-    catat("aturan tab", n <= 7 || (n === 8 && e.dataset.testid === "hub-tabs-products-pricing"), `${n} tab dalam satu bilah, ${nama(e)}`);
+    catat("aturan tab", n <= 7, `${n} tab dalam satu bilah, ${nama(e)}`);
   }
   if (atas.length && judulAtas && akar.scrollTop === 0 && scrollY === 0) catat("aturan tab", Math.abs(kotak(atas[0].closest(".hub-tabs-wrap")).top - kotak(judulAtas).bottom) < 3, `bilah atas tidak menempel di bilah judul, ${nama(atas[0])}`);
   if (kedua.length) catat("aturan tab", kedua.length === 1 && atas.length === 1 && !!kedua[0].closest(".kn-tab-kartu"), `tab di luar bilah atas dan kepala kartu, ${kedua.map(nama).join(", ")}`);

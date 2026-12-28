@@ -52,9 +52,9 @@ def test_sample_line_end_to_end(ctx):
     for pa in db.sales_orders.find_one({"id": oid}, {"_id": 0}).get("pending_approvals", []):
         if pa.get("status") != "approved":
             requests.post(f"{BASE}/sales-orders/{oid}/approvals/{pa['id']}/decide", json={"decision": "approve", "note": "uji"}, headers=ctx["mgr"], timeout=15)
-    requests.post(f"{BASE}/sales-orders/{oid}/verify", json={"note": "uji"}, headers=ctx["admin"], timeout=15)
+    requests.post(f"{BASE}/sales-orders/{oid}/review-release", json={"note": "uji", "hold": True}, headers=ctx["admin"], timeout=15)
     assert requests.post(f"{BASE}/sales-orders/{oid}/approve", headers=ctx["mgr"], timeout=15).status_code == 200
-    assert requests.post(f"{BASE}/sales-orders/{oid}/confirm", headers=ctx["admin"], timeout=30).status_code == 200
+    assert requests.post(f"{BASE}/sales-orders/{oid}/review-release", json={}, headers=ctx["admin"], timeout=30).status_code == 200
 
     task = db.wms_tasks.find_one({"order_id": oid}, {"_id": 0})
     assert task and task["flow_type"] == "outbound" and task["task_subtype"] == "sample_cut" and task["status"] == "created"

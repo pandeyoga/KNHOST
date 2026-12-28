@@ -717,7 +717,7 @@ E("sales_admin.require_verification_before_confirm", group="penjualan", section=
          "diverifikasi tidak terpengaruh.",
   example="Pesanan tanpa nama penerima & telepon → konfirmasi ditolak sampai alamat dilengkapi",
   consumers=("services/so_verify_service.py:assert_ready_to_confirm",
-             "routers/sales_orders_extra.py:confirm_order"),
+             "services/so_lifecycle_service.py:confirm_core"),
   related=("approval.extra_levels",), risk="medium")
 
 # ═══════════════════════════════════════════════════════════════════════════

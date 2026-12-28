@@ -36,7 +36,7 @@ async def _tagihan_posting(klien, pt):
         "vendor_id": pt["vid"], "bill_date": TGL, "tax_mode": "non_ppn", "lines": [ASET]})
     assert r.status_code == 200, r.text
     bid = r.json()["id"]
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=pt["h"])
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=pt["h"])
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     return bid
 
@@ -97,6 +97,6 @@ async def test_G6C_P1_05_U3_tagihan_tanpa_baris_aset_tanpa_tanda(klien, db, pt):
         "vendor_id": pt["vid"], "bill_date": TGL, "tax_mode": "non_ppn",
         "lines": [{"description": "Sewa", "expense_account_code": "6-4100", "amount": 1_000_000}]})
     bid = r.json()["id"]
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=pt["h"])
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=pt["h"])
     assert r.status_code == 200, r.text
     assert "aset_status" not in await db.vendor_bills.find_one({"id": bid}, {"_id": 0})

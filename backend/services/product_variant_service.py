@@ -328,7 +328,8 @@ async def family_summary(template_id, actor, ctx, manage=False):
     segs = await _sf.segments(ids)
     owners = set(resolve_scope_ids(ctx))
     loc = getattr(ctx, "warehouse_ids", None)
-    figs = await _sf.figures_for(ids, await _sf.viewer_scope(ctx), segs)
+    scope = await _sf.viewer_scope(ctx)
+    figs = await _sf.angka_artikel(ids, scope, segs)
     rows = []
     for v in variants:
         mine = [x for x in segs if x["product_id"] == v["id"] and x["owner_entity_id"] in owners
@@ -359,6 +360,6 @@ async def family_summary(template_id, actor, ctx, manage=False):
             hpp_qty += float(w["qty_costed"])
     family_hpp = round(hpp_val / hpp_qty, 2) if hpp_qty > 0 else None
     # Quantity totals must never add kg and meter. Family base_unit is enforced.
-    return {"template": tpl, "variants": rows, "totals": {"variants": len(rows), "available": round(sum(v['available'] for v in rows), 2), "reserved": round(sum(v['reserved'] for v in rows), 2), "rolls": sum(v['rolls'] for v in rows),
+    return {"template": tpl, "variants": rows, "scope": _sf.scope_public(scope), "totals": {"variants": len(rows), "available": round(sum(v['available'] for v in rows), 2), "reserved": round(sum(v['reserved'] for v in rows), 2), "rolls": sum(v['rolls'] for v in rows),
                                                          "hpp": family_hpp, "hpp_source": "roll" if family_hpp is not None else "none",
                                                          "hpp_qty_costed": round(hpp_qty, 2)}}

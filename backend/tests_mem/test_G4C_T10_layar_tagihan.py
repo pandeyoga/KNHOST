@@ -37,7 +37,7 @@ async def test_G4C_T10_rincian_pemasok_hutang_biaya_per_pt(klien, kepala_admin, 
         "vendor_id": vid, "bill_date": now_iso()[:10],
         "lines": [{"description": "Listrik Nov", "expense_account_code": "6-4100", "amount": 450000}]})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=kepala_admin)
+    r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=kepala_admin)
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     r = await klien.get(f"/api/expense-vendors/{vid}", headers=kepala_admin)
     assert r.status_code == 200, r.text

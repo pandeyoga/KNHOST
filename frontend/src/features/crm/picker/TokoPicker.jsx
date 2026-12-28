@@ -81,7 +81,7 @@ export default function TokoPicker({ entityId = "", value = null, onPick, onClea
   return (
     <div data-testid={testId} className="relative text-fs-14">
       {value && !buka ? (
-        <div className="flex min-h-touch items-center justify-between gap-2 rounded-lg border border-kn-divider bg-kn-surface py-1 pl-3 pr-1">
+        <div className={`flex min-h-touch items-center justify-between gap-2 rounded-lg border bg-kn-surface py-1 pl-3 pr-1 ${compact ? "border-[color:var(--kn-button-border)] sm:h-[var(--control-h)] sm:min-h-0 sm:py-0" : "border-kn-divider"}`}>
           <span data-testid={`${testId}-value`} className="truncate font-semibold">{value.name}{value.city ? ` · ${value.city}` : ""}</span>
           <span className="flex shrink-0 items-center">
             {!disabled && <Button jenis="teks" kecil testId={`${testId}-change`} onClick={() => setBuka(true)}>Ganti</Button>}

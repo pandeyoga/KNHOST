@@ -104,11 +104,12 @@ async def test_pdf_dibuat_dari_isi_yang_sudah_disamarkan(isi, klien, pembaca, ke
         assert bool(_bocor(dibuat.pop())) is harap
 
 
-async def test_dokumen_tersimpan_dicetak_seperti_terlihat(isi, klien, pembaca, kepala_admin):
-    r = await klien.get("/api/documents/doc_g5dk/print", headers=pembaca)
-    assert r.status_code == 200, r.text
-    assert "<td>Kain Unduh Navy</td><td>Toko Unduh BS</td>" in r.text and TAMPAK in r.text and not _bocor(r.text)
-    assert SKU in (await klien.get("/api/documents/doc_g5dk/print", headers=kepala_admin)).text
+async def test_dokumen_tersimpan_cara_lama_tidak_terbuka_lagi(isi, klien, pembaca, kepala_admin):
+    """PP-02 — cetakan tersimpan mesin lama tidak punya tombol; alamatnya ditutup dan isinya tidak ikut terkirim."""
+    for h in (pembaca, kepala_admin):
+        r = await klien.get("/api/documents/doc_g5dk/print", headers=h)
+        assert r.status_code == 410 and "Pusat Dokumen" in r.json()["detail"], r.text
+        assert SKU not in r.text and not _bocor(r.text)
 
 
 async def test_pintu_berkas_menjaga_bentuk_berkasnya(isi):

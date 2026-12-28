@@ -496,7 +496,7 @@ async def test_AGT5_U15_registry_bersih():
     with pytest.raises(RuntimeError, match="L1"):
         check_write_paths([("tutup", "POST", "/api/finance/closing/close")])
     with pytest.raises(RuntimeError, match="idempotensi"):
-        check_write_paths([("x", "POST", "/api/products/{product_id}/rename")])
+        check_write_paths([("x", "POST", "/api/products/{product_id}/quality-spec")])
 
 
 # ── U16 — kode tak terdaftar yang cocok larangan dijawab alasan barisnya; tidak ada kartu ────────────────────────────

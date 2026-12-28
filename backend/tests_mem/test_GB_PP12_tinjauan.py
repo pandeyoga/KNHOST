@@ -44,9 +44,9 @@ async def dua_po(d):
 
 
 async def test_hutang_per_po_membagi_tagihannya(d, db, dua_po):
-    from services.vendor_bill_service import hutang_per_po
+    from services.isi_tagihan import bagi_per_po
     p1, p2, b = dua_po
-    h = await hutang_per_po([p1["id"], p2["id"]])
+    h = bagi_per_po(await db.vendor_bills.find_one({"id": b["id"]}, {"_id": 0}))
     assert set(h) == {p1["id"], p2["id"]} and round(sum(x["outstanding"] for x in h.values()), 2) == b["grand_total"]
     assert h[p1["id"]]["outstanding"] == 9_990_000
     ringkas = {x["id"]: x["billed_total"] async for x in db.purchase_orders.find({"id": {"$in": list(h)}}, {"_id": 0, "id": 1, "billed_total": 1})}

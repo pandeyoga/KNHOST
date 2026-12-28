@@ -172,16 +172,20 @@ def test_p12_produk_unggulan_tampil_sampai_tanggal_akhir():
     snap = DB.products.find_one({"id": prod["id"]}, {"_id": 0, "is_featured": 1, "featured_until": 1, "featured_rank": 1, "featured_note": 1})
     try:
         tomorrow = (date.today() + timedelta(days=1)).isoformat()
-        r = requests.post(f"{BASE}/pos/featured/{prod['id']}", headers=ADMIN,
-                          json={"is_featured": True, "rank": 0, "until": tomorrow, "note": f"Promo {T}"})
+        # PP-02: barang disorot lewat bagian etalase bernama (layar Sorotan Etalase), bukan tanda per barang
+        isi = {"nama": f"Uji {T}", "barang": [{"product_id": prod["id"], "catatan": f"Promo {T}", "sampai": tomorrow}]}
+        r = requests.post(f"{BASE}/etalase/bagian", headers=ADMIN, json=isi)
         assert r.status_code == 200, r.text
-        assert requests.post(f"{BASE}/pos/featured/{prod['id']}", headers=SALES, json={"is_featured": True}).status_code == 403
+        bagian = r.json()["id"]
+        assert requests.post(f"{BASE}/etalase/bagian", headers=SALES, json=isi).status_code == 403
         feat = requests.get(f"{BASE}/pos/featured", headers=ADMIN).json()
         assert any(x["product_id"] == prod["id"] and x["featured_note"] == f"Promo {T}" for x in feat)
         yesterday = (date.today() - timedelta(days=1)).isoformat()
-        requests.post(f"{BASE}/pos/featured/{prod['id']}", headers=ADMIN, json={"is_featured": True, "until": yesterday})
+        isi["barang"][0]["sampai"] = yesterday
+        DB.etalase_bagian.update_one({"id": bagian}, {"$set": {"barang.0.sampai": yesterday}})   # tanggalnya lewat dengan sendirinya
         assert all(x["product_id"] != prod["id"] for x in requests.get(f"{BASE}/pos/featured", headers=ADMIN).json())
     finally:
+        DB.etalase_bagian.delete_many({"nama": f"Uji {T}"})
         DB.products.update_one({"id": prod["id"]}, {"$set": {k: snap.get(k) for k in ("is_featured", "featured_until", "featured_rank", "featured_note")}})
 
 

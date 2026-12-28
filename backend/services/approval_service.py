@@ -109,30 +109,3 @@ async def get_approval_rules(
 
     return await db.approval_rules.find(query, {"_id": 0}).sort(
         [("doc_type", 1), ("sort", 1)]).to_list(1000)
-
-
-async def update_approval_rule(rule_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
-    """Ubah aturan ambang."""
-    updates["updated_at"] = now_iso()
-
-    result = await db.approval_rules.find_one_and_update(
-        {"id": rule_id},
-        {"$set": updates},
-        return_document=True,
-    )
-
-    if not result:
-        raise ValueError(f"Approval rule {rule_id} not found")
-
-    result.pop("_id", None)
-    return result
-
-
-async def delete_approval_rule(rule_id: str) -> bool:
-    """Nonaktifkan aturan (soft delete) — jejak aturan lama tetap bisa dibaca dokumen."""
-    result = await db.approval_rules.update_one(
-        {"id": rule_id},
-        {"$set": {"active": False, "updated_at": now_iso()}},
-    )
-
-    return result.modified_count > 0

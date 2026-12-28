@@ -149,33 +149,6 @@ async def get_settings(entity_id: str = "") -> Dict[str, Any]:
     return await policy_settings(SETTINGS_SCOPE, DEFAULT_SETTINGS, entity_id)
 
 
-async def update_settings(payload: Dict[str, Any], actor: str = "") -> Dict[str, Any]:
-    """Ubah kebijakan toleransi. Validasi: 0 < warn ≤ block ≤ 100."""
-    cur = await get_settings()
-    nxt = dict(cur)
-    for key in ("warn_pct", "block_pct"):
-        if payload.get(key) is not None:
-            nxt[key] = round(parse_decimal(payload[key]), 3)
-    for key in ("allow_override", "require_trail"):
-        if payload.get(key) is not None:
-            nxt[key] = bool(payload[key])
-    if payload.get("precision") is not None:
-        nxt["precision"] = int(payload["precision"])
-    if not (0 < float(nxt["warn_pct"]) <= float(nxt["block_pct"]) <= 100):
-        raise UomRuleError(
-            "Toleransi tidak sah: syaratnya 0 < toleransi peringatan ≤ toleransi blokir ≤ 100 "
-            f"(diberikan peringatan {nxt['warn_pct']}%, blokir {nxt['block_pct']}%).")
-    if not (0 <= int(nxt["precision"]) <= 6):
-        raise UomRuleError("Pembulatan (precision) harus 0–6 angka desimal.")
-    await db.system_settings.update_one(
-        {"scope": SETTINGS_SCOPE},
-        {"$set": {**{k: nxt[k] for k in DEFAULT_SETTINGS},
-                  "updated_at": now_iso(), "updated_by": actor},
-         "$setOnInsert": {"id": new_id("set"), "scope": SETTINGS_SCOPE}},
-        upsert=True)
-    return await get_settings()
-
-
 # ═══ Registry aturan GLOBAL ═════════════════════════════════════════════════
 async def list_rules(status: str = "", dimension: str = "", kind: str = "") -> List[Dict[str, Any]]:
     q: Dict[str, Any] = {}

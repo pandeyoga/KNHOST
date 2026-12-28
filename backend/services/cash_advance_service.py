@@ -140,32 +140,6 @@ async def list_expense_categories(active_only: bool = False,
     return rows
 
 
-async def update_expense_category(code: str, patch: Dict[str, Any], actor: Dict[str, Any], *, entity_id: str = "") -> Dict[str, Any]:
-    """P1-G — yang diubah = baris yang berlaku di badan usaha itu (barisnya sendiri, kalau tidak ada baris bersama). Dulu baris
-    pertama yang kodenya cocok, milik siapa pun."""
-    cat = next((r for r in await list_expense_categories(entity_id=entity_id) if r.get("code") == code), None)
-    if not cat:
-        raise HTTPException(status_code=404, detail="Kategori tidak ditemukan")
-    upd: Dict[str, Any] = {}
-    if patch.get("label") is not None:
-        upd["label"] = str(patch["label"]).strip()
-    if patch.get("active") is not None:
-        upd["active"] = bool(patch["active"])
-    if patch.get("account_code") is not None:
-        acc_code = str(patch["account_code"]).strip()
-        acc = await db.gl_accounts.find_one({"code": acc_code, "entity_id": {"$in": [None, ""]}}, {"_id": 0})
-        if not acc:
-            raise HTTPException(status_code=400, detail=f"Akun '{acc_code}' tidak ditemukan")
-        if not acc.get("is_postable", True):
-            raise HTTPException(status_code=400, detail=f"Akun '{acc_code}' header — pilih akun detail")
-        upd["account_code"] = acc_code
-    upd["updated_at"] = now_iso()
-    baris = {"code": code, "entity_id": cat.get("entity_id")}   # satu kode sekali per lapisan
-    await db[EXCAT_COLL].update_one(baris, {"$set": upd})
-    await audit(actor.get("name", ""), "expense_category_updated", "expense_category", code, upd)
-    return await db[EXCAT_COLL].find_one(baris, {"_id": 0})
-
-
 async def _category_account_map(entity_id: str) -> Dict[str, str]:
     """PK-24 (FY-13) — peta kategori → akun beban EFEKTIF untuk PT LPJ (lapisan PT menang atas global, tanpa kembar).
     Dulu dibaca dari SEMUA baris kategori tanpa lapisan, sehingga lapisan PT lain bisa terpakai."""

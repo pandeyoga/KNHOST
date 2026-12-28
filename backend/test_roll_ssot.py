@@ -439,106 +439,26 @@ class RollSSOTTester:
             return False
     
     def test_d3_manual_inbound(self):
-        """D3 — Manual inbound WMS task (creates roll, not bare balance)"""
-        info("\n=== D3: Manual inbound WMS task ===")
-        
+        """D3 — PP-02: tugas masuk tanpa dokumen ditutup; tidak ada roll yang lahir dari sana."""
+        info("\n=== D3: tugas masuk tanpa dokumen ditutup ===")
         try:
-            warehouse_id = self.warehouse_ids[0]
-            inbound_qty = 10.0
-            
-            # Get initial roll count
-            r = self.session.get(f"{API}/inventory/rolls?warehouse_id={warehouse_id}&product_id={self.product_id}", timeout=30)
-            if r.status_code != 200:
-                bad(f"D3: Get initial rolls failed: {r.status_code}")
+            url = f"{API}/inventory/rolls?warehouse_id={self.warehouse_ids[0]}&product_id={self.product_id}"
+            jumlah = lambda: len((lambda j: j.get("items", []) if isinstance(j, dict) else j)(self.session.get(url, timeout=30).json()))
+            sebelum = jumlah()
+            r = self.session.post(f"{API}/wms/tasks", json={"flow_type": "inbound", "source_type": "supplier", "product_id": self.product_id,
+                                                            "warehouse_id": self.warehouse_ids[0], "quantity": 10.0, "unit": "meter"}, timeout=30)
+            if r.status_code != 410 or "Barang Masuk Manual" not in r.text:
+                bad(f"D3: seharusnya 410 beserta penggantinya: {r.status_code} {r.text[:200]}")
                 return False
-            
-            initial_rolls = r.json()
-            if isinstance(initial_rolls, dict):
-                initial_rolls = initial_rolls.get("items", [])
-            initial_count = len(initial_rolls)
-            
-            # Create manual inbound task
-            r = self.session.post(
-                f"{API}/wms/tasks",
-                json={
-                    "flow_type": "inbound",
-                    "source_type": "supplier",
-                    "product_id": self.product_id,
-                    "warehouse_id": warehouse_id,
-                    "quantity": inbound_qty,
-                    "unit": "meter",
-                    "bin_id": "",
-                    "batch": "TEST-BATCH",
-                    "lot": "TEST-LOT-D3",
-                    "roll_id": ""
-                },
-                timeout=30
-            )
-            if r.status_code != 200:
-                bad(f"D3: Create inbound task failed: {r.status_code} {r.text[:200]}")
+            if jumlah() != sebelum:
+                bad("D3: roll bertambah dari cara lama yang ditutup")
                 return False
-            
-            task = r.json()
-            task_id = task["id"]
-            roll_id = task.get("roll_id")
-            
-            if not roll_id:
-                bad("D3: Task response missing roll_id")
-                return False
-            
-            ok(f"D3: Created inbound task {task_id[:8]}, roll_id={roll_id[:8]}")
-            
-            # Verify roll was created
-            r = self.session.get(f"{API}/inventory/rolls?warehouse_id={warehouse_id}&product_id={self.product_id}", timeout=30)
-            if r.status_code != 200:
-                bad(f"D3: Get rolls after inbound failed: {r.status_code}")
-                return False
-            
-            new_rolls = r.json()
-            if isinstance(new_rolls, dict):
-                new_rolls = new_rolls.get("items", [])
-            new_count = len(new_rolls)
-            
-            if new_count <= initial_count:
-                bad(f"D3: Roll count did not increase: {initial_count} → {new_count}")
-                return False
-            
-            ok(f"D3: Roll count increased: {initial_count} → {new_count}")
-            
-            # Find the specific roll
-            created_roll = next((r for r in new_rolls if r["id"] == roll_id), None)
-            if not created_roll:
-                bad(f"D3: Roll {roll_id} not found in inventory_rolls")
-                return False
-            
-            if created_roll.get("status") != "available":
-                bad(f"D3: Roll status is {created_roll.get('status')}, expected 'available'")
-                return False
-            
-            roll_qty = float(created_roll.get("length_remaining", 0))
-            if abs(roll_qty - inbound_qty) > 0.1:
-                bad(f"D3: Roll qty {roll_qty} != inbound qty {inbound_qty}")
-                return False
-            
-            ok(f"D3: Roll created correctly: status=available, qty={roll_qty}")
-            
-            # Run integrity gate
-            info("D3: Running integrity gate...")
-            exit_code, pass_count, fail_count, output = run_integrity_gate()
-            if exit_code != 0 or fail_count > 0:
-                bad(f"D3: Integrity gate FAILED: exit={exit_code}, PASS={pass_count}, FAIL={fail_count}")
-                info(f"Gate output:\n{output[-500:]}")
-                return False
-            ok(f"D3: Integrity gate PASSED: {pass_count} checks, 0 FAIL")
-            
+            ok("D3: cara lama ditutup (410), tidak ada roll yang lahir")
             return True
-            
         except Exception as e:
             bad(f"D3 exception: {e}")
-            import traceback
-            traceback.print_exc()
             return False
-    
+
     def test_regression_inter_company_transfer(self):
         """Regression — Inter-company transfer still works"""
         info("\n=== Regression: Inter-company transfer ===")

@@ -8,12 +8,11 @@ from datetime import datetime
 import logging
 from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from dependencies import require_permission, has_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, next_doc_number, strip_cost_fields, rupiah
-from schemas import GenericPatch, SalesOrderCreate, SalesOrderItemIn
+from schemas import SalesOrderCreate, SalesOrderItemIn
 from services.roll_service import (
     release_order_rolls, _release_rolls_by_ref_id,
 )
@@ -952,28 +951,3 @@ async def credit_recheck(order_id: str, request: Request) -> Dict[str, Any]:
             "gate": _cg.ringkas(res),
             "order": strip_cost_fields(safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})),
                                        actor.get("role"))}
-
-
-@router.patch("/sales-orders/{order_id}")
-async def update_order(order_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "order", "update")
-    existing = await db.sales_orders.find_one(
-        {"id": order_id},
-        {"_id": 0, "entity_id": 1, "number": 1, "created_by": 1, "sales_id": 1, "sales_name": 1, "sales_team": 1})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    assert_entity_access(existing, "sales_orders", await entity_ctx(request))  # S#074 IDOR
-    sales_ownership.assert_may_open(existing, actor)  # E8.4 — sales tak boleh sunting SO rekan
-    # KN-E01 — sales_name bukan lagi kunci kepemilikan; peran sales tak boleh mengubahnya.
-    allowed = ["shipment_policy", "notes"] if sales_ownership.is_owner_locked(actor) \
-        else ["sales_name", "shipment_policy", "notes"]
-    data = {k: v for k, v in payload.data.items() if k in allowed}
-    data["updated_at"] = now_iso()
-    order = await db.sales_orders.find_one_and_update(
-        {"id": order_id}, {"$set": data},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
-    )
-    if not order:
-        raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    await audit(actor["name"], "order_updated", "sales_order", order_id, data)
-    return strip_cost_fields(order, actor.get("role"))

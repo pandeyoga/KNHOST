@@ -457,7 +457,7 @@ async def _pesanan(db, termin):
 
 
 async def _ganti_termin(klien, h, so, termin):
-    return await klien.post(f"/api/sales-orders/{so}/override", headers=h,
+    return await klien.post(f"/api/sales-orders/{so}/changes", headers=h,
                             json={"header": {"payment_term_code": termin}, "note": "uji ganti termin PK-38"})
 
 
@@ -488,9 +488,9 @@ async def test_PK38_U17_arah_termin(klien, db, orang, dari, ke, kode):
 
 async def test_PK38_konteks_koreksi_termin(klien, db, orang):
     so = await _pesanan(db, "CBD")
-    r = await klien.get(f"/api/sales-orders/{so}/override-context", headers=orang["h_sa"])
+    r = await klien.get(f"/api/sales-orders/{so}/change-context", headers=orang["h_sa"])
     assert r.status_code == 200, r.text
-    assert r.json()["can_loosen_term"] is False
+    assert r.json()["can"]["loosen_term"] is False
     assert r.json()["current_term"] == {"code": "CBD", "dp_percent": 100.0, "net_days": 0}
-    r = await klien.get(f"/api/sales-orders/{so}/override-context", headers=orang["h_mgrA"])
-    assert r.json()["can_loosen_term"] is True
+    r = await klien.get(f"/api/sales-orders/{so}/change-context", headers=orang["h_mgrA"])
+    assert r.json()["can"]["loosen_term"] is True

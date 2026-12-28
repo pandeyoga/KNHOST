@@ -63,7 +63,7 @@
 "roll.panjang|services.production_service._consume_material": "length_remaining",
 "roll.panjang|services.purchase_return_service._consume_return_rolls": "length_initial, length_remaining",
 "roll.panjang|services.purchase_return_service._kembalikan_ke_induk": "length_initial, length_remaining",
-"roll.panjang|services.purchase_return_service._tuntaskan_batal": "length_initial, length_remaining",
+"roll.panjang|services.purchase_return_service._urungkan": "length_initial, length_remaining",
 "roll.panjang|services.qc_service._consume_quarantine": "length_initial, length_remaining",
 "roll.panjang|services.repair_order_service._ganti_barang": "length_remaining",
 "roll.panjang|services.repair_order_service._terapkan_hasil": "length_remaining",

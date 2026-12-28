@@ -45,7 +45,7 @@ async def siap(klien, kepala_admin, akun, sesi, peran_tanpa_acuan, db):
     r = await klien.post("/api/expense-bills", headers=kepala_admin, json={
         "vendor_id": vid, "supplier_invoice_no": "INV-I1-1", "bill_date": tgl, "lines": BARIS, "tax_mode": "non_ppn"})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=kepala_admin)
+    r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=kepala_admin)
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
     r = await klien.patch(f"/api/users/{adm['id']}", headers=kepala_admin, json={"data": {"ai_finance": {"enabled": True}}})

@@ -268,6 +268,9 @@ async def susun_induk_baru(data: Dict[str, Any], actor_name: str = "") -> Dict[s
         "yarn_count": (data.get("yarn_count") or "").strip(),
         "yarn_count_system": (data.get("yarn_count_system") or "").strip(),
         "description": (data.get("description") or "").strip(),
+        # PRODUK-1 — catatan pendaftaran dan ukuran yang masih angka bawaan (hanya dari impor, bukan isian layar).
+        **({"catatan_kerja": str(data["catatan_kerja"]).strip()} if data.get("catatan_kerja") else {}),
+        **({"perkiraan": dict(data["perkiraan"])} if data.get("perkiraan") else {}),
         "image": (data.get("image") or "").strip() or DEFAULT_IMAGE,
         "base_unit": (data.get("base_unit") or "meter").strip(),
         "base_price": round(float(data.get("base_price") or 0), 2),
@@ -463,7 +466,8 @@ async def update_template(template_id: str, patch: Dict[str, Any], dilihat: Opti
     tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0})
     if not tpl:
         return None
-    patch = await simpan_usang.periksa(tpl, patch, dilihat, uang=("base_price", "harga_pokok"))
+    from services import catatan_artikel
+    patch = await simpan_usang.periksa(catatan_artikel.seperti_dilihat(tpl), patch, dilihat, uang=("base_price", "harga_pokok"))
     if not patch:
         return safe_doc(tpl)
     allowed = ["name", "category", "fabric_type", "motif", "description", "image", "line_code", "exclusivity", "owner_sales_ids",
@@ -474,6 +478,9 @@ async def update_template(template_id: str, patch: Dict[str, Any], dilihat: Opti
     for k in allowed:
         if k in patch and patch[k] is not None:
             upd[k] = patch[k]
+    upd.update(catatan_artikel.susun_simpanan(tpl, upd))
+    if patch.get("sudah_diukur"):
+        upd.update(catatan_artikel.nyatakan_diukur({**tpl, **upd}, patch["sudah_diukur"]))
     from services import master_status   # SEK-11
     await master_status.periksa("product_templates", upd, template_id)
     if "axes" in patch and patch["axes"] is not None:
@@ -615,8 +622,9 @@ async def pilihan_induk(search: str = "", *, actor, manage=False, filters=None):
     return await _induk_terlihat(search, actor, manage, filters, KOLOM_PILIHAN)
 
 
-async def list_templates(search: str = "", *, actor, manage=False, offset=0, limit=500, paginate=False, filters=None):
-    from services.catalog_access import susun_induk, visible_query
+async def list_templates(search: str = "", *, actor, manage=False, offset=0, limit=500, paginate=False, filters=None, stok=False):
+    """`stok` = sertakan stok semua PT per artikel (`{roll, jumlah: {satuan: n}}`), angka yang sama dengan kepala rinciannya."""
+    from services.catalog_access import jumlah_tampak, sumbu_tersembunyi, susun_induk, visible_query
     from services.warna_varian import pasang_warna, pustaka as pustaka_warna
     # G5-D — hanya induk pada halaman ini yang dibaca lengkap (dulu dua kueri untuk SETIAP induk: 4.405 induk = 8.800 kueri).
     ids = [t["id"] for t in await _induk_terlihat(search, actor, manage, filters, ())]
@@ -627,12 +635,18 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
     per_induk = {}
     for p in anak:
         per_induk.setdefault(p["template_id"], []).append(p)
+    tersembunyi = await sumbu_tersembunyi(actor, manage)
+    tampak = await jumlah_tampak(per_induk, actor)
+    angka = await _stok_artikel(per_induk) if stok else {}
     result = []
     for tid in hal:
         if tid not in induk:   # terhapus di sela dua bacaan
             continue
-        out = susun_induk(induk[tid], per_induk.get(tid, []), actor, manage=manage)
+        out = susun_induk(induk[tid], per_induk.get(tid, []), actor, manage=manage, tersembunyi=tersembunyi)
         variants = out.pop('variants')
+        out['variant_count'] = tampak.get(tid, 0)   # sama dengan jumlah baris di rinciannya
+        if stok:
+            out['stok'] = angka.get(tid) or {"roll": 0, "jumlah": {}}
         prices = [float(v.get('price') or 0) for v in variants]
         out['price_min'] = min(prices) if prices else out.get('base_price', 0)
         out['price_max'] = max(prices) if prices else out.get('base_price', 0)
@@ -644,6 +658,24 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
         out['media_count'] = sum(len(v.get('media', [])) for v in variants)
         result.append(out)
     return {"items": result, "total": len(ids), "offset": offset, "limit": limit} if paginate else result
+
+
+async def _stok_artikel(per_induk: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Dict[str, Any]]:
+    """Tersedia di semua PT per artikel, dari satu bacaan saldo untuk seluruh halaman (`stock_figures`)."""
+    from services import stock_figures as sf
+    milik = {p["id"]: (tid, p.get("base_unit") or "") for tid, ps in per_induk.items() for p in ps}
+    if not milik:
+        return {}
+    per: Dict[tuple, List[Dict[str, Any]]] = {}
+    for s in await sf.segments(list(milik)):
+        per.setdefault(milik[s["product_id"]], []).append(s)
+    out: Dict[str, Dict[str, Any]] = {}
+    for (tid, satuan), segs in per.items():
+        t, a = sf.sum_segments(segs), out.setdefault(tid, {"roll": 0, "jumlah": {}})
+        a["roll"] += int(t["available_rolls"])
+        if t["available_qty"]:
+            a["jumlah"][satuan] = round(t["available_qty"], 2)   # tidak pernah dijumlah lintas satuan
+    return out
 
 
 async def get_template(template_id: str, *, actor, manage=False):
@@ -668,7 +700,7 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
     tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0})
     if not tpl:
         raise ValueError("Template tidak ditemukan")
-    from services import catalog_rules, rnd_gate
+    from services import catalog_rules, catatan_artikel, rnd_gate
     tpl['axes'] = _normalize_axes(tpl.get('axes') or [], tpl)
     from services.catalog_access import template_for
     from services.product_variant_service import family_lock, check_duplicate
@@ -770,7 +802,7 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
             "gramasi": float(tpl.get("gramasi", 0) or 0), "lebar": lebar, "kg_per_meter": 0,
             "reorder_point": 0, "reorder_qty": 0,
             "image": tpl.get("image") or DEFAULT_IMAGE,
-            "description": tpl.get("description") or "",
+            "description": catatan_artikel.pisahkan(tpl)["description"],
             "media": [], "media_revision": 0,
             "lifecycle": lifecycle,
             "line_code": tpl.get("line_code") or "",
@@ -850,15 +882,3 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
 
 
 # ─── Assign / detach produk existing ─────────────────────────────────────────
-
-async def assign_products(template_id: str, product_ids: List[str]) -> Dict[str, Any]:
-    tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0})
-    if not tpl:
-        raise ValueError("Template tidak ditemukan")
-    from fastapi import HTTPException
-    raise HTTPException(409, "Pemindahan massal tanpa pemetaan atribut dilarang. Gunakan Tautkan SKU lama pada induk tujuan dan pilih seluruh atribut.")
-
-
-async def detach_products(product_ids: List[str]) -> Dict[str, Any]:
-    from fastapi import HTTPException
-    raise HTTPException(409, "Setiap SKU wajib memiliki induk. Pelepasan tanpa induk pengganti tidak diizinkan.")

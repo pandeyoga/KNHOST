@@ -318,7 +318,7 @@ async def test_PLG10_U9_pesanan_berjalan_tetap_jalan(klien, db, uji):
     so = await pesanan(db, cus, status="approved", total=200_000, verification={"status": "verified"},
                        approval_required=False, items=[], **TERMIN)
     await _pindah_pt(cus["id"], uji["sk"]["id"])
-    r = await klien.post(f"/api/sales-orders/{so['id']}/confirm", headers=uji["h_adm"])
+    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=uji["h_adm"], json={})
     assert r.status_code == 200, r.text
     assert (await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0}))["status"] == "confirmed"
     # pengajuan harga untuk pesanan yang SUDAH ADA (lanjutan) tetap boleh di PT pesanan; harga baru di PT lama ditolak

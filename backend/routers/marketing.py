@@ -568,10 +568,3 @@ async def assets(request: Request, q: str = "") -> Dict[str, Any]:
     await require_permission(request, "marketing", "view")
     ctx = await entity_ctx(request)
     return await mkt.search_assets(q.strip(), ctx.active_entity_id)
-
-
-@router.get("/marketing/analytics")
-async def marketing_analytics(request: Request, entity_id: Optional[str] = None, month: str = "", campaign_id: str = "") -> Dict[str, Any]:
-    await require_permission(request, "marketing", "view")
-    ctx = await entity_ctx(request)
-    return await mkt.analytics(resolve_list_scope(COLL, {}, ctx, entity_id), month, campaign_id)

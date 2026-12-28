@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
 import { JELAS_KEEP_PENDING, KEADAAN, kalimatBatas } from "../../utils/keepPending";
+import { kalimatPemeriksa } from "../../utils/periksaPesanan";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { canCurrent } from "../../config/roles";
 import { IconButton } from "../../components/Button";
@@ -63,7 +64,7 @@ function KeepPendingIsi({ selectedEntity = "all", onOpenDocument, testPrefix: tp
   const perBarang = keadaan !== "belum" && lihat === "barang";
   const isi = { keep: perBarang ? data?.keep_products : data?.keep, pending: perBarang ? data?.pending : data?.pending_orders, belum: data?.belum_verifikasi }[keadaan] || [];
   const d = useDaftarLokal(isi, cariTeks, { pageSize: halaman ? 20 : 5, reset: `${keadaan}${lihat}${selectedEntity}` });
-  const aksi = useAksiKeep({ onSelesai: muat, setGagal });
+  const aksi = useAksiKeep({ onSelesai: muat, setGagal, wewenang: data?.wewenang });
   const c = data?.counts || {};
   // Pilihan berganti = pesan gagal dari aksi sebelumnya tidak ikut terbawa.
   const pilih = (fn) => { setGagal(""); fn(); };
@@ -84,7 +85,7 @@ function KeepPendingIsi({ selectedEntity = "all", onOpenDocument, testPrefix: tp
         { key: "pending", label: KEADAAN.pending, count: c.pending_orders, showZero: true, testId: `${tp}-count-pending` },
         { key: "belum", label: KEADAAN.belum_verifikasi, count: c.belum_verifikasi, showZero: true, testId: `${tp}-count-belum` },
       ]} />
-      <p className="my-2 text-fs-12 text-kn-text-2" data-testid={`${tp}-batas`}>{kalimatBatas(data?.batas)}</p>
+      <p className="my-2 text-fs-12 text-kn-text-2" data-testid={`${tp}-batas`}>{[kalimatBatas(data?.batas), !aksi.jalan && kalimatPemeriksa(data?.wewenang)].filter(Boolean).join(" ")}</p>
       {!dibuka && pesanGagal}
       <ListToolbar testId={`${tp}-bilah`}>
         <SearchInput value={d.q} onChange={d.setQ} placeholder="Cari barang, pesanan, atau pelanggan" testId={`${tp}-search`} />

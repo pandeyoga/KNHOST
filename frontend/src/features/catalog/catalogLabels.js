@@ -17,9 +17,11 @@ const FALLBACK = {
 // lengkap ("Finished (Jadi — Dyed/Printed) · Woven (Tenun)") yang dibaca sebagai istilah teknis. Label lengkap tetap
 // dipakai di isian, saringan, dan tab Informasi; kode di luar peta ini memakai label registri.
 const SHORT = {
-  stage: { yarn: "Benang", grey: "Kain mentah", finished: "Kain jadi" },
+  stage: { yarn: "Benang", grey: "Kain mentah", pfd: "Kain siap celup", pfp: "Kain siap cetak", finished: "Kain jadi", remnant: "Sisa potongan", byproduct: "Hasil samping" },
   fabric_type: { woven: "Tenun", knit: "Rajut" },
 };
+// PRODUK-1 (T-15) — tab Informasi menyebut tahapnya dengan kata sehari-hari, bukan "Finished (Jadi, dyed/printed)".
+const TAHAP_PANJANG = { grey: "Kain mentah, belum dicelup", finished: "Kain jadi, dicelup atau dicetak" };
 // Sumbu varian yang labelnya masih kunci Inggris.
 const AXIS_LABEL = {
   color: "Warna", colour: "Warna", warna: "Warna", size: "Ukuran", material: "Material", grade: "Grade",
@@ -47,5 +49,6 @@ export function useCatalogLabels() {
     fabricLabel: (v) => label("fabric_type", v),
     stageShort: (v) => short("stage", LEGACY_STAGE[v] || v),
     fabricShort: (v) => short("fabric_type", v),
+    tahapPanjang: (v) => TAHAP_PANJANG[LEGACY_STAGE[v] || v] || short("stage", LEGACY_STAGE[v] || v) || "Belum diisi",
   };
 }

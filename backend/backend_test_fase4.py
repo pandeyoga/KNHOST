@@ -330,21 +330,22 @@ def main():
             runner.log(f"  After approve: status={approved_order.get('status')}, stage={approved_order.get('stage')}", "PASS")
             
             # Now test confirm transition
-            runner.log(f"\nTesting POST /api/sales-orders/{test_order['id']}/confirm", "INFO")
+            runner.log(f"\nTesting POST /api/sales-orders/{test_order['id']}/review-release", "INFO")
             success, confirmed_order = runner.test(
-                "POST sales-orders/{id}/confirm (verify stage=Confirmed)",
+                "POST sales-orders/{id}/review-release (verify stage=Confirmed)",
                 "POST",
-                f"sales-orders/{test_order['id']}/confirm",
+                f"sales-orders/{test_order['id']}/review-release",
                 200,
+                data={},
                 token=runner.admin_token,
                 check_response=lambda r: (
-                    r.get('status') == 'confirmed' and
-                    r.get('stage') == 'Confirmed'
+                    r['order'].get('status') == 'confirmed' and
+                    r['order'].get('stage') == 'Confirmed'
                 )
             )
             
             if success:
-                runner.log(f"  After confirm: status={confirmed_order.get('status')}, stage={confirmed_order.get('stage')}", "PASS")
+                runner.log(f"  After confirm: status={confirmed_order['order'].get('status')}, stage={confirmed_order['order'].get('stage')}", "PASS")
     else:
         runner.log("No waiting_approval orders found, skipping transition test", "WARN")
 

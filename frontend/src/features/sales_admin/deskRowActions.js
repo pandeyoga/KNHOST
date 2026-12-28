@@ -20,6 +20,7 @@
  */
 import { can } from "../../config/roles";
 import { askReason } from "../../services/confirmService";
+import { SYARAT_PERIKSA } from "../../utils/periksaPesanan";
 import { rejectInternalRequest } from "../internal_requests/internalRequestsApi";
 import { inPlaceOf } from "./DeskQueueCard";
 
@@ -31,7 +32,7 @@ const TOLAK = "Tolak";
 /**
  * Izin yang dipakai endpoint di balik dialog aksi lama (semuanya wajib):
  *  · verify  — `GET /sales-orders/{id}/verification` `order.view`; `POST /sales-orders/{id}/review-release` `order.confirm`
- *              (routers/so_release.py); tindakan memeriksa = wewenang `order.verify` (routers/work_desks.py `/verify`);
+ *              + `order.verify` (`services/so_release_service.IZIN_PERIKSA`);
  *  · fulfill — `GET|POST /sales-admin/orders/{id}/fulfillment-plan` `order.confirm` + `internal_request.convert`
  *              (`_assert_may_choose_source`, routers/work_desks.py);
  *  · release — `POST /sales-orders/{id}/release` `order.confirm` (routers/so_release.py);
@@ -42,7 +43,7 @@ const TOLAK = "Tolak";
  *              `wms.view` juga wajib → peran pesanan tanpa Operasi Gudang kehilangan Faktur Komersial dari meja).
  */
 export const SYARAT_AKSI_LAMA = {
-  verify: [["order", "view"], ["order", "confirm"], ["order", "verify"]],
+  verify: SYARAT_PERIKSA,
   fulfill: [["order", "confirm"], ["internal_request", "convert"]],
   release: [["order", "confirm"]],
   print: [["document", "print"], ["order", "view"]],

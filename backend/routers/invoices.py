@@ -29,13 +29,3 @@ async def order_invoices(order_id: str, request: Request) -> List[Dict[str, Any]
     # INV-ENTITY-01 (KN-076-IDOR-READ-SUBRES P0): cegah baca invoice SO lintas-entitas.
     await owner_scope.pagari(order, "sales_orders", await entity_ctx(request))
     return await db.invoices.find({"order_id": order_id}, {"_id": 0}).to_list(20)
-
-
-@router.post("/sales-orders/{order_id}/simulate-payment")
-async def simulate_payment(order_id: str, request: Request) -> Dict[str, Any]:
-    """PK-19 (SL-05, IA-07) — "Simulasi bayar" DIMATIKAN: dulu menulis dokumen faktur utuh ke `payments[]` dengan izin
-    ubah pesanan dan menelan galat jurnal. Pembayaran pesanan dicatat lewat kwitansi (satu fungsi alokasi). Selalu 410
-    sesudah pemeriksaan izin; isi permintaan diabaikan dan tidak ada yang ditulis."""
-    await require_permission(request, "order", "view")
-    raise HTTPException(status_code=410, detail=(
-        "Simulasi pembayaran sudah tidak dipakai. Catat pembayaran lewat kwitansi (Catat Penerimaan)."))

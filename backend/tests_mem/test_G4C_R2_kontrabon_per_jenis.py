@@ -23,11 +23,11 @@ async def siap(klien, kepala_admin, akun, sesi, peran_tanpa_acuan, db):
         "vendor_id": vid, "supplier_invoice_no": "INV-R2", "bill_date": now_iso()[:10], "lines": BARIS,
         "tax_mode": "ppn", "ppn_amount": 77000})
     bid = r.json()["id"]
-    assert (await klien.post(f"/api/expense-bills/{bid}/submit", headers=kepala_admin)).json()["status"] == "posted"
+    assert (await klien.post(f"/api/vendor-bills/{bid}/submit", headers=kepala_admin)).json()["status"] == "posted"
     r = await klien.post("/api/expense-bills", headers=kepala_admin, json={   # tagihan biaya kedua: siap dikontrabon
         "vendor_id": vid, "supplier_invoice_no": "INV-R2-2", "bill_date": now_iso()[:10], "lines": BARIS,
         "tax_mode": "non_ppn"})
-    assert (await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=kepala_admin)).json()["status"] \
+    assert (await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=kepala_admin)).json()["status"] \
         == "posted"
     for cid, ledger, sid, nilai in (("cb_r2_biaya", "biaya", vid, 777000), ("cb_r2_usaha", "usaha", "sup_r2", 300000)):
         await db.contra_bons.insert_one({

@@ -1,4 +1,4 @@
-"""Probe runtime sesi 5: klaim saga reverse-writeoff/relocate retur jual, void kwitansi AR,
+"""Probe runtime sesi 5: klaim saga reverse-writeoff retur jual, dua pindah gudang atas satu roll, void kwitansi AR,
 kompensasi stok awal, CAS resolve-escalation inbound, paginasi opt-in T-03 Lapis 4.
 Jalankan: python scripts/probe_sesi5_saga.py (env REACT_APP_BACKEND_URL dari frontend/.env)."""
 import asyncio
@@ -52,35 +52,37 @@ async def main():
         # validasi 'tanpa target' berjalan SEBELUM klaim → 400 tetap menang atas kunci (klaim sesudah validasi)
         check("reverse-writeoff saat terkunci: validasi dulu (400), kunci tidak disentuh",
               r.status_code == 400, f"{r.status_code} {r.text[:100]}")
-        # roll karantina sintetis milik retur ini → relocate
-        roll_id = f"roll_probe5_{uuid.uuid4().hex[:8]}"
-        prod = db.products.find_one({}, {"_id": 0, "id": 1})
-        db.inventory_rolls.insert_one({
-            "id": roll_id, "product_id": prod["id"], "owner_entity_id": "ent_ksc", "warehouse_id": "wh_jakarta",
-            "status": "quarantine", "length_initial": 5.0, "length_remaining": 5.0, "unit": "meter",
-            "roll_no": "PROBE5", "acquired": {"via": "return", "ref_id": rid}, "return_id": rid, "origin_type": "return",
-            "created_at": "2026-09-05T00:00:00+00:00", "updated_at": "2026-09-05T00:00:00+00:00"})
-        r = await admin.post(f"/sales-returns/{rid}/relocate", json={"to_warehouse_id": "wh_bandung", "note": "probe kunci"})
-        check("relocate saat terkunci → 409 SAGA_IN_PROGRESS", r.status_code == 409 and "SAGA_IN_PROGRESS" in r.text, f"{r.status_code} {r.text[:120]}")
         locks = (await admin.get("/saga-locks")).json()
         check("kunci sales_returns tampil di /saga-locks", any(l["collection"] == "sales_returns" and l["id"] == rid for l in locks))
-        r = await admin.post(f"/saga-locks/sales_returns/{rid}/release")
+        r = await admin.post(f"/saga-locks/sales_returns/{rid}/release", json={"reason": "uji probe, kunci buatan", "acknowledge_effects": True})
         check("lepas kunci sales_returns → 200", r.status_code == 200)
-        rs = await asyncio.gather(*[admin.post(f"/sales-returns/{rid}/relocate", json={"to_warehouse_id": "wh_bandung", "note": "probe balapan"}) for _ in range(2)])
+        check("saga_lock bersih", "saga_lock" not in db.sales_returns.find_one({"id": rid}, {"_id": 0, "saga_lock": 1}))
+        # Barang dipindah lewat Pindah Gudang (PP-02; dulu `/sales-returns/{id}/relocate`): dua orang, satu roll sintetis
+        roll_id = f"roll_probe5_{uuid.uuid4().hex[:8]}"
+        prod = db.products.find_one({}, {"_id": 0})
+        prod = {**prod, "id": f"prod_probe5_{uuid.uuid4().hex[:8]}", "sku": f"PROBE5-{uuid.uuid4().hex[:6]}", "name": "Kain probe 5", "template_id": ""}
+        db.products.insert_one(dict(prod))
+        db.inventory_rolls.insert_one({
+            "id": roll_id, "product_id": prod["id"], "owner_entity_id": "ent_ksc", "warehouse_id": "wh_jakarta",
+            "status": "available", "length_initial": 5.0, "length_remaining": 5.0, "length_reserved": 0.0, "unit": prod.get("base_unit") or "meter",
+            "roll_no": "PROBE5", "acquired": {"via": "return", "ref_id": rid}, "return_id": rid, "origin_type": "return", "grade": "A",
+            "created_at": "2026-09-05T00:00:00+00:00", "updated_at": "2026-09-05T00:00:00+00:00"})
+        tujuan = db.warehouses.find_one({"active": {"$ne": False}, "id": {"$ne": "wh_jakarta"}}, {"_id": 0, "id": 1})["id"]
+        rs = await asyncio.gather(*[admin.post("/transfers", json={
+            "source_warehouse_id": "wh_jakarta", "dest_warehouse_id": tujuan, "requested_by": f"probe {i}",
+            "items": [{"product_id": prod["id"], "qty": 5, "unit": prod.get("base_unit") or "meter"}]}) for i in range(2)])
         codes = sorted(x.status_code for x in rs)
-        check("2× relocate bersamaan → tepat 1 pemenang 200, sisanya 4xx (tanpa 5xx)",
+        check("2× pindah gudang bersamaan atas satu roll → tepat 1 pemenang 200, sisanya 4xx (tanpa 5xx)",
               codes.count(200) == 1 and all(c in (200, 400, 409) for c in codes), f"{codes} {[x.text[:80] for x in rs]}")
-        after = db.sales_returns.find_one({"id": rid}, {"_id": 0, "saga_lock": 1, "relocation_legs": 1})
-        legs = [l for l in (after.get("relocation_legs") or []) if l.get("note") == "probe balapan"]
-        check("kaki relokasi tepat 1 & saga_lock bersih", len(legs) == 1 and "saga_lock" not in after, f"legs={len(legs)} lock={'saga_lock' in after}")
-        moved = db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "warehouse_id": 1})
-        check("roll sintetis pindah ke wh_bandung", (moved or {}).get("warehouse_id") == "wh_bandung", str(moved))
+        moved = db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "status": 1, "reserved_ref": 1}) or {}
+        menang = next((x.json()["id"] for x in rs if x.status_code == 200), "")
+        check("roll dipegang pindahan yang menang", (moved.get("reserved_ref") or {}).get("id") == menang != "", str(moved))
         # bersihkan residu sintetis
-        db.inventory_rolls.delete_one({"id": roll_id})
-        db.inventory_movements.delete_many({"roll_id": roll_id})
-        db.sales_returns.update_one({"id": rid}, {"$pull": {"relocation_legs": {"note": "probe balapan"}}})
-        from_leg_ids = [l["id"] for l in legs]
-        _ = from_leg_ids
+        db.inventory_rolls.delete_many({"product_id": prod["id"]})
+        db.inventory_movements.delete_many({"product_id": prod["id"]})
+        db.warehouse_transfers.delete_many({"items.product_id": prod["id"]})
+        db.wms_tasks.delete_many({"product_id": prod["id"]})
+        db.products.delete_one({"id": prod["id"]})
 
     # ── 2. ar-receipts void: buat SO + kwitansi, kunci → 409, balapan → 1 pemenang ──
     rec = None
@@ -111,7 +113,7 @@ async def main():
         check("void kwitansi saat terkunci → 409 SAGA_IN_PROGRESS", r.status_code == 409 and "SAGA_IN_PROGRESS" in r.text, f"{r.status_code} {r.text[:120]}")
         locks = (await admin.get("/saga-locks")).json()
         check("kunci ar_receipts tampil di /saga-locks", any(l["collection"] == "ar_receipts" and l["id"] == rec["id"] for l in locks))
-        r = await admin.post(f"/saga-locks/ar_receipts/{rec['id']}/release")
+        r = await admin.post(f"/saga-locks/ar_receipts/{rec['id']}/release", json={"reason": "uji probe, kunci buatan", "acknowledge_effects": True})
         check("lepas kunci ar_receipts → 200", r.status_code == 200)
         rs = await asyncio.gather(*[admin.post(f"/ar-receipts/{rec['id']}/void", params={"reason": "probe balapan"}) for _ in range(2)])
         codes = sorted(x.status_code for x in rs)

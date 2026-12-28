@@ -11,6 +11,7 @@ import PasokanPesanan from "../../orders/PasokanPesanan";   // G5-B — sama den
 import { useTempatPesanan } from "../../../components/KotaSelect";
 import DispatchPaymentGatePanel from "../../orders/DispatchPaymentGatePanel";   // LB-T8 — Bayar sebelum gudang + Lapor bayar di HP
 import VerifyOrderDialog from "../../sales_admin/VerifyOrderDialog";
+import TombolPeriksa from "../../orders/TombolPeriksa";
 import ReleaseToWarehouseDialog from "../../sales_admin/ReleaseToWarehouseDialog";
 import FulfillmentDecisionDialog from "../../sales_admin/FulfillmentDecisionDialog";
 import { releaseMessage, releaseOrder } from "../../sales_admin/workDeskApi";
@@ -65,7 +66,8 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
   const [pay, setPay] = useState(null);
   const [msg, setMsg] = useState(null);
   // PR-T7 — judul daftar = tata letak Admin Sales (halaman awal peran); tombol verifikasi/lepas/pemenuhan = izin
-  // endpoint-nya: `order.confirm` (review-release, release, fulfillment-plan) + `internal_request.convert` (pilih PT sumber).
+  // endpoint-nya: `order.confirm` (release, fulfillment-plan; review-release juga `order.verify`, lihat `TombolPeriksa`) +
+  // `internal_request.convert` (pilih PT sumber).
   const isAdminLayout = isSalesAdminLayout(role);
   const canConfirm = can(user?.permissions, "order", "confirm");
   const canChooseSource = canConfirm && can(user?.permissions, "internal_request", "convert");
@@ -161,11 +163,15 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                       <div className="mt-2 rounded-md bg-kn-warning-soft p-2"><PasokanPesanan order={o} testId={`mobile-order-pasokan-${o.id}`} /></div>
                     )}
                     {user && <div className="mt-2"><OrderLotApproval order={o} user={user} onChanged={onRefresh} testPrefix={`mobile-order-lot-${o.id}`} /></div>}
+                    {o.order_type !== "sample" && PRE_CONFIRM.includes(o.status) && !o.release?.requested && (
+                      <div className="mt-2 grid empty:hidden">
+                        <TombolPeriksa order={o} perms={user?.permissions} testId={`mobile-order-periksa-${o.id}`}>
+                          <Button jenis="utama" icon={ClipboardCheck} onClick={() => setVerify(o)} testId={`mobile-order-verify-${o.id}`}>Periksa dan lepas ke gudang</Button>
+                        </TombolPeriksa>
+                      </div>
+                    )}
                     {canConfirm && PRE_CONFIRM.includes(o.status) && (
-                      <div className="mt-2 grid grid-cols-2 gap-2" data-testid={`mobile-order-admin-actions-${o.id}`}>
-                        {!o.release?.requested && (
-                          <Button jenis="utama" icon={ClipboardCheck} className="col-span-2" onClick={() => setVerify(o)} testId={`mobile-order-verify-${o.id}`}>Periksa dan lepas ke gudang</Button>
-                        )}
+                      <div className="mt-2 grid grid-cols-2 gap-2 empty:hidden" data-testid={`mobile-order-admin-actions-${o.id}`}>
                         {o.release?.requested && o.release?.hold && (
                           <Button jenis="utama" icon={CheckCircle2} className="col-span-2" onClick={() => doRelease(o)} testId={`mobile-order-release-${o.id}`}>Lepas ke gudang</Button>
                         )}

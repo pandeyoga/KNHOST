@@ -11,6 +11,7 @@ import pytest
 import requests
 from dotenv import dotenv_values
 from pymongo import MongoClient
+import spk_retur_uji
 
 FE = dotenv_values("/app/frontend/.env")
 BASE = (os.environ.get("REACT_APP_BACKEND_URL") or FE.get("REACT_APP_BACKEND_URL", "")).rstrip("/")
@@ -546,11 +547,8 @@ class TestR5ReturnPipeline:
         for m in ("shipped_to_store", "goods_arrived"):
             g = api.post(f"{BASE}/api/sales-returns/{rid}/milestone", json={"milestone": m}, timeout=60)
             assert g.status_code == 200, g.text[:300]
-        assert api.post(f"{BASE}/api/sales-returns/{rid}/inspect/start", timeout=60).status_code == 200
-        ins = api.post(f"{BASE}/api/sales-returns/{rid}/inspect/complete", json={
-            "inspections": [{"product_id": item["product_id"], "grade": "B",
-                             "condition": "damaged", "disposition": "restock",
-                             "accepted_qty": 1}], "notes": "TEST_R5 grade B"}, timeout=90)
+        assert spk_retur_uji.mulai(api, f"{BASE}/api", MDB, rid, grade="B", condition="damaged").status_code == 200
+        ins = spk_retur_uji.selesai(api, f"{BASE}/api", MDB, rid)
         assert ins.status_code == 200, ins.text[:400]
         st = api.post(f"{BASE}/api/sales-returns/{rid}/settle", json={
             "outcome": "store_credit", "notes": "TEST_R5 settle"}, timeout=120)

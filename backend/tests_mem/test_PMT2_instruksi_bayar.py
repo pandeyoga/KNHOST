@@ -128,7 +128,7 @@ async def _pesan(klien, db, siap, ent=KSC, *, h=None, stok=True, **lain):
 
 async def _konfirmasi(klien, h, oid: str) -> dict:
     """Alur: verifikasi Admin Sales → setujui → [bayar-dulu: kirim tanpa lunas] → konfirmasi (lepas ke gudang)."""
-    r = await klien.post(f"/api/sales-orders/{oid}/verify", headers=h, json={"note": "uji PM-T2"})
+    r = await klien.post(f"/api/sales-orders/{oid}/review-release", headers=h, json={"note": "uji PM-T2", "hold": True})
     assert r.status_code == 200, r.text
     r = await klien.post(f"/api/sales-orders/{oid}/approve", headers=h)
     assert r.status_code == 200, r.text
@@ -139,10 +139,10 @@ async def _konfirmasi(klien, h, oid: str) -> dict:
         r = await klien.post(f"/api/sales-orders/{oid}/dispatch-payment-release", headers=h,
                              json={"reason": "uji PM-T2 konfirmasi tanpa bayar"})
         assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/sales-orders/{oid}/confirm", headers=h)
+    r = await klien.post(f"/api/sales-orders/{oid}/review-release", headers=h, json={})
     assert r.status_code == 200, r.text
-    assert r.json()["status"] == "confirmed", r.json()["status"]
-    return r.json()
+    assert r.json()["order"]["status"] == "confirmed", r.json()["order"]["status"]
+    return r.json()["order"]
 
 
 async def _instruksi(klien, h, oid: str):
@@ -378,11 +378,11 @@ async def test_PMT2_U11_pesanan_tempo_tanpa_kode(klien, db, siap):
 async def test_PMT2_U12_override_rekening_tujuan(klien, db, siap):
     oid = SIMPAN["u1"]
     n_amd = await db.doc_amendments.count_documents({"doc_id": oid})
-    r = await klien.post(f"/api/sales-orders/{oid}/override", headers=siap["h"],
+    r = await klien.post(f"/api/sales-orders/{oid}/changes", headers=siap["h"],
                          json={"header": {"receiving_account_id": siap["B"]}, "note": "uji PM-T2 ganti rekening"})
     assert (r.status_code, r.json().get("detail")) == (400, PESAN_PT_LAIN), r.text
     assert (await db.sales_orders.find_one({"id": oid}))["receiving_account_id"] == siap["A"]
-    r = await klien.post(f"/api/sales-orders/{oid}/override", headers=siap["h"],
+    r = await klien.post(f"/api/sales-orders/{oid}/changes", headers=siap["h"],
                          json={"header": {"receiving_account_id": siap["D"]}, "note": "uji PM-T2 ganti rekening"})
     assert r.status_code == 200, r.text
     so = await db.sales_orders.find_one({"id": oid})
@@ -395,10 +395,10 @@ async def test_PMT2_U12_override_rekening_tujuan(klien, db, siap):
     assert ubah and ubah[0]["label"] == "Rekening tujuan"
     assert ubah[0]["to"] == "Mandiri 140-00-7777 a.n. PT Kain Suka Cita"
     # cara bayar ikut tervalidasi: rekening gaji ditolak, cara bayar lain diterima
-    r = await klien.post(f"/api/sales-orders/{oid}/override", headers=siap["h"],
+    r = await klien.post(f"/api/sales-orders/{oid}/changes", headers=siap["h"],
                          json={"header": {"receiving_account_id": siap["C"]}, "note": "uji PM-T2 ganti rekening"})
     assert (r.status_code, r.json().get("detail")) == (400, PESAN_TIDAK_MENERIMA), r.text
-    r = await klien.get(f"/api/sales-orders/{oid}/override-context", headers=siap["h"])
+    r = await klien.get(f"/api/sales-orders/{oid}/change-context", headers=siap["h"])
     assert r.status_code == 200, r.text
     ctx = r.json()
     assert "transfer" in [m["code"] for m in ctx["payment_methods"]]

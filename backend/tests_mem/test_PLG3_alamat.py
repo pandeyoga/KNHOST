@@ -80,25 +80,22 @@ async def test_PLG3_U2_jadikan_utama(klien, db, uji):
                              headers=uji["adm"])).status_code == 404
 
 
-# ═══ U3 — hapus ════════════════════════════════════════════════════════════════════════════════════════════════════
-async def test_PLG3_U3_hapus_dipakai_pesanan_dan_utama(klien, db, uji):
+# ═══ U3 — arsip (menghapus ditutup PP-02: tidak ada tombolnya, dan alamat yang dipakai pesanan tidak boleh hilang) ════
+async def test_PLG3_U3_arsip_dipakai_pesanan_dan_utama(klien, db, uji):
     cus = await pelanggan(db, nama="Toko Tiga PLG3", sales_id=uji["s1"]["id"])
     r = await klien.post(f"/api/customers/{cus['id']}/addresses", headers=uji["adm"], json=_alamat())
     kedua = next(a["id"] for a in r.json()["addresses"] if not a["is_primary"])
     await db.sales_orders.insert_one({"id": f"so_{uuid.uuid4().hex[:8]}", "customer_id": cus["id"],
                                       "shipping_address_id": kedua, "status": "confirmed"})
     r = await klien.delete(f"/api/customers/{cus['id']}/addresses/{kedua}", headers=uji["adm"])
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "ALAMAT_DIPAKAI", r.text
-    assert r.json()["detail"]["message"] == "Alamat ini dipakai pesanan, jadi tidak bisa dihapus."
+    assert r.status_code == 410 and "Arsipkan" in r.json()["detail"], r.text
+    r = await klien.post(f"/api/customers/{cus['id']}/addresses/{kedua}/archive", headers=uji["adm"])
+    assert r.status_code == 200, r.text   # tetap tersimpan untuk pesanannya, tidak ditawarkan lagi
+    tersimpan = {a["id"]: a.get("archived_at") for a in (await db.customers.find_one({"id": cus["id"]}))["addresses"]}
+    assert len(tersimpan) == 2 and tersimpan[kedua]
     utama = cus["addresses"][0]["id"]
-    r = await klien.delete(f"/api/customers/{cus['id']}/addresses/{utama}", headers=uji["adm"])
-    assert r.status_code == 409 and r.json()["detail"] == {
-        "code": "ALAMAT_UTAMA", "message": "Jadikan alamat lain sebagai alamat utama dulu."}
-    # alamat tak dipakai & bukan utama → terhapus
-    r = await klien.post(f"/api/customers/{cus['id']}/addresses", headers=uji["adm"], json=_alamat(label="Lain"))
-    ketiga = next(a["id"] for a in r.json()["addresses"] if a["label"] == "Lain")
-    r = await klien.delete(f"/api/customers/{cus['id']}/addresses/{ketiga}", headers=uji["adm"])
-    assert r.status_code == 200 and len(r.json()["addresses"]) == 2     # 3 − 1
+    r = await klien.post(f"/api/customers/{cus['id']}/addresses/{utama}/archive", headers=uji["adm"])
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ALAMAT_UTAMA", r.text
 
 
 # ═══ U4 — akses ════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -106,9 +103,12 @@ async def test_PLG3_U4_tanpa_akses(klien, db, uji):
     cus = await pelanggan(db, nama="Toko Empat PLG3", sales_id=uji["s1"]["id"])
     aid = cus["addresses"][0]["id"]
     for metode, url, kw in (("post", "", {"json": _alamat()}), ("patch", f"/{aid}", {"json": {"city": "X"}}),
-                            ("post", f"/{aid}/primary", {}), ("delete", f"/{aid}", {})):
+                            ("post", f"/{aid}/primary", {}), ("post", f"/{aid}/archive", {})):
         r = await getattr(klien, metode)(f"/api/customers/{cus['id']}/addresses{url}", headers=uji["h2"], **kw)
         assert r.status_code == 403, (metode, url, r.text)
+    # PP-02 — hapus alamat cara lama ditutup bagi siapa pun; alamatnya tetap ada
+    assert (await klien.delete(f"/api/customers/{cus['id']}/addresses/{aid}", headers=uji["adm"])).status_code == 410
+    assert (await db.customers.find_one({"id": cus["id"]}))["addresses"][0]["id"] == aid
     r = await klien.post(f"/api/customers/{cus['id']}/addresses", headers=uji["h1"], json=_alamat())
     assert r.status_code == 200, r.text      # pemegangnya sendiri boleh
 
@@ -203,16 +203,16 @@ async def _alamat_kedua(klien, db, uji, nama):
     return cus, next(a["id"] for a in r.json()["addresses"] if not a["is_primary"])
 
 
-async def test_PLG3_U8a_hapus_disela_jadikan_utama(klien, db, uji, monkeypatch):
+async def test_PLG3_U8a_arsip_disela_jadikan_utama(klien, db, uji, monkeypatch):
     cus, kedua = await _alamat_kedua(klien, db, uji, "Toko Delapan A PLG3")
-    # DELETE membaca (kedua = bukan utama); sebelum menulis, set_primary(kedua) masuk. Tanpa CAS: kedua dihapus → 0 utama.
+    # Arsip membaca (kedua = bukan utama); sebelum menulis, set_primary(kedua) masuk. Tanpa CAS: kedua diarsipkan → 0 utama.
     await _sela(monkeypatch, klien, lambda: klien.post(
         f"/api/customers/{cus['id']}/addresses/{kedua}/primary", headers=uji["adm"]))
-    r = await klien.delete(f"/api/customers/{cus['id']}/addresses/{kedua}", headers=uji["adm"])
+    r = await klien.post(f"/api/customers/{cus['id']}/addresses/{kedua}/archive", headers=uji["adm"])
     assert r.status_code == 409 and r.json()["detail"]["code"] == "ALAMAT_UTAMA", r.text
     c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
-    # Hitungan tangan: 2 alamat, tidak ada yang terhapus, tepat 1 utama (= kedua).
-    assert len(c["addresses"]) == 2 and _utama(c) == [kedua]
+    # Hitungan tangan: 2 alamat, tidak ada yang diarsipkan, tepat 1 utama (= kedua).
+    assert len(c["addresses"]) == 2 and _utama(c) == [kedua] and not any(a.get("archived_at") for a in c["addresses"])
 
 
 async def test_PLG3_U8b_ubah_disela_jadikan_utama(klien, db, uji, monkeypatch):

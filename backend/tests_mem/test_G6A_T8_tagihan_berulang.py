@@ -142,7 +142,7 @@ async def test_G6A_T8_U4_draf_diubah_lalu_diajukan_jurnal_nilai_baru(klien, db, 
         "vendor_id": siap["vid"], "supplier_invoice_no": "INV-SEWA-NOV", "bill_date": d["bill_date"], "lines": baru,
         "tax_mode": "non_ppn"})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/expense-bills/{d['id']}/submit", headers=siap["h"])
+    r = await klien.post(f"/api/vendor-bills/{d['id']}/submit", headers=siap["h"])
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     je = await db.journal_entries.find_one({"source_type": "vendor_bill", "source_id": d["id"]}, {"_id": 0})
     assert {(ln["account_code"], ln["debit"], ln["credit"]) for ln in je["lines"]} == \
@@ -166,7 +166,7 @@ async def test_G6A_T8_U6_batal_tidak_lahir_ulang_dan_jeda_tidak_menyusul(klien, 
     t = await _templat(klien, siap, name="Sewa U6")
     await _lahir("2026-11-30")
     d = (await _draf(db, t["id"]))[0]
-    r = await klien.post(f"/api/expense-bills/{d['id']}/cancel", headers=siap["h"], json={"notes": "tidak jadi sewa"})
+    r = await klien.post(f"/api/vendor-bills/{d['id']}/cancel", headers=siap["h"], json={"notes": "tidak jadi sewa"})
     assert r.status_code == 200, r.text
     await db.recurring_templates.update_one({"id": t["id"]}, {"$set": {"next_period": "2026-11"}})   # dipaksa ulang
     await _lahir("2026-11-30")
@@ -239,7 +239,7 @@ async def test_G6A_T8_U10_izin_dan_pembanding_orang_kedua(klien, db, siap, peran
     await resolver.set_value("kontrol.tagihan_biaya.min_orang", "2", scope_type="entity", scope_id=KSC,
                              reason="uji G6-A T8 dua orang")
     try:
-        r = await klien.post(f"/api/expense-bills/{d['id']}/submit", headers=siap["h"])
+        r = await klien.post(f"/api/vendor-bills/{d['id']}/submit", headers=siap["h"])
         assert r.status_code == 200 and r.json()["status"] == "pending_approval", r.text
         r = await klien.post(f"/api/expense-bills/{d['id']}/approve", headers=h)
         assert r.status_code == 403, r.text

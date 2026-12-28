@@ -364,7 +364,7 @@ class BackendTester:
             "/uom-conversions/usage",
             "/purchase-returns",
             "/products",
-            "/onboarding",
+            "/desks/me",   # daftar kerja pribadi (`/onboarding` ditutup PP-02)
             "/rnd/meta",
             "/rnd/specs",
             "/rnd/samples",

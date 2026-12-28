@@ -52,6 +52,9 @@ LABEL: Dict[str, str] = {
     "supplier_item_name": "Nama dari pemasok", "supplier_color": "Warna dari pemasok", "supplier_color_code": "Kode warna dari pemasok",
     "internal_color_code": "Kode warna kita", "supplier_uom": "Satuan pemasok", "conv_factor": "Isi satuan", "last_price": "Harga terakhir",
     "moq": "Pesanan paling sedikit", "expected_grade": "Grade yang dijanjikan", "barcode": "Barcode", "note": "Catatan", "price_per_unit": "Harga sample",
+    "net_days": "Jatuh tempo (hari)", "dp_percent": "DP %", "installment_count": "Jumlah angsuran", "account_code": "Akun beban",
+    "label": "Nama", "code": "Kode", "header": "Kop dokumen", "footer": "Catatan kaki", "columns": "Kolom tabel", "section_order": "Urutan bagian",
+    "paper_size": "Ukuran kertas", "orientation": "Arah kertas", "logo_url": "Logo", "active": "Status aktif", "sort": "Urutan tampil",
 }
 #: Pengganti nilai "••••" di dalam `dilihat` (`frontend/src/utils/simpanUsang.js`): bagian itu tidak tampil bagi penyimpannya, jadi tidak
 #: dibandingkan.
@@ -95,6 +98,8 @@ def sama(a: Any, b: Any, *, nol_bermakna: bool = False) -> bool:
         return all(sama(a.get(k), b.get(k)) for k in {*a, *b} if k != "line_id" or (k in a and k in b))
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         return len(a) == len(b) and all(sama(x, y) for x, y in zip(a, b))
+    if isinstance(a, bool) or isinstance(b, bool):   # sakelar: bukan angka, `_angka` tidak membacanya
+        return a == b
     if isinstance(a, (int, float)) or isinstance(b, (int, float)):
         x, y = _angka(a), _angka(b)
         return x is not None and y is not None and abs(x - y) <= 1e-6 * max(1.0, abs(x))

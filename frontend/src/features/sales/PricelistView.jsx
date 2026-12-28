@@ -20,7 +20,7 @@
  * "Harga per Pelanggan".
  */
 import { useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { AlertTriangle, Info, RotateCcw, Wand2 } from "lucide-react";
 import { SetPriceModal, HistoryModal } from "./PricelistModals";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
@@ -42,6 +42,7 @@ import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { can } from "../../config/roles";
+import { useAppNav } from "../../context/AppNavContext";
 
 // Asal harga — kata yang sama dengan POS/keranjang (`hooks/useEffectivePrices.PRICE_SOURCE_META`). Produk yang belum punya
 // harga jual sama sekali (mis. barang sisa / kain grey) ditulis apa adanya, bukan "Rp 0" yang seolah-olah harga sah.
@@ -66,6 +67,7 @@ const selisih = (d) => (d === 0 ? "sama dengan global" : `${formatCurrency(Math.
 
 export default function PricelistView({ entities = [], selectedEntity, currentUser }) {
   const canManage = can(currentUser?.permissions, "pricelist", "manage");   // Sisir gerbang peran (2026-10-20) — tulis daftar harga
+  const { canOpen, go } = useAppNav();
   const activeList = entities.filter(isActiveEntity);
   // Fase 3 · P3 (D-14) — PT = PT di kepala aplikasi (pemilih lokal `pl-entity-select` dihapus); header "Semua" →
   // kartu "Pilih badan usaha" yang mengganti header.
@@ -136,6 +138,8 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
     }
   };
 
+  // PRODUK-1 — Koreksi Harga dibuka dari sini (dulu tab kedelapan): harga satu barang diperbaiki beserta dokumen terbuka yang dipilih.
+  const koreksi = canOpen("price-corrections") && <Button icon={Wand2} testId="pl-koreksi" onClick={() => go("price-corrections")}>Koreksi harga</Button>;
   const pilihJenis = <FilterSelect value={jenis} onChange={setJenis} ariaLabel="Jenis harga" testId="pl-jenis" options={JENIS} />;
 
   if (jenis === "sample") {
@@ -145,7 +149,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   if (!entityId) {
     return (
       <div data-testid="pricelist-view" className="space-y-3">
-        <ListToolbar testId="pl-bilah">{pilihJenis}</ListToolbar>
+        <ListToolbar testId="pl-bilah" actions={koreksi}>{pilihJenis}</ListToolbar>
         <EntityRequiredNotice what="harga per badan usaha" testId="pl-entity-required"
           reason="Harga khusus badan usaha berlaku per PT. Pilihan Anda mengganti badan usaha di kepala aplikasi (berlaku di semua layar)." />
       </div>
@@ -173,6 +177,16 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   return (
     <>
       <div data-testid="pricelist-view" className="space-y-3">
+        {!loading && (noPriceCount > 0 || summary?.scheduled > 0) && (
+          <div className={`notice-bar !mb-0 ${noPriceCount > 0 ? "warning" : "info"}`}>
+            {noPriceCount > 0 ? <AlertTriangle size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}
+            <span>
+              {noPriceCount > 0 && <span data-testid="pl-noprice-hint">{noPriceCount} produk belum punya harga jual. Isi harganya sebelum dipakai di pesanan atau POS. </span>}
+              {summary?.scheduled > 0 && <span data-testid="pl-kpi-scheduled">{summary.scheduled} harga terjadwal.</span>}
+            </span>
+          </div>
+        )}
+        <ErrorNotice message={error} onDismiss={() => setError("")} testId="pl-error" />
         <ListToolbar testId="pl-bilah" count={<span data-testid="pl-kpi-products">{daftar.total} produk</span>}
           actions={<>
             {canManage && <input ref={berkas} type="file" accept=".csv" className="hidden" data-testid="pl-import-berkas"
@@ -181,6 +195,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
               { key: "ekspor", label: "Unduh CSV untuk diisi", testId: "pl-export", onClick: exportCsv },
               canManage && { key: "impor", label: "Impor CSV", testId: "pl-import", onClick: () => berkas.current?.click() },
             ]} />
+            {koreksi}
           </>}>
           {pilihJenis}
           <SearchInput value={search} onChange={setSearch} placeholder="Cari kode, nama, atau kategori" testId="pl-search" />
@@ -188,13 +203,6 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
             options={[{ key: "", label: "Semua produk", count: summary?.products }, { key: "khusus", label: `Punya harga khusus ${entityName}`, count: summary?.with_entity_price }]} />
           <span data-testid="pl-explainer"><HelpTip text={`Harga global berlaku untuk semua badan usaha. Harga ${entityName} menimpanya hanya untuk badan usaha ini. Pesanan dan POS memakai kolom "Harga yang dipakai".`} /></span>
         </ListToolbar>
-        <ErrorNotice message={error} onDismiss={() => setError("")} testId="pl-error" />
-        {!loading && (noPriceCount > 0 || summary?.scheduled > 0) && (
-          <p className="text-fs-14 text-kn-text-2">
-            {noPriceCount > 0 && <span data-testid="pl-noprice-hint" className="text-kn-warning-text">{noPriceCount} produk belum punya harga jual. Isi harganya sebelum dipakai di pesanan atau POS. </span>}
-            {summary?.scheduled > 0 && <span data-testid="pl-kpi-scheduled">{summary.scheduled} harga terjadwal.</span>}
-          </p>
-        )}
         <ResponsiveTable stickyActions testId="pl" rows={rows} rowKey="product_id" rowTestId={(r) => `pl-row-${r.product_id}`} columns={kolom} what="produk"
           loading={loading} error={daftar.error} onRetry={load} filtered={Boolean(search || onlyOverride)} onReset={() => { setSearch(""); setOnlyOverride(false); }}
           empty="Belum ada produk." onRowClick={setHistoryRow}

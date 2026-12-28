@@ -61,7 +61,7 @@ async def test_G4C_R1_C6_P1_ajukan_balapan_ubah_ditolak(klien, db, siap, monkeyp
         await ebs.ubah(await ebs.ambil(bid), _isi(siap["vid"], "INV-R1-P1", BESAR), siap["ub"])
         return hasil
     monkeypatch.setattr(dc, "potret_keputusan", potret_lalu_ubah)
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=siap["a"])
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=siap["a"])
     assert r.status_code == 409 and "berubah" in r.text, r.text
     b = await db.vendor_bills.find_one({"id": bid}, {"_id": 0})
     assert (b["status"], b["grand_total"]) == ("draft", 5000000)
@@ -69,7 +69,7 @@ async def test_G4C_R1_C6_P1_ajukan_balapan_ubah_ditolak(klien, db, siap, monkeyp
     assert await jumlah("journal_entries", {"source_type": "vendor_bill", "source_id": bid}) == 0
     # diajukan ulang dengan isi baru → dinilai ulang: di atas batas → orang kedua
     monkeypatch.setattr(dc, "potret_keputusan", asli)
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=siap["a"])
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=siap["a"])
     assert r.status_code == 200 and r.json()["status"] == "pending_approval", r.text
     assert r.json()["kontrol_potret"]["nominal"] == 5000000 and r.json()["kontrol_potret"]["dua_orang"] is True
 
@@ -78,7 +78,7 @@ async def test_G4C_R1_C6_P6_setujui_balapan_tolak_ubah_ditolak(klien, db, siap, 
     from services import book_date
     from services import expense_bill_service as ebs
     bid = await _draf(klien, siap["a"], siap["vid"], SEJUTA_SETENGAH, "INV-R1-P6")
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=siap["a"])
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=siap["a"])
     assert r.json()["status"] == "pending_approval", r.text
     asli = book_date.periksa_periode_dokumen_409
     sudah = {"x": False}
@@ -104,7 +104,7 @@ async def test_G4C_R1_M6_3_pengunggah_lampiran_bukan_pemutus(klien, siap):
     r = await klien.post(f"/api/vendor-bills/{bid}/attachments", headers=siap["b"],
                          files={"file": ("faktur.pdf", b"%PDF-1.4 uji", "application/pdf")})
     assert r.status_code == 200, r.text
-    assert (await klien.post(f"/api/expense-bills/{bid}/submit", headers=siap["a"])).json()["status"] == "pending_approval"
+    assert (await klien.post(f"/api/vendor-bills/{bid}/submit", headers=siap["a"])).json()["status"] == "pending_approval"
     r = await klien.post(f"/api/expense-bills/{bid}/approve", headers=siap["b"])   # B mengganti bukti = pengubah draf
     assert r.status_code == 403, r.text
     r = await klien.post(f"/api/expense-bills/{bid}/approve", headers=siap["c"])
@@ -114,7 +114,7 @@ async def test_G4C_R1_M6_3_pengunggah_lampiran_bukan_pemutus(klien, siap):
 
 async def test_G4C_R1_M6_5_putus_sendiri_tercatat(klien, kepala_admin, db, siap):
     bid = await _draf(klien, kepala_admin, siap["vid"], SEJUTA_SETENGAH, "INV-R1-M65")
-    assert (await klien.post(f"/api/expense-bills/{bid}/submit", headers=kepala_admin)).json()["status"] == \
+    assert (await klien.post(f"/api/vendor-bills/{bid}/submit", headers=kepala_admin)).json()["status"] == \
         "pending_approval"
     r = await klien.post(f"/api/expense-bills/{bid}/approve", headers=kepala_admin)   # izin putus sendiri (M7 a)
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text

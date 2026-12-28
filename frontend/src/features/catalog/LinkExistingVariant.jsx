@@ -1,19 +1,24 @@
-import { useState } from 'react';
-import { Link2 } from 'lucide-react';
-import KNSelect from '../../components/KNSelect';
-import ProductSelect from '../../components/ProductSelect';
-import { CatalogDialog } from './CatalogDialog';
-import { catalogApi, catalogError } from './catalogApi';
+import { useState } from "react";
+import { Link2 } from "lucide-react";
+import FormModal from "../../components/FormModal";
+import KNSelect from "../../components/KNSelect";
+import ProductSelect from "../../components/ProductSelect";
+import { useKirim } from "../../hooks/useKirim";
+import { catalogApi } from "./catalogApi";
 
+/** SKU lama dimasukkan ke artikel ini: hanya pengelompokan katalognya yang pindah. */
 export const LinkExistingVariant = ({ template, onClose, onSaved }) => {
-  const [barang, setBarang] = useState(null); const id = barang?.id || ''; const [options, setOptions] = useState({}); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  const save = async () => { setBusy(true); setError(''); try { await catalogApi.product(id, { template_id: template.id, variant_options: options, variant_attrs: {} }); onSaved(); } catch (e) { setError(catalogError(e)); } finally { setBusy(false); } };
-  return <CatalogDialog title="Tautkan SKU lama dengan pemetaan atribut" testId="link-variant-dialog" onClose={onClose} busy={busy}><div className="space-y-4">
-    {error && <p data-testid="link-variant-error" role="alert" className="text-fs-13 text-kn-danger-text">{error}</p>}
-    <ProductSelect triggerTestId="link-variant-product" label="Pilih SKU yang sesuai jenis kain/tahap/satuan" value={id} valueName={barang ? `${barang.sku} · ${barang.name}` : ''} onSelect={setBarang}
-      stage={template.stage || ''} params={{ bukan_induk: template.id, tanpa_rnd: true, fabric_type: template.fabric_type || '', base_unit: template.base_unit || '' }} />
-    {(template.axes || []).map(a => <label key={a.key} className="block text-fs-12 font-semibold">{a.label}<KNSelect data-testid={`link-variant-axis-${a.key}`} className="field mt-1" value={options[a.key] || ''} onValueChange={v => setOptions(p => ({ ...p, [a.key]: v }))} options={a.options.map(o => ({ value: o.code, label: o.label }))} /></label>)}
-    <p data-testid="link-variant-warning" className="notice-bar warning">SKU, ID, stok, harga dan dokumen tetap sama. Pilih atribut yang benar-benar sesuai barang; hanya pengelompokan katalog yang dipindahkan. SKU terkait R&D tidak dapat dipindahkan lewat form ini.</p>
-    <div className="flex justify-end gap-2"><button data-testid="link-variant-cancel" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button><button data-testid="link-variant-save" className="primary-button" disabled={busy || !id || (template.axes || []).some(a => !options[a.key])} onClick={save}><Link2 size={14} />{busy ? 'Menyimpan…' : 'Tautkan SKU'}</button></div>
-  </div></CatalogDialog>;
+  const [barang, setBarang] = useState(null); const id = barang?.id || ""; const [options, setOptions] = useState({});
+  const { busy, error, kirim } = useKirim();
+  const kurang = !id || (template.axes || []).some(a => !options[a.key]);
+  return <FormModal open onClose={onClose} busy={busy} error={error} title="Tautkan SKU lama" subtitle={template.name} icon={Link2} testId="link-variant" submitTestId="link-variant-save"
+    submitLabel={busy ? "Menyimpan…" : "Tautkan SKU"} submitDisabled={kurang} dirty={!!id || undefined}
+    onSubmit={() => kirim(() => catalogApi.product(id, { template_id: template.id, variant_options: options, variant_attrs: {} }), () => onSaved(id), "SKU belum tertaut. Coba lagi.")}>
+    <div className="space-y-4">
+      <ProductSelect triggerTestId="link-variant-product" label="Pilih SKU yang sesuai jenis kain, tahap, dan satuannya" value={id} valueName={barang ? `${barang.sku} · ${barang.name}` : ""} onSelect={setBarang}
+        stage={template.stage || ""} params={{ bukan_induk: template.id, tanpa_rnd: true, fabric_type: template.fabric_type || "", base_unit: template.base_unit || "" }} />
+      {(template.axes || []).map(a => <label key={a.key} className="field-label">{a.label}<KNSelect data-testid={`link-variant-axis-${a.key}`} className="field mt-1" value={options[a.key] || ""} onValueChange={v => setOptions(p => ({ ...p, [a.key]: v }))} options={a.options.map(o => ({ value: o.code, label: o.label }))} /></label>)}
+      <p data-testid="link-variant-warning" className="notice-bar warning !mb-0">Kode, stok, harga, dan dokumennya tetap sama. Pilih atribut yang benar-benar sesuai barangnya: hanya pengelompokan katalog yang pindah. SKU dari spesifikasi R&D tidak bisa dipindahkan di sini.</p>
+    </div>
+  </FormModal>;
 };

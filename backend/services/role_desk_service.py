@@ -455,7 +455,7 @@ async def return_receipt_qc_queue(scope, owner: str = "warehouse") -> Dict[str, 
                          badge=r.get("status", ""), action=act, entity_id=r.get("entity_id", "")))
     rows.sort(key=lambda x: -x["age_days"])
     return _queue("retur_terima_qc", "Retur menunggu terima / QC",
-                  "Retur pelanggan yang sudah disetujui: scan terima barang (atau tiba di gudang tujuan), lalu QC memeriksa.",
+                  "Retur pelanggan yang sudah disetujui: pindai barang yang diterima (atau tiba di gudang tujuan), lalu QC memeriksa.",
                   rows, action_label="Buka", owner=owner, value_kind="count", value_label="Retur")
 
 

@@ -287,9 +287,14 @@ class TestPatchDeleteRBAC:
                           headers=_h(tokens["admin"]), timeout=20).json()
         cur = next((x for x in rr if x.get("effective_status") == "current"), None)
         assert cur, "no current price to patch"
+        # PP-02: baris harga lama tidak diubah di tempat; harga baru = baris baru, yang lama tertutup periodenya
         r = requests.patch(f"{BASE}/api/pricelist/{cur['id']}",
                            json={"sell_price": 210000}, headers=_h(tokens["admin"], KSC), timeout=20)
+        assert r.status_code == 410, r.text
+        r = requests.post(f"{BASE}/api/pricelist", json={"product_id": product_id, "sell_price": 210000, "note": "TEST_patch"},
+                          headers=_h(tokens["admin"], KSC), timeout=20)
         assert r.status_code == 200, r.text
+        CREATED_PRICES.append(r.json()["id"])
         assert r.json()["sell_price"] == 210000
 
     def test_delete_falls_back_to_global(self, tokens, product_id):

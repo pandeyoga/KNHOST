@@ -36,7 +36,7 @@ async def _terposting(klien, s):
         "vendor_id": s["vid"], "supplier_invoice_no": f"INV-M5-{s['n']}", "bill_date": now_iso()[:10],
         "lines": BARIS, "tax_mode": "non_ppn"})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=s["h"])
+    r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=s["h"])
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     return r.json()["id"]
 

@@ -704,12 +704,13 @@ def test_US8d_receive_manual_tanpa_barang_ditolak(admin_client):
     )
     assert r.status_code == 200, r.text
     sid = r.json()["seller"]["id"]
-    rs = admin_client.post(f"{BASE}/api/interco/transactions/{sid}/ship", json={"note": ""})
-    assert rs.status_code == 200, rs.text
-    rr = admin_client.post(f"{BASE}/api/interco/transactions/{sid}/receive", json={"note": ""})
-    assert rr.status_code == 400, rr.text
-    detail = rr.json()["detail"].lower()
-    assert "tugas gudang" in detail, detail
+    # PP-02: status kirim/terima tidak lagi ditandai tangan; keduanya mengikuti tugas gudang
+    for langkah in ("ship", "receive"):
+        rr = admin_client.post(f"{BASE}/api/interco/transactions/{sid}/{langkah}", json={"note": ""})
+        assert rr.status_code == 410, rr.text
+        assert "tugas gudang" in rr.json()["detail"].lower(), rr.text
+    kini = admin_client.get(f"{BASE}/api/interco/transactions/{sid}").json()
+    assert kini["seller"]["status"] == kini["buyer"]["status"] == "confirmed"
 
 
 def test_US9b_batal_membalik_jurnal_dengan_alasan(admin_client):

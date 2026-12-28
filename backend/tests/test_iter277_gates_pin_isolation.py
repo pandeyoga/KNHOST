@@ -68,7 +68,7 @@ class TestT1_ConfirmGates:
         print("effective config resp:", body)
         assert val is True, f"expected True, got {val!r}"
 
-    def test_T1a_confirm_approved_not_verified_returns_409(self, tokens, so_index):
+    def test_T1a_confirm_approved_not_verified_ditutup_410(self, tokens, so_index):
         # Find an 'approved' SO in KSC that has not been verified. SO-0005 per problem statement.
         target = None
         for ref, so in so_index.items():
@@ -85,12 +85,12 @@ class TestT1_ConfirmGates:
             timeout=30,
         )
         print("T1a confirm resp:", r.status_code, r.text[:400])
-        assert r.status_code == 409
-        detail = (r.json().get("detail") or "")
-        if isinstance(detail, dict):
-            detail = str(detail)
-        assert "Verifikasi" in detail or "verifikasi" in detail
-        assert "Meja Admin Sales" in detail or "meja admin sales" in detail.lower()
+        # PP-02 — jalan yang melepas tanpa memeriksa ditutup; tombol yang ada memeriksa dulu di langkah yang sama.
+        assert r.status_code == 410
+        detail = str(r.json().get("detail") or "")
+        assert "Periksa & lepas" in detail and "Meja Admin Sales" in detail
+        kini = requests.get(f"{API}/sales-orders/{sid}", headers=H(tokens["salesadmin"], "ent_ksc"), timeout=30).json()
+        assert kini["status"] == "approved"
 
     def test_T1b_confirm_waiting_approval_manager_gate(self, tokens, so_index):
         # SO-0007 KSC: waiting_approval
@@ -109,25 +109,23 @@ class TestT1_ConfirmGates:
         sid = target["id"]
         # First verify (should succeed) OR verification gate fires first
         r_verify = requests.post(
-            f"{API}/sales-orders/{sid}/verify",
+            f"{API}/sales-orders/{sid}/review-release",
             headers=H(tokens["salesadmin"], "ent_ksc"),
-            json={"note": ""},
+            json={"note": "", "hold": True},
             timeout=30,
         )
         print("T1b verify:", r_verify.status_code, r_verify.text[:400])
         # per spec: verification -> ACC manager -> confirm ordering. verify may return 200 or 409 (not yet approved).
         r_c = requests.post(
-            f"{API}/sales-orders/{sid}/confirm",
+            f"{API}/sales-orders/{sid}/review-release",
             headers=H(tokens["salesadmin"], "ent_ksc"),
             json={},
             timeout=30,
         )
         print("T1b confirm:", r_c.status_code, r_c.text[:400])
-        assert r_c.status_code == 409
-        detail = r_c.json().get("detail") or ""
-        if isinstance(detail, dict):
-            detail = str(detail)
-        assert ("belum disetujui manajer" in detail.lower()) or ("verifikasi" in detail.lower()), detail
+        # yang masih menunggu manajer tidak terlepas ke gudang: ditolak, atau tersimpan sebagai "menunggu persetujuan"
+        kini = requests.get(f"{API}/sales-orders/{sid}", headers=H(tokens["salesadmin"], "ent_ksc"), timeout=30).json()
+        assert r_c.status_code in (200, 409) and kini["status"] == "waiting_approval", (r_c.text[:300], kini["status"])
 
     def test_T1c_happy_path_verify_then_confirm(self, tokens):
         # Refetch fresh SO list to catch changes
@@ -143,15 +141,15 @@ class TestT1_ConfirmGates:
         assert target, "no approved SO available"
         sid = target["id"]
         r_v = requests.post(
-            f"{API}/sales-orders/{sid}/verify",
+            f"{API}/sales-orders/{sid}/review-release",
             headers=H(tokens["salesadmin"], "ent_ksc"),
-            json={"note": ""},
+            json={"note": "", "hold": True},
             timeout=30,
         )
         print("T1c verify:", r_v.status_code, r_v.text[:400])
         assert r_v.status_code == 200, r_v.text
         r_c = requests.post(
-            f"{API}/sales-orders/{sid}/confirm",
+            f"{API}/sales-orders/{sid}/review-release",
             headers=H(tokens["salesadmin"], "ent_ksc"),
             json={},
             timeout=30,

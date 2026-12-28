@@ -170,11 +170,14 @@ class TestAlurA:
         assert c.status_code in (200, 201), c.text[:200]
         STATE["so_a4"] = c.json()["id"]
         STATE["so_a4_number"] = c.json()["number"]
+        # PP-02 — jalan yang melepas tanpa memeriksa ditutup; tombol yang ada memeriksa dulu di langkah yang sama.
         r = requests.post(f"{BASE}/api/sales-orders/{STATE['so_a4']}/confirm",
                           headers=H(T["salesadmin"]), timeout=60)
         STATE["a4"] = (r.status_code, _detail(r)[:200])
-        assert r.status_code == 409, f"{r.status_code} {r.text[:250]}"
-        assert "verifikasi" in _detail(r).lower()
+        assert r.status_code == 410, f"{r.status_code} {r.text[:250]}"
+        assert "periksa & lepas" in _detail(r).lower()
+        so = requests.get(f"{BASE}/api/sales-orders/{STATE['so_a4']}", headers=H(T["salesadmin"]), timeout=30).json()
+        assert so["status"] != "confirmed" and not (so.get("verification") or {}).get("status")
 
     def test_a1_verification_checklist(self, T):
         r = requests.get(f"{BASE}/api/sales-orders/{STATE['so_a']}/verification",
@@ -187,8 +190,8 @@ class TestAlurA:
             assert want in labels, f"daftar periksa tanpa '{want}': {STATE['verif_checks']}"
 
     def test_a1_verify_ok(self, T):
-        r = requests.post(f"{BASE}/api/sales-orders/{STATE['so_a']}/verify",
-                          json={"note": "TEST_iter275 verifikasi"},
+        r = requests.post(f"{BASE}/api/sales-orders/{STATE['so_a']}/review-release",
+                          json={"note": "TEST_iter275 verifikasi", "hold": True},
                           headers=H(T["salesadmin"]), timeout=60)
         assert r.status_code == 200, f"{r.status_code} {r.text[:300]}"
 
@@ -228,10 +231,10 @@ class TestAlurA:
         assert cur == "approved", f"status={cur} approve={STATE['a1_approve']}"
 
     def test_a1_salesadmin_confirm_creates_picking(self, T):
-        r = requests.post(f"{BASE}/api/sales-orders/{STATE['so_a']}/confirm",
-                          headers=H(T["salesadmin"]), timeout=90)
+        r = requests.post(f"{BASE}/api/sales-orders/{STATE['so_a']}/review-release",
+                          json={}, headers=H(T["salesadmin"]), timeout=90)
         assert r.status_code == 200, f"confirm: {r.status_code} {r.text[:300]}"
-        assert r.json()["status"] in ("confirmed", "picking", "ready_to_pick"), r.json()["status"]
+        assert r.json()["order"]["status"] in ("confirmed", "picking", "ready_to_pick"), r.json()["order"]["status"]
         t = requests.get(f"{BASE}/api/outbound/tasks?order_id={STATE['so_a']}",
                          headers=H(T["warehouse"]), timeout=60)
         assert t.status_code == 200, t.text[:250]
@@ -433,8 +436,8 @@ class TestAlurC:
         blocking = [c for c in (pv.get("checks") or [])
                     if "kredit" in str(c.get("label", "")).lower() and c.get("blocking")]
         STATE["c5_credit_blocking"] = blocking
-        r = requests.post(f"{BASE}/api/sales-orders/{STATE['so_c']}/verify",
-                          json={"note": "TEST_iter275 C5"}, headers=H(T["salesadmin"]), timeout=60)
+        r = requests.post(f"{BASE}/api/sales-orders/{STATE['so_c']}/review-release",
+                          json={"note": "TEST_iter275 C5", "hold": True}, headers=H(T["salesadmin"]), timeout=60)
         assert r.status_code == 200, f"verifikasi terhalang kredit: {r.status_code} {r.text[:250]}"
         assert not blocking, f"baris kredit ditandai menghalangi: {blocking}"
 

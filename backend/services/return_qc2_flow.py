@@ -32,7 +32,6 @@ PESAN_BUTUH_ROLL = "Retur alur baru harus menunjuk roll yang dikirim. Pilih roll
 PESAN_JALUR_LAIN = "Retur {nomor} memakai alur pemeriksaan dua tahap: {petunjuk}"
 #: petunjuk langkah pengganti untuk `tolak_jalur_lama` (spec §11 M3)
 PETUNJUK_UANG = "uang diproses di Penyelesaian per roll (Finance)"
-PETUNJUK_QC = "QC diisi di SPK QC retur Rancamalang"
 PETUNJUK_KIRIM = "pengiriman lewat Kiriman ke Rancamalang"
 PETUNJUK_NASIB = "lepas karantina lewat Terapkan nasib di panel Nasib barang sesudah QC Rancamalang"
 PETUNJUK_ONGKIR = "ongkir retur dicatat di biaya Kiriman ke Rancamalang"

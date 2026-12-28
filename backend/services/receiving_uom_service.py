@@ -66,28 +66,6 @@ async def get_settings(entity_id: str = "") -> Dict[str, Any]:
     return await policy_settings(SETTINGS_SCOPE, DEFAULT_SETTINGS, entity_id)
 
 
-async def update_settings(payload: Dict[str, Any], actor: str = "") -> Dict[str, Any]:
-    cur = await get_settings()
-    nxt = {k: cur[k] for k in DEFAULT_SETTINGS}
-    mode = payload.get("supplier_uom_input_mode")
-    if mode is not None:
-        mode = str(mode).strip().lower()
-        if mode not in INPUT_MODES:
-            raise ReceivingUomError(
-                "Mode input satuan supplier hanya: " + " · ".join(INPUT_MODES)
-                + f" (diberikan '{mode}').")
-        nxt["supplier_uom_input_mode"] = mode
-    for key in ("require_supplier_item_for_supplier_uom", "block_over_remaining"):
-        if payload.get(key) is not None:
-            nxt[key] = bool(payload[key])
-    await db.system_settings.update_one(
-        {"scope": SETTINGS_SCOPE},
-        {"$set": {**nxt, "updated_at": now_iso(), "updated_by": actor},
-         "$setOnInsert": {"id": new_id("set"), "scope": SETTINGS_SCOPE}},
-        upsert=True)
-    return await get_settings()
-
-
 async def ensure_defaults(actor: str = "system") -> Dict[str, Any]:
     """Idempoten — dipakai bootstrap/seed agar kebijakan selalu ada."""
     found = await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 0, "id": 1})

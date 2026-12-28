@@ -578,20 +578,21 @@ class DepthOneTester:
         info("\n=== TEST 1C.1: Pay PO ===")
         
         try:
-            # Find a PO with outstanding > 0
-            r = self.session.get(f"{API}/purchase-orders", timeout=30)
-            pos = r.json()
-            
-            # Find any PO with outstanding > 0
-            po_to_pay = next((p for p in pos if float(p.get("outstanding", 0)) > 0), None)
+            # PP-02: pembayaran ke pemasok dicatat dari TAGIHANNYA; bayar dari PO ditutup (410).
+            bills = self.session.get(f"{API}/vendor-bills/payables/summary", timeout=30).json().get("bills") or []
+            po_to_pay = next((b for b in bills if float(b.get("outstanding", 0)) > 0), None)
             
             if not po_to_pay:
-                bad("No PO with outstanding found for payment test")
+                bad("No vendor bill with outstanding found for payment test")
                 return False
             
-            po_id = po_to_pay.get("id")
-            po_number = po_to_pay.get("po_number")
+            po_id = po_to_pay.get("id") or po_to_pay.get("bill_id")
+            po_number = po_to_pay.get("bill_number") or po_to_pay.get("number")
             outstanding = float(po_to_pay.get("outstanding", 0))
+            tagihan = self.session.get(f"{API}/vendor-bills/{po_id}", timeout=30).json()
+            rekening = self.session.get(f"{API}/bank-accounts", timeout=30).json()
+            rekening = rekening.get("items", rekening) if isinstance(rekening, dict) else rekening
+            rek = next((a["id"] for a in rekening if a.get("entity_id") == tagihan.get("entity_id")), "")
             
             info(f"Testing payment for {po_number}, outstanding={outstanding}")
             
@@ -599,10 +600,10 @@ class DepthOneTester:
             payment_amount = min(10000000, outstanding)
             
             r = self.session.post(
-                f"{API}/purchase-orders/{po_id}/pay",
+                f"{API}/vendor-bills/{po_id}/pay",
                 json={
                     "amount": payment_amount,
-                    "cash_type": "kas_besar",
+                    "bank_account_id": rek,
                     "method": "transfer"
                 },
                 timeout=30
@@ -612,8 +613,9 @@ class DepthOneTester:
                 bad(f"Pay PO failed: {r.status_code} {r.text[:200]}")
                 return False
             
-            result = r.json()
-            financials = result.get("financials", {})
+            tagihan = self.session.get(f"{API}/vendor-bills/{po_id}", timeout=30).json()
+            financials = {"amount_paid": tagihan.get("amount_paid"), "outstanding": float(tagihan.get("grand_total") or 0) - float(tagihan.get("amount_paid") or 0),
+                          "payment_status": tagihan.get("payment_status")}
             
             ok(f"Paid {payment_amount} to {po_number}")
             
@@ -648,26 +650,26 @@ class DepthOneTester:
             if r.status_code == 200:
                 cash_txns = r.json()
                 # Find transaction for this PO
-                po_txn = next((t for t in cash_txns if t.get("ref_type") == "purchase_order" and t.get("ref_id") == po_id), None)
+                po_txn = next((t for t in cash_txns if t.get("ref_id") == po_id), None)
                 
                 if po_txn:
                     ok(f"Cash transaction created: {po_txn.get('number')}")
                 else:
-                    bad("Cash transaction not found for PO payment")
+                    bad("Cash transaction not found for bill payment")
             
             # Test overpayment (should return 400)
             r = self.session.post(
-                f"{API}/purchase-orders/{po_id}/pay",
+                f"{API}/vendor-bills/{po_id}/pay",
                 json={
                     "amount": new_outstanding + 1000000,  # Pay more than outstanding
-                    "cash_type": "kas_besar",
+                    "bank_account_id": rek,
                     "method": "transfer"
                 },
                 timeout=30
             )
             
-            if r.status_code == 400:
-                ok("Overpayment correctly returns 400")
+            if r.status_code in (400, 409):
+                ok("Overpayment ditolak")
             else:
                 bad(f"Overpayment returned {r.status_code} (expected 400)")
             
@@ -681,7 +683,7 @@ class DepthOneTester:
         info("\n=== TEST 1C.2: Payables Summary ===")
         
         try:
-            r = self.session.get(f"{API}/purchase-orders/payables/summary", timeout=30)
+            r = self.session.get(f"{API}/vendor-bills/payables/summary", timeout=30)
             
             if r.status_code != 200:
                 bad(f"GET payables/summary failed: {r.status_code}")
@@ -715,8 +717,8 @@ class DepthOneTester:
             else:
                 info("by_supplier is empty (no outstanding payables)")
             
-            # Verify purchase_orders array
-            purchase_orders = summary.get("purchase_orders", [])
+            # Verify bills array
+            purchase_orders = summary.get("bills", [])
             if purchase_orders:
                 ok(f"purchase_orders has {len(purchase_orders)} entries")
                 
@@ -746,7 +748,7 @@ class DepthOneTester:
             # Test sales can view payables
             self.session.headers.update({"Authorization": f"Bearer {self.sales_token}"})
             
-            r = self.session.get(f"{API}/purchase-orders/payables/summary", timeout=30)
+            r = self.session.get(f"{API}/vendor-bills/payables/summary", timeout=30)
             if r.status_code == 200:
                 ok("Sales can view payables (GET)")
             else:
@@ -760,13 +762,13 @@ class DepthOneTester:
                     po_id = pos[0].get("id")
                     
                     r = self.session.post(
-                        f"{API}/purchase-orders/{po_id}/pay",
-                        json={"amount": 1000, "cash_type": "kas_besar", "method": "transfer"},
+                        f"{API}/vendor-bills/{po_id}/pay",
+                        json={"amount": 1000, "method": "transfer"},
                         timeout=30
                     )
                     
                     if r.status_code == 403:
-                        ok("Sales cannot pay PO (403)")
+                        ok("Sales cannot pay supplier bills (403)")
                     else:
                         bad(f"Sales pay PO returned {r.status_code} (expected 403)")
             

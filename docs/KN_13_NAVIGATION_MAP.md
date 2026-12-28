@@ -1000,6 +1000,11 @@ Id layarnya tetap; hanya letaknya yang berubah. Tabel per peran: `docs/kartu/TAM
   **Lot & Asal Barang**, BOM Produksi In-House → **Produksi Sendiri**. Alamatnya tetap (KN_32).
 - **Produksi sendiri** (`production`) tidak tampil di bilah sisi dan pencarian menu selama `ui.menu_produksi_sendiri` mati (bawaan). Alamat, izin, dan datanya tetap.
 
+## PRODUK-1 — Produk & Harga tujuh tab (28 Des 2026, U09 · U12)
+
+**Koreksi Harga** (`price-corrections`) dibuka dari **Harga per PT** lewat tombol "Koreksi harga" (`lebur: "pricelist"` di `hubTabs.js`). Alamat, pencarian menu,
+dan izinnya tetap; peran yang boleh produk tetapi tidak boleh daftar harga tetap melihatnya sebagai tab sendiri. Kartu: `docs/kartu/PRODUK-1.md`.
+
 ---
 
 **Maintained by:** Development Team  

@@ -23,7 +23,7 @@ async def siap(klien, kepala_admin, akun, sesi, peran_tanpa_acuan, db):
         "vendor_id": vid, "supplier_invoice_no": "INV-T9", "bill_date": now_iso()[:10], "lines": BARIS})
     assert r.status_code == 200, r.text
     bid = r.json()["id"]
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=kepala_admin)
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=kepala_admin)
     assert r.status_code == 200 and r.json()["status"] == "pending_approval", r.text
     await db.vendor_bills.insert_one({"id": "vb_t9_usaha", "bill_number": "VB-T9-U", "entity_id": KSC,
                                       "status": "pending_approval", "supplier_id": "sup_t9",

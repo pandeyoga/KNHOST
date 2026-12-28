@@ -17,8 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from db import db
 from dependencies import audit, require_permission
 from entity_scope import EntityContext, entity_ctx, resolve_list_scope
-from schemas_uom import (UomConvertIn, UomRuleIn, UomRulePatch, UomSettingsIn,
-                         UomVarianceIn)
+from schemas_uom import (UomConvertIn, UomRuleIn, UomRulePatch, UomVarianceIn)
 from services import uom_rules_service as rules
 from services import uom_service
 
@@ -124,21 +123,6 @@ async def get_settings(request: Request) -> Dict[str, Any]:
     await require_permission(request, "uom", "view")
     ctx = await entity_ctx(request)
     return await rules.get_settings(ctx.active_entity_id)
-
-
-@router.put("/uom-conversions/settings")
-async def update_settings(payload: UomSettingsIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "uom", "update")
-    try:
-        doc = await rules.update_settings(payload.model_dump(exclude_none=True),
-                                          actor.get("name", ""))
-    except rules.UomRuleError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await audit(actor.get("name", ""), "uom_settings_updated", "system_settings", "uom",
-                {"warn_pct": doc["warn_pct"], "block_pct": doc["block_pct"],
-                 "allow_override": doc["allow_override"], "precision": doc["precision"]},
-                "Fase B — toleransi selisih konversi")
-    return doc
 
 
 @router.post("/uom-conversions/convert")

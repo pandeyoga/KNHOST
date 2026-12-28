@@ -415,7 +415,6 @@
     "view",
     "create",
     "update",
-    "delete",
     "approve",
     "confirm",
     "deliver",
@@ -759,8 +758,7 @@
    "uom": [
     "view",
     "create",
-    "update",
-    "delete"
+    "update"
    ],
    "user": [
     "view",

@@ -7,6 +7,13 @@ import os
 import requests
 import sys
 from datetime import datetime
+from tests import spk_retur_uji
+
+
+def basis_data():
+    from pymongo import MongoClient
+    return MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+
 
 BASE_URL = os.environ["REACT_APP_BACKEND_URL"] + "/api"
 TEST_USER = {"email": "admin@kainnusantara.id", "password": "demo12345"}
@@ -206,16 +213,15 @@ class SalesReturnR1Tester:
             return False
 
     def test_start_inspection(self):
-        """Test POST /api/sales-returns/{id}/inspect/start (approved → inspecting)"""
+        """Test SPK QC retur: tugaskan & isi hasil (approved → inspecting)"""
         if not self.test_return_id:
             self.log("FAIL", "Start Inspection", "No test return available")
             return False
         
         try:
-            r = requests.post(f"{BASE_URL}/sales-returns/{self.test_return_id}/inspect/start", 
-                            json={}, headers=self.get_headers(), timeout=10)
+            r = spk_retur_uji.mulai(requests, BASE_URL, basis_data(), self.test_return_id, headers=self.get_headers())
             if r.status_code == 200:
-                data = r.json()
+                data = requests.get(f"{BASE_URL}/sales-returns/{self.test_return_id}", headers=self.get_headers(), timeout=10).json()
                 if data.get("status") == "inspecting":
                     self.log("PASS", "Start Inspection", f"Status: inspecting")
                     return True
@@ -229,37 +235,15 @@ class SalesReturnR1Tester:
             return False
 
     def test_complete_inspection(self):
-        """Test POST /api/sales-returns/{id}/inspect/complete (inspecting → inspected)"""
+        """Test SPK QC retur ditutup (inspecting → inspected)"""
         if not self.test_return_id:
             self.log("FAIL", "Complete Inspection", "No test return available")
             return False
         
         try:
-            # Get return details to build inspection payload
-            r = requests.get(f"{BASE_URL}/sales-returns/{self.test_return_id}", headers=self.get_headers(), timeout=10)
-            if r.status_code != 200:
-                self.log("FAIL", "Complete Inspection", f"Failed to get return details: {r.status_code}")
-                return False
-            
-            ret = r.json()
-            items = ret.get("items", [])
-            
-            # Build inspection payload
-            inspections = []
-            for i, item in enumerate(items):
-                inspections.append({
-                    "index": i,
-                    "grade": "A",
-                    "condition": "ok",
-                    "recommended_outcome": "refund",
-                    "accepted_qty": item.get("quantity_returned", 0)
-                })
-            
-            r = requests.post(f"{BASE_URL}/sales-returns/{self.test_return_id}/inspect/complete", 
-                            json={"inspections": inspections, "notes": "R1 test inspection"}, 
-                            headers=self.get_headers(), timeout=10)
+            r = spk_retur_uji.selesai(requests, BASE_URL, basis_data(), self.test_return_id, headers=self.get_headers())
             if r.status_code == 200:
-                data = r.json()
+                data = requests.get(f"{BASE_URL}/sales-returns/{self.test_return_id}", headers=self.get_headers(), timeout=10).json()
                 if data.get("status") == "inspected":
                     # Check that inspection data is saved
                     if data.get("inspection"):
@@ -544,15 +528,13 @@ class SalesReturnR1Tester:
                 return False
             
             # Start inspection
-            r = requests.post(f"{BASE_URL}/sales-returns/{ret_id}/inspect/start", json={}, headers=self.get_headers(), timeout=10)
+            r = spk_retur_uji.mulai(requests, BASE_URL, basis_data(), ret_id, headers=self.get_headers())
             if r.status_code != 200:
                 self.log("FAIL", "Store Credit Outcome", f"Failed to start inspection: {r.status_code}")
                 return False
             
             # Complete inspection
-            r = requests.post(f"{BASE_URL}/sales-returns/{ret_id}/inspect/complete", 
-                            json={"inspections": [{"index": 0, "grade": "A", "condition": "ok", "accepted_qty": 0.5}], "notes": ""}, 
-                            headers=self.get_headers(), timeout=10)
+            r = spk_retur_uji.selesai(requests, BASE_URL, basis_data(), ret_id, headers=self.get_headers())
             if r.status_code != 200:
                 self.log("FAIL", "Store Credit Outcome", f"Failed to complete inspection: {r.status_code}")
                 return False
@@ -627,10 +609,8 @@ class SalesReturnR1Tester:
             
             # Approve, inspect, complete
             requests.post(f"{BASE_URL}/sales-returns/{ret_id}/approve", json={"notes": ""}, headers=self.get_headers(), timeout=10)
-            requests.post(f"{BASE_URL}/sales-returns/{ret_id}/inspect/start", json={}, headers=self.get_headers(), timeout=10)
-            requests.post(f"{BASE_URL}/sales-returns/{ret_id}/inspect/complete", 
-                        json={"inspections": [{"index": 0, "grade": "A", "condition": "ok", "accepted_qty": 0.3}], "notes": ""}, 
-                        headers=self.get_headers(), timeout=10)
+            spk_retur_uji.mulai(requests, BASE_URL, basis_data(), ret_id, headers=self.get_headers())
+            spk_retur_uji.selesai(requests, BASE_URL, basis_data(), ret_id, headers=self.get_headers())
             
             # Settle with nego
             r = requests.post(f"{BASE_URL}/sales-returns/{ret_id}/settle", 
@@ -775,13 +755,8 @@ class SalesReturnR1Tester:
             
             # Approve, inspect, complete
             requests.post(f"{BASE_URL}/sales-returns/{ret_id}/approve", json={"notes": ""}, headers=self.get_headers(), timeout=10)
-            requests.post(f"{BASE_URL}/sales-returns/{ret_id}/inspect/start", json={}, headers=self.get_headers(), timeout=10)
-            requests.post(f"{BASE_URL}/sales-returns/{ret_id}/inspect/complete", 
-                        json={"inspections": [
-                            {"index": 0, "grade": "A", "condition": "ok", "accepted_qty": 1.0},
-                            {"index": 1, "grade": "A", "condition": "ok", "accepted_qty": 1.0}
-                        ], "notes": ""}, 
-                        headers=self.get_headers(), timeout=10)
+            spk_retur_uji.mulai(requests, BASE_URL, basis_data(), ret_id, headers=self.get_headers())
+            spk_retur_uji.selesai(requests, BASE_URL, basis_data(), ret_id, headers=self.get_headers())
             
             # Settle with partial: item 0 with partial qty, item 1 rejected
             r = requests.post(f"{BASE_URL}/sales-returns/{ret_id}/settle", 

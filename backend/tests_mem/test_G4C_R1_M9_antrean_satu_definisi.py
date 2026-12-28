@@ -26,7 +26,7 @@ async def siap(klien, kepala_admin, akun, sesi, peran_tanpa_acuan, db):
         "vendor_id": vid, "supplier_invoice_no": "INV-R1-M9", "bill_date": now_iso()[:10],
         "lines": [{"description": "Sewa ruang", "expense_account_code": "6-4100", "amount": 2000000}]})
     eb = r.json()["id"]
-    assert (await klien.post(f"/api/expense-bills/{eb}/submit", headers=h_a)).json()["status"] == "pending_approval"
+    assert (await klien.post(f"/api/vendor-bills/{eb}/submit", headers=h_a)).json()["status"] == "pending_approval"
     lama = "2026-01-02T03:00:00+00:00"
     for bid, ledger in (("vb_m9_kamp_biaya", "biaya"), ("vb_m9_kamp_usaha", "usaha")):
         await db.vendor_bills.insert_one({

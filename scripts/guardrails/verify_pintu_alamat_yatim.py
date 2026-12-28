@@ -9,6 +9,8 @@ server ke layar (mis. `"path": f"/cash-counts/{id}/approve"` di antrean persetuj
 Alamat yang memang dipanggil pihak luar (webhook, alat yang sumbernya tidak di repo ini) ditulis beserta alasannya di `data/satu_pintu/pemakai_luar.json`.
 Yang sudah dipastikan orang tidak punya pemakai (`kelas: tanpa_pemakai` di rute.json, audit 27 Des) ikut dihitung walau mesin ragu.
 
+Alamat yang sudah ditutup (`backend/alamat_ditutup.py`: dijawab 410 dengan jalan penggantinya) tidak boleh punya rute lagi.
+
 TIDAK MENANGKAP: alamat yang fungsinya masih disebut di layar tetapi tombolnya sudah tidak ada (pemeriksa hanya melihat teks kode), dan alamat lama yang
 masih punya tombol. Yang kedua dijaga verify_pintu_pekerjaan lewat jumlah pintu per pekerjaan.
 
@@ -193,22 +195,27 @@ def periksa(k: D.Keadaan, dasar: Optional[Dict[str, str]] = None) -> Hasil:
                           "Hubungkan ke tombolnya di perubahan ini, atau hapus alamatnya. Kalau yang memanggil pihak luar (alat, webhook), tulis siapa dan buktinya di "
                           f"{D.BUKU}/pemakai_luar.json.", catat=f"{r.modul}.{r.fungsi}")
     buta = sum(not u for _, _, _, u in k.layar.panggilan())
+    tutup = {D.polos(q): (q, jalan) for q, jalan in D.ditutup(k.srv).items()}
+    hidup = [Masalah(f"{r.kunci} sudah ditutup tetapi rutenya hidup lagi.", f"{r.berkas}:{r.baris} {r.fungsi}", tutup[D.polos(r.kunci)][1],
+                     "Hapus rutenya dan pakai jalan penggantinya. Bila memang harus dibuka lagi, tanya pemilik, lalu cabut barisnya dari backend/alamat_ditutup.py dan daftarkan "
+                     f"alamatnya di {D.BUKU}/rute.json.") for r in k.srv.rute() if D.polos(r.kunci) in tutup]
     return Hasil("INV-PINTU-02", "tidak ada alamat simpan tanpa pemakai (cara lama yang masih hidup)",
                  [Bagian("alamat_yatim", kini, "Alamat simpan tanpa pemakai saat dipasang (cara lama). Hanya boleh menyusut.", dasar)], len(k.simpan),
                  [f"{len(k.simpan)} alamat simpan · {len(k.layar.teks)} berkas layar · {len(k.luar)} dipakai pihak luar · {buta} panggilan layar yang alamatnya tidak terbaca",
-                  f"tanpa pemakai: {len(kini)} = ditemukan mesin {len(mesin)} + hanya dipastikan orang {len(orang)}"])
+                  f"tanpa pemakai: {len(kini)} = ditemukan mesin {len(mesin)} + hanya dipastikan orang {len(orang)} · ditutup beserta penggantinya: {len(tutup)}"], hidup)
 
 
 def uji_diri() -> int:
-    srv = D.Server({"routers/a.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api")\n'
+    asal = {"routers/a.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api")\n'
                     + "".join(f'@router.{m}("{p}")\nasync def f{i}():\n    """lihat /lama/{{id}}/simpan"""\n' for i, (m, p) in enumerate(
                         [("post", "/dok/{id}/klaim/putus"), ("post", "/dok/{id}/hapus-semua"), ("post", "/a"), ("get", "/a"), ("post", "/lama/{id}/simpan"), ("post", "/kas/{id}/approve"), ("patch", "/b/{id}"), ("get", "/b/{id}"), ("post", "/alat/{id}/mulai"), ("post", "/hook"), ("post", "/retur-kilat")])),
-                    "services/q.py": 'JENIS = "retur_kilat"\ndef antre(i):\n    return {"path": f"/kas/{i}/approve"}\n'})
+                    "services/q.py": 'JENIS = "retur_kilat"\ndef antre(i):\n    return {"path": f"/kas/{i}/approve"}\n'}; srv = D.Server(asal)
     layar = {"A.jsx": 'axios.post(`${API}/a`, x); axios.get(`${API}/b/${id}`); const s = "/b/{id}";',
              "Umum.jsx": "export const kirim = (alamat, b) => axios.post(`${alamat}`, b);",
              "features/d/D.jsx": 'const post = (p, b) => axios.post(`${API}/dok/${id}/${p}`, b); post("klaim/putus", {});',
              "features/d/dApi.js": "export const hapus = (id) =>\n  axios.post(`${API}/dok/${id}/hapus-semua`);\n"}
-    k = lambda **x: D.Keadaan(srv, D.Layar({**layar, **x.pop("layar", {})}), {"pemakai_luar": {"POST /api/hook": "bank"}, "rute": x.pop("rute", {}), "pekerjaan": x.pop("kerja", {})},  # noqa: E731
+    srv_tutup = D.Server({**asal, "alamat_ditutup.py": '_PENGGANTI: dict = {"Simpan lewat Form dokumen.": ("POST /api/lama/{dok}/simpan", "POST /api/sudah/hilang")}\n'})
+    k = lambda **x: D.Keadaan(srv_tutup if x.pop("tutup", False) else srv, D.Layar({**layar, **x.pop("layar", {})}), {"pemakai_luar": {"POST /api/hook": "bank"}, "rute": x.pop("rute", {}), "pekerjaan": x.pop("kerja", {})},  # noqa: E731
                               {"c72": 'val u = "/alat/" + id + "/mulai"'})
     dapat = set(periksa(k(), {}).bagian[0].kini); lama = "POST /api/lama/{id}/simpan"
     kerja = {"dok.simpan": {"nama": "Menyimpan dokumen", "pintu_resmi": "Form dokumen", "rute_resmi": ["POST /api/a"], "pintu": []}}
@@ -222,6 +229,8 @@ def uji_diri() -> int:
         ("yang sudah tercatat tidak menahan, walau nama isiannya berganti", periksa(k(), {q.replace("{id}", "{x}"): "" for q in dapat}).baru, []),
         ("yang baru menahan dan menyebut pintu resminya", all(x in pesan for x in (lama, "Form dokumen (POST /api/a)", "hapus alamatnya")), True),
         ("sesudah dihubungkan ke tombol menjadi hijau", lama in periksa(k(layar={"Z.jsx": "moneyPost(`${API}/lama/${id}/simpan`, b, k);"}), {}).bagian[0].kini, False),
+        ("alamat yang sudah ditutup lalu hidup lagi menahan, dan menyebut penggantinya", [str(m) for m in periksa(k(tutup=True), {q: "" for q in dapat}).baru][0].count("lewat Form dokumen"), 1),
+        ("alamat yang ditutup dan rutenya memang sudah tidak ada tidak menahan", len(periksa(k(tutup=True), {q: "" for q in dapat}).baru), 1),
         ("yang dipastikan orang tetap dihitung", "POST /api/a" in periksa(k(rute={"POST /api/a": {"kelas": "tanpa_pemakai", "pekerjaan": []}}), {}).bagian[0].kini, True)])
 
 

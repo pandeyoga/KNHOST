@@ -285,8 +285,7 @@ class TestScanLabelFlow:
         new_pat = {"format": "delimited", "delimiter": ";",
                    "fields": ["supplier_sku", "roll_no", "lot", "length"],
                    "length_unit": "meter"}
-        r = requests.put(f"{BASE_URL}/api/suppliers/{supp_id}/label-pattern",
-                         headers=admin_headers, json=new_pat, timeout=30)
+        r = requests.patch(f"{BASE_URL}/api/suppliers/{supp_id}", headers=admin_headers, json={"data": {"label_pattern": new_pat}}, timeout=30)
         assert r.status_code == 200, r.text
 
         r = requests.get(f"{BASE_URL}/api/suppliers/{supp_id}/label-pattern", headers=wh_headers, timeout=30)
@@ -303,8 +302,7 @@ class TestScanLabelFlow:
 
         # restore
         restore = {"format": "auto", "delimiter": "|", "length_unit": "yard"}
-        r = requests.put(f"{BASE_URL}/api/suppliers/{supp_id}/label-pattern",
-                         headers=admin_headers, json=restore, timeout=30)
+        r = requests.patch(f"{BASE_URL}/api/suppliers/{supp_id}", headers=admin_headers, json={"data": {"label_pattern": restore}}, timeout=30)
         assert r.status_code == 200
 
     def test_18_complete_task(self, wh_headers):

@@ -666,7 +666,7 @@ _SENSITIVE_GROUPS: List[Tuple[str, Tuple[Tuple[str, str], ...]]] = [
      (("payroll", "approve"), ("payroll", "post"), ("payroll", "void"), ("payroll", "pay"))),
     ("menghapus data induk",
      (("product", "delete"), ("product", "retire"), ("customer", "delete"), ("supplier", "delete"),
-      ("warehouse", "delete"), ("uom", "delete"), ("entity", "delete"))),
+      ("warehouse", "delete"), ("entity", "delete"))),
     ("mengelola akun dan hak akses orang lain",
      (("user", "create"), ("user", "update"), ("user", "delete"), ("permission", "update"))),
     ("mengubah pengaturan perusahaan", (("settings", "manage"),)),

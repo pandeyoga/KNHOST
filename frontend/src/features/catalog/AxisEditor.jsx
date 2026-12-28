@@ -59,7 +59,7 @@ export const AxisEditor = ({ axes, onChange, structuralLocked = false, axisConfi
     </div>)}
   </section>;
 };
-const ColorOptions = ({ selected, onSelect }) => {
+export const ColorOptions = ({ selected, onSelect }) => {
   const [colors, setColors] = useState(null); const [query, setQuery] = useState(''); const [error, setError] = useState('');
   const load = () => axios.get(`${API}/color-library`).then(r => { setColors(r.data); setError(''); }).catch(e => setError(catalogError(e)));
   useEffect(() => { load(); }, []);

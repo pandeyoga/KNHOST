@@ -140,11 +140,11 @@ def main():
 
     print("\n== 8. Deaktivasi entitas yang punya user aktif ==")
     if min_ent:
-        r = requests.delete(f"{BASE}/entities/{min_ent}", headers=h(at), timeout=30)
-        show("DELETE entity kosong", r, keys=["id", "status"])
+        r = requests.post(f"{BASE}/entities/{min_ent}/archive", json={"reason": "probe alur PT"}, headers=h(at), timeout=30)
+        show("ARSIPKAN entity kosong", r, keys=["id", "status"])
     if new_ent:
-        r = requests.delete(f"{BASE}/entities/{new_ent}", headers=h(at), timeout=30)
-        show("DELETE entity yang dipakai user", r, keys=["id", "status"])
+        r = requests.post(f"{BASE}/entities/{new_ent}/archive", json={"reason": "probe alur PT"}, headers=h(at), timeout=30)
+        show("ARSIPKAN entity yang dipakai user", r, keys=["id", "status"])
         # user-nya masih bisa login?
         su2, sr2 = login(f"sales.probe{stamp}@kn.id", "probe12345")
         if su2:

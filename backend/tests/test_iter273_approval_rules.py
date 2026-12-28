@@ -70,7 +70,7 @@ class TestListContract:
 
 
 # ── KP-T4 — jalur tulis lama dimatikan; validasi di jalur baru ───────────────
-PINDAH = "Aturan Persetujuan kini diatur per jenis dokumen"
+PINDAH = "layar Aturan Persetujuan"
 
 
 class TestJalurLamaDimatikan:
@@ -80,7 +80,7 @@ class TestJalurLamaDimatikan:
                   client.patch(f"{API}/approval-rules/{rid}", json={"min_amount": 1}, timeout=30),
                   client.delete(f"{API}/approval-rules/{rid}", timeout=30)):
             assert r.status_code == 410, f"{r.status_code}: {r.text[:200]}"
-            assert r.json()["detail"].startswith(PINDAH)
+            assert PINDAH in r.json()["detail"]
 
 
 class TestValidationBaru:

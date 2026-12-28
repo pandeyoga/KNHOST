@@ -5,12 +5,7 @@ semua CONFIGURABLE (tidak hardcode). Konsumsi engine ada di services/config_serv
 """
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
-from access_modules import module_label_of
-from db import db
-from dependencies import require_permission, require_any_permission, current_user, audit
-from core_utils import now_iso
-from schemas import PaymentTermPayload, GenericPatch
+from dependencies import current_user
 from entity_scope import entity_ctx, resolve_requested_entity
 from services.config_service import (
     get_global_settings, get_effective_settings, compute_tax, evaluate_approval,
@@ -60,18 +55,6 @@ async def read_effective_settings(request: Request, entity_id: Optional[str] = N
     return saring_bagi_pembaca(doc)
 
 
-@router.put("/settings")
-async def update_settings(request: Request) -> Dict[str, Any]:
-    """KF-T2 (standar §5 D8) — jalur lama DIMATIKAN: dulu menimpa dokumen `system_settings` langsung, tanpa baris
-    `config_values` (tanpa riwayat, alasan, jadwal). Semua bagiannya kini kunci Pusat Pengaturan dan disimpan lewat
-    `PUT /api/config/values`; pemanggil di `backend/`, `scripts/`, `frontend/src` sudah dialihkan. Izin yang sama dengan
-    jalur lama (salah satu dari `entity.update` / `sales_return.policy`) tetap diperiksa lebih dulu; tidak ada yang ditulis."""
-    await require_any_permission(request, [("entity", "update"), ("sales_return", "policy")], detail=(
-        "Anda belum punya akses untuk mengubah pengaturan. Minta Admin menambahkan akses "
-        f"'{module_label_of('entity')}'."))   # PR-T5 — izin pintu ini `entity.update` (modul PT; KP-T9: nama dari katalog)
-    raise HTTPException(status_code=410, detail="Pengaturan kini disimpan lewat Pusat Pengaturan.")
-
-
 # ── Tax & Approval helper endpoints (dipakai FE Sales nanti) ─────────────────
 
 @router.get("/settings/compute-tax")
@@ -108,64 +91,6 @@ async def list_payment_terms(request: Request,
         return (await ems.list_layered("payment-terms", ctx))["rows"]
     return await ems.effective_rows("payment-terms", ctx.active_entity_id)
 
-
-@router.post("/payment-terms")
-async def create_payment_term(payload: PaymentTermPayload, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "entity", "create")
-    from services import entity_master_service as ems
-    ctx = await entity_ctx(request)
-    # Keunikan kode diperiksa PER LAPISAN: "NET30" global dan "NET30" khusus Kanda
-    # adalah dua baris yang sah — yang kedua justru menimpa yang pertama.
-    row = await ems.create("payment-terms", payload.model_dump(), ctx)
-    await audit(actor["name"], "payment_term_created", "payment_terms", row["id"], row)
-    return row
-
-
-@router.patch("/payment-terms/{term_id}")
-async def update_payment_term(term_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "entity", "update")
-    from services import entity_master_service as ems
-    ctx = await entity_ctx(request)
-    # Baris GLOBAL tidak boleh diubah dari konteks satu badan usaha (lihat
-    # services/entity_master_service.py) — server menjawab 409 dengan kalimat menuntun.
-    prev = await db.payment_terms.find_one({"id": term_id}, {"_id": 0}) or {}
-    row = await ems.patch("payment-terms", term_id, dict(payload.data), ctx)
-    await audit(actor["name"], "payment_term_updated", "payment_terms", term_id,
-                dict(payload.data), before={k: prev.get(k) for k in payload.data})
-    return row
-
-
-@router.post("/payment-terms/{term_id}/override")
-async def override_payment_term(term_id: str, request: Request) -> Dict[str, Any]:
-    """Buat salinan syarat bayar ini khusus badan usaha aktif (FASE E-4 · E4.3)."""
-    actor = await require_permission(request, "entity", "create")
-    from services import entity_master_service as ems
-    ctx = await entity_ctx(request)
-    row = await ems.override("payment-terms", term_id, ctx)
-    await audit(actor["name"], "payment_term_overridden", "payment_terms", row["id"],
-                {"source_id": term_id, "entity_id": row.get("entity_id")})
-    return row
-
-
-@router.delete("/payment-terms/{term_id}")
-async def delete_payment_term(term_id: str, request: Request) -> Dict[str, Any]:
-    """Nonaktifkan syarat bayar. Baris khusus badan usaha dilepas total (kembali global)."""
-    actor = await require_permission(request, "entity", "delete")
-    from services import entity_master_service as ems
-    ctx = await entity_ctx(request)
-    doc = await db.payment_terms.find_one({"id": term_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Term tidak ditemukan")
-    if not ems.is_global(doc):
-        res = await ems.revert("payment-terms", term_id, ctx)
-        await audit(actor["name"], "payment_term_reverted", "payment_terms", term_id, res)
-        return res
-    await ems._assert_termin_aman(doc, {"active": False})   # G1-F (SSOT-10) — termin bawaan tidak dinonaktifkan
-    updated = await db.payment_terms.find_one_and_update(
-        {"id": term_id}, {"$set": {"active": False, "updated_at": now_iso()}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    await audit(actor["name"], "payment_term_deactivated", "payment_terms", term_id, {})
-    return updated
 
 # NOTE: Approval Rules CRUD telah dipindah ke routers/approval_rules.py
 # Jangan duplikasi di sini — RC-11 (service contract drift + G2 duplicate route)

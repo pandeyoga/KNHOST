@@ -16,7 +16,6 @@
 "POST /api/cash-out-requests/{pengajuan_id}/approve": "POST /api/cash-out-requests/{pengajuan_id}/approve mengubah kas, tetapi cara membatalkannya belum dijawab.",
 "POST /api/cutting/orders/{order_id}/receive": "POST /api/cutting/orders/{order_id}/receive mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/cutting/tasks/{task_id}/receive": "POST /api/cutting/tasks/{task_id}/receive mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"POST /api/expense-bills/{bill_id}/submit": "POST /api/expense-bills/{bill_id}/submit mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/finance/closing/{closing_id}/reopen": "POST /api/finance/closing/{closing_id}/reopen mengubah jurnal, tetapi cara membatalkannya belum dijawab.",
 "POST /api/fixed-assets/{asset_id}/disposal/terima": "POST /api/fixed-assets/{asset_id}/disposal/terima mengubah kas, tetapi cara membatalkannya belum dijawab.",
 "POST /api/fixed-assets/{asset_id}/dispose": "POST /api/fixed-assets/{asset_id}/dispose mengubah kas, tetapi cara membatalkannya belum dijawab.",

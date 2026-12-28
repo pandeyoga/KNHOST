@@ -60,7 +60,9 @@ export const HUB_TABS = {
     { view: "internal-prices",   label: "Harga Internal Antar-PT", roles: ["admin"] },
     // Fase 3 · P2 (P16-K1) — Koreksi Harga & Daftar Dampak (dulu tab di Pusat Pengaturan). Manajer: pratinjau dampak
     // (server: product.view); menerapkan tetap product.update.
-    { view: "price-corrections", label: "Koreksi Harga",         roles: ["admin", "manager"] },
+    // PRODUK-1 (28 Des, INV-UI-13) — dibuka dari Harga per PT (tombol "Koreksi harga"), jadi tabnya tidak tampil bagi yang boleh membuka
+    // keduanya; peran yang hanya punya izin produk tetap mendapat tabnya sendiri. Hub ini paling banyak tujuh tab.
+    { view: "price-corrections", label: "Koreksi Harga",         roles: ["admin", "manager"], lebur: "pricelist" },
   ],
   "sourcing": [
     { view: "reorder",               label: "Saran Beli",        roles: ["admin", "manager"] },

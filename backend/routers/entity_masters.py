@@ -11,12 +11,12 @@ Aturan lengkap ada di `services/entity_master_service.py`.
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from dependencies import audit, has_permission, require_permission
 from entity_scope import entity_ctx
 from services import entity_master_service as ems
-from services import master_registry as mreg
+from services import master_registry as mreg, simpan_usang
 
 router = APIRouter(prefix="/api")
 
@@ -76,15 +76,17 @@ async def create_master_row(kind: str, payload: Dict[str, Any], request: Request
 
 
 @router.patch("/entity-masters/{kind}/{row_id}")
-async def update_master_row(kind: str, row_id: str, payload: Dict[str, Any],
-                            request: Request) -> Dict[str, Any]:
+async def update_master_row(kind: str, row_id: str, payload: Dict[str, Any], request: Request,
+                            dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     actor = await require_permission(request, *ems.write_permission(kind, "update"))
     ctx = await entity_ctx(request)
     data = payload.get("data") if isinstance(payload, dict) and "data" in payload else payload
-    row = await ems.patch(kind, row_id, data or {}, ctx)
+    row, isi = await ems.patch(kind, row_id, data or {}, ctx, dilihat=dilihat)
+    if not isi:
+        return row
     mreg.invalidate(kind)
     await _segarkan(kind)
-    await audit(actor["name"], "entity_master_updated", kind, row_id, data or {})
+    await audit(actor["name"], "entity_master_updated", kind, row_id, isi)
     return row
 
 

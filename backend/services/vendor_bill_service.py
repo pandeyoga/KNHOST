@@ -324,20 +324,6 @@ def bill_financials(bill: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def hutang_per_po(po_ids: List[str]) -> Dict[str, Dict[str, float]]:
-    """G1-C (SKM-04) — dibayar & sisa hutang per PO = Σ bagian PO itu di tagihannya yang sudah diakui (`isi_tagihan.bagi_per_po`); PO tanpa
-    tagihan tidak ada di hasil (belum berhutang). Unduhan Pesanan Pembelian memakai rumus yang sama."""
-    out: Dict[str, Dict[str, float]] = {}
-    ids = set(po_ids)
-    async for b in db.vendor_bills.find({**saringan_po(ids), "status": {"$in": sorted(AP_BILL_STATUSES)}}, {"_id": 0}):
-        for pid, f in bagi_per_po(b).items():
-            if pid in ids:
-                r = out.setdefault(pid, {"amount_paid": 0.0, "outstanding": 0.0})
-                for k in r:
-                    r[k] = round(r[k] + f[k], 2)
-    return out
-
-
 #: Status tagihan yang berhutang (dibaca ringkasan hutang dan kartu pemasok).
 PAYABLE_BILL_STATUSES = ("posted", "paid")
 

@@ -1522,6 +1522,12 @@ async def finish(ins_id: str, decision: str, remark: str,
         raise InspectionError(
             "Belum ada satu baris pun yang diperiksa — keputusan tanpa pemeriksaan "
             "membuat tanggalnya jadi bukti palsu.")
+    if doc.get("kind") == KIND_RETURN_CUSTOMER:   # PP-02 — sebelum tulisan apa pun
+        from services import return_evidence_service as _bukti
+        try:
+            await _bukti.pastikan_bukti_inspeksi(doc)
+        except ValueError as exc:
+            raise InspectionError(str(exc)) from exc
     if doc.get("kind") == KIND_RANDOM_CHECK and any(not ln.get("qc_at") for ln in lines):
         raise InspectionError("Random check: periksa SEMUA roll dulu — roll yang belum dicek tetap ditahan.")
     # UAT 24 Okt (P11.2/P11.3) — sampling: MD Quality & QC 4-point cukup memeriksa sebagian roll sesuai pengaturan

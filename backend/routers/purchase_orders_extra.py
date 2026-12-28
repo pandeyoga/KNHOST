@@ -17,12 +17,11 @@ from pagination import halaman_baris, is_paged
 from services import niat
 from services.atomic_claim import LOCK, kunci_baru, tolak_kalah
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
-from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest, BlanketPriceConfirm
+from schemas import POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest, BlanketPriceConfirm
 from services import blanket_po_service
 from services.alokasi_pesanan import kedatangan_berubah
-from services.book_date import umur_hari
 from services.grir_service import po_status_label
-from routers.purchase_orders import _po_financials, _create_po_core, AP_LIABILITY_STATUSES
+from routers.purchase_orders import _create_po_core
 
 router = APIRouter(prefix="/api")
 
@@ -124,22 +123,6 @@ async def close_blanket_contract(blanket_id: str, payload: BlanketCloseRequest, 
     await audit(actor["name"], "blanket_po_closed", "purchase_order", blanket_id,
                 {"reason": payload.reason})
     return result
-
-
-@router.post("/purchase-orders/{po_id}/pay")
-async def pay_purchase_order(po_id: str, payload: POPaymentCreate, request: Request) -> Dict[str, Any]:
-    """P0-B (SSOT AP) — Pembayaran PO DINONAKTIFKAN.
-
-    Hutang (AP) & pembayaran ke supplier kini dikelola SATU PINTU melalui
-    Vendor Bill (menu "Tagihan Supplier"). Endpoint ini sengaja diblokir agar
-    tidak terjadi double-count hutang / kas keluar ganda dengan Vendor Bill.
-    """
-    await require_permission(request, "purchase_order", "update")
-    raise HTTPException(
-        status_code=400,
-        detail=("Pembayaran langsung di PO dinonaktifkan. Hutang & pembayaran supplier "
-                "dikelola via Tagihan Supplier (Vendor Bill). Buat/posting Vendor Bill "
-                "untuk PO ini, lalu bayar dari sana."))
 
 
 async def cancel_open_inbound_tasks(po_id: str, actor_name: str, reason: str) -> int:
@@ -282,57 +265,6 @@ async def decide_po_variance_task(task_id: str, payload: Dict[str, Any], request
         return await short_close_po(po, act, why)
     return await pvt.decide(task_id, str(payload.get("decision") or ""), str(payload.get("reason") or ""),
                             actor, resolve_scope_ids(await entity_ctx(request), None), _sc)
-
-
-@router.get("/purchase-orders/payables/summary")
-async def payables_summary(request: Request, entity_id: str = None) -> Dict[str, Any]:
-    """Depth 1C — ringkasan hutang (AP) ke supplier + aging per PO. G1-C (SKM-04) — dibayar & sisa per PO = tagihannya
-    yang sudah diakui (`vendor_bill_service.hutang_per_po`), sama dengan unduhan Pesanan Pembelian."""
-    await require_permission(request, "purchase_order", "view")
-    ctx = await entity_ctx(request)
-    q: Dict[str, Any] = {"status": {"$in": list(AP_LIABILITY_STATUSES)}}
-    q = resolve_list_scope("purchase_orders", q, ctx, entity_id)
-    from services.vendor_bill_service import hutang_per_po
-    # G5-D — semua PO ikut (dulu 1.000 PO pertama, sisanya hilang dari total hutang); yang dibaca lengkap hanya PO yang
-    # tagihannya masih bersisa.
-    hutang = await hutang_per_po([p["id"] async for p in db.purchase_orders.find(q, {"_id": 0, "id": 1})])
-    bersisa = [i for i, h in hutang.items() if h["outstanding"] > 0.01]
-    pos = await db.purchase_orders.find({"id": {"$in": bersisa}}, {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None)
-    by_supplier: Dict[str, Dict[str, Any]] = {}
-    aging = {"0-30": 0.0, "31-60": 0.0, "61-90": 0.0, ">90": 0.0}
-    total_outstanding = 0.0
-    rows = []
-    for po in pos:
-        fin = {**_po_financials(po), **hutang.get(po["id"], {"amount_paid": 0.0, "outstanding": 0.0})}
-        out = fin["outstanding"]
-        if out <= 0.01:
-            continue
-        total_outstanding += out
-        # aging dari expected_delivery_date / created_at
-        days = umur_hari(po.get("expected_delivery_date") or po.get("created_at"))   # G2-D — hari WIB
-        bucket = "0-30" if days <= 30 else "31-60" if days <= 60 else "61-90" if days <= 90 else ">90"
-        aging[bucket] += out
-        sid = po.get("supplier_id") or po.get("supplier_name") or "—"
-        sup = by_supplier.setdefault(sid, {
-            "supplier_id": po.get("supplier_id", ""), "supplier_name": po.get("supplier_name", "—"),
-            "outstanding": 0.0, "po_count": 0})
-        sup["outstanding"] = round(sup["outstanding"] + out, 2)
-        sup["po_count"] += 1
-        rows.append({
-            "po_id": po["id"], "po_number": po.get("po_number"), "supplier_name": po.get("supplier_name"),
-            "supplier_id": po.get("supplier_id", ""), "status": po.get("status"),
-            "total_amount": fin["total_amount"], "amount_paid": fin["amount_paid"],
-            "returned_amount": fin["returned_amount"], "outstanding": out,
-            "payment_status": "partial" if fin["amount_paid"] > 0.01 else "unpaid", "days_outstanding": days, "aging_bucket": bucket,
-            "expected_delivery_date": po.get("expected_delivery_date", ""),
-        })
-    rows.sort(key=lambda r: (-r["days_outstanding"], -r["outstanding"]))
-    return {
-        "total_outstanding": round(total_outstanding, 2),
-        "aging": {k: round(v, 2) for k, v in aging.items()},
-        "by_supplier": sorted(by_supplier.values(), key=lambda s: -s["outstanding"]),
-        "purchase_orders": rows,
-    }
 
 
 @router.post("/purchase-orders/{po_id}/cancel")

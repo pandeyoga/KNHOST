@@ -178,7 +178,7 @@ def lihat_potongan(mdb, c):
 def _biaya(mdb, w):
     i = (yield ("POST", "/expense-bills", {"vendor_id": w["vendor"], "supplier_invoice_no": uid("INV"), "bill_date": hari(), "tax_mode": "non_ppn",
                                            "lines": [{"description": "Sewa ruang", "expense_account_code": "6-4100", "amount": 700_000}]}))["id"]
-    r = yield ("POST", f"/expense-bills/{i}/submit", {})
+    r = yield ("POST", f"/vendor-bills/{i}/submit", {})
     if r["status"] != "posted":
         yield ("POST", f"/expense-bills/{i}/approve", {})
     return i
@@ -732,7 +732,7 @@ S = {
     "potongan_batal": (siap_potongan_batal, lambda c: (f"/vendor-bills/{c['bill']}/payments/{c['pay']}/void", {"reason": ALASAN, "notes": ALASAN}), lihat_potongan),
     "potong_faktur": (siap_potong_faktur, lambda c: (f"/makloon-orders/{c['mko']}/steps/1/service-invoice", {
         "supplier_invoice_no": "INV" + c["bill"][-6:], "net_amount": 600_000, "ppn_amount": 0}), lihat_potongan),
-    "batal_tagihan_biaya": (siap_biaya_batal, lambda c: (f"/expense-bills/{c['bill']}/cancel", {"notes": ALASAN}), _lihat_tagihan),
+    "batal_tagihan_biaya": (siap_biaya_batal, lambda c: (f"/vendor-bills/{c['bill']}/cancel", {"notes": ALASAN}), _lihat_tagihan),
     "bayar_kontrabon": (siap_kontrabon, lambda c: (f"/contra-bons/{c['cb']}/pay", _bayar_isi(c["w"], 1_400_000), "bk" + c["cb"]), _lihat_tagihan),
     "batal_bayar_kontrabon": (siap_kontrabon_batal, lambda c: (f"/contra-bons/{c['cb']}/payments/{c['pay']}/void", {"note": ALASAN}), _lihat_tagihan),
     "faktur_catat": (siap_faktur, lambda c: ("/input-tax-invoices", {"vendor_bill_id": c["bill"], "nsfp": c["nsfp"]}, "fm" + c["bill"]), lihat_faktur),

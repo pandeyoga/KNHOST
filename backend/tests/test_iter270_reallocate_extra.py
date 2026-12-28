@@ -207,7 +207,7 @@ def test_reallocate_confirmed_order_conflict(tokens):
     take = float(rolls[0].get("length_remaining") or 10)
     order = _create_qty_so(tokens["sadm"], prod, take)
     oid = order["id"]
-    for path in ("submit-for-approval", "approve", "confirm"):
+    for path in ("submit-for-approval", "approve", "review-release"):
         rr = requests.post(f"{BASE_URL}/api/sales-orders/{oid}/{path}",
                            json={}, headers=_hdr(tokens["admin"]), timeout=40)
         print(path, rr.status_code, rr.text[:200])

@@ -14,7 +14,8 @@
  */
 import { ArrowLeft, Factory, FileSpreadsheet, GitBranch, ShieldCheck, Table2, Wrench } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
-import { PageHeader } from "../../components/ListPageParts";
+import Button from "../../components/Button";
+import { HelpTip, ListToolbar } from "../../components/ListPageParts";
 import { MasterGovernancePanel } from "./MasterGovernancePanel";
 import MasterCleanupPanel from "./MasterCleanupPanel";
 import RestockSourcePanel from "./RestockSourcePanel";
@@ -57,17 +58,14 @@ export default function MasterDataTools({ tool, access, legacyView, onTool, onBa
   const t = tools.find((x) => x.key === tool);
   if (!t) return null;
   return (
-    <div className="kn-catalog" data-testid="catalog-tools-view">
-      <button type="button" className="back-button" data-testid="catalog-tools-back" onClick={onBack}>
-        <ArrowLeft size={14} aria-hidden="true" /> Kembali ke katalog
-      </button>
-      <PageHeader icon={Wrench} testId="catalog-tools-heading" title="Alat data master" help={t.help}
-        actions={tools.length > 1 && (
-          <KNSelect data-testid="catalog-tools-select" aria-label="Pilih alat" value={t.key}
-            onValueChange={(v) => v && onTool(v)}
-            className="!h-auto !w-auto min-w-[220px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
-            options={tools.map((x) => ({ value: x.key, label: x.label }))} />
-        )} />
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3" data-testid="catalog-tools-view">
+      <ListToolbar testId="catalog-tools-heading" className="!mb-0" actions={tools.length > 1 && (
+        <KNSelect data-testid="catalog-tools-select" aria-label="Pilih alat" className="field !w-auto min-w-[220px]" value={t.key} onValueChange={(v) => v && onTool(v)}
+          options={tools.map((x) => ({ value: x.key, label: x.label }))} />
+      )}>
+        <Button jenis="teks" icon={ArrowLeft} testId="catalog-tools-back" onClick={onBack}>Kembali ke katalog</Button>
+        <h2 className="flex items-center gap-1.5 text-fs-14 font-bold text-kn-text"><Wrench size={15} className="text-kn-action" aria-hidden="true" />Alat data master<HelpTip text={t.help} testId="catalog-tools-help" label={`Tentang ${t.label}`} /></h2>
+      </ListToolbar>
       {t.key === "legacy" && <div data-testid="catalog-legacy-view">{legacyView}</div>}
       {t.key === "governance" && <MasterGovernancePanel />}
       {t.key === "cleanup" && <MasterCleanupPanel canExport={!!access.canExport} canUpdate={!!access.canUpdate} />}

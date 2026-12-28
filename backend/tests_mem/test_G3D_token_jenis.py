@@ -47,12 +47,9 @@ async def test_simpan_token_jenis_lain_ditolak_dan_token_jenisnya_sah(klien, kep
     assert "jatuh_tempo" in {p["token"] for p in d["placeholders"]}
     d = (await klien.get("/api/pdf/templates/__default__", headers=h)).json()
     assert "jatuh_tempo" not in {p["token"] for p in d["placeholders"]}
-    v = (await klien.post("/api/pdf/templates/validate-script", headers=h,
-                          json={"text": "{{jatuh_tempo}}", "doc_type": "invoice"})).json()
-    assert v["ok"] is True
-    v = (await klien.post("/api/pdf/templates/validate-script", headers=h,
-                          json={"text": "{{jatuh_tempo}}", "doc_type": "purchase_order"})).json()
-    assert v["ok"] is False and v["unknown"] == ["jatuh_tempo"]
+    from services import pdf_service as svc   # pemeriksa yang dipakai saat menyimpan
+    assert svc.unknown_tokens("{{jatuh_tempo}}", "invoice") == []
+    assert svc.unknown_tokens("{{jatuh_tempo}}", "purchase_order") == ["jatuh_tempo"]
 
 
 async def test_token_jenis_terisi_dari_baris_info_dokumen():

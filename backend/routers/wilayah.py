@@ -1,5 +1,5 @@
 """Wilayah & kode pos — pencarian bertingkat untuk form alamat (negara → provinsi → kota → kecamatan → kode pos)."""
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from fastapi import APIRouter, Request
 from dependencies import current_user
 from services import wilayah_service as w
@@ -47,9 +47,3 @@ async def postal_code(code: str, request: Request) -> List[Dict[str, Any]]:
 async def search(request: Request, q: str = "", limit: int = 20) -> List[Dict[str, Any]]:
     await current_user(request)
     return w.search(q, limit=max(1, min(limit, 50)))
-
-
-@router.post("/wilayah/validate")
-async def validate(request: Request, body: Dict[str, Any], require: Optional[bool] = True) -> Dict[str, Any]:
-    await current_user(request)
-    return {"valid": True, **w.normalize_location(body or {}, require=bool(require))}

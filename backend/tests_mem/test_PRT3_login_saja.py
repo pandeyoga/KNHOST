@@ -238,7 +238,6 @@ PRATINJAU: List[Tuple[str, str, Optional[Dict[str, Any]]]] = [
     ("POST", "/api/makloon-orders/estimate", {"input_product_id": "{pid}"}),
     ("POST", "/api/payment-plans/preview", {"doc_id": "tidak-ada"}),
     ("POST", "/api/payment-variances/assess", {"customer_id": "{cid}", "amount": 1000}),
-    ("POST", "/api/pdf/templates/validate-script", {"script": "{{ number }}"}),
     ("POST", "/api/process-recipes/forecast", {"input_qty": 10}),
     ("POST", "/api/inbound/tasks/tidak-ada/preview-uom", {"doc_qty": 1, "doc_unit": "meter"}),
     ("POST", "/api/rfid/printers/label-preview", {}),
@@ -268,7 +267,7 @@ async def test_PRT3_U11_pratinjau_tidak_menulis(klien, aplikasi, kepala_admin, d
     cid = (await db.customers.find_one({}, {"_id": 0, "id": 1}) or {}).get("id", "x")
     tid = (await db.document_templates.find_one({}, {"_id": 0, "id": 1}) or {}).get("id", "tidak-ada")
     ganti = {"pid": pid, "cid": cid, "tid": tid}
-    assert len(PRATINJAU) == 23
+    assert len(PRATINJAU) == 22   # PP-02: `/amendments/preview` ditutup
     # pemanasan: proses awal yang malas (cache/indeks pertama kali) tidak boleh terhitung sebagai "tulis"
     for metode, jalur, isi in PRATINJAU:
         await klien.request(metode, _isi(jalur, ganti), headers=kepala_admin, json=_isi(isi, ganti))
@@ -294,7 +293,7 @@ async def test_PRT3_U11_pratinjau_tidak_menulis(klien, aplikasi, kepala_admin, d
 async def test_PRT3_U12_rute_login_saja_sah_tetap_terbuka(klien, akun, sesi, peran_sopir):
     sopir = await sesi(await akun(peran_sopir))
     for jalur in ("/api/enums", "/api/wilayah/provinces", "/api/notifications", "/api/roles", "/api/payment-terms",
-                  "/api/auth/me", "/api/onboarding", "/api/stock/my-site"):
+                  "/api/auth/me", "/api/stock/my-site"):
         assert await _kode(klien, "GET", jalur, sopir) != 403, jalur
 
 
@@ -306,7 +305,8 @@ async def test_PRT3_U13_daftar_login_only_menunjuk_rute(aplikasi):
     # + KM-T5: `GET /api/incentive/me` (kartu "Capaian & Insentif Saya", milik sendiri)
     # + PR-T8b: 6 putusan temuan penjaga matriks T8-01…05
     # + G6-D: dokumen & foto kunjungan yang sedang berjalan (milik sendiri, sama dengan masuk/keluarnya)
-    assert len(lo.LOGIN_ONLY) == 53 + 1 + 1 + 1 + 1 + 6 + 2
+    # − PP-02: lima rute yang ditutup (tiga pengenalan aplikasi, periksa alamat, periksa isian barang)
+    assert len(lo.LOGIN_ONLY) == 53 + 1 + 1 + 1 + 1 + 6 + 2 - 5
     assert set(lo.LOGIN_ONLY.values()) <= {"milik_sendiri", "rujukan", "sesi"}
     rute = {(m, rt.path) for rt in aplikasi.routes for m in (getattr(rt, "methods", None) or ())}
     hilang = [k for k in lo.LOGIN_ONLY if k not in rute]

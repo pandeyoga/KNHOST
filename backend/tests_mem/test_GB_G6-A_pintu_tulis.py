@@ -71,7 +71,6 @@ async def _pesanan_khusus(tulis: Penulis, db, d) -> str:
              "request_types": ["printing"], "description": "Motif"},
             {**barang, "source_type": "customer_reference", "request_types": ["handfeel"], "description": "Polos"}]})
     oid, barang1, barang2 = od.get("id", "-"), *[i["id"] for i in od.get("items") or [{"id": "-"}] * 2]
-    await tulis("sales", "PATCH /api/special-orders/{order_id}", {"arahan": "Warna jangan luntur"}, id=oid)
     await tulis("sales", "POST /api/special-orders/{order_id}/references", id=oid, files=BERKAS, data={"item_id": barang1})
     await tulis("sales", "POST /api/special-orders/{order_id}/submit", id=oid)
     await tulis("sales", "POST /api/special-orders/{order_id}/redesign", {"item_id": barang1, "reason": "Motifnya diperbesar"}, id=oid)
@@ -157,7 +156,6 @@ async def _dokumen_dan_warna(tulis: Penulis, db, d, so: str) -> None:
                                        "supplier_variants": [{"supplier_id": d["sup"], "supplier_name": PEMASOK}], "created_at": now_iso()})
     for siapa in ("sales", "gudang"):
         await tulis(siapa, "POST /api/document-templates/{template_id}/preview", {"source_id": so}, id=templat["id"])
-        await tulis(siapa, "POST /api/documents/generate", {"document_type": "invoice", "source_id": so})
         await tulis(siapa, "POST /api/documents/barcode", {"target_type": "product", "target_id": d["produk"]})
         await tulis(siapa, "POST /api/color-library/{color_id}/use-requests", {
             "target_customer_id": d["cus"]["id"] if siapa == "sales" else "", "reason": "Dipakai pesanan lain"}, id=milik)

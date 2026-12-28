@@ -408,35 +408,6 @@ async def start(req_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                        status=STATUS_IN_PROGRESS, started_at=now_iso())
 
 
-async def deliver(req_id: str, actor: Dict[str, Any], gallery_id: str,
-                  note: str = "") -> Dict[str, Any]:
-    """Serah hasil: menunjuk **artwork nyata** di galeri desain (bukan catatan bebas)."""
-    doc = await _load(req_id)
-    _assert_status(doc, (STATUS_ASSIGNED, STATUS_IN_PROGRESS, STATUS_REVISION,
-                         STATUS_DELIVERED), "diserahkan")
-    gid = (gallery_id or "").strip()
-    art = await db.design_gallery.find_one({"id": gid}, {"_id": 0}) if gid else None
-    if not art:
-        raise DesignRequestError(
-            "Artwork tidak ditemukan di Galeri Desain. Unggah dulu karyanya di Galeri, "
-            "lalu pilih entrinya di sini.")
-    if (art.get("entity_id") or "") != (doc.get("entity_id") or ""):
-        raise DesignRequestError("Artwork itu milik badan usaha lain.")
-    ids = list(doc.get("gallery_ids") or [])
-    if gid not in ids:
-        ids.append(gid)
-    # Tautan balik di galeri: dari artwork bisa dilacak permintaan yang melahirkannya.
-    await db.design_gallery.update_one(
-        {"id": gid}, {"$set": {"request_id": doc["id"], "request_number": doc["number"],
-                               **_origin_fields(doc), "updated_at": now_iso()}})
-    from services import design_ownership_service as _own   # UAT 24 Okt (P1.1) — desain OD = customer label
-    await _own.on_special_order_design(gid, doc.get("special_order_id", ""), actor)
-    label = art.get("code") or art.get("title") or gid
-    return await _save(doc, "delivered", f"Hasil diserahkan ({label})", actor,
-                       note=note, status=STATUS_DELIVERED, delivered_at=now_iso(),
-                       gallery_ids=ids)
-
-
 async def approve(req_id: str, actor: Dict[str, Any], note: str = "") -> Dict[str, Any]:
     doc = await _load(req_id)
     _assert_status(doc, (STATUS_DELIVERED,), "disetujui")

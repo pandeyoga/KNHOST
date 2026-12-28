@@ -194,9 +194,10 @@ class TestImp20LocationScope:
         jkt_task = next((t for t in all_tasks if "jakarta" in (t.get("warehouse_name") or "").lower()), None)
         if not jkt_task:
             pytest.skip("no jakarta task")
-        r = requests.post(f"{BASE_URL}/api/wms/tasks/{jkt_task['id']}/scan",
-                          headers=_h(tokens["warehouse_soreang"]),
-                          json={"scan_type": "sku", "scan_value": "x"}, timeout=20)
+        # PP-02: pindai umum ditutup; pagar gedungnya dinilai dari tugas yang sama di layar kerjanya
+        r = requests.get(f"{BASE_URL}/api/" + (f"inbound/tasks/{jkt_task['id']}/scanned-rolls" if jkt_task.get("flow_type") == "inbound"
+                                                else f"outbound/tasks/{jkt_task['id']}/pick-list"),
+                         headers=_h(tokens["warehouse_soreang"]), timeout=20)
         assert r.status_code in (403, 404), f"expected 403/404 got {r.status_code}: {r.text[:200]}"
 
     def test_jakarta_user_sees_only_jakarta(self, tokens):

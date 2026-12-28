@@ -7,15 +7,13 @@ pencarian dokumen lintas jenis, dan backfill idempotent untuk data lama.
 from typing import Any, Dict, FrozenSet, List, Tuple
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
-from pymongo import ReturnDocument
 import doc_status_registry as kamus_status
 from db import db
 from dependencies import require_any_permission, require_permission, audit, current_user, permission_matrix
-from core_utils import new_id, now_iso, safe_doc
-from schemas import BarcodeGenerate, DocumentGenerate, GenericPatch, TemplatePayload
+from core_utils import safe_doc
+from schemas import BarcodeGenerate
 from services.inventory_service import render_order_html
 from services.document_relations_service import build_relations, SUPPORTED as RELATION_TYPES
-from services import master_status
 from services import doc_events, doc_refs_service as refs_svc, dokumen_kerja
 from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
 from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
@@ -292,87 +290,6 @@ async def list_templates(request: Request,
     return await ems.effective_rows("document-templates", ctx.active_entity_id)
 
 
-@router.post("/document-templates")
-async def create_template(payload: TemplatePayload, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "template", "create")
-    template = {**payload.model_dump(), "id": new_id("tmpl"), "status": "active",
-                "created_by": actor["name"], "created_at": now_iso()}
-    await db.document_templates.insert_one(template)
-    await audit(actor["name"], "template_created", "document_template", template["id"], template)
-    return safe_doc(template)
-
-
-@router.patch("/document-templates/{template_id}")
-async def update_template(template_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "template", "update")
-    await owner_scope.ambil_dokumen(request, "document_templates", template_id, tidak_ada="Template tidak ditemukan")
-    allowed = ["document_type", "name", "header", "footer", "columns", "logo_url",
-               "paper_size", "orientation", "margin_mm", "signature_left", "signature_right",
-               "section_order", "status"]
-    data = {k: v for k, v in payload.data.items() if k in allowed}
-    await master_status.periksa("document_templates", data, template_id)
-    data["updated_at"] = now_iso()
-    template = await db.document_templates.find_one_and_update(
-        {"id": template_id}, {"$set": data},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
-    )
-    if not template:
-        raise HTTPException(status_code=404, detail="Template tidak ditemukan")
-    await audit(actor["name"], "template_updated", "document_template", template_id, data)
-    return template
-
-
-@router.delete("/document-templates/{template_id}")
-async def delete_template(template_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "template", "delete")
-    await owner_scope.ambil_dokumen(request, "document_templates", template_id, tidak_ada="Template tidak ditemukan")
-    template = await db.document_templates.find_one_and_update(
-        {"id": template_id},
-        {"$set": {"status": "inactive", "updated_at": now_iso()}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
-    )
-    if not template:
-        raise HTTPException(status_code=404, detail="Template tidak ditemukan")
-    await audit(actor["name"], "template_deactivated", "document_template", template_id, template)
-    return template
-
-
-@router.post("/documents/generate")
-async def generate_document(payload: DocumentGenerate, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "document", "create")
-    await _assert_printable_entity(request, payload.source_id)   # FASE E-0 (L18)
-    html_content = await render_order_html(payload.source_id, payload.document_type)
-    doc = {
-        "id": new_id("doc"),
-        "document_type": payload.document_type,
-        "source_id": payload.source_id,
-        "html": html_content,
-        "created_by": actor["name"],
-        "created_at": now_iso(),
-    }
-    await db.generated_documents.insert_one(dict(doc))
-    await audit(actor["name"], "document_generated", "document", doc["id"],
-                {"document_type": payload.document_type, "source_id": payload.source_id})
-    out = safe_doc(doc)
-    out["html"], hit = await _samar_lama(actor, payload.document_type, html_content)   # C-1 — per pembaca
-    if hit:
-        import nominal_registry as nreg
-        out[nreg.FLAG] = sorted(hit)
-    return out
-
-
-@router.get("/documents/{doc_id}/print", response_class=HTMLResponse)
-async def print_generated_document(doc_id: str, request: Request) -> HTMLResponse:
-    """U-02 (audit 2026-09-02) — tautan "Buka tampilan cetak" dulu menunjuk rute yang tidak ada."""
-    actor = await require_permission(request, "document", "view")
-    doc = await db.generated_documents.find_one({"id": doc_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
-    await _assert_printable_entity(request, doc.get("source_id", ""))
-    html, hit = await _samar_lama(actor, doc.get("document_type") or "", doc.get("html") or "<p>Dokumen kosong.</p>")
-    return _html_lama(html, hit)
-
-
 @router.post("/document-templates/{template_id}/preview", response_class=HTMLResponse)
 async def preview_template(template_id: str, request: Request,
                            payload: Dict[str, Any] = Body(default_factory=dict)) -> HTMLResponse:
@@ -406,15 +323,6 @@ async def preview_template(template_id: str, request: Request,
     html_content = await render_order_html(source_id, tmpl.get("document_type") or "invoice",
                                            template_override=tmpl)
     return _html_lama(*await _samar_lama(actor, tmpl.get("document_type") or "invoice", html_content))
-
-
-@router.get("/documents/preview/{order_id}")
-async def preview_document(order_id: str, request: Request, document_type: str = "surat_jalan") -> HTMLResponse:
-    # INV-AUTH-01 (KN-076-AUTH-DOC-PREVIEW P0): dokumen bisnis WAJIB login + izin view.
-    actor = await require_permission(request, "document", "view")
-    await _assert_printable_entity(request, order_id)            # FASE E-0 (L18)
-    html_content = await render_order_html(order_id, document_type)
-    return _html_lama(*await _samar_lama(actor, document_type, html_content))   # C-1
 
 
 @router.post("/documents/barcode")

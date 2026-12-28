@@ -37,7 +37,6 @@
   "features/catalog/GenerateVariants.jsx": 1,
   "features/catalog/ProductRelations.jsx": 2,
   "features/catalog/RestockSourcePanel.jsx": 1,
-  "features/catalog/VariantCard.jsx": 2,
   "features/crm/ARReceiptModal.jsx": 1,
   "features/crm/ARReceiptsHistory.jsx": 1,
   "features/crm/CollectionWorklist.jsx": 2,

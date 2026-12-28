@@ -58,20 +58,21 @@ async def _master(db, koleksi: str, awal: str, ent, **kw) -> str:
     return mid
 
 
-@pytest.mark.parametrize("koleksi,awal,jalur", [
-    ("document_templates", "tmpl", "/api/document-templates/{}"),
-    ("sales_return_policies", "srp", "/api/sales-return-policies/{}")])
-async def test_master_badan_usaha_lain_tidak_bisa_diubah(klien, db, orang, koleksi, awal, jalur):
+@pytest.mark.parametrize("koleksi,awal,jalur,tolak,bersama_ok", [
+    # Template lewat Master per PT (PP-02): punya PT lain 403, baris bersama harus "Buat khusus" dulu (409)
+    ("document_templates", "tmpl", "/api/entity-masters/document-templates/{}", 403, 409),
+    ("sales_return_policies", "srp", "/api/sales-return-policies/{}", 404, 200)])
+async def test_master_badan_usaha_lain_tidak_bisa_diubah(klien, db, orang, koleksi, awal, jalur, tolak, bersama_ok):
     milik = await _master(db, koleksi, awal, KSC, document_type="invoice", scope="global")
     for cara in ("PATCH", "DELETE"):
         r = await klien.request(cara, jalur.format(milik), headers=orang["kanda"],
                                 **({"json": {"data": {"name": "Diganti"}}} if cara == "PATCH" else {}))
-        assert r.status_code == 404, (cara, r.text)
+        assert r.status_code == tolak, (cara, r.text)
     d = await db[koleksi].find_one({"id": milik})
     assert (d["name"], d["status"]) == ("Asli", "active")
     assert (await klien.patch(jalur.format(milik), json={"data": {"name": "Baru"}}, headers=orang["ksc"])).status_code == 200
     bersama = await _master(db, koleksi, awal, "all", document_type="invoice", scope="global")
-    assert (await klien.patch(jalur.format(bersama), json={"data": {"name": "Baru"}}, headers=orang["kanda"])).status_code == 200
+    assert (await klien.patch(jalur.format(bersama), json={"data": {"name": "Baru"}}, headers=orang["kanda"])).status_code == bersama_ok
 
 
 async def test_kebijakan_retur_tidak_dipindah_ke_badan_usaha_lain(klien, db, orang):
@@ -101,16 +102,19 @@ async def test_jadwal_tukar_faktur_pemasok_berpagar(klien, db, orang):
     assert (await klien.put(f"/api/suppliers/{bersama}/invoice-exchange", json=isi, headers=orang["kanda"])).status_code == 200
 
 
-async def test_kategori_biaya_yang_diubah_adalah_yang_tampil(klien, db, orang):
+async def test_kategori_biaya_yang_diubah_adalah_yang_tampil(klien, db, orang, kepala_admin):
     """Satu kode bisa punya baris bersama dan baris per badan usaha: yang diubah = baris yang berlaku di badan usaha aktif."""
     kode = _id("kat")
+    jalur = "/api/entity-masters/expense-categories/{}"   # cara lama `/expense-categories/{kode}` ditutup PP-02
     lain = await _master(db, "expense_categories", "excat", KSC, code=kode, label="KSC", account_code="6-4900", active=True)
-    r = await klien.patch(f"/api/expense-categories/{kode}", json={"label": "Diganti"}, headers=orang["kanda"])
-    assert r.status_code == 404, r.text
+    r = await klien.patch(jalur.format(lain), json={"label": "Diganti"}, headers=orang["kanda"])
+    assert r.status_code == 403, r.text
     bersama = await _master(db, "expense_categories", "excat", "all", code=kode, label="Bersama", account_code="6-4900", active=True)
-    r = await klien.patch(f"/api/expense-categories/{kode}", json={"label": "Bersama baru"}, headers=orang["kanda"])
+    r = await klien.patch(jalur.format(bersama), json={"label": "Bersama baru"}, headers=orang["kanda"])
+    assert r.status_code == 409 and "Buat khusus" in r.json()["detail"], r.text   # dari dalam satu PT tidak mengubah semua PT
+    r = await klien.patch(jalur.format(bersama), json={"label": "Bersama baru"}, headers={**kepala_admin, "X-Entity-Id": "all"})
     assert r.status_code == 200 and r.json()["id"] == bersama, r.text
-    r = await klien.patch(f"/api/expense-categories/{kode}", json={"label": "KSC baru"}, headers=orang["ksc"])
+    r = await klien.patch(jalur.format(lain), json={"label": "KSC baru"}, headers=orang["ksc"])
     assert r.status_code == 200 and r.json()["id"] == lain, r.text
     label = {d["id"]: d["label"] async for d in db.expense_categories.find({"code": kode})}
     assert label == {lain: "KSC baru", bersama: "Bersama baru"}

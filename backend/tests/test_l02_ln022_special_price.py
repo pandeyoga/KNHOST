@@ -73,7 +73,7 @@ def test_t01_second_request_supersedes_first(H):
 def test_t02_price_follows_product_after_line_removed(H):
     so = _so(H["admin"])
     ent = _req(H["admin"], so["id"], P2, 33333)                  # P2 di posisi 1 saat diajukan
-    r = requests.post(f"{BASE}/sales-orders/{so['id']}/override", headers=H["admin"],
+    r = requests.post(f"{BASE}/sales-orders/{so['id']}/changes", headers=H["admin"],
                       json={"note": "TEST_L022 hapus baris pertama", "lines": [{"product_id": P1, "remove": True}]})
     assert r.status_code == 200, r.text[:300]
     ok = _decide(H["manager"], so["id"], ent["id"])
@@ -85,7 +85,7 @@ def test_t02_price_follows_product_after_line_removed(H):
 def test_t01_allocation_changed_blocks_stale_approval(H):
     so = _so(H["admin"])
     ent = _req(H["admin"], so["id"], P1, 44444)
-    r = requests.post(f"{BASE}/sales-orders/{so['id']}/override", headers=H["admin"],
+    r = requests.post(f"{BASE}/sales-orders/{so['id']}/changes", headers=H["admin"],
                       json={"note": "TEST_L022 ubah qty", "lines": [{"product_id": P1, "quantity": 25}]})
     assert r.status_code == 200, r.text[:300]
     stale = _decide(H["manager"], so["id"], ent["id"])

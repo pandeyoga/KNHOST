@@ -1,6 +1,7 @@
 """F1b (D-14) — Router **Daftar Harga per Pelanggan**.
 
   GET    /api/customer-prices?customer_id=&search=       — grid per produk (global·PT·pelanggan·khusus·efektif)
+  GET    /api/customer-prices/pelanggan?search=               — pelanggan yang sudah punya harga sendiri + jumlah barangnya
   GET    /api/customer-prices/records?customer_id=&product_id=&status=  — histori record
   GET    /api/customer-prices/quote?customer_id=&product_ids=&quantity= — harga efektif massal (POS/keranjang)
   GET    /api/customer-prices/floor?product_id=&price=                  — batas bawah + apakah butuh persetujuan
@@ -25,8 +26,7 @@ from fastapi.responses import Response
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, resolve_list_scope
 from pagination import envelope, get_page_params, is_paged
-from schemas_customer_price import (CustomerPriceCreate, CustomerPriceImportIn,
-                                    CustomerPricePatch)
+from schemas_customer_price import (CustomerPriceCreate, CustomerPriceImportIn)
 from services import customer_price_service as svc
 from services import simpan_usang
 from services import owner_scope   # G1-E — harga toko hanya untuk pemegang tokonya (peran bercakupan terbatas)
@@ -48,7 +48,7 @@ def _assert_entity(eid: str, ctx) -> None:
 @router.get("/customer-prices")
 async def customer_price_grid(request: Request, customer_id: str = Query(...),
                               entity_id: Optional[str] = Query(None),
-                              search: str = "", only_with_price: bool = False) -> Dict[str, Any]:
+                              search: str = "", only_with_price: bool = False, only_with_special: bool = False) -> Dict[str, Any]:
     """G5-D — `page`/`page_size` = satu halaman (`items`, `total`); tanpa keduanya paling banyak `BATAS_TANPA_HALAMAN`
     baris pada `rows` + tanda `truncated`. Hitungan di atas daftar selalu atas semua barang yang cocok."""
     actor = await require_permission(request, "pricelist", "view")
@@ -60,7 +60,7 @@ async def customer_price_grid(request: Request, customer_id: str = Query(...),
     paged = is_paged(request)
     skip, limit = ((page - 1) * size, size) if paged else (0, BATAS_TANPA_HALAMAN)
     try:
-        out = await svc.grid(eid, customer_id, search=search or q, actor=actor, hanya_berharga=only_with_price,
+        out = await svc.grid(eid, customer_id, search=search or q, actor=actor, hanya_berharga=only_with_price, hanya_khusus=only_with_special,
                              skip=skip, limit=limit)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -68,6 +68,19 @@ async def customer_price_grid(request: Request, customer_id: str = Query(...),
         rows = out.pop("rows")
         return {**out, **envelope(rows, out["total"], page, size)}
     return {**out, "truncated": out["total"] > len(out["rows"])}
+
+
+@router.get("/customer-prices/pelanggan")
+async def customer_price_owners(request: Request, entity_id: Optional[str] = Query(None), search: str = "") -> Dict[str, Any]:
+    """PRODUK-1 (T-17) — pelanggan yang sudah punya harga sendiri di PT ini (halaman; terakhir berubah di atas)."""
+    actor = await require_permission(request, "pricelist", "view")
+    ctx = await entity_ctx(request)
+    eid = _eid(entity_id, ctx)
+    _assert_entity(eid, ctx)
+    page, size, q, _ = get_page_params(request, default_size=25)
+    out = await svc.pelanggan_berharga(await owner_scope.saring_daftar("customer_prices", {}, ctx, eid),
+                                       actor=actor, search=search or q, skip=(page - 1) * size, limit=size)
+    return {**envelope(out["rows"], out["total"], page, size), "menunggu": out["menunggu"]}
 
 
 @router.get("/customer-prices/records")
@@ -240,24 +253,6 @@ async def import_customer_prices(payload: CustomerPriceImportIn,
                 payload.customer_id, {"applied": res["applied"], "rows": res["total_rows"],
                                       "pending": res.get("pending", 0), "entity_id": eid})
     return res
-
-
-@router.patch("/customer-prices/{price_id}")
-async def patch_customer_price(price_id: str, payload: CustomerPricePatch, request: Request,
-                               dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
-    actor = await require_permission(request, "pricelist", "manage")
-    ctx = await entity_ctx(request)
-    rec = await svc.get_record(price_id)
-    if not rec:
-        raise HTTPException(status_code=404, detail="Harga pelanggan tidak ditemukan")
-    await owner_scope.pagari(rec, "customer_prices", ctx)
-    try:
-        updated = await svc.patch_price(price_id, payload.model_dump(exclude_none=True), dilihat)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor.get("name", ""), "customer_price_updated", "customer_price", price_id,
-                {k: updated.get(k) for k in payload.model_dump(exclude_none=True) if not simpan_usang.sama(rec.get(k), updated.get(k))})
-    return updated
 
 
 @router.delete("/customer-prices/{price_id}")

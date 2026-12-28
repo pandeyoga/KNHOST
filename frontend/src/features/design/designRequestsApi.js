@@ -76,11 +76,6 @@ export async function startDesignRequest(id) {
   return r.data || null;
 }
 
-export async function deliverDesignRequest(id, gallery_id, note = "") {
-  const r = await axios.post(`${API}/design-requests/${id}/deliver`, { gallery_id, note });
-  return r.data || null;
-}
-
 export async function approveDesignRequest(id, note = "") {
   const r = await axios.post(`${API}/design-requests/${id}/approve`, { note });
   return r.data || null;

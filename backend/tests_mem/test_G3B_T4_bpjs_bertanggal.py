@@ -113,13 +113,12 @@ async def test_G3B_T4_U2_periode_sebelum_tarif_baru_tetap_tarif_lama(klien, kepa
 
 
 async def test_G3B_T4_U3_editor_lama_menolak_kunci_bertanggal(klien, kepala_admin, db):
+    """PP-02 — editor lama ditutup seluruhnya, juga untuk isian yang dulu masih diterimanya (`ter_enabled`)."""
     sebelum = await db.system_settings.find_one({"scope": "hr"}, {"_id": 0})
     for isian in ({"bpjs": {"kes_rate_employee": 3.0}}, {"jkk_classes": [{"class": "I", "rate": 1.0}]},
-                  {"ptkp_table": {"TK0": 1}}):
+                  {"ptkp_table": {"TK0": 1}}, {"ter_enabled": True}):
         r = await klien.put("/api/hr/settings", headers=kepala_admin, json=isian)
-        assert r.status_code == 400, r.text
+        assert r.status_code == 410, r.text
         assert "Pusat Pengaturan" in r.json()["detail"]
     sesudah = await db.system_settings.find_one({"scope": "hr"}, {"_id": 0})
-    assert sesudah.get("bpjs") == sebelum.get("bpjs") and sesudah.get("ptkp_table") == sebelum.get("ptkp_table")
-    r = await klien.put("/api/hr/settings", headers=kepala_admin, json={"ter_enabled": True})
-    assert r.status_code == 200, r.text
+    assert sesudah == sebelum

@@ -75,6 +75,7 @@ def seed():
     DB.customers.delete_many({"entity_id": ENT})
     DB.special_orders.delete_many({"entity_id": ENT})
     DB.design_requests.delete_many({"entity_id": ENT})
+    DB.design_gallery.delete_many({"entity_id": ENT})
     DB.number_sequences.delete_many({"entity_id": ENT})
 
 
@@ -164,16 +165,28 @@ def test_k12_design_summary_due_soon():
 
 # ── K-14 ─────────────────────────────────────────────────────────────────────
 def test_k14_reason_min_five_in_d3_schemas_and_services():
-    from schemas_design_gallery import DesignRejectIn
     from schemas_hr_payroll import PayrollRejectInput
     from schemas_rnd import ReasonBody
-    for model in (ReasonBody, PayrollRejectInput, DesignRejectIn):
+    for model in (ReasonBody, PayrollRejectInput):
         with pytest.raises(ValidationError):
             model(reason="abcd")
         assert model(reason="abcde").reason == "abcde"
     assert dsr.REASON_MIN == 5
     with pytest.raises(reval.RevalError, match="minimal 5"):
         run(reval.prepare({"revalidation_supplier_id": "sup_x", "revalidation_reason": "abcd"}, "prd_x", ["labdip"]))
+
+
+def test_k14_desain_dikembalikan_wajib_beralasan_lima_huruf():
+    """PP-02 — pintunya `lifecycle/request-revision` (dulu juga `/reject` dengan skema `DesignRejectIn`)."""
+    from services import design_studio_service as studio
+    gid = f"dsg_TEST_D3_{TAG}"
+    DB.design_gallery.insert_one({"id": gid, "entity_id": ENT, "code": f"D3-{TAG}", "title": "Motif uji", "status": "in_review", "version": 1,
+                                  "versions": [{"version": 1, "files": []}]})
+    for alasan in ("", "abcd", "  ab  "):
+        with pytest.raises(studio.DesignError, match="minimal 5 huruf"):
+            run(studio.transition(gid, "request_revision", MANAGER, alasan))
+        assert DB.design_gallery.find_one({"id": gid})["status"] == "in_review"
+    assert run(studio.transition(gid, "request_revision", MANAGER, "abcde"))["reject_reason"] == "abcde"
 
 
 # ── K-16 ─────────────────────────────────────────────────────────────────────

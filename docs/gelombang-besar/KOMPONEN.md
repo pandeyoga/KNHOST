@@ -116,6 +116,16 @@ satu layar (Daftar · Analitik). Status dokumen adalah saringan (butir 5), bukan
 - Letakkan `PageTabs` tepat sebelum bilah daftar atau kartu isinya, sesudah kartu angka. Tombol yang berlaku untuk semua tab: `aksi`; yang hanya untuk satu
   tab: bilah daftarnya. Pil bulat (`FilterChips`) tidak pernah memindah isi.
 
+## 6b. Rincian selebar halaman — `KepalaKartu`, `DaftarRincian`, `KolomPasangan`
+Susunan yang disetujui pemilik untuk Produk & Varian (U12) dan layar lain yang sejenis. Contoh jadi: `features/catalog/ArtikelRincian.jsx`.
+- `<KepalaKartu gambar onBack backLabel title badges kode ket angka={[{ nama, nilai, ket, awas }]} aksi tabs />` (`DetailParts.jsx`): nama, angka pokok, tombol, dan tabnya satu kartu.
+  Tabnya `<PageTabs className="kn-tab-kepala" …/>`. Paling banyak empat angka; nama lebih dari dua baris dilipat dengan tombol "Nama lengkap"; tombol jarang masuk `RowMenu teks="Lainnya" sempit`.
+- `<DaftarRincian daftar rincian buka onTutup judul labelKembali />`: daftar di kiri, rincian di kanan yang tetap terlihat selama daftarnya digulir; di layar sempit
+  bergantian dengan jalan kembali. Isi rincian: `Blok` (bagian bergaris), `AngkaSebaris`, `Pasangan`, semuanya di `Kotak.jsx`.
+- `<KolomPasangan kolom={[{ judul, ikon, isi: [{ nama, nilai }] }]}>kaki</KolomPasangan>`: dua atau tiga kelompok keterangan yang barisnya sejajar, dalam satu kartu.
+- Yang belum diisi ditulis "Belum diisi" beserta tombol mengisinya; yang tidak boleh dilihat tidak digambar.
+- Daftar yang diurutkan dari judul kolomnya: `ResponsiveTable urut={{ kunci, naik, ubah }}` dan kolom `bisaUrut: true`.
+
 ## 7. Status — `StatusBadge` + `utils/statusVocab.js`
 `<StatusBadge domain="sales_order" status={o.stage} />`. Lima warna: abu belum mulai · biru berjalan · hijau beres · oranye perlu
 perhatian · merah batal/ditolak. Label dan warna **hanya** dari `statusVocab.js`; ranah baru (`DOMAIN_LABELS`, `DOMAIN_TONE`)

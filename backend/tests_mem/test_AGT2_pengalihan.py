@@ -74,9 +74,9 @@ async def test_AGT2_U16_admin_sales_metrik_piutang_dan_layar_sepakat(klien, db, 
     assert await has_permission(u, "order", "view")
     assert not await has_permission(u, "accounting", "view") and not await has_permission(u, "penalty", "issue")
     h = await sesi(u)
-    r = await klien.post("/api/ai/query", headers=h, json={"metrics": ["ar_outstanding"], "group_by": [], "period": None})
+    r = await klien.post("/api/ai/tools/query_metrics", headers=h, json={"metrics": ["ar_outstanding"], "group_by": [], "period": None})
     assert r.status_code == 400 and "ar_outstanding" in r.json()["detail"], r.text    # metrik masuk `denied`
-    r2 = await klien.post("/api/ai/query", headers=h, json={"metrics": ["ar_outstanding", "orders_count"], "group_by": []})
+    r2 = await klien.post("/api/ai/tools/query_metrics", headers=h, json={"metrics": ["ar_outstanding", "orders_count"], "group_by": []})
     assert r2.status_code == 200 and r2.json()["denied"] == ["ar_outstanding"], r2.text
     assert (await klien.get("/api/ar/aging", headers=h)).status_code == 403
 

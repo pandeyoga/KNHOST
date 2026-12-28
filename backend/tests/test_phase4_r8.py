@@ -195,7 +195,7 @@ def test_router_menolak_keputusan_so_mati_dan_menyembunyikan_antrean():
     q = src[src.index('@router.get("/approvals/queue")'):]
     assert "dead_statuses()" in q and '"$nin"' in q
     extra = (BACKEND / "routers" / "sales_orders_extra.py").read_text(encoding="utf-8")
-    appr = extra[extra.index("async def approve_order"):extra.index("async def confirm_order")]
+    appr = extra[extra.index("async def approve_order"):extra.index("async def mark_delivered")]
     assert appr.index("closed_order_message") < appr.index('p.update({"status": "approved"')
 
 

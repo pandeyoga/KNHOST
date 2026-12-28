@@ -28,6 +28,12 @@ API = f"{BASE}/api"
 PASS, FAIL = [], []
 
 
+def _atur(s, kelompok, isi):
+    """Simpan lewat Pusat Pengaturan (cara lama per modul ditutup PP-02)."""
+    return s.put(f"{API}/config/values", json={"items": [
+        {"key": f"{kelompok}.{k}", "value": v, "scope_type": "global", "scope_id": "", "reason": "uji"} for k, v in isi.items()]}, timeout=30)
+
+
 def ok(m):
     PASS.append(m)
     print(f"  ✅ [PASS] {m}")
@@ -217,22 +223,20 @@ class LotTester:
             original_mode = settings["enforcement_mode"]
             
             # Test changing to block
-            r = self.session.put(f"{API}/lots/settings", 
-                               json={"enforcement_mode": "block"}, timeout=30)
+            r = _atur(self.session, "lot", {"enforcement_mode": "block"})
             if r.status_code != 200:
-                bad(f"PUT /api/lots/settings (block) failed: {r.status_code} {r.text[:200]}")
+                bad(f"simpan lot.enforcement_mode=block gagal: {r.status_code} {r.text[:200]}")
                 return False
             
-            updated = r.json()
+            updated = self.session.get(f"{API}/lots/settings", timeout=30).json()
             if updated["enforcement_mode"] == "block":
                 ok("Changed enforcement_mode to 'block'")
             else:
                 bad(f"Mode not changed to block: {updated['enforcement_mode']}")
             
             # Restore to warn (CRITICAL: must not leave in block mode)
-            r = self.session.put(f"{API}/lots/settings", 
-                               json={"enforcement_mode": "warn"}, timeout=30)
-            if r.status_code == 200 and r.json()["enforcement_mode"] == "warn":
+            r = _atur(self.session, "lot", {"enforcement_mode": "warn"})
+            if r.status_code == 200 and self.session.get(f"{API}/lots/settings", timeout=30).json()["enforcement_mode"] == "warn":
                 ok("Restored enforcement_mode to 'warn' (default)")
             else:
                 bad(f"Failed to restore to warn: {r.status_code}")
@@ -847,9 +851,7 @@ class LotTester:
                 bad(f"Sales cannot view lots: {r.status_code}")
             
             # Test modify settings (should fail with 403)
-            r = sales_session.put(f"{API}/lots/settings",
-                                json={"enforcement_mode": "block"},
-                                timeout=30)
+            r = _atur(sales_session, "lot", {"enforcement_mode": "block"})
             if r.status_code == 403:
                 ok("Sales CANNOT modify lot settings (403 Forbidden)")
             else:

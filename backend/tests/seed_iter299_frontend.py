@@ -60,8 +60,7 @@ def make_order(h, qty, pct, note):
     o = r.json()
     oid = o["id"]
     db.sales_orders.update_one({"id": oid}, {"$set": {"notes": note, "_test_iter299_fe": True}})
-    for p in (f"/sales-orders/{oid}/verify", f"/sales-orders/{oid}/confirm"):
-        requests.post(f"{BASE}{p}", headers=h, json={}, timeout=120).raise_for_status()
+    requests.post(f"{BASE}/sales-orders/{oid}/review-release", headers=h, json={}, timeout=120).raise_for_status()
     adv = round(float(o["grand_total"]) * pct, 2)
     rr = requests.post(f"{BASE}/ar-receipts", headers=h, json={
         "customer_id": CUST, "amount": adv, "method": "transfer", "entity_id": ENT,
