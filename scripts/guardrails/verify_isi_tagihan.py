@@ -10,7 +10,8 @@ YANG MERAH (statik, `ast`, atas `backend/services` dan `backend/routers`):
   [2] pengaturan ambang isi tagihan dibaca di luar pemeriksanya: batas yang sama dihitung dengan cara kedua;
   [3] `evaluate_match` dipanggil di luar pemeriksanya: pencocokan PO kedua;
   [4] nomor, tanggal, atau PPN tagihan ditulis langsung ke dokumennya, tanpa hasil `kepala` dan `pajak`;
-  [5] tempat mencatat di `PINTU` tidak lagi memanggil pemeriksanya (berpindah nama = daftar ini ikut diperbarui).
+  [5] tempat mencatat, menyetujui, atau menilai retur di `PINTU` tidak lagi memanggil pemeriksanya (berpindah nama = daftar ini ikut diperbarui);
+  [6] tagihan dicari menurut `po_id` saja: faktur untuk beberapa PO hanya terbaca di PO pertamanya.
 
 Pakai: python scripts/guardrails/verify_isi_tagihan.py [--self-test]"""
 from __future__ import annotations
@@ -31,7 +32,8 @@ KOLEKSI = ("vendor_bills", "landed_cost_vouchers")
 SIMPAN = {"insert_one", "insert_many", "replace_one", "find_one_and_replace"}
 UBAH = {"update_one", "update_many", "find_one_and_update"}
 KUNCI = {"purchasing.bill_diff_max_rupiah", "purchasing.bill_date_max_past_days", "purchasing.bill_date_max_future_days",
-         "makloon.toleransi_selisih_faktur_pct", "tagihan_biaya.wajib_lampiran"}
+         "makloon.toleransi_selisih_faktur_pct", "makloon.selisih_faktur_diabaikan_rp", "tagihan_biaya.wajib_lampiran"}
+BACA = {"find", "find_one", "count_documents", "distinct", "aggregate"}
 #: Simulator Pusat Pengaturan menghitung contoh dengan nilai yang belum disimpan, memakai pencocok yang sama.
 BOLEH_KUNCI = {"services/config_simulator.py"}
 BOLEH_COCOK = {"services/config_simulator.py": "contoh hitungan di Pusat Pengaturan",
@@ -46,6 +48,11 @@ PINTU: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("services/marketing_cost_service.py", "create_campaign_bill"): ("kepala", "pajak", "lahirkan"),
     ("routers/landed_cost.py", "create_landed_cost"): ("kepala", "pajak", "lahirkan_biaya_masuk"),
     ("routers/input_tax.py", "create_input_tax"): ("periksa_nsfp",),
+    ("routers/vendor_bills.py", "approve_vendor_bill"): ("cocokkan_lagi",),
+    ("services/purchase_return_service.py", "create_purchase_return"): ("hargai",),
+    ("services/purchase_return_service.py", "_retotal"): ("hargai",),
+    ("services/purchase_return_service.py", "_tuntaskan_finalisasi"): ("segarkan",),
+    ("services/qc_service.py", "_create_qc_return"): ("hargai",),
 }
 
 
@@ -78,6 +85,17 @@ def _panggilan(fn: ast.AST) -> set:
     return {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(fn) if isinstance(n, ast.Call)}
 
 
+def _po_tunggal(call: ast.Call, cara: str) -> bool:
+    """Saringan tertulis `{"po_id": …}` (atau `distinct("po_id")`) tanpa `po_ids`."""
+    if not call.args:
+        return False
+    if cara == "distinct" and isinstance(call.args[0], ast.Constant) and call.args[0].value == "po_id":
+        return True
+    saring = call.args[1] if cara == "distinct" and len(call.args) > 1 else call.args[0]
+    kunci = {k.value for d in ast.walk(saring) if isinstance(d, ast.Dict) for k in d.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+    return "po_id" in kunci and not any(k.startswith("po_ids") for k in kunci)
+
+
 def periksa(root: Path = ROOT) -> Guard:
     g = Guard(INV, "isi tagihan pemasok diperiksa satu aturan, dari cara mencatat yang mana pun")
     fungsi: Dict[str, Dict[str, set]] = {}
@@ -100,6 +118,8 @@ def periksa(root: Path = ROOT) -> Guard:
             if cara in SIMPAN or (cara in UBAH and any(k.arg == "upsert" and getattr(k.value, "value", None) is True for k in n.keywords)):
                 pintu = "lahirkan_biaya_masuk" if kol == KOLEKSI[1] else "lahirkan"
                 g.add(f"[1] {nama}:{n.lineno} menyimpan {kol} baru sendiri. Periksa dengan isi_tagihan.kepala dan pajak, lalu simpan dengan isi_tagihan.{pintu}.")
+            elif kol == KOLEKSI[0] and cara in BACA and _po_tunggal(n, cara):
+                g.add(f"[6] {nama}:{n.lineno} mencari tagihan menurut po_id saja. Pakai isi_tagihan.saringan_po, bagi_per_po, atau po_yang_ditagih.")
             elif cara in UBAH and (tulis := _set(n) & ISI):
                 g.add(f"[4] {nama}:{n.lineno} menulis {', '.join(sorted(tulis))} ke {kol} langsung. Tulis hasil isi_tagihan.kepala dan pajak.")
     for (berkas, nama), wajib in PINTU.items():
@@ -114,7 +134,7 @@ def periksa(root: Path = ROOT) -> Guard:
                 jangkau.add(x)
                 antre.append(x)
         if kurang := [w for w in wajib if w not in jangkau]:
-            g.add(f"[5] {berkas}:{nama} tidak lagi memanggil isi_tagihan.{', '.join(kurang)}: isi tagihan dari sini tidak diperiksa.")
+            g.add(f"[5] {berkas}:{nama} tidak lagi memanggil {', '.join(kurang)}: isi atau nilainya tidak lagi memakai aturan bersama.")
     return g
 
 
@@ -128,9 +148,13 @@ def uji_diri() -> int:
         ("[4]", "services/foto_tagihan.py", "", "async def ubah(i):\n    await db.vendor_bills.update_one({'id': i}, {'$set': {'ppn_amount': 1}})\n"),
         ("[5]", "services/marketing_cost_service.py", "isi.pajak(", "hitung_sendiri("),
         ("[5]", "services/tagihan_po_service.py", "async def susun(", "async def rakit("),
+        ("[5]", "services/qc_service.py", "_nilai.hargai(", "hitung_sendiri("),
+        ("[6]", "services/foto_tagihan.py", "", "async def baca(p):\n    return await db.vendor_bills.find({'po_id': p, 'status': 'posted'}, {'_id': 0}).to_list(None)\n"),
+        ("[6]", "services/foto_tagihan.py", "", "async def baca(ids):\n    return await db.vendor_bills.distinct('po_id', {'status': 'posted'})\n"),
     ]
     gagal = [f"pohon asli merah: {v}" for v in periksa().violations]
     benar = "async def baca(i):\n    return await db.vendor_bills.find_one({'id': i, 'supplier_invoice_no': 'x'})\n\n\n" \
+            "async def po(i):\n    return await db.vendor_bills.find({**saringan_po([i]), 'status': 'posted'}, {'_id': 0, 'po_id': 1}).to_list(None)\n\n\n" \
             "async def bayar(i):\n    await db.vendor_bills.update_one({'id': i}, {'$set': {'amount_paid': 1}})\n"
     for no, berkas, cari, ganti in [*rusak, ("", "services/foto_tagihan.py", "", benar)]:
         with tempfile.TemporaryDirectory() as t:

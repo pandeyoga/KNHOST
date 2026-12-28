@@ -416,12 +416,15 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   cetakan, dan Tanya KN tidak memuatnya. Uji: `tests_mem/test_T26_po_bahan_lanjut.py`.
 - **INV-ISI-TAGIHAN-01 — isi tagihan pemasok diperiksa satu aturan, dari cara mencatat yang mana pun.** (PP-12) Tagihan dari PO, faktur jasa
   makloon dan perbaikan, tagihan biaya (juga dari templat, mutasi bank, dan ongkir), tagihan kampanye, dan biaya masuk memakai
-  `services/isi_tagihan.py`: nomor (huruf, spasi, dan tanda baca tidak membedakan; satu PT satu pemasok satu nomor), tanggal faktur yang wajar,
+  `services/isi_tagihan.py`: nomor (huruf, spasi, dan tanda baca tidak membedakan, kecuali pemisah di antara dua angka; satu PT satu pemasok satu nomor), tanggal faktur yang wajar,
   jatuh tempo, PPN (kedua pihak PKP, paling banyak tarifnya dibulatkan ke rupiah), nomor seri pajak, ambang selisih, dan bulan yang ditutup di
-  tempat jurnalnya jatuh. Barang yang belum diterima tidak menjadi hutang. Selisih receh diabaikan; di dalam persen DAN di bawah batas rupiah
-  dicatat; selain itu dilihat orang lain. Hutang selalu sebesar fakturnya. Yang baru lahir hanya lewat `lahirkan` / `lahirkan_biaya_masuk`.
+  tempat jurnalnya jatuh. Barang yang belum diterima tidak menjadi hutang. Selisih harga barang: receh diabaikan; di dalam persen DAN di
+  bawah batas rupiah (per tagihan, dan per PO bersama faktur sebelumnya) dicatat; selain itu dilihat orang lain. Selisih jasa punya angkanya
+  sendiri, bawaan 0, dan tidak ikut angka barang. Yang menunggu dicocokkan lagi saat dibuka dan saat disetujui (`tagihan_po_service.terkini`). Hutang selalu sebesar fakturnya. Yang baru lahir hanya lewat `lahirkan` / `lahirkan_biaya_masuk`.
+  Uang satu faktur untuk beberapa PO dibagi `bagi_per_po`, dan "PO ini sudah ditagih" dibaca `po_yang_ditagih`; `po_id` tagihan hanya PO
+  pertamanya. Nota debit atas barang ber-PO dinilai `services/nilai_retur_beli.py`: tidak pernah melebihi yang ditagih untuk barang itu.
   Pintu baru (foto, Tanya KN, impor) wajib lewat situ. Tagihan lama hanya dibaca. Pemeriksa: `scripts/guardrails/verify_isi_tagihan.py`. Uji:
-  `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `scripts/uji_mati/isi_tagihan.py` (MongoDB asli: dua orang
+  `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `tests_mem/test_GB_PP12_tinjauan.py`, `scripts/uji_mati/isi_tagihan.py` (MongoDB asli: dua orang
   bersamaan, mati di tiap tulisan), `purchasing/__tests__/pp12TagihanPo.test.js`.
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk

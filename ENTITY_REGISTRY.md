@@ -4702,7 +4702,9 @@ Status:      draft → pending_approval → approved | rejected
 Key Fields:
   id, number (PRET-NNNNN), supplier_id, supplier_name, po_id, po_number,
   warehouse_id, warehouse_name, entity_id, items[{product_id, sku, product_name,
-  quantity, unit, price, subtotal, reason, condition}], total_amount, reason,
+  quantity, unit, price, subtotal, reason, condition, harga_ketik, produk_po, qty_belum_ditagih,
+  nilai_belum_ditagih}], total_amount, ppn_rate, ppn_amount, grand_total, nilai_belum_ditagih, belum_ditagih,
+  tagihan_dasar[] (PP-12: nilai dari tagihannya, atau PO bila belum ditagih; `services/nilai_retur_beli.py`), reason,
   status, debit_note_number (DN-NNNNN saat approved), stock_adjusted,
   ap_basis (gr_ir|hutang|kas — PK-28: akun yang didebit jurnal retur),
   created_by, approved_by, rejected_by, ...
@@ -4777,6 +4779,7 @@ Key Fields:
   approval_required, required_approval_role, approval_status, approved_by,
   amount_paid, outstanding, payment_status (unpaid|partial|paid), payments[],
   grir_amount, price_variance_amount, price_variance_posted   # PK-28 — nilai GR/IR & selisih harga terhadap PO
+  grir_per_po[{po_id, grir_amount, net_amount, price_variance_amount}]   # PP-12 — faktur beberapa PO; uang per PO dibaca `isi_tagihan.bagi_per_po`
   timeline[], created_by, created_by_id, created_at, updated_at
 Endpoints:   GET/POST /vendor-bills · GET /vendor-bills/{id} ·
              GET /vendor-bills/payables/summary ·
