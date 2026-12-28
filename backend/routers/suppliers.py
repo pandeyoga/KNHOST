@@ -21,7 +21,7 @@ from services.isi_tagihan import periksa_status_pkp
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import SupplierCreate, SupplierPriceListCreate, GenericPatch
-from services.supplier_service import resolve_price, compute_scorecard, supplier_360
+from services.supplier_service import compute_scorecard, supplier_360
 from services.text_normalize import nama_orang, nama_usaha, phone_id
 from services.wilayah_service import normalize_location, LOCATION_KEYS
 from services.label_decoder_service import normalize_pattern as _normalize_label_pattern
@@ -202,7 +202,8 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
         "kode_singkat": kode_singkat,
         **({"identitas_bersama": bersama["identitas_bersama"]} if bersama else {}),
         "name": nama_usaha(payload.name),          # K-1 — EYD otomatis (dokumen baru)
-        "npwp": payload.npwp.strip(), "status_pkp": periksa_status_pkp(payload.status_pkp),
+        "npwp": payload.npwp.strip(),
+        "status_pkp": payload.status_pkp,
         "pic_name": nama_orang(payload.pic_name),
         "phone": payload.phone.strip(),
         "email": payload.email.strip(),
@@ -412,6 +413,14 @@ async def deactivate_supplier(supplier_id: str, request: Request) -> Dict[str, A
 
 # ─── Depth #3 — Supplier Price-List (koleksi supplier_price_lists, prefix spl_) ─
 
+def _rupiah(mata_uang: Any) -> str:
+    from services.supplier_service import periksa_mata_uang
+    try:
+        return periksa_mata_uang(mata_uang)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/suppliers/{supplier_id}/price-list")
 async def list_supplier_price_list(supplier_id: str, request: Request,
                                    include_inactive: bool = False) -> List[Dict[str, Any]]:
@@ -445,8 +454,13 @@ async def create_supplier_price(supplier_id: str, payload: SupplierPriceListCrea
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     if float(payload.price or 0) <= 0:
         raise HTTPException(status_code=400, detail="Harga harus lebih dari 0")
+    currency = _rupiah(payload.currency)
 
     unit = (payload.unit or "").strip() or product.get("base_unit", "meter")
+    ppn = payload.price_includes_ppn
+    if ppn is None:   # PP-07 — disimpan pasti: pengaturan PT yang berubah belakangan tidak mengubah arti harga ini
+        from services.harga_beli import aturan
+        ppn = (await aturan(supplier.get("entity_id", DEFAULT_ENTITY_ID)))["termasuk_ppn"]
     doc = {
         "id": new_id("spl"),
         "supplier_id": supplier_id,
@@ -460,7 +474,7 @@ async def create_supplier_price(supplier_id: str, payload: SupplierPriceListCrea
         "lead_time_days": int(payload.lead_time_days or 0),
         "valid_from": payload.valid_from or "",
         "valid_until": payload.valid_until or "",
-        "currency": payload.currency or "IDR",
+        "currency": currency, "price_includes_ppn": ppn,
         "entity_id": supplier.get("entity_id", DEFAULT_ENTITY_ID),
         "notes": payload.notes or "",
         "status": "active",
@@ -482,7 +496,7 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch, request: R
     entry = await owner_scope.ambil_dokumen(request, "supplier_price_lists", entry_id,
                                             tidak_ada="Entri price-list tidak ditemukan")
     allowed = {"price", "unit", "min_qty", "lead_time_days", "valid_from",
-               "valid_until", "currency", "notes", "status"}
+               "valid_until", "currency", "notes", "status", "price_includes_ppn"}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
@@ -493,6 +507,12 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch, request: R
     await master_status.periksa("supplier_price_lists", updates, entry_id)
     if "price" in updates:
         updates["price"] = round(float(updates["price"] or 0), 2)
+        if updates["price"] <= 0:   # sama dengan menambah
+            raise HTTPException(status_code=400, detail="Harga harus lebih dari 0")
+    if "currency" in updates:
+        updates["currency"] = _rupiah(updates["currency"])
+    if "price_includes_ppn" in updates and not isinstance(updates["price_includes_ppn"], bool):
+        raise HTTPException(status_code=400, detail="Pilih harganya sudah termasuk PPN atau belum.")
     if "min_qty" in updates:
         updates["min_qty"] = round(float(updates["min_qty"] or 0), 2)
     if "lead_time_days" in updates:
@@ -519,16 +539,6 @@ async def deactivate_supplier_price(entry_id: str, request: Request) -> Dict[str
     await audit(actor["name"], "supplier_price_deactivated", "supplier",
                 entry.get("supplier_id", ""), {"entry_id": entry_id})
     return safe_doc(updated)
-
-
-@router.get("/supplier-price-list/resolve")
-async def resolve_supplier_price(request: Request, supplier_id: str = "",
-                                 product_id: str = "", qty: float = 0.0) -> Dict[str, Any]:
-    """Resolusi harga beli terbaik (auto-isi PO/PR). UOM mengikuti entri/produk."""
-    await require_permission(request, "supplier", "view")
-    if not product_id:
-        raise HTTPException(status_code=400, detail="product_id wajib diisi")
-    return await resolve_price(supplier_id, product_id, qty)
 
 
 @router.get("/suppliers/{supplier_id}/scorecard")

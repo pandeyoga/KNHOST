@@ -565,6 +565,12 @@ def po_open_value(po: Dict[str, Any]) -> float:
     return round(max(base * (1 - received / ordered), 0.0), 2)
 
 
+def tanggal_anggaran(po: Dict[str, Any]) -> str:
+    """Tanggal yang menentukan bulan anggaran PO: tanggal datang yang dipilih orang, atau hari PO dibuat (`budget_date`). Tanggal datang yang
+    dihitung sendiri dari lama kirim tidak menggesernya, jadi sama dengan yang dinilai panel di form. PO lama: cara lamanya."""
+    return po.get("budget_date") or po.get("expected_delivery_date") or po.get("created_at") or ""
+
+
 def po_budget_targets(po: Dict[str, Any], default_account: str) -> List[Dict[str, Any]]:
     """Target anggaran sebuah PO. Nilai = DPP/net subtotal (excl PPN) agar setara beban. PO tanpa tanda anggaran →
     `default_account` (akun persediaan hasil pemetaan, lihat `inventory_account`)."""
@@ -595,9 +601,9 @@ async def _commitment_map(scope: Optional[Dict[str, Any]], year: int, exclude_po
         po_q["id"] = {"$ne": exclude_po_id}
     async for po in db.purchase_orders.find(po_q, {
             "_id": 0, "id": 1, "po_number": 1, "entity_id": 1, "net_subtotal": 1, "dpp": 1, "total_amount": 1,
-            "items": 1, "budget_dimension": 1, "budget_key": 1, "expected_delivery_date": 1,
+            "items": 1, "budget_dimension": 1, "budget_key": 1, "expected_delivery_date": 1, "budget_date": 1,
             "created_at": 1, "supplier_name": 1}):
-        yy, mm = _periode(po.get("expected_delivery_date") or po.get("created_at"))
+        yy, mm = _periode(tanggal_anggaran(po))
         if yy != year:
             continue
         sisa = po_open_value(po)
@@ -904,7 +910,7 @@ async def enforce_po_budget(po: Dict[str, Any], when: str, actor: Dict[str, Any]
     entity_id = po.get("entity_id") or ""
     targets = po_budget_targets(po, await inventory_account(entity_id))
     return await enforce_budget(entity_id, targets, when=when,
-                                date=po.get("expected_delivery_date") or po.get("created_at") or "",
+                                date=tanggal_anggaran(po),
                                 actor=actor, exclude_po_id=exclude_po_id or po.get("id", ""))
 
 

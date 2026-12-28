@@ -217,6 +217,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("payment_status", A)],
         [("created_at", D)],
         [("grir_clearings.gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
+        [("parent_po_id", A)], [("items.blanket_id", A)],   # PP-07 — sisa kontrak berjumlah dibaca tiap PO ditulis
+        [("supplier_id", A), ("items.product_id", A), ("created_at", D)],   # PP-07 — harga PO terakhir
+        [("kunci_kirim", A)],
     ],
     "goods_receipts": [   # GRN Fase 2
         [("entity_id", A), ("status", A), ("created_at", D)],

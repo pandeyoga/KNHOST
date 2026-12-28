@@ -147,14 +147,19 @@ async def _pr_warehouse_for_so(so: Dict[str, Any]) -> str:
 
 
 async def create_pr_draft(so_id: str, items: List[Dict[str, Any]], scope_ids: List[str],
-                          actor: Dict[str, Any]) -> Dict[str, Any]:
+                          actor: Dict[str, Any], route_reason: str = "") -> Dict[str, Any]:
     from services import purchase_requisition_service as prs
+    from services.restock_service import OPEN_PR_STATUSES, _open_restock_prs
     so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "entity_id": 1, "number": 1, "allocations": 1,
                                                        "shipping_city": 1, "customer_city": 1})
     if not so:
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
     if so.get("entity_id") not in scope_ids:
         raise HTTPException(status_code=403, detail="SO di luar entitas Anda")
+    # PP-07 — pesanan ini sudah punya permintaan terbuka untuk barang yang sama (dari sini atau dari Minta restock) → tidak diminta lagi.
+    diminta = {it.get("product_id"): p for p in await _open_restock_prs(so_id) if p.get("status") in OPEN_PR_STATUSES for it in p.get("items") or []}
+    if kembar := [diminta[i["product_id"]].get("number") for i in items if i["product_id"] in diminta]:
+        raise HTTPException(status_code=409, detail=f"Barang pesanan ini sudah diminta di {', '.join(dict.fromkeys(kembar))}. Lanjutkan permintaan itu, atau batalkan dulu.")
     from types import SimpleNamespace
     payload = SimpleNamespace(
         entity_id=so["entity_id"], warehouse_id=await _pr_warehouse_for_so(so),
@@ -164,7 +169,7 @@ async def create_pr_draft(so_id: str, items: List[Dict[str, Any]], scope_ids: Li
         source="wizard", source_ref_id=so_id,
         reason=f"Pemenuhan SO {so.get('number', so_id)}",
         notes=f"[Wizard] Pengadaan untuk SO {so.get('number', so_id)} — saran routing CROSS-DOCK",
-        submit_now=False,
+        submit_now=False, route_reason=route_reason,
     )
     try:
         doc = await prs.create_requisition(payload, created_by=actor.get("name", ""),

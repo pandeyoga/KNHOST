@@ -18,8 +18,8 @@ from schemas_makloon import (  # noqa: F401 — re-export Makloon/Subcon schemas
     MakloonClaimIn, MakloonClaimDecisionIn, MakloonEstimateIn,
 )
 from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurement schemas
-    POItemCreate, PurchaseOrderCreate, PurchaseOrderAmend,
-    BlanketPOItemCreate, BlanketPOCreate, CallOffItemCreate, CallOffCreate, BlanketCloseRequest,
+    POItemCreate, POItemAmend, PurchaseOrderCreate, PurchaseOrderAmend,
+    BlanketPOItemCreate, BlanketPOCreate, CallOffItemCreate, CallOffCreate, BlanketCloseRequest, BlanketPriceConfirm, BlanketPriceItem,
     SupplierCreate, SupplierPriceListCreate, CashTransactionCreate,
     ReturnPolicyInput, SUPPLIER_REFUND_MODES, ORIGIN_TYPES,
     RollDefectInput,
@@ -29,12 +29,12 @@ from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurem
     InputTaxInvoiceCreate, InputTaxInvoiceCancel,
     RFQItemInput, RFQCreate, RFQQuoteLine, RFQQuoteSubmit, RFQLineAward, RFQAward, RFQDecision,
     RollInspectionInput,
-    PurchaseReturnItem, PurchaseReturnCreate, PurchaseReturnDecision,
+    PurchaseReturnItem, PurchaseReturnCreate, PurchaseReturnDecision, PurchaseReturnPriceIn,
     SupplierShipInput, SupplierAcceptInput, SupplierRejectInput,
     GoodsBackRegradeLine, GoodsBackInput, SalesToPurchaseReturnInput,
     POReceiveItem, GRRollLine, GRCompletePayload, QCDecision,
     ReceiveUomPreviewIn, ReceivingUomSettingsIn,
-    PRRealizePoIn, PRRealizeMakloonIn,
+    PRRealizeMakloonIn,
 )
 from schemas_hr import (  # noqa: F401 — re-export HRD schemas (FASE H0)
     HrOrgUnitCreate, HrEmployeeCreate, HrSettingsUpdate, AllowanceInput,
@@ -1084,7 +1084,7 @@ class PurchaseRequisitionItem(BaseModel):
     product_id: str = ""              # opsional — kosong = item non-katalog (special order)
     description: str = ""            # wajib bila product_id kosong
     quantity: QtyDecimal = Field(..., ge=0)       # PS-15/R5 — terima "10,5" & "10.5"
-    unit: str = "meter"
+    unit: str = ""                                # kosong = satuan dasar barangnya
     est_price: MoneyDecimal = Field(0.0, ge=0)    # estimasi harga satuan (untuk evaluasi approval)
     note: str = ""
     # FASE E — routing pemenuhan per BARIS: dibeli jadi vs diproses via makloon.
@@ -1139,16 +1139,6 @@ class RepeatRestockIn(BaseModel):
     warehouse_id: str = ""
     needed_by_date: str = ""
     submit_now: bool = True       # True = PR langsung diajukan (pending_approval/approved)
-
-
-class PurchaseRequisitionConvert(BaseModel):
-    supplier_id: str = ""             # wajib (atau pakai preferred_supplier_id PR)
-    ship_to_site_id: str = ""         # UAT 24 Okt (P9) — lokasi kirim; default = lokasi PR
-    warehouse_id: str = ""            # default = warehouse PR
-    expected_delivery_date: str = ""
-    notes: str = ""
-    supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
-    over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
 
 
 class SpecialOrderToPR(BaseModel):

@@ -4262,6 +4262,14 @@ def purchase_return_book_diff(*, amount: float, ppn: float = 0.0,
     return from_cents(to_cents(book_value) - (to_cents(amount) - to_cents(ppn)))
 
 
+def nilai_barang_retur(ret: Dict[str, Any], amount: float, ppn: float, basis: str = "") -> float:
+    """Nilai barang di jurnal retur beli: nota tanpa PPN. PP-07 — PO lama yang harganya sudah termasuk PPN dan belum ditagih: barangnya masuk ke
+    GR/IR beserta PPN-nya (`barang_termasuk_ppn`), jadi dibalik beserta PPN-nya juga."""
+    if ret.get("barang_termasuk_ppn") and (basis or ret.get("ap_basis")) == "gr_ir":
+        return from_cents(to_cents(amount))
+    return from_cents(to_cents(amount) - to_cents(ppn))
+
+
 async def purchase_return_book_lines(ret: Dict[str, Any], lines: List[Dict[str, Any]], *, net: float,
                                      book_value: Optional[float] = None, label: str = "") -> List[Dict[str, Any]]:
     """PK-27 (IV-06) — baris persediaan jurnal retur beli dinilai pada NILAI BUKU roll yang keluar.
@@ -4309,13 +4317,16 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
     PK-27 (IV-06) — `book_value` (nilai buku roll yang diretur): baris persediaan = nilai buku + baris selisih
     (`purchase_return_book_lines`); tanpa `book_value` = Cr persediaan nilai nota tanpa PPN (perilaku lama)."""
     rid = ret.get("id")
+    from services.retur_tanpa_harga import wajib_berharga
+    if amount in (None, 0):   # PP-07 — nilai kosong = harganya belum diisi, bukan retur senilai nol yang jurnalnya dilewati diam-diam
+        wajib_berharga(ret, "dibukukan")
     amount = round(float(amount or 0), 2)
     if not rid or amount <= EPS or await _already_posted("purchase_return", rid):
         return None
     await seed_default_coa()
     ppn = round(float(ppn or 0), 2)
-    net = round(amount - ppn, 2)
     basis = ap_basis if ap_basis in PURCHASE_RETURN_BASES else await purchase_return_basis(ret, outcome)
+    net = nilai_barang_retur(ret, amount, ppn, basis)
     if basis == "kas":   # Kas & Bank 1 — akun kas refund dari pemanggil (`cash_ledger.akun_refund`)
         debit_acc = cash_account_code or await akun_kas(ret.get("entity_id", ""), "", "kas_besar")
         debit_amt = amount

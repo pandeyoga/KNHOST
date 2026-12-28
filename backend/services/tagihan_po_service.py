@@ -122,7 +122,8 @@ async def konteks(po: Dict[str, Any]) -> Dict[str, Any]:
     a, p = await isi.ambang(ent), await isi.pihak(po.get("supplier_id") or "")
     ctx["tolerances"] = {"qty_pct": a["jumlah_pct"], "price_pct": a["harga_pct"], "value_rp": a["abaikan_rp"], "max_rp": a["paling_besar_rp"]}
     ctx["ppn"] = await isi.aturan_ppn_layar(ent, p, po.get("tax_mode") or "", await mode_harga(po))
-    if not po.get("ppn_mode") and ctx["ppn"]["mode"] == "included":   # sama dengan `isi_tagihan.faktor_po`
+    from services.harga_beli import dasar_ppn
+    if dasar_ppn(po) is None and ctx["ppn"]["mode"] == "included":   # sama dengan `isi_tagihan.faktor_po`
         for it in ctx["items"]:
             it["po_net_price"] = round(it["po_net_price"] / (1 + ctx["ppn"]["efektif"] / 100), 4)
     ctx["supplier_npwp"] = p.get("npwp") or ctx["supplier_npwp"]

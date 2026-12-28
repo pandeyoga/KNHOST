@@ -705,7 +705,8 @@ Collection:  supplier_items              Prefix: sit_
 Scope:       SCOPED (entity_id)
 Router:      routers/supplier_items.py
 Service:     services/supplier_item_service.py (CRUD + lookup + resolve_for_product
-             + validate_rows/import_rows + csv_template + mark_used)
+             + validate_rows/import_rows + csv_template + segarkan_harga_terakhir (PP-07: `last_price` ditulis dari PO sah terakhir,
+             dalam satuan pemasok; layarnya hanya menampilkan))
 Schema:      schemas_supplier_items.py → SupplierItemCreate, SupplierItemPatch,
              SupplierItemImportRow, SupplierItemImportIn
 Component:   features/purchasing/supplier-items/SupplierItemsView.jsx,
@@ -761,11 +762,18 @@ FASE E — field additive:
   po_ids[], makloon_order_ids[], timeline[]
 Endpoints (FASE E):
   GET  /purchase-requisitions/{id}/sourcing          ringkasan realisasi + aksi per baris
-  POST /purchase-requisitions/{id}/realize-po        realisasi baris `purchase` (boleh sebagian)
+  POST /purchase-requisitions/realize-many           realisasi baris `purchase` dari satu atau beberapa PR (boleh sebagian): form Buat PO
   GET  /purchase-requisitions/{id}/makloon-prefill?line_no=N   payload Wizard Makloon ter-prefill
   POST /purchase-requisitions/{id}/realize-makloon   realisasi 1 baris `makloon` → Order Makloon
-ℹ️ `POST /{id}/convert-to-po` (lama) kini **mendelegasi** ke `realize_to_po` — perilaku lama tetap
-   bila semua baris ber-mode `purchase`. PR jadi `converted` HANYA bila semua baris penuh.
+ℹ️ PP-07 — `convert-to-po` dan `realize-po` ditutup; keduanya diganti `realize-many`. PR jadi `converted` HANYA bila semua baris penuh.
+ℹ️ PP-07 — semua PO disusun `services/po_susun.py`; harga belinya dicari `services/harga_beli.py` (INV-PO-BELI-01). Kolom baru di PO:
+`price_includes_ppn` selalu terisi, `nilai_tanpa_ppn` (harga neto baris tanpa PPN, `po_pricing`), `budget_date` (bulan anggarannya), `items[].over_request`
+(dibeli di atas permintaannya beserta alasannya), `items[].blanket_value` (nilainya menurut kontrak); di Kontrak Pembelian `contract_items[].harga_asal`
+dan `harga_dipastikan`. Dasar PPN juga dicatat di `supplier_contracts`, `supplier_price_lists`, `supplier_items.last_price_*`, dan penawaran di `rfqs.suppliers[]`.
+`suppliers.status_pkp` ("" | "pkp" | "non_pkp") menentukan PPN PO yang tidak dipilih orang. `items[].sourcing_explain[]` = `{teks, harga, per, ke_harga, ke_per}`
+(PO lama: kalimat). `purchase_returns.barang_termasuk_ppn` = PO lama yang barangnya dinilai beserta PPN; `items[].price_source`/`price_ref` = asal harga returnya (`tagihan`, `po`, `roll`, `last_po`, `manual`, `diisi`, `belum`, `gratis` = memang tidak dibayar).
+`purchase_returns.harga_belum` = ada barang yang harga belinya belum diketahui: `items[].price`/`subtotal` dan nilai dokumennya `null` (bukan 0), `price_source` "belum";
+diisi lewat `POST /purchase-returns/{id}/price` (`price_source` "diisi", `harga_diisi_oleh`/`_id`/`_at`).
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,
    `pr_line_no`; order-level `source_pr_line_nos[]`, `contract_ids[]`.
@@ -4730,12 +4738,12 @@ Key Fields:
   warehouse_id, warehouse_name, entity_id, items[{product_id, sku, product_name,
   quantity, unit, price, subtotal, reason, condition, harga_ketik, produk_po, qty_belum_ditagih,
   nilai_belum_ditagih}], total_amount, ppn_rate, ppn_amount, grand_total, nilai_belum_ditagih, belum_ditagih,
-  harga_belum_diisi, tagihan_dasar[] (PP-12: nilai dari tagihannya, atau PO bila belum ditagih; `services/nilai_retur_beli.py`), reason,
+  tagihan_dasar[] (PP-12: nilai dari tagihannya, atau PO bila belum ditagih; `services/nilai_retur_beli.py`), harga_belum, barang_termasuk_ppn, reason,
   status, debit_note_number (DN-NNNNN saat approved), stock_adjusted,
   ap_basis (gr_ir|hutang|kas — PK-28: akun yang didebit jurnal retur),
   created_by, approved_by, rejected_by, ...
 Endpoints:   GET/POST /purchase-returns · GET /purchase-returns/{id} ·
-             POST /{id}/submit · /{id}/approve · /{id}/reject
+             POST /{id}/submit · /{id}/price (harga yang belum diketahui) · /{id}/approve · /{id}/reject
 Efek approve: KURANGI inventory_rolls available (FIFO, status→returned_supplier),
              movement return_out, terbitkan Nota Debit, KURANGI AP (PO.returned_amount).
 PK-27:       (IV-06) nilai buku roll yang keluar, potret ditulis SEKALI bersama `stock_adjusted: true` (`02` D3):
@@ -4768,7 +4776,7 @@ Key Fields:
 Endpoints:   GET/POST /purchase-requisitions · GET /purchase-requisitions/{id} ·
              GET /purchase-requisitions/reorder-suggestions ·
              POST /{id}/submit · /{id}/approve · /{id}/reject · /{id}/cancel ·
-             POST /{id}/convert-to-po · POST /special-orders/{id}/create-pr (jembatan OD)
+             POST /realize-many · POST /special-orders/{id}/create-pr (jembatan OD)
              POST /sales-orders/{id}/repeat-restock (PS-21 — 1 klik SO → PR + notifikasi MD) ·
              GET  /sales-orders/{id}/restock-state (kandidat restock + pendingan + PR terkait)
              Service PS-21: services/restock_service.py · Component: features/orders/RestockPanel.jsx

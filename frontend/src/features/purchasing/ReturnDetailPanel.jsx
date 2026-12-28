@@ -18,6 +18,9 @@ import { Bagian, DaftarNilai } from "./daftarBagian";
 import FormModal from "../../components/FormModal";
 import CashAccountField from "../../components/CashAccountField";   // PK-20 — rekening penerima refund pemasok
 import ReturnBookValue from "./ReturnBookValue";
+import IsiHargaRetur from "./IsiHargaRetur";
+import { nilaiRetur } from "./hargaRetur";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import { shipFacts } from "./shipToSupplier";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";   // 23 Okt — detail & keputusan PER ROLL (sama dgn retur jual)
 
@@ -62,9 +65,10 @@ const toPanelItems = (ret) => (ret.items || []).map((it) => ({
 
 // G3-A — `currentUser` diteruskan ke bar dokumen retur (tombol cetak/WA menurut izin).
 export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete, canDecideRolls, onClose, onChanged,
-  currentUser,
+  currentUser, bolehIsiHarga = false,
   onSubmit, onApprove, onReject, onDelete,
   onShip, onSupplierAccept, onSupplierReject, onGoodsBack, onPartialGoodsBack, onReverse }) {
+  const { lingkupGudang } = useEntityScope() || {};
   const [outcome, setOutcome] = useState("ap_credit");
   // 23 Okt — supplier menerima SEBAGIAN: roll yang ia tolak (+ alasan) tidak ikut Nota Debit.
   const [supRejected, setSupRejected] = useState({});   // roll_id -> alasan
@@ -132,8 +136,8 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
   ) : ret.status === "pending_approval" && canApprove ? (
     <>
       <Button jenis="bahaya" icon={XCircle} testId="return-detail-reject" onClick={() => onReject(ret)}>Tolak</Button>
-      <Button jenis="utama" icon={CheckCircle2} testId="return-detail-approve" onClick={() => onApprove(ret)}>
-        {ret.supplier_flow ? "Setujui, lanjut kirim ke pemasok" : "Setujui dan terbitkan nota"}</Button>
+      {!ret.harga_belum && <Button jenis="utama" icon={CheckCircle2} testId="return-detail-approve" onClick={() => onApprove(ret)}>
+        {ret.supplier_flow ? "Setujui, lanjut kirim ke pemasok" : "Setujui dan terbitkan nota"}</Button>}
     </>
   ) : canReverse ? (
     <Button jenis="bahaya" icon={RotateCcw} testId="pr-reverse-btn" onClick={() => { setReverseErr(null); setShowReverse(true); }}>Batalkan retur</Button>
@@ -152,7 +156,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
       <PosisiRetur posisi={ret.posisi} />
       <DaftarNilai testId="return-detail-cells" isi={[
         ["Pemasok", ret.supplier_name || supName?.(ret.supplier_id)],
-        ["Nilai retur", formatCurrency(ret.total_amount)],
+        ["Nilai retur", nilaiRetur(ret, lingkupGudang), "return-detail-value"],
         ret.nilai_belum_ditagih > 0 && ["Belum ditagih, tidak ikut nota debit", formatCurrency(ret.nilai_belum_ditagih)],
         ["Nota debit", ret.debit_note_number],
         ["Alasan", REASON_LABEL[ret.reason] || ret.reason],
@@ -161,6 +165,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
         ret.origin_interco_return_number && ["Asal retur antar-PT", ret.origin_interco_return_number],
         ret.notes && ["Catatan", ret.notes],
       ]} />
+      <IsiHargaRetur ret={ret} bolehIsi={bolehIsiHarga} onSaved={onChanged} />
       {/* PK-27 (IV-06) — nilai buku roll yang keluar dari persediaan vs nilai nota debit (retur yang sudah disetujui). */}
       <ReturnBookValue ret={ret} />
 

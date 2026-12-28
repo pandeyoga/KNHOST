@@ -178,11 +178,14 @@ async def test_rfq_tanpa_pr_tertaut(klien, kepala_admin, db, d):  # noqa: F811
     od, v = await _pesanan(klien, kepala_admin, db, d)
     p = await db.products.find_one({"id": v}, {"_id": 0})
     baris = [{"line_id": "L1", "product_id": v, "sku": p["sku"], "product_name": p["name"], "quantity": 100, "unit": "yard"}]
+    # PP-07 — syarat jalurnya sama dengan PO yang diketik: barang yang biasanya dimakloon beralasan
     r = await _menang(klien, kepala_admin, d, await rfq_terbuka(db, d, None, baris=baris))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ALASAN_JALUR", r.text
+    r = await _menang(klien, kepala_admin, d, await rfq_terbuka(db, d, None, baris=baris), route_reason="uji")
     assert r.status_code == 200, r.text
     po, = await po_hidup(db, v)
     assert po["special_order_id"] == od["id"] and await _tercatat(db, od) == [100]
-    _tolak(await _menang(klien, kepala_admin, d, await rfq_terbuka(db, d, None, baris=baris)), "lebih 100 yard")
+    _tolak(await _menang(klien, kepala_admin, d, await rfq_terbuka(db, d, None, baris=baris), route_reason="uji"), "lebih 100 yard")
 
 
 # ═══ Order makloon dari PR manual ════════════════════════════════════════════════════════════════════════════════════

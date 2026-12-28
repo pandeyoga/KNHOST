@@ -118,7 +118,7 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
   return (
     <div data-testid="supplier-contracts-view" className="view-container">
       <PageHeader title={<span data-testid="contracts-title">Kontrak Harga</span>}
-        help="Tarif, susut wajar, dan masa berlaku yang disepakati dengan mitra makloon dan pemasok. Dipakai otomatis saat membuat order makloon dan PO." />
+        help="Tarif, susut wajar, dan masa berlaku yang disepakati dengan mitra makloon dan pemasok. Dipakai otomatis saat membuat order makloon dan PO. Bila jumlahnya juga disepakati, pakai Kontrak Pembelian." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="contracts-notice" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="contracts-error" />
       <FocusNotice {...fokus} testId="contracts-focus-notice" />

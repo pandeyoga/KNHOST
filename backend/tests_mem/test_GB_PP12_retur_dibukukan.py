@@ -323,11 +323,12 @@ async def test_retur_tanpa_harga_tidak_dibukukan_sebagai_nol(d, db):
                                          "owner_entity_id": KSC, "warehouse_id": d["wid"]})
     r = await d["klien"].post("/api/purchase-returns", headers=d["a"], json={"po_id": p["id"], "warehouse_id": d["wid"], "submit_now": True, "reason": "cacat",
                                                                             "items": [{"product_id": lain, "quantity": 10, "unit": "meter", "roll_ids": [roll]}]})
-    assert r.status_code == 200 and r.json()["harga_belum_diisi"] is True, r.text
+    assert r.status_code == 200 and (r.json()["harga_belum"], r.json()["grand_total"]) == (True, None), r.text
     rid = r.json()["id"]
     r = await d["klien"].post(f"/api/purchase-returns/{rid}/approve", headers=d["b"], json={})
-    assert r.status_code == 400 and "Isi harganya dulu" in r.json()["detail"], r.text
+    assert r.status_code == 400 and "Isi harganya" in r.json()["detail"], r.text
     assert (await db.inventory_rolls.find_one({"id": roll}))["status"] == "available" and "saga_lock" not in await db.purchase_returns.find_one({"id": rid})
-    await db.purchase_returns.update_one({"id": rid}, {"$set": {"items.0.price": 5_000}})
+    r = await d["klien"].post(f"/api/purchase-returns/{rid}/price", headers=d["b"], json={"prices": [{"line": 0, "price": 5_000}]})
+    assert r.status_code == 200, r.text
     r = await d["klien"].post(f"/api/purchase-returns/{rid}/approve", headers=d["b"], json={})
-    assert r.status_code == 200 and (r.json()["total_amount"], r.json()["harga_belum_diisi"]) == (50_000, False), r.text
+    assert r.status_code == 200 and (r.json()["total_amount"], r.json()["harga_belum"]) == (50_000, False), r.text

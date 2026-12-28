@@ -117,12 +117,15 @@ def _label_harga(product: Dict[str, Any]) -> str:
     return f"Varian grade {grade} {sku}".replace("  ", " ") if grade else f"Varian {sku}"
 
 
-def _label(product: Dict[str, Any]) -> str:
-    lc = lifecycle_of(product)
+def _nama(product: Dict[str, Any]) -> str:
     name = product.get("name") or product.get("sku") or product.get("id") or "produk"
     sku = product.get("sku") or ""
-    head = f"{name}" + (f" ({sku})" if sku else "")
-    return f"{head} — {_REASON.get(lc, lc)}"
+    return f"{name}" + (f" ({sku})" if sku else "")
+
+
+def _label(product: Dict[str, Any]) -> str:
+    lc = lifecycle_of(product)
+    return f"{_nama(product)} — {_REASON.get(lc, lc)}"
 
 
 async def assert_orderable(products: Iterable[Dict[str, Any]], *, entity_id: str = "",
@@ -148,10 +151,18 @@ async def assert_orderable(products: Iterable[Dict[str, Any]], *, entity_id: str
     mode = await enforcement_mode(entity_id)
     if mode == "off":
         return []
-    detail = "; ".join(_label(p) for p in bad[:5])
-    msg = (f"{len(bad)} produk belum boleh masuk {where}: {detail}. "
-           "Selesaikan dulu alur R&D (Spesifikasi → Sample → Rilis ke Produksi) "
-           "atau ubah kebijakan di Pusat Pengaturan → R&D & Desain.")
+    # PP-07 — barang yang sudah dihentikan bukan barang yang belum lulus R&D: orangnya dulu disuruh menjalankan R&D.
+    henti = [p for p in bad if (p.get("status") or "active") != "active" or lifecycle_of(p) == "dihentikan"]
+    belum = [p for p in bad if p not in henti]
+    kalimat = []
+    if henti:
+        kalimat.append(f"{len(henti)} produk sudah dihentikan, jadi tidak bisa masuk {where}: {'; '.join(_nama(p) for p in henti[:5])}. "
+                       "Aktifkan lagi di Data SKU bila memang masih dipakai, atau pilih barang lain.")
+    if belum:
+        kalimat.append(f"{len(belum)} produk belum boleh masuk {where}: {'; '.join(_label(p) for p in belum[:5])}. "
+                       "Selesaikan dulu alur R&D (Spesifikasi → Sample → Rilis ke Produksi) "
+                       "atau ubah kebijakan di Pusat Pengaturan → R&D & Desain.")
+    msg = " ".join(kalimat)
     if mode == "warn":
         return [msg]
     raise HTTPException(status_code=400, detail=msg)

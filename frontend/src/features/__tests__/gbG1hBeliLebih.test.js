@@ -56,11 +56,15 @@ const pr = (lain = {}) => ({
   items: [{ line_no: 1, product_id: "p1", sku: "K-1", product_name: "Kain", quantity: 100, unit: "yard", fulfillment_mode: "purchase" }], ...lain,
 });
 const PEMASOK = [{ id: "s1", name: "Pemenang" }];
+// PP-07 — harga dicari server per satuan permintaannya; form Buat PO yang sama dipakai semua pintu.
+const jawabPembelian = (u) => (u.endsWith("/suppliers") ? PEMASOK
+  : u.endsWith("/resolve-sourcing") ? { price: 9000, unit: "yard", source: "contract", source_label: "kontrak harga", contract_number: "SCT-1", open_requests: [] }
+    : u.endsWith("/payment-terms") ? [] : {
+      lines: [{ line_no: 1, product_id: "p1", product_name: "Kain", quantity: 100, unit: "yard", fulfillment_mode: "purchase", remaining_qty: 100, realizations: [] }], summary: {}, order_qty: { p1: 100 } });
 
 beforeEach(() => {
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
-  mockApi.get.mockResolvedValue({ data: {
-    lines: [{ line_no: 1, product_id: "p1", product_name: "Kain", quantity: 100, unit: "yard", fulfillment_mode: "purchase", remaining_qty: 100, realizations: [] }], summary: {} } });
+  mockApi.get.mockImplementation((u) => Promise.resolve({ data: jawabPembelian(u) }));
   mockApi.post.mockRejectedValueOnce(LEBIH).mockResolvedValue({ data: { id: "pr9", number: "PR-9", po: { po_number: "PO-9" }, prs: [], warnings: [] } });
 });
 afterEach(async () => {
@@ -87,22 +91,22 @@ test("PR baru: alasan membeli lebih diminta sesudah server menghitungnya", async
   expect(jadi).toHaveBeenCalled();
 });
 
-test("jadikan PO dan PO dari baris pemenuhan: isian yang sama", async () => {
+test("PO dari permintaan dan gabung permintaan: satu form, isian alasan yang sama", async () => {
   await mount(<DetailPanel pr={pr()} suppliers={PEMASOK} warehouses={[]} onBack={() => {}} onChanged={() => {}} reload={() => {}} />);
-  await klik("pr-action-convert");
-  await isi("pr-convert-supplier", "s1");
-  await mintaAlasan("pr-convert-confirm", "pr-convert-over-reason", "/convert-to-po");
-  mockApi.post.mockReset();
-  mockApi.post.mockRejectedValueOnce(LEBIH).mockResolvedValue({ data: { po: { po_number: "PO-9" }, warnings: [] } });
+  expect(q("pr-action-convert")).toBeNull();   // PP-07 (A19) — "Jadikan PO sekaligus" ditutup; satu tombol di panel Pemenuhan
   await klik("pr-realize-po-open");
-  await isi("pr-realize-supplier", "s1");
-  await mintaAlasan("pr-realize-confirm", "pr-realize-over-reason", "/realize-po");
-});
-
-test("gabung permintaan: isian yang sama", async () => {
+  await isi("supplier-master-select", "s1");
+  await klik("po-ship-to-site");
+  await mintaAlasan("submit-po-button", "po-over-reason", "/realize-many");
+  const kiriman = mockApi.post.mock.calls.at(-1)[1];
+  expect(kiriman).toMatchObject({ pr_refs: [{ pr_id: "pr1", line_nos: [1] }], supplier_id: "s1", ship_to_site_id: "site1", items: [{ product_id: "p1", quantity: 100, unit: "yard", price: 9000 }] });
+  mockApi.post.mockReset();
+  mockApi.post.mockRejectedValueOnce(LEBIH).mockResolvedValue({ data: { po: { po_number: "PO-9" }, prs: [], warnings: [] } });
   await mount(<MergeModal prs={[pr(), pr({ id: "pr2", number: "PR-2" })]} suppliers={PEMASOK} onClose={() => {}} onDone={() => {}} />);
-  await isi("pr-merge-supplier", "s1");
-  await mintaAlasan("pr-merge-submit", "pr-merge-over-reason", "/realize-many");
+  await isi("supplier-master-select", "s1");
+  await klik("po-ship-to-site");
+  await mintaAlasan("submit-po-button", "po-over-reason", "/realize-many");
+  expect(mockApi.post.mock.calls.at(-1)[1]).toMatchObject({ pr_refs: [{ pr_id: "pr1", line_nos: [1] }, { pr_id: "pr2", line_nos: [1] }], items: [{ product_id: "p1", quantity: 200 }] });
 });
 
 test("penolakan lain tidak membuka isian alasan, dan catatannya terbaca di rincian PR", async () => {
@@ -112,10 +116,11 @@ test("penolakan lain tidak membuka isian alasan, dan catatannya terbaca di rinci
     suppliers={PEMASOK} warehouses={[]} onBack={() => {}} onChanged={() => {}} reload={() => {}} />);
   expect(q("pr-over-need-0").textContent).toContain("40 yard di atas kebutuhan pesanan khusus. Alasan: cadangan");
   expect(q("pr-split-from").textContent).toContain("PR-0");
-  await klik("pr-action-convert");
-  await isi("pr-convert-supplier", "s1");
-  await klik("pr-convert-confirm");
-  expect(q("pr-convert-over-reason")).toBeNull();
+  await klik("pr-realize-po-open");
+  await isi("supplier-master-select", "s1");
+  await klik("po-ship-to-site");
+  await klik("submit-po-button");
+  expect(q("po-over-reason")).toBeNull();
   expect(document.body.textContent).toContain("PR sedang diproses.");
 });
 

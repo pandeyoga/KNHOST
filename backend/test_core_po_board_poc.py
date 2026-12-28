@@ -300,8 +300,8 @@ def main() -> int:  # noqa: C901 — POC linear supaya terbaca sebagai bukti
     if pr.get("status") != "approved":
         pr = mgr.post(f"{BASE}/api/purchase-requisitions/{pr['id']}/approve",
                       json={"notes": "POC"}, headers=h(), timeout=30).json()
-    r = adm.post(f"{BASE}/api/purchase-requisitions/{pr['id']}/realize-po",
-                 json={"supplier_id": sup["id"], "warehouse_id": "wh_surabaya",
+    r = adm.post(f"{BASE}/api/purchase-requisitions/realize-many",
+                 json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": sup["id"], "warehouse_id": "wh_surabaya",
                        "expected_delivery_date": in_days(9)}, headers=h(), timeout=60)
     ok(r.status_code == 200, "PO uji lahir dari PR", f"HTTP {r.status_code} {r.text[:150]}")
     if r.status_code != 200:

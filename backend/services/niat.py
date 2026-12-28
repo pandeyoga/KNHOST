@@ -202,6 +202,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "interco_return_decide_rolls": "satu tulisan untuk kedua sisi",
     "interco_return_cancel": "satu tulisan untuk kedua sisi",
     "po_tugas_gudang": "dilengkapi putaran penyapu berikutnya",
+    "kontrak_tarik": "PO-nya sudah tersimpan atau belum lahir; sisa kontraknya selalu dihitung dari PO",   # PP-07
     # G7-T2 — gudang dan pesanan
     "cycle_count_complete": "satu tulisan akhir",
     "loading_check_complete": "satu tulisan akhir",

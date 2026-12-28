@@ -1180,7 +1180,7 @@ async def _keu_nota_sample_retur(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     return queues
 
 
-async def _keu_retur_opname_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
+async def _keu_retur_opname_lpj(entity_ids: List[str], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
     queues: List[Dict[str, Any]] = []
     # RQC-T10 — retur alur qc2 (spec §5.5(3)/(7), P7/P9): uang pelanggan menunggu Finance, ongkir perlu ditagih, draf klaim
     from services import return_qc2_desk as _rqd
@@ -1191,6 +1191,9 @@ async def _keu_retur_opname_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
     queues.append(_queue("retur_klaim_periksa", "Draf klaim pemasok menunggu diperiksa", _rqd.HINT_KLAIM,
                          await _rqd.claim_rows(entity_ids), action_label="Periksa", owner="finance",
                          value_label="Nilai klaim"))
+
+    from services import retur_tanpa_harga
+    queues += await retur_tanpa_harga.antrean({"entity_id": {"$in": entity_ids}}, actor)   # PP-07 — isi yang sama dengan Meja Saya
 
     queues.append(await opname_kas_queue(entity_ids))   # G3-A — pembangun bersama Meja Keuangan & Meja Saya
 
@@ -1225,7 +1228,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     pajak, (masuk, tagih), tahan, lapor, selisih, (hutang, hutang_rows), biaya, (muka, um_rows), nota, lain = await asyncio.gather(
         _keu_pajak(scope, entity_ids), _keu_uang_masuk(actor, scope, entity_ids), _keu_bayar_sebelum_kirim(actor, scope),
         _keu_laporan_bayar(actor, scope), _keu_selisih_denda(scope, entity_ids), _keu_hutang(scope, entity_ids, perms),
-        _keu_tagihan_biaya(scope), _keu_uang_muka(scope), _keu_nota_sample_retur(scope), _keu_retur_opname_lpj(entity_ids))
+        _keu_tagihan_biaya(scope), _keu_uang_muka(scope), _keu_nota_sample_retur(scope), _keu_retur_opname_lpj(entity_ids, actor))
     queues = [*pajak, *masuk, *tahan, *lapor, *selisih, *_keu_jatuh_tempo(tagih), *hutang, *biaya, *muka, *nota, *lain]
 
     if perms is not None:

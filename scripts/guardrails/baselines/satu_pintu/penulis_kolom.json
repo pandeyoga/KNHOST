@@ -21,7 +21,7 @@
 "pesanan.status|services.pay_hold_service._segarkan_tahap": "stage",
 "pesanan.status|services.so_status.backfill_so_status": "stage",
 "po.lahir|services.blanket_po_service.create_blanket": "",
-"po.lahir|services.pr_sourcing_service._lahirkan_po": "",
+"po.lahir|services.pr_sourcing_service._simpan_dari_pr": "",
 "po.lahir|services.rfq_service._create_po_from_lines": "",
 "roll.grade|routers.inbound_scan_label.confirm_measure": "grade",
 "roll.grade|services.initial_registration_approve._create": "grade",

@@ -12,6 +12,7 @@ import SearchInput from "../../components/SearchInput";
 import FormModal from "../../components/FormModal";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
+import useIntentKey from "../../hooks/useIntentKey";
 import MoneyInput from "../../components/MoneyInput";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { Bagian, Isian } from "./daftarBagian";
@@ -123,6 +124,7 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
   function addLine() { setLines((arr) => [...arr, { category: "other", description: "", amount: "" }]); }
   function removeLine(i) { setLines((arr) => (arr.length > 1 ? arr.filter((_, idx) => idx !== i) : arr)); }
 
+  const niat = useIntentKey("biaya-masuk");   // tekan lagi sesudah jaringan putus = biaya masuk yang sama
   async function submit(now) {
     if (!selectedPoIds.length) { fail("Pilih dulu PO yang menanggung biaya ini."); return; }
     const costLines = lines.filter((l) => Number(l.amount) > 0)
@@ -138,7 +140,7 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
         due_date: dueDate || undefined, notes, submit_now: now,
         entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : undefined,
       };
-      const r = await axios.post(`${API}/landed-costs`, body);
+      const r = await niat.send(body, (kunci) => axios.post(`${API}/landed-costs`, body, { headers: { "Idempotency-Key": kunci } }));
       onCreated?.(r.data);
       reset();
     } catch (e) {

@@ -347,6 +347,29 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   hanya `product_id`. Porsi satu kiriman lewat `porsi_kiriman`. Berlaku juga untuk nota kredit retur, pengganti retur, dan harga khusus.
   Pemeriksa: `scripts/guardrails/verify_baris_pesanan.py`. Uji: `test_GB_P1-G_baris_kembar.py`, `test_GB_P2-C_baris_retur.py`.
 
+- **INV-PO-BELI-01 — PO disusun satu penyusun, harga belinya dicari satu pencari (PP-07).** Form Buat PO, permintaan beli, gabungan permintaan, pemenang
+  penawaran, tarikan kontrak, revisi, bahan makloon, pesanan khusus, dan Tanya KN memakai `services/po_susun.py` (`periksa_barang` → `susun` → `rakit`);
+  aturan baru tentang barang dan pemasoknya ditambahkan di `periksa_barang`. Harganya dari `services/harga_beli.py:cari`, selalu dihitung ke satuan
+  barisnya: kontrak harga → kontrak berjumlah yang masih bersisa → yang terbaru di antara PO sah terakhir dan daftar harga → harga lama di Barang
+  Pemasok → perkiraan yang diketik di permintaan. Belum diketahui = kosong, dan PO-nya ditolak dengan sebabnya. Harga jual tidak pernah menjadi harga
+  beli; harga pokok hanya menaksir nilai permintaan. **Harga, satuan, diskon, dan dasar PPN satu paket dari satu sumber**: `cari` selalu
+  mengembalikan ketiganya, yang memakainya mengambil lewat `paket`, `bersih`, atau `taksiran` (di layar: `pasangHarga`/`hargaBersih`), sumber yang
+  dasar PPN-nya lain dihitung ke dasar PO-nya, dan setiap catatan harga menyimpan `price_includes_ppn`. Jumlah kosong atau 0 ditolak, tidak pernah
+  menjadi jumlah penuh (`None` = tidak dikirim). Harga Kontrak Pembelian lama yang sama dengan harga jual tidak dipakai sampai dipastikan
+  (`pastikan_harga`). Dasar PPN dokumen pembelian dibaca lewat `harga_beli.dasar_ppn`: PO tanpa PPN tidak pernah "sudah termasuk PPN". PPN yang
+  tidak dipilih orang mengikuti pemasoknya (`supplier_service.pajak_pemasok`), dan pemasok serta seluruh pilihan PPN terkunci sesudah ada barang
+  diterima. Revisi menjadi tanpa PPN melepas PPN dari harga PO-nya lewat `po_susun.samakan_ppn`, sama dengan PO baru. Nota retur beli memakai harga
+  beli tanpa PPN, bukan harga jual, dari satu hitungan: `nilai_retur_beli.hargai` (tagihannya, lalu PO; `purchase_return_service.harga_retur`
+  hanya sumber untuk yang tidak berharga di sana, lewat `nilai_retur_beli.sumber_harga`). Harga retur yang belum diketahui = kosong (`None`) dan bertanda
+  `harga_belum`, tidak pernah 0; barang yang memang tidak dibayar (diskon 100%, atau Rp 0 di fakturnya) bertanda "gratis". Diisi hanya lewat `isi_harga`, dan persetujuan, nota debit, serta
+  jurnalnya ditolak `wajib_berharga` sampai terisi. Angka uang di jejak harga dan riwayat
+  perubahan adalah isian sendiri, tidak pernah di dalam kalimatnya (`harga_beli.langkah`). Membeli di atas permintaan boleh dengan alasan dan tercatat (`over_request`); barang yang sudah diminta hanya diperingatkan.
+  Sisa kontrak berjumlah dibaca dan PO-nya ditulis di bawah satu kunci (`kontrak_tarik`). Pemeriksa:
+  `scripts/guardrails/verify_susun_po.py` (+`--self-test`). Uji: `test_GB_PP07_pintu_po.py`, `test_GB_PP07_kontrak_revisi.py`,
+  `test_GB_PP07_paket_harga.py`, `test_GB_PP07_pemenang_sample.py`, `test_GB_PP07_pajak_retur.py`, `test_GB_PP07_gudang_tanpa_harga.py`,
+  `test_GB_PP07_retur_tanpa_harga.py`,
+  `scripts/uji_mati/kontrak_tarik.py`, `scripts/uji_mati/retur_ppn.py`.
+
 ## 28 Des 2026: satu pekerjaan, satu pintu (PP-01, keputusan pemilik P1 sampai P4)
 Kedelapannya dijalankan sekaligus oleh `scripts/guardrails/verify_satu_pintu.py` (di gate statik, ±27 detik). Yang menahan hanya masalah baru. Masalah lama tercatat satu baris
 per masalah di `scripts/guardrails/baselines/satu_pintu/` dan hanya boleh turun; `--rapikan` mencabut yang sudah beres. Pengecualian ditulis di buku daftar
@@ -422,12 +445,13 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   bawah batas rupiah (per tagihan, dan per PO bersama faktur sebelumnya) dicatat; selain itu dilihat orang lain. Selisih jasa punya angkanya
   sendiri, bawaan 0, dan tidak ikut angka barang. Yang menunggu dicocokkan lagi saat dibuka dan saat disetujui (`tagihan_po_service.terkini`). Hutang selalu sebesar fakturnya. Yang baru lahir hanya lewat `lahirkan` / `lahirkan_biaya_masuk`.
   Uang satu faktur untuk beberapa PO dibagi `bagi_per_po`, dan "PO ini sudah ditagih" dibaca `po_yang_ditagih`; `po_id` tagihan hanya PO
-  pertamanya. Nota debit atas barang ber-PO dinilai `services/nilai_retur_beli.py`: tidak pernah melebihi yang ditagih untuk barang itu. Yang dihitung
+  pertamanya. Nota debit dinilai `services/nilai_retur_beli.py`: tidak pernah melebihi yang ditagih untuk barang itu, dan tidak memuat ongkos masuk
+  (selisih biaya rollnya = selisih nilai buku retur). PO lama yang nilainya termasuk PPN punya satu tanda, `po_pricing.barang_termasuk_ppn`. Yang dihitung
   hanya yang SUDAH DIBUKUKAN (`isi_tagihan.tagihan_dibukukan`, `purchase_return_doc_state.DIBUKUKAN`), di bawah kunci PO yang sama dengan
   tagihan: retur, tagihan, dan pembatalannya atas satu PO bergantian. Hasil pemeriksaan yang tersimpan tidak pernah menjadi izin: tagihan
   yang melebihi barangnya ditolak setiap kali disetujui.
   Pintu baru (foto, Tanya KN, impor) wajib lewat situ. Tagihan lama hanya dibaca. Pemeriksa: `scripts/guardrails/verify_isi_tagihan.py`. Uji:
-  `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `tests_mem/test_GB_PP12_tinjauan.py`, `tests_mem/test_GB_PP12_retur_dibukukan.py`, `scripts/uji_mati/isi_tagihan.py` dan `retur_tagihan.py` (MongoDB asli: dua orang
+  `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `tests_mem/test_GB_PP12_tinjauan.py`, `tests_mem/test_GB_PP12_retur_dibukukan.py`, `tests_mem/test_GB_PP12_satu_nilai_retur.py`, `scripts/uji_mati/isi_tagihan.py` dan `retur_tagihan.py` (MongoDB asli: dua orang
   bersamaan, mati di tiap tulisan), `purchasing/__tests__/pp12TagihanPo.test.js`.
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk

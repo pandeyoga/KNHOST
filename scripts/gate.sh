@@ -406,6 +406,10 @@ STATIK=(
   # `services/baris_pesanan.py`. Fungsi yang melepas roll pesanan juga mengenal roll yang dipesan sebagian panjangnya.
   "guard:baris_pesanan SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_baris_pesanan.py --self-test"
   "guard:baris_pesanan (INV-BARIS-01, angka pesanan per baris + pelepas roll)|python scripts/guardrails/verify_baris_pesanan.py"
+  # PP-07 — INV-PO-BELI-01. PO dari pintu mana pun disusun `services/po_susun.py` dan harga belinya dicari `services/harga_beli.py`;
+  # harga jual barang tidak pernah menjadi harga beli, dan PO hanya lahir dari form Buat PO.
+  "guard:susun_po SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_susun_po.py --self-test"
+  "guard:susun_po (INV-PO-BELI-01, satu penyusun PO + satu pencari harga beli)|python scripts/guardrails/verify_susun_po.py"
   # G5-B putaran 5 — INV-JANJI-01. Barang yang sudah tiba untuk pesanan yang menunggu tetap `available`; setiap fungsi yang
   # mengubah roll bebas menjadi terpakai/tertahan/keluar bertanya ke `services/hak_roll.py`, memindahkan janjinya sesudah
   # keadaan barangnya berubah, atau terdaftar beralasan di `baselines/hak_roll.json` (alasan basi = MERAH).

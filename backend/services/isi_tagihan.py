@@ -438,7 +438,8 @@ def faktor_neto(bill: Dict[str, Any]) -> float:
 def faktor_po(po: Dict[str, Any], bill: Dict[str, Any]) -> float:
     """PO yang tidak mencatat cara PPN-nya dihitung dibaca dengan cara tagihannya (`tagihan_po_service.mode_harga`): PPN dikeluarkan dari
     kedua harga, bukan dari satu. Yang mencatatnya sudah dibersihkan `harga_pembanding`."""
-    return 1.0 if po.get("ppn_mode") in ("included", "excluded") else _tanpa_ppn(bill)
+    from services.harga_beli import dasar_ppn
+    return _tanpa_ppn(bill) if dasar_ppn(po) is None else 1.0
 
 
 async def selisih_sebelumnya(po: Dict[str, Any], kecuali: str = "") -> float:
@@ -462,6 +463,7 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
     dinilai per baris, per PO bersama faktur sebelumnya, dan per faktur. `dibukukan` = keputusan untuk tagihan yang sudah menunggu: hanya
     tagihan lain yang sudah menjadi hutang yang mengurangi sisanya, supaya dua yang menunggu tidak saling menahan. Selain itu yang menunggu
     ikut dihitung, supaya barang yang sama tidak dicatat dua kali."""
+    from services.harga_beli import tanpa_ppn
     from services.vendor_bill_service import already_billed_map, evaluate_match, returned_unbilled_map
     a = await ambang(bill.get("entity_id") or "")
     faktor = faktor_neto(bill)
@@ -498,7 +500,7 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
             if lalu and besar(lalu + m["selisih_rp"]):
                 lihat(pid, "value_variance", f"Selisih harga PO {po.get('po_number') or ''} {rupiah(m['selisih_rp'])}, bersama faktur PO ini yang sebelumnya "
                       f"{rupiah(lalu + m['selisih_rp'])}, di atas batas {rupiah(a['paling_besar_rp'])}", lalu + m["selisih_rp"])
-        if _po_tanpa_ppn(po) and float(bill.get("ppn_amount") or 0) > 0:
+        if tanpa_ppn(po.get("tax_mode")) and float(bill.get("ppn_amount") or 0) > 0:
             lihat(pid, "ppn_variance", f"PO {po.get('po_number') or ''} disepakati tanpa PPN, fakturnya memuat PPN {rupiah(bill['ppn_amount'])}")
     if besar(selisih) and not any(e["type"] in ("price_variance", "value_variance") for e in exc):
         lihat(bill.get("po_id") or "", "value_variance",
@@ -509,10 +511,6 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
     st = "blocked" if "blocked" in status else "warning" if "warning" in status else "matched"
     return {"items": [hasil[i] for i in range(len(bill.get("items") or []))], "match_status": st, "exceptions": exc,
             "notes": catatan, "within_tolerance": st != "blocked", "selisih_rp": round(selisih, 2)}
-
-
-def _po_tanpa_ppn(po: Dict[str, Any]) -> bool:
-    return (po.get("tax_mode") or "") == "non_ppn"
 
 
 def teks_selisih(bill: Dict[str, Any]) -> str:

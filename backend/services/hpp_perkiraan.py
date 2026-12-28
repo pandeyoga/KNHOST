@@ -39,42 +39,66 @@ async def _baris_berlaku(po: Dict[str, Any], prod: Dict[str, Any]) -> List[Dict[
     return out
 
 
-async def baris_po_terakhir(prod: Dict[str, Any], entity_id: str, *, supplier_id: str = "", kecuali_po: str = "") -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+#: PO yang isinya bisa menjadi "harga terakhir", dan urutannya.
+SARING_PO: Dict[str, Any] = {"status": {"$nin": ["cancelled", "rejected", "draft"]}, "po_type": {"$ne": "blanket"}}
+URUT_PO = [("created_at", -1), ("id", 1)]
+
+
+def _berharga(it: Dict[str, Any]) -> bool:
+    return float(it.get("quantity") or 0) > 0 and float(it.get("price", it.get("unit_price")) or 0) > 0
+
+
+async def baris_po_terakhir(prod: Dict[str, Any], entity_id: str, *, supplier_id: str = "", kecuali_po: str = "",
+                            pos: Optional[List[Dict[str, Any]]] = None) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """(PO, barisnya) terakhir yang memesan barang ini di PT itu dan isinya berlaku; `supplier_id` = hanya ke pemasok itu. Pembaca
-    tunggal "harga terakhir": penilaian order, isian form PO (`harga_beli`), dan kartu pemasok."""
-    saring: Dict[str, Any] = {"items.product_id": prod["id"], "status": {"$nin": ["cancelled", "rejected", "draft"]}, "po_type": {"$ne": "blanket"}}
+    tunggal "harga terakhir": penilaian order, isian form PO (`harga_beli`), dan kartu pemasok. `pos` = PO-nya yang sudah dibaca
+    pemanggil massal dengan `SARING_PO`, yang terbaru dulu (`harga_beli.muat`)."""
+    if pos is not None:
+        for po in pos:
+            if it := next((i for i in await _baris_berlaku(po, prod) if _berharga(i)), None):
+                return po, it
+        return None
+    saring: Dict[str, Any] = {"items.product_id": prod["id"], **SARING_PO}
     if entity_id:
         saring["entity_id"] = entity_id
     if supplier_id:
         saring["supplier_id"] = supplier_id
     if kecuali_po:
         saring["id"] = {"$ne": kecuali_po}
-    async for po in db.purchase_orders.find(saring, {"_id": 0}).sort([("created_at", -1), ("id", 1)]):
+    async for po in db.purchase_orders.find(saring, {"_id": 0}).sort(URUT_PO):
         for it in await _baris_berlaku(po, prod):
-            if float(it.get("quantity") or 0) > 0 and float(it.get("price", it.get("unit_price")) or 0) > 0:
+            if _berharga(it):
                 return po, it
     return None
 
 
 async def _harga_po(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, Any]]:
-    """Harga PO terakhir barang ini di PT itu yang isinya berlaku, per satuan dasar barangnya."""
+    """Harga PO terakhir barang ini di PT itu yang isinya berlaku, per satuan dasar barangnya: sesudah diskon dan tanpa PPN, seperti nilai
+    barangnya nanti saat diterima."""
+    from services.po_persetujuan import MENUNGGU
+    from services.po_pricing import po_line_net_unit_price
     ketemu = await baris_po_terakhir(prod, entity_id)
     if not ketemu:
         return None
     po, it = ketemu
     jumlah = float(it.get("quantity") or 0)
-    dasar, harga = float(it.get("quantity_base") or 0) or jumlah, float(it.get("price", it.get("unit_price")) or 0)
+    dasar = float(it.get("quantity_base") or 0) or jumlah
+    isi = {**po, **((po.get("isi_berlaku") or {}) if po.get("status") == MENUNGGU else {}), "items": [{"product_id": prod["id"], "price": it.get("unit_price"), **it}]}
+    harga = po_line_net_unit_price({**isi, "nilai_tanpa_ppn": True}, product_id=prod["id"])
     return {"harga": round(harga * jumlah / dasar, 2), "sumber": "po", "rujukan": po.get("po_number") or "", "tanggal": str(po.get("created_at") or "")}
 
 
 async def _harga_kontrak(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, Any]]:
     from services import contract_service as cs
+    from services import harga_beli as hb
     from services.od_biaya_service import harga_beli
     for k in await cs.milik_produk(prod["id"], entity_id=entity_id, contract_type="purchase"):
         if (k.get("currency") or "IDR") != "IDR":
             continue
         harga, alasan = await harga_beli({"cost_price": k.get("tariff_rate"), "contract_id": k["id"]}, prod, "")
         if harga and not alasan:
+            at = await hb.aturan(entity_id)   # nilai barang = tanpa PPN, sama dengan saat diterima
+            harga = hb.ubah_ppn(harga, at["termasuk_ppn"] if hb.dasar_ppn(k) is None else hb.dasar_ppn(k), False, at["faktor"])
             return {"harga": round(harga, 2), "sumber": "kontrak", "rujukan": k.get("contract_number") or "", "tanggal": str(k.get("created_at") or "")}
     return None
 

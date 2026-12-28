@@ -32,7 +32,7 @@ SUMBER_ANTREAN: Dict[str, tuple] = {
     # izin KERJA (`KERJA_ME` tidak memuatnya) sehingga tidak membuat Meja Saya sendiri.
     "tugas": ("tugas_saya",),
     "eskalasi": ("eskalasi_keputusan",),
-    "persetujuan": ("so_acc", "po_acc", "retur_acc", "harga_khusus"),
+    "persetujuan": ("so_acc", "po_acc", "retur_acc", "retur_harga", "harga_khusus"),
     "pesanan_saya": ("so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya", "retur_belum_kembali"),
     "gudang": ("tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"),
     "desain": ("desain_saya", "desain_bebas"),
@@ -70,6 +70,7 @@ def _scope_q(scope: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
 
 
 async def _turn_queue(actor: Dict[str, Any], scope: Optional[Dict[str, Any]] = None, *, skip_sample_orders: bool = False) -> Dict[str, Any]:
+    from services import kunci_kerja, retur_tanpa_harga
     from services.lingkup_gudang import di_gudang_lain
     from services.turn_notification_service import pola_kerja, stage_text, sudah_beres, urai_ref
     # Kabar yang sudah dibaca selesai, pekerjaan yang sudah dibaca belum. Disaring di basis data supaya kabar terbaca
@@ -94,10 +95,12 @@ async def _turn_queue(actor: Dict[str, Any], scope: Optional[Dict[str, Any]] = N
             proj = {"_id": 0, "id": 1, "status": 1, "flow": 1}
             if coll_name == "sales_orders":
                 proj["order_type"] = 1
+            if coll_name == "purchase_returns":
+                proj.update(dict.fromkeys(retur_tanpa_harga.DIBACA, 1))
             now_status[coll_name] = {}
             async for d in db[coll_name].find({"id": {"$in": list(ids)}}, proj):
                 now_status[coll_name][d["id"]] = str(d.get("status") or "")
-                alur[d["id"]] = str(d.get("flow") or "")
+                alur[d["id"]] = kunci_kerja.ISI_HARGA if coll_name == "purchase_returns" and retur_tanpa_harga.belum(d) else str(d.get("flow") or "")
                 if coll_name == "sales_orders" and d.get("order_type") == "sample":
                     sample_ids.add(d["id"])
         except Exception:  # noqa: BLE001 — koleksi tak dikenal: biarkan baris tampil apa adanya
@@ -204,8 +207,9 @@ async def _kontrol_dua_orang(kind: str, doc: Dict[str, Any], actor: Dict[str, An
         from services.return_service import nilai_retur
         cek = (("retur_penjualan", doc, await nilai_retur(doc), [doc.get("created_by_id"), doc.get("created_by")]),)
     elif kind == "purchase_return":
+        from services.retur_tanpa_harga import pengaju as pengaju_retur_beli
         cek = (("retur_pembelian", doc, float(doc.get("grand_total") or doc.get("total_amount") or 0),
-                [doc.get("created_by_id"), doc.get("created_by")]),)
+                pengaju_retur_beli(doc)),)
     elif kind == "price":
         from routers.price_approvals import _pengaju_harga
         cek = (("harga_khusus", doc, 0.0, _pengaju_harga(doc)),)
@@ -281,7 +285,8 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
     so = await _find("sales_orders", {**sq, "status": "waiting_approval", "order_type": {"$ne": "sample"}})
     po = await _find("purchase_orders", {**sq, "status": "waiting_approval"})
     sr = await _find("sales_returns", {**sq, "status": "pending_approval"})
-    pr = await _find("purchase_returns", {**sq, "status": "pending_approval"})
+    from services import retur_tanpa_harga
+    pr = await _find("purchase_returns", {"$and": [{**sq, "status": "pending_approval"}, {"$nor": [retur_tanpa_harga.KUERI]}]})   # PP-07 — yang belum berharga: `retur_harga`
     pa = await _find("price_approvals", {**sq, "status": "pending"})
     from services.work_desk_service import return_claim_values
     sr_value = await return_claim_values(sr)   # F-17 — nilai klaim retur (dulu `total_amount` kosong → Rp0)
@@ -314,6 +319,7 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
                        age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge="retur pembelian", action="Putuskan", entity_id=o.get("entity_id", "")) for o in pr],
                # 12-CC-02 — retur jual (klaim pelanggan) + retur beli (klaim ke pemasok) berlawanan arah: tanpa total.
                action_label="Putuskan", owner="manager", total=False),
+        *await retur_tanpa_harga.antrean(sq, actor),
         _queue("harga_khusus", "Permintaan harga khusus", "Harga di bawah pricelist yang diajukan sales.",
                # Cek UI UAT v3 (S4) — dulu nomor = id mentah (pra_…) tanpa produk/SO/harga normal: manajer tak tahu apa yang diputus.
                [_row(ref_type="price_approval", ref_id=o["id"],
@@ -330,7 +336,7 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
     jenis_baris = {"purchase_order": "purchase_order", "sales_return": "sales_return",
                    "purchase_return": "purchase_return", "price_approval": "price"}
     for q in queues[1:]:
-        for row in q["rows"]:
+        for row in q["rows"] if q["id"] != "retur_harga" else ():
             row["can_decide"] = putus.get((jenis_baris.get(row["ref_type"], ""), row["ref_id"]), False)
     return queues
 

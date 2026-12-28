@@ -187,30 +187,27 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
     if ada:
         return safe_doc(ada)
     product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
-    price = 0.0
-    po_unit = ""
-    if po:
-        for it in po.get("items", []):
-            if it.get("product_id") == task["product_id"]:
-                price = float(it.get("price", 0) or 0)
-                po_unit = it.get("unit") or ""
-                break
-    if price <= 0:
-        price = float(product.get("price", 0) or 0)
+    product.setdefault("id", task["product_id"])
+    from services import harga_beli
+    from services import nilai_retur_beli as _nilai
+    baris_po = next((it for it in (po or {}).get("items") or [] if it.get("product_id") == task["product_id"]), {})
     base_unit = product.get("base_unit", "meter")
-    unit = po_unit or task.get("unit") or base_unit
+    unit = baris_po.get("unit") or task.get("unit") or base_unit
+    # PP-07 — PO-nya tidak berharga = biaya beli rollnya atau harga beli terakhir, bukan harga jual; tidak ada juga = kosong dan menunggu diisi.
+    asal = await _nilai.sumber_harga(product, po=po, supplier_id=(po or {}).get("supplier_id") or "", entity_id=(po or {}).get("entity_id") or DEFAULT_ENTITY_ID, rolls=qrolls)
+    try:
+        price = await harga_beli.ke_satuan(product, asal.get("price") or 0.0, base_unit, unit)
+    except ValueError:   # aturan satuannya belum ada
+        price = 0.0
     qty_base = round(qty, 2)
     qty_purchase = await _purchase_qty_of_pieces(product, list(qrolls or []), qty_base, unit) if qrolls else qty_base
-    subtotal = round(price * qty_purchase, 2)
     ret_id = f"pret_{op}" if op else new_id("pret")
-    baris = {"product_id": task["product_id"], "sku": product.get("sku", ""),
-             "product_name": product.get("name", task.get("product_name", "")),
-             "quantity": qty_purchase, "unit": unit, "qty_base": qty_base, "unit_base": base_unit, "price": price, "subtotal": subtotal,
-             "reason": reason or "QC reject", "condition": "rejected_qc"}
     # P19 QC-04 — PPN ikut dibalik seperti retur manual (KN-B21). PP-12 — nilainya dari hitungan yang sama dengan retur manual.
-    from services import nilai_retur_beli as _nilai
-    nilai = await _nilai.hargai([baris], po, kecuali=ret_id) if po else {
-        "items": [baris], "total_amount": subtotal, "ppn_rate": 0.0, "ppn_amount": 0.0, "grand_total": subtotal}
+    nilai = await _nilai.hargai([{
+        "product_id": task["product_id"], "sku": product.get("sku", ""), "product_name": product.get("name", task.get("product_name", "")),
+        "quantity": qty_purchase, "unit": unit, "qty_base": qty_base, "unit_base": base_unit,
+        "price": price, "price_source": asal.get("source") or "", "price_ref": asal.get("ref") or "",
+        "reason": reason or "QC reject", "condition": "rejected_qc"}], po, kecuali=ret_id)
     number = await _next_return_number((po or {}).get("entity_id", DEFAULT_ENTITY_ID))   # KP-T5 — PT dokumen (N1)
     now = now_iso()
     doc = {

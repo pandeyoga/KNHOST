@@ -15,35 +15,24 @@ _QTY = "$qty_base"   # G5-A — sudah bagian tiap sales (dikali `split` saat fak
 
 
 async def _incoming(entity_ids: List[str]) -> Dict[str, float]:
+    from services.stock_figures import po_open_base_qty
     out: Dict[str, float] = {}
     async for po in db.purchase_orders.find({"entity_id": {"$in": entity_ids}, "status": {"$in": OPEN_PO}},
                                             {"_id": 0, "items": 1}):
         for it in po.get("items") or []:
-            rem = float(it.get("quantity") or 0) - float(it.get("received_qty") or 0)
+            rem = po_open_base_qty(it)   # PP-07 — satuan stok, sama dengan Saran Beli
             if rem > 0:
                 out[it["product_id"]] = out.get(it["product_id"], 0.0) + rem
     return out
 
 
-async def _first_supplier(product_ids: List[str]) -> Dict[str, Dict[str, str]]:
-    """Pemasok pertama tiap produk untuk saran pesan ulang. G4-C R1 (U7, §5.13) — pemasok non-produk dilewati."""
-    from services import vendor_kind as _vk
-    items = [si async for si in db.supplier_items.find({"product_id": {"$in": product_ids}},
-                                                       {"_id": 0, "product_id": 1, "supplier_id": 1})]
-    sids = sorted({si.get("supplier_id") or "" for si in items} - {""})
-    names: Dict[str, str] = {}
-    lewati = set()
-    async for s in db.suppliers.find({"id": {"$in": sids}}, {"_id": 0, "id": 1, "name": 1, "vendor_kind": 1}):
-        names[s["id"]] = s.get("name", "")
-        if _vk.non_produk(s):
-            lewati.add(s["id"])
-    out: Dict[str, Dict[str, str]] = {}
-    for si in items:
-        if (si.get("supplier_id") or "") not in lewati:
-            out.setdefault(si["product_id"], {"supplier_id": si.get("supplier_id") or ""})
-    for v in out.values():
-        v["supplier"] = names.get(v["supplier_id"], "")
-    return out
+async def _first_supplier(product_ids: List[str], entity_ids: Optional[List[str]] = None) -> Dict[str, Dict[str, str]]:
+    """Pemasok tiap produk untuk saran pesan ulang: jawaban yang sama dengan Saran Beli (`pemasok_barang.untuk`, PP-07). G4-C R1 — pemasok
+    non-produk dilewati di sana."""
+    from services import pemasok_barang
+    prods = await db.products.find({"id": {"$in": list(product_ids)}}, {"_id": 0, "id": 1, "template_id": 1, "supplier_id": 1, "supplier": 1}).to_list(None)
+    hasil = await pemasok_barang.untuk(prods, (entity_ids or [""])[0] if len(entity_ids or [""]) == 1 else "")
+    return {k: {"supplier_id": v["id"], "supplier": v["name"]} for k, v in hasil.items()}
 
 
 async def demand_rows(entity_ids: List[str], line_q: Dict[str, Any], horizon_weeks: int = 6,
@@ -65,7 +54,7 @@ async def demand_rows(entity_ids: List[str], line_q: Dict[str, Any], horizon_wee
     pids = [a["_id"] for a in agg]
     from services import stock_availability as _sa   # G2-D — Tersedia yang sama dengan layar stok
     avail = await _sa.available_by_product(idx=await _sa.available_index(pids, entity_ids))
-    incoming, sup = await _incoming(entity_ids), await _first_supplier(pids)
+    incoming, sup = await _incoming(entity_ids), await _first_supplier(pids, entity_ids)
     rows = []
     for a in agg:
         base_w, rec_w = a["qty"] / WEEKS_HISTORY, a["recent"] / 4

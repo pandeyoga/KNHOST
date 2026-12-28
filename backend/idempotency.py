@@ -74,6 +74,9 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        # `/api/customers/` yang luas (CR-T1 menjaga `/api/customers/{id}` tetap di luar).
                        "/api/bank-reconciliation/", "/api/finance/posting-failures/",
                        "/api/collection-reminders", "/api/purchase-orders",
+                       # PP-07 — permintaan beli (juga jadi PO), permintaan harga dan pemenangnya, pemasok, dan biaya masuk: tekan lagi sesudah
+                       # jaringan putus = dokumen yang sama.
+                       "/api/purchase-requisitions", "/api/rfqs", "/api/suppliers", "/api/landed-costs",
                        # PY-T2 — sahkan/tolak riwayat kompensasi & penugasan PT (sahkan bisa menerbitkan masukan rapel).
                        "/api/hr/compensation/", "/api/hr/assignments/",
                        # PM-T4 — setoran titipan tunai sales: ajukan/terima/tolak/batal dikirim ulang = satu tulisan.

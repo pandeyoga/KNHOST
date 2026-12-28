@@ -22,6 +22,8 @@ import { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 import { SupplierBills, SupplierContraBons, SupplierLanded, SupplierPayments, SupplierPos, SupplierReceipts,
   SupplierReturns } from "./SupplierCardLists";
 import { Bagian, DaftarNilai } from "./daftarBagian";
+import { HARGA_BELUM } from "./hargaRetur";
+import { PILIHAN_PKP } from "./statusPkp";
 import SupplierStatementTab from "./SupplierStatementTab";   // G5-A T7 — rekening koran pemasok (E5)
 
 /**
@@ -245,7 +247,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
                 { key: "number", header: "Nomor", mobile: "title", render: (d) => <b>{d.number}</b> },
                 { key: "label", header: "Jenis", mobile: "subtitle" },
                 { key: "date", header: "Tanggal", render: (d) => fmtDate(d.date) },
-                { key: "amount", header: "Nilai", align: "right", render: (d) => money(d.amount) },
+                { key: "amount", header: "Nilai", align: "right", render: (d) => (d.harga_belum ? HARGA_BELUM : money(d.amount)) },
                 { key: "status", header: "Status", mobile: "badge", render: (d) => docStatusLabel(d.status) },
               ]} footer={dokumen.pager} />)}
             {other === "scorecard" && <SupplierScorecard supplierId={data.id} />}
@@ -280,6 +282,7 @@ function ProfilPemasok({ data }) {
   return (
     <DaftarNilai testId="supplier-360-profil" isi={[
       ["Kontak", data.pic_name], ["Telepon", data.phone], ["Email", data.email], ["Alamat", [data.address, data.city].filter(Boolean).join(", ")], ["NPWP", data.npwp],
+      ["Status PKP", PILIHAN_PKP.find((p) => p.value === (data.status_pkp || ""))?.label],
       ["Jenis barang", data.goods_type], ["Termin bayar", data.payment_term_code || fin.payment_term_code],
       ["Lama kirim", `${fin.lead_time_days || data.lead_time_days || 0} hari${fin.avg_lead_time_days != null ? `, kenyataannya rata-rata ${fin.avg_lead_time_days} hari` : ""}`],
       fin.rating != null && ["Penilaian", `${fin.rating} dari 5`], data.notes && ["Catatan", data.notes],
@@ -294,7 +297,7 @@ function PriceHistory({ history }) {
     <Bagian judul="Riwayat harga dari PO" testId="supplier-360-price-history">
       <ResponsiveTable testId="supplier-360-price-history-table" what="barang" rows={history} rowKey="product_id" columns={[
         { key: "product_name", header: "Barang", mobile: "title", lebar: 260, render: (h) => <b>{h.product_name}</b> },
-        { key: "last_price", header: "Harga terakhir", align: "right", render: (h) => money(h.last_price) },
+        { key: "last_price", header: "Harga terakhir", align: "right", render: (h) => <>{money(h.last_price)}{h.last_price_unit && <span className="ml-1 text-fs-12 text-kn-text-2">/ {h.last_price_unit}</span>}</> },
         { key: "entries", header: "Sebelumnya", lebar: 420, render: (h) => h.entries.slice(1, 5).map((e) => `${money(e.price)} (${fmtDate(e.date)})`).join(", ") || "—" },
       ]} />
     </Bagian>

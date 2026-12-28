@@ -16,6 +16,7 @@ import apiErrorText from "../../utils/apiError";
 import { BELUM_BERUBAH } from "../../utils/simpanUsang";
 import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { useSaatBuka } from "../../hooks/useSaatBuka";
+import useIntentKey from "../../hooks/useIntentKey";
 import FormModal from "../../components/FormModal";
 import { isGroupEntityPartner } from "../../components/GroupEntityBadge";
 import KNSelect from "../../components/KNSelect";
@@ -70,6 +71,7 @@ const Lipat = ({ judul, testId, children }) => (
 /** `target` = baris yang diubah; null = pemasok baru. `onSaved(pesan)` sesudah tersimpan. */
 export default function SupplierFormModal({ open, target = null, selectedEntity, entities = [], terms = [], onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY_FORM);
+  const niat = useIntentKey("pemasok");   // tekan lagi sesudah jaringan putus = pemasok yang sama
   const [tried, setTried] = useState(false);   // G0-08 — galat blok alamat tampil setelah Simpan ditekan
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,7 +128,8 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
         await axios.patch(`${API}/suppliers/${editId}`, { data: isi, dilihat });
         onSaved?.(`Data ${form.name} disimpan.`);
       } else {
-        const res = await axios.post(`${API}/suppliers`, { ...badan(form), ...(sama ? { sama_dengan: sama.id, kode_singkat: "" } : {}) });
+        const isi = { ...badan(form), ...(sama ? { sama_dengan: sama.id, kode_singkat: "" } : {}) };
+        const res = await niat.send(isi, (kunci) => axios.post(`${API}/suppliers`, isi, { headers: { "Idempotency-Key": kunci } }));
         onSaved?.(`${res.data.name} (${res.data.code}) ditambahkan.`);
       }
     } catch (e) {

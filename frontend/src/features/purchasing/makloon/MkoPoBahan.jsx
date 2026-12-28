@@ -9,7 +9,7 @@ import { Link2, ShoppingCart } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
-import { formatDate, formatQty, isMasked } from "../../../utils/formatters";
+import { formatDate, formatDecimal, formatQty, isMasked } from "../../../utils/formatters";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
@@ -102,8 +102,8 @@ function TautkanModal({ order, calon, onClose, onDone }) {
 function PoBahanModal({ order, isian: semula, onClose, onDone }) {
   const tertutup = !semula;   // tidak tampil untuk akun ini
   const isian = semula || {};
-  const [f, setF] = useState({ supplier_id: isian.supplier_id || "", supplier_name: isian.supplier_name || "",
-    material_price: isMasked(isian.material_price) ? isian.material_price : Number(isian.material_price) ? teksBaku(isian.material_price) : "",
+  const hargaAwal = isMasked(isian.material_price) ? isian.material_price : Number(isian.material_price) ? teksBaku(isian.material_price) : "";
+  const [f, setF] = useState({ supplier_id: isian.supplier_id || "", supplier_name: isian.supplier_name || "", material_price: hargaAwal,
     expected_delivery_date: isian.expected_delivery_date || "" });
   const [pemasok, setPemasok] = useState([]);
   const [sibuk, setSibuk] = useState(false);
@@ -134,11 +134,13 @@ function PoBahanModal({ order, isian: semula, onClose, onDone }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <Isian label="Pemasok" className="sm:col-span-2">
           <KNSelect data-testid="mko-po-bahan-pemasok" className="field" value={f.supplier_id} placeholder={tertutup ? "Pemasok semula" : "Pilih pemasok"} searchable options={pilihan}
-            onValueChange={(v) => setF((x) => ({ ...x, supplier_id: v, supplier_name: pilihan.find((s) => s.value === v)?.label || "" }))} />
+            onValueChange={(v) => setF((x) => ({ ...x, supplier_id: v, supplier_name: pilihan.find((s) => s.value === v)?.label || "",
+              // Harga dari catatan pemasok semula tidak ikut ke pemasok lain; dikosongkan = dicari server dari pemasok barunya.
+              ...(isian.sumber_harga && x.material_price === hargaAwal ? { material_price: v === isian.supplier_id ? hargaAwal : "" } : isian.sumber_harga && !x.material_price && v === isian.supplier_id ? { material_price: hargaAwal } : {}) }))} />
         </Isian>
         <Isian label={`Harga beli per ${order.material_unit}`}>
           <MoneyInput testId="mko-po-bahan-harga" value={f.material_price} onChange={(v) => setF((x) => ({ ...x, material_price: v }))}
-            hint={tertutup ? "Kosong = memakai harga semula" : "Kosong = memakai kontrak atau harga terakhir pemasoknya"} />
+            hint={tertutup ? "Kosong = memakai harga semula" : Number(isian.diskon) > 0 && f.material_price === hargaAwal ? `Diskon ${formatDecimal(isian.diskon)}% dari sumber harganya ikut, selama harganya tidak diubah` : "Kosong = memakai kontrak atau harga terakhir pemasoknya"} />
         </Isian>
         <Isian label="Perkiraan datang"><KNDatePicker data-testid="mko-po-bahan-datang" value={f.expected_delivery_date} onChange={(v) => setF((x) => ({ ...x, expected_delivery_date: v }))} /></Isian>
       </div>

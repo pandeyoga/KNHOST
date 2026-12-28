@@ -122,13 +122,13 @@ async def test_po_dari_pr_dan_rfq_menjalankan_dua_jenjang(klien, kepala_admin, d
     await _aturan("purchase_order", (25 * JT, [orang["satu"]]), (50 * JT, [orang["dua"]]))
     w = await _pemasok(db, d, harga=48000)
     pr = await _pr(klien, kepala_admin, d, (w["v"], 1500))
-    r = await klien.post(f"/api/purchase-requisitions/{pr['id']}/realize-po", headers=kepala_admin, json={"supplier_id": d["sup"], "warehouse_id": d["wh"]})
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin, json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": d["sup"], "warehouse_id": d["wh"]})
     assert r.status_code == 200, r.text
     dari_pr = r.json()["po"]
     from services import rfq_service
     dari_rfq = await rfq_service._create_po_from_lines(   # noqa: SLF001
         d["sup"], [{"product_id": w["v"], "sku": "X", "product_name": "Kain", "quantity": 1500, "unit": "yard", "price": 48000}], KSC,
-        await db.warehouses.find_one({"id": d["wh"]}, {"_id": 0}), {"id": "u", "name": "Uji"}, {"id": "rfq_x", "rfq_number": "RFQ-X"})
+        {"warehouse": await db.warehouses.find_one({"id": d["wh"]}, {"_id": 0}), "site_id": "", "site_name": ""}, {"id": "u", "name": "Uji"}, {"id": "rfq_x", "rfq_number": "RFQ-X"}, isi={"route_reason": "uji"})
     for po in (dari_pr, dari_rfq):
         assert (po["status"], [x["level"] for x in po["approval_chain"]], po["approval_level_current"], po["approval_levels_total"]) == ("waiting_approval", [1, 2], 1, 2)
         r = await klien.post(f"/api/purchase-orders/{po['id']}/approve", headers=orang["h_a"])

@@ -96,7 +96,7 @@ async def test_po_tanpa_id_pemasok_dibandingkan_namanya(a, b, boleh):
 @pytest.mark.parametrize("bawaan,tanda,total", [("included", {}, 1_000_000), ("excluded", {}, 1_110_000), ("excluded", {"price_includes_ppn": True}, 1_000_000)])
 async def test_dasar_ppn_yang_tidak_tercatat_ikut_pengaturan_pt(d, db, bawaan, tanda, total):
     """PO tanpa tanda dasar PPN dibaca menurut pengaturan PT-nya, di form dan di tagihannya; harganya tetap cocok dengan PO-nya."""
-    p = await po(d, qty=100, **tanda)
+    p = await po(d, qty=100, termasuk_ppn=bool(tanda), **tanda)   # PPN-nya dihitung dengan dasar yang ditandainya
     await db.purchase_orders.update_one({"id": p["id"]}, {"$unset": {"ppn_mode": "", "nilai_tanpa_ppn": ""}})
     await _atur("tax.ppn_mode", bawaan)
     try:

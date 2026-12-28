@@ -123,23 +123,16 @@ def _variance_pct(actual: float, base: float) -> float:
 
 def harga_pembanding(po: Dict[str, Any], *, product_id: str = "", line_id: str = "") -> float:
     """PP-12 (PG-517) — harga PO per satuan sesudah diskon dan SEBELUM PPN, pembanding harga di faktur. PO lama yang harganya termasuk PPN
-    dinilai termasuk PPN saat barangnya diterima (`po_pricing`, sebelum tanda `nilai_tanpa_ppn`): PPN-nya dikeluarkan di sini saja,
-    nilai barangnya tidak berubah."""
+    dinilai termasuk PPN saat barangnya diterima (`po_pricing.barang_termasuk_ppn`): PPN-nya dikeluarkan di sini saja, nilai barangnya
+    tidak berubah."""
     from services.po_pricing import po_line_net_unit_price
-    return round(po_line_net_unit_price(po, product_id=product_id, line_id=line_id) * _ppn_po_lama(po), 4)
-
-
-def _ppn_po_lama(po: Dict[str, Any]) -> float:
-    """Bagian harga PO lama yang bukan PPN; 1 bila PPN-nya memang tidak di dalam harga atau sudah dikeluarkan `po_pricing`."""
-    ppn, total = float(po.get("ppn_amount") or 0), float(po.get("grand_total") or 0)
-    lama = po.get("ppn_mode") == "included" and not po.get("nilai_tanpa_ppn") and 0 < ppn < total
-    return (total - ppn) / total if lama else 1.0
+    return po_line_net_unit_price({**po, "nilai_tanpa_ppn": True}, product_id=product_id, line_id=line_id)
 
 
 def faktor_dasar_po(po: Dict[str, Any]) -> float:
     """Pengali harga baris (sesudah diskon barisnya) menjadi harga pembanding, bila barisnya ditulis dengan dasar yang sama dengan PO-nya."""
-    from services.po_pricing import bagian_tanpa_ppn
-    return (1 - float(po.get("order_discount_percent") or 0) / 100.0) * bagian_tanpa_ppn(po) * _ppn_po_lama(po)
+    from services.po_pricing import tanpa_ppn
+    return (1 - float(po.get("order_discount_percent") or 0) / 100.0) * tanpa_ppn(po)
 
 
 def selisih_harga(po: Dict[str, Any], it: Dict[str, Any], lk: str, faktor: float, faktor_po: float = 1.0) -> tuple:
@@ -579,7 +572,7 @@ async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
     beserta PPN itu (`ppn_di_barang`), bukan menyisakannya seolah selisih harga."""
     if not bill.get("po_id") or bill.get("bill_type") in ("campaign_expense", "makloon_service"):
         return {}
-    from services.po_pricing import KOLOM, po_line_net_unit_price
+    from services.po_pricing import KOLOM, barang_termasuk_ppn, po_line_net_unit_price, tanpa_ppn
     bagi, per_po = bagi_per_po(bill), []
     for pid in po_tagihan(bill):
         po = await db.purchase_orders.find_one({"id": pid}, {**KOLOM, "grand_total": 1})
@@ -588,7 +581,7 @@ async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
         nilai = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)
                           * po_line_net_unit_price(po, product_id=it.get("product_id") or "", line_id=it.get("po_line_id") or "")
                           for it in baris_po(bill, pid)), 2)
-        ppn = round(nilai * (1 - _ppn_po_lama(po)), 2) if float(bill.get("ppn_amount") or 0) > 0 else 0.0
+        ppn = round(nilai * (1 - tanpa_ppn(po)), 2) if barang_termasuk_ppn(po) and float(bill.get("ppn_amount") or 0) > 0 else 0.0
         per_po.append({"po_id": pid, "grir_amount": nilai, "net_amount": bagi[pid]["neto"], "price_variance_amount": round(bagi[pid]["neto"] - nilai + ppn, 2),
                        **({"ppn_di_barang": ppn} if ppn else {})})
 
