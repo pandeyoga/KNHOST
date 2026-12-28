@@ -61,11 +61,22 @@ class ContraBonPayIn(BaseModel):
     paid_at: str = ""
     bank_line_id: str = ""        # diisi bila pembayaran lahir dari baris mutasi bank (G-8)
     notes: str = ""
+    # PP-13 (PG-519) — sama dengan bayar tagihan langsung: kosong = usulan server, lebih kecil dari usulan → alasan wajib
+    potongan_uang_muka: Optional[MoneyDecimal] = Field(None, ge=0)
+    potongan_nota_debit: Optional[MoneyDecimal] = Field(None, ge=0)
+    alasan_potongan: str = ""
 
 
 class ContraBonNoteIn(BaseModel):
     reason_code: str = ""
     note: str = ""
+
+
+class ContraBonMutasiIn(ContraBonNoteIn):
+    """Bayar kontrabon dari baris mutasi bank: nominalnya milik mutasi, potongannya boleh dipilih (PP-13)."""
+    potongan_uang_muka: Optional[MoneyDecimal] = Field(None, ge=0)
+    potongan_nota_debit: Optional[MoneyDecimal] = Field(None, ge=0)
+    alasan_potongan: str = ""
 
 
 class InvoiceExchangeIn(BaseModel):

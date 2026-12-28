@@ -1030,7 +1030,8 @@ async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str
     task = await db.wms_tasks.find_one({"id": ln["target"]["task_id"]}, {"_id": 0})
     po = await db.purchase_orders.find_one({"id": task.get("po_id")}, {"_id": 0, "entity_id": 1, "supplier_id": 1,
                                                                        "supplier_name": 1}) or {}
-    product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
+    from services.receiving_uom_service import barang_tugas
+    product = await barang_tugas(task)
     res = await create_counted_roll(
         task=task, product=product, owner_entity_id=po.get("entity_id") or task.get("entity_id"), actor=actor,
         length=body.length, length_unit=(body.length_unit or "").strip() or task.get("unit") or "",

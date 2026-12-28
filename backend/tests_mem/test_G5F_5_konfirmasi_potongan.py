@@ -72,9 +72,9 @@ async def _tagihan(db, bid, sup, total):
     return b
 
 
-async def _kartu(klien, h, bid, amount):
+async def _kartu(klien, h, bid, amount, **isi):
     r = await klien.post(TOOL, headers=h, json={"action": "vendor_bill_pay", "user_request": "uji G5F5", "session_id": "",
-                                                "args": {"bill_id": bid, "amount": amount, "bank_account_id": REK}})
+                                                "args": {"bill_id": bid, "amount": amount, "bank_account_id": REK, **isi}})
     assert r.status_code == 200, r.text
     return r.json()["card"]
 
@@ -109,7 +109,7 @@ async def test_G5F_5_U3_uang_muka_berubah_kartu_basi(klien, kepala_admin, db, si
     await siap["ump"]("sup_g5f5b", JT)
     await _tagihan(db, "vb_g5f5b1", "sup_g5f5b", 800_000)
     await _tagihan(db, "vb_g5f5b2", "sup_g5f5b", 700_000)
-    k = await _kartu(klien, siap["h_fin"], "vb_g5f5b1", 300_000)   # usulan 500.000
+    k = await _kartu(klien, siap["h_fin"], "vb_g5f5b1", 300_000, alasan_potongan="sebagian tunai")   # PP-13: usulan 800.000, dipotong 500.000
     assert {x["label"]: x for x in k["plan"]["rows"]}["Dipotong uang muka"]["after"].startswith("Rp")
     r = await klien.post("/api/vendor-bills/vb_g5f5b2/pay", headers={**kepala_admin, "Idempotency-Key": "g5f5-b2"},
                          json={"amount": 0, "paid_at": HARI_INI, "bank_account_id": REK})   # memakai 700.000

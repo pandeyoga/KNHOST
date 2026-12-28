@@ -122,7 +122,7 @@ async def bayar_pemasok(lc: LatihCtx, p: Peserta) -> Dict[str, Any]:
     me = await lc.peserta_user(p)
     await me.post(f"/vendor-bills/{tg['tagihan_id']}/pay", {
         "amount": tg["total"], "method": "transfer", "bank_account_id": bank["id"],
-        "notes": f"Bayar {tg['tagihan']} — Latihan {p.kode}"}, entity=KSC)
+        "alasan_potongan": "latihan bayar penuh lewat bank", "notes": f"Bayar {tg['tagihan']} — Latihan {p.kode}"}, entity=KSC)
     vb = await db.vendor_bills.find_one({"id": tg["tagihan_id"]}, {"_id": 0})
     pay = next((x for x in reversed(vb.get("payments") or []) if x.get("cash_txn_id")), None)
     if not pay:

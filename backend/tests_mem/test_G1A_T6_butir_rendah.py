@@ -112,8 +112,8 @@ def _hari(n: int) -> str:
 
 async def test_G1A_T6b_hutang_jatuh_tempo_memuat_tagihan_tanpa_po(klien, db, kepala_admin):
     """Tagihan pemasok tanpa PO (kampanye, jasa makloon, biaya masuk) yang lewat / ≤ 7 hari jatuh tempo tampil di antrean
-    "Hutang supplier jatuh tempo" (FIXTURE tagihan & PO). PO yang sudah bertagihan tidak tampil dua kali; PO tanpa tagihan
-    tetap tampil (perilaku lama)."""
+    "Hutang supplier jatuh tempo" (FIXTURE tagihan & PO). PO yang sudah bertagihan tidak tampil dua kali. PP-22 (PG-1122) — PO tanpa
+    tagihan tampil hanya sebesar barang yang sudah diterima; yang barangnya belum datang bukan hutang."""
     def _tagihan(bid, total, due, po_id=None, paid=0.0):
         return {"id": bid, "bill_number": f"VB-{bid[-5:].upper()}", "entity_id": "ent_ksc", "supplier_id": "sup_g1a6b",
                 "supplier_name": "Pemasok G1A6b", "status": "posted", "grand_total": float(total),
@@ -130,11 +130,17 @@ async def test_G1A_T6b_hutang_jatuh_tempo_memuat_tagihan_tanpa_po(klien, db, kep
          "amount_paid": 0, "payment_status": "unpaid", "entity_id": "ent_ksc", "created_at": now_iso()},
         {"id": "po_g1a6b_tanpa_tagihan", "po_number": "PO-G1A6B-2", "supplier_name": "Pemasok G1A6b",
          "supplier_id": "sup_g1a6b", "status": "receiving", "payment_due_date": _hari(2), "grand_total": 500_000,
+         "items": [{"line_id": "L1", "product_id": "prd_g1a6b", "product_name": "Kain G1A6b", "unit": "meter", "quantity": 50, "price": 10_000, "received_qty": 20}],
+         "amount_paid": 0, "payment_status": "unpaid", "entity_id": "ent_ksc", "created_at": now_iso()},
+        {"id": "po_g1a6b_belum_datang", "po_number": "PO-G1A6B-3", "supplier_name": "Pemasok G1A6b",
+         "supplier_id": "sup_g1a6b", "status": "pending", "payment_due_date": _hari(-4), "grand_total": 700_000,
+         "items": [{"line_id": "L1", "product_id": "prd_g1a6b", "product_name": "Kain G1A6b", "unit": "meter", "quantity": 70, "price": 10_000, "received_qty": 0}],
          "amount_paid": 0, "payment_status": "unpaid", "entity_id": "ent_ksc", "created_at": now_iso()}])
     fin = (await klien.get("/api/finance/desk", headers=kepala_admin)).json()["queues"]
     rows = {r["ref_id"]: r for q in fin if q["id"] == "hutang_jatuh_tempo" for r in q["rows"]}
     assert "vb_g1a6b_tanpa_po" in rows and "po_g1a6b_tanpa_tagihan" in rows, sorted(rows)
-    assert not {"vb_g1a6b_jauh", "vb_g1a6b_lunas", "po_g1a6b_bertagihan"} & set(rows), sorted(rows)
+    assert not {"vb_g1a6b_jauh", "vb_g1a6b_lunas", "po_g1a6b_bertagihan", "po_g1a6b_belum_datang"} & set(rows), sorted(rows)
+    assert rows["po_g1a6b_tanpa_tagihan"]["value"] == 200_000   # 20 dari 50 yang sudah datang
     b = rows["vb_g1a6b_tanpa_po"]
     assert (b["ref_type"], b["number"], b["value"], b["age_kind"], b["entity_id"]) == (
         "vendor_bill", "VB-PA_PO", 750_000, "overdue", "ent_ksc"), b

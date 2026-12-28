@@ -323,11 +323,15 @@ async def _harga_beli(od_id: str, n: Dict[str, Any]) -> Tuple[Optional[float], L
     """(harga neto per satuan dasar, PO-nya, sudah ada yang diterima). Beberapa PO → rata-rata tertimbang jumlah yang diterima
     dan tidak dikembalikan (belum ada yang diterima: jumlah yang masih berlaku). Hitungan harganya sama dengan nilai persediaan
     saat diterima."""
+    from services.po_persetujuan import po_berlaku
     from services.po_pricing import po_line_net_unit_price
     from services.pr_sourcing_service import jumlah_berlaku
     baris: List[Tuple[Dict[str, Any], float, float, float]] = []
     async for po in db.purchase_orders.find({**ful.milik_pesanan(od_id), "status": {"$nin": list(ful.PO_DEAD)}, "items.product_id": n["product_id"]}, {"_id": 0}):
-        it = next(i for i in po["items"] if i.get("product_id") == n["product_id"])
+        po = po_berlaku(po)
+        it = next((i for i in po["items"] if i.get("product_id") == n["product_id"]), None)
+        if not it:   # baru diminta di perubahan PO yang belum disetujui
+            continue
         qty = float(it.get("quantity") or 0)
         per = float(it.get("quantity_base") or 0) / qty if qty and it.get("quantity_base") else 1.0
         harga = po_line_net_unit_price(po, product_id=n["product_id"]) / per

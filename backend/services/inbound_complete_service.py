@@ -170,7 +170,8 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         default_grade = (payload.grade if payload else "") or _grade_or_400(task.get("grade"), "A")
 
         # Fase 8 (Catch-weight) — roll length dlm BASE unit (meter) + weight_kg AKTUAL.
-        product_doc = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
+        from services.receiving_uom_service import barang_tugas
+        product_doc = await barang_tugas(task)   # PP-11 — isi satuannya menurut PO-nya, bukan isi hari ini
         gr_base_unit = product_doc.get("base_unit", "meter")
         gr_task_unit = task.get("unit", "meter")
         from services.uom_service import load_fixed_factors, resolve_roll_measures

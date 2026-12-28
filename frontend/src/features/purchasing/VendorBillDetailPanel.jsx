@@ -4,8 +4,8 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { aksiTagihan } from "./aksiTagihan";
 import { askBillCancel, askBillReject, confirmBillApprove } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
-import { X, CheckCircle2, AlertTriangle, Wallet, Send, XCircle, Ban } from "lucide-react";
-import { formatCurrency, formatQty, formatDecimal } from "../../utils/formatters";
+import { CalendarClock, X, CheckCircle2, AlertTriangle, Wallet, Send, XCircle, Ban } from "lucide-react";
+import { formatCurrency, formatDate, formatQty, formatDecimal } from "../../utils/formatters";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import DocRefsPanel from "../documents/trace/DocRefsPanel";
 import GrnDocVariance from "./GrnDocVariance";
@@ -18,6 +18,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { Angka, KakiTotal } from "../finance/tabelUang";
 // MN-T3 — bayar lewat SATU form "Bayar pemasok" (form bayar di panel ini dihapus).
 import PaySupplierModal from "../finance/payments/PaySupplierModal";
+import JatuhTempoModal from "./JatuhTempoModal";   // PP-22
 import { isZeroMetric } from "../../components/ListPageParts";
 import { JournalStatusBar } from "../../components/JournalStatusBadge";   // PK-18 — status jurnal tagihan
 import { BudgetCheckNotice } from "../../components/BudgetCheckNotice";   // PK-39 — tagihan tanpa PO
@@ -46,6 +47,7 @@ const keterangan = (bill, biaya) => [bill.supplier_name,
 
 export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "", currentUser, onClose, onAction, onError, onBasi, onOpenDocument }) {
   const [payOpen, setPayOpen] = useState(false);
+  const [tempoOpen, setTempoOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [warn, setWarn] = useState("");
   // PK-12 — aksi alur tagihan: satu niat per aksi = satu Idempotency-Key (klik ganda / kirim ulang = satu efek).
@@ -137,6 +139,14 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
             <Card label="Sisa Hutang" value={["posted", "paid"].includes(bill.status) ? formatCurrency(fin.outstanding) : "— (belum hutang)"}
               testId="vb-fin-outstanding" tone="text-kn-danger-text" />
             <Card label="PPN Masukan" value={formatCurrency(bill.ppn_amount)} testId="vb-fin-ppn" />
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-13" data-testid="vb-due">
+            <span className="text-kn-text-2">Jatuh tempo</span>
+            <b className="tabular-nums" data-testid="vb-due-tampil">{bill.due_date ? formatDate(bill.due_date) : "menurut termin pemasok"}</b>
+            {canUpdate && (["draft", "pending_approval", "awaiting_invoice"].includes(bill.status) || (bill.status === "posted" && Number(fin.outstanding) > 0.01)) && (
+              <button type="button" className="link-button inline-flex items-center gap-1" data-testid="vb-due-ubah" onClick={() => setTempoOpen(true)}>
+                <CalendarClock size={12} aria-hidden="true" /> Ganti</button>
+            )}
           </div>
           <PriceVarianceRow bill={bill} />
 
@@ -236,6 +246,9 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
           {bill.status === "cancelled" && <span className="text-fs-12 text-kn-text-2">Bill dibatalkan.</span>}
         </div>
       </div>
+      {tempoOpen && (
+        <JatuhTempoModal bill={bill} onClose={() => setTempoOpen(false)} onSaved={(data) => { setTempoOpen(false); onAction?.("jatuh_tempo", data); }} />
+      )}
       {payOpen && (
         <PaySupplierModal target={{ type: "vendor_bill", id: bill.id }} onClose={() => setPayOpen(false)}
           onPaid={(data) => { setPayOpen(false); if (data?.warning) setWarn(data.warning); onAction?.("pay", data); }} />

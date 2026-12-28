@@ -102,6 +102,8 @@ async def test_hutang_jatuh_tempo_membawa_pt_dan_tanggal(klien, db, kepala_admin
     await db.purchase_orders.insert_one({
         "id": "po_meja1", "po_number": "PO-MEJA1", "supplier_name": "Pemasok M", "supplier_id": "sup_m", "status": "receiving",
         "payment_due_date": "2026-11-10", "grand_total": 900000, "amount_paid": 0, "payment_status": "unpaid",
+        # PP-22 (PG-1122) — PO tanpa tagihan tampil bila barangnya sudah datang.
+        "items": [{"line_id": "L1", "product_id": "prd_meja1", "product_name": "Kain M", "unit": "meter", "quantity": 90, "price": 10000, "received_qty": 90}],
         "entity_id": "ent_ksc", "created_at": now_iso()})
     fin = (await klien.get("/api/finance/desk", headers=kepala_admin)).json()["queues"]
     row = next(x for q in fin if q["id"] == "hutang_jatuh_tempo" for x in q["rows"] if x["ref_id"] == "po_meja1")

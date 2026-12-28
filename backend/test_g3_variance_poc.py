@@ -666,7 +666,7 @@ def main() -> int:  # noqa: C901 — POC memang panjang & berurutan
                                params={"kind": "vendor_bill", "target_id": bill["id"]}).json()
             return acc[0]["id"] if isinstance(acc, list) and acc else ""
         rb = requests.post(f"{BASE}/vendor-bills/{b1['id']}/pay", headers=H(admin), timeout=60,
-                           json={"amount": amt1, "cash_type": "kas_besar", "method": "transfer",
+                           json={"amount": amt1, "cash_type": "kas_besar", "method": "transfer", "alasan_potongan": "uji bayar tunai",
                                  "bank_account_id": _rek(b1)})
         jb = rb.json() if rb.status_code == 200 else {}
         dec_ap = jb.get("variance_decision") or {}
@@ -688,7 +688,7 @@ def main() -> int:  # noqa: C901 — POC memang panjang & berurutan
            r_over.text[:110])
         gl_um_b = gl_balance("1-1400")
         r_adv = requests.post(f"{BASE}/vendor-bills/{b2['id']}/pay", headers=H(admin), timeout=60,
-                              json={"amount": round(float(b2["grand_total"]) + 50000, 2),
+                              json={"amount": round(float(b2["grand_total"]) + 50000, 2), "alasan_potongan": "uji bayar tunai",
                                     "cash_type": "kas_besar", "method": "transfer",
                                     "bank_account_id": _rek(b2),
                                     "variance": {"kind": "ap_advance",

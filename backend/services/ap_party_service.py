@@ -95,6 +95,7 @@ def _bill_row(item: Dict[str, Any], holder: Optional[Dict[str, Any]],
         "grand_total": fin["grand_total"], "amount_paid": fin["amount_paid"], "outstanding": fin["outstanding"],
         "status": b.get("status", ""), "contra_bon": holder,
         "ap_ledger": _vk.ledger_tagihan(b), "bill_type": b.get("bill_type", ""),   # G4-C T8 — jenis hutang
+        "jenis": item["jenis"],   # PP-22 — `biaya_masuk` dibayar di voucher Biaya Masuk-nya
     }
 
 
@@ -162,9 +163,10 @@ async def supplier_rows(scope_q: Dict[str, Any], ump_ledgers: Tuple[str, ...] = 
         b = it["bill"]
         sid = b.get("supplier_id") or ""
         eid = b.get("entity_id") or ""
+        kunci = (sid or f"nama:{b.get('supplier_name') or ''}", eid)   # PP-22 — penyedia biaya masuk yang belum terdaftar: per namanya
         sen = to_cents(it["fin"]["outstanding"])
         bucket = ap_aging_bucket(it["days"], batas)
-        r = rows.setdefault((sid, eid), {
+        r = rows.setdefault(kunci, {
             "supplier_id": sid, "supplier_name": b.get("supplier_name") or "—", "entity_id": eid,
             "bill_count": 0, "_sen": 0, "_aging": {k: 0 for k in AP_AGING_KEYS}, "_overdue": 0,
             "nearest_due": "", "max_days_past_due": 0, "held_count": 0, "_held": 0})
@@ -194,14 +196,15 @@ async def supplier_rows(scope_q: Dict[str, Any], ump_ledgers: Tuple[str, ...] = 
     supplier_count = len({s for s, _ in rows})
     rows.update(tambahan)
     names = await _pt_names(sorted({e for _, e in rows}))
-    sids = sorted({s for s, _ in rows if s})
+    sids = sorted({s for s, _ in rows if s and not s.startswith("nama:")})
     nama_kini = {s["id"]: s.get("name") or "" async for s in db.suppliers.find({"id": {"$in": sorted(
         {s for s, _ in tambahan})}}, {"_id": 0, "id": 1, "name": 1})} if tambahan else {}
     kind = {s["id"]: _vk.jenis(s) async for s in db.suppliers.find({"id": {"$in": sids}},
                                                                      {"_id": 0, "id": 1, "vendor_kind": 1})}
     out: List[Dict[str, Any]] = []
     tot_adv = tot_dn = 0
-    for (sid, eid), r in rows.items():
+    for (kunci, eid), r in rows.items():
+        sid = r["supplier_id"]
         kosong = {"advance": 0.0, "debit_notes": 0.0, "advance_count": 0, "debit_note_count": 0}
         cr = await _credits(sid, eid) if sid else kosong
         tot_adv += to_cents(cr["advance"])
@@ -250,8 +253,8 @@ async def supplier_detail(supplier_id: str, scope_ids: List[str], scope_q: Dict[
     from services.ap_payment_service import cb_payable_statuses
     from services import report_basis as rb
     from services.vendor_bill_service import AP_AGING_KEYS, ap_aging_labels, batas_umur_hutang, open_payables
-    sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1,
-                                                            "payment_term_code": 1, "status": 1})
+    kolom = {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1, "payment_term_code": 1, "status": 1}
+    sup = await db.suppliers.find_one({"id": supplier_id}, kolom) or await db.makloons.find_one({"id": supplier_id}, kolom)   # PP-22 — mitra juga
     if not sup:
         return None
     items = await open_payables({**(scope_q or {}), "supplier_id": supplier_id})
@@ -306,7 +309,7 @@ async def supplier_detail(supplier_id: str, scope_ids: List[str], scope_q: Dict[
             "outstanding": from_cents(sen), "bill_count": len(bills),
             "aging": {k: from_cents(v) for k, v in aging.items()},
             "overdue": from_cents(sum(v for k, v in aging.items() if k != "not_due")),
-            "payable_direct": from_cents(sum(to_cents(b["outstanding"]) for b in bills if not b["contra_bon"])),
+            "payable_direct": from_cents(sum(to_cents(b["outstanding"]) for b in bills if not b["contra_bon"] and b["jenis"] == "tagihan")),
             "held": from_cents(sum(to_cents(b["outstanding"]) for b in bills if b["contra_bon"])),
             "credits": from_cents(sum(to_cents(c.get("amount")) for c in credits)),
         },

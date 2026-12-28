@@ -404,6 +404,9 @@ STATIK=(
   # PP-12 — INV-ISI-TAGIHAN-01. Cara mencatat tagihan yang baru (foto, Tanya KN, impor) tidak boleh punya pemeriksaan sendiri.
   "guard:isi_tagihan SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_isi_tagihan.py --self-test"
   "guard:isi_tagihan (INV-ISI-TAGIHAN-01, isi tagihan pemasok satu pemeriksa)|python scripts/guardrails/verify_isi_tagihan.py"
+  # PP-22 — INV-HUTANG-01. Layar atau laporan baru tidak boleh punya hitungan hutang, nota debit, atau harga PO sendiri.
+  "guard:hutang_terbuka SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_hutang_terbuka.py --self-test"
+  "guard:hutang_terbuka (INV-HUTANG-01, satu daftar hutang + potongan + harga PO sah)|python scripts/guardrails/verify_hutang_terbuka.py"
   "guard:akun_hutang_satu_pintu SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py --self-test"
   "guard:akun_hutang_satu_pintu (INV-HB-01, akun hutang lewat satu pembantu)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py"
   # G6-D (kartu pihak Bagian 4, E8) — INV-PIHAK-01. Setiap jenis jurnal di pemanggil pintu posting terklasifikasi di

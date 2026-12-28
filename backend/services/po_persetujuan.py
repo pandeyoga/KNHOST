@@ -74,6 +74,60 @@ def potret_berlaku(po: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return lama if lama.get("status_before") else None
 
 
+#: Dicatat dari kenyataan (penerimaan, retur) atau penanda baris, jadi tidak ikut mundur bersama isi PO-nya.
+KENYATAAN = ("received_qty", "received_rolls", "returned_qty", "replaced_qty", "line_id")
+
+
+def po_berlaku(po: Dict[str, Any]) -> Dict[str, Any]:
+    """PP-11 — PO dengan isi yang SAH: harga, diskon, PPN, dan isi satuannya yang terakhir disetujui, bersama jumlah diterima dan diretur
+    sampai sekarang. Dipakai menilai barang masuk, tagihan, dan retur; perubahan yang masih menunggu persetujuan belum berlaku. PO yang
+    belum pernah berlaku (persetujuan pertamanya) dibaca apa adanya."""
+    if not po or po.get("status") != MENUNGGU or po.get("isi_sah"):
+        return po
+    kini = {i.get("product_id"): i for i in po.get("items") or []}
+    isi = po.get("isi_berlaku")
+    if not isi:   # perubahan dari sebelum isinya disimpan utuh: harga dan diskonnya dari potret ringkas di riwayat revisinya
+        lama = potret_berlaku(po)
+        if not lama:
+            return po
+        per_sku = {i.get("sku"): i for i in po.get("items") or []}
+        isi = {**{k: lama[k] for k in ("supplier_id", "supplier_name", "price_includes_ppn", "ppn_mode", "order_discount_percent") if k in lama},
+               "items": [{**{k: v for k, v in per_sku[b["sku"]].items() if k != "line_total"}, **{k: b[k] for k in ("quantity", "unit", "price", "discount_percent")
+                                                                                                  if b.get(k) is not None}}
+                         for b in lama.get("items") or [] if b.get("sku") in per_sku]}
+    items = [{**{k: v for k, v in i.items() if k not in KENYATAAN or k == "line_id"},
+              **{k: kini[i["product_id"]][k] for k in KENYATAAN if k in kini.get(i.get("product_id"), {})}} for i in isi.get("items") or []]
+    ada = {i.get("product_id") for i in items}
+    # Barang yang hanya ada di perubahannya tetapi telanjur datang tetap terbaca, sama dengan sesudah perubahannya ditolak.
+    items += [i for p, i in kini.items() if p not in ada and float(i.get("received_qty") or 0) > 0]
+    return {**{k: v for k, v in po.items() if k != "isi_berlaku"}, **{k: v for k, v in isi.items() if k != "items"}, "items": items, "isi_sah": True}
+
+
+def harga_berganti_sesudah_datang(po: Dict[str, Any]) -> str:
+    """PP-11 — perubahan yang menunggu mengganti harga bersih barang yang SUDAH DITERIMA → sebabnya, atau "". Barang yang sudah masuk gudang
+    terkunci harganya (`po_amendment_service._assert_received_line_locked`); menyetujui perubahannya membuat nilai barang dan tagihannya
+    berbeda, karena barangnya sudah dinilai dengan harga yang berlaku."""
+    from core_utils import rupiah
+    from services.po_pricing import po_line_net_unit_price
+    if po.get("status") != MENUNGGU:
+        return ""
+    sah, ajuan = po_berlaku(po), {**po, "status": ""}
+    if sah is po:
+        return ""
+    ada = {i.get("product_id") for i in ((po.get("isi_berlaku") or {}).get("items") or sah["items"])}
+    out = []
+    for i in ajuan.get("items") or []:
+        pid, qty = i.get("product_id"), float(i.get("received_qty") or 0)
+        lama, baru = po_line_net_unit_price(sah, product_id=pid), po_line_net_unit_price(ajuan, product_id=pid)
+        if qty > 0 and pid in ada and abs(lama - baru) > 0.005:
+            out.append(f"{i.get('product_name') or i.get('sku')} sudah diterima {qty:g} {i.get('unit') or ''}".strip()
+                       + f" dan dinilai {rupiah(lama)}, perubahan ini meminta {rupiah(baru)}")
+    if not out:
+        return ""
+    return ("; ".join(out) + ". Harga barang yang sudah masuk gudang tidak bisa diganti lagi. Tolak perubahan ini supaya PO kembali ke harga lamanya; "
+            "sisa barang dengan harga baru dipesan lewat PO baru. Bila pemasok tetap menagih harga baru untuk yang sudah datang, selisihnya disetujui di tagihannya.")
+
+
 def salinan_berlaku(po: Dict[str, Any], menunggu: bool) -> Dict[str, Any]:
     """Isian `isi_berlaku` untuk tulisan perubahan PO: disalin saat perubahannya mulai menunggu, tetap selama masih menunggu, dan
     dihapus begitu isinya berlaku. Catatan penolakan perubahan sebelumnya selesai di sini."""

@@ -393,7 +393,7 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
 
     G4-C susulan gabung (M25) — `ledgers` = jenis hutang yang terlihat pelaku (`vendor_kind.jenis_terlihat`): tagihan,
     ringkasan keuangan hutang, dan dokumen tagihan hanya jenis itu. `None` = semua jenis (pemanggil sistem)."""
-    from services.vendor_bill_service import bill_financials  # hindari import melingkar
+    from services.vendor_bill_service import bill_financials, open_payables  # hindari import melingkar
     from services import vendor_kind as _vk
 
     sup = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}))
@@ -411,7 +411,7 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
         {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     scorecard = await compute_scorecard(supplier_id)
 
-    from services.book_date import hari_ini, umur_hari
+    from services.book_date import hari_ini
     cur_year = str(hari_ini().year)   # tahun berjalan di WIB
 
     # ── Ringkasan keuangan (AP / hutang) dari vendor bills ──
@@ -426,13 +426,12 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
         b["pay_status"] = fin.get("pay_status")
         b["grand_total"] = fin.get("grand_total", b.get("grand_total", 0))
         paid_total += float(b.get("amount_paid", 0) or 0)
-        status = (b.get("status") or "").lower()
-        if status in {"posted", "paid"} and out > 0.01:
-            ap_outstanding += out
-            lewat = umur_hari(b.get("due_date"))   # G2-D — hari WIB sesudah jatuh tempo; hari jatuh temponya belum lewat
-            if lewat > 0:
-                overdue_amount += out
-                overdue_days = max(overdue_days, lewat)
+    # PP-22 — sisa dan jatuh temponya dari satu daftar hutang (`open_payables`), termasuk biaya masuk pemasok ini
+    for x in await open_payables(bill_q if ledgers is None else _vk.saring_tagihan(bill_q, tuple(ledgers))):
+        ap_outstanding += x["fin"]["outstanding"]
+        if x["days"] > 0:
+            overdue_amount += x["fin"]["outstanding"]
+            overdue_days = max(overdue_days, x["days"])
 
     po_total_value = round(sum(float(p.get("total_amount", 0) or 0) for p in pos), 2)
     open_po_value = round(sum(

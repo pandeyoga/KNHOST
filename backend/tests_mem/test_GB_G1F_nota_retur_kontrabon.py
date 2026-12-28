@@ -44,15 +44,15 @@ async def _bahan(db, n_kontrabon: int):
 
 
 def _lebar(monkeypatch):
-    from services import contra_bon_service as cbs
-    asli = cbs.used_deduction_refs
+    from services import nota_debit_service as nds   # PP-13 — pembaca "sudah dipakai" pindah ke pintu nota debit
+    asli = nds.pakaian
 
     async def pelan(*a, **k):
         v = await asli(*a, **k)
         for _ in range(20):
             await asyncio.sleep(0)
         return v
-    monkeypatch.setattr(cbs, "used_deduction_refs", pelan)
+    monkeypatch.setattr(nds, "pakaian", pelan)
 
 
 async def test_KB01_tiga_kontrabon_bersamaan_nota_dipotong_sekali(aplikasi, db, monkeypatch):
@@ -97,4 +97,5 @@ async def test_KB14_nota_yang_sudah_dipotong_tidak_bisa_dibatalkan(aplikasi, db)
     assert ret["status"] == "approved" and not ret.get("saga_lock")
     # potongannya dilepas → pembatalan kembali terbuka
     await cbs.remove_deduction(a, cb["deductions"][-1]["id"], AKTOR, [KSC])
-    assert await cbs.kontrabon_pemotong(rid) is None
+    from services.nota_debit_service import tolak_bila_terpotong
+    assert await tolak_bila_terpotong(await db.purchase_returns.find_one({"id": rid})) == ""

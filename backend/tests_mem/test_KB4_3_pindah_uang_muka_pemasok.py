@@ -315,7 +315,8 @@ async def test_KB4_3_U4_sesudah_pindah_potongan_dan_refund_baru_ke_1_1410(klien,
     um = await db.cash_transactions.find_one({"ref_type": "ap_advance", "ref_id": "vb_kb43a_t1"}, {"_id": 0})
     await _kontrabon(db, a, "cb_kb43a_2", 300_000, tagihan=1_500_000, ref_id=um["id"])
     r = await klien.post("/api/contra-bons/cb_kb43a_2/pay", headers=_h(kepala_admin, a),
-                         json={"paid_at": HARI_INI, "bank_account_id": "rek_kb43a"})
+                         json={"potongan_uang_muka": 0, "alasan_potongan": "uji potongan pilihan saja",   # PP-13 (PG-519)
+                               "paid_at": HARI_INI, "bank_account_id": "rek_kb43a"})
     assert r.status_code == 200, r.text
     je = await _jurnal_sumber(db, "contra_bon_deduction", "cb_kb43a_2:ded_cb_kb43a_2")
     assert _set(je) == {("2-1100", 300_000.0, 0.0), ("1-1410", 0.0, 300_000.0)}, je["lines"]

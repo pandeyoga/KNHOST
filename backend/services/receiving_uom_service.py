@@ -98,10 +98,25 @@ def _id_num(v: Any, places: int = 6) -> str:
     return s.replace(".", ",")
 
 
+async def barang_tugas(task: Dict[str, Any], po: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """PP-11 (PG-765) — barang tugas penerimaan ini dengan isi satuan menurut PO-nya yang sah (`uom_service.menurut_baris`). Semua hitungan
+    barang datang memakainya: surat jalan pemasok, pindai label, hitung roll, dan penyelesaiannya. Isi roll di data barang yang diganti
+    sesudah PO dibuat tidak mengubah jumlah dan nilai barang yang datang."""
+    from services.po_persetujuan import po_berlaku
+    from services.uom_service import berpatokan, menurut_baris
+    barang = safe_doc(await db.products.find_one({"id": task.get("product_id")}, {"_id": 0})) or {}
+    if not barang or not task.get("po_id"):
+        return barang
+    if po is None or "items" not in po:
+        po = await db.purchase_orders.find_one({"id": task["po_id"]}, {"_id": 0, "status": 1, "items": 1, "isi_berlaku.items": 1, "amendments": 1}) or {}
+    satuan = _n(task.get("unit"))
+    baris = [i for i in po_berlaku(po).get("items") or [] if i.get("product_id") == task.get("product_id") and _n(i.get("unit")) == satuan]
+    return menurut_baris(barang, await berpatokan(baris[0], barang, task["po_id"])) if baris else barang
+
+
 async def task_context(task: Dict[str, Any]) -> Dict[str, Any]:
     """Kumpulkan sekali: produk, PO/supplier, barang supplier terkait task."""
-    product = safe_doc(await db.products.find_one(
-        {"id": task.get("product_id")}, {"_id": 0})) or {}
+    product = await barang_tugas(task)
     po = None
     if task.get("po_id"):
         po = safe_doc(await db.purchase_orders.find_one(

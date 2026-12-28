@@ -89,6 +89,7 @@
 "GET /config/health": {"salah_satu": [], "semua": [["settings", "view"]]},
 "GET /contra-bons": {"salah_satu": [], "semua": [["contra_bon", "view"]]},
 "GET /contra-bons/*": {"salah_satu": [], "semua": [["contra_bon", "view"]]},
+"GET /contra-bons/*/potongan-tersedia": {"salah_satu": [], "semua": [["contra_bon", "pay"]]},
 "GET /contra-bons/*/receipt": {"salah_satu": [], "semua": [["contra_bon", "view"]]},
 "GET /contra-bons/bank-line-candidates/*": {"salah_satu": [], "semua": [["contra_bon", "view"]]},
 "GET /contra-bons/exchange-schedules": {"salah_satu": [], "semua": [["contra_bon", "view"]]},

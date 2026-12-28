@@ -228,14 +228,12 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     elif rt == "vendor_bills_due":
         horizon = (now_wib().date() + timedelta(days=int(args.get("days_ahead") or 14))).isoformat()
         from services import vendor_kind as vk
-        q_vb = vk.saring_tagihan({"entity_id": ents, "status": {"$nin": ["draft", "cancelled", "void", "paid"]}},
-                                 await vk.jenis_terlihat(user))
-        async for b in db.vendor_bills.find(q_vb, {"_id": 0}):
-            due = str(b.get("due_date") or b.get("bill_date") or "")[:10]
-            rem = float(b.get("grand_total") or 0) - float(b.get("amount_paid") or 0)
-            if rem > 0.005 and due <= horizon:
+        from services.vendor_bill_service import open_payables   # PP-22 — daftar hutang yang sama dengan layar Hutang
+        for x in await open_payables(vk.saring_tagihan({"entity_id": ents}, await vk.jenis_terlihat(user))):
+            b, due = x["bill"], x["due"] or ""
+            if due and due <= horizon:
                 rows.append({"number": b.get("bill_number"), "supplier": b.get("supplier_name"), "due_date": due,
-                             "ledger": vk.LABEL_LEDGER[vk.ledger_tagihan(b)], "outstanding": round(rem, 2)})
+                             "ledger": vk.LABEL_LEDGER[vk.ledger_tagihan(b)], "outstanding": x["fin"]["outstanding"]})
         cols = [_txt("number", "Nomor tagihan"), _txt("supplier", "Pemasok"), _txt("ledger", "Jenis hutang"),
                 _txt("due_date", "Jatuh tempo"), _col("outstanding", "Sisa", "idr")]
         title = "Tagihan jatuh tempo"

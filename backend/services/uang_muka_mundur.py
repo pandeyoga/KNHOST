@@ -6,9 +6,9 @@ pembayarannya dibatalkan, uang itu tidak pernah keluar, jadi uang mukanya tidak 
   * uang muka belum dipakai → ikut ditarik, UTUH per kasus (kelebihan tagihan lain dalam kasus yang sama kembali "belum dicatat");
   * sudah dipakai di dokumen lain, walau sebagian → pembatalan ditolak 409 dengan nama dokumen pemakainya.
 
-Tiga pintu yang menurunkan `vendor_bills.amount_paid` memakainya dengan urutan yang sama: batal bayar tagihan
-(`bill_payment_void_service`), batal potongan uang muka (`uang_muka_pemakaian_service.batalkan_potongan`), dan batal bayar kontrabon
-(`contra_bon_service.void_payment`); dijaga `verify_uang_mundur`:
+Pintu yang menurunkan `vendor_bills.amount_paid` memakainya dengan urutan yang sama: batal bayar tagihan dan tarik potongan nota debit
+(`bill_payment_void_service`), tarik potongan uang muka (`uang_muka_pemakaian_service.batalkan_potongan`), batal bayar kontrabon
+(`contra_bon_service.void_payment`), dan tarik potongan kontrabon (`contra_bon_service.tarik_potongan`); dijaga `verify_uang_mundur`:
 
   `periksa` (tanpa tulisan) → kunci dokumen → `tahan` → kas atau potongannya dibalik (gagal → `lepas`) → `tuntaskan`
   → `amount_paid` turun bersama `LEPAS_TAGIHAN`.

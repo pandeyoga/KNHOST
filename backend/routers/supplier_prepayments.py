@@ -4,7 +4,7 @@ Izin per JENIS HUTANG dokumen (M25 a): pemasok produk & mitra makloon → `suppl
 `expense_bill.<aksi>`. Pintu memeriksa SALAH SATU pasangan sebagai pernyataan pertama (Z1); layanan menegakkan pasangan
 jenis hutang dokumen (403 berkalimat). PT dokumen baru = PT aktif sesi (N1); dokumen ber-id dijaga `guard_doc`.
 """
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
@@ -57,11 +57,12 @@ async def supplier_prepayment_meta(request: Request) -> Dict[str, Any]:
 
 @router.get("/supplier-prepayments/tersedia")
 async def supplier_prepayment_available(request: Request, bill_id: str = Query(..., max_length=80),
-                                        amount: float = Query(0, ge=0),
+                                        amount: float = Query(0, ge=0), nota: Optional[float] = Query(None, ge=0),
                                         tanggal: str = Query("", max_length=40)) -> Dict[str, Any]:
     """Pratinjau form bayar tagihan: uang muka pemasok tagihan itu di PT tagihan (kolam jenis hutang, tanpa jaminan) dan
     usulan potongan untuk kas `amount` pada tanggal bayar `tanggal` (izin bayar per jenis tagihan, seperti pintu
-    bayarnya). Uang muka yang dibayar sesudah tanggal itu disebut di `belum_berlaku`."""
+    bayarnya). Uang muka yang dibayar sesudah tanggal itu disebut di `belum_berlaku`. PP-13 — `nota_debit` = nota debit retur
+    beli yang dipotong lebih dulu (`nota` = nominal pilihan pembayar), `ditahan` = yang sedang dipegang kontrabon yang belum dibayar."""
     actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     from db import db
     from services import ap_payment_service as aps
@@ -70,7 +71,7 @@ async def supplier_prepayment_available(request: Request, bill_id: str = Query(.
     await guard_doc(request, "vendor_bills", bill, not_found="Tagihan tidak ditemukan")
     await vk.periksa_izin_tagihan(actor, bill, "pay")
     from services.tanggal_hutang import tanggal as _tgl
-    u = await aps.usulan_potongan(bill, amount, _tgl(tanggal))
+    u = await aps.usulan_potongan(bill, amount, _tgl(tanggal), nota)
     return {k: v for k, v in u.items() if k != "versi"}
 
 

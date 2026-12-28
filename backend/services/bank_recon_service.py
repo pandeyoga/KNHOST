@@ -1410,11 +1410,15 @@ async def lepas_klaim_bayar(line_id: str, op: str) -> None:
 
 
 async def tautkan_bayar_dari_mutasi(line_id: str, txn_id: str, actor: str, op: str,
-                                    entity_ids: Optional[List[str]] = None, *, dokumen: str = "") -> Dict[str, Any]:
+                                    entity_ids: Optional[List[str]] = None, *, dokumen: str = "", kas_lain: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Sesudah uang bergerak: tautkan baris ke kas pembayarannya dengan kunci yang sama. Gagal TIDAK dilempar — uang
     sudah tercatat, jadi pemanggil mendapat `{"bank_line": None, "bank_line_error": kalimat}` (kunci dilepas; baris bisa
     ditautkan dari Rekonsiliasi). → `{"bank_line": baris, "bank_line_error": ""}` bila berhasil."""
     try:
+        if kas_lain:   # PP-13 — lebih bayar receh: satu mutasi = kas pembayaran + kas uang mukanya
+            kas = await db.cash_transactions.find_one({"id": txn_id}, {"_id": 0, "amount": 1}) or {}
+            bagian = [{"txn_id": txn_id, "amount": kas.get("amount")}, *({"txn_id": k["id"], "amount": k["amount"]} for k in kas_lain)]
+            return {"bank_line": await match_split(line_id, bagian, actor, entity_ids, op=op), "bank_line_error": ""}
         return {"bank_line": await manual_match(line_id, txn_id, actor, entity_ids, op=op), "bank_line_error": ""}
     except Exception as exc:  # noqa: BLE001 — pembayaran sudah sah; tautan bisa diulang dari Rekonsiliasi
         await lepas_klaim_bayar(line_id, op)
@@ -1427,8 +1431,8 @@ async def tautkan_bayar_dari_mutasi(line_id: str, txn_id: str, actor: str, op: s
 
 
 async def match_split(line_id: str, allocations: List[Dict[str, Any]], actor: str,
-                      entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    """1 transfer → BEBERAPA transaksi buku (1:N). Σ alokasi ≤ nominal transfer."""
+                      entity_ids: Optional[List[str]] = None, op: str = "") -> Dict[str, Any]:
+    """1 transfer → BEBERAPA transaksi buku (1:N). Σ alokasi ≤ nominal transfer. `op` = kunci yang sudah dipegang pemanggil (`manual_match`)."""
     ln = await _line(line_id, entity_ids)
     if ln.get("status") in ("matched", "holding"):
         raise ValueError("Baris sudah tertaut/dititipkan. Lepaskan dulu.")
@@ -1471,7 +1475,7 @@ async def match_split(line_id: str, allocations: List[Dict[str, Any]], actor: st
                              f"{t.get('number')} ({rupiah(avail)})")
         clean.append({"txn_id": tid, "amount": amt})
         txns.append(t)
-    await _link(ln, clean, actor, "manual", "1:N")
+    await _link(ln, clean, actor, "manual", "1:N", op=op)
     learned = await learn_from_manual(ln, txns, actor, entity_ids)
     out = await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0})
     return {**safe_doc(out), "rule_learned": learned, "allocated_total": total}

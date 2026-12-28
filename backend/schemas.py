@@ -24,7 +24,7 @@ from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurem
     ReturnPolicyInput, SUPPLIER_REFUND_MODES, ORIGIN_TYPES,
     RollDefectInput,
     POCloseRequest,
-    VendorBillItemInput, VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision,
+    VendorBillItemInput, VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision, JatuhTempoUbah,
     LandedCostLineInput, LandedCostCreate, LandedCostPaymentCreate, LandedCostDecision,
     InputTaxInvoiceCreate, InputTaxInvoiceCancel,
     RFQItemInput, RFQCreate, RFQQuoteLine, RFQQuoteSubmit, RFQLineAward, RFQAward, RFQDecision,

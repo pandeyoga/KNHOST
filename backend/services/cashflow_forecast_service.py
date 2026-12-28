@@ -3,8 +3,8 @@
 Proyeksi likuiditas ke depan dari:
 - INFLOW  : piutang (AR) belum lunas per BARIS TAGIHAN (PK-41, `report_basis.baris_tagihan`): baris surat jalan
             jatuh tempo = tanggal surat jalan + termin; bagian belum dikirim = perkiraan dikirim hari ini + termin.
-- OUTFLOW : hutang (AP) belum lunas dari vendor_bills (posted/paid partial),
-            jatuh tempo = due_date, atau tanggal tagihan + termin pemasok bila kosong.
+- OUTFLOW : hutang terbuka dari satu daftar (`vendor_bill_service.open_payables`): tagihan dan biaya masuk,
+            jatuh tempo = jadwal kontrabon, isian di tagihan, atau tanggal tagihan + termin.
 Hari ke jatuh tempo = `report_basis.hari_antara(hari ini, jatuh tempo)` (tanggal WIB; RP-11). Pesanan dan tagihan
 dibaca tanpa batas dengan saringan "belum lunas" di kueri (RP-01).
 Dikelompokkan ke bucket waktu + posisi kas kumulatif dari saldo kas GL awal.
@@ -15,11 +15,10 @@ from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso
 from services import financial_statement_service as fs
-from services.vendor_bill_service import bill_financials
+from services.vendor_bill_service import open_payables
 from services.cash_flow_service import CASH_CODES
 
 EPS = 0.005
-PAYABLE_BILL_STATUSES = ["posted", "paid"]
 DEAD_SO = {"cancelled", "draft", "rejected", "expired"}
 NON_AR_METHODS = {"tunai", "cash"}
 
@@ -92,15 +91,9 @@ async def cashflow_forecast(scope: Optional[Dict[str, Any]] = None,
                              "days_to_due": days, "bucket": bk, "due_basis": basis})
 
     # ── OUTFLOW (AP) ──
-    vbq: Dict[str, Any] = {"status": {"$in": PAYABLE_BILL_STATUSES}, "payment_status": {"$ne": "paid"}, **(scope or {})}
-    term_cache: Dict[str, int] = {}
-    async for b in db.vendor_bills.find(vbq, {"_id": 0}):
-        fin = bill_financials(b)
-        out = fin["outstanding"]
-        if out <= EPS:
-            continue
-        due, _basis = await rb.jatuh_tempo_tagihan(b, term_cache)
-        due = due or today
+    for x in await open_payables(scope or {}):   # PP-22 — satu daftar hutang, termasuk biaya masuk; yang dijadwalkan kontrabon di minggu bayarnya
+        b, out = x["bill"], x["fin"]["outstanding"]
+        due = x["due"] or today
         days = rb.hari_antara(today, due)
         bk = _bucket_key(days)
         buckets[bk]["outflow"] = round(buckets[bk]["outflow"] + out, 2)

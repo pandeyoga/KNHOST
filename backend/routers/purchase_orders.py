@@ -691,6 +691,9 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
+    from services.po_persetujuan import harga_berganti_sesudah_datang
+    if sebab := harga_berganti_sesudah_datang(po):   # PP-11 — harga barang yang sudah masuk gudang terkunci, juga lewat persetujuan
+        raise HTTPException(status_code=409, detail=sebab)
     # Fase 7.1 — approval BERJENJANG: tandai level berjalan approved, lalu lanjut/selesai.
     chain = po.get("approval_chain") or [{"level": 1, "required_role": required, "status": "pending",
                                           "approved_by": "", "approved_by_id": "", "approved_at": ""}]
