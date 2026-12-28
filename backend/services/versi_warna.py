@@ -50,6 +50,8 @@ BEDA = "Warnanya bisa sedikit beda."
 HAL = "campur versi warna"
 #: Surat jalan yang batal bukan bukti toko pernah menerima versi itu.
 SJ_BATAL = ("cancelled", "void", "batal")
+#: Untuk hitungan di MongoDB: satu nilai per varian seperti yang dilihat sales (versi-versi satu warna semutu = satu varian).
+SATU_VARIAN = {"$cond": [{"$gt": [{"$ifNull": ["$kelompok_jual", ""]}, ""]}, {"$concat": ["$kelompok_jual", "|", {"$ifNull": ["$grade", ""]}]}, "$id"]}
 #: Isian barang yang dibutuhkan keranjang untuk menampilkan versi lain.
 KOLOM_BARANG = ("id", "sku", "name", "color", "color_hex", "warna_hex", "category", "base_unit", "image", "template_id", "template_name",
                 "variant_attrs", "variant_label", "grade", "kelompok_jual", "versi_pemasok", "price")

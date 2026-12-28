@@ -40,6 +40,8 @@ async def test_katalog_menandai_versi_dan_yang_satu_pemasok_tetap(klien, db, h, 
         assert per[a]["versi_warna"] == {"nomor": 1, "jumlah": 2} and per[b]["versi_warna"] == {"nomor": 2, "jumlah": 2}, jalan
         assert "versi_warna" not in per[c], jalan
         assert per[a]["kelompok_jual"] == per[b]["kelompok_jual"] and "grade" not in per[a]
+    r = _bersih(await klien.get("/api/products/katalog", headers=sales, params={"ids": f"{a},{b},{c}"}))
+    assert (r["total"], r["total_varian"]) == (2, 2), "dua versi satu warna dihitung satu varian, sama dengan kartunya"
     await db.products.update_one({"id": b}, {"$set": {"status": "inactive"}})
     rows = _bersih(await klien.get("/api/products/katalog", headers=sales, params={"ids": a, "per": "barang"}))["items"]
     assert "versi_warna" not in rows[0], "versi yang sudah tidak dipakai bukan pilihan lagi"

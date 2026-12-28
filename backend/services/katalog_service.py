@@ -161,14 +161,16 @@ async def _kueri(actor: Dict[str, Any], f: Dict[str, Any], stok: Dict[str, float
 async def halaman(actor: Dict[str, Any], ctx: Any, f: Dict[str, Any], *, entity_id: Optional[str] = None,
                   per_induk: bool = True, page: int = 1, page_size: int = 12, urut: str = "relevance") -> Dict[str, Any]:
     """Satu halaman katalog. `per_induk` = halaman dihitung per induk artikel (kartu POS) dan semua varian yang cocok ikut;
-    selain itu per barang. `total` = jumlah kartu/barang yang cocok, `total_varian` = jumlah barangnya."""
+    selain itu per barang. `total` = jumlah kartu/barang yang cocok, `total_varian` = jumlah variannya
+    (dua versi satu warna = satu varian, seperti di kartunya)."""
+    from services.versi_warna import SATU_VARIAN
     page, page_size = max(1, page), max(1, min(page_size, UKURAN_MAKS))
     stok = await _stok_semua() if f.get("stok") in ("ada", "rendah") or urut == "avail_desc" else {}
     q = await _kueri(actor, f, stok)
     kunci = _INDUK if per_induk else "$id"
     ringkas = await db.products.aggregate([
-        {"$match": q}, {"$group": {"_id": kunci, "n": {"$sum": 1}}},
-        {"$group": {"_id": None, "kartu": {"$sum": 1}, "varian": {"$sum": "$n"}}}]).to_list(1)
+        {"$match": q}, {"$group": {"_id": kunci, "n": {"$addToSet": SATU_VARIAN}}},
+        {"$group": {"_id": None, "kartu": {"$sum": 1}, "varian": {"$sum": {"$size": "$n"}}}}]).to_list(1)
     total, varian = (ringkas[0]["kartu"], ringkas[0]["varian"]) if ringkas else (0, 0)
     kelompok = {"_id": kunci, "ids": {"$push": "$id"}, "awal": {"$min": "$created_at"}, "nama": {"$min": "$name"},
                 "murah": {"$min": "$price"}, "mahal": {"$max": "$price"}}
