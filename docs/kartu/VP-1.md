@@ -87,6 +87,7 @@ Yang perlu diketahui pemakainya:
 * **VP-4**: varian mutu B dan BS mewarisi pemasok varian asalnya. Barang khusus `MTO-`/`BSK-` tidak punya sumbu pemasok.
 * **VP-5**: impor Barang Masuk Manual sudah menemukan artikel berkode pendek milik pemasok yang **sudah** tercatat. Pemasok kedua masih menjadi artikel baru; mengubahnya cukup di `_cari_induk`. Warna
   bernama sama dari pemasok lain belum ditanyakan di sana (`_opsi_warna` mencocokkan nama).
+* Kunci varian (`variant_key`) hanya dikirim kepada yang berhak melihat semua atribut barang. Layar mengenali barang dari `id`, dan kelompoknya dari `kelompok_jual`.
 * Pesan galatnya: `PEMASOK_WAJIB`, `PEMASOK_KEDUA_BELUM_DIBUKA`, `ARTIKEL_KODE_PANJANG`, `NAMA_WARNA_DIPAKAI` (memuat `warna` = kode pilihan yang kembar), `NAMA_WARNA_MEMUAT_PEMASOK`, `ASAL_WAJIB`.
 
 ## 12. Bukti selama sakelar mati tidak ada yang berubah
