@@ -2606,7 +2606,7 @@
     },
     {
      "id": "B0552",
-     "alamat": "GET /api/inventory/rolls-without-cost"
+     "alamat": "GET /api/finance/harga-pokok/ringkas"
     },
     {
      "id": "B0664",

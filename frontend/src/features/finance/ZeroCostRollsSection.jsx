@@ -80,7 +80,8 @@ export default function ZeroCostRollsSection({ refreshKey }) {
       <div className="space-y-3">
         <p className="text-fs-12 text-kn-text-2" data-testid="zc-keterangan">
           Roll tanpa biaya tidak menambah nilai persediaan dan keluar dengan HPP 0, jadi laba kotor terlihat lebih
-          tinggi sampai biayanya diperbaiki. Roll yang sudah dihapus-buku (scrap) tidak ditampilkan.
+          tinggi sampai biayanya diperbaiki. Harganya diisi di Buku Besar, Harga Pokok Stok; roll dari pembelian, makloon, dan produksi
+          mengikuti harga dokumennya. Roll yang sudah dihapus-buku, dan roll retur yang belum diputus, tidak ditampilkan.
         </p>
         {(q || stok.total + kirim.total > 0) && (
           <SearchBox value={cari} onChange={setCari} placeholder="Cari nomor roll, barang, atau surat jalan…" testId="zc-search" />

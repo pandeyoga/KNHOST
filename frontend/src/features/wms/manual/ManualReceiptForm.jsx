@@ -3,8 +3,7 @@
  *
  * Kepala: gudang · tanggal barang datang (≤ hari ini) · asal (nama pemasok, opsional) · no. surat jalan pemasok · catatan.
  * Baris: produk (master) · lot (teks persis di kain/Excel, B-2) · grade (kosong = master produk) · satuan input (dari
- * produk + master satuan; konversi oleh server) · rak (opsional) · HPP per satuan (hanya pemegang izin lihat HPP; kosong =
- * HPP master, B-5) · **panjang per roll** (`parseLengths`: "55, 52,5" per baris atau input cepat "3 x 55").
+ * produk + master satuan; konversi oleh server) · rak (opsional) · **panjang per roll** (`parseLengths`: "55, 52,5" per baris atau input cepat "3 x 55").
  * Petunjuk B-1 tampil di atas isian (bagian yang dibuka, pola UI §1.4). Simpan = draf (`POST`/`PUT
  * /inventory/manual-receipts`, ber-`Idempotency-Key`); posting dari rinciannya. Galat server tampil di pop-up ini.
  */
@@ -15,9 +14,7 @@ import BinSelect from "../../../components/BinSelect";
 import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
 import KNSelect from "../../../components/KNSelect";
-import MoneyInput from "../../../components/MoneyInput";
 import PemilikBarang, { usePemilikBarang } from "../../../components/PemilikBarang";   // G3-A
-import { can } from "../../../config/roles";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import useIntentKey from "../../../hooks/useIntentKey";
 import useUomConversions from "../../../hooks/useUomConversions";
@@ -27,19 +24,15 @@ import { denganKunci, ringkasPanjang, teksGalat, useIsianBerubah } from "./manua
 import { lengthsText, parseLengths } from "./parseLengths";
 import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
-import { teksBaku } from "../../../utils/decimalInput";
 
 let nomorBaris = 0;
 const barisBaru = () => ({ key: `b${(nomorBaris += 1)}`, line_id: "", product_id: "", lot: "", grade: "", unit: "",
-  unit_cost: "", bin_id: "", panjang: "" });
+  bin_id: "", panjang: "" });
 const dariDokumen = (ln) => ({ ...barisBaru(), line_id: ln.line_id || "", product_id: ln.product_id || "",
   lot: ln.lot || "", grade: ln.grade || "", unit: ln.unit || "", bin_id: ln.bin_id || "",
-  // MoneyInput memegang teks KANONIK ("45000", "1250.5"): "45.000" yang diketik = Rp 45.000, bukan 45 (tinjauan P1c 3)
-  unit_cost: ln.unit_cost === null || ln.unit_cost === undefined ? "" : teksBaku(ln.unit_cost),
   panjang: lengthsText(ln.lengths) });
 
-export default function ManualReceiptForm({ doc = null, user, warehouses = [], petunjuk, onClose, onSaved }) {
-  const lihatHpp = can(user?.permissions, "costing", "view");
+export default function ManualReceiptForm({ doc = null, warehouses = [], petunjuk, onClose, onSaved }) {
   const { options: enumOptions } = useDomainEnums();
   useUomConversions();   // FASE U — satuan dari master ikut ditawarkan `unitOptions`
   const intent = useIntentKey("bmm");
@@ -85,10 +78,6 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
       if (!b.lot.trim()) return `${pfx}isi lot (teks persis seperti di kain/Excel, mis. LOT 7).`;
       if (hasil[i].error) return pfx + hasil[i].error;
       if (!hasil[i].lengths.length) return `${pfx}isi panjang per roll.`;
-      if (lihatHpp && String(b.unit_cost).trim() !== "") {
-        const n = Number(b.unit_cost);
-        if (!Number.isFinite(n) || n < 0) return `${pfx}HPP harus angka 0 atau lebih (kosongkan untuk HPP master produk).`;
-      }
     }
     return "";
   }
@@ -101,7 +90,6 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
       note: kepala.note.trim(),
       lines: baris.map((b, i) => ({
         line_id: b.line_id, product_id: b.product_id, lot: b.lot.trim(), grade: b.grade, unit: b.unit,
-        unit_cost: lihatHpp && String(b.unit_cost).trim() !== "" ? Number(b.unit_cost) || null : null,
         bin_id: b.bin_id || null, lengths: hasil[i].lengths,
       })),
     };
@@ -189,12 +177,6 @@ export default function ManualReceiptForm({ doc = null, user, warehouses = [], p
                   <BinSelect data-testid={`bmm-line-${i}-bin`} warehouseId={kepala.warehouse_id} value={b.bin_id}
                     emptyLabel="Tanpa rak (tempatkan nanti)" onChange={(v) => ubahBaris(b.key, { bin_id: v || "" })} />
                 </label>
-                {lihatHpp && (
-                  <label className="col-span-2"><span className="field-label">HPP per {b.unit || "satuan"}</span>
-                    <MoneyInput testId={`bmm-line-${i}-cost`} value={b.unit_cost}
-                      placeholder="kosong = HPP master produk" onChange={(v) => ubahBaris(b.key, { unit_cost: v })} />
-                  </label>
-                )}
                 <label className="col-span-2 sm:col-span-4">
                   <span className="field-label">Panjang per roll{b.unit ? ` (${b.unit})` : ""} <span className="req">*</span></span>
                   <textarea className="field min-h-[64px] w-full" data-testid={`bmm-line-${i}-lengths`} value={b.panjang}

@@ -26,6 +26,7 @@ import PutawayDraftsPanel from "./PutawayDraftsPanel";
 import LabelRollDialog from "./putaway/LabelRollDialog";
 import PutawayOrderDetail from "./putaway/PutawayOrderDetail";
 import { ARRIVAL_STATUSES, countBy, groupKey, pendingCount, statusOf, tripMessage } from "./putawayUtils";
+import SaringanPt from "../../components/SaringanPt";
 
 // G3 D4-PA-03: total per satuan; meter/kg/yard tidak pernah dijumlah jadi satu angka
 const qtyLabel = (o) => {
@@ -183,6 +184,7 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
             </>
           )}>
           <h3 className="text-fs-14 font-bold">Perintah simpan antar gedung</h3>
+          <SaringanPt />
         </ListToolbar>
         <ResponsiveTable testId="pa-list" rows={active} rowTestId={(o) => `pa-row-${o.id}`} rowClassName={(o) => freshClass(freshIds, o.id)}
           what="perintah simpan" loading={listState.loading} error={listState.error} onRetry={load} empty="Belum ada perintah simpan antar gedung."

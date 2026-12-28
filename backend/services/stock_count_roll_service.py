@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso
 from db import db
+from services import harga_roll
 from services import adaptasi_service
 from services import cycle_count_state as _ccs   # FIX-10 — riwayat status sesi turunan
 from services import roll_adjust_service as _adj   # ADAPTASI P4 — fungsi inti penyesuaian qty roll (satu rumus)
@@ -390,6 +391,7 @@ async def _resume_op(session: Dict[str, Any], key: str, conflict: str) -> Option
 async def _apply_op(session: Dict[str, Any], key: str, cas_fields: Dict[str, Any], upd: Dict[str, Any],
                     op: Dict[str, Any], conflict: str) -> Dict[str, Any]:
     lid = new_id("lse")
+    cas_fields = {**cas_fields, **harga_roll.syarat(op["roll"])}   # GUDANG-1 — nilai jurnalnya dihitung dari harga ini
     op = {**op, "cas": cas_fields, "upd": upd, "token": new_id("cop"), "status": "pending", "at": now_iso(),
           "lease": {"id": lid, "at": now_iso()}}
     res = await db.cycle_count_sessions.update_one({"id": session["id"], f"{OPS}.{key}": {"$exists": False}},
@@ -450,10 +452,13 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
         journal = None if tanpa else {"amount_signed": round(diff * cost, 2),
                                       "label": f"Opname {session.get('name', session['id'])} · {roll.get('roll_no')}"}
         out.update({"tanpa_jurnal": True} if tanpa else {})
-    return await _apply_op(session, key, {"length_remaining": scan["live_qty"], "bin_id": scan["live_bin_id"]}, upd,
-                           {"ref": ref, "roll": roll, "movements": movements, "journal": journal,
-                            "rebuild": abs(diff) > EPS, "result": out, "qty": qty},
-                           "Roll berubah bersamaan — hitung ulang roll ini.")
+    hasil = await _apply_op(session, key, {"length_remaining": scan["live_qty"], "bin_id": scan["live_bin_id"]}, upd,
+                            {"ref": ref, "roll": roll, "movements": movements, "journal": journal,
+                             "rebuild": abs(diff) > EPS, "result": out, "qty": qty},
+                            "Roll berubah bersamaan — hitung ulang roll ini.")
+    if hasil["status"] == "recount" and await harga_roll.terbaru(roll):   # hanya harganya yang baru diisi: hitungannya tetap berlaku
+        return await apply_scan(session, scan, kinds, actor)
+    return hasil
 
 
 async def resume_roll_op(session: Dict[str, Any], key: str, conflict: str) -> Optional[Dict[str, Any]]:
@@ -502,8 +507,11 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
           if post_journal and not tanpa else None,
           "result": {"status": "applied", "written_off": e["qty"], "value": value, "journal_id": None,
                      **({"tanpa_jurnal": True} if tanpa else {}), "at": now_iso(), "by": actor}}
-    return await _apply_op(session, key, {"warehouse_id": session["warehouse_id"], "bin_id": e["bin_id"],
-                                          "length_remaining": e["qty"]}, upd, op, "Roll berubah bersamaan — tidak dihapus.")
+    hasil = await _apply_op(session, key, {"warehouse_id": session["warehouse_id"], "bin_id": e["bin_id"],
+                                           "length_remaining": e["qty"]}, upd, op, "Roll berubah bersamaan — tidak dihapus.")
+    if hasil["status"] == "recount" and await harga_roll.terbaru(roll):
+        return await write_off_missing(session, e, actor, post_journal=post_journal, label=label, tanpa_jurnal=tanpa_jurnal)
+    return hasil
 
 
 def id_roll_temuan(session: Dict[str, Any], scan: Dict[str, Any]) -> str:

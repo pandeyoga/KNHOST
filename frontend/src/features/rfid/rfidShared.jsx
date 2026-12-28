@@ -21,7 +21,7 @@ export function useWarehouses() {
   useEffect(() => {
     axios.get(`${API}/warehouses`).then((r) => setWarehouses(r.data || [])).catch(() => {});
   }, []);
-  const whOpts = [{ value: "", label: "Semua Gudang" }, ...warehouses.map((w) => ({ value: w.id, label: w.name }))];
+  const whOpts = warehouses.map((w) => ({ value: w.id, label: w.name }));
   return { warehouses, whId, setWhId, whOpts };
 }
 

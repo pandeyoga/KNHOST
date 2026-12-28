@@ -134,8 +134,8 @@ async def assert_dokumen(ctx: Any, koleksi: str, doc_id: str, aksi: str, kolom: 
     return doc
 
 
-async def summary(user: Dict[str, Any], choice: str = "", entity_id: Optional[str] = None) -> Dict[str, Any]:
-    """`entity_id` (M33) — PT aktif di bilah atas; pilihan lokasi hanya gudang yang boleh dipakai PT itu."""
+async def summary(user: Dict[str, Any], choice: str = "", entity_id: Any = None, per_gedung: bool = False) -> Dict[str, Any]:
+    """`entity_id` (T-41) — PT penugasan akunnya; pilihan lokasi hanya gudang yang melayani salah satunya (kosong = semua gudang)."""
     ids = await warehouse_ids_for(user)
     on = await enforced()
     sites = [s.get("name") async for s in db.warehouse_sites.find(
@@ -151,7 +151,7 @@ async def summary(user: Dict[str, Any], choice: str = "", entity_id: Optional[st
             "home_set": home is not None, "home_warehouse_ids": home or [],
             "home_label": await _label_for(user.get("location_site_ids") or [], home),
             "view": view, "can_pick_all": ids is None,
-            "options": await view_options(user, ids, entity_id)}
+            "options": await view_options(user, ids, entity_id, per_gedung)}
 
 
 # ─── FIX-1 — saringan TAMPILAN lokasi kerja (semua peran) ─────────────────────
@@ -289,13 +289,13 @@ def warehouse_filter(view: Dict[str, Any], requested: Optional[str]) -> Any:
 
 
 async def view_options(user: Dict[str, Any], hard: Optional[List[str]] = None,
-                       entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
+                       entity_id: Any = None, per_gedung: bool = False) -> List[Dict[str, Any]]:
     """Pilihan bilah cakupan: lokasi kerja · semua lokasi (bila boleh) · tiap AREA (site) — tanpa data uji.
 
-    M33 (pemilik 16 Nov) — hanya gudang yang boleh dipakai PT aktif (`warehouse_scope_service.usable_query`: gudang
-    bersama + gudang khusus PT itu); daftar area dan jumlah gedungnya diturunkan dari gudang yang lolos.
-    M7 — lokasi = AREA ("Rancamalang (5 gedung)"), bukan tiap gudang. Pilihan per gedung hanya untuk petugas
-    berpagar (`hard`) yang perlu mempersempit di dalam lokasinya. Nilai `wh:<id>` lama tetap diterima `parse_choice`."""
+    T-41 (28 Des, menggantikan M33) — gudang yang melayani salah satu PT penugasan akunnya (`warehouse_scope_service.usable_query`),
+    apa pun PT yang sedang dipilih; daftar area dan jumlah gedungnya diturunkan dari gudang yang lolos.
+    M7 — lokasi = AREA ("Rancamalang (5 gedung)"), bukan tiap gudang. Pilihan per gedung untuk petugas berpagar (`hard`) yang perlu
+    mempersempit di dalam lokasinya, dan (`per_gedung`, T-41) untuk semua orang di layar gudang, di bawah areanya. Nilai `wh:<id>` lama tetap diterima `parse_choice`."""
     from services.warehouse_scope_service import usable_query
     q: Dict[str, Any] = {"active": {"$ne": False}, TEST_FLAG: {"$ne": True}}
     if hard is not None:
@@ -311,8 +311,10 @@ async def view_options(user: Dict[str, Any], hard: Optional[List[str]] = None,
     if hard is None:
         out.append({"value": "all", "label": "Semua lokasi", "kind": "all"})
     for sid in sorted(sites, key=lambda s: str(sites[s].get("name") or "")):
-        n = sum(1 for w in whs if w.get("site_id") == sid)
-        out.append({"value": f"site:{sid}", "label": f"{sites[sid].get('name')} ({n} gedung)", "kind": "site"})
+        gedung = sorted((w for w in whs if w.get("site_id") == sid), key=lambda w: str(w.get("name") or w.get("code") or ""))
+        out.append({"value": f"site:{sid}", "label": f"{sites[sid].get('name')} ({len(gedung)} gedung)", "kind": "site"})
+        if per_gedung and hard is None and len(gedung) > 1:
+            out += [{"value": f"wh:{w['id']}", "label": w.get("name") or w.get("code") or "", "kind": "gedung"} for w in gedung]
     for w in sorted(whs, key=lambda x: str(x.get("code") or x.get("name") or "")):
         # Gudang tanpa area (data lama) tetap bisa dipilih sendiri; gudang ber-area hanya untuk petugas berpagar.
         if hard is None and w.get("site_id") in sites:

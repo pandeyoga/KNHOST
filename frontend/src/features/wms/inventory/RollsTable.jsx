@@ -12,7 +12,7 @@ import RollCheckChips from "../../../components/RollCheckChips";
 import { freshClass } from "../../../hooks/useLiveList";   // DS-T9 — sorot roll baru
 
 /** Tersembunyi di tampilan standar supaya tabel muat satu layar; dinyalakan lewat "Tampilan", dan ada di Jejak Barang. */
-export const ROLL_KOLOM_TERSEMBUNYI = ["dye_lot", "owner", "pegging", "weight"];
+export const ROLL_KOLOM_TERSEMBUNYI = ["dye_lot", "pegging", "weight"];
 
 /** Kolom yang boleh disembunyikan lewat "Tampilan" (FIX-8, K-B4-12) — kunci = `saved_view_service.LISTS`. */
 export const ROLL_OPTIONAL_COLUMNS = [

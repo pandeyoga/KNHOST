@@ -40,6 +40,7 @@ import useMovementTypes, { movementTypeOptions } from "./useMovementTypes";
 import { formatQty, movTone, CounterpartyBadge, teksLot } from "./inventoryConstants";
 import StockCardPanel from "./StockCardPanel";
 import ProductSelect from "../../../components/ProductSelect";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 
 const PAGE = 50;
 const MAX_LIMIT = 200;      // = batas `limit` server per permintaan
@@ -221,6 +222,7 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
     return () => clearTimeout(t);
   }, [search]);
 
+  const { saringPt } = useEntityScope() || {};
   const base = useMemo(() => {
     const p = { dari, sampai, location_view: 1 };
     if (warehouseId) p.warehouse_id = warehouseId;
@@ -229,8 +231,9 @@ export default function MovementReport({ warehouseId = "", search = "", perms = 
     if (arah) p.arah = arah;
     if (jenis) p.jenis = jenis;
     if (cari) p.cari = cari;
+    if (saringPt) p.entity_id = saringPt;   // T-41 — PT pemilik, juga untuk ringkasan yang diunduh
     return p;
-  }, [dari, sampai, warehouseId, productId, lot, arah, jenis, cari]);
+  }, [dari, sampai, warehouseId, productId, lot, arah, jenis, cari, saringPt]);
 
   const load = useCallback(async (opts) => {
     const t = turn(opts);

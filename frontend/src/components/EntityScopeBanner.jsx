@@ -15,6 +15,7 @@
  *   `onOpenConsolidation` (opsional; bawaan `useAppNav().go("consolidation")` bila peran boleh membukanya) ·
  *   `className` (pengganti jarak bawah bawaan).
  *
+ * Layar gudang (T-41) menyebut PT pemilik di kolom dan saringannya, jadi keterangan laporannya tidak tampil di sana.
  * Laporan satu PT yang namanya sudah tertulis di bilah atas: tidak tampil (pemilik, T-38).
  *
  * Aturan: id PT TIDAK PERNAH ditampilkan — nama diambil dari `scope_meta`, lalu daftar PT di konteks, lalu
@@ -82,7 +83,7 @@ export function scopeFileTag(meta, ctxEntities = []) {
 export default function EntityScopeBanner({
   meta, variant = "report", testId = "entity-scope-banner", onOpenConsolidation, className = "mb-3",
 }) {
-  const { selectedEntity, entities } = useEntityScope();
+  const { selectedEntity, entities, menuGudang } = useEntityScope();
   const { go, canOpen } = useAppNav();
   const scope = meta && meta.mode ? meta : scopeMetaFromContext(selectedEntity, entities);
   const combined = scope.mode === "combined";
@@ -91,6 +92,7 @@ export default function EntityScopeBanner({
   // Pemilik 28 Des (T-38): satu PT yang sama dengan pilihan di bilah atas tidak diulang. Tetap ditulis bila isinya gabungan, bila PT-nya
   // berbeda dari yang tertulis di atas, dan di form uang (buku yang menerima catatannya).
   const diAtas = selectedEntity === "all" ? usable(entities).length < 2 : !ents[0]?.id || ents[0].id === selectedEntity;
+  if (!isForm && menuGudang) return null;
   if (!combined && !isForm && diAtas) return null;
   const tone = combined
     ? "border-kn-divider bg-kn-warning-soft text-kn-warning-text"

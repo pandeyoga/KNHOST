@@ -578,8 +578,9 @@ async def writable_entity_ids(user: Dict[str, Any]) -> set:
     if user.get("role") in CROSS_ENTITY_ROLES:
         return active | {"all"}      # 'all' = baris global (mis. aturan approval)
     from request_context import pt_gudang   # G3-A — bekerja per gudang: PT dari barangnya, semua PT aktif sah
-    if pt_gudang(user):
-        return active
+    gudang = pt_gudang(user)   # T-41 — peran lain dari menu Gudang & Logistik: hanya PT penugasannya
+    if gudang:
+        return active & set(gudang)
     home = user.get("home_entity_id") or ""
     stored = user.get("allowed_entity_ids") or ([home] if home else [])
     return {e for e in stored if e in active}
@@ -631,8 +632,9 @@ async def readable_entity_ids(user: Dict[str, Any]) -> List[str]:
     if user.get("role") in CROSS_ENTITY_ROLES:
         return active or ([home] if home else [])
     from request_context import pt_gudang   # G3-A
-    if pt_gudang(user):
-        return active or ([home] if home else [])
+    gudang = pt_gudang(user)
+    if gudang:
+        return [e for e in active if e in gudang] or ([home] if home else [])
     stored = user.get("allowed_entity_ids") or ([home] if home else [])
     out = [e for e in stored if e in active]
     return out or ([home] if home else [])

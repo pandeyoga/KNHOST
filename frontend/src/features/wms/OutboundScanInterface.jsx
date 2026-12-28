@@ -9,6 +9,7 @@ import { rememberDocEntities } from "../../services/docEntityRegistry";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
 import { parseDecimal } from "../../utils/decimalInput";
@@ -26,6 +27,7 @@ import DocNumber, { docEntityId } from "../../components/DocNumber";   // FIX-8 
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana baku
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import { warehouseOptions } from "./warehouseOptions";
 import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-12) — tampilan tersimpan
 import usePagedRows from "../../hooks/usePagedRows";
@@ -357,12 +359,12 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
         </>
       )}>
         <SearchInput testId="outbound-search" value={q} onChange={setQ} placeholder="Cari pesanan, pelanggan, atau barang" />
+        <SaringanPt />
         <FilterSelect testId="outbound-status" ariaLabel="Status" value={filterStatus === "all" ? "" : filterStatus} onChange={(v) => setFilterStatus(v || "all")}
           options={Object.entries(FILTERS).map(([key, label]) => ({ key, label }))} />
         <FilterSelect testId="outbound-kind" ariaLabel="Jenis" value={kind === "all" ? "" : kind} onChange={(v) => setKind(v || "all")}
           options={[{ key: "", label: "Semua jenis" }, { key: "so", label: "Pesanan" }, { key: "sample", label: "Contoh" }]} />
-        <FilterSelect testId="outbound-wh" ariaLabel="Gudang" value={whFilter} onChange={setWhFilter}
-          options={warehousesInList.map((w) => ({ key: w.value, label: w.label }))} />
+        <SaringanGudang testId="outbound-wh" value={whFilter} onChange={setWhFilter} options={warehousesInList} />
         <SaringanKerja kerja={kerja} testId="outbound-kerja" />
       </ListToolbar>
       {!selectedTask && pesan}
@@ -373,14 +375,14 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
         footer={<>{pager}<ListLimitNote meta={listMeta} noun="tugas" onMore={loadMoreTasks} loading={moreBusy}
           hint="cari dan saringan hanya atas tugas yang sudah dimuat." testId="outbound-limit" /></>}
         columns={[
-          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (t) => (
-            <span className="inline-flex items-center gap-1.5">
+          { key: "order_number", header: "Pesanan", mobile: "subtitle", wrap: true, render: (t) => (
+            <span className="inline-flex flex-wrap items-center gap-1.5">
               <DocNumber number={t.order_number} entityId={docEntityId(t)} />
               {t.task_subtype === "sample_cut" && <StatusBadge tone="special" icon="tag" testId={`outbound-task-sample-${t.id}`}>Contoh</StatusBadge>}
             </span>) },
           { key: "customer_name", header: "Pelanggan", lebar: 150 },
           { key: "product_name", header: "Barang", mobile: "title", wrap: true, lebar: 160, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
-          { key: "tanggal_kirim", header: "Kirim", lebar: 140, render: (t) => (
+          { key: "tanggal_kirim", header: "Kirim", lebar: 140, priority: 1, render: (t) => (
             <span title={ringkasKirim(t)} className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined} data-testid={`kerja-ket-${t.id}`}>
               {[t.tanggal_kirim ? formatDateShort(t.tanggal_kirim) : "Belum ditentukan", t.terlambat ? "terlambat" : ""].filter(Boolean).join(", ")}
               <span className="block truncate text-fs-12 font-normal text-kn-text-2">{t.cara_kirim === "ambil" ? "ambil sendiri" : (t.kiriman_ke && t.alamat_tujuan) || t.kota_tujuan}</span>

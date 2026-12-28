@@ -27,6 +27,8 @@
  *   Bawaan `mobile`: kolom pertama "title", sisanya "field". Baris HP = dua baris teks: judul + nominal (`amount`),
  *   lalu sub-judul + lencana. Kartu menampilkan `cardFields` isian (bawaan 4)
  *   dengan `priority` terkecil lebih dulu; sisanya di balik tombol "+N lainnya" — tidak ada kolom yang hilang.
+ * `kolomPemilik={false}` = di menu gudang kolom Pemilik tidak ditambahkan (daftar sempit yang barisnya sudah menyebut PT-nya).
+ *
  * Props lain: `rows` · `rowKey` (nama field atau fungsi; bawaan "id") · `onRowClick(row)` · `actions(row)`
  *   (kolom terakhir di desktop, kaki kartu di HP; `actionsHeader` bawaan "Aksi"; kolom aksi selalu menempel kanan saat tabel
  *   bergulir, `stickyActions` = menempel walau muat) · `loading` · `empty` · `footer` (pager — di LUAR wadah gulir, P-05)
@@ -55,6 +57,7 @@ import useAksiKosong from "../hooks/useAksiKosong";
 import useHalamanOtomatis, { adaPager } from "../hooks/useHalamanOtomatis";
 import useIsMobile from "../hooks/useIsMobile";
 import useKolomMuat, { namaKolom } from "../hooks/useKolomMuat";
+import useKolomMenuGudang from "../hooks/useKolomMenuGudang";
 import EmptyState, { listStateKind } from "./EmptyState";
 
 const EMPTY_CELL = "—";
@@ -136,7 +139,7 @@ function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardField
       </div>
       {(subtitle.length > 0 || (amounts.length > 0 && lencana)) && (
         <div className="rt-card-line">
-          <div className="rt-card-sub">{subtitle.map((c) => <span key={c.key}>{cellOf(c, row, i)}</span>)}</div>
+          <div className="rt-card-sub">{subtitle.map((c) => <span key={c.key} className={/\brt-utuh\b/.test(c.className || "") ? "rt-utuh" : undefined}>{cellOf(c, row, i)}</span>)}</div>
           {amounts.length > 0 ? lencana : null}
         </div>
       )}
@@ -170,11 +173,11 @@ export default function ResponsiveTable({
   loading = false, empty, footer = null, testId, rowTestId, rowClassName,
   breakpoint = 640, mode = "auto", cardFields = 4, className = "",
   error = null, onRetry, filtered = false, onReset, what = "data", activeKey, below, aksiKosong = true,
-  halaman = true, terpilih, urut,
+  halaman = true, terpilih, urut, kolomPemilik = true,
 }) {
   const narrow = useIsMobile(breakpoint);
   const cards = mode === "cards" || (mode === "auto" && narrow);
-  const cols = (columns || []).filter(Boolean);
+  const cols = useKolomMenuGudang(columns, rows, kolomPemilik);   // T-41 — di menu gudang: kolom PT, gudang, dan SKU mengikuti gudang yang dilihat
   const list = Array.isArray(rows) ? rows : [];
   const tidOf = (row, i) => (rowTestId ? rowTestId(row, i) : (testId ? `${testId}-row-${keyOf(rowKey, row, i)}` : undefined));
   const clickable = typeof onRowClick === "function";

@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, Query
 
 from db import db
 from dependencies import require_permission, audit
-from entity_scope import entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, pt_disaring, resolve_list_scope
 from schemas import StockHoldIn, StockWipIn
 from services import stock_bucket_service as svc
 from services.lingkup_gudang import pt_dari_roll, wajib_di_gudang
@@ -61,7 +61,7 @@ async def stock_atp(request: Request, product_id: str = Query(...),
     await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("inventory_balances", {}, ctx, owner_entity_id)
-    owner = owner_entity_id if (owner_entity_id and owner_entity_id != "all") else ctx.active_entity_id
+    owner = pt_disaring(ctx, owner_entity_id if owner_entity_id != "all" else None) or (None if ctx.lintas_pt_gudang else ctx.active_entity_id)
     return await svc.atp_detail(scope, product_id, owner_entity_id=owner, horizon_days=horizon_days)
 
 

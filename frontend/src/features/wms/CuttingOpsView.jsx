@@ -13,10 +13,13 @@ import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import HelpTip from "../../components/HelpTip";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import StatusBadge from "../../components/StatusBadge";
 import usePagedRows from "../../hooks/usePagedRows";
 import useViewPreset from "../../hooks/useViewPreset";
@@ -45,6 +48,7 @@ const HELP = "Contoh: satu paket per pesanan. Potong semua memakai roll yang dis
   + "dipotong manual di jendelanya. Sesudah itu serahkan ke Admin Cutting. Roll pesanan: catat panjang sebenarnya, tempel label, lalu cek labelnya.";
 
 export default function CuttingOpsView() {
+  const { saringPt } = useEntityScope() || {};
   const [tasks, setTasks] = useState([]);
   const [listMeta, setListMeta] = useState(null);
   const [moreBusy, setMoreBusy] = useState(false);
@@ -77,7 +81,7 @@ export default function CuttingOpsView() {
       setError("");
       setLoadErr(null);
     } catch (e) { setLoadErr(e); } finally { setLoaded(true); }
-  }, []);
+  }, [saringPt]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
 
   const loadMore = async () => {
@@ -98,7 +102,7 @@ export default function CuttingOpsView() {
     tasks.forEach((t) => {
       const key = `${t.order_id}|${t.warehouse_id}`;
       (map[key] = map[key] || { key, order_id: t.order_id, order_number: t.order_number, customer_name: t.customer_name,
-        warehouse_id: t.warehouse_id, warehouse_name: t.warehouse_name, lines: [] }).lines.push(t);
+        warehouse_id: t.warehouse_id, warehouse_name: t.warehouse_name, entity_id: t.work_entity_id || t.entity_id, lines: [] }).lines.push(t);
     });
     return Object.values(map);
   }, [tasks]);
@@ -110,15 +114,15 @@ export default function CuttingOpsView() {
       const nama = [...new Set(p.lines.map((l) => l.product_name).filter(Boolean))];
       const belum = p.lines.filter((l) => lineStage(l) === "cut");
       const tahap = new Set(p.lines.map(lineStage));
-      return { key: p.key, jenis: "sample", testId: `cutting-pkg-${p.order_id}`, nomor: p.order_number, pelanggan: p.customer_name,
+      return { key: p.key, entity_id: p.entity_id, jenis: "sample", testId: `cutting-pkg-${p.order_id}`, nomor: p.order_number, pelanggan: p.customer_name,
         barang: nama.length > 1 ? `${nama[0]} dan ${nama.length - 1} kain lain` : nama[0], gudang_id: p.warehouse_id, gudang: p.warehouse_name,
         jumlah: `${p.lines.length} baris`, maju: `dipotong ${p.lines.length - belum.length}/${p.lines.length}`, tahap: tahap.has("cut") ? "cut" : tahap.has("handoff") ? "handoff" : "ready",
         tahaps: tahap, cari: [p.order_number, p.customer_name, ...p.lines.flatMap((l) => [l.product_name, l.sku, l.suggested_roll_no])], paket: p, belum };
     }),
-    ...potong.items.map((it) => ({ key: it.reservation_id, jenis: "so", testId: `cutting-roll-${it.reservation_id}`, nomor: it.order_number, pelanggan: `Roll ${it.roll_no}`,
+    ...potong.items.map((it) => ({ key: it.reservation_id, entity_id: it.owner_entity_id, jenis: "so", testId: `cutting-roll-${it.reservation_id}`, nomor: it.order_number, pelanggan: `Roll ${it.roll_no}`,
       barang: it.product_name, gudang_id: it.warehouse_id, jumlah: `${formatQty(it.qty)} ${it.unit || ""}`, maju: `dari ${formatQty(it.parent_length)} ${it.unit || ""}`,
       tahap: "cut", tahaps: new Set(["cut"]), cari: [it.order_number, it.roll_no, it.product_name, it.lot], potong: it })),
-    ...potong.kids.map((k) => ({ key: k.id, jenis: "so", testId: `cutting-anak-${k.id}`, nomor: k.ref_number, pelanggan: `Roll ${k.roll_no}`, barang: k.product_name,
+    ...potong.kids.map((k) => ({ key: k.id, entity_id: k.owner_entity_id, jenis: "so", testId: `cutting-anak-${k.id}`, nomor: k.ref_number, pelanggan: `Roll ${k.roll_no}`, barang: k.product_name,
       gudang_id: k.warehouse_id, jumlah: `${formatQty(k.length_remaining)} ${k.unit || ""}`, maju: k.parent_roll_no ? `dari roll ${k.parent_roll_no}` : "",
       tahap: "label", tahaps: new Set(["label"]), cari: [k.ref_number, k.roll_no, k.product_name, k.lot, k.sku], anak: k })),
   ], [allPackages, potong.items, potong.kids]);
@@ -160,13 +164,13 @@ export default function CuttingOpsView() {
         </>
       )}>
         <SearchInput testId="cutting-ops-search" value={q} onChange={setQ} placeholder="Cari pesanan, pelanggan, barang, atau roll" />
+        <SaringanPt />
         <FilterSelect testId="cutting-ops-stage" ariaLabel="Tahap" value={stage} onChange={setStage}
           options={[{ key: "", label: "Semua tahap", count: semua.filter((r) => cocok(r, "")).length },
             ...Object.entries(TAHAP).map(([key, t]) => ({ key, label: t.label, count: semua.filter((r) => cocok(r, key)).length }))]} />
         <FilterSelect testId="cutting-ops-kind" ariaLabel="Jenis potong" value={kind} onChange={setKind}
           options={[{ key: "", label: "Semua jenis" }, ...Object.entries(JENIS).map(([key, label]) => ({ key, label }))]} />
-        <FilterSelect testId="cutting-ops-wh" ariaLabel="Gudang" value={wh} onChange={setWh}
-          options={[{ key: "", label: "Semua gudang" }, ...warehouses.map((w) => ({ key: w.id, label: namaGudang[w.id] }))]} />
+        <SaringanGudang testId="cutting-ops-wh" value={wh} onChange={setWh} warehouses={warehouses} />
       </ListToolbar>
       <ErrorNotice message={error || potong.error} onRetry={() => { load(); potong.muat(); }} onDismiss={() => { setError(""); potong.setError(""); }} testId="cutting-ops-error" />
       <LabelRollTerakhir potong={potong} />

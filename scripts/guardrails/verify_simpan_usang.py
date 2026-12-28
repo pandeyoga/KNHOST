@@ -53,7 +53,6 @@ BELUM = "belum dipasang: simpanan terakhir masih menang"
 DAFTAR: List[Tuple[str, List[str]]] = [
     ("layarnya membawa versi dokumen; versi lama ditolak 409", [
         "access_roles.py::patch_role", "approval_policies.py::put_policy", "rencana_kirim.py::ubah_rencana"]),
-    ("hanya mengisi yang masih kosong; yang sudah terisi ditolak 409", ["inventory.py::set_opening_cost"]),
     ("layar pelanggan hanya mengirim isian yang diubah; plafon dan blokir kredit lewat pengajuan perubahan kredit", ["customers.py::update_customer"]),
     ("masih draf: yang menyetujui atau memposting melihat isi terakhirnya, dan sesudah itu tidak bisa diubah lewat sini", [
         "cash_advances.py::update_cash_advance", "cash_advances.py::update_settlement", "expense_bills.py::update_expense_bill",
@@ -78,7 +77,7 @@ DAFTAR: List[Tuple[str, List[str]]] = [
         "recurring_templates.py::update_recurring_journal", "return_manifests.py::set_manifest_cost", "return_policies.py::update_sales_return_policy",
         "rnd.py::patch_spec", "sales_return_exceptions.py::set_logistics", "vehicle_logs.py::update_vehicle_log"]),
 ]
-BATAS = 69          # jumlah yang terdaftar; hanya boleh turun
+BATAS = 68          # jumlah yang terdaftar; hanya boleh turun
 BATAS_BELUM = 17    # di antaranya yang memang belum dipasang; hanya boleh turun
 #: Pintu lain yang menimpa isian uang: {berkas::fungsi: (pemeriksaan yang wajib dipanggilnya, …)}.
 WAJIB: Dict[str, Tuple[str, ...]] = {

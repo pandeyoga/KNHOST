@@ -237,7 +237,8 @@ async def _konsumsi(roll: Dict[str, Any], kunci: str, alasan: str, nama: str) ->
     ok = await roll_state.transition(
         roll["id"], "consumed", from_=roll["status"], reason=f"Turun ke BS, jadi kiloan — {alasan}", actor=nama,
         action=MUTASI, ref={"type": REF_TYPE, "id": kunci},
-        extra_filter={"length_remaining": qty, "bs_jadi_karung": {"$exists": False}},
+        # GUDANG-1 — nilainya sudah diturunkan habis; harga yang baru diisi di selanya diturunkan dulu, bukan hilang bersama rollnya
+        extra_filter={"length_remaining": qty, "bs_jadi_karung": {"$exists": False}, "unit_cost": {"$in": [0, None]}},
         extra_set={"length_remaining": 0, "bs_jadi_karung": kunci})
     if not ok:
         kini = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0, "bs_jadi_karung": 1}) or {}

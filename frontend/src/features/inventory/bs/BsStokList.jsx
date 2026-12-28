@@ -14,6 +14,8 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import FilterSelect from "../../../components/FilterSelect";
 import ListToolbar from "../../../components/ListToolbar";
 import SearchInput from "../../../components/SearchInput";
+import SaringanPt from "../../../components/SaringanPt";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -57,7 +59,8 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
 
   const terpilih = Object.values(pilih);
   const bernilai = terpilih.filter((r) => r.bernilai);
-  const semuaPt = entityId === "all";
+  const { menuGudang } = useEntityScope() || {};
+  const semuaPt = entityId === "all" && !menuGudang;   // di menu gudang PT-nya punya kolom sendiri (T-41)
   const ganti = (set) => (k) => { set(k || ""); setInfo(""); };
 
   const kolom = [
@@ -120,6 +123,7 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
       {info && <div className="notice-bar success" data-testid="bs-info"><span>{info}</span></div>}
       <ListToolbar testId="bs-toolbar" actions={aksi} count={paged.loading && !paged.items.length ? "" : `${formatQty(paged.total ?? paged.items.length)} barang`}>
         <SearchInput value={q} onChange={setQ} placeholder="Cari nomor atau nama barang" testId="bs-search" />
+        <SaringanPt />
         <FilterSelect testId="bs-bentuk" ariaLabel="Bentuk barang BS" value={bentuk} onChange={ganti(setBentuk)} options={BENTUK_OPSI} />
         <FilterSelect testId="bs-keadaan" ariaLabel="Keadaan barang BS" value={keadaan} onChange={ganti(setKeadaan)}
           options={[{ key: "", label: "Semua keadaan" }, ...KEADAAN_OPSI.filter((o) => o.key)]} />

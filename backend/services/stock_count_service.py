@@ -18,6 +18,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso
+from services import harga_roll
 from services import adaptasi_service, hak_roll
 from services.opname_per_pt import COLL, PROSES
 from services.roll_service import PHYSICAL_ROLL_STATUSES, create_inbound_roll, rebuild_balance
@@ -132,7 +133,7 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
             rlen = float(r["length_remaining"])
             take = round(min(rlen, need - applied), 2)
             new_len = round(rlen - take, 2)
-            cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
+            cost = harga_roll.satuan(r)
             pesanan = r.get("reserved_ref") if r.get("status") in ("reserved", "committed", "picked", "packed") else None
             penanda = {"ref": ref, "habis": new_len <= EPS, "mutasi": {
                 "id": new_id("mov"), "product_id": item["product_id"], "warehouse_id": warehouse_id,
@@ -147,11 +148,11 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
                 from services import roll_state as _rs
                 ok = await _rs.transition(r["id"], "consumed", from_=r["status"], reason=f"opname — selisih kurang ({ref})",
                                           action="cycle_count", ref={"type": "cycle_count", "id": ref},
-                                          extra_filter={"length_remaining": r["length_remaining"]},
+                                          extra_filter={"length_remaining": r["length_remaining"], **harga_roll.syarat(r)},
                                           extra_set={"length_remaining": 0.0, "opname_potong": penanda}, rebuild=False)
             else:
                 res = await db.inventory_rolls.update_one(
-                    {"id": r["id"], "length_remaining": r["length_remaining"], "status": r["status"]},
+                    {"id": r["id"], "length_remaining": r["length_remaining"], "status": r["status"], **harga_roll.syarat(r)},
                     {"$set": {"length_remaining": new_len, "opname_potong": penanda, "updated_at": now_iso()}})
                 ok = res.modified_count == 1
             if not ok:

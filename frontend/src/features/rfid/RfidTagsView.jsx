@@ -4,12 +4,13 @@ import { Printer, Tag, Trash2, Zap } from "lucide-react";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
-import KNSelect from "../../components/KNSelect";
 import ListToolbar from "../../components/ListToolbar";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import SearchInput from "../../components/SearchInput";
+import SaringanGudang from "../../components/SaringanGudang";
+import SaringanPt from "../../components/SaringanPt";
 import { canCurrent } from "../../config/roles";
 import useListSearch from "../../hooks/useListSearch";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
@@ -173,7 +174,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
         { key: "print", label: "Cetak & Verifikasi" },
         { key: "printers", label: "Antrean Printer" },
         ...(canCurrent("wms", "approve") ? [{ key: "retag", label: "Ganti Tag" }] : []),
-      ]} aksi={<KNSelect data-testid="rfid-tags-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px]" placeholder="Gudang" aria-label="Gudang" />} />
+      ]} aksi={<SaringanGudang testId="rfid-tags-wh" value={whId} onChange={setWhId} options={whOpts} />} />
 
       {tab === "print" ? (
         <RfidPrintVerifyPanel whId={whId} selectedEntity={selectedEntity} onChanged={load} />
@@ -187,6 +188,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
             <ExportMenu dataset="rfid_tags" label="tag-rfid-aktif" testId="rfid-tags-export" search={srch.q} filters={[["status", "eq", "active"], gudang]} sort={[{ key: "encoded_at", dir: "desc" }]} />
           )}>
             <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari roll, barang, lot, atau kode tag" testId="rfid-tags-search" />
+            <SaringanPt />
             {summary && <span className="text-fs-13 text-kn-text-2" data-testid="rfid-stat">{formatQty(summary.tags_total ?? 0)} tag pernah dibuat{summary.devices_total ? `, ${summary.devices_online ?? 0} dari ${summary.devices_total} pembaca hidup` : ""}</span>}
           </ListToolbar>
           <ListLimitNote meta={tagMeta} noun="tag" onMore={loadMoreTags} loading={tagMoreBusy} hint="pencarian hanya mencakup tag yang sudah dimuat." testId="rfid-tags-limit" />

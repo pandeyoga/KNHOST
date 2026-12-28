@@ -23,6 +23,7 @@ import { formatCurrency, formatQty, formatStamp, todayWib } from "../../../utils
 import { can } from "../../../config/roles";
 import { HAPUS_ENDPOINT, HAPUS_STATUS_LABEL, HAPUS_STATUS_OPSI, putuskanHapus, rincianHapus } from "./bsApi";
 import Button from "../../../components/Button";
+import SaringanPt from "../../../components/SaringanPt";
 
 export const TEKS_KOSONG_HAPUS = "Belum ada pengajuan hapus barang BS. Ajukan dari Stok BS: pilih barang, lalu Ajukan hapus.";
 const tanggalDok = (r) => r.tanggal || formatStamp(r.diajukan_pada).slice(0, 10);
@@ -118,6 +119,7 @@ export default function BsPenghapusanView({ aksi, entityId = "", perms = {}, ref
       <ListToolbar testId="bs-hapus-bilah" actions={aksi} count={paged.loading && !paged.items.length ? "" : `${formatQty(paged.total ?? paged.items.length)} pengajuan`}>
         <FilterSelect testId="bs-hapus-status" ariaLabel="Status pengajuan hapus" value={status} onChange={(k) => setStatus(k || "")}
           options={[{ key: "", label: "Semua status" }, ...HAPUS_STATUS_OPSI.filter((o) => o.key)]} />
+        <SaringanPt />
       </ListToolbar>
       {paged.error ? (
         <ErrorNotice message={paged.error} onRetry={refresh} testId="bs-hapus-error" />

@@ -250,8 +250,10 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
         raise _err(403, "DATASET_NOT_ALLOWED", f"Dataset “{ds['label']}” tidak boleh Anda akses: {why}")
     allowed, denied = await resolve_columns(user, ds)
     by_key = {c["key"]: c for c in allowed}
-    keys = list(dict.fromkeys(spec.get("columns") or [c["key"] for c in allowed
-                                                       if c["source"] == "base" and c.get("default", True)]))
+    # GUDANG-1 (U08) — dari menu gudang, harga pokok tidak ikut kecuali kolomnya diminta sendiri di Pusat Export
+    tanpa_hpp = getattr(ctx, "gudang_tampil", None) is not None
+    keys = list(dict.fromkeys(spec.get("columns") or [c["key"] for c in allowed if c["source"] == "base" and c.get("default", True)
+                                                       and not (tanpa_hpp and c.get("cost"))]))
     known = _all_keys(ds)
     unknown = [k for k in keys if k not in known]
     if unknown:
@@ -342,7 +344,7 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
                 search_text) if t), "date_text": date_label or "(semua tanggal)",
             "sort_text": ", ".join(f"{labels.get(s.get('key'))} {'↓' if s.get('dir') == 'desc' else '↑'}"
                                    for s in spec.get("sort") or []) or "(bawaan: kunci dataset)",
-            "entity_ids": list(ctx.allowed_entity_ids if spec.get("entity_scope") in ("all", "work") or ctx.view_all
+            "entity_ids": [ctx.saring_pt] if getattr(ctx, "saring_pt", "") else list(ctx.allowed_entity_ids if spec.get("entity_scope") in ("all", "work") or ctx.view_all
                                else [ctx.active_entity_id]),
             "location_text": location_text,
             "denied": [{"key": d["key"], "label": d["label"], "reason": d["reason"]} for d in denied]}
@@ -362,7 +364,8 @@ async def _scope_clause(ds: Dict[str, Any], spec: Dict[str, Any], ctx) -> Tuple[
     from services import location_scope as ls
     coll = ds["collection"]
     mode = spec.get("entity_scope") or "active"
-    want_view = mode == "work" or bool(spec.get("location_view"))
+    # T-41 — dari menu Gudang & Logistik daftarnya menurut gudang di bilah atas, jadi unduhannya juga
+    want_view = mode == "work" or bool(spec.get("location_view")) or getattr(ctx, "gudang_tampil", None) is not None
     view = await ls.view_for(ctx) if want_view else None
     if ds.get("shared"):
         # Koleksi tanpa pemilik PT (perangkat/lintasan gerbang) — daftar aslinya hanya bercakupan lokasi.

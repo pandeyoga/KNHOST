@@ -3,6 +3,7 @@ import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
 import MetricRow from "../../../components/MetricRow";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import SaringanGudang from "../../../components/SaringanGudang";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatQty } from "../../../utils/formatters";
@@ -37,7 +38,7 @@ export function LotFilters({ filter, setFilter, sourceOptions, statusOptions, st
       {pilih("source", "lot-filter-source", "Sumber", "Semua sumber", sourceOptions)}
       {pilih("lot_status", "lot-filter-status", "Status", "Semua status", statusOptions)}
       {pilih("stage", "lot-filter-stage", "Tahap", "Semua tahap", stageOptions)}
-      {pilih("warehouse_id", "lot-filter-warehouse", "Gudang", "Semua gudang", warehouses.map((w) => ({ value: w.id, label: w.name || w.code || "Gudang tanpa nama" })))}
+      <SaringanGudang testId="lot-filter-warehouse" value={filter.warehouse_id} onChange={(v) => pick({ warehouse_id: v })} warehouses={warehouses} />
     </>
   );
 }

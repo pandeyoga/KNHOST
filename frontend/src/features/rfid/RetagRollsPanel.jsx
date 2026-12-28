@@ -10,12 +10,15 @@ import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import SaringanGudang from "../../components/SaringanGudang";
+import SaringanPt from "../../components/SaringanPt";
 import HelpTip from "../../components/HelpTip";
 import { canCurrent } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
 import PrintRfidDialog from "./PrintRfidDialog";
 import { selectionSummary, toggleAll } from "./printCandidateList";
 import { q } from "./rfidShared";
+import { useEntityScope } from "../../context/EntityScopeContext";
 
 export const NO_RETAG_FILTER = { artikel: "", product: "", lot: "", warehouse: "" };
 const KEYS = {
@@ -47,6 +50,7 @@ export function filterRetagRows(rows, f) {
 
 export default function RetagRollsPanel({ whId }) {
   const canRetag = canCurrent("wms", "approve");
+  const { saringPt } = useEntityScope() || {};
   const [term, setTerm] = useState("");
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState(null);
@@ -73,7 +77,7 @@ export default function RetagRollsPanel({ whId }) {
     if (!canRetag) return;
     setTerm(""); setFilter(NO_RETAG_FILTER); setSelected([]); setMsg("");
     load("");
-  }, [whId, canRetag]);   // muat ulang hanya saat gudang / izin berubah (bukan tiap ketik pencarian)
+  }, [whId, canRetag, saringPt]);   // muat ulang hanya saat gudang / izin berubah (bukan tiap ketik pencarian)
   const opts = useMemo(() => retagFilterOptions(rows), [rows]);
   const shown = useMemo(() => filterRetagRows(rows, filter), [rows, filter]);
   if (!canRetag) return null;
@@ -93,10 +97,12 @@ export default function RetagRollsPanel({ whId }) {
       </>)} count={filtering ? `${shown.length} dari ${rows.length} roll` : `${rows.length} roll`}>
         <form onSubmit={cari} className="flex min-w-0 items-center gap-2" data-testid="rfid-retag-search-form">
           <SearchInput value={term} onChange={setTerm} testId="rfid-retag-search" placeholder="Cari artikel, produk, lot, atau nomor roll" />
+          <SaringanPt />
           <Button type="submit" icon={Search} testId="rfid-retag-search-btn">Cari</Button>
         </form>
-        {rows.length > 0 && [["artikel", "Saring artikel", "Semua artikel"], ["product", "Saring produk", "Semua produk"], ["lot", "Saring lot", "Semua lot"], ["warehouse", "Saring gudang", "Semua gudang"]].map(([k, aria, semua]) => (
+        {rows.length > 0 && [["artikel", "Saring artikel", "Semua artikel"], ["product", "Saring produk", "Semua produk"], ["lot", "Saring lot", "Semua lot"]].map(([k, aria, semua]) => (
           <FilterSelect key={k} testId={`rfid-retag-f-${k}`} ariaLabel={aria} clearable allLabel={semua} value={filter[k]} onChange={setF(k)} options={opts[k]} />))}
+        {rows.length > 0 && <SaringanGudang testId="rfid-retag-f-warehouse" ariaLabel="Saring gudang" value={filter.warehouse} onChange={setF("warehouse")} options={opts.warehouse} />}
         <HelpTip testId="rfid-retag-hint" label="Tentang ganti tag" text="Label baru memakai kode tag baru. Tag lama berlaku sampai label barunya tercetak, lalu label lama dicabut." />
       <p className="basis-full text-fs-13 text-kn-text-2" data-testid="rfid-retag-summary">{selectionSummary(selected, rows)}
         {selected.length > 0 && <Button jenis="teks" kecil className="ml-2" testId="rfid-retag-clear" onClick={() => setSelected([])}>Kosongkan pilihan</Button>}</p>

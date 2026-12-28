@@ -21,6 +21,8 @@ import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-5 (LST-01)
 import KNSelect from "../../components/KNSelect";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-12) — tampilan tersimpan
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
@@ -65,6 +67,7 @@ const sharedEntities = () => {
 export default function TransferManagement({
   user, focusTransferId = "", onFocusConsumed, kind: kindProp, onKindChange, initialKind = "all",
 }) {
+  const { saringPt } = useEntityScope() || {};
   const [transfers, setTransfers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -104,7 +107,7 @@ export default function TransferManagement({
 
   useEffect(() => {
     fetchTransfers();
-  }, [filterStatus, lineFilter]); // eslint-disable-line
+  }, [filterStatus, lineFilter, saringPt]); // eslint-disable-line
   useEffect(() => { fetchMasterData(); }, []);
 
   // Saringan Jenis & cari dihitung di peramban (satu muatan, hitungan per jenis tetap benar).
@@ -330,6 +333,7 @@ export default function TransferManagement({
         </>
       )}>
         <SearchInput testId="trf-search" value={search} onChange={setSearch} placeholder="Cari nomor, gudang, PT, atau barang" />
+        <SaringanPt />
         <FilterSelect testId="trf-kind" ariaLabel="Jenis transfer" value={kind} onChange={(v) => setKind(v || "all")}
           options={[
             { key: "all", label: "Semua jenis", count: kindCounts.all },
