@@ -20,6 +20,7 @@ import { Bagian, DaftarNilai, Samping } from "../../purchasing/daftarBagian";
 import KirimLabelQrButton from "../../rfid/KirimLabelQr";
 import { CetakUlangButton } from "../../rfid/CetakUlangDialog";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari dokumen
+import { kalimatLangkah } from "./hargaBeli";
 import { POCloseSettlementPanel } from "./POCloseSettlementPanel";
 import PODeviationBanner from "./PODeviationBanner";
 import POPenolakan from "./POPenolakan";
@@ -94,7 +95,7 @@ const KOLOM_BARANG = [
     } },
   { key: "harga", header: "Harga", align: "right",
     render: (it, i) => (
-      <span data-testid={`po-item-source-${i}`} title={Array.isArray(it.sourcing_explain) ? it.sourcing_explain.join("\n") : undefined}>
+      <span data-testid={`po-item-source-${i}`} title={Array.isArray(it.sourcing_explain) ? it.sourcing_explain.map(kalimatLangkah).join("\n") : undefined}>
         {formatCurrency(it.price || 0)}{Number(it.discount_percent) > 0 && <Samping testId={`po-item-disc-${i}`}>diskon {formatDecimal(it.discount_percent)}%</Samping>}
         {it.price_source && <Samping>{[ASAL_HARGA[it.price_source] || it.price_source, it.contract_number].filter(Boolean).join(" ")}</Samping>}
       </span>

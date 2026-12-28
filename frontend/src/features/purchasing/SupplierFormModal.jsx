@@ -36,7 +36,7 @@ const DEFAULT_RETURN_POLICY = {
   custom_fields: {}, notes: "",
 };
 const EMPTY_FORM = {
-  name: "", npwp: "", pic_name: "", phone: "", email: "",
+  name: "", npwp: "", status_pkp: "", pic_name: "", phone: "", email: "",
   address: "", city: "", country_code: "", province: "", province_code: "", city_code: "", district: "", district_code: "", postal_code: "",
   goods_type: "", payment_term_code: "", lead_time_days: "",
   entity_id: "", notes: "", kode_singkat: "",
@@ -45,7 +45,7 @@ const EMPTY_FORM = {
   label_pattern: { ...DEFAULT_LABEL_PATTERN },
 };
 const isiDari = (s) => ({
-  name: s.name || "", npwp: s.npwp || "", pic_name: s.pic_name || "", phone: s.phone || "",
+  name: s.name || "", npwp: s.npwp || "", status_pkp: s.status_pkp || "", pic_name: s.pic_name || "", phone: s.phone || "",
   email: s.email || "", address: s.address || "", ...pickLoc(s),
   goods_type: s.goods_type || "", payment_term_code: s.payment_term_code || "",
   lead_time_days: s.lead_time_days != null ? String(s.lead_time_days) : "",
@@ -182,6 +182,10 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
           <Isian label="NPWP">
             <input data-testid="supplier-npwp-input" value={form.npwp}
               onChange={(e) => setForm({ ...form, npwp: e.target.value })} className="field" placeholder="00.000.000.0-000.000" />
+          </Isian>
+          <Isian label="Status pajak">
+            <KNSelect data-testid="supplier-pkp-select" value={form.status_pkp} onValueChange={(v) => setForm({ ...form, status_pkp: v })} className="field"
+              options={[{ value: "", label: "Belum diisi" }, { value: "pkp", label: "PKP, pembeliannya kena PPN" }, { value: "non_pkp", label: "Bukan PKP, pembeliannya tanpa PPN" }]} />
           </Isian>
           <Isian label="Nama kontak">
             <input data-testid="supplier-pic-input" value={form.pic_name}

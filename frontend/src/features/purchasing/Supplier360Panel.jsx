@@ -280,6 +280,7 @@ function ProfilPemasok({ data }) {
   return (
     <DaftarNilai testId="supplier-360-profil" isi={[
       ["Kontak", data.pic_name], ["Telepon", data.phone], ["Email", data.email], ["Alamat", [data.address, data.city].filter(Boolean).join(", ")], ["NPWP", data.npwp],
+      ["Status pajak", { pkp: "PKP", non_pkp: "Bukan PKP, pembeliannya tanpa PPN" }[data.status_pkp] || "Belum diisi"],
       ["Jenis barang", data.goods_type], ["Termin bayar", data.payment_term_code || fin.payment_term_code],
       ["Lama kirim", `${fin.lead_time_days || data.lead_time_days || 0} hari${fin.avg_lead_time_days != null ? `, kenyataannya rata-rata ${fin.avg_lead_time_days} hari` : ""}`],
       fin.rating != null && ["Penilaian", `${fin.rating} dari 5`], data.notes && ["Catatan", data.notes],

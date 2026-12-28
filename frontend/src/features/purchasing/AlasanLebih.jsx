@@ -1,9 +1,10 @@
 /** G1-H — membeli lebih dari kebutuhan pesanan khusus atau dari sisa permintaannya boleh, tetapi beralasan. Server yang menghitungnya; isian
     ini baru muncul sesudah server memintanya (kode LEBIH_KEBUTUHAN, LEBIH_PERMINTAAN), lalu alasannya ikut terkirim pada percobaan berikutnya. G7-T3 — PO yang
     diketik memakai cara yang sama untuk pemasok yang bukan pemenang sample (kode BUKAN_PEMENANG): `useAlasanPO`. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { apiErrorText } from "../../utils/apiError";
+import { tunjukIsian } from "../../hooks/useFocusDoc";
 import { Isian } from "./daftarBagian";
 
 const ISIAN = {
@@ -25,14 +26,15 @@ export function useAlasanLebih(kode = LEBIH) {
   const [diminta, setDiminta] = useState(daftar[0]);
   const [pesan, setPesan] = useState("");
   const [alasan, setAlasan] = useState("");
+  const [ke, setKe] = useState(0);
   const galat = (e, bawaan) => {
     const d = e?.response?.data?.detail;
     if (!daftar.includes(d?.code)) return apiErrorText(e, bawaan);
-    setDiminta(d.code); setPesan(d.message);
+    setDiminta(d.code); setPesan(d.message); setKe((n) => n + 1);   // diminta lagi = ditunjukkan lagi
     return ISIAN[d.code].galat;
   };
   const kosongkan = () => { setPesan(""); setAlasan(""); };
-  return { kode: diminta, menangani: (k) => daftar.includes(k), pesan, alasan, setAlasan, galat, kosongkan, kirim: alasan.trim() };
+  return { ke, kode: diminta, menangani: (k) => daftar.includes(k), pesan, alasan, setAlasan, galat, kosongkan, kirim: alasan.trim() };
 }
 
 /** PO yang diketik atau ditarik dari kontrak: alasan-alasannya, siap disebar ke isian yang dikirim. */
@@ -48,11 +50,11 @@ export function useAlasanPO() {
 }
 
 export function AlasanLebih({ lebih, testId, className = "" }) {
-  const ref = useRef(null);
-  useEffect(() => { if (lebih.pesan) ref.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); }, [lebih.pesan]);   // isian yang diminta langsung terlihat
+  // Isian yang diminta langsung terlihat dan bisa diketik, juga di HP yang kaki jendelanya menutupi bagian bawah.
+  useEffect(() => { if (lebih.pesan) tunjukIsian(`${testId}-isi`); }, [lebih.pesan, lebih.ke, testId]);
   if (!lebih.pesan) return null;
   return (
-    <div ref={ref} className={`grid gap-2 ${className}`} data-testid={testId}>
+    <div className={`grid gap-2 ${className}`} data-testid={testId}>
       <p className="notice-bar warning"><AlertTriangle size={14} aria-hidden="true" /><span>{lebih.pesan}</span></p>
       <Isian label={ISIAN[lebih.kode].label}>
         <input className="field w-full" value={lebih.alasan} onChange={(e) => lebih.setAlasan(e.target.value)} data-testid={`${testId}-isi`}

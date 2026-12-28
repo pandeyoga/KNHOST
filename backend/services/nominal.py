@@ -337,6 +337,11 @@ def _nilai_barang(o: Any) -> Any:
         return [_nilai_barang(x) for x in o]
     if not isinstance(o, dict):
         return o
+    if isinstance(o.get("field"), str) and "to" in o:   # riwayat perubahan dokumen: uangnya dikenali dari nama isian yang berubah
+        if o["field"] in reg.PERUBAHAN_UANG or _HARGA_GUDANG.search(o["field"]):
+            o = {**o, **{k: reg.MASK for k in ("from", "to") if _angka(o.get(k))}}
+        elif isinstance(o["to"], str) and " @ " in o["to"]:   # catatan lama: "30 yard @ harga"
+            o = {**o, "to": o["to"].split(" @ ")[0]}
     jumlah = {"nilai"} if "kode" in o else ()
     out = {k: reg.MASK if (isinstance(k, str) and _angka(v) and _HARGA_GUDANG.search(k) and not _BUKAN_HARGA.search(k)
                            and k not in jumlah)

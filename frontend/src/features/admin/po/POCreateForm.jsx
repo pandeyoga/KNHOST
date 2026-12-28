@@ -14,7 +14,7 @@ import UomConvertHint from "../../../components/UomConvertHint";
 import useUomConversions from "../../../hooks/useUomConversions";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { parseDecimal } from "../../../utils/decimalInput";
-import { adaHarga, cariHarga, kalimatDiskonLepas, kalimatHarga, ketikHarga, lepasHarga, pasangHarga } from "./hargaBeli";
+import { adaHarga, cariHarga, kalimatDiskonLepas, kalimatHarga, ketikHarga, lepasHarga, PAJAK_KOSONG, pasangHarga, TANPA_PPN } from "./hargaBeli";
 import POBudgetPanel from "./POBudgetPanel";
 import ProductColorChip from "../../../components/ProductColorChip";
 import ProductSelect from "../../../components/ProductSelect";
@@ -47,7 +47,7 @@ function CatatanBaris({ r }) {
 export default function POCreateForm({
   formData, setFormData,
   newItem, setNewItem,
-  products, onProductPicked, stage = "", suppliers = [], terms = [], pt = "",
+  products, onProductPicked, stage = "", suppliers = [], terms = [], pt = "", pajak = PAJAK_KOSONG,
   terbuka = [], onPenuhi, pemasokTetap = false, tombol = "Simpan PO",
   onSubmit, onCancel,
   onAddItem, onRemoveItem,
@@ -69,6 +69,7 @@ export default function POCreateForm({
   const asal = newItem.asal || null;   // harga yang ditemukan untuk barang yang sedang diisi, per satuan yang dipilih
   // P0-1 — config pajak efektif (PPN Masukan) untuk estimasi breakdown live.
   const [taxCfg, setTaxCfg] = useState({ ppn_rate: 12, ppn_mode: "excluded", is_pkp: true, dpp_nilai_lain: false });
+  const pajakForm = formData.tax_mode || pajak.tax_mode;   // belum dipilih orang = ikut pemasoknya
   const [purchasingCfg, setPurchasingCfg] = useState({});   // KN-D19 — sakelar diskon pembelian
 
   useEffect(() => {
@@ -103,7 +104,7 @@ export default function POCreateForm({
       formData.items.map((it) => ({ price: num(it.price), quantity: num(it.quantity), discount_percent: clampPct(it.discount_percent) })),
       formData.order_discount_percent,
       { purchasing: purchasingCfg, tax: { ...taxCfg, ...(typeof formData.price_includes_ppn === "boolean" ? { ppn_mode: formData.price_includes_ppn ? "included" : "excluded" } : {}) } },
-      { cfgSection: "purchasing", taxOverride: formData.tax_mode === "non_ppn" ? "non_ppn" : undefined },
+      { cfgSection: "purchasing", taxOverride: pajakForm === "non_ppn" ? "non_ppn" : undefined },
     );
     const noTax = !p.isPkp || p.ppnRate <= 0;
     return { gross: p.gross, itemDisc: p.itemsDisc, oda: p.orderDisc, discTotal: p.discountTotal, net: p.net,
@@ -112,8 +113,8 @@ export default function POCreateForm({
   })();
 
   function handleSupplierSelect(v) {
-    // Harga, diskon, dan dasar PPN pemasok lama dilepas; yang diketik orang tetap.
-    const lepas = { items: formData.items.map(lepasHarga), ...(formData.ppnDipilih || formData.items.some((i) => i.diketik) ? {} : { price_includes_ppn: null }) };
+    // Harga, diskon, dan PPN pemasok lama dilepas; yang diketik orang tetap.
+    const lepas = { tax_mode: "", items: formData.items.map(lepasHarga), ...(formData.ppnDipilih || formData.items.some((i) => i.diketik) ? {} : { price_includes_ppn: null }) };
     if (v) {
       const s = suppliers.find((x) => x.id === v);
       setFormData({
@@ -128,7 +129,7 @@ export default function POCreateForm({
   }
 
   /** Dasar PPN untuk harga barang yang sedang diisi: pilihan orang, atau yang sudah dipakai barang lain di PO ini; null = dasar sumbernya. */
-  const dasarBaru = (f = formData) => (f.ppnDipilih || f.items.length ? f.price_includes_ppn : f.tax_mode === "non_ppn" ? false : null);
+  const dasarBaru = (f = formData) => ((f.tax_mode || pajak.tax_mode) === "non_ppn" ? false : f.ppnDipilih || f.items.length ? f.price_includes_ppn : null);
   /** Harga barang yang sedang diisi, per satuan yang dipilih, beserta diskonnya. Yang diketik orang tidak ditimpa kecuali satuannya diganti:
       angkanya milik satuan lama. */
   async function resolveItemPrice(item, pemasok = formData.supplier_id, timpa = false, termasukPpn = dasarBaru()) {
@@ -301,8 +302,9 @@ export default function POCreateForm({
               <Isian label="Diskon pesanan, %"><DecimalInput data-testid="order-discount-input" min="0" max="100" placeholder="0" disabled={!pricing.allowOrder} className="field text-right"
                 title={pricing.allowOrder ? undefined : "Diskon pesanan dimatikan di Pengaturan Pembelian"} value={pricing.allowOrder ? formData.order_discount_percent : 0}
                 onChange={(v) => setFormData({ ...formData, order_discount_percent: parseDecimal(v) || 0 })} /></Isian>
-              <Isian label="PPN"><KNSelect data-testid="po-tax-mode-select" value={formData.tax_mode || ""} onValueChange={(v) => pilihPpn({ tax_mode: v })} className="field"
-                options={[{ value: "", label: taxCfg.is_pkp ? `PPN ${formatDecimal(taxCfg.ppn_rate)}%, mengikuti pengaturan` : "Tanpa PPN (bukan PKP)" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
+              <Isian label="PPN"><KNSelect data-testid="po-tax-mode-select" value={pajakForm} onValueChange={(v) => pilihPpn({ tax_mode: v })} className="field"
+                options={[{ value: pajak.tax_mode || formData.tax_mode === "ppn" ? "ppn" : "", label: taxCfg.is_pkp ? `PPN ${formatDecimal(taxCfg.ppn_rate)}%, mengikuti pengaturan` : "Tanpa PPN (bukan PKP)" }, TANPA_PPN]} />
+                {taxCfg.is_pkp && pajak.note && (!formData.tax_mode || formData.tax_mode === pajak.tax_mode) && <span data-testid="po-tax-note" className="mt-1 block text-fs-12 text-kn-text-2">{pajak.note}</span>}</Isian>
               {!pricing.noTax && <Isian label="Harga dari pemasok"><KNSelect data-testid="po-price-incl" className="field" value={formData.price_includes_ppn === true ? "yes" : formData.price_includes_ppn === false ? "no" : ""}
                 onValueChange={(v) => pilihPpn({ price_includes_ppn: v === "yes", ppnDipilih: true })}
                 options={[...(typeof formData.price_includes_ppn === "boolean" ? [] : [{ value: "", label: "Ikut pengaturan" }]), { value: "no", label: "Belum termasuk PPN" }, { value: "yes", label: "Sudah termasuk PPN" }]} /></Isian>}

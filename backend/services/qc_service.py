@@ -187,18 +187,19 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
     if ada:
         return safe_doc(ada)
     product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
-    price = 0.0
-    po_unit = ""
-    if po:
-        for it in po.get("items", []):
-            if it.get("product_id") == task["product_id"]:
-                price = float(it.get("price", 0) or 0)
-                po_unit = it.get("unit") or ""
-                break
-    if price <= 0:
-        price = float(product.get("price", 0) or 0)
+    # PP-07 — harga di PO-nya sesudah diskon dan tanpa PPN (PPN-nya di kolomnya sendiri); PO-nya tidak berharga = harga beli terakhir, bukan harga jual.
+    from services import harga_beli, po_pricing
+    from services.purchase_return_service import barang_termasuk_ppn, harga_retur
+    baris_po = next((it for it in (po or {}).get("items") or [] if it.get("product_id") == task["product_id"]), {})
     base_unit = product.get("base_unit", "meter")
-    unit = po_unit or task.get("unit") or base_unit
+    unit = baris_po.get("unit") or task.get("unit") or base_unit
+    price = round(po_pricing.po_line_net_unit_price({**po, "nilai_tanpa_ppn": True}, product_id=task["product_id"]), 2) if baris_po else 0.0
+    if price <= 0:
+        asal = await harga_retur(product, po=None, supplier_id=(po or {}).get("supplier_id") or "", entity_id=(po or {}).get("entity_id") or DEFAULT_ENTITY_ID)
+        try:
+            price = await harga_beli.ke_satuan(product, asal["price"], base_unit, unit)
+        except ValueError:   # aturan satuannya belum ada
+            price = 0.0
     qty_base = round(qty, 2)
     qty_purchase = await _purchase_qty_of_pieces(product, list(qrolls or []), qty_base, unit) if qrolls else qty_base
     subtotal = round(price * qty_purchase, 2)
@@ -226,7 +227,7 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
             "reason": reason or "QC reject", "condition": "rejected_qc",
         }],
         "total_amount": subtotal,
-        "ppn_rate": ppn_rate, "ppn_amount": ppn_amount, "grand_total": round(subtotal + ppn_amount, 2),
+        "ppn_rate": ppn_rate, "ppn_amount": ppn_amount, "grand_total": round(subtotal + ppn_amount, 2), "barang_termasuk_ppn": barang_termasuk_ppn(po),
         "reason": reason or "Ditolak saat inspeksi QC penerimaan",
         "notes": f"Auto dari QC penerimaan task {task['id']}",
         "source": "qc_reject",

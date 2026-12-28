@@ -43,10 +43,11 @@ def ada_diterima(po: Dict[str, Any]) -> bool:
 async def _hitung(po: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Nilai PO untuk `items`, dengan diskon, pajak, dan potret aturan pajak PO itu sendiri."""
     from services.config_service import compute_order_pricing
+    from services.harga_beli import dasar_ppn
     from services.supplier_service import ppn_mode_of
     from services.tax_config_service import potret_dokumen
     h = await compute_order_pricing(items, po.get("entity_id"), po.get("order_discount_percent") or 0, cfg_section="purchasing",
-                                    tax_override=po.get("tax_mode") or "", ppn_mode_override=ppn_mode_of(po.get("price_includes_ppn")),
+                                    tax_override=po.get("tax_mode") or "", ppn_mode_override=ppn_mode_of(dasar_ppn(po)),
                                     snapshot=potret_dokumen(po))
     return {k: h[k] for k in ("items", "total_amount", "items_discount_total", "order_discount_percent", "order_discount_amount", "discount_total",
                               "net_subtotal", "dpp", "ppn_rate", "ppn_mode", "is_pkp", "ppn_amount", "tax_snapshot", "grand_total")}

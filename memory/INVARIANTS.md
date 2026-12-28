@@ -356,10 +356,14 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   mengembalikan ketiganya, yang memakainya mengambil lewat `paket`, `bersih`, atau `taksiran` (di layar: `pasangHarga`/`hargaBersih`), sumber yang
   dasar PPN-nya lain dihitung ke dasar PO-nya, dan setiap catatan harga menyimpan `price_includes_ppn`. Jumlah kosong atau 0 ditolak, tidak pernah
   menjadi jumlah penuh (`None` = tidak dikirim). Harga Kontrak Pembelian lama yang sama dengan harga jual tidak dipakai sampai dipastikan
-  (`pastikan_harga`). Membeli di atas permintaan boleh dengan alasan dan tercatat (`over_request`); barang yang sudah diminta hanya diperingatkan.
+  (`pastikan_harga`). Dasar PPN dokumen pembelian dibaca lewat `harga_beli.dasar_ppn`: PO tanpa PPN tidak pernah "sudah termasuk PPN". PPN yang
+  tidak dipilih orang mengikuti pemasoknya (`supplier_service.pajak_pemasok`), dan seluruh pilihan PPN terkunci sesudah ada barang diterima. Nota
+  retur beli memakai harga beli tanpa PPN (`purchase_return_service.harga_retur`), bukan harga jual. Angka uang di jejak harga dan riwayat
+  perubahan adalah isian sendiri, tidak pernah di dalam kalimatnya (`harga_beli.langkah`). Membeli di atas permintaan boleh dengan alasan dan tercatat (`over_request`); barang yang sudah diminta hanya diperingatkan.
   Sisa kontrak berjumlah dibaca dan PO-nya ditulis di bawah satu kunci (`kontrak_tarik`). Pemeriksa:
   `scripts/guardrails/verify_susun_po.py` (+`--self-test`). Uji: `test_GB_PP07_pintu_po.py`, `test_GB_PP07_kontrak_revisi.py`,
-  `test_GB_PP07_paket_harga.py`, `test_GB_PP07_pemenang_sample.py`, `scripts/uji_mati/kontrak_tarik.py`.
+  `test_GB_PP07_paket_harga.py`, `test_GB_PP07_pemenang_sample.py`, `test_GB_PP07_pajak_retur.py`, `test_GB_PP07_gudang_tanpa_harga.py`,
+  `scripts/uji_mati/kontrak_tarik.py`, `scripts/uji_mati/retur_ppn.py`.
 
 ## 28 Des 2026: satu pekerjaan, satu pintu (PP-01, keputusan pemilik P1 sampai P4)
 Kedelapannya dijalankan sekaligus oleh `scripts/guardrails/verify_satu_pintu.py` (di gate statik, ±27 detik). Yang menahan hanya masalah baru. Masalah lama tercatat satu baris

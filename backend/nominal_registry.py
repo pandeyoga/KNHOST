@@ -436,7 +436,10 @@ KUNCI_UANG_GUDANG = frozenset({
     "advance_balance", "total_spend", "po_total_value",   # kartu pemasok
     "credit_limit", "revenue",
     "global_price", "customer_price", "min_price", "floor_price", "effective_price",
+    "items_discount_total", "blanket_value", "budget_check",   # isi pesanan beli
 })
+#: Riwayat perubahan dokumen (`{field, label, from, to}`): `field` yang nilai lama dan barunya uang walau namanya tidak menyebut harga.
+PERUBAHAN_UANG = frozenset({"total", "grand_total"})
 #: Akhir jalur yang isinya hitungan dokumen per status untuk lencana tab (`paid`, `credit_settled` = berapa dokumen), bukan
 #: uang: tidak pernah disamarkan.
 HITUNGAN_DOKUMEN = "/status-counts"

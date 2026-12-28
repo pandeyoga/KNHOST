@@ -15,7 +15,7 @@ import FormModal from "../../../components/FormModal";
 import { AlasanPO, useAlasanPO } from "../../purchasing/AlasanLebih";
 import { AlasanPemasok } from "../../purchasing/PemasokPesananKhusus";
 import POCreateForm from "./POCreateForm";
-import { adaHarga, cariHarga, dasarPpn, pasangHarga } from "./hargaBeli";
+import { adaHarga, cariHarga, cariPajak, dasarPpn, PAJAK_KOSONG, pasangHarga } from "./hargaBeli";
 import { dariPermintaan, formKosong, gabungPermintaan, kirimanPO } from "./isiPO";
 
 const BARIS_KOSONG = { product_id: "", quantity: 0, unit: "", price: "", discount_percent: 0, expected_grade: "", qty_rolls: "", unit_factor: "" };
@@ -43,9 +43,19 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
   // Dibuka lagi karena server meminta alasan: isian alasannya langsung tampil.
   useEffect(() => { if (galatAwal) setError(alasan.galat(galatAwal, "PO belum tersimpan.")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // PPN yang belum dipilih orang mengikuti status pajak pemasoknya (server memakai aturan yang sama saat menyimpan).
+  const [pajak, setPajak] = useState(PAJAK_KOSONG);
+  useEffect(() => {
+    let hidup = true;
+    setPajak(PAJAK_KOSONG);
+    cariPajak({ pemasok: formData.supplier_id, pt }).then((p) => { if (hidup) setPajak(p); });
+    return () => { hidup = false; };
+  }, [formData.supplier_id, pt]);
+  const pajakForm = formData.tax_mode || pajak.tax_mode;
+
   // Harga baris yang belum diketik orang dicari dari pemasoknya, beserta diskon dan dasar PPN-nya: saat form dibuka, pemasok, satuan, jumlah,
   // atau pilihan PPN-nya diganti. Satu PO satu dasar PPN, jadi harga yang dasarnya lain diminta lagi di dasar form ini.
-  const pilihPpn = formData.ppnDipilih ? formData.price_includes_ppn : formData.tax_mode === "non_ppn" ? false : null;
+  const pilihPpn = pajakForm === "non_ppn" ? false : formData.ppnDipilih ? formData.price_includes_ppn : null;
   const kunciHarga = JSON.stringify([formData.supplier_id, pilihPpn, (formData.items || []).filter((i) => !i.diketik).map((i) => [i.product_id, i.unit, parseDecimal(i.quantity) || 0])]);
   const selainJumlah = JSON.stringify([formData.supplier_id, pilihPpn, (formData.items || []).filter((i) => !i.diketik).map((i) => [i.product_id, i.unit])]);
   const terakhir = useRef(""), formKini = useRef(formData);
@@ -58,7 +68,7 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
       .then((h) => [i.product_id, h]).catch(() => [i.product_id, null])));
     const jalan = async () => {
       const per = Object.fromEntries(await ambil(cari, pilihPpn));
-      const ppn = dasarPpn(formKini.current, Object.values(per));
+      const ppn = dasarPpn({ ...formKini.current, tax_mode: pajakForm }, Object.values(per));
       const beda = cari.filter((i) => adaHarga(per[i.product_id]?.price) && typeof ppn === "boolean" && per[i.product_id].price_includes_ppn !== ppn);
       if (hidup && beda.length) Object.assign(per, Object.fromEntries(await ambil(beda, ppn)));
       if (!hidup) return;
@@ -140,7 +150,7 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
     <FormModal open onClose={onClose} title={judul || (nomorPr ? `Buat PO dari ${nomorPr}` : "Buat pesanan pembelian")} size="xl" testId="po-create-modal">
       <POCreateForm
         formData={formData} setFormData={setFormData} newItem={newItem} setNewItem={setNewItem} products={products} onProductPicked={ingatBarang} stage={stage}
-        suppliers={suppliers} terms={terms} pt={pt} terbuka={terbuka} onPenuhi={penuhi} pemasokTetap={pemasokTetap} tombol={tombol}
+        suppliers={suppliers} terms={terms} pt={pt} pajak={pajak} terbuka={terbuka} onPenuhi={penuhi} pemasokTetap={pemasokTetap} tombol={tombol}
         submitting={menyimpan} error={error} onSubmit={simpan} onCancel={onClose} onAddItem={tambah}
         onRemoveItem={(k) => setFormData({ ...formData, items: formData.items.filter((_, i) => i !== k) })} buyerSlot={typeof buyerSlot === "function" ? buyerSlot(formData) : buyerSlot}
         alasan={<>

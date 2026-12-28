@@ -12,6 +12,9 @@ roll, atau bertermin lain. MERAH bila, di `backend/routers` dan `backend/service
       `harga_beli.paket`, `bersih`, atau `taksiran`, atau membaca ketiganya;
   [7] harga dicatat di daftar harga pemasok (`supplier_price_lists`) tanpa `price_includes_ppn`;
  [10] nilai pembelian dihitung (`compute_order_pricing(cfg_section="purchasing")`) tanpa dasar PPN harganya (`ppn_mode_override`);
+ [11] angka uang ditulis di dalam kalimat jejak harga (`explain`, `sourcing_explain`): pakai `harga_beli.langkah(teks, harga, per)`, yang angkanya
+      isian sendiri;
+ [12] dasar PPN dokumen pembelian dibaca mentah (`po.get("price_includes_ppn")`): pakai `harga_beli.dasar_ppn(po)`, yang tahu PO tanpa PPN dan PO lama;
   [8] kode pembelian mengganti jumlah kosong atau 0 dengan angka lain (`float(x.get("quantity") or 0) or sisa`): kosong = ditolak;
 dan di `frontend/src` (kecuali uji):
   [4] alamat harga (`/resolve-sourcing`) dipanggil di luar `hargaBeli.js`, atau PO dilahirkan (`post` ke `/purchase-orders` atau `/realize-many`)
@@ -38,8 +41,10 @@ PENCARI, PENYUSUN = "services/harga_beli.py", "services/po_susun.py"
 BELI = {f"services/{n}.py" for n in (
     "harga_beli", "po_susun", "pemasok_barang", "pr_sourcing_service", "rfq_service", "blanket_po_service", "po_amendment_service", "purchase_requisition_service",
     "restock_service", "fulfillment_wizard_service", "special_order_fulfillment", "makloon_order_service", "makloon_po_bahan", "ai_actions", "ai_forecast", "supplier_service",
-    "supplier_item_service")} | {f"routers/{n}.py" for n in ("purchase_orders", "purchase_orders_extra", "purchase_requisitions", "rfq", "suppliers", "supplier_items")}
+    "supplier_item_service", "purchase_return_service", "qc_service")} | {f"routers/{n}.py" for n in ("purchase_orders", "purchase_orders_extra", "purchase_requisitions", "rfq", "suppliers", "supplier_items")}
 BARANG = {"p", "prod", "product", "produk", "barang", "bahan"}
+JEJAK = {PENCARI, PENYUSUN, "services/po_amendment_service.py", "services/rfq_service.py", "services/special_order_beli.py"}   # yang menulis jejak harga baris PO
+DOK_BELI = {"po", "blanket", "induk", "kontrak", "parent"}
 KUMPULAN = {"prods", "products", "produk", "by_id", "prod_map", "pmap"}
 PENGECUALIAN: Dict[str, str] = {
     "services/blanket_po_service.py:create_blanket:1": "kontrak berjumlah = perjanjian, bukan pesanan; pemasok dan harganya lewat pintu yang sama",
@@ -54,6 +59,8 @@ PESAN = {1: "menyisipkan PO tanpa penyusunnya. Pakai `po_susun.susun` lalu `po_s
          6: "mengambil harga tanpa diskon dan dasar PPN-nya. Pakai `harga_beli.paket`, `bersih`, atau `taksiran`.",
          7: "mencatat harga pemasok tanpa `price_includes_ppn`.",
          8: "mengganti jumlah kosong dengan angka lain. Kosong atau 0 ditolak dengan pesan; `None` = tidak dikirim.",
+         11: "menulis angka di dalam kalimat jejak harga. Pakai `harga_beli.langkah(teks, harga, per)`.",
+         12: "membaca `price_includes_ppn` mentah. Pakai `harga_beli.dasar_ppn(dokumen)`.",
          10: "menghitung nilai pembelian tanpa dasar PPN harganya. Kirim `ppn_mode_override=ppn_mode_of(dasar_ppn(po))`.",
          9: "memakai harga tanpa diskon atau dasar PPN-nya. Pakai `pasangHarga` atau `hargaBersih`, dan kirim `termasukPpn`."}
 SUMBER_HARGA = {"cari", "harga_terakhir", "_harga_pemasok"}
@@ -119,6 +126,16 @@ def _jumlah_diganti(n: ast.AST) -> bool:
         _kunci(x)[1] in ("quantity", "sisa", "remaining_qty") for x in ast.walk(ganti))
 
 
+def _uang_di_kalimat(n: ast.Call) -> bool:
+    """`explain.append(f"… {rupiah(x)}")` atau `langkah(f"… {rupiah(x)} …")`."""
+    jejak = isinstance(n.func, ast.Attribute) and n.func.attr == "append" and re.search(r"explain|jejak_harga", _nama(n.func.value) or "")
+    if not (jejak or _nama(n.func) == "langkah") or not n.args:
+        return False
+    langsung = [n.args[0]] if not isinstance(n.args[0], ast.Call) else []
+    return any(isinstance(x, ast.JoinedStr) or (isinstance(x, ast.Constant) and isinstance(x.value, str)) for x in langsung if jejak) or any(
+        isinstance(x, ast.Call) and _nama(x.func) == "rupiah" for x in ast.walk(n.args[0]))
+
+
 def pindai_py(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
     """[(aturan, fungsi, baris)]"""
     out: List[Tuple[int, str, int]] = []
@@ -135,6 +152,10 @@ def pindai_py(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
                 out.append((1, f.name, n.lineno))
             if rel in BELI and isinstance(a, ast.Attribute) and a.attr == "get" and n.args and _teks(n.args[0]) == "price" and _barang(a.value):
                 out.append((2, f.name, n.lineno))
+            if rel in JEJAK and _uang_di_kalimat(n):
+                out.append((11, f.name, n.lineno))
+            if rel != PENCARI and isinstance(a, ast.Attribute) and a.attr == "get" and n.args and _teks(n.args[0]) == "price_includes_ppn" and _nama(a.value) in DOK_BELI:
+                out.append((12, f.name, n.lineno))
             if rel not in (PENCARI, "services/supplier_service.py", "services/hpp_perkiraan.py") and (
                     _nama(a) in ("resolve_price", "baris_po_terakhir")
                     or (_nama(a) == "resolve_active" and any(k.arg == "contract_type" and _teks(k.value) == "purchase" for k in n.keywords))):
@@ -247,6 +268,12 @@ def self_test() -> int:
         ("daftar harga dengan dasar PPN", pindai_py, "async def f(h):\n    await db.supplier_price_lists.insert_one({'price': h, 'price_includes_ppn': True})\n", "services/x.py", False),
         ("nilai pembelian tanpa dasar PPN", pindai_py, "async def f(x):\n    return await compute_order_pricing(x, '', 0, cfg_section='purchasing')\n", "routers/vendor_bills.py", True),
         ("nilai pembelian dengan dasar PPN", pindai_py, "async def f(x):\n    return await compute_order_pricing(x, '', 0, cfg_section='purchasing', ppn_mode_override=m)\n", "routers/vendor_bills.py", False),
+        ("angka di kalimat jejak", pindai_py, "def f(explain, h):\n    explain.append(f'Harga {rupiah(h)}')\n", "services/harga_beli.py", True),
+        ("angka di teks langkah", pindai_py, "def f(explain, h):\n    explain.append(langkah(f'Harga {rupiah(h)}'))\n", "services/harga_beli.py", True),
+        ("angka di isian langkah", pindai_py, "def f(explain, h, no):\n    explain.append(langkah(f'Harga dari {no}', h, 'yard'))\n", "services/harga_beli.py", False),
+        ("dasar PPN PO dibaca mentah", pindai_py, "def f(po):\n    return po.get('price_includes_ppn')\n", "services/vendor_bill_service.py", True),
+        ("dasar PPN PO lewat pintunya", pindai_py, "def f(po):\n    return harga_beli.dasar_ppn(po)\n", "services/vendor_bill_service.py", False),
+        ("harga jual di nota retur beli", pindai_py, "def f(prod):\n    return float(prod.get('price', 0))\n", "services/purchase_return_service.py", True),
         ("jumlah kosong menjadi jumlah penuh", pindai_py, "def f(u, m):\n    return float(u.get('quantity') or 0) or m['quantity']\n", "services/pr_sourcing_service.py", True),
         ("jumlah tidak dikirim dibedakan", pindai_py, "def f(u, m):\n    return m['quantity'] if u.get('quantity') is None else float(u['quantity'])\n", "services/pr_sourcing_service.py", False),
         ("layar mengambil harga tanpa diskonnya", pindai_js, "cariHarga({ barang, termasukPpn: x }).then((h) => set(h.price));", "features/x.jsx", True),

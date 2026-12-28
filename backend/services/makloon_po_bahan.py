@@ -74,7 +74,7 @@ async def _harga(isian: Dict[str, Any], qty: float, entity_id: str) -> Dict[str,
     if src["price"] <= 0:
         nama = isian.get("supplier_name") or ((await db.suppliers.find_one({"id": isian.get("supplier_id")}, {"_id": 0, "name": 1})) or {}).get("name") or "pemasok ini"
         # Harga yang ada tetapi tidak bisa dipakai disebut sebabnya, bukan "belum ada".
-        sebab = [] if src["masalah"] else [x for x in src["explain"] if "belum bisa dipakai" in x or "bukan harga per satuan" in x]
+        sebab = [] if src["masalah"] else [x["teks"] for x in src["explain"] if "belum bisa dipakai" in x["teks"] or "bukan harga per satuan" in x["teks"]]
         raise HTTPException(status_code=400, detail=" ".join([harga_beli.pesan_belum_ada(src, prod, nama), *sebab]))
     utuh = harga_beli.paket(src)
     return {"material_price": round(utuh["price"], 2), "diskon": utuh["discount_percent"], "termasuk_ppn": utuh["price_includes_ppn"],

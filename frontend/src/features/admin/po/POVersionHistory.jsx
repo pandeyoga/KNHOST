@@ -1,4 +1,4 @@
-import { formatCurrency, formatDateTime } from "../../../utils/formatters";
+import { formatCurrency, formatDateTime, isMasked } from "../../../utils/formatters";
 import { Bagian } from "../../purchasing/daftarBagian";
 
 /**
@@ -15,6 +15,7 @@ const MONEY_FIELDS = new Set(["total", "grand_total", "item_price"]);
 
 function fmtVal(field, v) {
   if (v === null || v === undefined || v === "-") return "-";
+  if (MONEY_FIELDS.has(field) && isMasked(v)) return formatCurrency(v);
   if (MONEY_FIELDS.has(field) && !isNaN(Number(v))) return formatCurrency(Number(v));
   if (field === "item_qty" && !isNaN(Number(v))) return Number(v).toLocaleString("id-ID", { maximumFractionDigits: 2 });
   return String(v);
@@ -39,7 +40,7 @@ export default function POVersionHistory({ amendments = [] }) {
                 </summary>
                 <div data-testid={`po-amendment-detail-${amd.version}`} className="pl-4 pt-1.5">
                   {changes.map((c, j) => (
-                    <p key={j} data-testid={`po-amendment-${amd.version}-change-${j}`}><span className="text-kn-text-2">{c.label}:</span> {fmtVal(c.field, c.from)} → <b>{fmtVal(c.field, c.to)}</b></p>
+                    <p key={j} data-testid={`po-amendment-${amd.version}-change-${j}`}><span className="text-kn-text-2">{c.label}:</span> {fmtVal(c.field, c.from)} → <b>{fmtVal(c.field, c.to)}{c.price !== undefined && `, ${formatCurrency(c.price)} per satuan`}</b></p>
                   ))}
                   <p className="mt-1 text-fs-12 text-kn-text-2">
                     Sebelumnya: {snap.supplier_name || "—"}, {snap.warehouse_name || "—"}, {(snap.items || []).length} barang, total {formatCurrency(snap.grand_total || snap.total_amount || 0)}.

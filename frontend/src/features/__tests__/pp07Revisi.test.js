@@ -14,6 +14,7 @@ jest.mock("../../components/ProductSelect", () => ({ __esModule: true,
 import POAmendModal from "../admin/po/POAmendModal";
 import BlanketPOCreateModal from "../purchasing/BlanketPOCreateModal";
 import BlanketPODetailPanel from "../purchasing/BlanketPODetailPanel";
+import { kalimatLangkah } from "../admin/po/hargaBeli";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
@@ -43,10 +44,11 @@ const PEMASOK = [{ id: "s1", code: "S1", name: "Lama" }, { id: "s2", code: "S2",
 const PO = { id: "po1", po_number: "PO-1", status: "pending", version: 1, supplier_id: "s1", supplier_name: "Lama", entity_id: "ent_ksc", ppn_mode: "included", order_discount_percent: 2,
   items: [{ product_id: "p1", sku: "K-1", product_name: "Kain 1", quantity: 100, unit: "yard", price: 111000, discount_percent: 10, price_source: "last_po" },
     { product_id: "p2", sku: "K-2", product_name: "Kain 2", quantity: 10, unit: "yard", price: 7000, discount_percent: 5, price_source: "manual" }] };
-let kontrak;
+let kontrak; let pajak = {};
 beforeEach(() => {
+  pajak = {};
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
-  mockApi.get.mockImplementation((u, c) => Promise.resolve({ data: u.endsWith("/suppliers") ? PEMASOK : u.endsWith("/resolve-sourcing") ? cari(c.params) : u.endsWith("/warehouses") ? [{ id: "w1", name: "Gudang" }]
+  mockApi.get.mockImplementation((u, c) => Promise.resolve({ data: u.endsWith("/suppliers") ? PEMASOK : u.endsWith("/resolve-sourcing") ? cari(c.params) : u.endsWith("/supplier-tax") ? pajak[c.params.supplier_id] || {} : u.endsWith("/warehouses") ? [{ id: "w1", name: "Gudang" }]
     : u.endsWith("/purchase-orders/k1") ? kontrak : u.endsWith("/payment-terms") ? [] : {} }));
   mockApi.post.mockResolvedValue({ data: { id: "k9", po_number: "K-9" } });
 });
@@ -111,4 +113,30 @@ test("kontrak lama yang harganya sama dengan harga jual dipastikan dari rinciann
   await isi("blanket-pastikan-p1", "60000");
   await klik("blanket-pastikan-simpan");
   expect(mockApi.post.mock.calls[0]).toEqual(["/api/purchase-orders/k1/contract-prices", { items: [{ product_id: "p1", contract_price: 60000 }] }]);
+});
+
+test("revisi: ganti ke pemasok bukan PKP ikut tanpa PPN; kembali ke pemasok semula = pilihan PO-nya semula", async () => {
+  pajak = { s2: { tax_mode: "non_ppn", note: "Pemasok ini tercatat bukan PKP, jadi PO-nya tanpa PPN." } };
+  const kirim = jest.fn();
+  await pasang(<POAmendModal po={PO} suppliers={PEMASOK} onSubmit={kirim} onClose={() => {}} />);
+  await isi("po-amend-supplier-select", "s2");
+  expect([q("po-amend-tax-mode").value, q("po-amend-price-incl"), angka("po-amend-item-price-0")]).toEqual(["non_ppn", null, "80000"]);
+  expect(q("po-amend-tax-note").textContent).toContain("bukan PKP");
+  await isi("po-amend-reason", "ganti");
+  await klik("po-amend-submit");
+  expect(kirim.mock.calls[0][0]).toMatchObject({ tax_mode: "non_ppn", supplier_id: "s2" });
+  expect(kirim.mock.calls[0][0].price_includes_ppn).toBeUndefined();
+  await isi("po-amend-supplier-select", "s1");
+  expect([q("po-amend-tax-mode").value, q("po-amend-price-incl").value, angka("po-amend-item-price-0")]).toEqual(["", "yes", "111000"]);
+});
+
+test("revisi sesudah ada barang diterima: seluruh pilihan PPN terkunci", async () => {
+  await pasang(<POAmendModal po={{ ...PO, items: [{ ...PO.items[0], received_qty: 40 }, PO.items[1]] }} suppliers={PEMASOK} onSubmit={() => {}} onClose={() => {}} />);
+  expect([q("po-amend-tax-mode").disabled, q("po-amend-price-incl").disabled]).toEqual([true, true]);
+});
+
+test("jejak harga: isian terpisah menjadi kalimat, kalimat PO lama tetap, dan yang tersamar tidak menyebut angka", () => {
+  expect(kalimatLangkah({ teks: "Harga diubah lewat revisi", harga: 1000, per: "yard", ke_harga: 950, ke_per: "yard" }).replace(/\u00a0/g, " ")).toBe("Harga diubah lewat revisi: Rp 1.000 per yard menjadi Rp 950 per yard");
+  expect(kalimatLangkah("Harga diisi manual")).toBe("Harga diisi manual");
+  expect(kalimatLangkah({ teks: "Harga diisi manual", harga: "••••", per: "yard" })).toBe("Harga diisi manual: Rp •••• per yard");
 });

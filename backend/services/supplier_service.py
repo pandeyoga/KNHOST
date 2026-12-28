@@ -58,6 +58,32 @@ def ppn_mode_of(price_includes_ppn: Any) -> Optional[str]:
     return "included" if bool(price_includes_ppn) else "excluded"
 
 
+#: Status pajak pemasok di datanya. Kosong = belum diisi.
+STATUS_PKP = ("", "pkp", "non_pkp")
+
+
+async def pajak_pemasok(supplier_id: str, entity_id: str = "", *, pemasok: Optional[Dict[str, Any]] = None, kecuali_po: str = "") -> Dict[str, Any]:
+    """PP-07 — PPN PO ke pemasok ini selama orangnya tidak memilih sendiri: {tax_mode: "non_ppn" | "", note, tercatat}. Tercatat bukan PKP =
+    tanpa PPN. Statusnya belum diisi = ikut PO sah terakhir ke pemasok itu bila PO-nya tanpa PPN, selain itu pengaturan PT seperti biasa, dan
+    `note` menyebutnya. `tercatat` = dari data pemasoknya, bukan dari PO terakhir."""
+    out = {"tax_mode": "", "note": "", "tercatat": False}
+    if not supplier_id:
+        return out
+    if pemasok is None or "status_pkp" not in pemasok:
+        pemasok = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "status_pkp": 1}) or {}
+    status = pemasok.get("status_pkp") or ""
+    if status == "non_pkp":
+        return {"tax_mode": "non_ppn", "note": "Pemasok ini tercatat bukan PKP, jadi PO-nya tanpa PPN.", "tercatat": True}
+    if status == "pkp":
+        return out
+    from services.hpp_perkiraan import SARING_PO, URUT_PO
+    akhir = await db.purchase_orders.find_one({**SARING_PO, "supplier_id": supplier_id, **({"entity_id": entity_id} if entity_id else {}), **({"id": {"$ne": kecuali_po}} if kecuali_po else {})},
+                                              {"_id": 0, "po_number": 1, "tax_mode": 1}, sort=URUT_PO) or {}
+    if str(akhir.get("tax_mode") or "").lower() == "non_ppn":
+        return {**out, "tax_mode": "non_ppn", "note": f"Tanpa PPN, sama dengan {akhir.get('po_number')}. Status PKP pemasok ini belum diisi di datanya."}
+    return {**out, "note": "Status PKP pemasok ini belum diisi di datanya, jadi PPN-nya mengikuti pengaturan."}
+
+
 async def resolve_payment_term(code: str, entity_id: str = "") -> Dict[str, Any]:
     """Snapshot termin dari master `payment_terms` (lapisan efektif badan usaha)."""
     code = (code or "").strip().upper()

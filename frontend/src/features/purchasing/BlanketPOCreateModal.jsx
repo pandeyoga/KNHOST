@@ -14,7 +14,7 @@ import ProductSelect from "../../components/ProductSelect";
 import { useBarangDikenal } from "../../hooks/useKatalog";
 import { GroupEntityNotice, isGroupEntityPartner, supplierOptionLabel }
   from "../../components/GroupEntityBadge";
-import { adaHarga, cariHarga, dariTeksPpn, hargaBersih, PILIHAN_PPN, teksPpn } from "../admin/po/hargaBeli";
+import { adaHarga, cariHarga, cariPajak, dariTeksPpn, hargaBersih, PAJAK_KOSONG, PILIHAN_PPN, TANPA_PPN, teksPpn } from "../admin/po/hargaBeli";
 import { tunjukIsian } from "../../hooks/useFocusDoc";
 import { Angka, Bagian, DaftarNilai, Isian, Samping } from "./daftarBagian";
 
@@ -31,6 +31,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   // PB-01 — syarat komersial kontrak → turun ke tiap call-off.
   const [paymentTermCode, setPaymentTermCode] = useState("");
   const [taxMode, setTaxMode] = useState("");
+  const [pajak, setPajak] = useState(PAJAK_KOSONG);   // PPN pemasoknya selama belum dipilih orang
   const [priceIncl, setPriceIncl] = useState("");   // "" ikut config | "yes" | "no"; satu kontrak satu dasar PPN
   const [ppnDipilih, setPpnDipilih] = useState(false);   // dipilih orang, bukan ikut sumber harga barang pertamanya
   const [paymentTerms, setPaymentTerms] = useState([]);
@@ -65,7 +66,7 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
   function reset() {
     setSupplierId(""); setSupplierName(""); setSupplierContact(""); setWarehouseId("");
     setValidFrom(""); setValidUntil(""); setValueCap(""); setNotes("");
-    setPaymentTermCode(""); setTaxMode(""); setPriceIncl(""); setPpnDipilih(false);
+    setPaymentTermCode(""); setTaxMode(""); setPajak(PAJAK_KOSONG); setPriceIncl(""); setPpnDipilih(false);
     setRows([{ product_id: "", contract_qty: "", contract_price: "", unit: "" }]);
   }
 
@@ -100,7 +101,8 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
     setSupplierId(v);
     // Harga dan dasar PPN pemasok lama dilepas; yang diketik orang tetap.
     const ppn = ppnDipilih || rows.some((r) => r.diketik) ? priceIncl : "";
-    setPriceIncl(ppn);
+    setPriceIncl(ppn); setTaxMode(""); setPajak(PAJAK_KOSONG);
+    cariPajak({ pemasok: v, pt: selectedEntity }).then(setPajak);
     setRows((rs) => rs.map((r) => (r.diketik ? { ...r, asal: null } : { ...r, contract_price: "", asal: null })));
     if (v) {
       const s = suppliers.find((x) => x.id === v);
@@ -226,10 +228,11 @@ export default function BlanketPOCreateModal({ open, selectedEntity, onClose, on
             <Isian label="Termin pembayaran"><KNSelect value={paymentTermCode} onValueChange={setPaymentTermCode} className="field w-full" data-testid="blanket-payment-term"
               options={[{ value: "", label: `Ikut termin pemasok${selectedSupplier?.payment_term_code ? ` (${selectedSupplier.payment_term_code})` : ""}` },
                 ...paymentTerms.map((t) => ({ value: t.code, label: teksTermin(t) }))]} /></Isian>
-            <Isian label="PPN"><KNSelect value={taxMode} onValueChange={setTaxMode} className="field w-full" data-testid="blanket-tax-mode"
-              options={[{ value: "", label: IKUT_PT }, { value: "ppn", label: "Kena PPN" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
-            <Isian label="Harga"><KNSelect value={priceIncl} onValueChange={pilihPpn} className="field w-full" data-testid="blanket-price-incl"
-              options={[...(priceIncl ? [] : [{ value: "", label: IKUT_PT }]), ...PILIHAN_PPN]} /></Isian>
+            <Isian label="PPN"><KNSelect value={taxMode || pajak.tax_mode} onValueChange={setTaxMode} className="field w-full" data-testid="blanket-tax-mode"
+              options={[...(pajak.tax_mode ? [] : [{ value: "", label: IKUT_PT }]), { value: "ppn", label: "Kena PPN" }, TANPA_PPN]} />
+              {pajak.note && (!taxMode || taxMode === pajak.tax_mode) && <span data-testid="blanket-tax-note" className="mt-1 block text-fs-12 text-kn-text-2">{pajak.note}</span>}</Isian>
+            {(taxMode || pajak.tax_mode) !== "non_ppn" && <Isian label="Harga"><KNSelect value={priceIncl} onValueChange={pilihPpn} className="field w-full" data-testid="blanket-price-incl"
+              options={[...(priceIncl ? [] : [{ value: "", label: IKUT_PT }]), ...PILIHAN_PPN]} /></Isian>}
           </div>
         </Bagian>
         <Isian label="Catatan"><textarea data-testid="blanket-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field w-full" rows="2" /></Isian>

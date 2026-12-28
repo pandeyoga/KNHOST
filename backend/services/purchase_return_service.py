@@ -42,11 +42,11 @@ async def next_return_number(entity_id: Optional[str] = None) -> str:
 
 def po_ppn_rate(po: Optional[Dict[str, Any]]) -> float:
     """Tarif efektif PO = ppn_amount ÷ dasar (net_subtotal/dpp) → sudah memuat DPP nilai lain. PP-07 — harga retur PO yang "sudah termasuk
-    PPN" memakai harga tanpa PPN-nya (`po_pricing`), jadi dasarnya juga tanpa PPN."""
-    from services.po_pricing import bagian_tanpa_ppn
+    PPN" memakai harga tanpa PPN-nya (`harga_retur`), jadi dasarnya juga tanpa PPN, untuk PO lama sekalipun."""
+    from services.po_pricing import tanpa_ppn
     _po_ppn = float((po or {}).get("ppn_amount", 0) or 0)
     _po_base = float((po or {}).get("net_subtotal") or (po or {}).get("dpp") or (po or {}).get("total_amount") or 0)
-    _po_base *= bagian_tanpa_ppn(po or {})
+    _po_base *= tanpa_ppn(po or {})
     return round(_po_ppn / _po_base * 100.0, 4) if (_po_ppn > 0 and _po_base > 0) else 0.0
 
 
@@ -148,27 +148,23 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
                     raise ValueError(f"Qty retur {prod.get('sku') or it.product_id} ({qty_in:g} {in_unit}) melebihi sisa roll "
                                      f"yang dipilih ({roll_qty:g} {prod.get('base_unit', '')}). Kurangi qty atau pilih roll lain.")
             qty = roll_qty if qty <= 0 else min(qty, roll_qty)   # keduanya satuan dasar
-            if price <= 0:
-                # KN-B24 — rata-rata BERBOBOT panjang (sama dengan nilai persediaan yang
-                # dikonsumsi), bukan rata-rata polos unit_cost roll.
-                _pairs = [(float(r.get("unit_cost") or r.get("base_unit_cost") or 0),
-                           float(r.get("length_remaining", 0) or 0)) for r in sel]
-                _pairs = [(c, w) for c, w in _pairs if c > 0 and w > 0]
-                _tw = sum(w for _, w in _pairs)
-                price = round(sum(c * w for c, w in _pairs) / _tw, 2) if _tw > 0 else (
-                    await _po_item_price(po, prod) or float(prod.get("price", 0)))
             roll_meta = [{"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "lot": r.get("lot", ""), "grade": r.get("grade") or "",
                           "length_remaining": float(r.get("length_remaining", 0) or 0),
                           "supplier_invoice_no": r.get("supplier_invoice_no", ""),
                           "po_number": r.get("po_number", "")} for r in sel]
+        asal = {}
         if price <= 0:
-            price = await _po_item_price(po, prod) or float(prod.get("price", 0))
+            asal = await harga_retur(prod, po=po, supplier_id=supplier_id, entity_id=entity_id, rolls=sel if roll_ids else [])
+            price = asal["price"]
+            if price <= 0:
+                raise ValueError(f"Harga beli {prod.get('sku') or prod.get('name')} dari {supplier_name} belum ada di PO mana pun, jadi nilai returnya belum bisa dihitung. "
+                                 f"Isi harga per {unit} di barisnya, atau minta Pembelian yang mengisinya.")
         subtotal = round(price * qty, 2)
         total += subtotal
         items.append({
             "product_id": it.product_id, "sku": prod.get("sku", ""),
             "product_name": prod.get("name", ""), "quantity": float(qty),
-            "unit": unit, "price": price, "subtotal": subtotal,
+            "unit": unit, "price": price, "subtotal": subtotal, "price_source": asal.get("source") or "manual", "price_ref": asal.get("ref") or "",
             **({"quantity_input": qty_in, "unit_input": in_unit} if in_unit != unit and qty_in > 0 else {}),
             "reason": it.reason, "condition": it.condition,
             "roll_ids": roll_ids, "rolls": roll_meta,
@@ -205,7 +201,7 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
         # KN-B21 — PPN Masukan atas barang yang dikembalikan WAJIB dibalik: tarif
         # mengikuti PO asal (0 bila PO non-PPN / tidak ada PO).
         "ppn_rate": _ppn_rate, "ppn_amount": round(total * _ppn_rate / 100.0, 2),
-        "grand_total": round(total + total * _ppn_rate / 100.0, 2),
+        "grand_total": round(total + total * _ppn_rate / 100.0, 2), "barang_termasuk_ppn": barang_termasuk_ppn(po),
         # FASE L — turunan baris (chip penyaring lini di layar Retur Beli).
         "line_codes": _lines.codes_from_items(items),
         "reason": payload.reason, "notes": payload.notes,
@@ -582,7 +578,7 @@ async def _record_book_value_posting(ret: Dict[str, Any], gross_value: float) ->
     if ret.get("book_value") is None:
         return
     ppn = float(ret.get("ppn_amount", 0) or ret.get("ppn", 0) or 0)
-    diff = gl_service.purchase_return_book_diff(amount=gross_value, ppn=ppn, book_value=ret["book_value"])
+    diff = gl_service.purchase_return_book_diff(amount=gl_service.nilai_barang_retur(ret, gross_value, ppn), book_value=ret["book_value"])
     je = await db.journal_entries.find_one(
         {"source_type": "purchase_return", "source_id": ret["id"], "status": {"$ne": "void"}}, {"_id": 0, "lines": 1})
     posted = to_cents(diff) == 0 or any(ln.get("mapping_key") == gl_service.PURCHASE_RETURN_VARIANCE_KEY
@@ -1036,16 +1032,11 @@ async def create_from_sales_return(sales_return_id: str, actor: str,
     for (sup, po_id), grp in groups.items():
         by_prod: Dict[str, Dict[str, Any]] = {}
         for r in grp:
-            g = by_prod.setdefault(r.get("product_id"), {"qty": 0.0, "roll_ids": [], "cost_sum": 0.0, "cost_n": 0,
-                                                         "unit": r.get("unit") or ""})
+            g = by_prod.setdefault(r.get("product_id"), {"qty": 0.0, "roll_ids": [], "unit": r.get("unit") or ""})
             g["qty"] += float(r.get("length_remaining", 0) or 0)
             g["roll_ids"].append(r["id"])
-            c = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
-            if c > 0:
-                g["cost_sum"] += c; g["cost_n"] += 1
         items = [PurchaseReturnItem(
             product_id=pid, quantity=round(g["qty"], 2), unit=g["unit"],
-            price=round(g["cost_sum"] / g["cost_n"], 2) if g["cost_n"] else 0.0,
             reason=reason or "cacat", condition="damaged", roll_ids=g["roll_ids"],
         ) for pid, g in by_prod.items()]
         payloads.append(PurchaseReturnCreate(
@@ -1303,8 +1294,43 @@ async def _kembalikan_ke_induk(induk_id: str, anak: Dict[str, Any]) -> None:
         "$inc": inc, "$push": {"potongan_diurungkan": anak["id"]}, "$set": {"updated_at": now_iso()}})
 
 
+def barang_termasuk_ppn(po: Optional[Dict[str, Any]]) -> bool:
+    """PO lama yang harganya sudah termasuk PPN: barangnya dulu dinilai beserta PPN-nya, jadi GR/IR-nya juga dibalik beserta PPN-nya."""
+    from services.po_pricing import bagian_tanpa_ppn, tanpa_ppn
+    return bool(po) and tanpa_ppn(po) < bagian_tanpa_ppn(po)
+
+
+async def harga_retur(prod: Dict[str, Any], *, po: Optional[Dict[str, Any]], supplier_id: str, entity_id: str, rolls: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """PP-07 — harga retur per SATUAN DASAR, tanpa PPN (PPN-nya di kolomnya sendiri): {price, source, ref}. Urutannya: nilai roll yang dipilih →
+    PO yang diretur → PO asal rollnya → PO sah terakhir ke pemasok itu → daftar harganya. Tidak ada satu pun = 0, dan orangnya yang mengisi:
+    harga jual bukan harga beli."""
+    from services import harga_beli, po_pricing
+    rolls = rolls or []
+    # KN-B24 — rata-rata BERBOBOT panjang (sama dengan nilai persediaan yang dikonsumsi), bukan rata-rata polos unit_cost roll.
+    nilai = [(float(r.get("unit_cost") or r.get("base_unit_cost") or 0), float(r.get("length_remaining", 0) or 0)) for r in rolls]
+    nilai = [(c, w) for c, w in nilai if c > 0 and w > 0]
+    if nilai:
+        rata = sum(c * w for c, w in nilai) / sum(w for _, w in nilai)
+        # Roll PO lama yang sudah termasuk PPN bernilai beserta PPN-nya.
+        return {"price": round(rata * (po_pricing.tanpa_ppn(po) if barang_termasuk_ppn(po) else 1.0), 2), "source": "roll", "ref": ""}
+    if harga := await _po_item_price(po, prod):
+        return {"price": harga, "source": "po", "ref": (po or {}).get("po_number") or ""}
+    for r in rolls:
+        _, po_id = await roll_supplier_provenance(r)
+        asal = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) if po_id else None
+        if harga := await _po_item_price(asal, prod):
+            return {"price": harga, "source": "po", "ref": asal.get("po_number") or ""}
+    akhir = await harga_beli.harga_terakhir(prod, supplier_id, entity_id)
+    if akhir and not akhir["ragu"]:
+        lama = await db.purchase_orders.find_one({"id": akhir["po_id"]}, {"_id": 0})
+        if harga := await _po_item_price(lama, prod):
+            return {"price": harga, "source": "last_po", "ref": akhir["rujukan"]}
+    src = await harga_beli.cari(supplier_id=supplier_id, product_id=prod.get("id") or "", unit=prod.get("base_unit") or "", entity_id=entity_id, prod=prod, termasuk_ppn=False)
+    return {"price": harga_beli.bersih(src), "source": src["source"], "ref": src["source_ref"]}
+
+
 async def _po_item_price(po, prod) -> float:
-    """Harga baris PO per SATUAN DASAR produk (audit pola Lurik — harga PO per satuan PO, mis. per meter, dulu dipakai
+    """Harga baris PO per SATUAN DASAR produk, tanpa PPN (audit pola Lurik — harga PO per satuan PO, mis. per meter, dulu dipakai
     untuk qty satuan dasar/yard). Pakai jejak `quantity_base` baris PO bila ada; selain itu konversi master UoM."""
     if not po:
         return 0.0
@@ -1313,7 +1339,7 @@ async def _po_item_price(po, prod) -> float:
     for it in po.get("items", []):
         if it.get("product_id") != prod.get("id"):
             continue
-        price = po_line_net_unit_price(po, product_id=it["product_id"])   # PP-07 — sesudah diskon: yang memang dibayar, sama dengan nilai barangnya
+        price = po_line_net_unit_price({**po, "nilai_tanpa_ppn": True}, product_id=it["product_id"])   # PP-07 — sesudah diskon: yang memang dibayar, sama dengan nilai barangnya
         q, qb = float(it.get("quantity", 0) or 0), float(it.get("quantity_base", 0) or 0)
         if price <= 0:
             return 0.0

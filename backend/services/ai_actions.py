@@ -305,7 +305,7 @@ async def _po_siap(doc, user, edits) -> List[Dict[str, Any]]:
         for i in po["items"]:
             if i.pop("cari_harga", False):
                 src = await harga_beli.cari(supplier_id=po["supplier_id"], product_id=i["product_id"], qty=float(i["quantity"]), unit=i.get("unit") or "",
-                                            entity_id=doc["entity_id"], termasuk_ppn=po.get("price_includes_ppn"))
+                                            entity_id=doc["entity_id"], termasuk_ppn=harga_beli.dasar_ppn(po))
                 i.update({k: v for k, v in harga_beli.paket(src).items() if k == "price" or (k == "discount_percent" and i.get(k) is None)})
             if not float(i.get("price") or 0) > 0:
                 raise HTTPException(status_code=400, detail=i.get("price_note") or f"Isi dulu harga {i['product_name']}.")

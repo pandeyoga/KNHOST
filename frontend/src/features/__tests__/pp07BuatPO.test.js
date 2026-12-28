@@ -37,16 +37,17 @@ const isi = async (id, v) => {
 };
 const HARGA = { yard: 54864, meter: 60000 };
 let terbuka = [];
+let pajak = {};    // PPN bawaan per pemasok (`/purchase-orders/supplier-tax`)
 let sumber = {};   // per pemasok: diskon dan dasar PPN sumber harganya
 const harga = (per) => ({ price_includes_ppn: false, source_includes_ppn: false, ppn_default: false, price: HARGA[per], unit: per, source: "last_po", source_label: "PO terakhir", source_ref: "KSC/PO-1", source_price: 60000, source_unit: "meter", open_requests: terbuka, discount_percent: 0 });
 const PR = { id: "pr1", number: "PR-1", ship_to_site_id: "situs1", needed_by_date: "2027-03-01", preferred_supplier_id: "s1", preferred_supplier_name: "Pemasok",
   items: [{ line_no: 1, product_id: "p1", sku: "K-1", product_name: "Kain", quantity: 100, realized_qty: 40, unit: "yard", est_price: 95000 }, { line_no: 2, product_id: "p2", quantity: 5, unit: "yard", fulfillment_mode: "makloon" }] };
 
 beforeEach(() => {
-  terbuka = []; sumber = {};
+  terbuka = []; sumber = {}; pajak = {};
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
   mockApi.get.mockImplementation((u, c) => Promise.resolve({ data: u.endsWith("/suppliers") ? [{ id: "s1", code: "S1", name: "Pemasok" }, { id: "s2", code: "S2", name: "Pemasok lain" }]
-    : u.endsWith("/resolve-sourcing") ? { ...harga(c.params.unit || "yard"), ...sumber[c.params.supplier_id]?.(c.params) } : u.endsWith("/purchase-requisitions/pr1") ? PR : u.endsWith("/payment-terms") ? [] : {} }));
+    : u.endsWith("/supplier-tax") ? pajak[c.params.supplier_id] || {} : u.endsWith("/resolve-sourcing") ? { ...harga(c.params.unit || "yard"), ...sumber[c.params.supplier_id]?.(c.params) } : u.endsWith("/purchase-requisitions/pr1") ? PR : u.endsWith("/payment-terms") ? [] : {} }));
   mockApi.post.mockResolvedValue({ data: { id: "po1", po_number: "PO-1", po: { po_number: "PO-1" } } });
 });
 afterEach(async () => { for (const r of akar) await act(async () => { r.unmount(); }); akar = []; document.body.innerHTML = ""; jest.clearAllMocks(); });
@@ -131,6 +132,20 @@ test("pilihan PPN: harga yang ditemukan dihitung ke dasar itu, bukan hanya tanda
   expect(mockApi.post.mock.calls[0][1]).toMatchObject({ price_includes_ppn: false, items: [{ price: 100000 }] });
 });
 
+test("pemasok bukan PKP: form ikut tanpa PPN dan menyebut sebabnya; pilihan orang tidak ikut ke pemasok berikutnya", async () => {
+  pajak = { s1: { tax_mode: "non_ppn", note: "Pemasok ini tercatat bukan PKP, jadi PO-nya tanpa PPN." }, s2: { tax_mode: "", note: "Status PKP pemasok ini belum diisi di datanya, jadi PPN-nya mengikuti pengaturan." } };
+  await pasang(<BuatPOModal selectedEntity="ent_ksc" onClose={() => {}} prs={[PR]} />);
+  expect([q("po-tax-mode-select").value, q("po-price-incl")]).toEqual(["non_ppn", null]);
+  expect(q("po-tax-note").textContent).toContain("tercatat bukan PKP");
+  expect(mockApi.get.mock.calls.filter((c) => c[0].endsWith("/resolve-sourcing")).pop()[1].params.termasuk_ppn).toBe(false);
+  await isi("po-tax-mode-select", "ppn");                 // tetap bisa dipilih kena PPN
+  await isi("supplier-master-select", "s2");
+  expect(q("po-tax-mode-select").value).toBe("");
+  expect(q("po-tax-note").textContent).toContain("belum diisi");
+  await klik("submit-po-button");
+  expect(mockApi.post.mock.calls[0][1].tax_mode).toBe("");
+});
+
 test("jumlah yang dikosongkan tidak dikirim: disebut dan isiannya langsung dituju", async () => {
   await pasang(<BuatPOModal selectedEntity="ent_ksc" onClose={() => {}} prs={[PR]} />);
   await act(async () => { await new Promise((r) => setTimeout(r, 150)); });   // jendelanya sudah selesai memilih isian pertamanya
@@ -140,6 +155,17 @@ test("jumlah yang dikosongkan tidak dikirim: disebut dan isiannya langsung dituj
   expect(mockApi.post).not.toHaveBeenCalled();
   expect(q("po-form-error").textContent).toContain("Isi jumlah Kain");
   expect(document.activeElement).toBe(q("po-item-qty-input-0"));
+});
+
+test("isian alasan yang diminta langsung dituju, juga saat diminta lagi", async () => {
+  mockApi.post.mockRejectedValue({ response: { status: 409, data: { detail: { code: "LEBIH_PERMINTAAN", message: "lebih 40 yard" } } } });
+  await pasang(<BuatPOModal selectedEntity="ent_ksc" onClose={() => {}} prs={[PR]} />);
+  await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+  await klik("submit-po-button");
+  expect(document.activeElement).toBe(q("po-over-reason-isi"));
+  q("po-item-qty-input-0").focus();
+  await klik("submit-po-button");
+  expect(document.activeElement).toBe(q("po-over-reason-isi"));
 });
 
 test("melebihi permintaannya: boleh dengan alasan yang diminta server", async () => {

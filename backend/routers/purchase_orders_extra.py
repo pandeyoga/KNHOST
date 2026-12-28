@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from db import db
 from services import pintu_status
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
-from dependencies import require_permission, audit
+from dependencies import require_any_permission, require_permission, audit
 from core_utils import now_iso, safe_doc, timeline_entry
 from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
 from pagination import halaman_baris, is_paged
@@ -52,6 +52,16 @@ async def list_blanket_pos(request: Request, entity_id: str = None, status: str 
         return {**halaman_baris(request, rows, status=status, status_dari=lambda b: b.get("contract_status") or "active",
                                 cari=lambda b: [b.get("po_number"), b.get("supplier_name"), b.get("warehouse_name")]), "harga_ragu": len(ragu)}
     return rows
+
+
+@router.get("/purchase-orders/supplier-tax")
+async def supplier_tax(request: Request, supplier_id: str = "", entity_id: str = "") -> Dict[str, Any]:
+    """PP-07 — PPN PO ke pemasok ini selama belum dipilih orang ({tax_mode, note}), sama dengan yang dipakai saat PO disimpan."""
+    await require_any_permission(request, [("purchase_order", "create"), ("purchase_order", "update"), ("purchase_order", "create_bahan")])
+    from services.supplier_service import pajak_pemasok
+    pt = resolve_requested_entity(await entity_ctx(request), entity_id)
+    p = await pajak_pemasok(supplier_id, "" if pt == "all" else pt)
+    return {"tax_mode": p["tax_mode"], "note": p["note"]}
 
 
 @router.post("/purchase-orders/{blanket_id}/call-off")

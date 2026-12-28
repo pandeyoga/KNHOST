@@ -114,14 +114,14 @@ async def susun(isian: Dict[str, Any], prod: Dict[str, Any], *, pemasok: Dict[st
     dasar_harga: Optional[bool] = src["price_includes_ppn"]   # None = harga ketikan orang: dasar PPN PO-nya
     if tetap:
         sumber, harga, diskon, dasar_harga = tetap["source"], float(tetap["price"]), tetap.get("discount_percent") or 0, tetap.get("termasuk_ppn")
-        jejak_harga.append(f"{tetap['kalimat']}: {rupiah(harga)} / {satuan}")
+        jejak_harga.append(harga_beli.langkah(tetap["kalimat"], harga, satuan))
     elif harga > 0 and not sama:   # diketik orang: dipakai, dan bedanya dengan kontrak dicatat
         dasar_harga = None
         if src["source"] in ("contract", "blanket") and src["price"] > 0:
-            jejak_harga.append(f"Harga diisi manual (override) {rupiah(harga)} — {harga_beli.SUMBER[src['source']]} {src['source_ref']} menawarkan {rupiah(src['price'])}.")
+            jejak_harga.append(harga_beli.langkah(f"Harga diisi manual, menggantikan {harga_beli.SUMBER[src['source']]} {src['source_ref']}", src["price"], satuan, harga))
             sumber = "manual_override"
         else:
-            jejak_harga.append(f"Harga diisi manual: {rupiah(harga)}")
+            jejak_harga.append(harga_beli.langkah("Harga diisi manual", harga, satuan))
             sumber = "manual"
     else:
         harga = src["price"]
@@ -195,29 +195,31 @@ async def termin(kode: str, entity_id: str, *, supplier_id: str, baris: Iterable
 
 
 def harga_termasuk_ppn(pilihan: Optional[bool], baris: Iterable[Dict[str, Any]], induk: Optional[Dict[str, Any]], bawaan: bool, tax_mode: str = "") -> bool:
-    """Dasar PPN satu PO: yang dipilih orang → kontrak yang ditarik → dasar semua harganya bila sama → pengaturan PT. Baris yang dasarnya lain
-    dihitung ke sana oleh `rakit`, jadi nilainya tetap. PO tanpa PPN memakai harga tanpa PPN: PPN di harga lamanya tidak ikut dibayar."""
+    """Dasar PPN satu PO: PO tanpa PPN tidak pernah "sudah termasuk PPN" → yang dipilih orang → kontrak yang ditarik → dasar semua harganya bila
+    sama → pengaturan PT. Baris yang dasarnya lain dihitung ke sana oleh `rakit`, jadi nilainya tetap: PPN di harga lamanya tidak ikut dibayar."""
+    if harga_beli.tanpa_ppn(tax_mode):
+        return False
     if pilihan is not None:
         return pilihan
     if induk:
         dari_kontrak = harga_beli.dasar_ppn(induk)
         return bawaan if dari_kontrak is None else dari_kontrak
-    if (tax_mode or "").strip().lower() == "non_ppn":
-        return False
     tanda = [(b.get("_ikut") or {}).get("termasuk_ppn") for b in baris]
     return harga_beli.pilih_dasar([bawaan if t is None else t for t in tanda], bawaan)
 
 
 def samakan_ppn(baris: Iterable[Dict[str, Any]], ppn: bool, faktor: float) -> List[str]:
-    """Harga tiap baris di dasar PPN PO-nya. → kalimat untuk yang dihitung ulang, supaya angkanya tidak mengejutkan."""
+    """Harga tiap baris di dasar PPN PO-nya. → kalimat untuk yang dihitung ulang, supaya angkanya tidak mengejutkan. Angkanya di jejak barisnya."""
     out = []
     for b in baris:
         asal = (b.get("_ikut") or {}).get("termasuk_ppn")
         baru = b["price"] if asal is None else harga_beli.ubah_ppn(float(b["price"]), asal, ppn, faktor)
         if baru != b["price"]:
-            kalimat = f"{rupiah(b['price'])} {'sudah' if asal else 'belum'} termasuk PPN, ditulis {rupiah(baru)} {'sudah' if ppn else 'belum'} termasuk PPN"
-            b.update(price=baru, sourcing_explain=[*(b.get("sourcing_explain") or []), kalimat])
-            out.append(f"{b.get('sku')}: {kalimat}, supaya semua harga di PO ini satu dasar.")
+            kalimat = f"dihitung dari {'sudah' if asal else 'belum'} termasuk PPN ke {'sudah' if ppn else 'belum'} termasuk PPN"
+            if b.get("blanket_id") and b.get("blanket_value") is None:   # tarikan: sisa kontraknya tetap dihitung di dasar PPN kontraknya
+                b["blanket_value"] = round(float(b.get("blanket_qty") or 0) * float(b["price"]), 2)
+            b.update(sourcing_explain=[*(b.get("sourcing_explain") or []), harga_beli.langkah(f"Harga {kalimat}", b["price"], b.get("unit") or "", baru)], price=baru)
+            out.append(f"{b.get('sku')}: harganya {kalimat}, supaya semua harga di PO ini satu dasar.")
     return out
 
 
@@ -244,15 +246,22 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
     `coba` = hanya memeriksa, jadi tidak mengambil nomor."""
     from services import blanket_po_service as bps, budget_service
     from services.po_board_service import PO_BOARD_EMPTY
-    from services.supplier_service import payment_due_date, ppn_mode_of
+    from services.supplier_service import pajak_pemasok, payment_due_date, ppn_mode_of
     from role_registry import role_label
     satu_termin = await termin(kode_termin, entity_id, supplier_id=pemasok["id"], baris=baris, induk=induk)
     at = await harga_beli.aturan(entity_id)
+    pajak = await pajak_pemasok(pemasok["id"], entity_id, pemasok=pemasok.get("doc") or None)
+    tax_mode = (tax_mode or "").strip().lower() or pajak["tax_mode"]   # tidak dipilih = ikut status pajak pemasoknya
+    if pajak["tercatat"] and harga_beli.tanpa_ppn(tax_mode):   # harga dari pemasok bukan PKP tidak memuat PPN, apa pun tanda di penawaran atau kontraknya
+        for b in baris:
+            b["_ikut"] = {**(b.get("_ikut") or {}), "termasuk_ppn": False}
     ppn_termasuk = harga_termasuk_ppn(termasuk_ppn, baris, induk, at["termasuk_ppn"], tax_mode)
     disamakan = samakan_ppn(baris, ppn_termasuk, at["faktor"])
     datang = perkiraan_datang(tanggal, baris, pemasok)
     peringatan = [f"{b['sku']}: jumlahnya di bawah pesanan paling sedikit {b['_ikut']['moq']:g} {b['_ikut']['moq_unit']}. Pastikan dulu ke pemasoknya."
                   for b in baris if (b.get("_ikut") or {}).get("di_bawah_moq")] + disamakan + (peringatan_lain or [])
+    if pajak["tercatat"] and not harga_beli.tanpa_ppn(tax_mode):
+        peringatan.append(f"{pemasok['name']} tercatat bukan PKP, tetapi PO ini kena PPN. Periksa lagi pilihannya.")
     bersih = [{k: v for k, v in b.items() if k != "_ikut"} for b in baris]
     pricing = await compute_order_pricing(bersih, entity_id, diskon_pesanan, cfg_section="purchasing", tax_override=tax_mode,
                                           ppn_mode_override=ppn_mode_of(ppn_termasuk))
@@ -282,7 +291,7 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
         "total_amount": total,   # invarian: GROSS; diskon & pajak di kolom terpisah
         **{k: pricing[k] for k in ("items_discount_total", "order_discount_percent", "order_discount_amount", "discount_total", "net_subtotal", "dpp",
                                    "ppn_rate", "ppn_mode", "is_pkp", "ppn_amount", "tax_snapshot", "grand_total")},
-        "tax_mode": tax_mode or "", "price_includes_ppn": ppn_termasuk, "nilai_tanpa_ppn": True,   # lihat `po_pricing.harga_neto`
+        "tax_mode": tax_mode, "price_includes_ppn": ppn_termasuk, "nilai_tanpa_ppn": True,   # lihat `po_pricing.harga_neto`
         # Bulan anggarannya: tanggal datang yang dipilih orang, atau hari PO dibuat. Tanggal datang yang dihitung sendiri tidak menggesernya.
         "budget_date": (tanggal or "").strip() or tanggal_buku(),
         "payment_term_code": satu_termin.get("code", ""), "payment_term": satu_termin, "payment_due_date": payment_due_date(satu_termin, datang),

@@ -167,6 +167,30 @@ async def purchase_return_source_rolls(
                                         entity_id, ctx=ctx)
 
 
+@router.get("/purchase-returns/price")
+async def purchase_return_price(request: Request, product_id: str = Query(...), supplier_id: str = "", po_id: str = "", roll_ids: str = "", entity_id: str = "",
+                                ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
+    """PP-07 — harga retur per satuan stok, tanpa PPN, dari pencari yang sama dengan penyimpannya. Nilai roll dikirim di `unit_cost` (harga
+    modal, tidak semua orang boleh melihatnya). 0 = belum diketahui: `note` menyebut siapa yang mengisinya."""
+    await require_permission(request, "purchase_return", "create")
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if not prod:
+        raise HTTPException(status_code=404, detail="Barang tidak ditemukan.")
+    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) if po_id else None
+    if po:
+        await pastikan_akses(po, "purchase_orders", ctx)
+    ids = [r for r in roll_ids.split(",") if r]
+    if ids:
+        await pt_dari_roll(ctx, ids, aksi="meretur roll di gudang ini")
+    rolls = await db.inventory_rolls.find({"id": {"$in": ids}, "product_id": product_id}, {"_id": 0}).to_list(None) if ids else []
+    pt = (po or {}).get("entity_id") or next((r["owner_entity_id"] for r in rolls if r.get("owner_entity_id")), "") or resolve_requested_entity(ctx, entity_id or None)
+    h = await svc.harga_retur(prod, po=po, supplier_id=supplier_id or (po or {}).get("supplier_id") or "", entity_id="" if pt == "all" else pt, rolls=rolls)
+    asal = {"roll": "Dari nilai roll yang dipilih, tanpa PPN", "po": f"Harga di {h['ref']}, tanpa PPN", "last_po": f"Harga beli terakhir di {h['ref']}, tanpa PPN"}
+    return {"price": 0 if h["source"] == "roll" else h["price"], **({"unit_cost": h["price"]} if h["source"] == "roll" else {}), "source": h["source"], "unit": prod.get("base_unit") or "",
+            "note": asal.get(h["source"], "Dari daftar harga atau kontrak pemasoknya, tanpa PPN") if h["price"] > 0 else
+            f"Harga beli {prod.get('sku') or 'barang ini'} belum ada di PO mana pun. Isi harganya, atau minta Pembelian yang mengisinya."}
+
+
 @router.get("/purchase-returns/{return_id}")
 async def get_purchase_return(return_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "purchase_return", "view")

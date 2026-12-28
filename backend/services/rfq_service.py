@@ -408,6 +408,7 @@ async def _tetapkan(rfq: Dict[str, Any], mode: str, full_supplier_id: str, line_
     # INV-ATOMIC-01 — klaim RFQ (status open) SESUDAH semua validasi, sebelum PO lahir;
     # award ganda / bersamaan → 409, bukan dua set PO.
     from services import atomic_claim as _saga
+    from services import harga_beli
     from services import niat as _niat
     from services import pr_sourcing_service as _srcg
     actor_name = actor.get("name", "Admin")
@@ -425,7 +426,7 @@ async def _tetapkan(rfq: Dict[str, Any], mode: str, full_supplier_id: str, line_
                                              [] if pr else [x for x in lebih if x["product_id"] in {ln["product_id"] for ln in lines}], isi)
             pos.append(po)
             for ln in lines:
-                await _upsert_price_list(sup_by_id[sid], ln, ln["price"], entity_id, actor_name, bool(po.get("price_includes_ppn")))
+                await _upsert_price_list(sup_by_id[sid], ln, ln["price"], entity_id, actor_name, bool(harga_beli.dasar_ppn(po)))
         await _srcg.catat_po_rfq(pr, pos, actor, lebih)
     except Exception as exc:  # noqa: BLE001
         lahir = await db.purchase_orders.find({"id": {"$in": list(po_ids.values())}}, {"_id": 0}).to_list(None)

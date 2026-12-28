@@ -20,7 +20,7 @@ from services import master_status, nama_pemasok, simpan_usang
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import SupplierCreate, SupplierPriceListCreate, GenericPatch
-from services.supplier_service import compute_scorecard, supplier_360
+from services.supplier_service import STATUS_PKP, compute_scorecard, supplier_360
 from services.text_normalize import nama_orang, nama_usaha, phone_id
 from services.wilayah_service import normalize_location, LOCATION_KEYS
 from services.label_decoder_service import normalize_pattern as _normalize_label_pattern
@@ -202,6 +202,7 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
         **({"identitas_bersama": bersama["identitas_bersama"]} if bersama else {}),
         "name": nama_usaha(payload.name),          # K-1 — EYD otomatis (dokumen baru)
         "npwp": payload.npwp.strip(),
+        "status_pkp": payload.status_pkp,
         "pic_name": nama_orang(payload.pic_name),
         "phone": payload.phone.strip(),
         "email": payload.email.strip(),
@@ -282,7 +283,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
     assert_entity_access(sup, "suppliers", await entity_ctx(request))   # P1-G: tulisan sama pagarnya dengan pembacaan
     await _tolak_non_produk_tanpa_izin(actor, sup, "update")   # G4-C R1 (T2b)
-    allowed = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
+    allowed = {"name", "npwp", "status_pkp", "pic_name", "phone", "email", "address", "city",
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
                "origin_type", "country", "return_policy", "bank", "label_pattern", "kode_singkat", *LOCATION_KEYS}
     if "sama_dengan" in (payload.data or {}):   # VP-2 — menyamakan dengan pemasok PT lain, atau melepasnya ("")
@@ -293,6 +294,8 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     updates = await simpan_usang.periksa(sup, updates, dilihat, uang=("bank", "payment_term_code"))   # P1-C (D2)
     if not updates:   # semua isian yang dikirim tidak diubah penyimpannya
         return safe_doc(sup)
+    if updates.get("status_pkp", "") not in STATUS_PKP:
+        raise HTTPException(status_code=400, detail="Pilih status pajak pemasok: PKP, bukan PKP, atau belum diisi.")
     await master_status.periksa("suppliers", updates, supplier_id)
     if "name" in updates:
         updates["name"] = nama_usaha(str(updates["name"] or ""))

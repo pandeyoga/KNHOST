@@ -44,10 +44,17 @@ def po_line_net_unit_price(po: Dict[str, Any], *, product_id: str = "", line_id:
 
 
 #: Kolom PO yang dibaca hitungan ini, untuk pemanggil yang memuat sebagian isi PO.
-KOLOM = {"_id": 0, "items": 1, "order_discount_percent": 1, "net_subtotal": 1, "ppn_amount": 1, "ppn_mode": 1, "nilai_tanpa_ppn": 1}
+KOLOM = {"_id": 0, "items": 1, "order_discount_percent": 1, "net_subtotal": 1, "ppn_amount": 1, "ppn_mode": 1, "nilai_tanpa_ppn": 1,
+         "price_includes_ppn": 1, "tax_mode": 1}
 
 
 def bagian_tanpa_ppn(po: Dict[str, Any]) -> float:
-    """Bagian harga PO ini yang bukan PPN: 1 bila harganya memang belum termasuk PPN."""
+    """Bagian harga PO ini yang bukan PPN: 1 bila harganya memang belum termasuk PPN, atau PO lama yang barangnya dinilai apa adanya."""
+    return tanpa_ppn(po) if po.get("nilai_tanpa_ppn") else 1.0
+
+
+def tanpa_ppn(po: Dict[str, Any]) -> float:
+    """Sama dengan `bagian_tanpa_ppn`, untuk PO lama juga: dipakai nota yang menyebut PPN-nya sendiri (retur beli)."""
+    from services.harga_beli import dasar_ppn
     neto, ppn = float(po.get("net_subtotal") or 0), float(po.get("ppn_amount") or 0)
-    return (neto - ppn) / neto if po.get("nilai_tanpa_ppn") and po.get("ppn_mode") == "included" and neto > ppn > 0 else 1.0
+    return (neto - ppn) / neto if dasar_ppn(po) and neto > ppn > 0 else 1.0

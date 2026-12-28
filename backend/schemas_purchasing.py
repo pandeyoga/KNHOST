@@ -5,7 +5,7 @@ Mencakup: Purchase Order + Amend, Blanket/Contract PO + Call-off, Supplier +
 Supplier Price-List, Cash Transaction, PO Payment/Close, Vendor Bill (3-way),
 Landed Cost, Input Tax (Faktur Masukan), RFQ, QC 4-point, Purchase Return,
 Goods Receipt (GR/roll). Kontrak field TIDAK berubah (kode menang)."""
-from typing import List, Optional, Dict, Any
+from typing import List, Literal, Optional, Dict, Any
 from pydantic import BaseModel, Field
 from services.text_normalize import PhoneStr
 from core_utils import MoneyDecimal, OptQtyDecimal, QtyDecimal
@@ -76,7 +76,7 @@ class PurchaseOrderCreate(BaseModel):
     created_by: str = "Admin"
     entity_id: str = ""
     order_discount_percent: float = Field(0, ge=0, le=100)  # P0-1 — diskon level order (0–100%)
-    tax_mode: str = ""                # P0-1 — "" = ikut config | "ppn" (PPN Masukan) | "non_ppn"
+    tax_mode: str = ""                # P0-1 — "" = ikut status pajak pemasoknya, lalu config | "ppn" (PPN Masukan) | "non_ppn"
     payment_term_code: str = ""       # PB-01 — termin; "" = dari kontrak blanket → supplier → config
     price_includes_ppn: Optional[bool] = None  # PB-01 — None = ikut config; True = harga sudah termasuk PPN
     import_flag: Optional[bool] = None  # R0 — override asal barang: None=ikut supplier.origin_type, True=impor, False=lokal
@@ -195,6 +195,7 @@ class SupplierCreate(BaseModel):
     sama_dengan: str = ""                 # VP-2 — id pemasok di buku PT lain yang perusahaannya sama: identitas dan kode singkatnya dipakai bersama
     name: str
     npwp: str = ""
+    status_pkp: Literal["", "pkp", "non_pkp"] = ""   # PP-07 — pemasok ini PKP atau bukan; "" = belum diisi (`supplier_service.pajak_pemasok`)
     pic_name: str = ""
     phone: PhoneStr = ""
     email: str = ""
