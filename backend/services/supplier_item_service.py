@@ -227,26 +227,52 @@ async def label_pattern_candidates(*, supplier_id: str, product_id: str,
 
 
 
+def _mata_uang(nilai: Any) -> str:
+    from services.supplier_service import periksa_mata_uang
+    try:
+        return periksa_mata_uang(nilai)
+    except ValueError as exc:
+        raise SupplierItemError(str(exc)) from exc
+
+
+async def _isi_per_satuan(prod: Dict[str, Any], satuan: str) -> float:
+    """PP-07 — isi per satuan pemasok yang tidak diketik: menurut aturan satuan. Tanpa aturan = 1, dan layarnya menandai "periksa"
+    (`tandai_konversi`)."""
+    from services import uom_rules_service as uomr
+    dasar = prod.get("base_unit") or "meter"
+    try:
+        return parse_decimal((await uomr.convert_with_trail(prod, 1, satuan or dasar, dasar))["factor"], 6)
+    except uomr.UomRuleError:
+        return parse_decimal(1, 6)
+
+
 async def create_item(payload: Dict[str, Any], *, entity_id: str,
                       actor: str = "") -> Dict[str, Any]:
+    doc = await susun_item(payload, entity_id=entity_id, actor=actor)
+    await db[COLL].insert_one(dict(doc))
+    return safe_doc(doc)
+
+
+async def susun_item(payload: Dict[str, Any], *, entity_id: str, actor: str = "", tanpa_kode: bool = False) -> Dict[str, Any]:
+    """Isi Barang Pemasok yang lengkap (PT, satuan, isi per satuan), belum disimpan. Dipakai form, surat jalan, keputusan sample, dan
+    impor data klien; dulu impor menulis sendiri tanpa ketiganya, jadi barangnya dipakai PO tetapi tidak tampil di layar."""
     supplier_id = (payload.get("supplier_id") or "").strip()
     supplier_sku = (payload.get("supplier_sku") or "").strip()
     if not supplier_id:
         raise SupplierItemError("Supplier wajib dipilih.")
-    if not supplier_sku:
+    if not supplier_sku and not tanpa_kode:   # impor data klien boleh hanya memetakan warnanya
         raise SupplierItemError("Kode barang supplier (supplier_sku) wajib diisi.")
     status = (payload.get("status") or "active").strip().lower()
     if status not in STATUSES:
         raise SupplierItemError(f"Status harus salah satu: {', '.join(STATUSES)}.")
-    dup = await db[COLL].find_one({"supplier_id": supplier_id, "supplier_sku": supplier_sku},
-                                  {"_id": 0, "id": 1})
-    if dup:
+    if supplier_sku and await db[COLL].find_one({"supplier_id": supplier_id, "supplier_sku": supplier_sku}, {"_id": 0, "id": 1}):
         raise SupplierItemError(
             f"Kode supplier '{supplier_sku}' sudah terdaftar untuk supplier ini "
             "(kunci unik supplier + kode). Gunakan ubah/impor untuk memperbarui.")
     snap = await _supplier_snapshot(supplier_id)
     prod = await _resolve_product(payload.get("product_id") or "", payload.get("sku") or "")
-    conv = parse_decimal(payload.get("conv_factor") if payload.get("conv_factor") not in (None, "") else 1, 6)
+    satuan = (payload.get("supplier_uom") or "").strip() or prod.get("base_unit", "")
+    conv = parse_decimal(payload["conv_factor"], 6) if payload.get("conv_factor") not in (None, "") else await _isi_per_satuan(prod, satuan)
     if conv <= 0:
         raise SupplierItemError("Faktor konversi harus lebih besar dari 0.")
     doc: Dict[str, Any] = {
@@ -261,10 +287,10 @@ async def create_item(payload: Dict[str, Any], *, entity_id: str,
         "supplier_color": (payload.get("supplier_color") or "").strip() or prod.get("source_color") or "",
         "supplier_color_code": (payload.get("supplier_color_code") or "").strip(),
         "internal_color_code": (payload.get("internal_color_code") or "").strip() or str(prod.get("color_code") or ""),
-        "supplier_uom": (payload.get("supplier_uom") or "").strip() or prod.get("base_unit", ""),
+        "supplier_uom": satuan,
         "conv_factor": conv,
         "last_price": parse_decimal(payload.get("last_price"), 2),
-        "currency": payload.get("currency") or "IDR",
+        "currency": _mata_uang(payload.get("currency")),
         "moq": parse_decimal(payload.get("moq")),
         "lead_time_days": int(payload.get("lead_time_days") or 0),
         "expected_grade": (payload.get("expected_grade") or "").strip(),
@@ -278,8 +304,18 @@ async def create_item(payload: Dict[str, Any], *, entity_id: str,
     }
     doc.update(_review_fields(await color_review(supplier_id, doc["supplier_color_code"],
                                                  doc["internal_color_code"], prod)))
-    await db[COLL].insert_one(dict(doc))
-    return safe_doc(doc)
+    return doc
+
+
+async def termasuk_tanpa_pt(saring: Dict[str, Any]) -> Dict[str, Any]:
+    """Saringan daftar menurut PT, ditambah barang lama yang lahir tanpa PT: miliknya PT pemasoknya. Dulu tidak tampil di PT mana pun,
+    padahal kodenya tetap dipakai PO dan label."""
+    if "entity_id" not in saring:
+        return saring
+    pt = saring["entity_id"]
+    pemasok = await db.suppliers.distinct("id", {"entity_id": pt})
+    lain = {k: v for k, v in saring.items() if k != "entity_id"}
+    return {**lain, "$or": [{"entity_id": pt}, {"entity_id": {"$in": ["", None]}, "supplier_id": {"$in": pemasok}}]}
 
 
 async def get_item(sid: str) -> Optional[Dict[str, Any]]:
@@ -323,6 +359,10 @@ async def patch_item(sid: str, payload: Dict[str, Any], actor: str = "", dilihat
     for key in ("last_price", "moq"):
         if payload.get(key) is not None:
             upd[key] = parse_decimal(payload[key], 2)
+    if "last_price" in upd and upd["last_price"] != cur.get("last_price"):
+        upd.update(LEPAS_PAKET)
+    if "currency" in upd:
+        upd["currency"] = _mata_uang(upd["currency"])
     if payload.get("lead_time_days") is not None:
         upd["lead_time_days"] = int(payload["lead_time_days"] or 0)
     if "label_pattern" in payload and payload["label_pattern"] is not None:
@@ -342,10 +382,11 @@ async def delete_item(sid: str) -> Dict[str, Any]:
     cur = await db[COLL].find_one({"id": sid}, {"_id": 0})
     if not cur:
         raise SupplierItemError("Barang supplier tidak ditemukan.")
-    if int(cur.get("usage_count") or 0) > 0:
+    pakai = max(await dipakai_po(cur), int(cur.get("usage_count") or 0))
+    if pakai > 0:
         raise SupplierItemError(
             f"Barang supplier '{cur.get('supplier_sku')}' sudah dipakai "
-            f"{cur['usage_count']}× pada PO — tidak bisa dihapus. Ubah status ke 'inactive'.")
+            f"{pakai}× pada PO — tidak bisa dihapus. Ubah status ke 'inactive'.")
     await db[COLL].delete_one({"id": sid})
     return {"deleted": True, "id": sid}
 
@@ -466,13 +507,44 @@ async def resolve_for_product(*, supplier_id: str, product_id: str,
     return safe_doc(rows[0]) if rows else None
 
 
-async def mark_used(sid: str, price: float = 0.0) -> None:
-    if not sid:
-        return
-    upd: Dict[str, Any] = {"last_used_at": now_iso()}
-    if price and price > 0:
-        upd["last_price"] = round(float(price), 2)
-    await db[COLL].update_one({"id": sid}, {"$inc": {"usage_count": 1}, "$set": upd})
+async def segarkan_harga_terakhir(supplier_id: str, product_ids: Any) -> None:
+    """PP-07 — `last_price`, `usage_count`, dan `last_used_at` Barang Pemasok = salinan dari PO yang sah, dibaca ulang tiap PO-nya lahir,
+    disetujui, diubah, atau batal. Harganya dalam SATUAN PEMASOK (dulu harga per satuan permintaan ditulis apa adanya ke kolom ini).
+    Barang yang belum pernah di-PO tidak disentuh: catatan lamanya masih dipakai (`harga_beli`)."""
+    rows = await db[COLL].find({"supplier_id": supplier_id, "product_id": {"$in": [p for p in product_ids if p]}}, {"_id": 0}).to_list(None)
+    for r in rows:
+        await db[COLL].update_one({"id": r["id"]}, {"$set": await isi_dari_po(r)})
+
+
+#: Harga yang diketik atau diimpor bukan lagi salinan PO: tidak membawa asal, diskon, dan dasar PPN PO itu.
+LEPAS_PAKET = {"last_price_discount_percent": 0.0, "last_price_includes_ppn": None, "last_price_po_id": "", "last_price_po": ""}
+
+
+async def isi_dari_po(r: Dict[str, Any]) -> Dict[str, Any]:
+    """Kolom Barang Pemasok yang disalin dari PO yang sah, dihitung tanpa menulis (dipakai juga `scripts/backfill_harga_terakhir_pemasok.py`)."""
+    from services.harga_beli import harga_terakhir, ke_satuan
+    from services.uom_rules_service import UomRuleError
+    prod = await db.products.find_one({"id": r["product_id"]}, {"_id": 0})
+    akhir = await harga_terakhir(prod, r["supplier_id"], r.get("entity_id") or "") if prod else None
+    upd: Dict[str, Any] = {"usage_count": await dipakai_po(r)}
+    if akhir and not akhir["ragu"]:
+        satuan = r.get("supplier_uom") or prod.get("base_unit") or ""
+        upd.update({"last_used_at": akhir["tanggal"], "last_price_po_id": akhir["po_id"], "last_price_po": akhir["rujukan"], "last_price_at": akhir["tanggal"],
+                    "last_price_discount_percent": akhir["diskon"], "last_price_includes_ppn": akhir["termasuk_ppn"]})   # satu paket dengan harganya
+        try:
+            upd["last_price"] = await ke_satuan(prod, akhir["harga"], akhir["per"], satuan, barang_pemasok=r)
+        except UomRuleError:   # tidak bisa dihitung ke satuan pemasok: harga lamanya bukan harga PO ini, jadi dikosongkan
+            upd["last_price"] = 0.0
+    elif r.get("last_price_po_id"):   # PO yang mengisinya batal dan tidak ada PO lain: tidak ada harga terakhir lagi
+        upd.update({"last_price": 0.0, "last_price_at": "", **LEPAS_PAKET})
+    return upd
+
+
+async def dipakai_po(item: Dict[str, Any]) -> int:
+    """Berapa PO yang masih berlaku memakai barang pemasok ini, dari pintu mana pun lahirnya."""
+    return await db.purchase_orders.count_documents({
+        "status": {"$nin": ["cancelled", "rejected"]}, "supplier_id": item.get("supplier_id"),
+        "$or": [{"items.supplier_item_id": item["id"]}, {"items": {"$elemMatch": {"product_id": item.get("product_id"), "supplier_item_id": {"$in": ["", None]}}}}]})
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -601,6 +673,8 @@ async def validate_rows(rows: List[Dict[str, Any]], *, supplier_id: str,
             pid, sku = impor.isian(row, "product_id"), impor.isian(row, "sku")
             prod = await _resolve_product(pid or ("" if sku or not prev else prev.get("product_id", "")), sku)
             isi: Dict[str, Any] = {k: v for k in _IMPOR_TEKS if (v := impor.isian(row, k))}
+            if isi.get("currency") and isi["currency"].upper() != str((prev or {}).get("currency") or "").upper():
+                _mata_uang(isi["currency"])   # PP-07 — harga beli hanya rupiah; baris lama yang tidak diubah dibiarkan
             isi.update(_angka_impor(row, isi.get("currency") or (prev or {}).get("currency") or "IDR"))
             if prev:
                 if prod["id"] != prev.get("product_id"):
@@ -665,7 +739,7 @@ async def import_rows(rows: List[Dict[str, Any]], *, supplier_id: str, entity_id
         if r["action"] == "update":
             if r["_ubah"]:
                 await db[COLL].update_one({"id": r["existing_id"]}, {"$set": {
-                    **r["_ubah"], "supplier_name": snap["name"], "updated_at": now_iso(), "updated_by": actor}})
+                    **r["_ubah"], **(LEPAS_PAKET if "last_price" in r["_ubah"] else {}), "supplier_name": snap["name"], "updated_at": now_iso(), "updated_by": actor}})
             result["updated"] += 1
         else:
             body = {k: v for k, v in bersih.items() if k not in ("row", "action", "existing_id", "berubah")}

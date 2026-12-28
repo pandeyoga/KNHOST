@@ -225,8 +225,7 @@ def main() -> int:  # noqa: C901 — POC linear supaya terbaca sebagai bukti
        f"{pr1.get('number')} · source={pr1.get('source')} ref={pr1.get('source_ref_id')}")
 
     pr1 = approve_pr_if_needed(mgr, pr1)
-    r = post(adm, f"/api/purchase-requisitions/{pr1['id']}/realize-po", {
-        "supplier_id": sup_ntt["id"], "warehouse_id": "wh_surabaya",
+    r = post(adm, "/api/purchase-requisitions/realize-many", {"pr_refs": [{"pr_id": pr1['id']}], "supplier_id": sup_ntt["id"], "warehouse_id": "wh_surabaya",
         "expected_delivery_date": in_days(14), "notes": "POC P-0 realisasi"})
     ok(r.status_code == 200, "PR direalisasikan menjadi PO",
        f"HTTP {r.status_code} {r.text[:200]}")

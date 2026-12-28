@@ -7,13 +7,14 @@
 import { useEntityScope } from "../../../../context/EntityScopeContext";
 import QtyDual from "../../../../components/QtyDual";
 import { entityShortById } from "../../../../utils/entityLabel";
+import { nilaiBaris, nilaiRetur } from "../../../purchasing/hargaRetur";
 import { formatCurrency, formatDate } from "../../../../utils/formatters";
 import { DocPill, SupplierCardLink } from "../../../finance/cards/partyCards";
 import { shipFacts } from "../../../purchasing/shipToSupplier";
 import { PreviewFacts, PreviewLines, PreviewTotals } from "../previewParts";
 
 export default function PurchaseReturnPreview({ doc, currentUser }) {
-  const { entities } = useEntityScope() || {};
+  const { entities, lingkupGudang } = useEntityScope() || {};
   const perms = currentUser?.permissions;
   const items = Array.isArray(doc.items) ? doc.items : [];
   const kolom = [
@@ -23,8 +24,8 @@ export default function PurchaseReturnPreview({ doc, currentUser }) {
         {it.sku && <span className="block text-fs-12 text-kn-text-2">{it.sku}</span>}
       </div>) },
     { key: "quantity", label: "Jumlah", align: "right", render: (it) => <QtyDual rolls={it.qty_rolls} measure={it.quantity} unit={it.unit} /> },
-    { key: "price", label: "Harga", align: "right", render: (it) => <span className="tabular-nums">{formatCurrency(it.price)}</span> },
-    { key: "subtotal", label: "Subtotal", align: "right", render: (it) => <span className="tabular-nums">{formatCurrency(it.subtotal)}</span> },
+    { key: "price", label: "Harga", align: "right", render: (it) => <span className="tabular-nums">{nilaiBaris(doc, it, "price", lingkupGudang)}</span> },
+    { key: "subtotal", label: "Subtotal", align: "right", render: (it) => <span className="tabular-nums">{it.harga_belum_diisi ? "" : formatCurrency(it.subtotal)}</span> },
     { key: "reason", label: "Alasan", render: (it) => it.reason || "" },
   ];
   return (
@@ -48,7 +49,8 @@ export default function PurchaseReturnPreview({ doc, currentUser }) {
       <PreviewTotals rows={[
         { label: "Subtotal", value: doc.total_amount != null ? formatCurrency(doc.total_amount) : "" },
         { label: "PPN", value: Number(doc.ppn_amount) > 0 ? formatCurrency(doc.ppn_amount) : "" },
-        { label: "Total", value: doc.grand_total != null ? formatCurrency(doc.grand_total) : "", strong: true },
+        { label: "Total", value: doc.harga_belum_diisi || doc.grand_total != null ? nilaiRetur(doc, lingkupGudang, doc.grand_total) : "", strong: true },
+        { label: "Belum ditagih, tidak ikut nota debit", value: doc.nilai_belum_ditagih > 0 ? formatCurrency(doc.nilai_belum_ditagih) : "" },
       ]} />
     </div>
   );

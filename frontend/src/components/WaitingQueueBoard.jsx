@@ -27,6 +27,7 @@ import { apiErrorText } from "../utils/apiError";
 import Button from "./Button";
 import EntityBadge from "./EntityBadge";
 import { roleLabel } from "../config/roles";
+import { pesanBaris } from "../features/approvals/queueActions";
 import { tanpaKode } from "../utils/tanpaKode";
 import EmptyState from "./EmptyState";
 
@@ -118,7 +119,7 @@ export default function WaitingQueueBoard({
     // (pemisahan tugas / ambang Direksi). Tombolnya tampil mati beserta alasannya.
     if (a.blocked_reason) { setActError(a.blocked_reason); return; }
     const title = `${a.label} ${row.number}?`;
-    const message = `${row.title || ""}${row.amount > 0 ? ` · ${fmtCur(row.amount)}` : ""}`;
+    const message = pesanBaris(row);
     let note = "";
     if (a.note_field) {
       // T3 DIBAYAR: isian catatan hanya diminta bila endpointnya PUNYA tempat

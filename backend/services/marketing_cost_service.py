@@ -194,11 +194,11 @@ async def bills_realized_by_campaign(campaign_ids: List[str]) -> Dict[str, float
 
 async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from core_utils import timeline_entry
-    from services.vendor_bill_service import ACTIVE_BILL_STATUSES, next_bill_number
+    from services import isi_tagihan as isi
+    from services.vendor_bill_service import next_bill_number
     entity_id = campaign.get("entity_id", "")
     amount, ppn = _r(payload.get("amount")), _r(payload.get("ppn_amount"))
     desc = (payload.get("description") or "").strip()
-    inv_no = (payload.get("supplier_invoice_no") or "").strip()
     if amount <= 0 or ppn < 0:
         raise HTTPException(status_code=400, detail="Nominal tagihan harus lebih dari 0 (PPN tidak boleh negatif).")
     if len(desc) < 3:
@@ -209,26 +209,27 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
         raise HTTPException(status_code=400, detail="Pilih vendor (supplier) yang terdaftar.")
     from services import group_partner_service as _grp
     await _grp.assert_supplier_not_group_entity(sup, doc_label="Tagihan vendor kampanye")
-    if inv_no and await db.vendor_bills.find_one({"supplier_id": sup["id"], "supplier_invoice_no": inv_no,
-                                                  "status": {"$in": list(ACTIVE_BILL_STATUSES)}}, {"_id": 1}):
-        raise HTTPException(status_code=409, detail=f"No. invoice vendor '{inv_no}' sudah pernah ditagihkan.")
+    # PP-12 (PG-513, PG-527) — nomor, tanggal, jatuh tempo, dan PPN diperiksa aturan yang sama dengan tagihan biaya.
+    kepala = await isi.kepala(entity_id=entity_id, pihak_id=sup["id"], nomor=payload.get("supplier_invoice_no"),
+                              tanggal=payload.get("bill_date"), jatuh_tempo_isian=payload.get("due_date"))
+    kepala.pop("pihak")
+    pajak = await isi.pajak(entity_id, kepala["bill_date"], isi.sen(amount), ppn=ppn or None, tax_mode="ppn" if ppn else "non_ppn", pemasok=sup)
+    pajak.pop("net_amount")
     expense_acc = await _expense_account(payload.get("expense_account_code", ""), entity_id)
     # G4-C (VB-2, F9) — potret jenis hutang saat dibuat: vendor non-produk di PT yang menyalakan tagihan biaya → Hutang
     # Biaya; selain itu Hutang Usaha (perilaku sebelum G4-C). Bayar & batal mengikuti potret ini (M21).
     from services import expense_bill_service as _ebs
     from services import vendor_kind as _vk
     ap_ledger = "biaya" if _vk.non_produk(sup) and await _ebs.aktif(entity_id) else "usaha"
-    num, now, grand = await next_bill_number(entity_id), now_iso(), _r(amount + ppn)   # KP-T5 — PT dokumen (N1)
+    num, now, grand = await next_bill_number(entity_id), now_iso(), pajak["grand_total"]   # KP-T5 — PT dokumen (N1)
     bill = {
         "id": new_id("vbill"), "bill_number": num, "bill_type": BILL_TYPE, "ap_ledger": ap_ledger,
-        "supplier_invoice_no": inv_no,
         "po_id": "", "po_number": "", "supplier_id": sup["id"], "supplier_name": sup.get("name", ""),
-        "supplier_npwp": sup.get("npwp", ""), "entity_id": entity_id,
+        "entity_id": entity_id, **kepala,
         "campaign_id": campaign["id"], "campaign_name": campaign.get("name", ""), "expense_account_code": expense_acc,
-        "bill_date": payload.get("bill_date") or now, "due_date": payload.get("due_date") or "",
         "items": [{"product_id": "", "product_name": desc, "quantity": 1, "billed_qty": 1, "unit": "jasa",
                    "price": amount, "subtotal": amount}],
-        "total_amount": amount, "net_subtotal": amount, "dpp": amount, "ppn_amount": ppn, "grand_total": grand,
+        "total_amount": amount, "net_subtotal": amount, **pajak, "tax_mode": "ppn" if ppn else "non_ppn", "attachments": [],
         "discount_total": 0.0, "match_status": "not_applicable", "match_exceptions": [],
         "status": "pending_approval", "approval_required": True, "required_approval_role": "finance",
         "approval_status": "pending", "approved_by": "", "approved_at": "",
@@ -238,7 +239,7 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
                                     f"{campaign.get('name', '')} · Rp {grand:,.0f} · menunggu persetujuan Finance/Manager")],
         "created_at": now, "updated_at": now,
     }
-    await db.vendor_bills.insert_one(dict(bill))
+    await isi.lahirkan(bill)
     from services.notification_service import create_notification
     await create_notification(
         notif_type="campaign_bill_approval", ref=f"mkt_bill:{bill['id']}", severity="warning",
@@ -262,15 +263,14 @@ async def approve_campaign_bill(bill: Dict[str, Any], actor: Dict[str, Any]) -> 
     await _dc.tolak_bila_pelaku_sama("tagihan_kampanye", bill, actor, bill.get("entity_id", ""),
                                      nominal=float(bill.get("grand_total") or bill.get("total_amount") or 0),
                                      pengaju=[bill.get("created_by_id")])
-    try:
-        await gl.preflight_posting(bill.get("entity_id", ""), bill.get("bill_date") or now_iso())
-    except gl.ClosedPeriodError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    from services import isi_tagihan as isi
+    await isi.periksa_lampiran(bill)
+    await isi.periksa_bulan(bill, "tagihan kampanye")   # PG-527 — bulan tagihannya, sama dengan tanggal jurnalnya
     # PK-39 (K-12) — PERIKSA anggaran akun beban tagihan (nilai DPP) sebelum status berubah; mode `budget.mode` PT.
     from services import budget_service as _bs
     try:
         budget_check = await _bs.enforce_budget(bill.get("entity_id", ""), await _bs.bill_budget_targets(bill),
-                                                when="bill_approve", date="", actor=actor)
+                                                when="bill_approve", date=isi.tanggal_buku_tagihan(bill) or "", actor=actor)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.vendor_bills.update_one({"id": bill["id"], "status": "pending_approval"}, {"$set": {

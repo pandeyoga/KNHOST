@@ -64,5 +64,6 @@ async def test_G4C_R1_U7_saran_pesan_ulang_tanpa_non_produk(db, siap):
     await db.supplier_items.insert_many([
         {"id": "si_u7_a", "product_id": "prd_u7", "supplier_id": siap["vid"], "created_at": "2026-01-01"},
         {"id": "si_u7_b", "product_id": "prd_u7", "supplier_id": "sup_r1_u7", "created_at": "2026-01-02"}])
+    await db.products.insert_one({"id": "prd_u7", "sku": "U7", "name": "Kain U7", "base_unit": "meter", "status": "active"})   # PP-07 — pemasoknya dicari dari barangnya
     out = await ai_forecast._first_supplier(["prd_u7"])
     assert out["prd_u7"]["supplier_id"] == "sup_r1_u7", out

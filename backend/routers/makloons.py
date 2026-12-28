@@ -22,11 +22,12 @@ from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_a
 from pagination import halaman_berstatus, is_paged
 from schemas import MakloonCreate, GenericPatch
 from services.wilayah_service import LOCATION_KEYS, normalize_location
+from services.isi_tagihan import periksa_status_pkp
 from services.makloon_service import makloon_360, compute_makloon_scorecard
 
 router = APIRouter(prefix="/api")
 
-_ALLOWED = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
+_ALLOWED = {"name", "npwp", "status_pkp", "pic_name", "phone", "email", "address", "city",
             "process_types", "capacity_note", "capacity_per_month", "capacity_unit",
             "default_tariff", "tariff_unit", "payment_term_code", "lead_time_days",
             "entity_id", "notes", "status", "supplier_id", *LOCATION_KEYS}
@@ -115,7 +116,7 @@ async def create_makloon(payload: MakloonCreate, request: Request) -> Dict[str, 
         "id": new_id("mak"),
         "code": code,
         "name": payload.name.strip(),
-        "npwp": payload.npwp.strip(),
+        "npwp": payload.npwp.strip(), "status_pkp": periksa_status_pkp(payload.status_pkp),
         "pic_name": payload.pic_name.strip(),
         "phone": payload.phone.strip(),
         "email": payload.email.strip(),
@@ -186,6 +187,8 @@ async def update_makloon(makloon_id: str, payload: GenericPatch, request: Reques
                 updates[numf] = float(updates[numf] or 0)
             except (ValueError, TypeError):
                 updates[numf] = 0
+    if "status_pkp" in updates:
+        updates["status_pkp"] = periksa_status_pkp(updates["status_pkp"])
     if "supplier_id" in updates:   # KODE P-11 — tautan pemasok untuk kode produk barang hasil makloon
         if str(updates["supplier_id"] or "").strip() == str(mk.get("supplier_id") or ""):
             updates.pop("supplier_id")   # tidak berubah → tidak diperiksa ulang

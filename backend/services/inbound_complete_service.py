@@ -340,6 +340,9 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         # (Fase 5.4) menambah di atas base ini. Fallback: harga_pokok produk.
         _po_doc = None
         if task.get("po_id"):
+            # PP-07 — harga dan dasar PPN-nya dibaca SESUDAH PO ditandai berubah: revisi yang dibuka sebelum ini kalah (CAS `updated_at`), dan
+            # revisi yang dibuka sesudahnya melihat penerimaan ini sedang berjalan (`po_amendment_service._terapkan`).
+            await db.purchase_orders.update_one({"id": task["po_id"]}, {"$set": {"updated_at": now_iso()}})
             _po_doc = safe_doc(await db.purchase_orders.find_one({"id": task["po_id"]}, {"_id": 0}))
         _po_unit_price = 0.0
         if _po_doc:

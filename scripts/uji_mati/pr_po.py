@@ -29,4 +29,4 @@ def lihat(c):
 
 
 SUP = mdb.suppliers.find_one({"name": PEMASOK})["id"]
-sys.exit(bool(tiap_titik("PR ke PO", siap, lambda c: ("POST", f"/purchase-requisitions/{c['pr']}/realize-po", {"supplier_id": SUP, "warehouse_id": G}, {}), lihat, ks)))
+sys.exit(bool(tiap_titik("PR ke PO", siap, lambda c: ("POST", "/purchase-requisitions/realize-many", {"pr_refs": [{"pr_id": c['pr']}], "supplier_id": SUP, "warehouse_id": G}, {}), lihat, ks)))

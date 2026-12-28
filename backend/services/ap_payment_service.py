@@ -985,10 +985,10 @@ async def _finish(intent: Dict[str, Any]) -> None:
                                                               "error": "", "updated_at": now_iso()}})
     await _saga.release(coll, intent["target_id"], intent.get("lock_token", ""))
     bill_ids = list({a["bill_id"] for a in intent["allocations"]})
-    po_ids = {b.get("po_id") async for b in db.vendor_bills.find({"id": {"$in": bill_ids}}, {"_id": 0, "po_id": 1})}
+    from services.isi_tagihan import po_tagihan
+    po_ids = {p async for b in db.vendor_bills.find({"id": {"$in": bill_ids}}, {"_id": 0, "po_id": 1, "po_ids": 1}) for p in po_tagihan(b)}
     for pid in po_ids:
-        if pid:
-            await sync_po_billing(pid)
+        await sync_po_billing(pid)
     if intent.get("cash_txn_id"):
         from services import doc_refs_service as refs
         await refs.safe_link((intent["kind"], intent["target_id"]), ("cash_transaction", intent["cash_txn_id"]),

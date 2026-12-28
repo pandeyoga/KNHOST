@@ -227,7 +227,7 @@ def main() -> int:  # noqa: C901 — POC memang panjang & berurutan
     ok(has_ref(po_refs, "child", "grn", tasks[0]["id"] if tasks else ""),
        "PO menunjuk balik ke GRN-nya (arah kedua)", f"{len(po_refs)} referensi")
 
-    bill_body = {"po_id": po_id, "match_mode": "ordered", "supplier_invoice_no": "POC-G4-001",
+    bill_body = {"po_id": po_id, "supplier_invoice_no": "POC-G4-001",
                  "items": [{"product_id": po["items"][0]["product_id"],
                             "billed_qty": 5.0, "price": 50000}],
                  "notes": "POC G-4", "submit_now": False}

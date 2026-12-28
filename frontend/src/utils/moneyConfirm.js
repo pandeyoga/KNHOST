@@ -51,8 +51,9 @@ const billAmount = (bill) => (bill?.financials?.grand_total ?? bill?.grand_total
 export function confirmBillApprove(bill, entities) {
   return confirmMoney({
     title: `Setujui tagihan ${bill.bill_number || ""}?`.replace("  ", " "),
-    effect: `Hutang kepada ${bill.supplier_name || "pemasok"} akan dijurnal. Sesudah disetujui, tagihan hanya bisa `
-      + "dibatalkan dengan jurnal pembalik.",
+    // PG-1109 — selisih dengan PO/penerimaan disebut sebelum disetujui, kalimatnya dari server (sama di semua pintu)
+    effect: `${bill.selisih_teks ? `Ada selisih. ${bill.selisih_teks}. ` : ""}Hutang kepada ${bill.supplier_name || "pemasok"} akan dijurnal. `
+      + "Sesudah disetujui, tagihan hanya bisa dibatalkan dengan jurnal pembalik.",
     amount: billAmount(bill), entityId: bill.entity_id, entities,
     confirmLabel: "Setujui & Posting", testId: "vb-approve-confirm",
   });

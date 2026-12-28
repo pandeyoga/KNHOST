@@ -1009,10 +1009,9 @@ async def _keu_hutang(scope: Dict[str, Any], entity_ids: List[str], perms: Optio
     # G1-A (09-CC-05) — tagihan pemasok yang masih bersisa (SATU pembaca `vendor_bill_service.open_payables`): tagihan
     # tanpa PO (kampanye, jasa makloon, voucher biaya masuk, nanti tagihan biaya) ikut, lewat / ≤ n hari jatuh tempo. PO
     # yang sudah punya tagihan berhutang tidak tampil lagi sebagai PO (jatuh temponya milik tagihan).
+    from services.isi_tagihan import po_yang_ditagih
     from services.vendor_bill_service import PAYABLE_BILL_STATUSES, open_payables
-    po_bertagihan = set(await db.vendor_bills.distinct(
-        "po_id", {"po_id": {"$in": [p["id"] for p in pos]}, "status": {"$in": list(PAYABLE_BILL_STATUSES)}})) \
-        if pos else set()
+    po_bertagihan = await po_yang_ditagih([p["id"] for p in pos], PAYABLE_BILL_STATUSES)
     pos = [p for p in pos if p["id"] not in po_bertagihan]
     # G4-C T8 (M25) — tagihan biaya hanya untuk pemegang `expense_bill.view`, tagihan usaha hanya untuk pemegang
     # `vendor_bill.view` (antreannya sendiri tetap berpintu `vendor_bill.view`, `desk_queue_access`).
@@ -1200,7 +1199,7 @@ async def _keu_nota_sample_retur(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     return queues
 
 
-async def _keu_retur_opname_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
+async def _keu_retur_opname_lpj(entity_ids: List[str], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
     queues: List[Dict[str, Any]] = []
     # RQC-T10 — retur alur qc2 (spec §5.5(3)/(7), P7/P9): uang pelanggan menunggu Finance, ongkir perlu ditagih, draf klaim
     from services import return_qc2_desk as _rqd
@@ -1211,6 +1210,9 @@ async def _keu_retur_opname_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
     queues.append(_queue("retur_klaim_periksa", "Draf klaim pemasok menunggu diperiksa", _rqd.HINT_KLAIM,
                          await _rqd.claim_rows(entity_ids), action_label="Periksa", owner="finance",
                          value_label="Nilai klaim"))
+
+    from services import retur_tanpa_harga
+    queues += await retur_tanpa_harga.antrean({"entity_id": {"$in": entity_ids}}, actor)   # PP-07 — isi yang sama dengan Meja Saya
 
     queues.append(await opname_kas_queue(entity_ids))   # G3-A — pembangun bersama Meja Keuangan & Meja Saya
 
@@ -1245,7 +1247,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     pajak, (masuk, tagih), tahan, lapor, selisih, (hutang, hutang_rows), biaya, (muka, um_rows), nota, lain = await asyncio.gather(
         _keu_pajak(scope, entity_ids), _keu_uang_masuk(actor, scope, entity_ids), _keu_bayar_sebelum_kirim(actor, scope),
         _keu_laporan_bayar(actor, scope), _keu_selisih_denda(scope, entity_ids), _keu_hutang(scope, entity_ids, perms),
-        _keu_tagihan_biaya(scope), _keu_uang_muka(scope), _keu_nota_sample_retur(scope), _keu_retur_opname_lpj(entity_ids))
+        _keu_tagihan_biaya(scope), _keu_uang_muka(scope), _keu_nota_sample_retur(scope), _keu_retur_opname_lpj(entity_ids, actor))
     queues = [*pajak, *masuk, *tahan, *lapor, *selisih, *_keu_jatuh_tempo(tagih), *hutang, *biaya, *muka, *nota, *lain]
 
     if perms is not None:

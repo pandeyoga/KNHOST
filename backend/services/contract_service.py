@@ -191,10 +191,24 @@ def _validate_core(doc: Dict[str, Any]) -> None:
         raise ContractError(f"Status kontrak harus salah satu: {', '.join(CONTRACT_STATUSES)}.")
 
 
+async def _aturan_ppn(entity_id: str) -> Dict[str, Any]:
+    from services.harga_beli import aturan
+    return await aturan(entity_id)
+
+
 async def create_contract(payload: Dict[str, Any], *, entity_id: str,
                           actor: str = "", periksa_saja: bool = False) -> Dict[str, Any]:
     ctype = (payload.get("contract_type") or "makloon").strip().lower()
     partner_id = payload.get("partner_id") or ""
+    if ctype == "purchase" and partner_id:   # PP-07 — pemasok kontrak baru diperiksa seperti pemasok PO baru
+        from services.po_susun import pemasok_sah
+        from services.supplier_service import periksa_mata_uang
+        if await db.suppliers.find_one({"id": partner_id}, {"_id": 1}):
+            await pemasok_sah(partner_id, entity_id=entity_id, sebutan="kontrak pemasok")
+        try:
+            periksa_mata_uang(payload.get("currency"))
+        except ValueError as exc:
+            raise ContractError(str(exc)) from exc
     psnap = await _partner_snapshot(ctype, partner_id)
     prod = await _product_snapshot(payload.get("product_id") or "")
     from services.supplier_service import tolak_termin_nonaktif
@@ -221,6 +235,9 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
         "aux_fees": _aux_berpengenal(payload.get("aux_fees")),
         "min_charge": parse_decimal(payload.get("min_charge"), 2),
         "currency": payload.get("currency") or "IDR",
+        # PP-07 — dasar PPN harganya disimpan pasti sejak dicatat: pengaturan PT yang berubah belakangan tidak mengubah arti harga ini.
+        **({"price_includes_ppn": payload["price_includes_ppn"] if payload.get("price_includes_ppn") is not None else (await _aturan_ppn(entity_id))["termasuk_ppn"]}
+           if ctype == "purchase" else {}),
         "shrinkage_pct": parse_decimal(payload.get("shrinkage_pct")),
         "tolerance_pct": None if tol in (None, "") else parse_decimal(tol),
         "yield_factor": parse_decimal(payload.get("yield_factor")),
@@ -264,7 +281,7 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "", dil
     nxt = dict(cur)
     for key in ("title", "partner_name", "process_type", "product_id", "input_product_id",
                 "tariff_basis", "tariff_formula", "tariff_qty_source", "payment_term_code",
-                "valid_from", "valid_to", "sample_ref", "notes"):
+                "valid_from", "valid_to", "sample_ref", "notes", "price_includes_ppn"):
         if payload.get(key) is not None:
             nxt[key] = payload[key]
     for key in ("tariff_rate", "min_charge"):
@@ -409,15 +426,16 @@ async def milik_produk(product_id: str, *, process_type: str = "", entity_id: st
 async def resolve_active(*, partner_id: str, contract_type: str = "makloon",
                          process_type: str = "", product_id: str = "",
                          input_product_id: str = "", entity_id: str = "",
-                         at: str = "") -> Optional[Dict[str, Any]]:
-    """Kontrak aktif paling spesifik untuk (mitra × proses × produk) pada tanggal `at`."""
+                         at: str = "", rows: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+    """Kontrak aktif paling spesifik untuk (mitra × proses × produk) pada tanggal `at`. `rows` = kontrak mitra itu yang sudah dibaca
+    pemanggil massal dengan saringan yang sama (`harga_beli.muat`)."""
     if not partner_id:
         return None
     flt: Dict[str, Any] = {"contract_type": contract_type, "partner_id": partner_id,
                            "status": "active"}
     if entity_id:
         flt["entity_id"] = {"$in": [entity_id, "", None]}
-    rows = await db[COLL].find(flt, {"_id": 0}).to_list(500)
+    rows = await db[COLL].find(flt, {"_id": 0}).to_list(500) if rows is None else rows
     best, best_score = None, -1
     for r in rows:
         if not berlaku(r, at):

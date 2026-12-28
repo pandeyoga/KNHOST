@@ -88,6 +88,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
         "purchase_return_finalize_stock", "purchase_return_ship_to_supplier", "purchase_return_partial_goods_back",
         "purchase_return_goods_back", "purchase_return_reverse", "purchase_return_approve_rma", "purchase_return_cancel_rma",
         "purchase_return_reject")},   # P2-A
+    "purchase_return_po": "services.purchase_return_service:lanjutkan_dari_po",   # PP-12, kunci PO selama returnya dibukukan atau dibatalkan
     "sales_return_create_purchase_return": "services.purchase_return_service:lanjutkan_dari_retur_jual",
     **{a: "services.return_manifest_service:lanjutkan" for a in (   # G7-T2, kiriman retur
         "return_manifest_rolls", "return_manifest_roll_remove", "return_manifest_cancel", "return_manifest_dispatch",
@@ -117,6 +118,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     **{a: "services.bill_payment_void_service:lanjutkan" for a in ("vendor_bill_payment_void", "uang_muka_potongan_batal")},
     "contra_bon_payment_void": "services.contra_bon_service:lanjutkan_batal_bayar",
     "vendor_bill_cancel": "routers.vendor_bills:lanjutkan_batal",
+    "vendor_bill_buat_kirim": "routers.vendor_bills:lanjutkan_buat",   # PP-12, tersimpan sebagai draf sebelum menjadi hutang
     "input_tax_record": "routers.input_tax:lanjutkan_catat",
     "input_tax_cancel": "routers.input_tax:lanjutkan_batal",
     "landed_cost_approve": "routers.landed_cost:lanjutkan_setujui",
@@ -180,8 +182,9 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "sample_kontrak": "kontrak yang sudah tertulis dipakai lagi saat tombolnya ditekan ulang",
     "mko_claim_reject": "satu tulisan akhir",
     "lock_price": "satu tulisan akhir; harga ke barangnya disamakan penyapu berkala",
-    "vendor_bill_create": "tagihannya sudah tersimpan atau belum lahir",
+    "vendor_bill_create": "draf yang sudah tersimpan atau belum lahir; yang langsung dikirim: `vendor_bill_buat_kirim`",
     "vendor_bill_submit": "status tagihan berpindah sekali",
+    "vendor_bill_cancel_po": "pembatalannya diteruskan kunci tagihannya sendiri (`vendor_bill_cancel`)",
     "contra_bon_deduction": "potongannya tercatat sekali di kontrabon",
     "reimbursement_ajukan": "satu tulisan akhir",
     "reimbursement_setujui": "jurnalnya diteruskan dari Posting Gagal",
@@ -199,6 +202,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "interco_return_decide_rolls": "satu tulisan untuk kedua sisi",
     "interco_return_cancel": "satu tulisan untuk kedua sisi",
     "po_tugas_gudang": "dilengkapi putaran penyapu berikutnya",
+    "kontrak_tarik": "PO-nya sudah tersimpan atau belum lahir; sisa kontraknya selalu dihitung dari PO",   # PP-07
     # G7-T2 — gudang dan pesanan
     "cycle_count_complete": "satu tulisan akhir",
     "loading_check_complete": "satu tulisan akhir",

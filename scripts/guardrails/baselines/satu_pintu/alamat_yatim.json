@@ -2,7 +2,6 @@
 "_catatan": "Alamat simpan tanpa pemakai saat dipasang (cara lama). Hanya boleh menyusut.",
 "butir": {
 "DELETE /api/design-gallery/{gallery_id}/files/{file_id}/comments/{comment_id}": "routers.design_gallery.delete_illustration_comment",
-"DELETE /api/expense-bills/{bill_id}/attachments/{att_id}": "routers.expense_bills.delete_expense_bill_attachment",
 "DELETE /api/sales-returns/{return_id}/attachments/{att_id}": "routers.sales_returns.delete_attachment",
 "DELETE /api/supplier-prepayments/{ump_id}/attachments/{att_id}": "routers.supplier_prepayments.delete_supplier_prepayment_attachment",
 "PATCH /api/expense-bills/{bill_id}": "routers.expense_bills.update_expense_bill",

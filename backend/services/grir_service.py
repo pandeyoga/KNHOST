@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso
 from db import db
+from services.isi_tagihan import po_tagihan, saringan_po
 
 #: Status PO yang boleh dikliring: penerimaan dan penagihan PO sudah berakhir.
 CLEARABLE_PO_STATUSES = ("completed", "closed_short", "cancelled")
@@ -68,19 +69,21 @@ async def mapping_ready(entity_id: str) -> bool:
 async def _open_bills(po_ids: List[str]) -> Dict[str, str]:
     """{po_id: nomor faktur pertama yang belum diposting}."""
     out: Dict[str, str] = {}
-    async for b in db.vendor_bills.find({"po_id": {"$in": po_ids}, "status": {"$in": list(OPEN_BILL_STATUSES)}},
-                                        {"_id": 0, "po_id": 1, "bill_number": 1, "id": 1}).sort("bill_number", 1):
-        out.setdefault(b["po_id"], b.get("bill_number") or b.get("id") or "")
+    async for b in db.vendor_bills.find({**saringan_po(po_ids), "status": {"$in": list(OPEN_BILL_STATUSES)}},
+                                        {"_id": 0, "po_id": 1, "po_ids": 1, "bill_number": 1, "id": 1}).sort("bill_number", 1):
+        for pid in po_tagihan(b):
+            out.setdefault(pid, b.get("bill_number") or b.get("id") or "")
     return out
 
 
 async def _unposted_variance(po_ids: List[str]) -> Dict[str, float]:
     """Σ selisih harga faktur yang MASIH di GR/IR (akun selisih belum dipetakan saat faktur dijurnal), per PO."""
     out: Dict[str, float] = {}
-    async for b in db.vendor_bills.find({"po_id": {"$in": po_ids}, "status": {"$in": ["posted", "paid"]},
+    async for b in db.vendor_bills.find({**saringan_po(po_ids), "status": {"$in": ["posted", "paid"]},
                                          "gl_status": "posted", "price_variance_posted": False},
-                                        {"_id": 0, "po_id": 1, "price_variance_amount": 1}):
-        out[b["po_id"]] = round(out.get(b["po_id"], 0.0) + float(b.get("price_variance_amount") or 0), 2)
+                                        {"_id": 0, "po_id": 1, "price_variance_amount": 1, "grir_per_po": 1}):
+        for x in b.get("grir_per_po") or [b]:   # PP-12 — faktur beberapa PO: selisih tiap PO sendiri
+            out[x["po_id"]] = round(out.get(x["po_id"], 0.0) + float(x.get("price_variance_amount") or 0), 2)
     return out
 
 

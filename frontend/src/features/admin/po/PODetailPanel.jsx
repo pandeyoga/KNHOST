@@ -17,9 +17,12 @@ import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import RelatedDocsPanel from "../../documents/RelatedDocsPanel";
 import { SupplierCardLink } from "../../finance/cards/partyCards";
 import { Bagian, DaftarNilai, Samping } from "../../purchasing/daftarBagian";
+import { nilaiRetur } from "../../purchasing/hargaRetur";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import KirimLabelQrButton from "../../rfid/KirimLabelQr";
 import { CetakUlangButton } from "../../rfid/CetakUlangDialog";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari dokumen
+import { kalimatLangkah } from "./hargaBeli";
 import { POCloseSettlementPanel } from "./POCloseSettlementPanel";
 import PODeviationBanner from "./PODeviationBanner";
 import POPenolakan from "./POPenolakan";
@@ -66,7 +69,8 @@ function PrintPoLabelsButton({ po, tp }) {
 /** Asal harga satu baris (kontrak, harga terakhir, dan seterusnya). */
 const ASAL_HARGA = {
   contract: "Kontrak", manual_override: "Diubah manual", manual: "Manual", supplier_item: "Harga terakhir", price_list: "Daftar harga",
-  pr_estimate: "Estimasi permintaan", product_master: "Harga di data barang",
+  pr_estimate: "Estimasi permintaan", product_master: "Harga di data barang", last_po: "Harga terakhir", blanket: "Kontrak Pembelian", rfq: "Penawaran menang",
+  special_order_contract: "Kontrak pemenang sample",
 };
 
 function PenandaBaris({ item, i }) {   // FIX-6 — minta inspeksi & retur tolak QC (ganti barang / potong tagihan)
@@ -93,8 +97,8 @@ const KOLOM_BARANG = [
     } },
   { key: "harga", header: "Harga", align: "right",
     render: (it, i) => (
-      <span data-testid={`po-item-source-${i}`} title={Array.isArray(it.sourcing_explain) ? it.sourcing_explain.join("\n") : undefined}>
-        {formatCurrency(it.price || 0)}
+      <span data-testid={`po-item-source-${i}`} title={Array.isArray(it.sourcing_explain) ? it.sourcing_explain.map(kalimatLangkah).join("\n") : undefined}>
+        {formatCurrency(it.price || 0)}{Number(it.discount_percent) > 0 && <Samping testId={`po-item-disc-${i}`}>diskon {formatDecimal(it.discount_percent)}%</Samping>}
         {it.price_source && <Samping>{[ASAL_HARGA[it.price_source] || it.price_source, it.contract_number].filter(Boolean).join(" ")}</Samping>}
       </span>
     ) },
@@ -138,6 +142,7 @@ function Perhatian({ po, perms, onOpenDocument }) {
  * Tombol tindakannya ada di kaki jendela (`POCompactPanel`).
  */
 export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onOpenDocument }) {
+  const { lingkupGudang } = useEntityScope() || {};
   if (!po) return null;
   const perms = currentUser?.permissions;
   const datang = barangDatang(po);
@@ -173,7 +178,9 @@ export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onO
       <PerkiraanSelesai jenis="po" dok={po} className="border-b border-kn-row py-1.5 max-sm:text-fs-14" onSaved={() => onChanged?.()} />
 
       <Bagian judul={`Barang (${items.length})`} testId="po-detail-items">
-        <ResponsiveTable testId="po-items" rows={items} rowKey={(_, i) => `b${i}`} columns={KOLOM_BARANG} rowTestId={(_, i) => `po-item-${i}`} empty="PO ini belum punya barang." />
+        <ResponsiveTable testId="po-items" rows={items} rowKey={(_, i) => `b${i}`} columns={KOLOM_BARANG} rowTestId={(_, i) => `po-item-${i}`} empty="PO ini belum punya barang."
+          below={(it, i) => (it.over_request ? <p className="text-fs-12 text-kn-warning-text" data-testid={`po-item-over-${i}`}>
+            Lebih {formatQty(it.over_request.qty)} {it.over_request.unit} dari permintaannya. Alasan: {it.over_request.reason}</p> : null)} />
       </Bagian>
       {datang && <POReceiptVariancePanel variances={po.receipt_variances} />}
       <POVarianceTasksPanel po={po} onAmend={onAmend} onChanged={onChanged} />
@@ -208,7 +215,7 @@ export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onO
       {po.status === "closed_short" && <POCloseSettlementPanel po={po} />}
       {po.returns?.length > 0 && (
         <Bagian judul="Retur ke pemasok">
-          <DaftarNilai kolom={1} isi={po.returns.map((r) => [[r.number, r.debit_note_number].filter(Boolean).join(", "), formatCurrency(r.total_amount)])} />
+          <DaftarNilai kolom={1} isi={po.returns.map((r) => [[r.number, r.debit_note_number].filter(Boolean).join(", "), nilaiRetur(r, lingkupGudang)])} />
         </Bagian>
       )}
 

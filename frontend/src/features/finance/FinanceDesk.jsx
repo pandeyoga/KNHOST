@@ -114,6 +114,8 @@ export const PERLU_TINDAKAN = [
     queues: ["sample_acc_bayar"], hint: "Pastikan pembayaran atau kesepakatan bayar ada, lalu setujui." },
   { key: "retur_nilai", label: "Retur selesai QC — putuskan nilai", izin: [["sales_return", "decide_compensation"]],
     queues: ["retur_putus_nilai"], hint: "Barang retur sudah diperiksa QC: putuskan kompensasi atau lanjutkan penyelesaian." },
+  { key: "retur_harga", label: "Retur beli menunggu harga", izin: [["purchase_return", "update"]],
+    queues: ["retur_harga"], hint: "Barangnya sudah diretur gudang, tetapi harga belinya tidak ada di PO mana pun. Isi harganya supaya bisa disetujui." },
   // RQC-T12 — tiga antrean Finance retur alur dua tahap (`return_qc2_desk`; label & petunjuk = teks server); baris membuka retur (klaim: retur asalnya).
   { key: "retur_qc2_uang", label: "Retur disetujui — proses uang pelanggan", izin: [["sales_return", "post"]], queues: ["retur_qc2_proses_uang"],
     hint: "Retur sudah diputus boleh. Proses uang pelanggan per roll (pengembalian dana, saldo pelanggan, tukar, diskon); barang boleh diperiksa QC Rancamalang lebih dulu, tetapi nasibnya menunggu uang diproses." },

@@ -973,12 +973,12 @@ def _tolak_gabungan(od: Dict[str, Any], shared: list) -> None:
 async def _keluarkan_dari_po(po_id: str, product_id: str, reason: str, request: Request) -> None:
     """Amandemen PO tanpa baris barang ini; barang lainnya tetap dipesan (aturan amandemen & persetujuan ulangnya berlaku)."""
     from routers.purchase_orders import amend_purchase_order
-    from schemas_purchasing import POItemCreate, PurchaseOrderAmend
+    from schemas_purchasing import POItemAmend, PurchaseOrderAmend
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
     if all(it.get("product_id") != product_id for it in po["items"]):   # sudah dikeluarkan sebelum prosesnya terputus
         return
     await amend_purchase_order(po_id, PurchaseOrderAmend(reason=reason, items=[
-        POItemCreate(**{k: it[k] for k in POItemCreate.model_fields if it.get(k) not in (None, "")})
+        POItemAmend(**{k: it[k] for k in POItemAmend.model_fields if it.get(k) not in (None, "")})
         for it in po["items"] if it.get("product_id") != product_id]), request)
 
 

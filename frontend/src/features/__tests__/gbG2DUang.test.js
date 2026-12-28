@@ -13,6 +13,7 @@ jest.mock("../../services/apiClient", () => ({
   default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
   API: "/api",
 }));
+jest.mock("../../components/SiteSelect", () => ({ __esModule: true, default: ({ onChange, testId }) => <button type="button" data-testid={testId} onClick={() => onChange("site1")} /> }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host; let root;
@@ -49,6 +50,9 @@ test("saran beli dengan harga tersamar: perkiraan tetap tersamar, permintaan dik
   await act(async () => { q("reorder-check-p1").click(); });
   expect(host.textContent).toContain("Rp ••••");
   expect(host.textContent).not.toMatch(/NaN|Rp\s?0/);
+  await act(async () => { q("reorder-create-pr").click(); });
+  expect(mockPost).not.toHaveBeenCalled();   // PP-07 — lokasinya dipilih orangnya, bukan gudang pertama di daftar
+  await act(async () => { q("reorder-site").click(); });
   await act(async () => { q("reorder-create-pr").click(); });
   expect(mockPost.mock.calls[0][1].items).toEqual([{ product_id: "p1", quantity: 10, unit: "yard", est_price: 0 }]);
 });

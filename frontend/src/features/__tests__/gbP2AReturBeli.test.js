@@ -65,3 +65,35 @@ test("pemilih roll menyebut roll yang sudah ada di retur lain", async () => {
   await pasang(<RollPickerModal open productId="p1" initialSelected={[]} onClose={() => {}} onConfirm={() => {}} />);
   expect(q("roll-picker-di-retur-lain").textContent).toContain("R-9 (RB-1)");
 });
+
+// PP-12 — yang dibukukan = yang dilihat: nilainya ikut dikirim, dan nilai yang sudah lain dimuat dulu sebelum disetujui lagi.
+test("nilai yang tampil ikut dikirim saat menyetujui, dan nilai barunya dimuat bila sudah berubah", async () => {
+  askConfirm.mockResolvedValue(true);
+  const lama = { ...RETUR, supplier_flow: false, total_amount: 1000000, grand_total: 1110000 };
+  await buka(lama);
+  axios.post.mockImplementationOnce(() => {
+    const baru = { ...lama, total_amount: 1009000, grand_total: 1119990 };
+    jawab["/api/purchase-returns"] = { items: [baru], total: 1 }; jawab["/api/purchase-returns/r1"] = baru;
+    return Promise.reject({ response: { status: 409, data: { detail: { code: "angka_berubah", message: "Nilai retur RB-1 berubah sejak dibuka. Periksa nilainya, lalu setujui lagi." } } } });
+  });
+  await klik(q("return-detail-approve")); await tunggu(60);
+  expect(axios.post.mock.calls[0]).toEqual(["/api/purchase-returns/r1/approve", { notes: "", nilai_dilihat: 1110000 }]);
+  expect(document.body.textContent).toContain("Periksa nilainya, lalu setujui lagi");
+  expect(q("return-detail-value").textContent.replace(/\D/g, "")).toBe("1009000");
+  await klik(q("return-detail-approve")); await tunggu(60);
+  expect(axios.post.mock.calls[1][1]).toEqual({ notes: "", nilai_dilihat: 1119990 });
+});
+
+test("petugas gudang tanpa izin menyetujui mencatat barangnya berangkat, tetapi tidak menjawab atas nama pemasok", async () => {
+  const lihat = async (r) => {
+    jawab = { "/api/purchase-returns": { items: [r], total: 1 }, [`/api/purchase-returns/${r.id}`]: r };
+    await pasang(<PurchaseReturns currentUser={{ name: "Gudang", permissions: { purchase_return: ["view", "create"] } }} selectedEntity="ent_ksc" />);
+    await klik(q(`return-row-${r.id}`));
+  };
+  await lihat({ ...RETUR, status: "approved" });
+  expect(q("rma-ship-btn").textContent).toContain("Kirim ke pemasok");
+  expect(q("return-detail-approve")).toBe(null);
+  act(() => root.unmount()); document.body.innerHTML = "";
+  await lihat({ ...RETUR, status: "approved", supplier_status: "shipped_supplier" });
+  expect([q("rma-actions"), q("rma-accept-btn")]).toEqual([null, null]);
+});

@@ -41,7 +41,7 @@ export const AUDIT_ACTION_LABEL = {
   roll_grade_changed: "Grade roll diubah", qc_decision: "Keputusan QC",
   po_created: "PO dibuat", vendor_bill_created: "Tagihan supplier dibuat", vendor_bill_posted: "Tagihan supplier diposting",
   vendor_bill_payment: "Pembayaran tagihan supplier", supplier_contract_created: "Kontrak supplier dibuat",
-  supplier_invoice_exchange_set: "Tukar faktur ditetapkan", purchase_return_created: "Retur pembelian dibuat",
+  supplier_invoice_exchange_set: "Tukar faktur ditetapkan", purchase_return_created: "Retur pembelian dibuat", purchase_return_price_filled: "Harga retur pembelian diisi",
   contra_bon_created: "Kontrabon dibuat", contra_bon_submitted: "Kontrabon diajukan", contra_bon_verified: "Kontrabon diverifikasi",
   contra_bon_approved: "Kontrabon disetujui", contra_bon_scheduled: "Kontrabon dijadwalkan", contra_bon_paid: "Kontrabon dibayar",
   contra_bon_deduction_added: "Potongan kontrabon ditambah",

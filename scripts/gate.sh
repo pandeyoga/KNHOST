@@ -401,6 +401,9 @@ STATIK=(
   # (CBD lunas, DP masuk, tidak menunggak) = MERAH, di jalur mana pun.
   "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 17 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
   "guard:syarat_kirim (INV-SYARAT-KIRIM-01, syarat bayar sebelum tugas gudang dan surat jalan)|python scripts/guardrails/verify_syarat_kirim.py"
+  # PP-12 — INV-ISI-TAGIHAN-01. Cara mencatat tagihan yang baru (foto, Tanya KN, impor) tidak boleh punya pemeriksaan sendiri.
+  "guard:isi_tagihan SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_isi_tagihan.py --self-test"
+  "guard:isi_tagihan (INV-ISI-TAGIHAN-01, isi tagihan pemasok satu pemeriksa)|python scripts/guardrails/verify_isi_tagihan.py"
   "guard:akun_hutang_satu_pintu SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py --self-test"
   "guard:akun_hutang_satu_pintu (INV-HB-01, akun hutang lewat satu pembantu)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py"
   # G6-D (kartu pihak Bagian 4, E8) — INV-PIHAK-01. Setiap jenis jurnal di pemanggil pintu posting terklasifikasi di
@@ -421,6 +424,12 @@ STATIK=(
   # `services/baris_pesanan.py`. Fungsi yang melepas roll pesanan juga mengenal roll yang dipesan sebagian panjangnya.
   "guard:baris_pesanan SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_baris_pesanan.py --self-test"
   "guard:baris_pesanan (INV-BARIS-01, angka pesanan per baris + pelepas roll)|python scripts/guardrails/verify_baris_pesanan.py"
+  # PP-07 — INV-PO-BELI-01. PO dari pintu mana pun disusun `services/po_susun.py` dan harga belinya dicari `services/harga_beli.py`;
+  # harga jual barang tidak pernah menjadi harga beli, dan PO hanya lahir dari form Buat PO.
+  "guard:susun_po SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_susun_po.py --self-test"
+  "guard:susun_po (INV-PO-BELI-01, satu penyusun PO + satu pencari harga beli)|python scripts/guardrails/verify_susun_po.py"
+  "guard:angka_gudang SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_angka_gudang.py --self-test"
+  "guard:angka_gudang (INV-UANG-GUDANG-01, angka baru dinyatakan uang atau bukan)|python scripts/guardrails/verify_angka_gudang.py"
   # G5-B putaran 5 — INV-JANJI-01. Barang yang sudah tiba untuk pesanan yang menunggu tetap `available`; setiap fungsi yang
   # mengubah roll bebas menjadi terpakai/tertahan/keluar bertanya ke `services/hak_roll.py`, memindahkan janjinya sesudah
   # keadaan barangnya berubah, atau terdaftar beralasan di `baselines/hak_roll.json` (alasan basi = MERAH).
@@ -725,9 +734,11 @@ fi
 # tengah ACC, handfeel), dan bahan makloon tidak dibeli dua kali. Di sini karena POC FASE F berhenti di TEST 5, sebelum bagian kontraknya. ±60 dtk.
 if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "python -m pytest backend/tests_mem/test_T31_kontrak_pemenang.py backend/tests_mem/test_T31_warna_tegas_dan_kontrak.py backend/tests_mem/test_T31_warna_labdip_varian.py -n 0 -q"
+  run_gate "isi_tagihan (INV-ISI-TAGIHAN-01, faktur yang sama lewat semua pintu)" "python -m pytest backend/tests_mem/test_GB_PP12_satu_pemeriksa.py backend/tests_mem/test_GB_PP12_tagihan_po.py backend/tests_mem/test_GB_PP12_tinjauan.py backend/tests_mem/test_GB_PP12_retur_dibukukan.py -n 0 -q"
   run_gate "versi_warna (INV-VP-03)" "python -m pytest backend/tests_mem/test_VP3_pesan_versi.py backend/tests_mem/test_VP3_sesudah_pesan.py backend/tests_mem/test_VP3_pembaca_jual.py -n 0 -q"
   run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py backend/tests_mem/test_VP2_sakelar_dan_kunci.py -n 0 -q"
   run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
+  run_gate "angka_gudang (INV-UANG-GUDANG-01, semua jawaban dibaca sebagai petugas gudang)" "python -m pytest backend/tests_mem/test_GB_PP07_gudang_angka_dikenal.py -n 0 -q"
 else
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"
 fi

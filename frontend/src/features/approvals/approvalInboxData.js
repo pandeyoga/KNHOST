@@ -17,6 +17,7 @@ import { Tag, ShoppingCart, RotateCcw, ClipboardCheck, ShieldCheck, CreditCard, 
 import axios, { API } from "../../services/apiClient";
 import { can, roleLabel } from "../../config/roles";
 import { formatCurrency } from "../../utils/formatters";
+import { HARGA_BELUM } from "../purchasing/hargaRetur";
 import { docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { SO_DEAD_STATUSES } from "./inboxTabs";
@@ -154,8 +155,8 @@ export async function loadInbox(perms) {
 
   const purchaseReturns = arr(purRes.data).filter((r) => r.status === "pending_approval").map((r) => ({
     kind: "purchase_return", id: r.id, title: r.number, subtitle: r.supplier_name || "Supplier",
-    meta: `${r.po_number ? `dari ${r.po_number} · ` : ""}${r.items?.length || 0} item`,
-    amount: r.total_amount, requester: r.created_by, role: "manager",
+    meta: `${r.po_number ? `dari ${r.po_number} · ` : ""}${r.items?.length || 0} item${r.harga_belum_diisi ? ` · ${HARGA_BELUM.toLowerCase()}` : ""}`,
+    amount: r.harga_belum_diisi ? null : r.total_amount, requester: r.created_by, role: "manager",
     at: r.created_at, target: "purchase-returns",
   }));
 

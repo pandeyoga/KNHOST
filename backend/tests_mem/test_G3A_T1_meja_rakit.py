@@ -34,10 +34,10 @@ PESAN_404 = "Peran Anda belum punya meja kerja. Buka menu yang tersedia di sampi
 #: [0] Giliran saya; eskalasi tepat sesudahnya untuk meja manajer/gudang/admin bila `wms.approve` dipegang; lalu antrean
 #: khas meja menurut urutan pembangun.
 HARAPAN_BAWAAN = {
-    "admin": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus",
+    "admin": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "retur_harga", "harga_khusus",
               "tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"],
-    "manager": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus"],
-    "finance": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus"],
+    "manager": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "retur_harga", "harga_khusus"],
+    "finance": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "retur_harga", "harga_khusus"],
     "sales": ["giliran_saya", "tugas_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya",
               "retur_belum_kembali"],   # G6-C: barang retur yang disetujui tetapi belum tiba di gudang
     "warehouse": ["giliran_saya", "tugas_saya", "tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"],

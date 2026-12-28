@@ -41,7 +41,7 @@ def kunci_aktif_masukan(doc: Dict[str, Any]) -> Dict[str, str]:
         return {}
     out: Dict[str, str] = {}
     if doc.get("vendor_bill_id"):
-        out["active_key"] = f"vb:{doc['vendor_bill_id']}"
+        out["active_key"] = f"{'lc' if doc.get('sumber') == 'landed_cost' else 'vb'}:{doc['vendor_bill_id']}"
     elif doc.get("interco_pair_id"):
         out["active_key"] = f"ic:{doc['interco_pair_id']}"
     digits = doc["nsfp_digits"] if "nsfp_digits" in doc else normalize_nsfp(doc.get("nsfp"))
@@ -78,6 +78,24 @@ async def find_active_duplicate_nsfp(nsfp_digits: str, exclude_id: str = "") -> 
     return await db.tax_invoices_in.find_one(q, {"_id": 0, "number": 1, "nsfp": 1})
 
 
+async def potret_dari_tagihan(bill: Dict[str, Any]) -> Dict[str, Any]:
+    """PP-12 (PG-512, PG-1119) — isi faktur pajak masukan dari tagihannya: DPP juga ada untuk tagihan jasa lama, NPWP menurut data pemasok
+    hari ini bila di tagihannya kosong."""
+    from services import isi_tagihan as isi
+    snap = snapshot_from_bill(bill)
+    snap["dpp"] = await isi.dpp_tagihan(bill)
+    if not snap["supplier_npwp"]:
+        snap["supplier_npwp"] = (await isi.pihak(bill.get("supplier_id") or "")).get("npwp") or ""
+    return snap
+
+
+def tagihan_dari_biaya_masuk(v: Dict[str, Any]) -> Dict[str, Any]:
+    """Voucher biaya masuk ber-PPN dibaca seperti tagihan (PG-531): PPN ekspedisi/impor juga dikreditkan lewat faktur pajak masukan."""
+    return {**v, "bill_number": v.get("voucher_number", ""), "supplier_name": v.get("provider_name", ""), "bill_date": v.get("voucher_date", ""),
+            "po_number": ", ".join(v.get("po_numbers") or []), "po_id": (v.get("po_ids") or [""])[0],
+            "grand_total": round(float(v.get("total_cost") or 0) + float(v.get("ppn_amount") or 0), 2)}
+
+
 def snapshot_from_bill(bill: Dict[str, Any]) -> Dict[str, Any]:
     """Salin field pajak & referensi dari Vendor Bill ke Faktur Masukan."""
     return {
@@ -112,11 +130,14 @@ async def eligible_vendor_bills(entity_id: str = "", entity_ids: Optional[List[s
         q["entity_id"] = entity_id
     elif entity_ids is not None:   # PK-09 — gabungan = PT yang ditugaskan
         q["entity_id"] = {"$in": list(entity_ids)}
+    from services.isi_tagihan import dpp_tagihan, tanggal_di_faktur
     bills = await db.vendor_bills.find(q, {"_id": 0}).sort("bill_date", -1).to_list(None)
+    q_lc = {**q, "status": {"$in": ["applied", "paid"]}}
+    biaya = [{**tagihan_dari_biaya_masuk(v), "sumber": "landed_cost"} async for v in db.landed_cost_vouchers.find(q_lc, {"_id": 0})]
     rows = []
-    for b in bills:
+    for b in [*bills, *biaya]:
         rows.append({
-            "vendor_bill_id": b.get("id"),
+            "vendor_bill_id": b.get("id"), "sumber": b.get("sumber") or "vendor_bill",
             "bill_number": b.get("bill_number"),
             "supplier_invoice_no": b.get("supplier_invoice_no", ""),
             "supplier_id": b.get("supplier_id", ""),
@@ -124,8 +145,8 @@ async def eligible_vendor_bills(entity_id: str = "", entity_ids: Optional[List[s
             "supplier_npwp": b.get("supplier_npwp", ""),
             "po_number": b.get("po_number", ""),
             "entity_id": b.get("entity_id", ""),
-            "bill_date": b.get("bill_date", ""),
-            "dpp": round(float(b.get("dpp", 0) or 0), 2),
+            "bill_date": tanggal_di_faktur(b),
+            "dpp": await dpp_tagihan(b),
             "ppn_rate": float(b.get("ppn_rate", 0) or 0),
             "ppn_amount": round(float(b.get("ppn_amount", 0) or 0), 2),
             "grand_total": round(float(b.get("grand_total", 0) or 0), 2),

@@ -165,15 +165,16 @@ async def test_PK27_U2_batal_scrap_memulihkan_biaya(klien, kepala_admin, db, bah
 
 
 # ═══ U3–U6 — retur beli dinilai pada nilai buku roll (IV-06) ════════════════════════════════════════════════════════
-async def _po_ber_ppn_tertagih(db, bahan) -> dict:
-    """PO ber-PPN 11 % (net 1.000.000, PPN 110.000) + faktur pemasok `posted` → retur mendebit hutang 2-1100."""
-    po = uid("po")
+async def _po_ber_ppn_tertagih(db, bahan, harga: float = 10_000) -> dict:
+    """PO 100 m @ `harga` ber-PPN 11 % (bawaan net 1.000.000, PPN 110.000) + faktur pemasok `posted` → retur mendebit hutang 2-1100. PP-12 —
+    nota debit tidak lebih tinggi dari harga yang ditagih, jadi harga notanya = harga PO-nya."""
+    po, net = uid("po"), 100 * harga
     doc = {"id": po, "po_number": f"PO/PK27/{po[-6:]}", "entity_id": KSC, "status": "completed",
            "supplier_id": bahan["sid"], "supplier_name": "Pemasok Uji PK-27", "warehouse_id": bahan["wid"],
            "tax_mode": "ppn", "items": [{"line_id": "L1", "product_id": bahan["p1"], "unit": "meter", "quantity": 100,
-                                         "price": 10_000, "line_total": 1_000_000, "received_qty": 100}],
-           "total_amount": 1_000_000, "net_subtotal": 1_000_000, "dpp": 1_000_000, "ppn_amount": 110_000,
-           "grand_total": 1_110_000, "created_at": now_iso()}
+                                         "price": harga, "line_total": net, "received_qty": 100}],
+           "total_amount": net, "net_subtotal": net, "dpp": net, "ppn_amount": round(net * 0.11, 2),
+           "grand_total": round(net * 1.11, 2), "created_at": now_iso()}
     await db.purchase_orders.insert_one(dict(doc))
     await db.vendor_bills.insert_one({"id": uid("vb"), "po_id": po, "entity_id": KSC, "status": "posted",
                                       "bill_number": f"VB/PK27/{po[-6:]}", "created_at": now_iso()})
@@ -182,7 +183,7 @@ async def _po_ber_ppn_tertagih(db, bahan) -> dict:
 
 async def retur_beli(klien, h, db, bahan, *, harga: float) -> Tuple[dict, str]:
     """Roll `r` 50 m, dasar 10.000, biaya 10.500 (nilai buku 525.000) → retur beli 50 m @ `harga`, diajukan."""
-    po = await _po_ber_ppn_tertagih(db, bahan)
+    po = await _po_ber_ppn_tertagih(db, bahan, harga)
     rid = await roll(db, bahan, "rb", panjang=50, biaya=10_500, dasar=10_000)
     r = await klien.post("/api/purchase-returns", headers=h, json={
         "supplier_id": bahan["sid"], "po_id": po["id"], "warehouse_id": bahan["wid"], "entity_id": KSC,

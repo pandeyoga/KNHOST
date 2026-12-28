@@ -18,6 +18,7 @@ import domain_registry as dr
 from core_utils import new_id, now_iso
 from db import db
 from services import product_template_service as pts
+from services.supplier_item_service import susun_item
 
 COLS = {
     "kode_artikel": ("kode_artikel", "kode artikel", "sku_prefix", "artikel_kode", "article_code"),
@@ -241,12 +242,12 @@ async def _apply(b: Dict[str, Any], batch_id: str, actor: str) -> Dict[str, Any]
             await snap()
             await db.supplier_items.update_one({"id": cur["id"]}, {"$set": {**fields, "updated_at": now_iso(), "updated_by": actor}})
         else:
-            nid = new_id("si")
-            before["supplier_items"].append({"id": nid, "created": True})
+            # PP-07 — pembuat yang sama dengan form Barang Pemasok: lengkap dengan PT, satuan, dan isinya.
+            pemasok = await db.suppliers.find_one({"id": si["supplier_id"]}, {"_id": 0, "entity_id": 1}) or {}
+            baru = await susun_item({"product_id": si["product_id"], "supplier_id": si["supplier_id"], **fields}, entity_id=pemasok.get("entity_id") or "", actor=actor, tanpa_kode=True)
+            before["supplier_items"].append({"id": baru["id"], "created": True})
             await snap()
-            await db.supplier_items.insert_one({"id": nid, "product_id": si["product_id"], "supplier_id": si["supplier_id"],
-                                                **fields, "status": "active", "created_at": now_iso(),
-                                                "created_by": actor, "import_batch": batch_id})
+            await db.supplier_items.insert_one({**baru, "import_batch": batch_id})
     await db.client_dataset_imports.update_one({"id": batch_id}, {"$set": {
         "status": "committed", "committed_at": now_iso(), "before": before, "summary": fresh["summary"]}})
     return {"id": batch_id, "status": "committed", "summary": fresh["summary"]}
