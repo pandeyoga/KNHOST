@@ -221,6 +221,9 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     engine = await uomr.load_engine(entity_id)
     async with po_susun.kunci_kontrak(supplier_id, produk, entity_id, actor.get("name", "")):
         baris = [await po_susun.susun(it, produk[it["product_id"]], pemasok=pemasok, entity_id=entity_id, engine=engine, grade_boleh_turun=True) for it in isian]
+        for b, ln in zip(baris, lines):
+            if ln.get("over_request"):   # dibeli di atas sisa permintaannya, dengan alasan
+                b["over_request"] = ln["over_request"]
         for b in baris:   # lama kirim yang ditawarkan pemasok ini lebih baru dari catatan mana pun
             b["_ikut"]["lama_kirim"] = int(penawar.get("lead_time_days") or 0) or b["_ikut"]["lama_kirim"]
         _origin = await po_origin_from_pr(_pr_doc, source="pr")
@@ -267,7 +270,7 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     from fastapi import HTTPException
     from services import atomic_claim as _saga
     from services import site_receiving_service as srs
-    isi, diteruskan = dict(isi or {}), ((rfq.get(_saga.LOCK) or {}).get("niat") or {}).get("lebih") is not None
+    isi, diteruskan = {"over_reason": over_reason, **(isi or {})}, ((rfq.get(_saga.LOCK) or {}).get("niat") or {}).get("lebih") is not None
     try:   # gudang penerimaan lokasinya, sama dengan PO lain (dulu gudang simpan yang dipilih di RFQ dipakai apa adanya)
         tujuan = await srs.resolve_destination(rfq.get("entity_id") or DEFAULT_ENTITY_ID, rfq.get("ship_to_site_id", ""), rfq.get("warehouse_id", ""))
     except HTTPException as exc:
@@ -338,7 +341,8 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
     if await db.purchase_requisitions.find_one(q_pr, {"_id": 1}):
         # sudah dibeli lewat PO lain dari PR yang sama → disebut PO-nya, sebelum menilai lebih/tidaknya pembelian ini
         await _srcg.segarkan_realisasi(q_pr["id"])
-        _srcg.periksa_sisa_rfq(await db.purchase_requisitions.find_one(q_pr, {"_id": 0}), [ln for lines in grouped.values() for ln in lines])
+        _srcg.periksa_sisa_rfq(await db.purchase_requisitions.find_one(q_pr, {"_id": 0}), [ln for lines in grouped.values() for ln in lines],
+                               alasan=isi["over_reason"])
     pr = await db.purchase_requisitions.find_one(q_pr, {"_id": 0}) or {}
     asal = pr.get("source_ref_id") if pr.get("source") == "special_order" else ""
     baris = [(asal or "", {**ln, "jumlah": float(ln.get("quantity") or 0), "pr_id": pr.get("id", "")}) for lines in grouped.values() for ln in lines]
@@ -413,7 +417,8 @@ async def _tetapkan(rfq: Dict[str, Any], mode: str, full_supplier_id: str, line_
     po_ids = kunci["niat"]["po"]
     pr: Optional[Dict[str, Any]] = None
     try:
-        pr = await _srcg.kunci_pr_rfq(rfq, [ln for lines in grouped.values() for ln in lines], actor_name, po_ids.values())
+        pr = await _srcg.kunci_pr_rfq(rfq, [ln for lines in grouped.values() for ln in lines], actor_name, po_ids.values(),
+                                      isi.get("over_reason") or "")
         for sid, lines in grouped.items():
             # Pagar pemasok (PT grup, pemasok biaya, sudah dihentikan) diulang di penyusunnya: RFQ lama bisa berisi pemasok yang kini terlarang.
             po = await _create_po_from_lines(sid, lines, entity_id, tujuan, actor, rfq, po_ids[sid],

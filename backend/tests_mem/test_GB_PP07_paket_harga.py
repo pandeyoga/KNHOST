@@ -342,6 +342,25 @@ async def test_membeli_lebih_dari_permintaan_dengan_alasan_dan_tercatat(klien, k
     assert any("satu bal utuh" in str(t) for t in kini["timeline"]) and any("satu bal utuh" in str(t) for t in po["timeline"])
 
 
+async def test_penawaran_atas_permintaan_yang_sudah_dibeli_boleh_dengan_alasan(klien, kepala_admin, db, d):
+    h, pid = kepala_admin, await barang(db)
+    await kontrak(db, d, pid, harga=50_000, per="yard")
+    pr = await permintaan(klien, h, d, pid, qty=100)
+    rfq = (await klien.post("/api/rfqs", headers=h, json={"source": "pr", "pr_id": pr["id"], "supplier_ids": [d["sup"]]})).json()
+    await klien.post(f"/api/rfqs/{rfq['id']}/send", headers=h)
+    await klien.post(f"/api/rfqs/{rfq['id']}/quote", headers=h, json={"supplier_id": d["sup"], "lines": [{"line_id": rfq["items"][0]["line_id"], "price": 48_000}]})
+    assert (await ke_po(klien, h, d, pr, items=[{"product_id": pid, "quantity": 70}])).status_code == 200   # sebagian keburu dibeli lewat PO lain
+    menang = {"mode": "full", "full_supplier_id": d["sup"]}
+    r = await klien.post(f"/api/rfqs/{rfq['id']}/award", headers=h, json=menang)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "LEBIH_PERMINTAAN" and "sisanya 30 dari 100" in r.json()["detail"]["message"], r.text
+    r = await klien.post(f"/api/rfqs/{rfq['id']}/award", headers=h, json={**menang, "over_reason": "sekalian stok toko"})
+    assert r.status_code == 200, r.text
+    it = r.json()["pos"][0]["items"][0]
+    assert (it["quantity"], it["over_request"]["qty"], it["over_request"]["reason"]) == (100, 70, "sekalian stok toko")
+    kini = await db.purchase_requisitions.find_one({"id": pr["id"]})
+    assert (kini["items"][0]["realized_qty"], kini["status"]) == (100, "converted")
+
+
 # ═══ 9, 10: barang yang sudah diminta cukup diperingatkan ════════════════════════════════════════════════════════════
 async def test_barang_yang_sudah_diminta_diperingatkan_tidak_ditahan(klien, kepala_admin, db, d):
     from test_GB_PP07_kontrak_revisi import _kartu, _menang, _rfq, _setuju
