@@ -28,8 +28,12 @@ KEYS: Dict[str, FrozenSet[str]] = {
                            "supplier_kode_singkat", "pemasok_artikel", "pemasok_artikel_id",   # + peringatan R-9
                            "pemasok_mitra", "pemasok_mitra_id",   # + peringatan makloon R-17
                            "supplier_codes", "supplier_alias", "supplier_colors", "rnd_supplier",
-                           "supplier_skus", "supplier_item_names", "supplier_names"}),
+                           "supplier_skus", "supplier_item_names", "supplier_names",
+                           "pemasok", "identitas_bersama", "pemasok_campur"}),   # + VP-1: daftar pemasok artikel & tanda campur
 }
+#: Kunci varian dan sidik catatan hanya dikirim kepada yang melihat semua atribut barang. Tidak ada layar yang memakainya.
+SIDIK = frozenset({"variant_key", "content_hash"})
+KEYS = {atribut: kunci | SIDIK for atribut, kunci in KEYS.items()}
 #: KODE — kunci yang disembunyikan HANYA di data produk/katalog: dict produk/induk/varian (atau ber-`product_id`/`sku`)
 #: beserta isinya. Dokumen pembelian & keuangan (PO, tagihan, kontrabon, retur pemasok) memakai pemasok sebagai rekanan
 #: dokumen, jadi kepala dokumennya tidak disaring.
@@ -270,7 +274,8 @@ def _versi_warna(rows: List[Any], pasti: bool = False) -> List[Any]:
         warna = str(rows[i].get("color_id") or "")
         ke[warna] = ke.get(warna, 0) + 1
         if not netral(rows[i].get("supplier_id")):
-            out[i] = {**rows[i], **sebutan_netral(ke[warna])}
+            # VP-1 — nomor versi pemasok di artikelnya tetap untuk semua warna; urutan per warna hanya untuk baris tanpa nomor itu.
+            out[i] = {**rows[i], **sebutan_netral(int(rows[i].get("versi_pemasok") or 0) or ke[warna])}
     return out
 
 
@@ -303,6 +308,7 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
     keys_katalog = frozenset().union(*(KEYS[h] for h in set(hidden or ()) & KATALOG_SAJA))
     if not keys and not keys_katalog:
         return obj
+    keys |= SIDIK   # di dalam maupun di luar data katalog
 
     def walk(o: Any, katalog: bool = False) -> Any:
         if isinstance(o, dict):
@@ -346,6 +352,21 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
             return _mask_sku(o, hidden)
         return o
     return walk(obj)
+
+
+#: Jawaban di luar data katalog yang memuat id pemasok padahal pembacanya tidak memerlukannya. Draf yang disimpan ulang tetap
+#: memegang pemasoknya (`isian_tersembunyi`).
+JALUR_TANPA_ID_PEMASOK = ("/api/inventory/manual-receipts", "/api/product-routes/step-options")
+
+
+def tanpa_id_pemasok(o: Any) -> Any:
+    """Id pemasok hanya untuk yang boleh melihat pemasok: isian `supplier_id`, daftar pilihan `suppliers`, dan pihak kontrak beli."""
+    if isinstance(o, list):
+        return [tanpa_id_pemasok(v) for v in o]
+    if not isinstance(o, dict):
+        return o
+    buang = {"supplier_id"} | ({"partner_id"} if o.get("contract_type") == "purchase" else set())
+    return {k: [] if k == "suppliers" else tanpa_id_pemasok(v) for k, v in o.items() if k not in buang}
 
 
 # G3-C (12-NM-07) — middleware JSON-nya kini satu dengan biaya OD & nominal: `services/redaksi_respons.py` (urutan &

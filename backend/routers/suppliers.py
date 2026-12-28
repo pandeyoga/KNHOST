@@ -63,7 +63,7 @@ async def _tolak_non_produk_tanpa_izin(actor: Dict[str, Any], sup: Optional[Dict
 
 @router.get("/suppliers")
 async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "produk",
-                         per_identitas: bool = False, pt: str = "") -> Any:
+                         per_identitas: bool = False, pt: str = "", asal: bool = False) -> Any:
     """List supplier (optional filter entitas & status). Opt-in paginasi (?page/?page_size).
 
     KODE P-10 — `per_identitas=true` (pemilih pemasok induk artikel & tautan mitra makloon): pemasok dari SEMUA PT yang
@@ -91,11 +91,12 @@ async def list_suppliers(request: Request, entity_id: str = None, status: str = 
         scoped = resolve_list_scope_inherit("suppliers", dict(query), ctx, "all")
         sendiri = {**query, "group_entity_id": {"$in": list(ctx.allowed_entity_ids)}}
         proj = {"_id": 0, "id": 1, "name": 1, "kode_singkat": 1, "status": 1, "entity_id": 1, "group_entity_id": 1,
-                "partner_kind": 1}   # pemilih lintas PT: hanya isian yang dibutuhkan pilihan
+                "partner_kind": 1, "identitas_bersama": 1, **({"origin_type": 1} if asal else {})}   # pemilih lintas PT: hanya isian yang dibutuhkan pilihan
         rows = await db.suppliers.find({"$or": [scoped, sendiri]}, proj).to_list(5000)
         out = _kode.wakil_per_identitas(rows, pt.strip())
         for r in out:
             r["identitas"] = _kode.identitas_pemasok(r)
+            r.pop("identitas_bersama", None)
         return sorted(out, key=lambda r: (str(r.get("name") or "").casefold(), r.get("id", "")))
     query = resolve_list_scope_inherit("suppliers", query, ctx, entity_id)
     if is_paged(request):
@@ -119,6 +120,14 @@ async def _dengan_kunci_kode(rows: List[Dict[str, Any]]) -> None:
         row["kode_singkat_kunci"] = await _kode.info_kunci("pemasok", row.get("id", ""))
 
 
+async def _identitas_bersama(utama_id: str, pt: str, ctx: Any) -> Dict[str, Any]:
+    """VP-2 — `{identitas_bersama, kode_singkat}` dari pemasok di PT lain; hanya yang boleh dibaca akun ini, selain itu 404."""
+    from services import kode_produk_service as _kode
+    if not _kode.pemasok_terbaca(await db.suppliers.find_one({"id": utama_id}, {"_id": 0, "entity_id": 1, "group_entity_id": 1}), ctx.allowed_entity_ids):
+        raise HTTPException(status_code=404, detail={"code": "PEMASOK_TIDAK_ADA", "message": "Pemasok yang disamakan tidak ditemukan."})
+    return await _kode.salinan_baru(utama_id, pt)
+
+
 _BANK_FIELDS = ("bank_name", "branch", "account_no", "account_holder", "swift_code", "currency")
 
 
@@ -133,6 +142,23 @@ def _clean_bank(bank: Any) -> Dict[str, str]:
 
 
 
+@router.get("/suppliers/kembar")
+async def pemasok_kembar(request: Request, nama: str = "", npwp: str = "", pt: str = "", kecuali: str = "") -> Dict[str, Any]:
+    """VP-2 — pemasok bernama atau ber-NPWP sama di buku PT LAIN yang boleh dibaca akun ini: calon perusahaan yang sama, untuk ditawarkan
+    memakai satu kode singkat. Hanya ditawarkan di PT yang artikelnya boleh dari beberapa pemasok; selain itu kosong."""
+    await require_permission(request, "supplier", "view")
+    ctx = await entity_ctx(request)
+    from services import kode_produk_service as _kode
+    from services.varian_pemasok_service import dibuka
+    pt = pt.strip() or ctx.active_entity_id
+    if not (nama.strip() or npwp.strip()) or not await dibuka(pt):
+        return {"kembar": []}
+    nama_pt = {e["id"]: e.get("short_name") or e["id"] async for e in db.business_entities.find({}, {"_id": 0, "id": 1, "short_name": 1})}
+    return {"kembar": [{"id": s["id"], "name": s.get("name") or "", "kode_singkat": s.get("kode_singkat") or "",
+                        "pt": nama_pt.get(str(s.get("entity_id")), "semua PT")}
+                       for s in await _kode.pemasok_kembar(nama, npwp, pt, kecuali) if _kode.pemasok_terbaca(s, ctx.allowed_entity_ids)]}
+
+
 @router.post("/suppliers")
 async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str, Any]:
     """Buat master supplier baru."""
@@ -142,7 +168,12 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
         raise HTTPException(status_code=400, detail="Nama supplier wajib diisi")
     from services import kode_produk_service as _kode   # KODE §5.1 — diperiksa sebelum nomor SUP- dikonsumsi
     kode_singkat = _kode.normalisasi_kode("pemasok", payload.kode_singkat)
-    await _kode.tolak_kode_ganda("pemasok", kode_singkat)
+    bersama: Dict[str, Any] = {}
+    if payload.sama_dengan:   # VP-2 — perusahaan yang sama di buku PT lain: identitas dan kodenya ikut, tidak diklaim lagi
+        bersama = await _identitas_bersama(payload.sama_dengan, payload.entity_id or ctx.active_entity_id, ctx)
+        kode_singkat = bersama["kode_singkat"]
+    else:
+        await _kode.tolak_kode_ganda("pemasok", kode_singkat)
     # FASE E-7 (E7.7) — pemasok bertipe "Entitas grup" DISIAPKAN OTOMATIS
     # (`services/group_partner_service.sync_group_entity_suppliers`). Membuat baris kedua
     # secara manual akan memecah hutang antar-PT menjadi dua dan membuat saldo pasangan
@@ -154,7 +185,7 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
 
     sid = new_id("sup")
     # KODE P-10 — klaim atomik kode singkat (identitas baris baru = id-nya) sesudah semua validasi, sebelum nomor SUP-.
-    prep = await _kode.siapkan_kode_pemasok({"id": sid}, kode_singkat) if kode_singkat else None
+    prep = await _kode.siapkan_kode_pemasok({"id": sid}, kode_singkat) if kode_singkat and not bersama else None
     try:
         code = await _next_supplier_code()
     except Exception:
@@ -169,6 +200,7 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
         "id": sid,
         "code": code,
         "kode_singkat": kode_singkat,
+        **({"identitas_bersama": bersama["identitas_bersama"]} if bersama else {}),
         "name": nama_usaha(payload.name),          # K-1 — EYD otomatis (dokumen baru)
         "npwp": payload.npwp.strip(), "status_pkp": periksa_status_pkp(payload.status_pkp),
         "pic_name": nama_orang(payload.pic_name),
@@ -225,6 +257,22 @@ async def get_supplier(supplier_id: str, request: Request) -> Dict[str, Any]:
     return sup
 
 
+async def _samakan(sup: Dict[str, Any], utama_id: str, actor: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
+    from services import kode_produk_service as _kode
+    if utama_id:
+        await _identitas_bersama(utama_id, sup.get("entity_id") or "", ctx)
+        hasil = await _kode.satukan_identitas(utama_id, sup["id"])
+    else:
+        hasil = await _kode.lepaskan_identitas(sup["id"])
+    nama_pemasok.lupakan()
+    kini = await db.suppliers.find_one({"id": sup["id"]}, {"_id": 0}) or {}
+    await audit(actor["name"], "supplier_identity_linked" if utama_id else "supplier_identity_unlinked", "supplier", sup["id"],
+                {**hasil, "sama_dengan": utama_id}, before={k: sup.get(k) for k in ("identitas_bersama", "kode_singkat")})
+    out = safe_doc(kini)
+    await _dengan_kunci_kode([out])
+    return out
+
+
 @router.patch("/suppliers/{supplier_id}")
 async def update_supplier(supplier_id: str, payload: GenericPatch, request: Request,
                           dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
@@ -238,6 +286,8 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     allowed = {"name", "npwp", "status_pkp", "pic_name", "phone", "email", "address", "city",
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
                "origin_type", "country", "return_policy", "bank", "label_pattern", "kode_singkat", *LOCATION_KEYS}
+    if "sama_dengan" in (payload.data or {}):   # VP-2 — menyamakan dengan pemasok PT lain, atau melepasnya ("")
+        return await _samakan(sup, str(payload.data["sama_dengan"] or "").strip(), actor, await entity_ctx(request))
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")

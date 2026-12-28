@@ -118,7 +118,9 @@ test("1 · muat ulangnya gagal: form lama tidak hidup lagi, galatnya terbaca, da
   expect(q("desk-error")).not.toBeNull(); expect(hidup()).toHaveLength(0);
   mockGet.mockImplementation(asal); s.queues = [antrean("perlu_verifikasi", [verify(2)])];
   await muatUlang();
-  expect(teks(q("desk-kerja-nomor"))).toBe("SO-2"); expect(hidup()).toHaveLength(1);
+  expect(teks(q("desk-kerja-nomor"))).toBe("SO-2"); expect(hidup()).toHaveLength(0);   // baru pindah sendiri: diam sebentar
+  await act(async () => { await new Promise((r) => { setTimeout(r, 1100); }); });
+  expect(hidup()).toHaveLength(1);
 });
 
 test("1 · baru dipenuhi sebagian, baris terakhir: dibuka ulang dengan kekurangan baru dan isian kosong", async () => {

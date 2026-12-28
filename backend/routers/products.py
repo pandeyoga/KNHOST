@@ -196,6 +196,10 @@ async def create_product(payload: ProductPayload, request: Request) -> Dict[str,
     elif await db.products.find_one({"sku": sku}, {"_id": 0}):
         raise HTTPException(status_code=409, detail="SKU sudah digunakan")
     product = payload.model_dump()
+    from services import varian_pemasok_service as vps
+    if not vps.pemasok_di_varian(parent):   # VP-1 — pemasoknya milik artikel: pemasok lain ditolak, isiannya tidak disimpan
+        await vps.tolak_pemasok_lain(parent, product["supplier_id"])
+        product.pop("supplier_id"), product.pop("asal")
     await master_status.periksa("products", product)
     product.setdefault("status", "active")
     product["sku"] = sku

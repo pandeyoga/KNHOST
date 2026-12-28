@@ -58,7 +58,7 @@ Kenapa `L` ikut pindah:
 | `supplier_id`, `supplier`, `origin` | sudah ada, diwarisi dari artikel (`services/product_template_service.py:210-218`) | Sekarang varianlah sumbernya |
 | `nomor_warna` | sudah ada | Satu nomor untuk satu warna di artikel itu, semua pemasok dan mutu |
 | `versi_pemasok` | 1, 2, 3 | Nomor netral, tetap untuk satu pemasok di seluruh artikel |
-| `kelompok_jual` | `<artikel>:<nomor warna>:<mutu>` | Kunci pembaca di sisi penjualan. Berindeks, tidak unik |
+| `kelompok_jual` | `<id artikel>:<nomor warna>` | Kunci pembaca di sisi penjualan. Berindeks, tidak unik. **Tidak memuat mutu** (diubah saat VP-1 ditinjau, 28 Des): pembaca mengelompokkan dengan kunci ini ditambah mutu yang memang boleh dilihat orangnya, supaya mutu A dan B tidak tercampur |
 | `pemasok_campur` | ya/tidak | Barang lama yang rollnya mungkin dari beberapa pemasok (§1.6c) |
 
 **Artikel (`product_templates`)**

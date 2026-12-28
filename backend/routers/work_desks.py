@@ -25,7 +25,7 @@ from services import so_verify_service as verify_svc
 from services import work_desk_service as desks
 from services import desk_queue_access as _dqa   # G2-C2 — pintu meja = salah satu izin antreannya (M43 b)
 from services import kelompok_antrean
-from services.lingkup_gudang import CakupanMeja, gudang_petugas   # G3-A
+from services.lingkup_gudang import CakupanMeja, cakupan_meja_gudang, gudang_petugas   # G3-A
 
 router = APIRouter(prefix="/api")
 
@@ -255,9 +255,11 @@ async def md_desk(request: Request, entity_id: str = Query(""), antrean: str = "
 async def warehouse_admin_desk(request: Request, entity_id: str = Query(""), antrean: str = "") -> Dict[str, Any]:
     """Antrean Admin Gudang: SJ belum diangkut, outbound, inbound PO, SPK, opname/transfer, logistik.
 
-    G3-A — pintu tetap `wms.view` (= `desk_queue_access.pintu("warehouse_admin")`); antrean disaring per izin di server."""
+    G3-A — pintu tetap `wms.view` (= `desk_queue_access.pintu("warehouse_admin")`); antrean disaring per izin di server. Gudang yang
+    dipilih di pemilih lokasi menyaring semua antreannya (`cakupan_meja_gudang`)."""
     actor = await require_permission(request, "wms", "view")
-    _, scope, ids = await _scope(request, entity_id or None)
+    ctx, scope, ids = await _scope(request, entity_id or None)
+    scope = await cakupan_meja_gudang(ctx, scope, entity_id or None)
     desks.ANTREAN_UTUH.set(antrean)
     return await saji_meja_peran("warehouse_admin", await desks.warehouse_admin_desk(actor, scope, ids, await _perms(actor)))
 

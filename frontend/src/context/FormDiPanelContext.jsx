@@ -7,6 +7,7 @@
  *   <FormDiPanelContext.Provider value={{ kaki, galat }}><VerifyOrderDialog … /></FormDiPanelContext.Provider>
  *
  * Isian yang belum disimpan dijaga `utils/penjagaIsian`: form mendaftarkan dirinya, dan semua jalan keluar bertanya "Buang isian?" lewat sana.
+ * `titipGalat(idForm, teks, tampil)` = penolakan terakhir form itu, supaya tetap terbaca bila formnya diganti (mis. PR yang keburu disetujui rekan).
  * `rapat` = isi form mengatur jarak tepinya sendiri (bagian bergaris selebar panel).
  * Jendela yang dibuka DARI form itu (mis. harga internal) dibungkus `JendelaBiasa` supaya tetap menjadi jendela.
  */

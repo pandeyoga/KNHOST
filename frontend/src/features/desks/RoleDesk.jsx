@@ -14,6 +14,7 @@ import { useRef, useState } from "react";
 import { ClipboardCheck, PackageSearch, Palette, ShoppingCart, Truck, Boxes } from "lucide-react";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import { lokasiDipilih } from "../../components/LocationScopeBar";
 import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
@@ -105,6 +106,8 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   const deskKey = DESKS[desk] ? desk : "md";
   const p = cfg.testPrefix;
   const perms = permsOf(currentUser);
+  // Pilihan yang tersimpan milik PT ini, dan di Meja Gudang milik gudang yang dipilih: ganti gudang bukan "pekerjaannya sudah tidak ada".
+  const lingkup = cfg.lintasPt ? `${selectedEntity}|${lokasiDipilih()}` : selectedEntity;
   const { go, canOpen, previewsEnabled } = useAppNav();
   const { data, loading, error, setError, muat: load, muatDiam, selesai, proses, pakai, onAktif, tick: tickMeja } = useMeja({ ambil, selectedEntity, galatMuat: `Gagal memuat ${cfg.title}.`, topik: cfg.topik, lintasPt: cfg.lintasPt });
   const [tickSendiri, setTick] = useState(0);
@@ -353,7 +356,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     : !data ? atas
       : daftar.length === 0 ? diBawah(<EmptyState testId={`${p}-empty`} title="Belum ada antrean untuk akun Anda." text="Peran Anda belum diberi izin untuk pekerjaan di meja ini. Minta Admin menambahkannya." />)
         : (
-          <MejaKerja key={selectedEntity} pt={selectedEntity} deskKey={deskKey} testPrefix={p} queues={daftar} kelompok={data.kelompok} proses={proses} onPakai={pakai} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
+          <MejaKerja key={selectedEntity} pt={lingkup} deskKey={deskKey} testPrefix={p} queues={daftar} kelompok={data.kelompok} proses={proses} onPakai={pakai} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
             onAction={onAction} onOpenFull={(row, queue) => navigate(row, queue, { full: true })} canOpenFull={bolehBukaPenuh} onAktif={onAktif}
             kosong={{ teks: cfg.kosong?.teks, lanjut }} atas={atas} />
         );

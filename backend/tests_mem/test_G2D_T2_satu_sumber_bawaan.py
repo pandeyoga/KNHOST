@@ -35,6 +35,7 @@ def _assign_modul(berkas: str, nama: str) -> bool:
 
 def test_T2_U1_bawaan_grup_sama_dengan_potret_literal():
     # 70 daun (68 sama dengan registry + `tax.pph_items` + `approval.extra_levels` yang diselaraskan U3).
+    # Kunci baru sesudah potret, bukan nilai lama yang berubah: `ui.menu_produksi_sendiri` (U04, 28 Des 2026).
     assert config_service.bawaan_global() == POTRET["global"]
     assert config_service.DEFAULT_GLOBAL_SETTINGS == POTRET["global"]   # nama lama tetap ada (bootstrap, audit wiring)
 

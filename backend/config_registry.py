@@ -224,6 +224,8 @@ _sisip_sub_kft7("retur-koreksi", _S("retur-qc", "Retur: pemeriksaan & kiriman"),
 _sisip_sub_kft7("stok", _S("kota-pengambilan", "Kota pengambilan stok"), sesudah="memilih-stok")
 # BSK (Barang BS, spec §11) — nilai barang BS: makloon dinilai nol & persen nilai sesudah turun mutu (`config_catalog_bs.py`).
 _sisip_sub_kft7("stok", _S("bs", "Barang BS (sortir)"))
+# VP-1 (U01) — satu artikel boleh dari beberapa pemasok (`config_catalog_katalog.py`), sakelar sementara.
+_sisip_sub_kft7("stok", _S("artikel-pemasok", "Artikel dan pemasoknya"))
 # G8-A — tautan & PDF katalog untuk pelanggan: masa berlaku, batas artikel, batas buka (`config_catalog_ekatalog.py`).
 _sisip_sub_kft7("penjualan", _S("ekatalog", "E-katalog untuk pelanggan"))
 # G6-D — target & jarak kunjungan sales, usulan toko, prospek diam (`config_catalog_kunjungan.py`).
@@ -1171,3 +1173,4 @@ import config_catalog_pelanggan  # noqa: E402,F401  (PLG-T4 — pelanggan kembar
 import config_catalog_kunjungan  # noqa: E402,F401  (G6-D — kunjungan sales: target, jarak, usulan toko; prospek diam)
 import config_catalog_ekatalog  # noqa: E402,F401  (G8-A — e-katalog: masa berlaku, batas artikel, batas buka)
 import config_catalog_bs  # noqa: E402,F401  (BSK — nilai barang BS: makloon dinilai nol, nilai sesudah turun mutu)
+import config_catalog_katalog  # noqa: E402,F401  (VP-1 — satu artikel beberapa pemasok)
