@@ -1005,7 +1005,6 @@
   "POST /api/rnd/specs/{spec_id}/submit": {"kelas": "pintu", "pekerjaan": ["spesifikasi.ajukan"]},
   "POST /api/saga-locks/{collection}/{doc_id}/release": {"kelas": "pintu", "pekerjaan": ["gagal_posting.batal"]},
   "POST /api/saga-locks/{collection}/{doc_id}/resume": {"kelas": "pintu", "pekerjaan": ["gagal_posting.perbaiki"]},
-  "POST /api/sales-admin/orders/{order_id}/fulfillment-decision": {"kelas": "tanpa_pemakai", "pekerjaan": ["kekurangan_pesanan.putuskan"]},
   "POST /api/sales-admin/orders/{order_id}/fulfillment-plan": {"kelas": "pintu", "pekerjaan": ["kekurangan_pesanan.putuskan"]},
   "POST /api/sales-incentives": {"kelas": "pintu", "pekerjaan": ["tarif_komisi.ubah"]},
   "POST /api/sales-orders": {"kelas": "pintu", "pekerjaan": ["pesanan.buat"]},

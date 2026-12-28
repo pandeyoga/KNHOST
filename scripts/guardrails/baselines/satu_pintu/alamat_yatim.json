@@ -29,7 +29,6 @@
 "POST /api/rfid/v2/ops/crossings/release": "routers.rfid_v2_review.release_crossing",
 "POST /api/rfid/v2/ops/devices/{device_id}/gate-parameters": "routers.rfid_v2_ops.post_gate_parameters",
 "POST /api/rfid/v2/ops/health/check": "routers.rfid_v2_ops.health_check",
-"POST /api/sales-admin/orders/{order_id}/fulfillment-decision": "routers.work_desks.fulfillment_decision",
 "POST /api/sales-returns": "routers.sales_returns.create_return",
 "POST /api/sales-returns-precheck": "routers.sales_returns_qc2.precheck_create",
 "POST /api/sales-returns/{return_id}/qc2/ongkir/{entry_id}/billed": "routers.return_manifests.mark_ongkir_billed",

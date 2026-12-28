@@ -163,11 +163,11 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
     { key: "base_unit", header: "Satuan", priority: 2 },
     { key: "global_price", header: "Harga global", align: "right", render: (r) => <span data-testid={`pl-global-${r.product_id}`}>{harga(r.global_price)}</span> },
     { key: "entity_price", header: `Harga ${entityName}`, align: "right", render: (r) => (
-      <span data-testid={`pl-entity-${r.product_id}`}>{r.entity_price == null ? "Ikut global" : <>
+      <span data-testid={`pl-entity-${r.product_id}`}>{r.entity_price == null ? (r.ikut_versi > 0 ? "Belum diisi khusus" : "Ikut global") : <>
         {formatCurrency(r.entity_price)}
         <span className="block text-fs-12 text-kn-text-2">{selisih(r.diff_vs_global)}{r.valid_until ? `, sampai ${formatDate(r.valid_until)}` : ""}</span></>}
         {r.scheduled_count > 0 && <span className="block text-fs-12 text-kn-action" data-testid={`pl-scheduled-${r.product_id}`}>{r.scheduled_count} harga terjadwal</span>}</span>) },
-    { key: "effective_price", header: "Harga yang dipakai", align: "right", mobile: "amount", render: (r) => <b data-testid={`pl-eff-${r.product_id}`}>{harga(r.effective_price)}</b> },
+    { key: "effective_price", header: "Harga yang dipakai", align: "right", mobile: "amount", render: (r) => <><b data-testid={`pl-eff-${r.product_id}`}>{harga(r.effective_price)}</b>{r.ikut_versi > 0 && <span className="block text-fs-12 text-kn-text-2" data-testid={`pl-ikut-${r.product_id}`}>ikut versi {r.ikut_versi}</span>}</> },
     { key: "price_source", header: "Asal harga", mobile: "badge", render: (r) => {
       const m = r.effective_price == null || Number(r.effective_price) === 0 ? SOURCE_META.none : (SOURCE_META[r.price_source] || SOURCE_META.global);
       return <StatusBadge tone={m.tone} label={m.label} testId={`pl-source-${r.product_id}`} />;

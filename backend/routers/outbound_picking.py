@@ -319,6 +319,8 @@ async def _ambil(task: Dict[str, Any], actor: Dict[str, Any], *, actual_qty: Opt
     _ots.assert_can(task, "scan_pick")   # FIX-3b (STM-OUT-2) — `escalated`/`scheduled`/terminal ditolak
     from services import so_cancel_service   # BTP-3 (A2-4) — tahan selama permintaan batal/tutup sisa menunggu
     await so_cancel_service.assert_not_pending(task.get("order_id"))
+    from services import versi_warna   # VP-3 — versi yang tokonya tidak (jadi) setuju tidak ikut disiapkan
+    await versi_warna.pastikan_kirim(task.get("order_id") or "", [task.get("product_id")], ambil=True)
 
     if actual_qty is not None:
         actual_qty = require_qty(actual_qty, label="Qty pick")

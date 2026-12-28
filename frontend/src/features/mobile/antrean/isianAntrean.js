@@ -40,10 +40,19 @@ export function barisIsian(it) {
 
 /** VP-3 — pesanan dari HP yang ditolak karena satu versi warna tidak cukup: pertanyaannya dijawab di antrean, tidak perlu membuat pesanannya
  *  lagi. "" = penolakannya bukan pertanyaan. */
-const TANYA = { VERSI_TIDAK_CUKUP: "versi", VERSI_CAMPUR: "versi" };
+const TANYA = { VERSI_TIDAK_CUKUP: "versi", VERSI_CAMPUR: "versi", ROLL_PILIHAN_DITOLAK: "roll" };
 export const pertanyaan = (it) => (it.galat?.opsi?.length ? TANYA[it.galat.kode] || "" : "");
-export const jawab = (isi, jenis, { key, approved_by: nama = "" }) => ({ ...isi, data: { ...isi.data, [`${jenis}_choice`]: key,
-  [`${jenis}_approval`]: key === "approved_mix" ? { approved_by: nama.trim() } : null } });
+/** Sebab penolakannya di antrean: bila jawabannya ada di sini, kalimatnya tidak menyuruh ke keranjang. */
+export const sebabGalat = (it) => (pertanyaan(it) === "roll" && it.galat.opsi[0].sebab) || it.galat.detail;
+export const jawab = (isi, jenis, { key, approved_by: nama = "" }, opsi = []) => (jenis === "roll" ? tanpaRoll(isi, opsi.find((o) => o.key === key)?.product_id)
+  : { ...isi, data: { ...isi.data, [`${jenis}_choice`]: key, [`${jenis}_approval`]: key === "approved_mix" ? { approved_by: nama.trim() } : null } });
+
+/** Roll yang dipilih keburu diambil pesanan lain: barang itu dikirim lagi dengan jumlah yang sama, rollnya dipilih gudang. */
+const tanpaRoll = (isi, barang) => ({ ...isi, data: { ...isi.data, items: isi.data.items.map((b) => {
+  if (b.product_id !== barang) return b;
+  const { purchase_mode: _cara, roll_lines: _roll, ...sisa } = b;
+  return sisa;
+}) } });
 
 /** Isi baru dari ubahan form: `nilai` = {id: teks}, `buang` = Set indeks baris. Jenis datanya (angka/teks) dipertahankan. */
 export function terapkan(it, nilai, buang = new Set()) {

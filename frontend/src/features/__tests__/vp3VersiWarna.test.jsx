@@ -162,6 +162,25 @@ test("pesanan dari HP yang ditolak dijawab di antrean", () => {
   expect(jawab({ data: it.data }, "versi", { key: "split" }).data).toMatchObject({ versi_choice: "split", versi_approval: null });
 });
 
+test("roll pilihan yang keburu diambil: antrean punya jawaban yang maju, baris lain tidak berubah", async () => {
+  const opsi = [{ key: "roll_lain", product_id: "a", label: "Pakai roll lain, jumlahnya sama", help: "Gudang yang memilih rollnya.", sebab: "Roll RL-1 sudah tidak tersedia." }];
+  const items = [{ product_id: "a", quantity: 60, purchase_mode: "roll", roll_lines: [{ roll_id: "r1", take_qty: 60 }] }, { product_id: "z", quantity: 9, purchase_mode: "roll", roll_lines: [{ roll_id: "r9", take_qty: 9 }] }];
+  const it = { key: "k1", label: "Pesanan CV Kaos", url: "/api/sales-orders", baris: ["MAUVE", "LINEN"], data: { items }, galat: { kode: "ROLL_PILIHAN_DITOLAK", detail: "Hapus MAUVE dari keranjang.", opsi } };
+  expect(pertanyaan(it)).toBe("roll");
+  expect(jawab({ data: it.data }, "roll", { key: "roll_lain" }, opsi).data).toEqual({ items: [{ product_id: "a", quantity: 60 }, items[1]] });
+  const AntreanIsianModal = require("../mobile/antrean/AntreanIsianModal").default;
+  const kotak = document.createElement("div"); document.body.appendChild(kotak);
+  const akar = createRoot(kotak);
+  await act(async () => { akar.render(<AntreanIsianModal item={it} onClose={() => {}} />); });
+  const ambil = (id) => document.querySelector(`[data-testid="${id}"]`);
+  expect(ambil("antrean-isian-sebab").textContent).toBe("Roll RL-1 sudah tidak tersedia.");
+  expect(document.body.textContent).not.toMatch(/keranjang|ubah jumlahnya/);
+  expect(ambil("antrean-isian-kirim").disabled).toBe(true);
+  await act(async () => { ambil("antrean-pilihan-roll_lain").click(); });
+  expect(ambil("antrean-isian-kirim").disabled).toBe(false);
+  await act(async () => { akar.unmount(); }); kotak.remove();
+});
+
 test("versi yang tidak cukup sendirian tidak disuruh menggenapkan roll dulu; yang cukup tetap", () => {
   const j = { baris: BARIS, masalah: RENCANA.problems[0] };
   expect([versiKurang(j, 1, 1000), versiKurang(j, 1, 800), versiKurang({ baris: BARIS, masalah: null }, 1, 1000), versiKurang(null, 0, 5)]).toEqual([true, false, false, false]);
@@ -174,4 +193,16 @@ test("versi yang tidak cukup sendirian tidak disuruh menggenapkan roll dulu; yan
 test("membagi kiriman: dua baris warna yang sama dibedakan versinya", () => {
   const b = (id, n) => ({ product: { id, name: "CERUTY MAUVE", base_unit: "yard", versi_warna: { nomor: n, jumlah: 2 } }, quantity: 5 });
   expect(barangKeranjang([b("a", 1), b("b", 2), { product: { id: "c", name: "LINEN" }, quantity: 1 }]).map((x) => x.nama)).toEqual(["CERUTY MAUVE, Versi 1", "CERUTY MAUVE, Versi 2", "LINEN"]);
+});
+
+test("pesanan dalam meter yang dibagi dua versi: jumlah seluruhnya tidak bergeser 0,01", () => {
+  const produk = (id) => ({ id, name: "MAUVE", base_unit: "yard", kelompok_jual: "t:1", versi_warna: { nomor: 1, jumlah: 2 } });
+  const f = 1.0936133;
+  const m = { product_id: "a", key: "t:1", versi: [{ product_id: "a", siap: 506 }, { product_id: "b", siap: 150 }],
+    proposals: { approved_mix: [{ product_id: "a", quantity: 506 }, { product_id: "b", quantity: Math.round((550 * f - 506) * 100) / 100 }] } };
+  const rencana = { problems: [m], options: [{ key: "approved_mix" }], lines: [{ key: "t:1", product_ids: ["a", "b"], versions: [{ product_id: "a", product: produk("a") }, { product_id: "b", product: produk("b") }] }] };
+  const hasil = terapkanVersi([{ product: produk("a"), quantity: 550, unit: "meter" }], rencana, "approved_mix");
+  expect(hasil.map((x) => x.product.id)).toEqual(["a", "b"]);
+  expect(Math.round(hasil.reduce((s, x) => s + x.quantity, 0) * 100) / 100).toBe(550);
+  expect(hasil[0].quantity * f).toBeLessThanOrEqual(506);
 });

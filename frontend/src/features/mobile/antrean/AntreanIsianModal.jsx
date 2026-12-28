@@ -6,7 +6,7 @@ import DuaHasil from "../../inspections/DuaHasil";
 import DecimalInput from "../../../components/DecimalInput";
 import { parseDecimal, tampilAngka } from "../../../utils/decimalInput";
 import PilihanLot, { pilihanLotLengkap } from "../../pos/PilihanLot";
-import { barisIsian, jawab, kolomIsian, pertanyaan, terapkan } from "./isianAntrean";
+import { barisIsian, jawab, kolomIsian, pertanyaan, sebabGalat, terapkan } from "./isianAntrean";
 
 /** "Buka" pada antrean kirim: isian aksi apa adanya. Bisa diperbaiki hanya bila server menolaknya; yang masih menunggu
  *  giliran tampil saja karena bisa terkirim sewaktu-waktu. */
@@ -29,7 +29,7 @@ export default function AntreanIsianModal({ item, onClose }) {
     if (kosong.length) { setErr(`Isi angka lebih dari 0: ${kosong.join(", ")}.`); return; }
     onClose();   // hasilnya tampil di daftar antrean: terkirim (hilang) atau berlabel lagi
     const isiBaru = terapkan(item, nilai, buang);
-    perbaikiIsi(item.key, terjawab ? jawab(isiBaru, tanya, pilih) : isiBaru);
+    perbaikiIsi(item.key, terjawab ? jawab(isiBaru, tanya, pilih, item.galat.opsi) : isiBaru);
   };
   if (item.galat?.tercatat) {   // dua petugas mengerjakan barang yang sama: yang dipilih hasilnya, bukan isiannya
     const { ya, tidak } = bentrok(item);
@@ -56,8 +56,8 @@ export default function AntreanIsianModal({ item, onClose }) {
       onSubmit={bisa ? simpan : null} submitLabel="Simpan & kirim lagi" submitDisabled={!(berubah || terjawab) || (baris.length > 0 && !sisa.length)}
       error={err} cancelLabel="Tutup" submitTestId="antrean-isian-kirim" cancelTestId="antrean-isian-tutup">
       <div className="space-y-3">
-        {item.galat && <div className="notice-bar danger" data-testid="antrean-isian-sebab">{item.galat.detail}</div>}
-        {tanya && <PilihanLot testId="antrean-pilihan" sebutan="Cara memenuhi" judul="Pilih cara memenuhinya, atau ubah jumlahnya di bawah." options={item.galat.opsi} value={pilih} onChange={setPilih} />}
+        {item.galat && <div className="notice-bar danger" data-testid="antrean-isian-sebab">{sebabGalat(item)}</div>}
+        {tanya && <PilihanLot testId="antrean-pilihan" sebutan="Cara memenuhi" judul={tanya === "roll" ? "Pilih cara melanjutkannya." : "Pilih cara memenuhinya, atau ubah jumlahnya di bawah."} options={item.galat.opsi} value={pilih} onChange={setPilih} />}
         {kolom.map((c) => kotak(c))}
         {sisa.map((b) => (
           <div key={b.i} className="rounded-lg border border-kn-divider p-3 space-y-2" data-testid={`antrean-baris-${b.i}`}>

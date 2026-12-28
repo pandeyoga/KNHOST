@@ -1,5 +1,6 @@
-"""Titik mati versi warna (VP-3): pesanan campur yang sedang dibuat, sisa yang ditawarkan versi lain, dan persetujuan toko yang dicabut.
-    versi_warna.py buat|tawar|cabut [k,k,…]
+"""Titik mati versi warna (VP-3): pesanan yang sedang dibuat (campur, bagi kiriman, per roll), sisa yang ditawarkan versi lain, versi yang diganti
+lewat hapus dan tambah, persetujuan toko yang dicabut, dan toko yang setuju lagi selagi penyatuannya menunggu manajer.
+    versi_warna.py buat|bagi|roll|tawar|akal|cabut|lagi [k,k,…]
 Versi 1 = 80 m, versi 2 = 45 m, toko memesan 100 m."""
 import sys
 import uuid
@@ -8,6 +9,7 @@ from alur import *  # noqa: F403
 from mati import kini, tiap_titik
 
 JENIS, ks = sys.argv[1], [int(x) for x in sys.argv[2].split(",")] if sys.argv[2:] else None
+BUAT = ("buat", "bagi", "roll")
 PT, TOKO = "ent_ksc", "cust_c0209513ccff"
 SETUJU = {"approved_by": "Bu Rina (pemilik toko)"}
 
@@ -32,6 +34,8 @@ def warna():
         mdb.inventory_balances.insert_one({"id": uid("bal"), "product_id": p, "warehouse_id": w, "owner_entity_id": PT, "available_qty": panjang,
                                            "on_hand_qty": panjang, "updated_at": kini()})
         out[n] = p
+        if n == 2 and JENIS == "lagi":      # harganya beda: penyatuannya menunggu manajer
+            mdb.products.update_one({"id": p}, {"$set": {"price": 12000}})
     return out
 
 
@@ -44,16 +48,33 @@ def isi(v, pilihan):
 def siap():
     v = warna()
     h = {"v": v, "kunci": uid("k")}
-    if JENIS != "buat":
+    if JENIS in BUAT:
+        return h
+    if JENIS == "akal":
+        so = wajib(post("/sales-orders", {**isi(v, ""), "items": [{"product_id": v[1], "quantity": 40, "unit": "meter"}]}), "SO")
+        h.update(so=so["id"], setuju=[])
+    else:
         so = wajib(post("/sales-orders", isi(v, "split" if JENIS == "tawar" else "approved_mix")), "SO")
         wajib(konfirmasi(so["id"]), "konfirmasi")
         h.update(so=so["id"], setuju=[a["id"] for a in so.get("versi_approvals") or []])
+    if JENIS == "lagi":
+        j = wajib(post(f"/sales-orders/{h['so']}/versi-approval/{h['setuju'][0]}/cabut", {"reason": "Warnanya beda di toko", "keep_product_id": v[1]}), "cabut")
+        assert j["status"] == "menunggu", j
     return h
 
 
 def aksi(c):
-    if JENIS == "buat":
-        return "POST", "/sales-orders", isi(c["v"], "approved_mix"), {"key": c["kunci"]}
+    if JENIS in BUAT:
+        b = isi(c["v"], {"buat": "approved_mix", "bagi": "split", "roll": ""}[JENIS])
+        if JENIS == "roll":
+            r = mdb.inventory_rolls.find_one({"product_id": c["v"][1]})
+            b["items"] = [{"product_id": c["v"][1], "quantity": 80, "unit": "meter", "purchase_mode": "roll", "roll_lines": [{"roll_id": r["id"], "take_qty": 80}]}]
+        return "POST", "/sales-orders", b, {"key": c["kunci"]}
+    if JENIS == "akal":
+        return "POST", f"/sales-orders/{c['so']}/changes", {"lines": [{"product_id": c["v"][1], "remove": True}], "add_items": [
+            {"product_id": c["v"][2], "quantity": 40}], "versi_approval": SETUJU, "note": "uji titik mati"}, {"key": c["kunci"]}
+    if JENIS == "lagi":
+        return "POST", f"/sales-orders/{c['so']}/versi-approval", {"product_id": c["v"][2], "to_product_id": "", "approved_by": "Pak Joko"}, {"key": c["kunci"]}
     if JENIS == "tawar":
         return "POST", f"/sales-orders/{c['so']}/versi-approval", {"product_id": c["v"][1], "to_product_id": c["v"][2], **SETUJU}, {}
     return "POST", f"/sales-orders/{c['so']}/versi-approval/{c['setuju'][0]}/cabut", {"reason": "Warnanya beda di toko"}, {}
@@ -76,7 +97,10 @@ def lihat(c):
 
 
 def tertahan(t):
-    """Persetujuannya sudah dicabut, barisnya belum disatukan: utuh sebagai "ditahan", tombolnya ditekan lagi menuntaskannya."""
+    """Sebagian langkah yang utuh sendiri. Cabut: persetujuannya sudah dicabut, barisnya belum disatukan ("ditahan"), tombolnya ditekan lagi
+    menuntaskannya. Setuju lagi: persetujuannya tercatat, permintaan penyatuannya belum ditutup; ditolak saat diputus (`penyatuan_gugur`)."""
+    if JENIS == "lagi":
+        return t["setuju"] == [("campur", [1, 2], False), ("campur", [1, 2], True)] and t["permintaan"] == [("pending_approval", False)]
     return JENIS == "cabut" and t["setuju"] == [("campur", [1, 2], True)] and len(t["pesanan"][0][3]) == 2 and not t["pesanan"][0][1]
 
 
