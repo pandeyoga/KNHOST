@@ -181,6 +181,35 @@ async def test_pemasok_tidak_bisa_diganti_sesudah_barang_diterima(klien, kepala_
     assert (await _ubah(klien, h, po, supplier_id=d["sup"], notes="catatan")).status_code == 200   # pemasok yang sama bukan perubahan
 
 
+@pytest.mark.parametrize("cara", ["kedatangan", "pindai_lama"])
+async def test_pemasok_terkunci_sejak_penerimaan_dibuka(klien, kepala_admin, db, d, cara):
+    """Barangnya sedang dihitung, belum ada yang selesai diterima. Dibatalkan = kuncinya terbuka lagi."""
+    h, pid = kepala_admin, await barang(db)
+    po = (await form(klien, h, d, pid, qty=100, price=100_000)).json()
+    tugas = await db.wms_tasks.find_one({"po_id": po["id"], "flow_type": "inbound"}, {"_id": 0})
+    assert not (await klien.get(f"/api/purchase-orders/{po['id']}", headers=h)).json()["pemasok_terkunci"]
+    if cara == "kedatangan":
+        g = await klien.post("/api/goods-receipts", headers=h, json={"partner_type": "supplier", "partner_id": d["sup"], "po_ids": [po["id"]]})
+        assert g.status_code == 200, g.text
+        g, sebutan = g.json(), g.json()["number"]
+    else:
+        await db.inventory_rolls.insert_one({"id": uid("roll"), "roll_no": "R1", "grn_task_id": tugas["id"], "product_id": pid, "status": "receiving", "length_remaining": 40, "unit": "yard", "owner_entity_id": KSC})
+        await db.wms_tasks.update_one({"id": tugas["id"]}, {"$set": {"received_qty": 40, "status": "receiving"}})
+        sebutan = "gudang"
+    r = await _ubah(klien, h, po, supplier_id=d["sup2"])
+    assert r.status_code == 400 and sebutan in r.json()["detail"], r.text
+    assert (await klien.get(f"/api/purchase-orders/{po['id']}", headers=h)).json()["pemasok_terkunci"] == r.json()["detail"]
+    if cara == "kedatangan":
+        r = await klien.post(f"/api/goods-receipts/{g['id']}/cancel", headers=h, json={"expected_version": g["version"], "reason": "salah surat jalan"})
+        assert r.status_code == 200, r.text
+    else:
+        await db.inventory_rolls.delete_many({"grn_task_id": tugas["id"]})
+        await db.wms_tasks.update_one({"id": tugas["id"]}, {"$set": {"received_qty": 0, "status": "waiting_goods"}})
+    assert not (await klien.get(f"/api/purchase-orders/{po['id']}", headers=h)).json()["pemasok_terkunci"]
+    r = await _ubah(klien, h, po, supplier_id=d["sup2"])
+    assert r.status_code == 200 and r.json()["supplier_id"] == d["sup2"], r.text
+
+
 # ═══ Kelebihan dari permintaannya ikut revisi ════════════════════════════════════════════════════════════════════════
 async def test_kelebihan_dari_permintaan_dihitung_ulang_saat_revisi(klien, kepala_admin, db, d):
     h, pid = kepala_admin, await barang(db)

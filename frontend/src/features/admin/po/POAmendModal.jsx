@@ -59,7 +59,7 @@ export default function POAmendModal({
   onSubmit, onClose, submitting = false, error = "", alasan = null, usang = null,
 }) {
   const hasReceipt = (po.items || []).some((it) => Number(it.received_qty || 0) > 0);
-  const kunciPemasok = hasReceipt && Boolean(po.supplier_id);   // PP-07 — barang yang sudah diterima milik pemasok ini
+  const terkunci = po.pemasok_terkunci || "";   // PP-07 — sejak penerimaannya dibuka barangnya milik pemasok ini; kalimatnya dari server
   const activeSuppliers = suppliers.filter((s) => s.status !== "inactive");
   // FASE U — memuat katalog satuan supaya `unitOptionsFor` bisa menawarkan satuan
   // yang ditambah pemilik di master (mis. PANEL) saat baris PO diamandemen.
@@ -303,11 +303,11 @@ export default function POAmendModal({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Isian label="Pemasok">
-            <KNSelect data-testid="po-amend-supplier-select" value={supplierId || ""} onValueChange={handleSupplierSelect} disabled={kunciPemasok} className="field" searchable
+            <KNSelect data-testid="po-amend-supplier-select" value={supplierId || ""} onValueChange={handleSupplierSelect} disabled={Boolean(terkunci && po.supplier_id)} className="field" searchable
               options={[{ value: "", label: "Belum ada di daftar, isi namanya sendiri" }, ...activeSuppliers.map((s) => ({ value: s.id, label: `${s.code} · ${s.name}` }))]} />
-            {hasReceipt && <span data-testid="po-amend-supplier-note" className="mt-1 block text-fs-12 text-kn-text-2">Sebagian barangnya sudah diterima, jadi pemasoknya terkunci. Bila sisanya dibeli dari pemasok lain, tutup sisanya di sini lalu buat PO baru.</span>}
+            {terkunci && <span data-testid="po-amend-supplier-note" className="mt-1 block text-fs-12 text-kn-text-2">{terkunci}</span>}
           </Isian>
-          {!supplierId && <Isian label="Nama pemasok"><input data-testid="po-amend-supplier-name" type="text" disabled={hasReceipt} value={supplierName} onChange={(e) => setSupplierName(e.target.value)} className="field" /></Isian>}
+          {!supplierId && <Isian label="Nama pemasok"><input data-testid="po-amend-supplier-name" type="text" disabled={Boolean(terkunci)} value={supplierName} onChange={(e) => setSupplierName(e.target.value)} className="field" /></Isian>}
           <Isian label="Kontak pemasok"><input data-testid="po-amend-supplier-contact" type="text" value={supplierContact} onChange={(e) => setSupplierContact(e.target.value)} className="field" placeholder="Boleh kosong" /></Isian>
           <div>
             <SiteSelect testId="po-amend-site" value={siteId} onChange={setSiteId} disabled={hasReceipt} required={false} label="Lokasi kirim" />
