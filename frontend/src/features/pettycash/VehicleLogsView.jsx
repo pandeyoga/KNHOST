@@ -38,6 +38,9 @@ const emptyLog = () => ({
   tujuan: "", driver: "", pemakai: "", mengetahui: "",
 });
 
+const UNDUH = [{ key: "tanggal", header: "Tanggal", type: "date" }, { key: "number", header: "Nomor" }, { key: "tujuan", header: "Tujuan" }, { key: "no_polisi", header: "Kendaraan" },
+  { key: "driver", header: "Sopir", get: (r) => r.driver || r.pemakai }, { key: "jarak_tempuh", header: "Jarak (km)", type: "num" }, { key: "total", header: "Biaya (Rp)", type: "num" }];
+
 export default function VehicleLogsView({ currentUser, selectedEntity = "all", entities = [] }) {
   const [tab, setTab] = useState("logs");
   const [vehicles, setVehicles] = useState([]);
@@ -115,7 +118,8 @@ export default function VehicleLogsView({ currentUser, selectedEntity = "all", e
           <ListToolbar testId="veh-log-toolbar" count={daftar.loading ? "" : `${daftar.total} perjalanan`}>
             <SearchInput value={cari} onChange={setCari} placeholder="Cari tujuan, sopir, atau nomor" testId="veh-log-search" />{saringan}
           </ListToolbar>
-          <ResponsiveTable testId="veh-log" rows={daftar.items} rowKey="id" rowTestId={(r) => `veh-log-row-${r.id}`} footer={<PaginationBar {...propHalaman(daftar)} label="perjalanan" testId="veh-log-halaman" />} what="perjalanan" loading={daftar.loading} error={daftar.error} onRetry={loadAll}
+          <ResponsiveTable testId="veh-log" rows={daftar.items} rowKey="id" rowTestId={(r) => `veh-log-row-${r.id}`} footer={<PaginationBar {...propHalaman(daftar)} label="perjalanan" testId="veh-log-halaman" exportSpec={{ tabel: true }}
+            exportConfig={{ columns: UNDUH, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "perjalanan-kendaraan" }} />} what="perjalanan" loading={daftar.loading} error={daftar.error} onRetry={loadAll}
             filtered={disaring || !!cari} onReset={kosongkan} empty="Belum ada perjalanan yang dicatat." columns={[
               { key: "tanggal", header: "Tanggal", render: (r) => fmtDate(r.tanggal) },
               { key: "number", header: "Nomor" },

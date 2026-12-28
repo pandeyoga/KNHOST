@@ -39,6 +39,9 @@ function Langkah({ no, judul, children, testId, syarat = "" }) {
   );
 }
 
+const UNDUH = [{ key: "doc_number", header: "Dokumen" }, { key: "customer_name", header: "Pelanggan" }, { key: "status", header: "Status" }, { key: "total_now", header: "Total sekarang (Rp)", type: "num" },
+  { key: "total_new", header: "Total setelah (Rp)", type: "num" }, { key: "delta", header: "Selisih (Rp)", type: "num" }];
+
 export default function ImpactPicker({ selectedEntity, canApply }) {
   const [product, setProduct] = useState(null);
   const productId = product?.id || "";
@@ -133,7 +136,8 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
             </div>
           )}
           <ResponsiveTable testId="cfg-impact-table" terpilih={(d) => picked.includes(d.doc_id)} rowKey="doc_id" what="dokumen" rows={d0.pageRows} filtered={Boolean(d0.q)} onReset={() => d0.setQ("")}
-            footer={<PaginationBar {...d0.pager} label="dokumen" testId="cfg-impact-halaman" />} rowTestId={(d) => `cfg-impact-row-${d.doc_id}`}
+            footer={<PaginationBar {...d0.pager} label="dokumen" testId="cfg-impact-halaman" exportSpec={{ tabel: true }}
+              exportConfig={{ columns: UNDUH, rows: d0.pageRows, fetchAll: async () => d0.shown, filename: "dampak-harga" }} />} rowTestId={(d) => `cfg-impact-row-${d.doc_id}`}
             empty={<p className="py-6 text-center text-kn-text-2" data-testid="cfg-impact-empty">Tidak ada dokumen terbuka yang memakai harga barang ini. Harga bisa dikoreksi tanpa mengubah dokumen apa pun.</p>}
             columns={[
               { key: "doc_number", header: "Dokumen", render: (d) => (

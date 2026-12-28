@@ -11,7 +11,7 @@ menentukan stok, uang, atau putusan:
   jumlah   aggregate(…).to_list(n)         sekian kelompok
   iris     hasil_bacaan[:n]                sekian baris pertama dari hasil bacaan
 
-(n ≤ 10 dianggap memeriksa ada tidaknya; `len(...)` dianggap utuh.) Bentuk baru MERAH, kecuali kalimatnya ditandai:
+(n ≤ 10 dianggap memeriksa ada tidaknya; `len(...)` dianggap utuh; `.skip(…).limit(…)` = satu halaman, sisanya bisa diminta.) Bentuk baru MERAH, kecuali kalimatnya ditandai:
 
   # daftar: <alasan>      untuk dilihat orang; jawabannya menyebut "n dari M" dan bisa dilanjutkan
   # contoh: <alasan>      beberapa baris sebagai contoh atau pratinjau, dan layarnya menyebutnya contoh
@@ -126,8 +126,8 @@ def periksa(sumber: str, berkas: str = "contoh.py") -> List[Temuan]:
         if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)):
             continue
         if n.func.attr == "limit" and n.args:
-            buka, _ = pangkal(n.func.value)
-            if buka is not None and _memotong(n.args[0]):
+            buka, langkah = pangkal(n.func.value)
+            if buka is not None and _memotong(n.args[0]) and "skip" not in langkah:
                 catat(n, koleksi(buka), "limit", n.args[0])
         elif n.func.attr == "to_list":
             buka, langkah = pangkal(n.func.value)
@@ -234,6 +234,7 @@ KASUS = [
     ("memeriksa ada tidaknya", 'async def f():\n    x = await db.vendor_bills.find({}).sort("a", 1).to_list(5)', 0),
     ("ditandai di kalimatnya", 'async def f():\n    x = await db.vendor_bills.find({}).sort("a", 1).to_list(200)  # daftar: dua ratus tagihan terbaru', 0),
     ("ditandai di atasnya", 'async def f():\n    # contoh: lima puluh nomor untuk pesan\n    x = await db.vendor_bills.find({}).sort(\n        "a", 1).to_list(50)', 0),
+    ("satu halaman", 'async def f(p):\n    x = await db.vendor_bills.find({}).sort("a", 1).skip(p * 50).limit(50).to_list(50)', 0),
     ("koleksi yang tidak menentukan", 'async def f():\n    x = await db.notifications.find({}).sort("a", 1).to_list(200)', 0),
 ]
 

@@ -84,7 +84,7 @@ async def list_grn(request: Request, response: Response, status: str = "", partn
                       {"partner_name": {"$regex": q, "$options": "i"}}]
     from pagination import clamp_limit, window_headers, window_meta
     lim, sk = clamp_limit(limit, 100, 500), clamp_limit(skip, 0, 10 ** 6, minimum=0)
-    rows = await db.goods_receipts.find(flt, {"_id": 0}).sort("created_at", -1).skip(sk).to_list(lim)
+    rows = await db.goods_receipts.find(flt, {"_id": 0}).sort("created_at", -1).skip(sk).limit(lim).to_list(lim)
     response.headers.update(window_headers(window_meta(await db.goods_receipts.count_documents(flt), len(rows), sk, lim)))
     from services.work_labels import entity_names
     _ents = await entity_names(r.get("entity_id") for r in rows)

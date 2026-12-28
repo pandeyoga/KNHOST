@@ -335,7 +335,7 @@ STATIK=(
   "guard:to_list_bound (INV-PERF-01, to_list(n>20000) dilarang)|python scripts/guardrails/verify_to_list_bound.py"
   # PP-05 (28 Des 2026) — INV-BACA-01: hitungan dan putusan membaca semua baris. `to_list(n)` tanpa urutan sudah dijaga saat berjalan
   # (`backend/batas_baca.py`); penjaga ini menolak bacaan baru yang sengaja memotong koleksi stok, uang, atau persetujuan tanpa tanda.
-  "guard:bacaan_lengkap SELF-TEST (bukti-merah + anti tuduh palsu, 18 kasus)|python scripts/guardrails/verify_bacaan_lengkap.py --self-test"
+  "guard:bacaan_lengkap SELF-TEST (bukti-merah + anti tuduh palsu, 19 kasus)|python scripts/guardrails/verify_bacaan_lengkap.py --self-test"
   "guard:bacaan_lengkap (INV-BACA-01, hitungan membaca semua baris)|python scripts/guardrails/verify_bacaan_lengkap.py"
   # G2-D (24 Des 2026) — INV-HARI-WIB-01: "hari ini" selalu hari WIB (`services/book_date.py`); antara 00.00 dan 07.00 WIB
   # tanggal UTC masih kemarin. INV-NAMA-MODUL-01: `modul.nama` yang sudah tidak ada baru ketahuan sebagai galat 500.

@@ -247,7 +247,7 @@ async def _list_print(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str,
     page, skip = max(int(limit), 50), 0
     while len(out) < limit and skip < PRINT_TASK_SCAN_MAX:
         rows = await db.rfid_print_jobs.find(q, {"_id": 0, "items.zpl": 0, "items.results": 0}) \
-            .sort([("created_at", -1), ("id", -1)]).skip(skip).to_list(page)
+            .sort([("created_at", -1), ("id", -1)]).skip(skip).limit(page).to_list(page)
         skip += len(rows)
         dead = await rps.dead_tag_ids(rows)
         for j in rows:

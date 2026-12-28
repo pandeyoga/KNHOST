@@ -20,6 +20,10 @@ const TONE = {
 const NAMA = { matched: "Cocok", missing: "Belum ketemu", wrong_address: "Salah rak", qty_diff: "Panjangnya beda", tag_damaged: "Label rusak", unreadable: "Label tidak terbaca",
   foreign: "Dari rak lain", unknown: "Kode tidak dikenal", moved_after_cutoff: "Bergerak sesudah hitung dimulai", delta_in: "Baru masuk sesudah hitung dimulai" };
 
+/** Kolom unduhan opname besar: baris mentah dari server (`asal` = lines | missing | moved_after_cutoff). */
+const UNDUH = [{ key: "roll_no", header: "Roll", get: (r) => r.roll_no || r.code }, { key: "kinds", header: "Keadaan", get: (r) => (r.kinds || [r.asal]).map((k) => NAMA[k] || k).join(", ") },
+  { key: "sistem", header: "Di sistem", type: "num", get: (r) => r.live_qty ?? r.qty }, { key: "measured_qty", header: "Diukur", type: "num" }, { key: "unit", header: "Satuan" }];
+
 export default function RollReconcileTable({ sid = "", rec: hasil, open, onRecount, binName, owners = [] }) {
   const [jenis, setJenis] = useState("");
   // PP-05 (PG-913) — opname besar: angkanya sudah dihitung server atas semua roll, barisnya diminta per halaman.
@@ -65,7 +69,8 @@ export default function RollReconcileTable({ sid = "", rec: hasil, open, onRecou
         <HelpTip testId="roll-policy" text="Roll yang hilang dicari ulang dulu, baru keluar dari stok saat opname disetujui. Roll dari rak lain di gudang yang sama dipindah ke rak tempat ditemukan. Kode yang tidak dikenal menjadi roll baru sesudah barang dan PT pemiliknya diisi; yang belum diisi dilanjutkan di opname hitung ulang." />
       </div>
       <ResponsiveTable testId="roll-reconcile-table" rows={jenis && !besar ? semua.filter((r) => r.kinds.includes(jenis)) : semua} rowKey="key" rowTestId={(r) => r.tid}
-        {...(besar ? { loading: hal.loading, error: hal.error, onRetry: refresh, footer: <PaginationBar {...propHalaman(hal)} label="roll" testId="roll-reconcile-halaman" /> } : {})}
+        {...(besar ? { loading: hal.loading, error: hal.error, onRetry: refresh, footer: <PaginationBar {...propHalaman(hal)} label="roll" testId="roll-reconcile-halaman" exportSpec={{ tabel: true }}
+          exportConfig={{ columns: UNDUH, rows: hal.items, fetchAll: hal.fetchAll, filename: "hasil-opname" }} /> } : {})}
         empty="Belum ada roll yang dipindai." filtered={!!jenis || !!cari} onReset={() => { setJenis(""); setCari(""); }}
         columns={[
           { key: "roll", header: "Roll", mobile: "title", render: (r) => <b>{r.roll}</b> },

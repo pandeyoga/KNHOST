@@ -113,7 +113,7 @@ async def count_incidents(status: Optional[str], warehouse_id: Optional[str]) ->
 
 async def list_incidents(status: Optional[str], warehouse_id: Optional[str],
                          limit: int = 100, skip: int = 0) -> List[Dict[str, Any]]:
-    rows = await db.rfid_incidents.find(_incidents_query(status, warehouse_id), {"_id": 0})         .sort("last_at", -1).skip(max(0, int(skip or 0))).to_list(limit)
+    rows = await db.rfid_incidents.find(_incidents_query(status, warehouse_id), {"_id": 0})         .sort("last_at", -1).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     return [safe_doc(r) for r in rows]
 
 

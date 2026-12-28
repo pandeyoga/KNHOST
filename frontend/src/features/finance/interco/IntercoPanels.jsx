@@ -79,6 +79,10 @@ export function AksiTransaksi({ r, ringkas = false, onAdvance, onCancel, onTax, 
   );
 }
 
+const UNDUH_TRANSAKSI = [{ key: "number", header: "Nomor" }, { key: "doc_date", header: "Tanggal", type: "date" }, { key: "role", header: "Peran", get: (r) => (r.role === "seller" ? "Penjual" : "Pembeli") },
+  { key: "lawan", header: "Lawan", get: (r) => (r.role === "seller" ? r.buyer_entity_name : r.seller_entity_name) || "" }, { key: "grand_total", header: "Nilai (Rp)", type: "num" },
+  { key: "returned_amount", header: "Diretur (Rp)", type: "num" }, { key: "status", header: "Status", get: (r) => STATUS_LABEL[r.status] || "Lainnya" }];
+
 /** Pola UI 16 Nov (04_POLA_UI §2.A · M35/M36): SATU bilah daftar — cari · Status ▾ · Peran ▾ · jumlah · + Transaksi Baru
  *  (satu-satunya tombol buat di layar ini). `onCreate` kosong (tanpa izin) → tombol tidak tampil. */
 export function TransactionsPanel({
@@ -118,7 +122,8 @@ export function TransactionsPanel({
           { key: "pajak", header: "Faktur pajak", render: (r) => <span data-testid={`interco-tax-cell-${r.id}`}><KetPajak r={r} /></span> },
         ]}
         actions={(r) => <AksiTransaksi r={r} ringkas {...aksi} />} />
-      <PaginationBar {...propHalaman(daftar)} label="transaksi" testId="interco-tx-halaman" />
+      <PaginationBar {...propHalaman(daftar)} label="transaksi" testId="interco-tx-halaman" exportSpec={{ tabel: true }}
+        exportConfig={{ columns: UNDUH_TRANSAKSI, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "transaksi-antar-pt" }} />
     </div>
   );
 }
