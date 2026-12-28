@@ -96,6 +96,11 @@ export function deriveStageSub(order) {
   return o.credit_hold && !HOLD_SKIP.includes(o.status || "") ? [stage, ["tahan_kredit", ...subs.filter((k) => k !== "siap_confirm")]] : [stage, subs];
 }
 
+/** Sebab "Tahan kredit" di tengah kalimat, mengikuti alasan yang tersimpan di pesanannya (cermin `syarat_kirim.sebab_kredit`). Plafon hanya
+ *  menahan di gudang bila pengaturannya dinyalakan, jadi hanya disebut bila memang itu sebabnya. */
+const SEBAB_KREDIT = { TELAT: "pelanggan menunggak", LEWAT_PLAFON: "batas kredit pelanggan terlampaui", BLOKIR_MANUAL: "pelanggan sedang diblokir" };
+export const sebabKredit = (o) => (o?.credit_hold_info?.reasons || []).map((r) => SEBAB_KREDIT[r.code]).filter(Boolean).join(" dan ") || "menunggu izin kredit";
+
 /** Masa pesannya masih bisa habis: belum disetujui dan barangnya tidak sedang menunggu syarat bayar (cermin `inventory_service.expire_old_reservations`). */
 export const masaPesanBerjalan = (o) => Boolean(o?.reservation_expires_at) && !o.tugas_tertahan && ["reserved", "waiting_approval", "draft"].includes(o.status);
 

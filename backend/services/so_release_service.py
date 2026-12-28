@@ -62,7 +62,7 @@ def release_state(order: Dict[str, Any]) -> Dict[str, Any]:
                else "stok" if order.get("status") == "waiting_stock"
                # LB-T2 — disetujui tetapi wajib bayar dulu: menunggu pembayaran dicek Finance (`pay_hold_service`)
                else "bayar" if order.get("pay_hold") and order.get("status") == "approved"
-               # C5 — pelanggan menunggak atau lewat plafon: menunggu pembayaran atau izin kredit Finance
+               # C5 — pelanggan menunggak: menunggu pembayaran atau izin kredit Finance
                else "kredit" if order.get("credit_hold") and order.get("status") in OPEN_FOR_REVIEW else "")
     return {"requested": bool(rel.get("requested")), "hold": bool(rel.get("hold")), "waiting": waiting,
             "by": rel.get("by", ""), "at": rel.get("at", ""), "released_at": rel.get("released_at", "")}

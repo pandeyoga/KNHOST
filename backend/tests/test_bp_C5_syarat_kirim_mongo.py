@@ -8,7 +8,7 @@ import os
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pymongo
 import pytest
@@ -70,11 +70,22 @@ def _lepas(u, oid):
     return _post(u["adm"], f"/sales-orders/{oid}/review-release", {"note": "uji C5"})
 
 
+def _menunggak(c):
+    """Satu tagihan lama Rp 1.000.000 yang telat 20 hari (batas bawaan 14), beserta jurnalnya."""
+    tgl = (datetime.now(timezone.utc) + timedelta(hours=7) - timedelta(days=20)).date().isoformat()
+    oid, sj = _uid("so"), _uid("sj")
+    DB.sales_orders.insert_one({"id": oid, "number": oid, "customer_id": c, "entity_id": ENT, "status": "shipped", "payment_status": "unpaid", "items": [],
+                                "grand_total": 1_000_000.0, "total_amount": 1_000_000.0, "payments": [], "payment_term_days": 0, "payment_term_code": "NET30",
+                                "created_at": f"{tgl}T01:00:00+00:00", "updated_at": f"{tgl}T01:00:00+00:00"})
+    DB.journal_entries.insert_one({"id": _uid("je"), "number": f"JE-{sj}", "date": tgl, "entity_id": ENT, "status": "posted", "source_type": "shipment_revenue",
+                                   "source_id": sj, "ref": {"order_id": oid}, "total_debit": 1_000_000.0, "total_credit": 1_000_000.0, "lines": [
+                                       {"account_code": "1-1200", "debit": 1_000_000.0, "credit": 0.0}, {"account_code": "4-1000", "debit": 0.0, "credit": 1_000_000.0}]})
+
+
 def _ditahan_kredit(u):
-    """Pesanan tempo yang sudah diminta lepas, pelanggannya lewat batas kredit sesudah pesanan dibuat, izinnya diajukan."""
+    """Pesanan tempo yang sudah diminta lepas, pelanggannya menunggak sesudah pesanan dibuat, izinnya diajukan."""
     c, oid, gt = _pesan(u, "NET30")
-    DB.customer_credit_profiles.insert_one({"id": _uid("ccp"), "customer_id": c, "entity_id": ENT, "limit_mode": "khusus", "credit_limit": 1000.0,
-                                            "limit_valid_until": "", "credit_status": "normal", "overdue_block_days": None, "allowed_term_codes": [], "version": 1})
+    _menunggak(c)
     r = _lepas(u, oid)
     assert r.status_code == 409 and "ditahan kredit" in r.text, r.text
     r = _post(u["adm"], f"/customers/{c}/credit-override", {"amount": gt, "scope": "pesanan", "order_id": oid, "reason_code": "cr_jaminan"})

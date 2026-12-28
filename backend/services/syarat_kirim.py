@@ -3,7 +3,7 @@
 Catatan pemilik 28 Des 2026: CBD harus lunas, tempo dengan DP harus sudah bayar DP, dan pelanggan yang menunggak sesudah pesanan
 dibuat ditahan; Finance bisa memberi izin beralasan. Dulu pesanan khusus dan sisa pesanan yang stoknya baru datang melewatinya.
 
-HITUNGANNYA BUKAN DI SINI. CBD dan DP: `dispatch_payment_gate.evaluate`. Menunggak dan plafon: `credit_gate.evaluate` (batas harinya
+HITUNGANNYA BUKAN DI SINI. CBD dan DP: `dispatch_payment_gate.evaluate`. Menunggak: `credit_gate.evaluate` (batas harinya
 `ar.overdue_block_days`, sama dengan saat pesanan dibuat). Pesanan contoh: gerbang bayar Meja Sample. Berkas ini menggabungkan
 jawabannya, menandai yang tertahan, dan menurunkan tugasnya begitu syaratnya terpenuhi.
 
@@ -93,6 +93,12 @@ def _kode_kredit(order: Dict[str, Any]) -> tuple:
     r = next((x for x in alasan if x.get("code") in KALIMAT), {})
     kode = r.get("code") or KREDIT
     return (kode, int(r.get("hari") or 0)) if kode != "TELAT" or r.get("hari") else (KREDIT, 0)
+
+
+def sebab_kredit(order: Dict[str, Any]) -> str:
+    """Kata sebabnya di tengah kalimat: "pelanggan menunggak", mengikuti alasan yang tersimpan di pesanannya."""
+    kode = [r.get("code") for r in (order.get("credit_hold_info") or {}).get("reasons") or [] if r.get("code") in KALIMAT]
+    return " dan ".join(JUDUL[k][0].lower() + JUDUL[k][1:] for k in kode) or "menunggu izin kredit"
 
 
 def untuk_gudang(order: Dict[str, Any], sebab: Iterable[str]) -> Dict[str, str]:

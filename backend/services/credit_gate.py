@@ -42,6 +42,8 @@ KUNCI_TITIK = {
     "lepas_gudang": "ar.periksa_kredit_lepas_gudang",
     "surat_jalan": "ar.periksa_kredit_surat_jalan",
 }
+#: C5 — plafon ikut menahan di dua titik gudang? Bawaan mati: plafon sudah dinilai saat pesanannya dibuat.
+KUNCI_PLAFON_GUDANG = "ar.periksa_plafon_di_gudang"
 LABEL_TITIK = {PESANAN_DIBUAT: "pesanan dibuat", PESANAN_DIUBAH: "nilai pesanan naik",
                LEPAS_GUDANG: "pesanan dilepas ke gudang", SURAT_JALAN: "barang dikirim",
                PERIKSA_ULANG: "periksa ulang"}
@@ -320,7 +322,8 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
         reasons.append(_alasan(TERMIN_TIDAK_DIIZINKAN, TOLAK,
                                f"Termin {nama[term_code]} tidak diizinkan untuk pelanggan ini. Termin yang diizinkan: "
                                f"{', '.join(nama[c] for c in allowed)}.", term_code=term_code, allowed=allowed))
-    lewat_plafon = limit_c > 0 and (total_c > limit_c or tanpa_ini_c >= limit_c)
+    dinilai = limit_c > 0 and await _nilai_plafon(checkpoint, order, eid)
+    lewat_plafon = dinilai and (total_c > limit_c or tanpa_ini_c >= limit_c)
     if lewat_plafon:
         reasons.append(_alasan(LEWAT_PLAFON, TAHAN,
                                f"Eksposur {rupiah(from_cents(total_c))} melewati plafon {rupiah(limit)}.",
@@ -329,7 +332,7 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
         reasons.append(_alasan(TELAT, TAHAN, f"Ada tagihan telat {hari_telat} hari (batas {block_days} hari) senilai "
                                              f"{rupiah(from_cents(lewat_c))}.",
                                days=hari_telat, block_days=block_days, amount=from_cents(lewat_c)))
-    if limit_c > 0 and not lewat_plafon and total_c + 0.5 >= ratio * limit_c:
+    if dinilai and not lewat_plafon and total_c + 0.5 >= ratio * limit_c:
         pct = round(total_c * 100.0 / limit_c)
         reasons.append(_alasan(MENDEKATI_PLAFON, PERINGATAN, f"Eksposur sudah {qty_num_id(pct)} % dari plafon.", pct=pct))
     if 1 <= hari_telat <= block_days:
@@ -388,6 +391,15 @@ def _nilai_termin(checkpoint: str, order: Optional[Dict[str, Any]]) -> bool:
     if checkpoint != PERIKSA_ULANG or not (order or {}).get("credit_hold"):
         return True
     return any(r.get("code") == TERMIN_TIDAK_DIIZINKAN for r in (order.get("credit_hold_info") or {}).get("reasons") or [])
+
+
+async def _nilai_plafon(checkpoint: str, order: Optional[Dict[str, Any]], entity_id: str) -> bool:
+    """C5 — di gudang plafon hanya dinilai bila pengaturannya menyala: pesanan yang sudah disetujui tidak ditahan karena pesanan lain.
+    Diperiksa ulang = menurut titik yang menahannya, supaya yang tunggakannya lunas tidak tertahan plafon di pintu yang sama."""
+    titik = checkpoint
+    if checkpoint == PERIKSA_ULANG and (order or {}).get("credit_hold"):
+        titik = (order.get("credit_hold_info") or {}).get("checkpoint") or checkpoint
+    return titik not in (LEPAS_GUDANG, SURAT_JALAN) or await _flag(KUNCI_PLAFON_GUDANG, entity_id)
 
 
 def alasan_utama(result: Dict[str, Any]) -> str:

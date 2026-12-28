@@ -13,7 +13,8 @@ import OrderCreditHold, { barangTertahan } from "../orders/OrderCreditHold";
 import { releaseView } from "../orders/OrderReleaseSummary";
 import { sebabBelumBolehKirim } from "../wms/outbound/sebabKirim";
 import { BarisBelumTurun, PitaBelumTurun, TahanKirimNote } from "../wms/outbound/TahanKirim";
-import { deriveStageSub, masaPesanBerjalan } from "../../utils/soStatus";
+import { releaseMessage } from "../sales_admin/workDeskApi";
+import { deriveStageSub, masaPesanBerjalan, sebabKredit } from "../../utils/soStatus";
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let root;
@@ -120,4 +121,12 @@ test("masa pesan hanya disebut bila memang bisa habis", () => {
   expect(masaPesanBerjalan(o)).toBe(true);
   expect(masaPesanBerjalan({ ...o, tugas_tertahan: { sebab: ["bayar"] } })).toBe(false);   // barangnya sudah datang untuk pesanan ini
   expect(masaPesanBerjalan({ ...o, status: "approved" })).toBe(false);
+});
+
+test("sebabnya mengikuti alasan yang menahan: plafon hanya disebut bila memang itu sebabnya", () => {
+  const o = (...codes) => ({ status: "approved", credit_hold: true, release: { requested: true }, credit_hold_info: { reasons: codes.map((code) => ({ code })) } });
+  expect(sebabKredit(o("TELAT"))).toBe("pelanggan menunggak");
+  expect(sebabKredit(o("TELAT", "LEWAT_PLAFON"))).toBe("pelanggan menunggak dan batas kredit pelanggan terlampaui");
+  expect(sebabKredit(o())).toBe("menunggu izin kredit");
+  expect(releaseMessage({ order: { ...o("TELAT"), number: "SO-1" }, release_state: { waiting: "kredit" } })).toBe("SO-1 diperiksa, pelanggan menunggak; dilepas ke gudang otomatis sesudah dibayar atau diizinkan Finance.");
 });

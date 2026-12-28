@@ -12,7 +12,7 @@ import { CheckCircle2, Circle, Clock, Hourglass, Info, PauseCircle, XCircle } fr
 import { Kotak } from "../../components/Kotak";
 import StatusBadge from "../../components/StatusBadge";
 import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
-import { masaPesanBerjalan } from "../../utils/soStatus";
+import { masaPesanBerjalan, sebabKredit } from "../../utils/soStatus";
 
 const PRE_RELEASE = ["reserved", "waiting_approval", "waiting_stock", "draft", "approved"];
 
@@ -35,7 +35,7 @@ export function releaseView(order) {
   else if (pending.some((p) => p.type === "special_price")) label = "Menunggu ACC harga";
   else if (pending.length) label = "Menunggu ACC Manajer";
   else if (order?.status === "waiting_stock") label = "Pending (menunggu barang)";
-  else if (order?.credit_hold) label = "Ditahan kredit";                  // C5 — menunggak atau lewat batas sesudah dibuat
+  else if (order?.credit_hold) label = "Ditahan kredit";                  // C5 — menunggak sesudah dibuat
   else if (order?.pay_hold && order?.status === "approved") label = "Menunggu bayar";
   else if (rel.requested) label = "Sudah diperiksa · siap dilepas";
   return { sp, pending, rejected, rel, label, tone };
@@ -82,7 +82,7 @@ export default function OrderReleaseSummary({ order }) {
         </Step>
         {(order.credit_hold || (order.pay_hold && order.status === "approved")) && (
           <Step state="wait" testId="order-release-step-pay">
-            Syarat bayar · {order.credit_hold ? "pelanggan menunggak atau lewat batas kredit, menunggu pembayaran atau izin Finance" : "menunggu pembayaran dicek Finance"}
+            Syarat bayar · {order.credit_hold ? `${sebabKredit(order)}, menunggu pembayaran atau izin Finance` : "menunggu pembayaran dicek Finance"}
           </Step>
         )}
         <Step state="todo" testId="order-release-step-warehouse">

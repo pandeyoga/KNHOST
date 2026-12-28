@@ -102,7 +102,7 @@ export default function OrderCreditHold({ order, user, onRefresh }) {
         <p className={`${held ? "mt-2 " : ""}flex items-start gap-1.5 text-fs-12 text-kn-text`} data-testid="order-tugas-tertahan">
           <PackageCheck size={12} className="mt-0.5 shrink-0 text-kn-warning-text" aria-hidden="true" />
           <span><b>{barang || "Barangnya"}</b> sudah dipesan untuk pesanan ini, belum disiapkan gudang: {(tunggu.sebab || []).includes("bayar")
-            ? "menunggu pembayaran atau izin kirim tanpa lunas" : "menunggu tagihan yang telat dibayar atau izin kredit"}. Turun ke gudang sendiri sesudah itu.</span>
+            ? "menunggu pembayaran atau izin kirim tanpa lunas" : "menunggu tagihannya dibayar atau izin kredit"}. Turun ke gudang sendiri sesudah itu.</span>
         </p>
       )}
       {used && (

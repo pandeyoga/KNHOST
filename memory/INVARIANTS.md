@@ -343,7 +343,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   CBD lunas, DP masuk, dan pelanggan tidak menunggak dinilai `services/syarat_kirim.py`: sebelum tugas gudang lahir (pesanan biasa, pesanan
   khusus, sisa yang stoknya baru tiba, koreksi, pecah kiriman, pindah gudang) dan sebelum surat jalan terbit, sekali lagi di dalam kunci
   pesanannya. Hitungannya tetap `dispatch_payment_gate.evaluate` dan `credit_gate.evaluate`; batas menunggaknya `ar.overdue_block_days`, sama
-  dengan saat pesanan dibuat. Yang tertahan: barangnya tetap dipesan, tugasnya turun sendiri tepat sekali begitu dibayar atau diizinkan (tanda
+  dengan saat pesanan dibuat. Plafon tidak menahan di gudang kecuali `ar.periksa_plafon_di_gudang` menyala. Yang tertahan: barangnya tetap dipesan, tugasnya turun sendiri tepat sekali begitu dibayar atau diizinkan (tanda
   `lepas_lanjut` ditulis bersama pembukaan tahannya, penyapu meneruskan bila servernya mati). Orang gudang melihat sebab dan jalannya tanpa
   angka uang. Pesanan contoh memakai gerbang bayar Meja Sample; surat jalan pengembalian barang retur tidak dinilai. Pemeriksa:
   `scripts/guardrails/verify_syarat_kirim.py`. Uji: `tests_mem/test_C5_*.py`, `tests/test_bp_C5_syarat_kirim_mongo.py` (MongoDB asli).

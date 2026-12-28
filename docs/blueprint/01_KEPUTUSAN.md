@@ -168,5 +168,6 @@ Ditunda pemilik: **U05** (tiga "Gudang Utama").
 ### Catatan pemilik, 28 Des 2026: syarat bayar di semua jalur (C5)
 
 Sumber: `docs/gelombang-besar/CATATAN_PEMILIK_28DES.md`. Isi dan yang bisa diubah: `docs/kartu/C5.md`. Yang mengubah keputusan lama:
-* Dua titik periksa kredit yang di CR-T3 bawaannya mati (H5), "dilepas ke gudang" dan "barang dikirim", kini **bawaannya menyala**.
+* Dua titik periksa kredit yang di CR-T3 bawaannya mati (H5), "dilepas ke gudang" dan "barang dikirim", kini **bawaannya menyala** untuk tunggakan. Plafon tidak ikut menahan di
+  sana kecuali `ar.periksa_plafon_di_gudang` dinyalakan (bawaan mati).
 * **R6** (Lapor Bayar, 25 Nov: pesanan khusus tidak ditahan bayar sebelum gudang) **dicabut**. Yang tetap: tahannya tanpa batas waktu.

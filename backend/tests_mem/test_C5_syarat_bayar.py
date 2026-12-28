@@ -553,3 +553,118 @@ async def test_nilai_nol_bukan_belum_terisi(klien, db, siap):
     for kosong in ({**so, "grand_total": None}, {k: v for k, v in so.items() if k != "grand_total"}):
         st = await dpg.evaluate(kosong)
         assert st["grand_total"] == so["total_amount"] and st["blocked"]
+
+
+# ── plafon hanya dinilai saat pesanan dibuat, kecuali diminta ────────────────────────────────────────────────────────
+async def _lewat_plafon(db, cus: str) -> None:
+    """Batas kreditnya terlampaui sesudah pesanannya dibuat (pesanan lain, atau batasnya diturunkan)."""
+    await _crt3.profil(db, cus, KSC, plafon=1000.0)
+
+
+async def test_lewat_plafon_tidak_menahan_di_gudang(klien, db, siap):
+    cus, _, oid = await _biasa(klien, db, siap)
+    await _lewat_plafon(db, cus)
+    assert (await _lepas(klien, siap, oid))["released"] is True and len(await _tugas(db, oid)) == 1
+    from services import syarat_kirim
+    await syarat_kirim.pastikan_kirim(oid)
+    assert not (await _so(db, oid)).get("credit_hold")
+
+
+async def test_plafon_menahan_di_gudang_bila_dinyalakan_lalu_turun_saat_dimatikan(klien, db, siap):
+    from services import syarat_kirim
+    cus, _, oid = await _biasa(klien, db, siap)
+    cus2, _, oid2 = await _biasa(klien, db, siap)
+    await _lepas(klien, siap, oid2)
+    await _lewat_plafon(db, cus)
+    await _lewat_plafon(db, cus2)
+    await _crt3.atur("ar.periksa_plafon_di_gudang", True, KSC)
+    try:
+        r = await _lepas(klien, siap, oid, 409)
+        assert "plafon" in r["detail"]
+        with pytest.raises(HTTPException) as e:
+            await syarat_kirim.pastikan_kirim(oid2)
+        assert "Batas kredit pelanggan ini terlampaui" in str(e.value.detail)
+        await syarat_kirim.sapu()
+        assert (await _so(db, oid))["credit_hold"] is True and not await _tugas(db, oid)
+    finally:
+        await _crt3.cabut("ar.periksa_plafon_di_gudang", KSC)
+    await syarat_kirim.sapu()                              # dimatikan lagi: yang tertahan karenanya turun sendiri
+    assert (await _so(db, oid))["credit_hold"] is False and len(await _tugas(db, oid)) == 1
+    await syarat_kirim.pastikan_kirim(oid2)
+
+
+async def test_tunggakan_dibayar_walau_masih_lewat_plafon(klien, db, siap):
+    """Yang ditahan karena menunggak turun begitu tunggakannya lunas; plafonnya tidak menahannya lagi di pintu yang sama."""
+    cus, _, oid = await _biasa(klien, db, siap)
+    lama = await _menunggak(db, cus)
+    await _lewat_plafon(db, cus)
+    await _lepas(klien, siap, oid, 409)
+    so = await _so(db, oid)
+    assert [r["code"] for r in so["credit_hold_info"]["reasons"]] == ["TELAT"]
+    await _bayar(siap, cus, lama, 1 * JUTA)
+    assert (await _so(db, oid))["credit_hold"] is False and len(await _tugas(db, oid)) == 1
+
+
+async def test_plafon_yang_ditahan_saat_nilainya_dinaikkan_tetap_ditahan(klien, db, siap):
+    """Titik "nilai pesanan naik" (bawaan mati) tetap menilai plafon, juga saat diperiksa ulang."""
+    from services import credit_gate as cg
+    from services import syarat_kirim
+    cus, _, oid = await _biasa(klien, db, siap)
+    await _lewat_plafon(db, cus)
+    await _crt3.atur("ar.periksa_kredit_pesanan_diubah", True, KSC)
+    try:
+        assert (await cg.check_order(await _so(db, oid), cg.PESANAN_DIUBAH, siap["finance"]))["result"] == "tahan"
+    finally:
+        await _crt3.cabut("ar.periksa_kredit_pesanan_diubah", KSC)
+    await syarat_kirim.sapu()
+    assert (await _so(db, oid))["credit_hold"] is True
+    await _lepas(klien, siap, oid, 409)
+
+
+async def test_sebab_di_pelacak_mengikuti_alasannya():
+    from services.so_tracker_service import next_step
+    so = {"status": "approved", "credit_hold": True, "credit_hold_info": {"reasons": [{"code": "TELAT", "hari": 20}]}}
+    assert next_step(so)["step"] == "Ditahan: pelanggan menunggak"
+
+
+async def test_daftar_yang_akan_tertahan_sama_dengan_pintunya_dan_hanya_membaca(klien, db, siap):
+    """`scripts/lapor_pesanan_akan_tertahan.py`: yang disebut memang ditahan pintunya, yang tidak disebut memang jalan, dan tidak ada yang ditulis."""
+    import copy
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import lapor_pesanan_akan_tertahan as skrip
+    from services import syarat_kirim
+    cus, _, telat = await _biasa(klien, db, siap)                       # belum di gudang, menunggak
+    cus2, _, gudang = await _biasa(klien, db, siap)                     # sudah di gudang, menunggak
+    await _lepas(klien, siap, gudang)
+    for c in (cus, cus2):
+        await _menunggak(db, c)
+    od, khusus, _ = await _pesanan_khusus(klien, db, siap, await _toko(db))   # pesanan khusus CBD yang belum dibayar
+    _, _, cbd = await _biasa(klien, db, siap, "CBD")                    # CBD biasa: hari ini pun sudah menunggu bayar
+    _, _, lancar = await _biasa(klien, db, siap)
+    cus3, _, plafon = await _biasa(klien, db, siap)
+    await _lewat_plafon(db, cus3)
+    ids = {"telat": telat, "gudang": gudang, "khusus": khusus, "cbd": cbd, "lancar": lancar, "plafon": plafon}
+    no = {k: (await _so(db, v))["number"] for k, v in ids.items()}
+
+    async def potret():
+        return {n: [d async for d in db[n].find({}, {"_id": 0})] for n in sorted(await db.list_collection_names())}
+    awal = None
+    while awal != (kini := copy.deepcopy(await potret())):              # catatan riwayat ditulis di latar: tunggu sampai diam
+        awal = kini
+        await asyncio.sleep(0.3)
+    baru = {r["nomor"]: r for r in await skrip.lapor(KSC)}
+    semua = {r["nomor"]: r for r in await skrip.lapor(KSC, semua=True)}
+    assert await potret() == awal
+    assert no["telat"] in baru and no["gudang"] in baru and no["khusus"] in baru
+    assert not {no["cbd"], no["lancar"], no["plafon"]} & set(baru) and no["cbd"] in semua and semua[no["cbd"]]["baru"] == "tidak"
+    assert (baru[no["telat"]]["sebab"], baru[no["telat"]]["telat_hari"], baru[no["telat"]]["di_gudang"]) == ("Pelanggan menunggak", 20, "belum")
+    assert baru[no["gudang"]]["di_gudang"] == "sudah" and baru[no["khusus"]]["sebab"] == "Belum dibayar"
+    for k in ("telat", "cbd"):
+        with pytest.raises(HTTPException):
+            await syarat_kirim.pastikan_kirim(ids[k])
+    with pytest.raises(HTTPException):
+        await syarat_kirim.pastikan_kirim(gudang)
+    for k in ("lancar", "plafon"):
+        await syarat_kirim.pastikan_kirim(ids[k])

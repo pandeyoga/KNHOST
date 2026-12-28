@@ -2,12 +2,12 @@
     syarat_kirim.py izin|tanpa_lunas|bayar|khusus|khusus_tiba|sisa [k,k,… | n]
 Sesudah server menyala lagi: semuanya terjadi (tugasnya turun tepat sekali) atau belum sama sekali; menekan lagi tidak menggandakan.
 
-izin         tempo, pelanggan lewat batas kredit sesudah pesanan dibuat → izin kredit disetujui
+izin         tempo, pelanggan menunggak sesudah pesanan dibuat → izin kredit disetujui
 tanpa_lunas  CBD belum dibayar → Finance mengizinkan kirim tanpa lunas
 bayar        CBD belum dibayar → kwitansinya dicatat
 khusus       pesanan khusus CBD, barangnya sudah dipesan → Finance mengizinkan kirim tanpa lunas
 khusus_tiba  barang pesanan khusus CBD diterima sebelum dibayar → dipesan dan ditahan, tidak pernah separuh
-sisa         60 sudah di gudang, 40 baru datang saat pelanggannya lewat batas kredit → izin kredit disetujui
+sisa         60 sudah di gudang, 40 baru datang saat pelanggannya menunggak → izin kredit disetujui
 """
 import sys
 import time
@@ -49,11 +49,15 @@ def barang(*panjang, p=""):
     return p
 
 
-def lewat_batas(c):
-    """Batas kreditnya turun jauh di bawah pesanannya sesudah pesanannya dibuat."""
-    mdb.customer_credit_profiles.update_one({"customer_id": c, "entity_id": PT}, {"$set": {
-        "id": uid("ccp"), "limit_mode": "khusus", "credit_limit": 1000.0, "limit_valid_until": "", "credit_status": "normal", "overdue_block_days": None,
-        "allowed_term_codes": [], "version": 1, "created_at": kini()}}, upsert=True)
+def menunggak(c):
+    """Satu tagihan lama Rp 1.000.000 yang telat 20 hari (batas bawaan 14), beserta jurnalnya."""
+    tgl, oid, sj = hari(-20), uid("so"), uid("sj")
+    mdb.sales_orders.insert_one({"id": oid, "number": oid, "customer_id": c, "entity_id": PT, "status": "shipped", "payment_status": "unpaid", "items": [],
+                                 "grand_total": 1_000_000.0, "total_amount": 1_000_000.0, "payments": [], "payment_term_days": 0, "payment_term_code": "NET30",
+                                 "created_at": f"{tgl}T01:00:00+00:00", "updated_at": f"{tgl}T01:00:00+00:00"})
+    mdb.journal_entries.insert_one({"id": uid("je"), "number": f"JE-{sj}", "date": tgl, "entity_id": PT, "status": "posted", "source_type": "shipment_revenue",
+                                    "source_id": sj, "ref": {"order_id": oid}, "total_debit": 1_000_000.0, "total_credit": 1_000_000.0, "lines": [
+                                        {"account_code": "1-1200", "debit": 1_000_000.0, "credit": 0.0}, {"account_code": "4-1000", "debit": 0.0, "credit": 1_000_000.0}]})
 
 
 def pesan(term, *panjang, qty=100):
@@ -72,7 +76,7 @@ def siap():
     if JENIS == "sisa":
         h = pesan("NET30", 60)
         wajib(konfirmasi(h["so"]), "lepas")
-        lewat_batas(h["cus"])
+        menunggak(h["cus"])
         barang(40, p=h["prd"])
         # barang yang tiba selagi pesanannya dikunci orang diisikan begitu kuncinya lepas (`backorder_service.isi_yang_dilepas`)
         mdb.sales_orders.update_one({"id": h["so"]}, {"$set": {"backorder_fill_retry": [h["prd"]]}})
@@ -85,7 +89,7 @@ def siap():
         belum, dipesan = 1, 100
     elif JENIS == "izin":
         h = pesan("NET30", 100)
-        lewat_batas(h["cus"])
+        menunggak(h["cus"])
         assert konfirmasi(h["so"])[0] == 409
         h = ajukan_izin(h)
         belum, dipesan = 0, 100

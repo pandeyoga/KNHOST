@@ -806,7 +806,7 @@ async def _keu_bayar_sebelum_kirim(actor: Dict[str, Any], scope: Dict[str, Any])
               action="Catat kwitansi", action_kind="receipt",
               extra={"order_id": o["id"], "row_key": o["id"]}, entity_id=o.get("entity_id", "")) for o, h in tahan],
         action_label="Catat kwitansi", owner="finance"))
-    # C5 — pelanggan menunggak atau lewat plafon sesudah pesanannya dibuat: barangnya ditahan sampai dibayar atau diizinkan
+    # C5 — pelanggan menunggak sesudah pesanannya dibuat: barangnya ditahan sampai dibayar atau diizinkan
     ditahan = await db.sales_orders.find(
         _own.apply_scope({**_ent_q(scope), "credit_hold": True, "status": {"$nin": ["cancelled", "expired", "rejected", "done", "shipped", "draft"]}}, actor),
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "status": 1, "grand_total": 1, "total_amount": 1, "extra_billing_lines": 1, "credit_hold_info": 1,
@@ -815,7 +815,7 @@ async def _keu_bayar_sebelum_kirim(actor: Dict[str, Any], scope: Dict[str, Any])
     di_gudang = ("confirmed", "partially_picked", "picked", "partially_shipped")
     queues.append(_queue(
         "ditahan_kredit", "Barang ditahan: pelanggan menunggak",
-        "Pelanggannya punya tagihan telat atau melewati batas kredit sesudah pesanan dibuat. Catat pembayarannya, atau beri izin kredit beralasan; "
+        "Pelanggannya punya tagihan telat sesudah pesanan dibuat. Catat pembayarannya, atau beri izin kredit beralasan; "
         "barangnya turun ke gudang sendiri.",
         [_row(ref_type="sales_order", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"),
               subtitle=" ".join(r.get("message") or "" for r in (o.get("credit_hold_info") or {}).get("reasons") or []) or "Menunggu keputusan izin kredit.",
