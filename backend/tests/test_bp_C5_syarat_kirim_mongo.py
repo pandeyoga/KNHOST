@@ -5,10 +5,12 @@ Uji HTTP terhadap server yang sedang berjalan (`REACT_APP_BACKEND_URL`), menyiap
 (`MONGO_URL`/`DB_NAME`). Tidak untuk database berisi data nyata. Titik mati tiap tulisan: `scripts/uji_mati/syarat_kirim.py`.
 """
 import os
+import re
 import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pymongo
 import pytest
@@ -25,6 +27,9 @@ def _kini():
     return datetime.now(timezone.utc).isoformat()
 
 
+SANDI = re.search(r"admin@kainnusantara\.id` / `([^`]+)`", (Path(__file__).resolve().parents[2] / "AGENTS.md").read_text(encoding="utf-8")).group(1)
+
+
 def _uid(a):
     return f"{a}_c5b_{uuid.uuid4().hex[:8]}"
 
@@ -33,7 +38,7 @@ def _uid(a):
 def u():
     out = {}
     for k, e in (("adm", "admin"), ("fin", "finance"), ("mgr", "manager")):
-        r = requests.post(f"{BASE}/auth/login", json={"email": f"{e}@kainnusantara.id", "password": "demo12345"}, timeout=60)
+        r = requests.post(f"{BASE}/auth/login", json={"email": f"{e}@kainnusantara.id", "password": SANDI}, timeout=60)
         assert r.status_code == 200, r.text
         out[k] = {"Authorization": f"Bearer {r.json()['token']}", "X-Entity-Id": ENT}
     out["rek"] = DB.bank_accounts.find_one({"entity_id": ENT, "account_type": "bank", "is_active": {"$ne": False}, "purposes": "penerimaan_pelanggan"})["id"]
@@ -169,3 +174,28 @@ def test_surat_jalan_lawan_izin_dicabut(u):
         assert (a.status_code, n) in ((200, 1), (409, 0)), (jeda, a.status_code, a.text[:200], n)
         if n == 0:
             assert "Tertahan pembayaran" in a.text and _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch").status_code == 409
+
+
+def test_unduhan_untuk_gudang_tanpa_angka(u):
+    """Semua dataset Pusat Export yang boleh diunduh orang gudang, dengan pesanan yang ditahan dan izinnya terlampaui: tidak satu pun angkanya terbaca."""
+    _, oid, _ = _pesan(u, "CBD")
+    _lepas(u, oid)
+    assert _post(u["fin"], f"/sales-orders/{oid}/dispatch-payment-release", {"reason": "transfer sore ini"}).status_code == 200
+    khas = [7_310_119, 7_350_132, 7_390_145, 7_430_158, 7_470_171]
+    DB.sales_orders.update_one({"id": oid}, {"$set": {
+        "grand_total": khas[0], "total_amount": khas[0], "dispatch_payment_release.shortfall_at_release": khas[1], "dispatch_payment_release.required_at_release": khas[2],
+        "credit_hold": True, "credit_hold_info": {"checkpoint": "surat_jalan", "exposure": {"open_orders": khas[3], "total": khas[3]},
+                                                  "reasons": [{"code": "TELAT", "hari": 20, "message": f"senilai Rp {khas[4]:,}".replace(",", ".")}]}}})
+    r = requests.post(f"{BASE}/auth/login", json={"email": "warehouse@kainnusantara.id", "password": SANDI}, timeout=60)
+    h = {"Authorization": f"Bearer {r.json()['token']}", "X-Entity-Id": ENT}
+    r = requests.get(f"{BASE}/export-center/datasets", headers=h, timeout=60)
+    unduh, bocor = 0, {}
+    for ds in r.json()["datasets"] if r.status_code == 200 else []:
+        r2 = requests.post(f"{BASE}/export-center/quick", headers=h, timeout=120,
+                           json={"dataset": ds["id"], "columns": [c["key"] for c in ds["columns"]][:60], "format": "csv"})
+        unduh += r2.status_code == 200
+        ada = [n for n in khas if str(n) in r2.text or f"{n:,}".replace(",", ".") in r2.text]
+        if ada:
+            bocor[ds["id"]] = ada
+    assert not bocor and (r.status_code == 403 or unduh >= 3), (r.status_code, unduh, bocor)
+

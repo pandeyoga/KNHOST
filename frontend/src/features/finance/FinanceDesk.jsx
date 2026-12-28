@@ -255,6 +255,8 @@ const DESK_KEY = "finance";
 const P = "fin-desk";
 const IN_PLACE = inPlaceOf(["issue_tax", "receipt", "receipt_from_line", "supplier_card", "decide_variance", "issue_penalty",
   "approve_payment", "mark_reminded", "hitung_opname"]);
+/** Tombol barisnya langsung dikerjakan, tanpa rincian di antaranya. C5 — "Buka pesanan" pada barang yang ditahan membuka pesanannya. */
+const LANGSUNG = (row) => IN_PLACE(row) || row?._queue === "ditahan_kredit";
 const HELP = (
   <>
     Pekerjaan uang yang menunggu Anda, dikelompokkan per jenis. Kelompok hanya tampil bila Anda berhak atas modulnya
@@ -438,7 +440,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
   // G7-L4 — HP: "Keuangan hari ini" (daftar pekerjaan); kelompok yang dibuka memakai kartu meja yang sama.
   const kartu = (g) => (
     <DeskQueueCard key={g.id} queue={g} busyRef={busyRef} loading={loading || refreshingId === g.id}
-      testPrefix={P} rowTestPrefix={`${P}-${g.id}`} stateKey={`${DESK_KEY}:${g.id}`} inPlace={IN_PLACE} currentUser={currentUser}
+      testPrefix={P} rowTestPrefix={`${P}-${g.id}`} stateKey={`${DESK_KEY}:${g.id}`} inPlace={LANGSUNG} currentUser={currentUser}
       onAction={handleAction} onOpenFull={(row) => navigate(row)} canOpenFull={bolehBukaPenuh}
       onRowChanged={(row, queue) => reloadQueue(queue?.id)} />
   );

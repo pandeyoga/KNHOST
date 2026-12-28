@@ -11,7 +11,7 @@ dan entri persetujuan `kredit` di pesanan). Field (spesifikasi "Data"):
   valid_until      ISO | ""                  diisi saat disetujui = waktu putus + `ar.izin_kredit_masa_berlaku_hari`
   reason_code/label                          dari master alasan (`amendment_reasons`, applies_to `credit_override`)
   used_by          [{order_id, amount, at}]  jejak pemakaian
-  dilihat          {alasan[], telat, perlu}  C5 — yang dilihat pemberinya; izinnya berlaku untuk itu saja
+  dilihat          {alasan[], blocking_amount, order_amount}  C5 — yang dilihat pemberinya; izinnya berlaku untuk itu saja
 """
 from __future__ import annotations
 

@@ -219,7 +219,7 @@ async def evaluate(order: Dict[str, Any], cache: Optional[Dict] = None) -> Dict[
     if order.get("pay_before_ship") or (str((term or {}).get("type") or "").lower() == "cash"
                                         and await _tunai_ditahan(order.get("entity_id") or "", cache)):
         pct = 100.0
-    from services.customer_service import _order_grand_total   # PK-32 — nilai tagihan (+ tagihan tambahan)
+    from services.customer_service import _order_grand_total, ongkir_ditagih   # PK-32 — nilai tagihan (+ tagihan tambahan)
     nilai = order.get("total_amount") if order.get("grand_total") is None else order["grand_total"]   # nol = gratis, bukan belum terisi
     grand = round(_order_grand_total({**order, "grand_total": nilai}), 2)
     paid_recorded = round(float(order.get("paid_total") or 0), 2)
@@ -230,7 +230,10 @@ async def evaluate(order: Dict[str, Any], cache: Optional[Dict] = None) -> Dict[
     paid, titipan, basis = await _dibayar(order, cache) if applies else (paid_recorded, 0.0, "tercatat")
     shortfall = round(max(0.0, required - paid), 2)
     # C5 — izinnya berlaku sampai kekurangan yang dilihat pemberinya: pesanan yang dinaikkan sesudahnya perlu izin baru
-    lampau = release if release and release.get("shortfall_at_release") is not None and shortfall > float(release["shortfall_at_release"]) + EPS else None
+    # (ongkir yang ditagihkan sesudahnya tidak dihitung: barangnya tetap yang tadi diizinkan)
+    ongkir = ongkir_ditagih(order)
+    susulan = round(max(0.0, ongkir - float((release or {}).get("extra_at_release") or 0)) * pct / 100.0, 2)
+    lampau = release if release and release.get("shortfall_at_release") is not None and shortfall - susulan > float(release["shortfall_at_release"]) + EPS else None
     if lampau:
         release = None
     st = {"applies": applies, "mode": mode, "basis": basis, "paid_recorded": paid_recorded, "term_code": code,
@@ -261,6 +264,7 @@ def _reason(reason: str) -> str:
 async def release(order: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Pengecualian berizin: SO boleh dikirim walau termin belum terpenuhi. Alasan wajib, teraudit."""
     from dependencies import audit
+    from services.customer_service import ongkir_ditagih
     reason = _reason(reason)
     if order.get("status") in CLOSED:
         raise HTTPException(status_code=400, detail="Pesanan sudah ditutup/dibatalkan.")
@@ -274,7 +278,7 @@ async def release(order: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> 
         raise HTTPException(status_code=400, detail="Pembayaran sudah memenuhi termin — tidak perlu pengecualian.")
     rel = {"by": actor.get("name", ""), "by_id": actor.get("id", ""), "by_role": actor.get("role", ""),
            "at": now_iso(), "reason": reason, "paid_at_release": st["paid"], "required_at_release": st["required"],
-           "shortfall_at_release": st["shortfall"], "term_code": st["term_code"]}
+           "shortfall_at_release": st["shortfall"], "extra_at_release": ongkir_ditagih(order), "term_code": st["term_code"]}
     res = await db.sales_orders.update_one(
         {"id": order["id"], **({"dispatch_payment_release.at": lama.get("at")} if lama else {
             "$or": [{"dispatch_payment_release": {"$exists": False}}, {"dispatch_payment_release": None}]})},

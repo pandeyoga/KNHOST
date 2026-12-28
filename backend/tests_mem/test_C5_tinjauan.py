@@ -81,6 +81,27 @@ async def test_sisa_yang_ditutup_tidak_turun_lagi(klien, db, siap, sesudahnya):
     assert (await _so(db, oid))["closed_short"]["commission_basis"] == dasar
 
 
+async def test_dikirim_ulang_sesudah_ditutup_tahanannya_tidak_tersangkut(klien, db, siap):
+    """Sisanya ditutup, surat jalannya dibatalkan, dikirim ulang saat menunggak: ditahan; begitu tunggakannya dibayar jalan lagi."""
+    from services import batal_sj, syarat_kirim
+    cus, oid, lama = await _tertahan_sesudah_kirim(klien, db, siap)
+    await _tutup(siap, oid)
+    sj = await db.shipments.find_one({"order_id": oid, "status": "dispatched"}, {"_id": 0})
+    await batal_sj.batalkan(sj["id"], "salah muat ke truk lain", siap["finance"])
+    (t,) = await _tugas(db, oid)
+    kirim = f"/api/outbound/tasks/{t['id']}/dispatch"
+    r = await klien.post(kirim, headers=siap["h"])
+    assert r.status_code == 409 and (await _so(db, oid))["credit_hold"] is True, r.text
+    await syarat_kirim.sapu()
+    assert (await _so(db, oid))["credit_hold"] is True      # masih menunggak
+    await _bayar(siap, cus, lama, 1 * JUTA)
+    assert (await _so(db, oid))["credit_hold"] is False
+    baris = [x for x in (await klien.get("/api/outbound/tasks", headers=siap["h"])).json() if x["id"] == t["id"]]
+    assert baris and not baris[0]["tahan_kirim"] and not baris[0]["held_reason"]
+    r = await klien.post(kirim, headers=siap["h"])
+    assert r.status_code == 200 and [x["quantity"] for x in await _tugas(db, oid)] == [60], r.text
+
+
 async def test_cbd_yang_izinnya_dicabut_lalu_ditutup_sisanya(klien, db, siap):
     from services.backorder_service import auto_fulfill_backorders
     cus, prd = await _toko(db), await _barang(db, 60)
@@ -214,6 +235,44 @@ async def test_izin_tunggakan_berlaku_sampai_yang_dilihat_pemberinya(klien, db, 
     await syarat_kirim.pastikan_kirim(oid)                 # tunggakan yang sama: tidak diminta lagi
     await _menunggak(db, cus)                              # tagihan lain ikut telat: lebih besar dari yang dilihat pemberinya
     with pytest.raises(HTTPException):
+        await syarat_kirim.pastikan_kirim(oid)
+
+
+async def test_izin_tunggakan_tidak_gugur_karena_tagihan_yang_belum_melewati_batas(klien, db, siap):
+    """Batasnya 14 hari: tagihan lain yang baru telat 1 hari tidak menahan pesanan, jadi tidak menggugurkan izinnya."""
+    from services import customer_balance_service as cbs
+    from services import syarat_kirim
+    cus, _, oid = await _biasa(klien, db, siap)
+    await _menunggak(db, cus)
+    await _lepas(klien, siap, oid, 409)
+    assert (await _izin(klien, siap, cus, oid)).status_code == 200
+    for telat in (1, 14):
+        await _crt3.pesanan_terkirim(db, cus, KSC, 5 * JUTA, telat=telat)
+        await cbs.refresh(cus, KSC)
+        await syarat_kirim.pastikan_kirim(oid)
+    await _crt3.pesanan_terkirim(db, cus, KSC, 5 * JUTA, telat=15)
+    await cbs.refresh(cus, KSC)
+    with pytest.raises(HTTPException):
+        await syarat_kirim.pastikan_kirim(oid)
+
+
+@pytest.mark.parametrize("izin", ["kredit", "tanpa_lunas"])
+async def test_ongkir_yang_ditagihkan_sesudahnya_tidak_menggugurkan_izin(klien, db, siap, izin):
+    from services import syarat_kirim
+    cus, _, oid = await _biasa(klien, db, siap, "NET30" if izin == "kredit" else "CBD")
+    if izin == "kredit":
+        await _menunggak(db, cus)
+        await _lepas(klien, siap, oid, 409)
+        assert (await _izin(klien, siap, cus, oid)).status_code == 200
+    else:
+        await _lepas(klien, siap, oid)
+        r = await klien.post(f"/api/sales-orders/{oid}/dispatch-payment-release", headers=siap["h_fin"], json={"reason": "transfer sore ini"})
+        assert r.status_code == 200, r.text
+    baris = {"id": _id("xbl"), "debit_note_id": _id("cn"), "debit_note_number": "DN-ONGKIR", "net": 75_000.0, "ppn": 0.0, "gross": 75_000.0, "due_date": "2026-01-01"}
+    await db.sales_orders.update_one({"id": oid}, {"$push": {"extra_billing_lines": {**baris, "jenis": "ongkir"}}})
+    await syarat_kirim.pastikan_kirim(oid)
+    await db.sales_orders.update_one({"id": oid}, {"$push": {"extra_billing_lines": {**baris, "id": _id("xbl"), "debit_note_number": "DN-KOREKSI"}}})
+    with pytest.raises(HTTPException):                     # tagihan tambahan selain ongkir menaikkan nilainya
         await syarat_kirim.pastikan_kirim(oid)
 
 

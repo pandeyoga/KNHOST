@@ -143,3 +143,16 @@ test("izin kirim tanpa lunas yang nilainya terlampaui: tertahan lagi dan disebut
   expect(isHeldForPayment({ status: "approved", dispatch_payment_release: lama }, gate)).toBe(true);
   await act(async () => { akar.unmount(); });
 });
+
+test("untuk gudang kalimatnya tanpa angka dan tanpa titik-titik penyamar", async () => {
+  const M = "••••";
+  const gate = { applies: true, blocked: true, released: null, required: M, paid: M, shortfall: M, dp_percent: 100, term_name: "CBD",
+    release_exceeded: { by: "Sri", shortfall_at_release: M } };
+  const el = document.createElement("div");
+  const akar = createRoot(el);
+  await act(async () => { akar.render(<GateSummary gate={gate} />); });
+  expect(el.textContent).toMatch(/Izin dari Sri tidak berlaku lagi/);
+  expect(el.textContent).not.toMatch(/Rp|•|\d/);
+  await act(async () => { akar.unmount(); });
+});
+

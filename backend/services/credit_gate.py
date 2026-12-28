@@ -115,6 +115,20 @@ async def _bagian_pesanan(order: Dict[str, Any], hari: str) -> Dict[str, Any]:
     return {"sisa": sisa, "kirim": kirim, "belum": sisa - kirim, "tunai": not rb.pesanan_piutang(order)}
 
 
+async def _lewat_batas(customer_id: str, entity_id: str, hari: str, batas_hari: int, tunai_ikut: bool) -> int:
+    """C5 — sen tagihan yang telatnya sudah MELEWATI batas harinya: itu yang menahan pesanan, dan itu yang dibandingkan dengan izinnya.
+    Tagihan lain yang baru telat sebentar dan ongkir yang ditagihkan tidak ikut. Barisnya sama dengan `customer_balance_service.compute`."""
+    from services import billing_schedule_service as bss
+    from services import report_basis as rb
+    from services.customer_balance_service import _orders
+    orders = [o for o in await _orders(customer_id, entity_id) if tunai_ikut or rb.pesanan_piutang(o)]
+    cust = await db.customers.find_one({"id": customer_id}, {"_id": 0}) or {"id": customer_id}
+    jadwal = await bss.lines_for_orders(orders, {customer_id: cust}, per=hari)
+    ongkir = {x.get("debit_note_number") for o in orders for x in o.get("extra_billing_lines") or [] if isinstance(x, dict) and x.get("jenis") == "ongkir"} - {None, ""}
+    return sum(to_cents(r["outstanding"]) for o in orders for r in (jadwal.get(o["id"]) or {}).get("rows") or []
+               if r["outstanding"] > rb.EPS and r.get("debit_note_number") not in ongkir and r.get("due_date") and rb.hari_antara(r["due_date"], hari) > batas_hari)
+
+
 async def _telat_tunai(customer_id: str, entity_id: str, hari: str) -> Tuple[int, Optional[str]]:
     """`finance.tahan_kirim_tunai` menyala — lewat tempo baris tagihan pesanan bertermin tunai (dilewati saldo CR-T2):
     (sen lewat tempo, jatuh tempo tertua yang masih bersisa)."""
@@ -160,39 +174,43 @@ def lingkup(ov: Dict[str, Any]) -> str:
 
 
 def potret_izin(result: Dict[str, Any]) -> Dict[str, Any]:
-    """C5 — yang dilihat pemberi izin saat memutus (`credit_overrides.dilihat`): alasan yang menahan, tagihan telatnya, dan nilai pesanannya."""
+    """C5 — yang dilihat pemberi izin saat memutus (`credit_overrides.dilihat`): alasan yang menahan, tagihan yang telatnya melewati batas, dan
+    nilai pesanannya tanpa ongkir."""
+    telat = result.get("overdue") or {}
     return {"alasan": [r["code"] for r in result.get("reasons") or [] if r.get("result") in (TAHAN, TOLAK)],
-            "telat": float((result.get("overdue") or {}).get("amount") or 0), "perlu": float(result.get("override_amount_needed") or 0), "at": now_iso()}
+            "blocking_amount": float(telat.get("blocking_amount") if telat.get("blocking_amount") is not None else telat.get("amount") or 0),
+            "order_amount": float(result.get("order_amount") or 0), "at": now_iso()}
 
 
 def menutup(ov: Dict[str, Any], kode: List[str], telat_sen: int, perlu_sen: int, order_id: str = "") -> bool:
     """C5 — izin ini berlaku untuk alasan yang dilihat pemberinya, sampai nilai yang dilihatnya: tunggakan yang menyusul atau membesar, dan
-    pesanan yang nilainya dinaikkan, perlu izin baru. Yang turun atau sama tidak. Izin lama tanpa `dilihat` memakai potret saat diajukan
+    pesanan yang nilainya dinaikkan, perlu izin baru. Yang turun atau sama tidak, begitu juga ongkir yang ditagihkan sesudahnya
+    (`perlu_sen` tanpa ongkir). Izin lama tanpa `dilihat` memakai potret saat diajukan
     (`gate_snapshot`); yang tanpa potret sama sekali tetap berlaku seperti dulu. Tidak ada alasan saat diputus = izin atas plafon."""
     d = ov.get("dilihat") or {}
     if not d and (ov.get("gate_snapshot") or {}).get("reasons") is not None:
-        d = {**potret_izin(ov["gate_snapshot"]), "perlu": 0}
+        d = {**potret_izin(ov["gate_snapshot"]), "order_amount": 0}
     if not d:
         return True
     if not set(kode) <= set(d.get("alasan") or [LEWAT_PLAFON]):
         return False
-    if TELAT in kode and telat_sen > to_cents(d.get("telat") or 0) + 1:
+    if TELAT in kode and telat_sen > to_cents(d.get("blocking_amount") or 0) + 1:
         return False
     pakai = next((u for u in ov.get("used_by") or [] if order_id and u.get("order_id") == order_id), None)
     if pakai and lingkup(ov) == "pelanggan":   # yang terpotong dari jatah pelanggannya hanya sebesar pesanan itu saat memakainya
         return perlu_sen <= to_cents(pakai.get("amount") or 0) + 1
-    if not (d.get("perlu") or pakai):
+    if not (d.get("order_amount") or pakai):
         return True
-    return perlu_sen <= max(to_cents(ov.get("amount") or 0), to_cents(d.get("perlu") or 0), to_cents((pakai or {}).get("amount") or 0)) + 1
+    return perlu_sen <= max(to_cents(ov.get("amount") or 0), to_cents(d.get("order_amount") or 0), to_cents((pakai or {}).get("amount") or 0)) + 1
 
 
-async def _cari_izin(customer_id: str, entity_id: str, order_id: str, perlu_sen: int, kode: List[str], telat_sen: int) -> Optional[Dict[str, Any]]:
+async def _cari_izin(customer_id: str, entity_id: str, order_id: str, perlu_sen: int, kode: List[str], telat_sen: int, nilai_sen: int) -> Optional[Dict[str, Any]]:
     """Izin `approved` yang masih berlaku untuk pesanan ini dan menutup alasan yang menahannya (`menutup`): (1) lingkup pesanan ber-`order_id`
     sama; (2) izin yang sudah dipakai pesanan ini; (3) lingkup pelanggan bersisa ≥ nilai pesanan, yang paling cepat hangus dulu."""
     sekarang = now_iso()
     q: Dict[str, Any] = {"customer_id": customer_id, "status": "approved",
                          "$or": [{"entity_id": entity_id}, {"entity_id": {"$in": [None, ""]}}]}
-    semua = [r async for r in db[COLL_OV].find(q, {"_id": 0}) if menutup(r, kode, telat_sen, perlu_sen, order_id)]
+    semua = [r async for r in db[COLL_OV].find(q, {"_id": 0}) if menutup(r, kode, telat_sen, nilai_sen, order_id)]
     rows = [r for r in semua if _berlaku(r, sekarang)]
     if order_id:
         for r in rows:
@@ -371,6 +389,9 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
         reasons.append(_alasan(PLAFON_KEDALUWARSA, INFO, f"Plafon khusus berakhir {_tgl(eff.get('limit_valid_until'))}; "
                                                          "dipakai plafon bawaan PT.",
                                valid_until=eff.get("limit_valid_until")))
+    from services.customer_service import ongkir_ditagih
+    nilai_c = max(0, perlu_c - to_cents(ongkir_ditagih(order or {})))
+    menahan_c = await _lewat_batas(customer_id, eid, hari, block_days, tunai_ikut) if any(r["code"] == TELAT for r in reasons) else 0
     hasil = LOLOS
     for r in reasons:
         if r["result"] in _BOBOT and _BOBOT[r["result"]] > _BOBOT[hasil]:
@@ -380,7 +401,7 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
     izin, bayar_dulu = None, False
     if hasil == TAHAN and not blokir:
         # 4. izin kredit yang berlaku melepas tahan (bukan blokir manual, bukan tolak)
-        izin = await _cari_izin(customer_id, eid, order_id, perlu_c, [r["code"] for r in reasons if r["result"] == TAHAN], lewat_c)
+        izin = await _cari_izin(customer_id, eid, order_id, perlu_c, [r["code"] for r in reasons if r["result"] == TAHAN], menahan_c, nilai_c)
         if izin:
             hasil = LOLOS
         elif checkpoint == PESANAN_DIBUAT and bayar_penuh_dulu(await _term(term_code, eid)):
@@ -402,10 +423,10 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
         "counted": hitung,
         "limit": {"credit_limit": limit, "limit_source": eff.get("limit_source"), "available": avail,
                   "warning_pct": round(ratio * 100, 2), "limit_valid_until": eff.get("limit_valid_until") or ""},
-        "overdue": {"amount": from_cents(lewat_c), "days": hari_telat, "block_days": block_days},
+        "overdue": {"amount": from_cents(lewat_c), "days": hari_telat, "block_days": block_days, "blocking_amount": from_cents(menahan_c)},
         "override": ({k: v for k, v in izin.items() if not k.startswith("_")} if izin else None),
         "override_used_before": bool(izin and izin.get("_sudah_dipakai")),
-        "override_amount_needed": from_cents(perlu_c),
+        "override_amount_needed": from_cents(perlu_c), "order_amount": from_cents(nilai_c),
         "pay_before_ship": bayar_dulu,
         "allowed_term_codes": allowed, "default_term_code": eff.get("default_term_code") or "",
     }
@@ -625,7 +646,7 @@ async def recheck_holds(customer_id: str, entity_id: str, actor: Optional[Dict[s
     from services import syarat_kirim
     if not customer_id or _SEDANG_PERIKSA.get():
         return []
-    q: Dict[str, Any] = {"customer_id": customer_id, "credit_hold": True, **syarat_kirim.HIDUP}
+    q: Dict[str, Any] = {"customer_id": customer_id, "credit_hold": True, **syarat_kirim.BISA_KIRIM}
     if entity_id:
         q["entity_id"] = entity_id
     rows = [o async for o in db.sales_orders.find(q, {"_id": 0}).sort([("created_at", 1), ("id", 1)])]

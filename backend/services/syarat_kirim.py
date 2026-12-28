@@ -36,8 +36,10 @@ logger = logging.getLogger(__name__)
 BAYAR, KREDIT, CONTOH = "bayar", "kredit", "contoh"
 SISTEM = {"id": "", "name": "Sistem", "role": "system"}
 MATI = ("cancelled", "expired", "rejected", "done")
-#: Pesanan yang masih bisa melahirkan tugas gudang. Yang sisanya sudah ditutup (`closed_short`) tidak menunggu apa pun lagi walau statusnya "terkirim".
-HIDUP = {"status": {"$nin": list(MATI)}, "closed_short": {"$in": [None, False, {}]}}
+#: Pesanan yang masih bisa melahirkan tugas gudang. Yang sisanya sudah ditutup (`closed_short`) tidak menunggu apa pun lagi walau statusnya "terkirim",
+#: tetapi surat jalannya bisa dibatalkan lalu dikirim ulang (`BISA_KIRIM`): tahan kreditnya tetap dinilai ulang dan dilepas.
+BISA_KIRIM = {"status": {"$nin": list(MATI)}}
+HIDUP = {**BISA_KIRIM, "closed_short": {"$in": [None, False, {}]}}
 LANJUT, TERTAHAN = "lepas_lanjut", "tugas_tertahan"
 
 #: Yang dibaca orang gudang: sebab dan jalannya, tanpa angka uang.
@@ -320,8 +322,8 @@ async def sapu() -> int:
     """Penyapu berkala (`niat.sapu`): pesanan yang syaratnya sudah terpenuhi tetapi tugasnya belum turun, karena servernya mati di antaranya
     atau syaratnya berubah tanpa kabar. Yang masih tertahan hanya dibaca. → yang turun."""
     n = 0
-    q = {**HIDUP, "$or": [{LANJUT: {"$ne": None}}, {TERTAHAN: {"$ne": None}}, {"credit_hold": True},
-                                                 {"status": "approved", "pay_hold": {"$ne": None}}]}
+    q = {**BISA_KIRIM, "$or": [{LANJUT: {"$ne": None}}, {TERTAHAN: {"$ne": None}}, {"credit_hold": True},
+                               {"status": "approved", "pay_hold": {"$ne": None}}]}
     for so in await db.sales_orders.find(q, {"_id": 0}).to_list(None):
         try:
             n += await nilai_ulang(so)
