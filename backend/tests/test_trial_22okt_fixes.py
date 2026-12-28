@@ -95,9 +95,12 @@ def test_d1_d3_pr_tanpa_satuan_pakai_satuan_dasar_dan_harga_dikonversi(yard_prod
         b, _ = await prs._enrich_items([SimpleNamespace(product_id=p["id"], quantity=10, est_price=0, unit="meter")])
         return a[0], b[0]
     a, b = _run(["services.purchase_requisition_service"], go)
-    assert a["unit"] == "yard" and a["est_price"] == pytest.approx(p["harga_pokok"]) and a["est_price_source"] == "harga_pokok"
+    # PP-07 — taksirannya harga pemasok barang itu bila sudah diketahui (dulu selalu harga pokok); harga pokok hanya bila belum ada.
+    assert a["unit"] == "yard" and a["est_price"] > 0 and a["est_price_source"] not in ("", "harga_jual")
+    if a["est_price_source"] == "harga_pokok":
+        assert a["est_price"] == pytest.approx(p["harga_pokok"])
     assert b["unit"] == "meter" and b["quantity_base"] == pytest.approx(10 / M_PER_YD, abs=0.01)
-    assert b["est_price"] == pytest.approx(p["harga_pokok"] / M_PER_YD, rel=1e-3)   # Rp/yard → Rp/meter
+    assert b["est_price"] == pytest.approx(a["est_price"] / M_PER_YD, rel=1e-3)   # Rp/yard → Rp/meter
 
 
 def test_d3_harga_pemasok_di_po_dikonversi_ke_satuan_baris(yard_product):
