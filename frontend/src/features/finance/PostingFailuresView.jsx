@@ -107,7 +107,7 @@ export default function PostingFailuresView() {
   const batalkan = async (it) => {
     if (!(await askConfirm({
       title: `Batalkan ${it.number}?`,
-      message: `${it.kind_label || "Proses"} senilai ${formatCurrency(Number(it.amount) || 0)} tidak diteruskan. `
+      message: it.pesan_batal || `${it.kind_label || "Proses"} senilai ${formatCurrency(Number(it.amount) || 0)} tidak diteruskan. `
         + "Yang sempat tercatat dari proses ini dibatalkan. Dokumen lain tidak berubah.",
       confirmLabel: "Batalkan proses", danger: true,
     }))) return;

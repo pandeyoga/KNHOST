@@ -130,7 +130,7 @@ Tidak boleh ditutup sebelum pemakainya di luar repo ditanya.
 | `PUT /api/rfid/v2/ops/devices/{device_id}/config` | ada di kontrak agen pembaca U300 dan uji lapangannya |
 | `PUT /api/rfid/v2/ops/devices/{device_id}/protocol` | ada di kontrak agen pembaca U300 |
 
-### Wilayah paket lain (7)
+### Wilayah paket lain (6)
 
 Hanya ditandai; dikerjakan paket pemilik wilayahnya.
 
@@ -139,10 +139,11 @@ Hanya ditandai; dikerjakan paket pemilik wilayahnya.
 | `POST /api/fulfillment/wizard/{so_id}/create-interco` | layar pemenuhan (PG-226) |
 | `POST /api/fulfillment/wizard/{so_id}/create-pr` | layar pemenuhan (PG-226) |
 | `POST /api/logistics/surat-jalan/{order_id}/rancang` | PP-03, surat jalan |
-| `POST /api/sales-admin/orders/{order_id}/fulfillment-decision` | layar pemenuhan (PG-042) |
 | `POST /api/supplier-contracts/resolve` | layar makloon |
 | `POST /api/wms/tasks/outbound-from-order/{order_id}` | PP-03 dan pemenuhan (PG-407) |
 | `POST /api/wms/tasks/{task_id}/advance` | PP-03, muat (PG-407) |
+
+Ditutup sesudahnya (28 Des 2026, `docs/kartu/PEMENUHAN-1.md`): `POST /api/sales-admin/orders/{order_id}/fulfillment-decision` (PG-042), penggantinya Atur pemenuhan.
 
 ### Satu-satunya pintu, tanpa tombol (14)
 

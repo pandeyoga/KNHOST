@@ -5,6 +5,7 @@ import { bentrok, kirimLagi, milikSaya, tetapKirim, pending, removePending, subs
 import { formatDateTime } from "../../../utils/formatters";
 import StatusBadge from "../../../components/StatusBadge";
 import AntreanIsianModal from "./AntreanIsianModal";
+import { sebabGalat } from "./isianAntrean";
 
 /** Isi antrean kirim yang selalu segar. */
 export function useAntrean() {
@@ -39,7 +40,7 @@ export default function DaftarAntrean({ q }) {
             </div>
             {it.galat && <StatusBadge tone="danger" icon="alert" size="md" className="shrink-0" label={bentrok(it) ? "Perlu diperiksa ulang" : usang(it) ? "Perlu dihitung lagi" : "Perlu diperbaiki"} testId={`antrean-label-${it.key}`} />}
           </div>
-          {it.galat && <p className="mt-1 text-kn-danger-text" data-testid={`antrean-galat-${it.key}`}>{it.galat.detail}</p>}
+          {it.galat && <p className="mt-1 text-kn-danger-text" data-testid={`antrean-galat-${it.key}`}>{sebabGalat(it)}</p>}
           {!it.galat && (tunggu.has(it.key) || it.catatan) && (
             <p className="mt-1 kn-hp-support">{tunggu.has(it.key) ? "Menunggu aksi sebelumnya pada tugas yang sama diperbaiki." : it.catatan}</p>
           )}

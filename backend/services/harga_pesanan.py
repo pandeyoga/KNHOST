@@ -105,7 +105,10 @@ async def tandai_harga_pt(products: List[Dict[str, Any]], entity_id: str = "") -
         ada = [pid for pid, h in harga.items() if h["source"] == "entity" and h["price"] > 0]
     else:
         from db import db
-        ada = await db.entity_prices.distinct("product_id", {"product_id": {"$in": list(nol)}, "status": "active"})
+        from services.versi_warna import versi_lain
+        lain = await versi_lain(nol)   # VP-3 — harga dibaca per warna
+        punya = set(await db.entity_prices.distinct("product_id", {"product_id": {"$in": [*nol, *(x for xs in lain.values() for x in xs)]}, "status": "active"}))
+        ada = [pid for pid in nol if {pid, *lain.get(pid, [])} & punya]
     for pid in ada:
         nol[pid]["harga_pt_ada"] = True
 

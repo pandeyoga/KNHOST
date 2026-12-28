@@ -268,3 +268,115 @@ def test_tawaran_versi_lain_ditekan_dua_kali_dan_didahului_orang():
             assert sum(i["base_quantity"] for i in kini["items"]) == 100
             await _utuh(o["id"], *([r[1].json()["id"]] if r[1].status_code == 200 else []))
     jalan(uji())
+
+
+# ── temuan tinjauan 28 Des: roll pilihan, akal-akalan ganti, setuju lagi, bagi kiriman ──────────────────────────────
+def _baris_roll(pid, rol):
+    from pembantu_vp3 import baris
+    return baris(pid, sum(r["length_remaining"] for r in rol), purchase_mode="roll", roll_lines=[{"roll_id": r["id"], "take_qty": r["length_remaining"]} for r in rol])
+
+
+def test_dua_sales_menunjuk_roll_yang_sama():
+    """Yang kalah melihat rollnya yang diambil dan yang harus dilakukan, bukan pertanyaan versi yang jawabannya tidak pernah selesai."""
+    async def uji():
+        from pembantu_vp3 import SETUJU, isi, so, toko, warna
+        for jeda in JEDA:
+            a, b = await warna(D["db"], v1=[50, 50, 50], v2=70)
+            rol = await D["db"].inventory_rolls.find({"product_id": a}).sort("roll_no", 1).to_list(None)
+            t1, t2 = await toko(D["db"]), await toko(D["db"])
+            r = await _papasan(lambda: _pesan(D["h1"], t1, _baris_roll(a, rol[:2])), lambda: _pesan(D["h2"], t2, _baris_roll(a, rol[1:])), jeda)
+            assert sorted(x.status_code for x in r) == [200, 409], (jeda, [x.text[:300] for x in r])
+            menang, kalah = sorted(r, key=lambda x: x.status_code)
+            siapa, cus, mau = (D["h1"], t1, rol[:2]) if r[0] is kalah else (D["h2"], t2, rol[1:])
+            for kw in ({}, {"versi_choice": "split"}, {"versi_choice": "wait"}, {"versi_choice": "approved_mix", "versi_approval": SETUJU}):
+                g = await _pesan(siapa, cus, _baris_roll(a, mau), **kw)
+                assert g.status_code == 409 and _kode(g) == "ROLL_PILIHAN_DITOLAK" and rol[1]["roll_no"] in g.text and "Hapus" in g.text, (jeda, kw, g.text)
+            o1 = await so(D["db"], menang)
+            sisa = [x for x in rol if x["id"] not in {y["roll_id"] for y in o1["items"][0]["roll_lines"]}]
+            o2 = await so(D["db"], await _pesan(siapa, cus, _baris_roll(a, sisa)))
+            assert isi(o1) == [(a, 100, 100, 0)] and isi(o2) == [(a, 50, 50, 0)]
+            await _utuh(o1["id"], o2["id"])
+    jalan(uji())
+
+
+def test_versi_diganti_lewat_dua_tombol_bersamaan():
+    """Satu orang mengeluarkan warnanya, orang lain memasukkan versi lain di detik yang sama: versi lain tidak pernah masuk tanpa persetujuan toko."""
+    async def uji():
+        from pembantu_vp3 import SETUJU, baca, baris, so, toko, warna
+
+        async def ubah(h, o, **body):
+            r = await D["c"].post(f"/api/sales-orders/{o['id']}/changes", headers=h, json={"note": "uji", **body})
+            amd = r.json()
+            if r.status_code == 200 and amd["status"] == "pending_approval":
+                await D["c"].post(f"/api/amendments/{amd['id']}/decision", headers=D["h1" if h is D["h2"] else "h2"], json={"action": "approve", "note": "boleh"})
+            return r
+        for jeda in JEDA:
+            a, b = await warna(D["db"], v1=80, v2=80)
+            (c,) = await warna(D["db"], v1=80)
+            o = await so(D["db"], await _pesan(D["h1"], await toko(D["db"]), baris(a, 40), baris(c, 10)))
+            hapus = lambda: ubah(D["h1"], o, lines=[{"product_id": a, "remove": True}])                   # noqa: B023,E731
+            tambah = lambda **kw: ubah(D["h2"], o, add_items=[{"product_id": b, "quantity": 40}], **kw)   # noqa: B023,E731
+            await _papasan(hapus, tambah, jeda)
+            for _ in range(2):
+                r = await tambah()
+                assert r.status_code == 409, (jeda, r.text[:300])
+            akhir = await baca(D["db"], o["id"])
+            assert b not in {i["product_id"] for i in akhir["items"]} and not akhir.get("versi_approvals"), (jeda, akhir["items"])
+            await hapus()
+            r = await tambah(versi_approval=SETUJU)
+            akhir = await baca(D["db"], o["id"])
+            assert r.status_code == 200 and {i["product_id"] for i in akhir["items"]} == {b, c} and [x["jenis"] for x in akhir["versi_approvals"]] == ["ganti"], (jeda, r.text[:300])
+            await _utuh(o["id"])
+    jalan(uji())
+
+
+def test_toko_setuju_lagi_berpapasan_dengan_putusan_manajer():
+    """Yang lebih dulu menang seluruhnya: penyatuannya berlaku dan tidak ada persetujuan baru, atau persetujuannya tercatat dan versi 2 tetap ada."""
+    async def uji():
+        from pembantu_vp3 import SETUJU, baca, baris, so, toko, warna
+        lihat = set()
+        for jeda in JEDA:
+            a, b = await warna(D["db"], v1=200, v2=80)
+            await D["db"].entity_prices.update_many({"product_id": b}, {"$set": {"sell_price": 45_000}})
+            o = await so(D["db"], await _pesan(D["h1"], await toko(D["db"]), baris(a, 40), baris(b, 40), versi_choice="approved_mix", versi_approval=SETUJU))
+            assert (await _cabut(D["h1"], o, keep_product_id=a)).json()["status"] == "menunggu"
+            amd = await D["db"].doc_amendments.find_one({"doc_id": o["id"], "status": "pending_approval"})
+
+            async def lagi():
+                return await D["c"].post(f"/api/sales-orders/{o['id']}/versi-approval", headers=D["h1"],           # noqa: B023
+                                         json={"product_id": b, "to_product_id": "", "approved_by": "Pak Joko"})   # noqa: B023
+
+            async def putus():
+                return await D["c"].post(f"/api/amendments/{amd['id']}/decision", headers=D["h2"], json={"action": "approve", "note": "boleh"})   # noqa: B023
+            r = await _papasan(lagi, putus, jeda)
+            akhir = await baca(D["db"], o["id"])
+            punya = {i["product_id"] for i in akhir["items"]}
+            hidup = [x for x in akhir["versi_approvals"] if x["jenis"] == "campur" and not x.get("dicabut")]
+            status = (await D["db"].doc_amendments.find_one({"id": amd["id"]}))["status"]
+            assert (punya, len(hidup), status) in (({a}, 0, "applied"), ({a, b}, 1, "rejected")), (jeda, punya, len(hidup), status, [x.text[:250] for x in r])
+            lihat.add(status)
+            await _utuh(o["id"])
+        assert lihat == {"applied", "rejected"}, f"kedua urutannya harus teruji: {lihat}"
+    jalan(uji())
+
+
+def test_bagi_kiriman_yang_kalah_cepat_ditanya_lagi():
+    """Dua toko memilih "bagi kiriman" atas versi 1 yang sama: yang kalah tidak menjadi Pending seluruhnya tanpa tahu, dan jawabannya selalu maju."""
+    async def uji():
+        from pembantu_vp3 import baris, isi, so, toko, warna
+        for v2 in (30, 0):
+            for jeda in JEDA:
+                a, b = await warna(D["db"], v1=[60, 40], v2=v2)
+                t = [await toko(D["db"]), await toko(D["db"])]
+                r = await _papasan(lambda: _pesan(D["h1"], t[0], baris(a, 150), versi_choice="split"), lambda: _pesan(D["h2"], t[1], baris(a, 150), versi_choice="split"), jeda)
+                assert sorted(x.status_code for x in r) == [200, 409], (v2, jeda, [x.text[:300] for x in r])
+                menang, kalah = sorted(r, key=lambda x: x.status_code)
+                assert isi(await so(D["db"], menang)) == [(a, 150, 100, 50)]
+                g = kalah.json()["detail"]
+                pilihan = [x["key"] for x in g["options"]]
+                assert "split" not in pilihan and pilihan[0] == ("split_lain" if v2 else "wait"), (v2, jeda, g)
+                h, cus = (D["h1"], t[0]) if r[0] is kalah else (D["h2"], t[1])
+                o2 = await so(D["db"], await _pesan(h, cus, baris(a, 150), versi_choice=pilihan[0]))
+                assert isi(o2) == [(b, 150, 30, 120) if v2 else (a, 150, 0, 150)], (v2, jeda, isi(o2))
+                await _utuh((await so(D["db"], menang))["id"], o2["id"])
+    jalan(uji())

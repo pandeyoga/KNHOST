@@ -443,10 +443,14 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
         baru.append(it)
         asal = lama.get(it["_ganti_dari"])
         if asal:
-            p = await db.products.find_one({"id": asal["product_id"]}, {"_id": 0, "template_id": 1}) or {}
+            p = await db.products.find_one({"id": asal["product_id"]}, {"_id": 0}) or {}
             warna = bool(it["_template"]) and it["_template"] == p.get("template_id")
+            dari, ke = nama_baris(asal), nama_baris(it)
+            if asal.get("versi_warna") or it.get("versi_warna"):   # riwayatnya dibaca juga oleh yang tidak melihat mutu
+                dari, ke = nama_baris({**asal, "product_name": nama_warna(p)}), it.get("_nama_versi") or nama_warna(
+                    await db.products.find_one({"id": it["product_id"]}, {"_id": 0}) or {"name": ke})
             c = mesin._chg(nama_baris(asal) or asal["product_id"], "replace", "Ganti warna" if warna else
-                           "Ganti barang", nama_baris(asal), nama_baris(it), asal["product_id"])
+                           "Ganti barang", dari, ke, asal["product_id"])
             perubahan.append({**c, "to_product_id": it["product_id"], "quantity_from": float(asal.get("quantity") or 0),
                               "quantity_to": it["quantity"], "unit": it["unit"]})
         else:
@@ -461,7 +465,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
         raise tolak(alasan)
     # VP-3 — pindah atau campur versi warna: orang toko yang setuju ikut tercatat
     setuju = body["versi_setuju"] if beku is not None and "versi_setuju" in body else await versi_warna.periksa_perubahan(
-        order, semua, {b["_ganti_dari"]: b["product_id"] for b in baru if b["_ganti_dari"]}, body.get("versi_approval"), actor)
+        order, semua, body.get("versi_approval"), actor)
     baris_berubah = bool(qty_plan or baru or harga or diskon_ganti)
     dihitung = await _hitung(order, semua, diskon) if baris_berubah else order
     if harga or baru or diskon_ganti:
@@ -488,7 +492,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
             "bendera": [x for b in baru for x in b["_bendera"]] + _jadi_nol(sebelum, sesudah, semua),
             "harga_berubah": bool(harga or diskon_ganti or any(
                 b["_beku"].get("price_source") == "permintaan_perubahan" for b in baru)),
-            "termin_berubah": "payment_term_code" in header_patch, "versi_setuju": setuju}
+            "termin_berubah": "payment_term_code" in header_patch, "versi_setuju": setuju, "versi_cabut": body.get("versi_cabut") or ""}
 
 
 def _jadi_nol(sebelum: Dict[str, float], sesudah: Dict[str, float], items: List[Dict[str, Any]]) -> List[str]:
@@ -840,7 +844,8 @@ def _isi_dokumen(order: Dict[str, Any], r: Dict[str, Any]) -> Dict[str, Any]:
                            "ganti_dari": a.get("ganti_dari") or "", "beku": b["_beku"], "setara": b["_setara"]}
                           for a, b in zip(r["urai"]["adds"], r["baru"])],
             "order_discount_percent": r["diskon"] if r["diskon_ganti"] else None,
-            "other_city_rolls": (r["kota"] or {}).get("choice", ""), "versi_setuju": r["versi_setuju"]},
+            "other_city_rolls": (r["kota"] or {}).get("choice", ""), "versi_setuju": r["versi_setuju"],
+            **({"versi_cabut": r["versi_cabut"]} if r["versi_cabut"] else {})},
             "dasar": _dasar(order), "updated_at": order.get("updated_at")}}
 
 
@@ -934,6 +939,10 @@ async def nilai_ulang(amd: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, A
       barang sudah disiapkan      koreksi harga/diskon saja: dihitung ulang, atau nota bila pesanannya sudah terbit;
       tidak bisa dikoreksi lagi   permintaannya ditutup beserta sebabnya, 409."""
     order = await amd_svc._load_order(amd["doc_id"])
+    from services import versi_warna
+    if gugur := await versi_warna.penyatuan_gugur(amd, order):   # VP-3 — toko setuju lagi sebelum penyatuannya diputus
+        await _tutup(amd, gugur, actor)
+        raise tolak(f"Permintaan {amd['number']} ditutup. {gugur}", "versi_setuju_lagi", 409)
     halangan = await hambatan(order)
     if not _masih_bisa(amd, halangan):
         await _tutup(amd, halangan["message"], actor)
@@ -981,6 +990,18 @@ async def _tutup(amd: Dict[str, Any], sebab: str, actor: Optional[Dict[str, Any]
         await _kirim(notif_type="order_change_rejected", title=f"Perubahan {amd.get('doc_number')} ditutup",
                      body=f"{amd['number']} tidak bisa berlaku lagi. {sebab}"[:400], severity="warning", recipient_role="",
                      recipient_user=amd["proposed_by_id"], link="orders", entity_id=amd.get("entity_id") or None, ref=amd["id"])
+
+
+async def tutup_penyatuan(order: Dict[str, Any], actor: Dict[str, Any]) -> int:
+    """VP-3 — toko setuju lagi campur versi: permintaan penyatuan yang masih menunggu ditutup, supaya tidak menghapus versi yang jadi dipakai."""
+    from services import versi_warna
+    n = 0
+    async for amd in db[amd_svc.AMD_COLL].find({"doc_type": "sales_order", "doc_id": order["id"], "status": "pending_approval",
+                                                "payload.permintaan.versi_cabut": {"$exists": True}}, {"_id": 0}):
+        if gugur := await versi_warna.penyatuan_gugur(amd, order):
+            await _tutup(amd, gugur, actor)
+            n += 1
+    return n
 
 
 async def tutup_yang_mustahil(order_id: str) -> int:
