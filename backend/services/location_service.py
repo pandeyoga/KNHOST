@@ -274,7 +274,7 @@ async def putaway_queue(warehouse_id: Optional[str], ctx: EntityContext, entity_
     rolls = await db.inventory_rolls.find(
         q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "warehouse_id": 1, "grade": 1, "inspection": 1,
             "owner_entity_id": 1, "lot": 1, "length_remaining": 1, "unit": 1, "status": 1,
-            "active_movement": 1, "length_reserved": 1, "hold": 1}).skip(max(0, int(skip or 0))).to_list(limit)
+            "active_movement": 1, "length_reserved": 1, "hold": 1}).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     pids = list({r["product_id"] for r in rolls})
     prods = {p["id"]: p for p in await db.products.find(
         {"id": {"$in": pids}}, {"_id": 0, "id": 1, "sku": 1, "name": 1}).to_list(2000)}

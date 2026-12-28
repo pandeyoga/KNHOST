@@ -74,7 +74,7 @@ async def count_tags(scope_ids: List[str], warehouse_id: Optional[str], status: 
 
 async def list_tags(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str],
                     limit: int = 1000, skip: int = 0) -> List[Dict[str, Any]]:
-    tags = await db.rfid_tags.find(_tags_query(scope_ids, warehouse_id, status), {"_id": 0})         .sort("encoded_at", -1).skip(max(0, int(skip or 0))).to_list(limit)
+    tags = await db.rfid_tags.find(_tags_query(scope_ids, warehouse_id, status), {"_id": 0})         .sort("encoded_at", -1).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     return [safe_doc(t) for t in tags]
 
 
@@ -103,7 +103,7 @@ async def untagged_rolls(scope_ids: List[str], warehouse_id: Optional[str],
     rolls = await db.inventory_rolls.find(
         q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "warehouse_id": 1,
             "owner_entity_id": 1, "lot": 1, "length_remaining": 1, "unit": 1, "status": 1, "bin_id": 1}
-    ).skip(max(0, int(skip or 0))).to_list(limit)
+    ).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     pm = await _product_map([r["product_id"] for r in rolls])
     for r in rolls:
         p = pm.get(r["product_id"], {})
@@ -476,7 +476,7 @@ async def reader_scan(device_id: str, scope_ids: List[str], cap: int = 60, *, si
         raise HTTPException(status_code=400, detail="Reader offline — nyalakan device dulu")
     tags = await db.rfid_tags.find(
         {"status": "active", "warehouse_id": device.get("warehouse_id"),
-         "owner_entity_id": {"$in": scope_ids}}, {"_id": 0}).to_list(cap)
+         "owner_entity_id": {"$in": scope_ids}}, {"_id": 0}).limit(cap).to_list(cap)
     reads = []
     for tag in tags:
         roll = await db.inventory_rolls.find_one({"id": tag.get("roll_id")}, {"_id": 0})

@@ -458,7 +458,7 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
     ).to_list(100)
     _ROLL_LIMIT = 5000
     rolls_total = await db.inventory_rolls.count_documents({"product_id": product_id})
-    rolls_raw = await db.inventory_rolls.find({"product_id": product_id}, {"_id": 0}).to_list(_ROLL_LIMIT)
+    rolls_raw = await db.inventory_rolls.find({"product_id": product_id}, {"_id": 0}).limit(_ROLL_LIMIT).to_list(_ROLL_LIMIT)
 
     def _ent_name(eid):
         e = entities.get(eid, {})

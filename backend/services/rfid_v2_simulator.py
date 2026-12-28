@@ -23,7 +23,7 @@ TYPES_BY_DIRECTION = {'out': ('shipment', 'wh_transfer', 'putaway', 'makloon_ord
 
 
 async def _epcs_for(roll_ids: List[str], limit: int) -> List[str]:
-    rows = await db.rfid_tags.find({'roll_id': {'$in': roll_ids}, 'status': 'active'}, {'_id': 0, 'epc': 1}).to_list(limit)
+    rows = await db.rfid_tags.find({'roll_id': {'$in': roll_ids}, 'status': 'active'}, {'_id': 0, 'epc': 1}).limit(limit).to_list(limit)
     return [r['epc'] for r in rows]
 
 

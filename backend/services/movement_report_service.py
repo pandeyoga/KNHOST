@@ -378,8 +378,8 @@ async def _saring_cari(ctx: Any, f: Saringan) -> Tuple[Optional[Dict[str, Any]],
     rx = {"$regex": re.escape(teks), "$options": "i"}
     ors: List[Dict[str, Any]] = [{"source_document": rx}, {"lot": rx}, {"batch": rx}]
     q_roll = await _cakupan("inventory_rolls", ctx, f, segmen=False)
-    rolls = await db.inventory_rolls.find({"$and": [q_roll, {"roll_no": rx}]}, {"_id": 0, "id": 1}).to_list(
-        BATAS_CARI_ROLL + 1)
+    rolls = await db.inventory_rolls.find({"$and": [q_roll, {"roll_no": rx}]}, {"_id": 0, "id": 1}).limit(
+        BATAS_CARI_ROLL + 1).to_list(BATAS_CARI_ROLL + 1)
     peringatan: List[Dict[str, Any]] = []
     if len(rolls) > BATAS_CARI_ROLL:
         peringatan.append({"kode": "CARI_TERPOTONG", "teks": (

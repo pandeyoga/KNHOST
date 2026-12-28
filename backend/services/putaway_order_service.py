@@ -71,7 +71,7 @@ async def _rolls_ready(warehouse_id: str, scope_ids: List[str], limit: int = 200
         "journey.routing": {"$ne": "cross_dock"},
         "status": "available", "active_movement": None,  # AX-08/WM-05
         "length_reserved": {"$not": {"$gt": 0}},
-    }, {"_id": 0}).to_list(limit)
+    }, {"_id": 0}).limit(limit).to_list(limit)
     rolls = [r for r in rolls if await putaway_block_reason(r) is None]  # G3 D4-TAG-01 / D4-WMS-04
     # PREP-C — roll yang sudah antre di DRAF PA (otomatis/manual) tidak ditawarkan dua kali.
     drafted = await rolls_in_live_orders([r["id"] for r in rolls], ("draft",))

@@ -362,7 +362,7 @@ async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
     # tanpa nama/SKU).
     _LIMIT = 2000
     total = await db.inventory_balances.count_documents(query)
-    balances = await db.inventory_balances.find(query, {"_id": 0}).to_list(_LIMIT)
+    balances = await db.inventory_balances.find(query, {"_id": 0}).limit(_LIMIT).to_list(_LIMIT)
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(1000)}
     _pids = list({b.get("product_id") for b in balances if b.get("product_id")})
     products = {p["id"]: p for p in await db.products.find({"id": {"$in": _pids}}, {"_id": 0}).to_list(len(_pids) or 1)}
