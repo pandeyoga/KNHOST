@@ -6,6 +6,7 @@ import { Receipt, Truck } from "lucide-react";
 import FilterChips from "../../components/FilterChips";
 import { Kotak } from "../../components/Kotak";
 import { formatCurrency, formatDate, todayWib, formatQty, formatDecimal } from "../../utils/formatters";
+import { labelVersi } from "../../utils/variants";
 import { Row } from "./CheckoutItemCard";
 import TitikWarna from "../../components/TitikWarna";
 import CreditOverrideRequest from "./CreditOverrideRequest";
@@ -144,7 +145,7 @@ export default function CheckoutStep3({
           <p className="mb-1 font-semibold text-kn-warning-text">Harga khusus diminta (pesanan ini)</p>
           {(pricedCart || cart).filter((it) => spReq[it.product?.id] && !it.is_sample).map((it) => (
             <p key={it.product.id} className="flex flex-wrap justify-between gap-1 tabular-nums" data-testid={`checkout-special-request-${it.product.id}`}>
-              <span className="min-w-0 break-words">{it.product.name} · {formatQty(it.quantity)} {it.unit || it.product.base_unit}</span>
+              <span className="min-w-0 break-words">{it.product.name}{labelVersi(it.product) && `, ${labelVersi(it.product).toLowerCase()}`} · {formatQty(it.quantity)} {it.unit || it.product.base_unit}</span>
               <span>Normal {formatCurrency(it.product.price)} → diminta <b className="text-kn-warning-text">{formatCurrency(spReq[it.product.id].price)}</b></span>
             </p>
           ))}

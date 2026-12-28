@@ -16,6 +16,12 @@ export function kalimatQcGudang(qc) {
       : "Roll boleh diambil, tetapi belum boleh dimuat."].filter(Boolean).join(" ");
 }
 
+/** VP-3 — tugas atas warna yang punya versi lain: versi mana yang diambil, dan apakah tokonya setuju tercampur (kalimat server). */
+export function KabarVersi({ versi, testId = "kabar-versi" }) {
+  if (!versi?.text) return null;
+  return <p className={`notice-bar ${versi.tertahan ? "danger" : "warning"}`} data-testid={testId}><span>{versi.text}</span></p>;
+}
+
 export default function KabarQc({ qc, testId = "kabar-qc" }) {
   if (!qc) return null;
   return <p className={`notice-bar ${qc.status === "passed" ? "success" : "warning"}`} data-testid={testId}><span>{kalimatQcGudang(qc)}</span></p>;

@@ -50,7 +50,7 @@ export function barisBerubah(it, v = {}) {
 }
 
 /** Seluruh isian → isi permintaan. */
-export function susunPermintaan({ order, versi, header, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan }) {
+export function susunPermintaan({ order, versi, header, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan, penyetuju = "" }) {
   const add = tambah.map((a) => ({
     product_id: a.id, quantity: angka(a.quantity) ?? 0,
     ...(a.price !== undefined && a.price !== "" ? { price: angka(a.price) } : {}),
@@ -62,6 +62,7 @@ export function susunPermintaan({ order, versi, header, baris, tambah, diskonPes
     // penanda isi pesanan yang sedang dilihat: server menolak bila orang lain sudah mengubahnya lebih dulu
     ...(versi ? { version: versi } : {}),
     other_city_rolls: rollKotaLain, reason_code: alasan, note: catatan.trim(),
+    ...(cukupHuruf(penyetuju) ? { versi_approval: { approved_by: penyetuju.trim() } } : {}),   // VP-3
   };
 }
 
@@ -70,12 +71,16 @@ export const adaPerubahan = (b) => Object.keys(b.header).length + b.lines.length
 /** Ditolak karena pesanannya baru saja diubah orang lain → layar menawarkan muat ulang. */
 export const pesananBerubah = (e) => e?.response?.status === 409 && ["pesanan_berubah", "STATE_CHANGED"].includes(e?.response?.data?.detail?.code);
 
+/** VP-3 — server minta nama orang toko yang setuju versi warnanya diganti atau dicampur → { message, can_record }, selain itu null. */
+export const perluPenyetujuVersi = (e) => (e?.response?.data?.detail?.code === "VERSI_PERLU_SETUJU" ? e.response.data.detail : null);
+const cukupHuruf = (v) => (String(v || "").match(/\p{L}/gu) || []).length >= 3;
+
 /** Tombol "Ubah pesanan" = izin rutenya (`routers/order_changes.py`); boleh atau tidaknya isi tiap bagian dijawab server. */
 export const bolehAjukanPerubahan = (perms, order) => Boolean(order?.id) && order.order_type !== "sample"
   && !["cancelled", "expired", "rejected"].includes(order.status)
   && (can(perms, "finance_amendment", "propose") || can(perms, "order", "override"));
 
-export const LABEL_AKSI = { tambah: "Tambah", hapus: "Hapus", ganti: "Ganti", ganti_nilai: "Ganti", ubah: "Ubah" };
+export const LABEL_AKSI = { tambah: "Tambah", hapus: "Hapus", ganti: "Ganti", ganti_nilai: "Ganti", ubah: "Ubah", pindah_versi: "Pindah versi" };
 export const daftarNama = (xs) => {
   const n = (xs || []).filter(Boolean);
   return n.length < 2 ? n[0] || "" : `${n.slice(0, -1).join(", ")} atau ${n[n.length - 1]}`;

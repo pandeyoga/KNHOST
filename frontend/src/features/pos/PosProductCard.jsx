@@ -7,7 +7,7 @@ import { displaySku, maskedSkuTitle } from "./skuDisplay";
 import { hargaKartu } from "./hargaKartu";
 import { datangKartu } from "./datangKartu";
 import StockFigures, { figuresForGroup } from "../../components/StockFigures";
-import { variantLabel } from "../../utils/variants";
+import { labelVersi, semuaVersi, variantLabel } from "../../utils/variants";
 import TitikWarna, { DeretWarna } from "../../components/TitikWarna";
 import StatusBadge from "../../components/StatusBadge";
 

@@ -14,6 +14,8 @@ import { getStage, getSubStatus, stageMeta, subStatusLabel } from "../utils/soSt
 import { apiErrorText } from "../utils/apiError";
 import { makeCreateCustomer } from "../features/pos/customerCreateAction";
 import { tanyaPilihanLot } from "../features/pos/PilihanLot";
+import { tanyaPilihanVersi } from "../features/pos/pilihanVersi";
+import { tanyaVersi } from "../components/VersiWarna";
 import useIntentKey from "./useIntentKey";
 import { moneyPost } from "../utils/moneyRequest";
 import { confirmBillApprove } from "../utils/moneyConfirm";
@@ -289,7 +291,22 @@ export function useAppActions(state) {
     setBreakdown(response.data);
   };
 
+  /** VP-3 — warna dari beberapa pemasok yang ditambahkan tanpa memilih versinya (deretan kasir, "Sering dibeli", barang pelengkap): server yang
+   *  menentukan versinya menurut toko dan jumlahnya. Tidak terjawab → versi yang tampil di kartunya. */
+  const tambahBerversi = async (product, qty, unit, extra) => {
+    let dipakai = product;
+    try {
+      const d = await tanyaVersi([{ product_id: product.id, quantity: Number(qty) || 0, unit: unit || product.base_unit }],
+        { customerId: selectedCustomerRef.current?.id || "", entityId: entityValue });
+      const baris = d?.lines?.[0];
+      const v = baris?.versions?.find((x) => x.versi === baris.chosen.versi);
+      if (v) dipakai = { ...product, ...v.product, available_qty: v.siap };
+    } catch { /* pesanannya tetap ditanya server saat dibuat */ }
+    addToCart(dipakai, qty, unit, { ...extra, versi_dipilih: true });
+  };
+
   const addToCart = (product, qty, unit, extra = {}) => {
+    if (product?.versi_warna?.jumlah > 1 && !extra?.versi_dipilih) { tambahBerversi(product, qty, unit, extra); return; }
     // L01 — kartu gabungan (beda grade/asal tersembunyi): qty dipecah ke SKU nyata, stok terbanyak dulu.
     const members = product?.merged_members;
     const sameUnit = !unit || unit === product?.base_unit;
@@ -382,6 +399,7 @@ export function useAppActions(state) {
 
   /** Hasil: `{ ok: true }` atau `{ ok: false, error }`; galatnya ditampilkan jendela checkout yang tetap terbuka (P1-D). */
   const submitOrder = async (extra = {}) => {
+    const isi = extra.cart || cart;   // VP-3 — keranjang sesudah pilihan versi warnanya diterapkan
     try {
       const payload = {
         customer_id: selectedCustomer.id,
@@ -393,6 +411,7 @@ export function useAppActions(state) {
         fulfillment_city: extra.fulfillment_city || "",         // G1-D — kota jualan ("Lokasi" di POS)
         fulfillment_site_id: extra.fulfillment_site_id || "",   // satu lokasi: tempat ambil sendiri
         lot_choice: extra.lot_choice || "",                     // G1-D — pilihan bila satu lot tidak cukup
+        ...(extra.versi_choice ? { versi_choice: extra.versi_choice, versi_approval: extra.versi_approval || null } : {}),   // VP-3
         lot_approval: extra.lot_approval || null,
         pickup_date: extra.pickup_date || "",
         delivery_date: extra.delivery_date || "",
@@ -410,9 +429,9 @@ export function useAppActions(state) {
         tax_override: extra.tax_override || "",
         tax_override_reason: extra.tax_override_reason || "",   // PK-45/TX-T1 — alasan pesanan tanpa PPN
         // REVISI SAMPEL — jenis pesanan & skema bayar sample (SOS-, meja Admin Sample)
-        order_type: extra.order_type || (cart.length > 0 && cart.every((i) => i.is_sample) ? "sample" : "regular"),
+        order_type: extra.order_type || (isi.length > 0 && isi.every((i) => i.is_sample) ? "sample" : "regular"),
         sample_billing: extra.sample_billing || "",
-        items: cart.map((item) => {
+        items: isi.map((item) => {
           const sp = (extra.special_prices || {})[item.product.id];
           const req = (extra.special_requests || {})[item.product.id];   // Trial 22 Okt (E10) — untuk pesanan ini
           const base = {
@@ -435,8 +454,8 @@ export function useAppActions(state) {
           return base;
         }),
       };
-      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${cart.length} baris)`,
-        baris: cart.map((i) => i.product.name) });
+      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${isi.length} baris)`,
+        baris: isi.map((i) => i.product.name) });
       if (r.queued) {
         // Offline (HP sales): pesanan antre dengan Idempotency-Key — dikirim sekali saat sinyal kembali.
         setNotice("Tidak ada sinyal. Pesanan tersimpan di HP dan dikirim sendiri, satu kali, saat sinyal kembali.");
@@ -480,6 +499,12 @@ export function useAppActions(state) {
       // G1-D — aturan "wajib satu lot": tanya pilihannya (stok bisa berubah sesudah layar checkout dibuka), lalu kirim ulang.
       if (["SINGLE_LOT_NOT_ENOUGH", "LOT_NEEDS_APPROVAL"].includes(detail?.code) && detail.options?.length) {
         const isian = await tanyaPilihanLot(detail);
+        if (isian) return submitOrder({ ...extra, ...isian });
+        return { ok: false, error: `Pesanan belum dibuat. ${detail.message}` };
+      }
+      // VP-3 — satu versi warna tidak cukup, atau dua versi tanpa persetujuan toko (stoknya bisa berubah sesudah checkout dibuka).
+      if (["VERSI_TIDAK_CUKUP", "VERSI_CAMPUR"].includes(detail?.code) && detail.options?.length) {
+        const isian = await tanyaPilihanVersi(detail);
         if (isian) return submitOrder({ ...extra, ...isian });
         return { ok: false, error: `Pesanan belum dibuat. ${detail.message}` };
       }

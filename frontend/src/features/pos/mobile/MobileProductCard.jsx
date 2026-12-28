@@ -3,7 +3,7 @@ import Button, { IconButton } from "../../../components/Button";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { blocksOrder, lifecycleLabel } from "../../../utils/lifecycle";
 import { onImageError, productImage } from "../../../utils/productImage";
-import { variantLabel } from "../../../utils/variants";
+import { labelVersi, semuaVersi, variantLabel } from "../../../utils/variants";
 import TitikWarna, { DeretWarna } from "../../../components/TitikWarna";
 import { displaySku, maskedSkuTitle } from "../skuDisplay";
 import { hargaKartu } from "../hargaKartu";

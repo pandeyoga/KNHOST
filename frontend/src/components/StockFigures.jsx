@@ -23,6 +23,7 @@ import ResponsiveTable from "./ResponsiveTable";
 import QtyDual from "./QtyDual";
 import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
+import { anggotaVarian, semuaVersi } from "../utils/variants";
 
 const STATE_TEXT = { habis: "Habis", rendah: "Stok rendah", ada: "Tersedia" };
 /* Angka 0 tidak merah (T-14): kosong di PT atau lokasi ini bukan kesalahan, dan barangnya sering ada di PT lain (angka grup di bawahnya).

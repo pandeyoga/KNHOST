@@ -6,6 +6,7 @@ import MobileOrderJourney from "./MobileOrderJourney";
 import MobileArReceipt from "./MobileArReceipt";
 import SoApprovalsPanel from "../../orders/SoApprovalsPanel";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
+import OrderVersiWarna from "../../orders/OrderVersiWarna";   // VP-3
 import OrderLotApproval from "../../orders/OrderLotApproval";   // G1-D — sama dengan detail SO desktop
 import PasokanPesanan from "../../orders/PasokanPesanan";   // G5-B — sama dengan detail SO desktop
 import { useTempatPesanan } from "../../../components/KotaSelect";
@@ -144,7 +145,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                     {(o.items || []).map((it, i) => (
                       <div key={i} className="flex items-center justify-between py-1 text-fs-14">
                         {/* G2-33 — qty berformat id-ID + satuan (dulu "× 24.78"). */}
-                        <span className="min-w-0 flex-1 truncate text-kn-neutral">{it.product_name || it.name} <span className="m-muted">× {formatQty(it.quantity)} {it.unit || ""}</span></span>
+                        <span className="min-w-0 flex-1 truncate text-kn-neutral">{it.product_name || it.name}{it.versi_warna ? `, versi ${it.versi_warna}` : ""} <span className="m-muted">× {formatQty(it.quantity)} {it.unit || ""}</span></span>
                         <span className="tabular-nums font-semibold">{formatCurrency((it.price || it.unit_price || 0) * (it.quantity || 0))}</span>
                       </div>
                     ))}
@@ -163,6 +164,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                       <div className="mt-2 rounded-md bg-kn-warning-soft p-2"><PasokanPesanan order={o} testId={`mobile-order-pasokan-${o.id}`} /></div>
                     )}
                     {user && <div className="mt-2"><OrderLotApproval order={o} user={user} onChanged={onRefresh} testPrefix={`mobile-order-lot-${o.id}`} /></div>}
+                    {user && <div className="mt-2 empty:hidden"><OrderVersiWarna order={o} user={user} onChanged={onRefresh} testPrefix={`mobile-order-versi-${o.id}`} /></div>}
                     {o.order_type !== "sample" && PRE_CONFIRM.includes(o.status) && !o.release?.requested && (
                       <div className="mt-2 grid empty:hidden">
                         <TombolPeriksa order={o} perms={user?.permissions} testId={`mobile-order-periksa-${o.id}`}>
