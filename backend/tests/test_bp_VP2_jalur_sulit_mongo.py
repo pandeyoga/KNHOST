@@ -182,9 +182,43 @@ def test_artikel_yang_baru_ketahuan_tidak_rapi_dikembalikan_sendiri(isi, monkeyp
         return t
     monkeypatch.setattr(vpm, "_langkah_b", _dirusak)
     h = _jalan(vpm.terapkan(backup_ok=True))
-    assert h["ringkasan"]["dipindahkan"] == 4 and not h["beda"] and not h["dibalik"], h["ringkasan"]
+    assert h["ringkasan"]["dipindahkan"] == 4 and not h["kembali"] and not h["berubah_di_luar"], h["ringkasan"]
     assert [g["id"] for g in h["gagal"]] == ["tpl_ultra"] and "tidak rapi" in h["gagal"][0]["sebab"] and "stok" not in h["gagal"][0]["sebab"].lower()
     assert _tpl("tpl_ultra")["sku_prefix"] == "CT-WV26000003-L-SRT" and "saga_lock" not in _tpl("tpl_ultra")
+
+
+# ─── kantor tetap bekerja selagi alatnya berjalan ─────────────────────────────────────────────────────────────────────
+
+def _banyak(n):
+    for i in range(n):
+        _artikel(f"tpl_b{i:02d}", f"KAIN {i}", f"CT-WV260001{i:02d}-L-GST", "sup_gst", ["PUTIH"])
+        _varian(f"tpl_b{i:02d}", 1, "PUTIH")
+
+
+@pytest.mark.parametrize("tersentuh", [False, True])
+def test_pesanan_masuk_di_tengah_hanya_menahan_artikel_yang_tersentuh(isi, monkeypatch, tersentuh):
+    """Satu pesanan masuk selagi puluhan artikel dipindahkan. Kainnya sudah selesai dipindahkan → tidak ada yang kembali; sedang dipindahkan → hanya
+    artikel itu yang kembali. Yang lain selesai, dan perubahan di luarnya disebut."""
+    from services import varian_pemasok_migrasi as vpm
+    _banyak(24)
+    asli, pemicu = vpm._langkah_b, CERUTY if tersentuh else "tpl_b12"   # tpl_b12 dikerjakan jauh sesudah CERUTY
+
+    async def _ada_pesanan(tpl, batch):
+        t = await asli(tpl, batch)
+        if tpl["id"] == pemicu:
+            DB.sales_orders.insert_one({"id": "so_tengah", "number": "CST/SO-1", "status": "reserved", "items": [{"product_id": f"prod_{CERUTY}_1_A", "quantity": 10}]})
+            DB.inventory_balances.update_one({"product_id": f"prod_{CERUTY}_1_A"}, {"$set": {"reserved_qty": 10}})
+        return t
+    monkeypatch.setattr(vpm, "_langkah_b", _ada_pesanan)
+    h = _jalan(vpm.terapkan(backup_ok=True))
+    assert h["ringkasan"]["dipindahkan"] == 29 - tersentuh and [x["id"] for x in h["kembali"]] == [CERUTY] * tersentuh, h["ringkasan"]
+    assert any("sales_orders" in x for x in h["berubah_di_luar"]) and [x["id"] for x in h["tertinggal"]] == [CERUTY] * tersentuh + ["tpl_beda"]
+    assert (_tpl(CERUTY)["sku_prefix"] == "CT-WV26000004-L-GST") == tersentuh and DB.sales_orders.find_one({"id": "so_tengah"})["status"] == "reserved"
+    _rapi()
+    if tersentuh:   # jalan berikutnya hanya mengerjakan yang tertinggal
+        monkeypatch.setattr(vpm, "_langkah_b", asli)
+        h = _jalan(vpm.terapkan(backup_ok=True))
+        assert h["ringkasan"]["dipindahkan"] == 1 and not h["kembali"] and not h["berubah_di_luar"], h["ringkasan"]
 
 
 # ─── mati di tengah ───────────────────────────────────────────────────────────────────────────────────────────────────

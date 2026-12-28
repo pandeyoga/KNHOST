@@ -427,8 +427,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `tests/test_bp_VP1_varian_pemasok_serentak.py` (MongoDB asli), `catalog/__tests__/VarianPemasok.test.jsx`.
 - **INV-VP-02 — memindahkan artikel ke kode pendek tidak mengubah stok, nilai, atau nomor apa pun** (VP-2, 28 Des 2026). Alatnya menghitung sendiri sebelum dan
   sesudah, per artikel dan untuk seluruh data (`varian_pemasok_migrasi.hitungan`: roll dan panjangnya per barang, PT, gudang, status; nilai roll per PT; saldo
-  semua akun; mutasi, lot, tag, label, antrean cetak; kode, nama, harga barang; semua nomor dokumen). Beda satu saja: berhenti dan dibalik. Satu artikel dikerjakan di
-  dalam kuncinya, aman diulang, dan yang mati di tengah diteruskan atau langsung dibatalkan. Artikel yang tidak rapi, atau yang kode pendeknya sama dengan artikel lain,
+  semua akun; mutasi, lot, tag, label, antrean cetak; kode, nama, harga barang; semua nomor dokumen). Hitungan artikelnya sendiri beda: artikel itu dikembalikan, yang lain tetap
+  jalan; yang berubah di luar artikelnya selagi alat berjalan disebut di akhir bersama daftar yang tertinggal. Satu artikel dikerjakan di dalam kuncinya, aman diulang, dan yang mati di tengah diteruskan atau langsung dibatalkan. Artikel yang tidak rapi, atau yang kode pendeknya sama dengan artikel lain,
   dilewati sendiri tanpa menghentikan yang lain. Dibalik kembali persis, dalam urutan apa pun, selama belum ada varian dari pemasok kedua; yang sudah diganti orang
   sesudahnya dibiarkan dan disebut. Sebelum memasang versi aplikasi yang lama: `--batalkan-semua`. Sakelar `katalog.pemasok_kedua` ditolak selama PT itu masih punya
   artikel berkode panjang (`varian_pemasok_service.periksa_nyala`), dan berstatus `not_used` sampai VP-3 sampai VP-5 terpasang. Kain yang mirip hanya didaftar (V3). Alat: `backend/scripts/varian_pemasok.py`; di data nyata hanya atas perintah pemilik, sesudah cadangan. Uji: `tests/test_bp_VP2_migrasi_mongo.py` (MongoDB

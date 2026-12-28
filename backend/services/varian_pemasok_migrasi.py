@@ -12,9 +12,10 @@ terkunci dan pekerjaannya diteruskan penyapu (`niat.PELANJUT_KUNCI`) atau jalan 
 ditulis dilewati. Nilai sebelumnya disimpan di koleksi `pindah_pemasok` SEBELUM dokumennya ditulis, dan dihapus sesudah dibalik; dokumen
 barang dan artikelnya sendiri tidak memuat jejak apa pun.
 
-INV-VP-02 — stok dan nilai sama persis sebelum dan sesudah (`hitungan`): dihitung per artikel dan sekali lagi untuk seluruh data. Beda
-satu saja: berhenti, dan yang sudah ditulis dibalik (`BedaHitungan`). Artikel yang tidak rapi (`TidakRapi`) soal lain: hanya artikel itu yang
-dilewati atau dikembalikan, yang lain tetap jalan.
+INV-VP-02 — stok dan nilai satu artikel sama persis sebelum dan sesudah dipindahkan (`hitungan`). Beda satu saja: artikel itu dikembalikan
+(`BedaHitungan`), begitu juga artikel yang tidak rapi (`TidakRapi`); yang lain tetap jalan. Seluruh data dihitung sekali di awal dan sekali di
+akhir: yang berubah selagi alat berjalan adalah pekerjaan orang lain, jadi disebut (`berubah_di_luar`), bukan alasan mengembalikan artikel
+yang hitungannya sendiri sama.
 
 Kain yang mirip (CERUTY, CERUTY ULTRAFINE L, CERUTY UL) hanya DIDAFTAR (V3): MD yang memutuskan, tidak ada yang digabung di sini.
 Menjalankannya di data nyata hanya atas perintah pemilik, sesudah cadangan. Alat: `scripts/varian_pemasok.py`.
@@ -562,7 +563,7 @@ async def _jalankan(tpl: Dict[str, Any], m: Optional[_Master] = None) -> Dict[st
         raise TidakRapi(f"Artikel {kode_awal} tidak rapi, jadi dilewati dan kembali seperti semula: {'; '.join(rapi[:5])}")
     if beda := bandingkan(sebelum, await hitungan(pids)):
         await _balik(tpl, "AB")
-        raise BedaHitungan(f"Artikel {kode_awal} dibalik lagi: {'; '.join(beda[:5])}")
+        raise BedaHitungan(f"Artikel {kode_awal} dikembalikan karena stok atau nilainya berubah tepat selagi dipindahkan: {'; '.join(beda[:5])}")
     await vps.tandai_keadaan()
     await _audit(tpl, AKSI, {"kode_lama": kode_awal, "kode_baru": tpl["sku_prefix"], "varian": len(pids), "batch": n["batch"], "langkah": n["langkah"]}, n["pelaku"])
     return {"id": tpl["id"], "nama": tpl.get("name") or "", "kode_lama": kode_awal, "kode_baru": tpl["sku_prefix"], "varian": len(pids)}
@@ -820,8 +821,12 @@ async def pindahkan(artikel_id: str, *, langkah: str = "AB", batch: str = "", ak
 
 async def terapkan(artikel_ids: Optional[List[str]] = None, *, backup_ok: bool, langkah: str = "AB", aktor: str = "alat varian pemasok",
                    ambil_alih: bool = False) -> Dict[str, Any]:
-    """Semua artikel berkode baru (atau `artikel_ids`), satu per satu. Artikel bermasalah dilewati. INV-VP-02 dihitung untuk seluruh data sebelum
-    dan sesudah; beda satu saja → semua artikel yang dipindahkan di jalan ini dibalik."""
+    """Semua artikel berkode baru (atau `artikel_ids`), satu per satu; satu artikel yang tidak jadi tidak menghentikan yang lain.
+      dilewati          bermasalah di rencana, atau sudah selesai
+      kembali           stok atau nilainya berubah tepat selagi dipindahkan, jadi dikembalikan
+      gagal             tidak rapi, sedang dikunci, atau berhenti di tengah
+      berubah_di_luar   yang berubah di seluruh data selagi alat berjalan, bukan oleh alat ini
+      tertinggal        semua yang belum berbentuk baru sesudah jalan ini, beserta sebabnya"""
     if not backup_ok:
         raise ValueError("Cadangkan dulu datanya, lalu jalankan dengan --backup-ok.")
     from services import product_variant_service as pvs
@@ -829,7 +834,7 @@ async def terapkan(artikel_ids: Optional[List[str]] = None, *, backup_ok: bool, 
     batch = new_id("vpm")
     m = await _muat_master()
     r = await susun_rencana(artikel_ids, m)
-    out: Dict[str, Any] = {"batch": batch, "database": db.name, "langkah": langkah, "dipindahkan": [], "dilewati": [], "gagal": [], "beda": [], "dibalik": []}
+    out: Dict[str, Any] = {"batch": batch, "database": db.name, "langkah": langkah, "dipindahkan": [], "dilewati": [], "kembali": [], "gagal": []}
     sebelum = await hitungan()
     for a in r["artikel"]:
         if a["masalah"] and not a["terhenti"]:
@@ -839,21 +844,12 @@ async def terapkan(artikel_ids: Optional[List[str]] = None, *, backup_ok: bool, 
             h = await pindahkan(a["id"], langkah=langkah, batch=batch, aktor=aktor, ambil_alih=ambil_alih, m=m)
             out["dilewati" if h.get("dilewati") else "dipindahkan"].append(h if not h.get("dilewati") else {**h, "sebab": h["dilewati"]})
         except BedaHitungan as exc:
-            out["gagal"].append({"id": a["id"], "nama": a["nama"], "sebab": str(exc)})
-            out["beda"].append(str(exc))
-            break
+            out["kembali"].append({"id": a["id"], "nama": a["nama"], "kode": a["kode"], "sebab": str(exc)})
         except Exception as exc:  # noqa: BLE001 — satu artikel gagal tidak menghentikan yang lain; tercatat dan bisa diulang
             d = getattr(exc, "detail", None)
-            out["gagal"].append({"id": a["id"], "nama": a["nama"], "sebab": str((d.get("message") if isinstance(d, dict) else d) or exc)[:500]})
-    if not out["beda"]:
-        out["beda"] = bandingkan(sebelum, await hitungan())
-    if out["beda"]:
-        for h in reversed(out["dipindahkan"]):
-            try:
-                await balikkan(h["id"], backup_ok=True, langkah=langkah, aktor=aktor, batch=batch)
-                out["dibalik"].append(h["id"])
-            except Exception as exc:  # noqa: BLE001 — sisanya tetap dibalik; yang gagal dilaporkan
-                out["gagal"].append({"id": h["id"], "nama": h["nama"], "sebab": f"tidak bisa dibalik: {getattr(exc, 'detail', exc)}"})
+            out["gagal"].append({"id": a["id"], "nama": a["nama"], "kode": a["kode"], "sebab": str((d.get("message") if isinstance(d, dict) else d) or exc)[:500]})
+    out["berubah_di_luar"] = bandingkan(sebelum, await hitungan())
+    out["tertinggal"] = [*out["kembali"], *out["gagal"], *(x for x in out["dilewati"] if x["sebab"] != "sudah selesai")]
     await vps.tandai_keadaan()
-    out["ringkasan"] = {k: len(out[k]) for k in ("dipindahkan", "dilewati", "gagal", "beda", "dibalik")}
+    out["ringkasan"] = {k: len(out[k]) for k in ("dipindahkan", "dilewati", "kembali", "gagal", "tertinggal")}
     return out
