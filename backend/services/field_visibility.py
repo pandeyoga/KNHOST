@@ -117,8 +117,7 @@ async def pelaku_boleh_lihat(atribut: str) -> bool:
 # Kode format baru `KF-WV26000001-L-ABC-002-A` / `…-002-B` (kode lama tanpa akhiran = A) disamarkan
 # `kode_produk_service.samarkan_teks` (asal •, pemasok •••, grade selalu -••).
 _SKU_RE = re.compile(r"\b([A-Z0-9]{9})-([A-Z])-([A-Z0-9]{4})-([A-Z0-9]{2})-([A-Z0-9]{2})-([A-Z0-9]{2})\b")
-_NAME_KEYS = ("name", "product_name", "variant_name", "variant", "display_name", "label", "title", "item_name", "description",
-              "to_product_name")   # VP-3 — barang pengganti di Ubah pesanan
+_NAME_KEYS = ("name", "product_name", "variant_name", "variant", "display_name", "label", "title", "item_name", "description")
 
 
 def _mask_sku(text: str, hidden: Set[str]) -> str:
@@ -182,7 +181,7 @@ def _id_barang(data: Any) -> Set[str]:
     while antre:
         o = antre.pop()
         if isinstance(o, dict) and _konteks_barang(o):
-            out.update((str(o.get("product_id") or o.get("id") or ""), str(o.get("to_product_id") or "")))
+            out.add(str(o.get("product_id") or o.get("id") or ""))
         if isinstance(o, (dict, list)):
             antre.extend(v for v in (o.values() if isinstance(o, dict) else o) if isinstance(v, (dict, list)))
     return out - {""}
@@ -329,7 +328,7 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
                 str(o.get("id", "")).startswith("ptpl")
             grade: Set[str] = set()
             if product_ctx and "grade" in hidden:
-                grade = {g for g in (_grade_of(o), *(_PG.get(str(i or ""), "") for i in (o.get("product_id") or o.get("id"), o.get("to_product_id")))) if g}
+                grade = {g for g in (_grade_of(o), _PG.get(str(o.get("product_id") or o.get("id") or ""), "")) if g}
                 for k, v in o.items():   # grade dari segmen SKU (roll ber-grade beda dari nama produk)
                     if "sku" in k and isinstance(v, str):
                         g_sku = _grade_sku(v)

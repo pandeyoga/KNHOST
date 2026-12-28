@@ -38,9 +38,9 @@ export function barisIsian(it) {
       ubah: b.purchase_mode !== "roll", jumlah: true, nilai: teksBaku(b[k]) })) })) };
 }
 
-/** VP-3, G1-D — pesanan dari HP yang ditolak karena satu versi warna atau satu lot tidak cukup: pertanyaannya dijawab di antrean, tidak perlu
- *  membuat pesanannya lagi. "" = penolakannya bukan pertanyaan. */
-const TANYA = { VERSI_TIDAK_CUKUP: "versi", VERSI_CAMPUR: "versi", SINGLE_LOT_NOT_ENOUGH: "lot", LOT_NEEDS_APPROVAL: "lot" };
+/** VP-3 — pesanan dari HP yang ditolak karena satu versi warna tidak cukup: pertanyaannya dijawab di antrean, tidak perlu membuat pesanannya
+ *  lagi. "" = penolakannya bukan pertanyaan. */
+const TANYA = { VERSI_TIDAK_CUKUP: "versi", VERSI_CAMPUR: "versi" };
 export const pertanyaan = (it) => (it.galat?.opsi?.length ? TANYA[it.galat.kode] || "" : "");
 export const jawab = (isi, jenis, { key, approved_by: nama = "" }) => ({ ...isi, data: { ...isi.data, [`${jenis}_choice`]: key,
   [`${jenis}_approval`]: key === "approved_mix" ? { approved_by: nama.trim() } : null } });

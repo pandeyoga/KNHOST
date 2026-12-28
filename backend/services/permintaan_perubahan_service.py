@@ -49,6 +49,7 @@ from services import pesanan_ganti_kota as ganti_kota
 from services import pintu_status
 from services import so_override_service as mesin
 from services.config_service import compute_order_pricing, get_effective_settings
+from services.field_visibility import nama_warna
 from services.harga_pesanan import alasan_harga_akhir_nol
 from services.kota import daftar_kota, kunci_kota, nama_kota
 from services.pesanan_tuntas import kunci_pesanan
@@ -436,6 +437,9 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
         else:
             it = await _barang(order, items + baru, a, actor, izin["price"])
         await versi_warna.tandai_baris([it])   # VP-3 — dua versi bernama sama: dampak dan riwayatnya menyebut versinya
+        if it.get("versi_warna"):    # nama penggantinya tidak ikut disaring untuk yang tidak melihat mutu, jadi ditulis tanpa mutu
+            p = await db.products.find_one({"id": it["product_id"]}, {"_id": 0}) or {}
+            it["_nama_versi"] = nama_baris({**it, "product_name": nama_warna(p)})
         baru.append(it)
         asal = lama.get(it["_ganti_dari"])
         if asal:
@@ -524,7 +528,7 @@ def _rincian(lama: Dict[str, Any], hasil: Dict[str, Any], qty_plan: Dict[str, An
         aksi = ("tambah" if not a else "hapus" if not b else "ubah" if not g else
                 "ganti" if sama and g["_setara"] else "ganti_nilai")
         out.append({"product_id": pid, "product_name": nama_baris(a or b or {}) or pid, "action": aksi,
-                    **({"to_product_id": g["product_id"], "to_product_name": nama_baris(g)} if g else {}),
+                    **({"to_product_id": g["product_id"], "to_product_name": g.get("_nama_versi") or g["product_name"]} if g else {}),
                     "before": s, "after": t,
                     "delta": round((t or {}).get("line_total", 0) - (s or {}).get("line_total", 0), 2)})
     return out
