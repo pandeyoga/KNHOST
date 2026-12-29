@@ -2,13 +2,14 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import DeliveryDetailModal from "../DeliveryDetailModal";
-import DispatchDashboard from "../DispatchDashboard";
 import HistoryPanel from "../HistoryPanel";
+import PerjalananRinci from "../rencana/PerjalananRinci";
 
 jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: jest.fn(), post: jest.fn(), put: jest.fn() }, rememberDocEntities: () => {}, docEntityOf: () => "" }));
 jest.mock("../DeliveryPhoto", () => () => null);
 jest.mock("../PositionMap", () => () => null);
 jest.mock("../ManifestPanel", () => () => null);
+jest.mock("../../kerja/Obrolan", () => () => null);
 jest.mock("../../../components/ExportMenu", () => () => null);
 const axios = require("../../../services/apiClient").default;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -52,11 +53,15 @@ test("rincian ekspedisi: biaya yang tidak dikirim server tidak ditulis seolah no
   expect(q("logistics-val-shipping_cost").textContent).toMatch(/90\.000/);
 });
 
-test("dasbor: serah terima hanya ditawarkan pada kiriman yang boleh diurus", async () => {
-  const ambil = (id, boleh) => ({ ...KIRIM, id, mode: "self_pickup", status: "prepared", boleh_diurus: boleh });
-  jawab["/logistics/dashboard"] = { counts: {}, by_mode: {}, by_mode_active: {}, total: 2, late: 0, kpi: {}, active: [ambil("a", false), ambil("b", true)], unassigned: [], recent: [], fleet: { vehicle_summary: {}, driver_summary: {}, vehicles: [], drivers: [] } };
-  await pasang(<DispatchDashboard params={{}} refreshKey={0} canManage={false} canUpdate onOpen={() => {}} onCreate={() => {}} onGotoList={() => {}} onGotoFleet={() => {}} />);
-  expect(q("dispatch-row-a")).not.toBeNull(); expect(q("dispatch-handover-a")).toBeNull(); expect(q("dispatch-handover-b").textContent).toBe("Serah terima");
+test("pengirimannya sendiri: sopir melihat isinya, tetapi tidak menekan Berangkat atau menyerahkan dengan kode", async () => {
+  const p = { id: "p1", number: "JLN-1", status: "disusun", mode: "own_fleet", tanggal: "2030-01-02", photos: [{ id: "f1" }], pengiriman: [], jemput: [], tombol: { aksi: "berangkat", label: "Berangkat", boleh: true, sebab: "" },
+    muatan: [{ id: "m1", urut: 1, order_number: "SO-1", customer_name: "Toko Maju", barang: [], surat_jalan: [], rolls: [], surat: { nomor: "SJ-1", berlaku: false, roll: 2, jumlah: [] } }] };
+  for (const [role, ada] of [["driver", false], ["warehouse", true]]) {
+    jawab["/logistics/perjalanan/p1"] = p;
+    await pasang(<PerjalananRinci id="p1" currentUser={{ ...SOPIR, role }} canUpdate onClose={() => {}} />);
+    expect(q("rinci-surat-1").textContent).toContain("SJ-1"); expect(Boolean(q("perjalanan-berangkat"))).toBe(ada);
+    act(() => root.unmount()); document.body.innerHTML = "";
+  }
 });
 
 test("riwayat: biaya ekspedisi tidak tampil bagi yang tidak berhak melihatnya", async () => {

@@ -48,7 +48,9 @@ const RANCANGAN = {
   kelompok: [["gudang", "Pekerjaan gudang"], ["mutu", "Retur dan mutu"], ["stok", "Stok"]],
   ringkasan: { url: "/wms/hp/ringkas", izin: [["wms", "view"]],
     topik: ["wms", "inbound", "transfers", "cycle-count", "putaway-orders", "repair-orders", "logistics", "goods-receipts", "todo"] },
-  lencana: { inbound: "inbound", outbound: "outbound" },
+  lencana: { inbound: "inbound", outbound: "outbound", pengiriman: "pengiriman" },
+  // Petugas yang hanya bekerja di gedung Transit tidak punya picking list; barang keluarnya di Pengiriman.
+  tukarTab: (ringkas) => (ringkas?.di_transit ? { dari: "outbound", ke: "pengiriman" } : null),
 };
 
 export default function MobileWarehouseApp(props) {

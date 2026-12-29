@@ -1,9 +1,8 @@
 // G1-E (SJ-1 + SJ-2) — Surat Jalan per muatan di layar (keputusan pemilik §O13: satu SJ = SO × gudang × truk, nomor
 // mandiri + "Pengiriman ke-n", packing list = lampiran SJ, cetakan HTML lama dipensiunkan).
 //  (a) Rincian pesanan: satu baris per nomor SJ + bar cetak jenis `shipment` per kepala nomor; tanpa `wms.view` tidak dimuat.
-//  (b) Ambil & Kirim: dua barang siap → aksi utama "Kirim satu muatan" (satu nomor SJ, `dispatch-batch`).
-//  (c) Logistik: Buat Pengiriman memilih per nomor SJ (semua `shipment_ids`), sopir melihat nomor SJ unik, manifest dicetak
-//      sebagai dokumen resmi (`delivery_manifest`).
+//  (b) Satu surat jalan per kiriman dibuat di Pengiriman, Siap dimuat (`logistics/__tests__/gbG4ALogistik.test.js`).
+//  (c) Logistik: sopir melihat nomor SJ unik, manifest dicetak sebagai dokumen resmi (`delivery_manifest`).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -27,16 +26,9 @@ jest.mock("../../components/KNSelect", () => {
 });
 jest.mock("../documents/DocumentActionsBar", () => (p) => (
   <span data-testid={`dab-${p.docType}-${p.sourceId}`} data-number={p.number} data-label={p.label} />));
-jest.mock("../wms/SampleCutPanel", () => () => null);
-jest.mock("../wms/PickListPanel", () => () => null);
-jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);
 jest.mock("../../utils/feedback", () => ({ notifySuccess: jest.fn(), notifyError: jest.fn() }));
-const mockConfirm = jest.fn();
-jest.mock("../../services/confirmService", () => ({ askConfirm: (...a) => mockConfirm(...a) }));
 
 import SuratJalanMuatanList from "../logistics/SuratJalanMuatanList";
-import OutboundScanInterface from "../wms/OutboundScanInterface";
-import DeliveryCreateModal from "../logistics/DeliveryCreateModal";
 import DriverTodayPanel from "../logistics/DriverTodayPanel";
 import ManifestPanel from "../logistics/ManifestPanel";
 import { uniqueNos } from "../logistics/logisticsApi";
@@ -62,8 +54,7 @@ afterEach(async () => {
   roots = []; document.body.innerHTML = "";
 });
 beforeEach(() => {
-  mockGet.mockReset(); mockPost.mockReset(); mockConfirm.mockReset();
-  mockConfirm.mockResolvedValue(true);
+  mockGet.mockReset(); mockPost.mockReset();
 });
 
 const LOADS = [
@@ -96,55 +87,6 @@ test("(a) tanpa izin wms.view daftar SJ tidak dimuat; galat tidak ditelan menjad
   await mount(<SuratJalanMuatanList orderId="so1" currentUser={{ permissions: { wms: ["view"] } }} testId="sj2" />);
   expect(teks(q("sj2-error"))).toContain("Server sibuk");
   expect(q("sj2-empty")).toBeNull();
-});
-
-test("(b) Ambil & Kirim: dua barang siap → Kirim, lalu Kirim 2 roll memanggil kirim per muatan (satu Surat Jalan)", async () => {
-  const base = { order_id: "so1", order_number: "KSC/SO-1", status: "packing", warehouse_id: "wh1",
-    warehouse_name: "Gudang Soreang", entity_id: "ent_ksc", unit: "yard", customer_name: "Toko P", shipped_qty: 0 };
-  const TASKS = [{ ...base, id: "t1", product_id: "p1", product_name: "Satin", sku: "S1", quantity: 200, picked_qty: 200 },
-    { ...base, id: "t2", product_id: "p2", product_name: "Katun", sku: "K1", quantity: 100, picked_qty: 100 }];
-  mockGet.mockImplementation((url) => {
-    if (url.startsWith("/api/outbound/tasks")) return Promise.resolve({ data: TASKS });
-    // PP-03 (A08): isi suratnya = roll yang tampil, bukan jumlah tugas yang siap
-    if (url.endsWith("/loading-check")) return Promise.resolve({ data: { sumber: "semua", perjalanan_id: "pj1", truk: [{ perjalanan_id: "pj1", number: "JLN-1", armada: "D 1 AA" }], calon: [], jatah: {}, sj_terbit: [],
-      rolls: [{ id: "r1", roll_no: "RL-1", product_id: "p1", panjang: 200, satuan: "yard" }, { id: "r2", roll_no: "RL-2", product_id: "p2", panjang: 100, satuan: "yard" }] } });
-    return Promise.resolve({ data: url.includes("saved-views") ? [] : {} });
-  });
-  mockPost.mockResolvedValue({ data: { shipment_no: "KSC/SJ-00103", lines: 2, qty: 300, unit: "yard",
-    shipments: [{ id: "shp_c1", shipment_no: "KSC/SJ-00103" }] } });
-  await mount(<OutboundScanInterface user={{ permissions: {} }} />);
-  await act(async () => { q("outbound-task-t1").click(); });
-  await tick();
-  await act(async () => { q("kirim-t1").click(); });      // PP-03: jendela Kirim menampilkan rollnya, jadi tidak ada pertanyaan kedua
-  await tick();
-  const btn = q("dispatch-batch-t1");
-  expect(teks(btn)).toBe("Kirim 2 roll");
-  expect(btn.className).toContain("primary-button");
-  expect(teks(q("kirim-ringkas"))).toBe("300 yard, satu surat jalan.");
-  await act(async () => { btn.click(); });
-  await tick();
-  expect(mockConfirm).not.toHaveBeenCalled();
-  expect(mockPost).toHaveBeenCalledWith("/api/outbound/so/so1/dispatch-batch", { roll_ids: ["r1", "r2"] }, { params: { warehouse_id: "wh1", perjalanan_id: "pj1" } });
-});
-
-
-test("(c) Buat Pengiriman: satu baris per nomor SJ, memilihnya mengirim SEMUA baris barang nomor itu", async () => {
-  const ROWS = [{ id: "shp_b1", shipment_no: "KSC/SJ-00102", shipment_ids: ["shp_b1", "shp_b2"], lines: 2,
-    order_id: "so1", order_number: "KSC/SO-1", customer_name: "Toko P", product_name: "Kain Satin + 1 barang lain",
-    qty: 200, unit: "yard", fulfillment_method: "kirim", warehouse_id: "wh1" }];
-  mockGet.mockImplementation((url) => Promise.resolve({
-    data: url.includes("/shipments/unassigned") ? ROWS : { vehicles: [], drivers: [] } }));
-  mockPost.mockResolvedValue({ data: { id: "lgs9" } });
-  const onCreated = jest.fn();
-  await mount(<DeliveryCreateModal params={{}} onClose={() => {}} onCreated={onCreated} preselectShipmentId="shp_b2" />);
-  const row = q("logistics-ship-shp_b1");
-  expect(teks(row)).toContain("KSC/SJ-00102");
-  expect(teks(row)).toContain("2 barang");
-  expect(row.querySelector("input").checked).toBe(true);     // dibuka dari baris ke-2 → seluruh nomor SJ terpilih
-  await act(async () => { q("logistics-courier").dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { q("logistics-create-submit").click(); });
-  await tick();
-  expect(mockPost.mock.calls[0][1].shipment_ids).toEqual(["shp_b1", "shp_b2"]);
 });
 
 test("(c) sopir melihat nomor SJ unik; manifest dicetak sebagai dokumen resmi", async () => {
@@ -183,15 +125,4 @@ test("(a) Perjalanan Pesanan: satu baris per nomor SJ dengan Pengiriman ke-n", a
   expect(blok).toContain("Kain Satin + 1 barang lain · 300 yard + 20 kg · 3 roll");
   expect(blok).toContain("KSC/SJ-00102 · Pengiriman ke-2");
   expect(blok).toContain("200 yard · 2 roll · kiriman sebagian");
-});
-
-test("(c) dua SJ satu pesanan dari gudang yang sama di satu kendaraan → diberi tahu (tidak ditolak)", async () => {
-  const r = (id, no) => ({ id, shipment_no: no, shipment_ids: [id], lines: 1, order_id: "so1", order_number: "KSC/SO-1",
-    customer_name: "Toko P", product_name: "Kain", qty: 100, unit: "yard", fulfillment_method: "kirim", warehouse_id: "wh1" });
-  mockGet.mockImplementation((url) => Promise.resolve({
-    data: url.includes("/shipments/unassigned") ? [r("s1", "SJ-1"), r("s2", "SJ-2")] : { vehicles: [], drivers: [] } }));
-  await mount(<DeliveryCreateModal params={{}} onClose={() => {}} onCreated={() => {}} preselectShipmentId="s1" />);
-  expect(q("logistics-split-so-notice")).toBeNull();
-  await act(async () => { q("logistics-ship-s2").querySelector("input").click(); });
-  expect(teks(q("logistics-split-so-notice"))).toContain("KSC/SO-1");
 });

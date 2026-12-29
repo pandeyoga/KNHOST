@@ -60,8 +60,8 @@ export function useMuat(url, { params, topik = null, saring = null, bertahap = 0
       return null;
     } finally { turn.end(); }
   }, [url, kunci, bertahap, cara, nPotong]);   // eslint-disable-line react-hooks/exhaustive-deps
-  // Jawaban tombol yang sudah berisi keadaan terbaru: dipasang langsung, tidak diambil lagi.
-  const ganti = useCallback((data) => setIsi((x) => ({ ...x, data, galat: null })), []);
+  // Jawaban tombol yang sudah berisi keadaan terbaru: dipasang langsung. Muat ulang diam yang membaca sebelum tombolnya ditekan dibuang.
+  const ganti = useCallback((data) => { giliran.dropQuiet(); setIsi((x) => ({ ...x, data, galat: null })); }, [giliran]);
   const alamatLalu = useRef("");
   const [menambah, setMenambah] = useState(false);
   useEffect(() => {

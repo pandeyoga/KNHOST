@@ -27,7 +27,7 @@ import useViewPreset from "../../../hooks/useViewPreset";
 import { useMuat, useTunda } from "../../mobile/bersama/bagian";
 import SaringanKerja, { useSaringanKerja } from "../SaringanKerja";
 import DaftarBawaan, { useBawaan } from "../alur/Bawaan";
-import { TOPIK_PL, kunciPl, nadaPl, sudahRoll } from "../alur/alurKirim";
+import { TOPIK_PL, barisPl, kunciPl, nadaPl, sudahRoll } from "../alur/alurKirim";
 import PickingListRinci from "./PickingListRinci";
 import { PitaBelumTurun } from "./TahanKirim";
 
@@ -37,11 +37,11 @@ const SEKALI = 40;
 const BAWAAN_TAMPILAN = { filters: {}, sort: null, columns: [], mode: "" };
 
 /** Satu picking list di daftar kiri. */
-function BarisPl({ p, aktif, onPilih }) {
+function BarisPl({ p, aktif, segar, onPilih }) {
   const sudah = sudahRoll(p.roll);
   return (
     <button type="button" aria-current={aktif || undefined} onClick={onPilih} data-testid={`pl-${p.warehouse_id}-${p.order_id}${p.kiriman_ke ? `-${p.kiriman_ke}` : ""}`}
-      className={`kn-baris-peta !block !py-2.5 ${aktif ? "row-focus" : ""}`}>
+      className={`kn-baris-peta !block !py-2.5 ${aktif ? "row-focus" : ""} ${segar}`}>
       <span className="flex items-start justify-between gap-2"><b className="min-w-0 break-words text-fs-14">{p.customer_name || p.order_number}</b><StatusBadge tone={nadaPl(p)} label={p.terhenti ? "Menunggu keputusan" : p.tahan ? "Ditahan" : p.status_label} /></span>
       <span className="block text-fs-13 text-kn-text-2">{[p.order_number, p.kiriman_ke ? `kiriman ${p.kiriman_ke}` : "", p.entity_name].filter(Boolean).join(", ")}</span>
       <span className={`block text-fs-13 ${p.terlambat ? "font-semibold text-kn-danger-text" : "text-kn-text-2"}`}>{[p.tanggal ? `${p.cara === "ambil" ? "Diambil" : "Kirim"} ${formatDateId(p.tanggal, "EEE, d MMM")}` : "Tanggal belum ditentukan", p.terlambat && "terlambat", p.cara === "ambil" ? "ambil sendiri" : p.kurir].filter(Boolean).join(", ")}</span>
@@ -52,12 +52,12 @@ function BarisPl({ p, aktif, onPilih }) {
 }
 
 /** Kelompok satu gudang. Tidak pernah dicampur dengan gudang lain. */
-function KelompokGudang({ g, pilih, onPilih }) {
+function KelompokGudang({ g, pilih, segar, onPilih }) {
   const [tampil, setTampil] = useState(SEKALI);
   return (
     <section className="section-card !overflow-clip" data-testid={`pl-gudang-${g.warehouse_id}`} aria-label={g.gudang}>
       <div className="section-head"><h2 className="min-w-0">{g.gudang}{g.jalur?.cara === "transit" && <span className="block text-fs-12 font-normal text-kn-text-2">Dibawa ke {gudangDekat(g.jalur.transit_nama, g.gudang)}</span>}</h2><span className="shrink-0 text-fs-13 font-normal text-kn-text-2">{g.picking_list.length} picking list</span></div>
-      {g.picking_list.slice(0, tampil).map((p) => <BarisPl key={kunciPl(p)} p={p} aktif={kunciPl(p) === pilih} onPilih={() => onPilih(p)} />)}
+      {g.picking_list.slice(0, tampil).map((p) => <BarisPl key={kunciPl(p)} p={p} aktif={kunciPl(p) === pilih} segar={segar(kunciPl(p))} onPilih={() => onPilih(p)} />)}
       {g.picking_list.length > tampil && <div className="p-2 text-center"><Button jenis="teks" kecil onClick={() => setTampil((n) => n + SEKALI)}>Tampilkan lagi, masih ada {g.picking_list.length - tampil}</Button></div>}
     </section>
   );
@@ -73,7 +73,7 @@ export default function BarangKeluar({ user, focusTaskId = "", onFocusConsumed }
   const cari = useTunda(q.trim());
   const selesai = tab === "selesai";
   const params = useMemo(() => Object.fromEntries(Object.entries({ status: selesai ? "selesai" : status, cari, gudang, ...(selesai ? {} : kerja.param) }).filter(([, v]) => v)), [selesai, status, cari, gudang, kerja.param]);
-  const daftar = useMuat("/picking-list", { params, topik: TOPIK_PL });
+  const daftar = useMuat("/picking-list", { params, topik: TOPIK_PL, saring: barisPl });
   const bawaan = useBawaan("keluar", { cari: tab === "bawaan" ? cari : "", gudang });
   // Yang rollnya sudah dibawa semua pindah ke tab Dibawa ke Transit.
   const kelompok = useMemo(() => (daftar.data?.gudang || []).map((g) => ({ ...g, picking_list: g.picking_list.filter((p) => p.status !== "dibawa") })), [daftar.data]);
@@ -120,7 +120,7 @@ export default function BarangKeluar({ user, focusTaskId = "", onFocusConsumed }
             daftar={daftar.memuat || (daftar.galat && !daftar.data) || !jumlah ? (
               <section className="section-card p-3.5"><EmptyState kind={listStateKind({ loading: daftar.memuat, error: daftar.data ? null : daftar.galat, filtered: saring })} what="picking list" error={daftar.galat} onRetry={() => daftar.muat()} onReset={kosongkan}
                 {...(!daftar.memuat && !daftar.galat && !saring ? { title: selesai ? "Belum ada picking list yang selesai." : "Tidak ada barang yang perlu diambil." } : {})} testId="pl-kosong" /></section>
-            ) : <div className="grid gap-3">{kelompok.filter((g) => g.picking_list.length).map((g) => <KelompokGudang key={g.warehouse_id} g={g} pilih={kunci} onPilih={setPilih} />)}</div>}
+            ) : <div className="grid gap-3">{kelompok.filter((g) => g.picking_list.length).map((g) => <KelompokGudang key={g.warehouse_id} g={g} pilih={kunci} segar={daftar.segar} onPilih={setPilih} />)}</div>}
             rincian={kini ? <PickingListRinci key={kunci} baris={kini} user={user} onBerubah={segar} onLihatBawaan={() => pindah("bawaan")} />
               : <div className="p-3.5"><EmptyState compact icon={MousePointerClick} title="Pilih picking list di sebelah kiri." testId="pl-belum-pilih" /></div>} />
         </>)}

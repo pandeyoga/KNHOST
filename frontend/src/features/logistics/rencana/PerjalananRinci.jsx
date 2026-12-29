@@ -196,7 +196,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
       {cek && <DetailPopup open onClose={() => { setCek(null); muat(); }} title={`Cek muat ${cek.order_number}`} subtitle={[p.number, cek.customer_name].join(", ")} testId="rinci-cek-muat" maxWidth="max-w-3xl">
         <LoadingCheckPanel orderId={cek.order_id} warehouseId={p.warehouse_id} rencanaId={cek.rencana_id} perjalananId={p.id} onStatus={() => {}} /></DetailPopup>}
       {ongkir && <OngkirForm sumber={{ jenis: "perjalanan", id: p.id, number: p.number }} onClose={() => setOngkir(false)} onSaved={() => setOngkir(false)} />}
-      {ulang && <PerjalananForm kiriman={[{ ...ulang, keadaan: "gagal", baris: ulang.semua_barang || ulang.barang }]} alasanAwal={`Kirim ulang: ${ulang.hasil.alasan || "gagal kirim"}`}
+      {ulang && <PerjalananForm kiriman={[{ ...ulang, keadaan: "gagal", baris: ulang.semua_barang || ulang.barang }]} gudangId={p.warehouse_id} alasanAwal={`Kirim ulang: ${ulang.hasil.alasan || "gagal kirim"}`}
         onClose={() => setUlang(null)} onSaved={() => { setUlang(null); muat(); onChanged?.(); }} />}
       {ubah && <PerjalananForm perjalanan={p} onClose={() => setUbah(false)} onSaved={() => { setUbah(false); muat(); onChanged?.(); }} />}
     </DetailPopup>

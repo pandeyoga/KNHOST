@@ -12,10 +12,10 @@ import { siapDimuat } from "./rencanaApi";
 
 const asalMuatan = (p) => (p.muatan || []).map((m) => keMuatan({ ...m, muatan_id: m.id, surat_lama: m.surat?.lama ? m.surat.nomor : "", baris: m.semua_barang || m.barang }));
 
-export default function PerjalananForm({ kiriman = [], perjalanan: p = null, alasanAwal = "", onClose, onSaved }) {
+export default function PerjalananForm({ kiriman = [], perjalanan: p = null, gudangId = "", alasanAwal = "", onClose, onSaved }) {
   const [muatan, setMuatan] = useState(() => (p ? asalMuatan(p) : kiriman.map((k) => keMuatan(k, []))));
   const [siap, setSiap] = useState([]);        // kiriman lain di tempat muat yang sama, dan roll yang menyusul untuk kiriman di pengiriman ini
-  const s = usePengiriman({ muatan, setMuatan, perjalanan: p, alasanAwal, onSaved });
+  const s = usePengiriman({ muatan, setMuatan, perjalanan: p, gudangId, alasanAwal, onSaved });
   useEffect(() => {
     if (!p?.warehouse_id || p.mode === "diambil") return undefined;
     let hidup = true;

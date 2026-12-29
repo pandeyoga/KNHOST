@@ -23,6 +23,9 @@ export const batalBawaan = (id, alasan) => isi(axios.post(`${API}/bawaan/${id}/b
 export const bawaanKembali = (id, data) => isi(axios.post(`${API}/bawaan/${id}/kembali`, data));
 export const mintaIzinKirim = (k, gudang) => isi(axios.post(`${API}/logistics/siap-dimuat/minta-izin`, { order_id: k.order_id, rencana_id: k.rencana_id || "", warehouse_id: gudang }));
 
+/** Jawaban `/picking-list` + `items` (semua barisnya, ber-`id`), supaya picking list yang baru datang disorot seperti daftar lain. */
+export const barisPl = (d) => ({ ...d, items: (d?.gudang || []).flatMap((g) => g.picking_list.map((p) => ({ ...p, id: kunciPl(p) }))) });
+
 export const kodeGalat = (e) => e?.response?.data?.detail?.code || "";
 
 const NADA_PL = { belum_diambil: "neutral", sebagian: "info", diambil: "success", dibawa: "info", selesai: "success" };

@@ -73,16 +73,16 @@ export default function DaftarBawaan({ bawaan, hp = false, onBerubah, saring = f
     // Masih dibawa tetapi ada roll yang tidak ditemukan Transit: rollnya bisa ternyata masih di gudang ini.
     if (boleh && pulang && b.status === "dibawa" && b.aksi?.kembali) return <Button kecil={!hp} className={kelas} disabled={Boolean(a.sibuk)} onClick={() => a.setBeda({ b, pulang })} testId={`${testId}-beda-${b.id}`}>Rollnya ada di sini</Button>;
     if (!boleh || !(pulang ? b.aksi?.kembali : b.aksi?.tiba)) return !hp && boleh && b.aksi?.batal ? <RowMenu label={`Aksi lain ${b.kode}`} testId={`${testId}-menu-${b.id}`} items={[{ key: "batal", label: "Batalkan, bawa pulang", icon: RotateCcw, onClick: () => a.batal(b) }]} /> : null;
-    return (
-      <span className={`inline-flex items-center gap-2 ${hp ? "w-full" : ""}`}>
-        <Button kecil={!hp} jenis="utama" className={`${kelas} ${hp ? "flex-1" : ""}`} icon={Check} sibuk={a.sibuk === b.id} disabled={Boolean(a.sibuk)} onClick={() => a.jalan(b, pulang)} testId={`${testId}-tiba-${b.id}`}>{b.roll.di_jalan} roll {pulang ? "sudah kembali" : "sudah tiba"}</Button>
-        <Button kecil={!hp} className={`${kelas} ${hp ? "flex-1" : ""}`} disabled={Boolean(a.sibuk)} onClick={() => a.setBeda({ b, pulang })} testId={`${testId}-beda-${b.id}`}>Jumlahnya beda</Button>
-      </span>);
+    const dua = (<>
+        <Button kecil={!hp} jenis="utama" className={kelas} icon={Check} sibuk={a.sibuk === b.id} disabled={Boolean(a.sibuk)} onClick={() => a.jalan(b, pulang)} testId={`${testId}-tiba-${b.id}`}>{b.roll.di_jalan} roll {pulang ? "sudah kembali" : "sudah tiba"}</Button>
+        <Button kecil={!hp} className={kelas} disabled={Boolean(a.sibuk)} onClick={() => a.setBeda({ b, pulang })} testId={`${testId}-beda-${b.id}`}>Jumlahnya beda</Button>
+      </>);
+    return hp ? dua : <span className="inline-flex items-center gap-2">{dua}</span>;      // di HP kartunya yang mengatur barisnya
   };
   const lencana = (b) => <StatusBadge tone={NADA[b.status]} icon={b.status === "selesai" ? "check" : "truck"} label={b.status_label} testId={`${testId}-status-${b.id}`} />;
   const kosong = arah === "masuk" ? "Tidak ada barang yang sedang dibawa ke sini." : "Tidak ada barang yang sedang dibawa.";
   return (
-    <div className="grid gap-2" data-testid={testId}>
+    <div className="grid grid-cols-1 gap-2" data-testid={testId}>
       <ErrorNotice message={a.galat} onDismiss={() => a.setGalat("")} testId={`${testId}-galat`} />
       {hp ? (
         <Keadaan muat={muat} apa="barang yang dibawa" jumlah={baris.length} saring={saring} onReset={onReset} kosong={kosong} testId={`${testId}-daftar`}>

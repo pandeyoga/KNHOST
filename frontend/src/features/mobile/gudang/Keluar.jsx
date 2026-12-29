@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatDateId } from "../../../components/KNDatePicker";
-import { formatQty } from "../../../utils/formatters";
+import { formatDateTime, formatQty } from "../../../utils/formatters";
 import DaftarBawaan, { useBawaan } from "../../wms/alur/Bawaan";
-import { TOPIK_PL, kunciPl, nadaPl, sudahRoll } from "../../wms/alur/alurKirim";
+import { TOPIK_PL, barisPl, kunciPl, nadaPl, sudahRoll } from "../../wms/alur/alurKirim";
 import { BarisBelumTurun, useBelumTurun } from "../../wms/outbound/TahanKirim";   // C5
 import { useSaringanKerja } from "../../wms/SaringanKerja";
 import { LIVE_TOPICS_MOBILE_TASKS, LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
@@ -20,13 +20,16 @@ import { PotongRoll, PotongSample } from "./Potong";
 const angka = (v) => Number(v) || 0;
 const sudahDipotong = (t) => angka(t.picked_qty) - angka(t.shipped_qty) > 0.001;
 
+/** Picking list yang baru sebagian diambil menyebut siapa yang terakhir mengerjakannya, supaya tidak dikerjakan dua orang. */
+export const pengambilTerakhir = (p) => (p.status === "sebagian" && p.terakhir?.oleh ? `Terakhir diambil ${p.terakhir.oleh}, ${formatDateTime(p.terakhir.pada)}` : "");
+
 export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
   const kerja = useSaringanKerja("keluar");
   const [bagian, setBagian] = useState("");
   const [q, setQ] = useState("");
   const [pilih, setPilih] = useState(null);   // { jenis: "ambil"|"sample"|"potong", isi, kode? }
   const cari = useTunda(q.trim());
-  const daftar = useMuat("/picking-list", { params: { ...kerja.param, ...(cari ? { cari } : {}) }, topik: TOPIK_PL });
+  const daftar = useMuat("/picking-list", { params: { ...kerja.param, ...(cari ? { cari } : {}) }, topik: TOPIK_PL, saring: barisPl });
   const contoh = useMuat("/wms/tasks", { params: { jenis: "sample_cut" }, topik: LIVE_TOPICS_MOBILE_TASKS.sample_cut });
   const antrePotong = useMuat("/inventory/pending-cuts", { topik: LIVE_TOPICS_WMS.pickList });
   const bawaan = useBawaan("keluar", { cari });
@@ -87,11 +90,11 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
               <section key={g.warehouse_id} className="space-y-2" aria-label={g.gudang} data-testid={`hp-pl-gudang-${g.warehouse_id}`}>
                 {kelompok.length > 1 && <Judul>{g.gudang}</Judul>}
                 {g.baris.map((p) => (
-                  <KartuKerja key={kunciPl(p)} testId={`hp-pl-${p.warehouse_id}-${p.order_id}${p.kiriman_ke ? `-${p.kiriman_ke}` : ""}`} onBuka={() => setPilih({ jenis: "ambil", isi: p })} pt={p.entity_id}
+                  <KartuKerja key={kunciPl(p)} className={daftar.segar(kunciPl(p))} testId={`hp-pl-${p.warehouse_id}-${p.order_id}${p.kiriman_ke ? `-${p.kiriman_ke}` : ""}`} onBuka={() => setPilih({ jenis: "ambil", isi: p })} pt={p.entity_id}
                     judul={p.customer_name || p.order_number} lencana={<StatusBadge tone={nadaPl(p)} label={p.terhenti ? "Menunggu keputusan" : p.tahan ? "Ditahan" : p.status_label} />}
                     keterangan={[[p.order_number, p.kiriman_ke ? `kiriman ${p.kiriman_ke}` : "", kelompok.length > 1 ? "" : p.gudang].filter(Boolean).join(", "),
                       <span key="t" className={p.terlambat ? "font-semibold text-kn-danger-text" : undefined}>{[p.tanggal ? `${p.cara === "ambil" ? "Diambil" : "Kirim"} ${formatDateId(p.tanggal, "EEE, d MMM")}` : "Tanggal belum ditentukan", p.terlambat && "terlambat", p.cara === "ambil" ? "ambil sendiri" : p.kurir].filter(Boolean).join(", ")}</span>,
-                      p.menunggu_potong && "Menunggu dipotong", p.tahan?.kalimat]}>
+                      p.menunggu_potong && "Menunggu dipotong", pengambilTerakhir(p), p.tahan?.kalimat]}>
                     {!p.menunggu_potong && <Kemajuan sudah={sudahRoll(p.roll)} total={p.roll.total} satuan="roll" testId={`hp-pl-kemajuan-${p.order_id}`} />}
                   </KartuKerja>))}
               </section>))}

@@ -8,12 +8,12 @@ import TransferManagement from "../TransferManagement";
 import PutawayOrdersPanel from "../PutawayOrdersPanel";
 import OutboundView from "../OutboundView";
 import LoadingCheckPanel from "../LoadingCheckPanel";
-import PickListPanel from "../PickListPanel";
 import StokBertab from "../__bantuUji__/stokBertab";
 import CycleCount from "../../inventory/CycleCount";
 import MobileWarehouseApp from "../../mobile/MobileWarehouseApp";
 import MobileOpsApp from "../../mobile/MobileOpsApp";
 import InitialRegistration from "../../inventory/registration/InitialRegistration";
+import { setAccessContext } from "../../../config/roles";
 import { liveClient } from "../../../services/live/liveClient";
 
 const mockGet = jest.fn();
@@ -53,7 +53,7 @@ jest.mock("../../mobile/MobileShell", () => ({ tabs, tab }) => {
   return <div data-testid="stub-shell">{t.render({ setTab: () => {} })}</div>;
 });
 jest.mock("../../mobile/MobileTaskActions", () => ({
-  InboundActions: () => null, OutboundActions: () => null, SampleCutActions: () => null,
+  InboundActions: () => null,
   printSampleLabel: () => {}, printInboundRollLabels: () => {}, reprintRollLabel: () => {},
 }));
 jest.mock("../../../components/LocationScopeBar", () => () => null);
@@ -111,10 +111,6 @@ const ketik = async (el, nilai) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, nilai);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
-};
-const enter = async (el) => {
-  await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-  await flush();
 };
 /** Pemuat layar mana pun: EmptyState "memuat", ikon berputar, atau penanda `*-loading`. */
 const adaPemuat = (host) => host.querySelector('[data-kind="loading"], .animate-spin, [data-testid$="-loading"]');
@@ -250,104 +246,67 @@ describe("PutawayOrdersPanel", () => {
   });
 });
 
-describe("Barang Keluar (OutboundView › OutboundScanInterface)", () => {
-  const tugas = (id, x = {}) => ({ id, order_number: `SO-${id}`, status: "created", quantity: 10, picked_qty: 0, unit: "meter",
-    customer_name: "Toko", sku: "K1", warehouse_name: "Gudang A", warehouse_id: "wh1", ...x });
+/** Satu picking list seperti jawaban server; `x` = beda dari bawaannya. */
+const daftarPl = (id, x = {}) => ({ order_id: id, rencana_id: "rk", warehouse_id: "wh1", order_number: `SO-${id}`, customer_name: "Toko", status: "belum_diambil", status_label: "Belum diambil", cara: "kirim", tanggal: "",
+  roll: { total: 2, diambil: 0, dibawa: 0, tiba: 0 }, jumlah: [], menunggu_lain: [], task_ids: [`t-${id}`], tahan: null, ...x });
+const jawabPl = (...pl) => ({ gudang: pl.length ? [{ warehouse_id: "wh1", gudang: "Gudang A", jalur: { cara: "transit", transit_nama: "Gudang Transit" }, picking_list: pl }] : [] });
+const rinciPl = (id, sudah = []) => ({ ...daftarPl(id), gudang: "Gudang A", jalur: { cara: "transit", transit_nama: "Gudang Transit" }, barang: [], bawaan: [], tanpa_roll: [], qc: {},
+  roll: { total: 2, diambil: sudah.length, dibawa: 0, tiba: 0 }, aksi: { bawa: { boleh: sudah.length > 0, sebab: "", roll: sudah.length, roll_ids: sudah } },
+  rolls: ["r1", "r2"].map((r, i) => ({ roll_id: r, roll_no: `R-${i + 1}`, task_id: "t1", product_name: "Katun", panjang: 30, satuan: "meter", bin: "A-01", keadaan: sudah.includes(r) ? "diambil" : "belum_diambil" })) });
+
+describe("Barang Keluar (picking list)", () => {
+  const PL = "/api/picking-list", RINCI = "/api/picking-list/wh1/o1/rk";
+  beforeEach(() => setAccessContext({ role: "warehouse", permissions: { wms: ["view", "update"] } }));
+  afterEach(() => setAccessContext(null));
+  const kirimPindaian = async (host) => { await act(async () => { q(host, "pl-pindai-isian").form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); };
+  const buka = async () => { const host = await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />); await klik(q(host, "pl-wh1-o1")); return host; };
 
   test("tinjauan: ambil roll sendiri tidak tertimpa muat ulang diam yang membaca sebelum ambil; isian kode roll bertahan", async () => {
-    let picked = 0;
-    let tunda = null;
-    const o1 = (n) => tugas("o1", { order_id: "so1", quantity: 100, picked_qty: n });
-    pasangRute({
-      "/api/outbound/tasks": () => {
-        if (tunda) { const t = tunda; tunda = null; return t.janji; }
-        return ok([o1(picked)]);
-      },
-      "/api/outbound/tasks/o1/pick-list": () => ok({ unit: "meter", rolls: [], pending_cuts: [] }),
-      "/api/inventory/rolls": () => ok({ items: [{ id: "r1", roll_no: "R-1", length_remaining: 30, unit: "meter",
-        warehouse_id: "wh1", reserved_ref: { id: "so1" }, status: "reserved" }] }),
-      "/api/wms/my-location-scope": () => ok({}),
-    });
-    mockPost.mockImplementation(() => Promise.resolve({ data: o1(30) }));
+    let tunda = null; let sudah = [];
+    pasangRute({ [PL]: () => ok(jawabPl(daftarPl("o1"))), [RINCI]: () => { if (tunda) { const t = tunda; tunda = null; return t.janji; } return ok(rinciPl("o1", sudah)); } });
+    mockPost.mockImplementation(() => Promise.resolve({ data: { roll_id: "r1", roll_no: "R-1", task_id: "t1", picking_list: rinciPl("o1", ["r1"]) } }));
+    const host = await buka();
+    await ketik(q(host, "pl-pindai-isian"), "R-1");
+    await kirim(["outbound"]); await maju(600);
+    expect(panggilan(RINCI)).toHaveLength(2);
+    expect(q(host, "pl-pindai-isian").value).toBe("R-1");      // isian operator tidak tersentuh muat ulang diam
+
+    const lama = ditunda(); tunda = lama;                       // muat ulang diam berikutnya membaca SEBELUM ambil, jawabannya tertahan
+    await kirim(["wms"]); await maju(600);
+    expect(panggilan(RINCI)).toHaveLength(3);
+    sudah = ["r1"];
+    await kirimPindaian(host);
+    expect(mockPost).toHaveBeenCalledWith(`${RINCI}/pindai`, { kode: "R-1" }, expect.anything());
+    await act(async () => { lama.lepas({ data: rinciPl("o1", []), headers: {} }); }); await flush();
+    expect(q(host, "pl-jumlah").textContent).toMatch(/1 dari 2 roll/);
+  });
+
+  test("sinyal pembayaran, wms, dan outbound memuat ulang daftarnya sekali tanpa pemuat; picking list baru disorot", async () => {
+    let tunda = null; let isi = [daftarPl("o1")];
+    pasangRute({ [PL]: () => (tunda ? tunda.janji : ok(jawabPl(...isi))) });
     const host = await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
-    await klik(q(host, "outbound-task-o1"));
-
-    await ketik(q(document.body, "outbound-roll-code"), "R-1");
-    await kirim(["outbound"]);
-    await maju(600);
-    expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
-    expect(q(document.body, "outbound-roll-code").value).toBe("R-1");   // isian operator tidak tersentuh muat ulang diam
-    await enter(q(document.body, "outbound-roll-code"));
-    expect(q(document.body, "outbound-roll-info")).not.toBeNull();
-
-    const lama = ditunda();
-    tunda = lama;                                   // muat ulang diam berikutnya membaca SEBELUM ambil, jawabannya tertahan
-    await kirim(["wms"]);
-    await maju(600);
-    expect(panggilan("/api/outbound/tasks")).toHaveLength(3);
-    picked = 30;
-    await klik(q(document.body, "scan-task-o1"));            // POST scan-pick → server: picked 30
-    await act(async () => { lama.lepas({ data: [o1(0)], headers: {} }); });
-    await flush();
-    expect(q(host, "outbound-task-o1").textContent).toMatch(/30\/100/);
+    for (const [i, topik] of [["ar-receipts"], ["sales-orders", "approvals", "wms", "deliveries"]].entries()) { await kirim(topik); await maju(600); expect(panggilan(PL)).toHaveLength(i + 2); }
+    tunda = ditunda(); isi = [daftarPl("o1"), daftarPl("o2")];
+    await kirim(["outbound"]); await maju(600);
+    expect(panggilan(PL)).toHaveLength(4); expect(adaPemuat(host)).toBeNull();
+    await act(async () => { tunda.lepas({ data: jawabPl(...isi), headers: {} }); }); await flush();
+    expect(segar(q(host, "pl-wh1-o2"))).toBe(true); expect(segar(q(host, "pl-wh1-o1"))).toBe(false);
   });
 
-  test("sinyal ar-receipts (pembayaran membuka/menahan kirim) memuat ulang tugas keluar", async () => {
-    pasangRute({ "/api/outbound/tasks": () => ok([tugas("o1")]), "/api/wms/my-location-scope": () => ok({}) });
-    await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
-    await kirim(["ar-receipts"]);
-    await maju(600);
-    expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
-  });
-  test("sinyal outbound → GET /outbound/tasks 1× lagi tanpa pemuat; tugas baru disorot", async () => {
-    let tunda = null;
-    pasangRute({ "/api/outbound/tasks": () => (tunda ? tunda.janji : ok([])), "/api/wms/my-location-scope": () => ok({}) });
-    const host = await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
-    expect(panggilan("/api/outbound/tasks")).toHaveLength(1);
-
-    tunda = ditunda();
-    await kirim(["outbound"]);
-    await maju(600);
-    expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
-    expect(panggilan("/api/outbound/tasks")[1][0]).toBe("/api/outbound/tasks");
-    expect(adaPemuat(host)).toBeNull();
-    await act(async () => { tunda.lepas({ data: [tugas("o1")], headers: {} }); });
-    await flush();
-    expect(segar(q(host, "outbound-task-o1"))).toBe(true);
-  });
-
-  test("muat ulang diam yang berhasil tidak menghapus galat aksi yang sedang dibaca (cari roll gagal)", async () => {
-    pasangRute({
-      "/api/outbound/tasks": () => ok([tugas("o1")]), "/api/wms/my-location-scope": () => ok({}),
-      "/api/inventory/rolls": () => ok({ items: [] }),
-    });
-    const host = await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
-    await klik(q(host, "outbound-task-o1"));
-    const kode = q(document.body, "outbound-roll-code");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(kode, "R-404");
-      kode.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => { kode.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    await flush();
-    expect(q(document.body, "outbound-scan-error").textContent).toMatch(/R-404/);
-
-    await kirim(["outbound"]);
-    await maju(600);
-    expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
-    expect(q(document.body, "outbound-scan-error").textContent).toMatch(/R-404/);
-  });
-
-  test("sinyal wms (SO dikonfirmasi → tugas keluar) juga memuat ulang", async () => {
-    pasangRute({ "/api/outbound/tasks": () => ok([tugas("o1")]), "/api/wms/my-location-scope": () => ok({}) });
-    await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
-    await kirim(["sales-orders", "approvals", "wms", "deliveries"]);
-    await maju(600);
-    expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
+  test("muat ulang diam yang berhasil atau gagal tidak menghapus galat pindaian yang sedang dibaca dan tidak mengosongkan rollnya", async () => {
+    let gagal = false;
+    pasangRute({ [PL]: () => ok(jawabPl(daftarPl("o1"))), [RINCI]: () => (gagal ? Promise.reject(new Error("putus")) : ok(rinciPl("o1"))) });
+    mockPost.mockImplementation(() => Promise.reject({ response: { status: 404, data: { detail: { code: "ROLL_TIDAK_DIKENAL", message: "R-404 tidak dikenal. Pindai label atau tag rollnya." } } } }));
+    const host = await buka();
+    await ketik(q(host, "pl-pindai-isian"), "R-404"); await kirimPindaian(host);
+    expect(q(host, "pl-pindai").textContent).toMatch(/R-404 tidak dikenal/);
+    for (const g of [false, true]) { gagal = g; await kirim(["outbound"]); await maju(600); }
+    expect(panggilan(RINCI)).toHaveLength(3);
+    expect(q(host, "pl-pindai").textContent).toMatch(/R-404 tidak dikenal/); expect(q(host, "pl-roll-R-1")).not.toBeNull(); expect(q(host, "pl-rinci-galat")).toBeNull();
   });
 });
 
-describe("LoadingCheckPanel & PickListPanel", () => {
+describe("LoadingCheckPanel", () => {
   const status = { open_session: null, last_result: null, last_scan_log: [], by_warehouse: [] };
   test("cek muat: sinyal outbound → status dimuat ulang 1×; selama aksi berjalan ditahan lalu dimuat sekali sesudahnya", async () => {
     pasangRute({ "/api/outbound/so/so1/loading-check": () => ok(status) });
@@ -366,22 +325,6 @@ describe("LoadingCheckPanel & PickListPanel", () => {
     await act(async () => { mulai.lepas({ data: { id: "lc1", expected: [], scan_log: [] } }); });
     await flush();
     expect(panggilan("/api/outbound/so/so1/loading-check")).toHaveLength(3);
-  });
-
-  test("roll yang harus diambil: sinyal outbound → pick-list 1× lagi; gagal diam → daftar tetap tanpa galat", async () => {
-    let gagal = false;
-    pasangRute({
-      "/api/outbound/tasks/o1/pick-list": () => (gagal ? Promise.reject(new Error("putus"))
-        : ok({ unit: "meter", pending_cuts: [], rolls: [{ id: "r1", roll_no: "R-1", length_remaining: 30, picked: false }] })),
-    });
-    const host = await mount(<PickListPanel task={{ id: "o1", picked_qty: 0 }} onPick={() => {}} currentUser={{}} />);
-    expect(q(host, "outbound-pick-roll-R-1")).not.toBeNull();
-    gagal = true;
-    await kirim(["outbound"]);
-    await maju(600);
-    expect(panggilan("/api/outbound/tasks/o1/pick-list")).toHaveLength(2);
-    expect(q(host, "outbound-pick-roll-R-1")).not.toBeNull();
-    expect(q(host, "outbound-pick-list-error")).toBeNull();
   });
 });
 
@@ -519,48 +462,47 @@ describe("Pendaftaran awal gedung (InitialRegistration)", () => {
 });
 
 describe("HP gudang & HP operasional", () => {
-  const tugasHp = (id) => ({ id, flow_type: "outbound", status: "created", product_name: "Katun", quantity: 10,
-    unit: "meter", warehouse_id: "wh1" });
-  test("MobileWarehouseApp: sinyal outbound → pemuat tugas (/wms/tasks) 1×; gagal diam → kartu tetap tanpa galat", async () => {
-    let tugas = [tugasHp("w1")];
+  const HP = { id: "u1", name: "Gita", role: "warehouse" };
+  test("MobileWarehouseApp: sinyal outbound → picking list 1×; gagal diam → kartu tetap tanpa galat", async () => {
+    let pl = [daftarPl("o1")];
     let gagal = false;
-    pasangRute({ "/api/wms/tasks": () => (gagal ? Promise.reject(new Error("putus")) : ok(tugas)) });
-    const host = await mount(<MobileWarehouseApp user={{ id: "u1", name: "Gita", role: "warehouse" }} initialTab="outbound" />);
-    expect(q(host, "mw-task-w1")).not.toBeNull();
-    expect(panggilan("/api/wms/tasks")).toHaveLength(1);
+    pasangRute({ "/api/picking-list": () => (gagal ? Promise.reject(new Error("putus")) : ok(jawabPl(...pl))) });
+    const host = await mount(<MobileWarehouseApp user={HP} initialTab="outbound" />);
+    expect(q(host, "hp-pl-wh1-o1")).not.toBeNull();
+    expect(panggilan("/api/picking-list")).toHaveLength(1);
 
-    tugas = [tugasHp("w2"), tugasHp("w1")];
+    pl = [daftarPl("o2"), daftarPl("o1")];
     await kirim(["outbound"]);
     await maju(600);
-    expect(panggilan("/api/wms/tasks")).toHaveLength(2);
-    expect(segar(q(host, "mw-task-w2"))).toBe(true);
+    expect(panggilan("/api/picking-list")).toHaveLength(2);
+    expect(segar(q(host, "hp-pl-wh1-o2"))).toBe(true);
 
     gagal = true;
     await kirim(["wms"]);
     await maju(600);
-    expect(panggilan("/api/wms/tasks")).toHaveLength(3);
-    expect(q(host, "mw-task-w1")).not.toBeNull();
+    expect(panggilan("/api/picking-list")).toHaveLength(3);
+    expect(q(host, "hp-pl-wh1-o1")).not.toBeNull();
     expect(q(host, "mw-task-error")).toBeNull();
   });
 
-  test("MobileWarehouseApp tab Keluar: sinyal ar-receipts (tahan bayar) memuat ulang tugas", async () => {
-    pasangRute({ "/api/wms/tasks": () => ok([tugasHp("w1")]) });
-    await mount(<MobileWarehouseApp user={{ id: "u1", name: "Gita", role: "warehouse" }} initialTab="outbound" />);
+  test("MobileWarehouseApp tab Keluar: sinyal ar-receipts (tahan bayar) memuat ulang picking list", async () => {
+    pasangRute({ "/api/picking-list": () => ok(jawabPl(daftarPl("o1"))) });
+    await mount(<MobileWarehouseApp user={HP} initialTab="outbound" />);
     await kirim(["ar-receipts"]);
     await maju(600);
-    expect(panggilan("/api/wms/tasks")).toHaveLength(2);
+    expect(panggilan("/api/picking-list")).toHaveLength(2);
   });
 
   test("MobileWarehouseApp: layar galat muat pulih sendiri begitu muat ulang seketika berhasil", async () => {
     let gagal = true;
-    pasangRute({ "/api/wms/tasks": () => (gagal ? Promise.reject(new Error("putus")) : ok([tugasHp("w1")])) });
-    const host = await mount(<MobileWarehouseApp user={{ id: "u1", name: "Gita", role: "warehouse" }} initialTab="outbound" />);
+    pasangRute({ "/api/picking-list": () => (gagal ? Promise.reject(new Error("putus")) : ok(jawabPl(daftarPl("o1")))) });
+    const host = await mount(<MobileWarehouseApp user={HP} initialTab="outbound" />);
     expect(q(host, "mw-task-error")).not.toBeNull();
     gagal = false;
     await kirim(["wms"]);
     await maju(600);
     expect(q(host, "mw-task-error")).toBeNull();
-    expect(q(host, "mw-task-w1")).not.toBeNull();
+    expect(q(host, "hp-pl-wh1-o1")).not.toBeNull();
   });
 
   test("MobileOpsApp: sinyal approvals → antrean lintas tahap (/approvals/my-queue) dimuat ulang 1×", async () => {

@@ -3,7 +3,8 @@
  * layar HP-nya, dan pindah layar sambil membawa barangnya. Tiap aplikasi cukup memberi `rancangan`:
  *
  *   { layar: { id: Komponen }, pokok: [id], pindah?: { idLama: [id, muatan] }, kabar: { ref_type: { layar, nomor? } },
- *     kelompok: [[id, nama]], ringkasan: { url, izin: [[modul, aksi]], topik }, lencana: { idTab: kunciJumlah }, testId }
+ *     kelompok: [[id, nama]], ringkasan: { url, izin: [[modul, aksi]], topik }, lencana: { idTab: kunciJumlah },
+ *     tukarTab?: (ringkasan) => { dari, ke } | null, testId }
  *
  *  · `pokok` = layar yang selalu ada walau tidak punya baris menu; `lencana` = angka di tab dari jawaban `ringkasan`.
  *  · Komponen layar menerima `{ user, buka, bukaLengkap, pilihLokasi, muatan, selesaiMuatan, jumlah }`. `buka(idLayar, muatan)` pindah layar; layarnya
@@ -26,7 +27,7 @@ import { Judul, useMuat } from "./bagian";
 const TANPA_PINDAH = {};
 
 export default function AplikasiKerja({ rancangan, ...props }) {
-  const { layar: LAYAR, pokok, pindah = TANPA_PINDAH, kabar, kelompok, ringkasan, lencana, testId } = rancangan;
+  const { layar: LAYAR, pokok, pindah = TANPA_PINDAH, kabar, kelompok, ringkasan, lencana, tukarTab, testId } = rancangan;
   const { user, onOpenFull, onNavigate, onOpenDocument, onForceDesktop, onLogout } = props;
   const awal = pindah[props.initialTab];
   const [tab, setTab] = useState(awal ? awal[0] : props.initialTab);
@@ -71,7 +72,7 @@ export default function AplikasiKerja({ rancangan, ...props }) {
       render: () => <Layar key={props.locationChoice || ""} user={user} buka={buka} bukaLengkap={bukaLengkap} pilihLokasi={props.onLocationChange} muatan={muatan?.layar === id ? muatan.isi : null} selesaiMuatan={() => setMuatan(null)} jumlah={jumlah} />,
     }];
   }));
-  const tabs = susunTab(user, isi);
+  const tabs = susunTab(user, isi, tukarTab?.(ringkas.data));
   const diBilah = tabs.filter((t) => !t.tersembunyi).map((t) => t.id);
   const menu = milik.filter((l) => !l.lewat && !diBilah.includes(l.id));
   const pintu = (l) => <Baris key={l.id} label={l.judul} jumlah={jumlah[l.hitung]} onClick={() => buka(l.id)} testId={`hp-menu-${l.id}`} />;

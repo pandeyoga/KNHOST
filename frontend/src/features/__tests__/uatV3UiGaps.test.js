@@ -2,12 +2,12 @@
 // kartu antrean meja (ringkasan qty per satuan, keterangan bila baris dibatasi), lencana status tugas gudang.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import PickListPanel from "../wms/PickListPanel";
+import PickingListRinci from "../wms/outbound/PickingListRinci";
+import { setAccessContext } from "../../config/roles";
 import DeskQueueCard from "../sales_admin/DeskQueueCard";
 import { badgeLabel } from "../sales_admin/workDeskApi";
 
-jest.mock("../../services/apiClient", () => ({ __esModule: true, default: { get: jest.fn() }, API: "/api" }));
-jest.mock("../documents/DocumentActionsBar", () => (p) => <span data-testid="doc-bar">{`${p.docType}:${p.sourceId}`}</span>);
+jest.mock("../../services/apiClient", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() }, API: "/api" }));
 const axios = require("../../services/apiClient").default;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
@@ -20,21 +20,21 @@ async function mount(el) {
   return { host, root };
 }
 
-test("daftar ambil: roll teralokasi + potong dulu; [Ambil] mengisi kolom scan; Surat Pengambilan Barang", async () => {
-  axios.get.mockResolvedValue({ data: { unit: "yard", rolls: [
-    { id: "r1", roll_no: "RL-1", lot: "L1", bin_code: "A-01-02", length_remaining: 45.22, picked: false },
-    { id: "r2", roll_no: "RL-2", lot: "L1", length_remaining: 30, picked: true }],
-    pending_cuts: [{ roll_no: "RL-9", qty: 12.5 }] } });
-  const onPick = jest.fn();
-  const { host, root } = await mount(<PickListPanel task={{ id: "t1", order_id: "so1", order_number: "KSC/SO-1", picked_qty: 0 }} onPick={onPick} />);
-  expect(axios.get).toHaveBeenCalledWith("/api/outbound/tasks/t1/pick-list");
-  expect(q(host, "outbound-pick-roll-RL-1").textContent).toMatch(/A-01-02/);
-  expect(q(host, "outbound-pick-roll-RL-2").textContent).toMatch(/sudah diambil/i);
-  expect(q(host, "outbound-pick-cuts").textContent).toMatch(/RL-9/);
-  expect(q(host, "doc-bar").textContent).toBe("picking_list:so1");
-  await act(async () => { q(host, "outbound-pick-take-RL-1").click(); });
-  expect(onPick).toHaveBeenCalledWith("RL-1");
-  await act(async () => { root.unmount(); });
+test("picking list: rak tiap roll terlihat, yang harus dipotong ditandai, dan [Ambil] mencatat roll itu", async () => {
+  setAccessContext({ role: "warehouse", permissions: { wms: ["view", "update"] } });
+  const r = (n, x) => ({ roll_id: `r${n}`, roll_no: `RL-${n}`, task_id: "t1", product_name: "Katun", lot: "L1", panjang: 30, satuan: "yard", keadaan: "belum_diambil", ...x });
+  const d = { order_id: "so1", rencana_id: "rk1", warehouse_id: "w1", gudang: "Gudang Woven", order_number: "KSC/SO-1", customer_name: "Toko P", status: "sebagian", status_label: "Sebagian diambil", cara: "kirim", jalur: { cara: "transit", transit_nama: "Gudang Transit" },
+    roll: { total: 3, diambil: 1, dibawa: 0, tiba: 0 }, barang: [], bawaan: [], qc: {}, aksi: { bawa: { boleh: true, sebab: "", roll: 1, roll_ids: ["r2"] } }, rolls: [r(1, { bin: "A-01-02" }), r(2, { keadaan: "diambil" }), r(9, { potong: true })] };
+  axios.get.mockResolvedValue({ data: d }); axios.post.mockResolvedValue({ data: { roll_id: "r1", roll_no: "RL-1", picking_list: { ...d, rolls: [r(1, { keadaan: "diambil" }), d.rolls[1], d.rolls[2]] } } });
+  const { host, root } = await mount(<PickingListRinci baris={d} user={{}} />);
+  expect(axios.get.mock.calls[0][0]).toBe("/api/picking-list/w1/so1/rk1");
+  expect(q(host, "pl-roll-RL-1").textContent).toMatch(/A-01-02/); expect(q(host, "pl-roll-RL-2").textContent).toMatch(/sudah diambil/i);
+  expect(q(host, "pl-roll-RL-9").textContent).toMatch(/Potong dulu/); expect(q(host, "pl-ambil-RL-9")).toBeNull();
+  expect(q(host, "pl-bawa").textContent).toBe("Bawa 1 roll ke Transit");
+  await act(async () => { q(host, "pl-ambil-RL-1").click(); }); await act(async () => {});
+  expect(axios.post.mock.calls[0].slice(0, 2)).toEqual(["/api/picking-list/w1/so1/rk1/pindai", { kode: "RL-1" }]);
+  expect(q(host, "pl-roll-RL-1").textContent).toMatch(/sudah diambil/i);
+  await act(async () => { root.unmount(); }); setAccessContext(null);
 });
 
 test("kartu antrean qty: ringkasan per satuan, keterangan bila baris dibatasi", async () => {
