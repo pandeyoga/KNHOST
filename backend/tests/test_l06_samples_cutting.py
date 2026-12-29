@@ -177,8 +177,6 @@ def test_ln061_t02_catalogue_two_locations_handoff(h, art):
     to_recv = [r for q in desk["queues"] if q["key"] == "to_receive" for r in q["rows"] if r["order_id"] == sid]
     assert len(to_recv) == 5
     from_b = next(t for t in tasks if t["warehouse_id"] == WH_B)
-    adv = requests.post(f"{BASE}/wms/tasks/{from_b['id']}/advance", headers=h, timeout=60)
-    print("advance packing:", adv.status_code, adv.text[:200])
     DB.wms_tasks.update_many({"order_id": sid, "task_subtype": "sample_cut"}, {"$set": {"status": "staging"}})
     d = kirim_tugas(DB, BASE, h, from_b["id"])
     assert d.status_code == 400 and "Admin Cutting" in d.text, d.text[:300]

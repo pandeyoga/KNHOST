@@ -77,8 +77,6 @@ def seed():
     h = hdr()
     # (A) dikirim parsial 8 dari 20 yard
     oid_a, num_a = make_order(h, 20.0, 0.5, "TEST PRORATA 299 (frontend · parsial)")
-    requests.post(f"{BASE}/wms/tasks/outbound-from-order/{oid_a}", headers=h,
-                  json={}, timeout=120).raise_for_status()
     for t in db.wms_tasks.find({"order_id": oid_a, "flow_type": "outbound"},
                                {"_id": 0, "id": 1, "quantity": 1}):
         requests.post(f"{BASE}/outbound/tasks/{t['id']}/scan-pick", headers=h,

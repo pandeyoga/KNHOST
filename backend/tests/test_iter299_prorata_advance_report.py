@@ -116,8 +116,6 @@ def _receipt(hdr, oid, amount, ref=""):
 
 
 def _pick_full(hdr, oid):
-    r = requests.post(f"{BASE}/wms/tasks/outbound-from-order/{oid}", headers=hdr, json={}, timeout=120)
-    assert r.status_code in (200, 201), f"outbound-from-order -> {r.status_code}: {r.text[:400]}"
     tasks = list(db.wms_tasks.find({"order_id": oid, "flow_type": "outbound"},
                                    {"_id": 0, "id": 1, "quantity": 1}))
     assert tasks, "tidak ada tugas outbound"

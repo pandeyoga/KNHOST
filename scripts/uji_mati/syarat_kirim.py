@@ -115,7 +115,7 @@ def siap():
         # barang yang tiba selagi pesanannya dikunci orang diisikan begitu kuncinya lepas (`backorder_service.isi_yang_dilepas`)
         mdb.sales_orders.update_one({"id": h["so"]}, {"$set": {"backorder_fill_retry": [h["prd"]]}})
         for _ in range(100):
-            post(f"/wms/tasks/outbound-from-order/{h['so']}")
+            wajib(post("/scheduler/jobs/backorder_ready/run"), "job Barang Pending Siap")
             if (mdb.sales_orders.find_one({"id": h["so"]}).get("tugas_tertahan") or {}).get("alokasi"):
                 break
             time.sleep(0.1)

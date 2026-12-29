@@ -2422,7 +2422,7 @@ Key Fields:
 
 ⚠️ JANGAN BUAT: orders, customer_orders, so_list, penjualan
 ⚠️ Stock reservation terjadi di inventory_balances SAAT order dibuat
-⚠️ Dispatch flow: sales_orders.confirm → wms.outbound_from_order → outbound_picking.dispatch
+⚠️ Alur kirim: pesanan dilepas ke gudang → tugas ambil turun sendiri → picking list → (Transit) → Siap dimuat → Buat pengiriman → Berangkat (`docs/kartu/ALUR-KIRIM.md`)
 ⚠️ Fase 1B: pricing dihitung services/config_service.compute_order_pricing (PPN ikut PKP entitas);
    approval via evaluate_approval + role_satisfies. INVARIAN: total_amount & item.subtotal tetap GROSS.
   # BSK (BS kiloan, 17 Des 2026):

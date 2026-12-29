@@ -1,5 +1,5 @@
 """L05 LN-050-T01 retest (T1, iter 197) — real cut-length SO w/ QC full: SPK lines, inspect+finish, dispatch guard,
-re-allocation relisting + status reset, SO number field, /wms/tasks/{id}/advance guard."""
+re-allocation relisting + status reset, SO number field, maju tahap yang sudah ditutup."""
 import os
 import uuid
 
@@ -105,7 +105,7 @@ def test_real_cut_length_full_flow(admin, ctx):
     d = kirim_muatan(BASE, admin, sid, alloc[0].get("warehouse_id"))
     assert d.status_code in (400, 409), d.text[:300]
     a = requests.post(f"{BASE}/wms/tasks/{tid}/advance", headers=admin, timeout=60)
-    assert a.status_code == 409 and a.json()["detail"]["code"] == "LEWAT_TRUK", a.text[:300]      # PP-03 (A08): surat jalan tidak terbit dari maju tahap
+    assert a.status_code == 410, a.text[:300]      # maju tahap sudah ditutup: surat jalan hanya dari Berangkat
     assert DB.wms_tasks.find_one({"id": tid})["status"] == "staging"
     # SPK with the cut roll
     doc = _spk_qc(admin, sid)
@@ -135,7 +135,7 @@ def test_reallocation_relists_and_resets(admin, ctx):
     print("SO state:", DB.sales_orders.find_one({"id": sid}, {"_id": 0, "status": 1, "qc_request.status": 1}),
           "extra:", extra["id"], DB.inventory_rolls.find_one({"id": extra["id"]}, {"_id": 0, "status": 1, "reserved_ref": 1}))
     a = requests.post(f"{BASE}/wms/tasks/{ctx['tid']}/advance", headers=admin, timeout=60)
-    assert a.status_code == 409 and a.json()["detail"]["code"] == "LEWAT_TRUK", a.text[:300]
+    assert a.status_code == 410, a.text[:300]
     st = requests.get(f"{BASE}/outbound/so/{sid}/loading-check", params={"warehouse_id": extra["warehouse_id"]}, headers=admin, timeout=60).json()
     assert (st.get("qc") or {}).get("sebab"), "roll baru belum diperiksa: muatannya kembali tertahan"
     doc = _spk_qc(admin, sid)

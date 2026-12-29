@@ -16,6 +16,8 @@ import pymongo
 import pytest
 import requests
 
+from tests.kirim_muatan import buat_truk, tekan_utama
+
 BASE = os.environ.get("REACT_APP_BACKEND_URL", "http://localhost:8001").rstrip("/") + "/api"
 DB = pymongo.MongoClient(os.environ["MONGO_URL"])[os.environ.get("DB_NAME", "test_database")]
 ENT, W = "ent_ksc", "wh_jakarta"
@@ -119,6 +121,13 @@ def _tugas(oid):
     return list(DB.wms_tasks.find({"order_id": oid, "flow_type": "outbound", "status": {"$ne": "cancelled"}}, {"_id": 0}))
 
 
+def _truk(u, oid):
+    """Buat pengiriman untuk barang pesanan ini yang sudah diambil. → tombol Berangkat yang tinggal ditekan."""
+    tolak, p = buat_truk(BASE, u["adm"], oid, W, izin=u["mgr"])
+    assert p, tolak.text[:300]
+    return lambda: tekan_utama(BASE, u["adm"], p)
+
+
 def test_bayar_lawan_lepas(u):
     for jeda in JEDA:
         c, oid, gt = _pesan(u, "CBD")
@@ -167,13 +176,13 @@ def test_surat_jalan_lawan_izin_dicabut(u):
         roll = DB.inventory_rolls.find_one({"reserved_ref.id": oid})
         r = requests.post(f"{BASE}/outbound/tasks/{t['id']}/scan-pick", params={"roll_id": roll["id"], "actual_qty": 100}, headers=u["adm"], timeout=60)
         assert r.status_code == 200, r.text
-        assert _post(u["mgr"], f"/outbound/so/{oid}/loading-check/override", {"reason": "uji tanpa alat baca label"}).status_code == 200
-        a, b = _bersama(jeda, lambda: _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch"), lambda: _post(u["fin"], f"{jalur}/revoke", {"reason": "transfernya batal"}))
+        berangkat = _truk(u, oid)
+        a, b = _bersama(jeda, berangkat, lambda: _post(u["fin"], f"{jalur}/revoke", {"reason": "transfernya batal"}))
         assert b.status_code == 200, b.text
         n = DB.shipments.count_documents({"order_id": oid})
         assert (a.status_code, n) in ((200, 1), (409, 0)), (jeda, a.status_code, a.text[:200], n)
         if n == 0:
-            assert "Tertahan pembayaran" in a.text and _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch").status_code == 409
+            assert "belum dibayar" in a.text and berangkat().status_code == 409
 
 
 def test_unduhan_untuk_gudang_tanpa_angka(u):

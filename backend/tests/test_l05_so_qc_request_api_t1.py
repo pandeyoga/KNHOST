@@ -108,6 +108,6 @@ def test_full_flow_ref_docs_spk_dispatch(admin, created):
     if reserved:
         assert s and requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=admin, timeout=30).status_code == 400
         assert {ln["roll_id"] for ln in s["lines"]} == {x["id"] for x in reserved if x["status"] == "reserved"}
-    # bypass probe: generic advance endpoint (reported, not asserted)
+    # maju tahap bukan jalan memutar: pintunya sudah ditutup
     a = requests.post(f"{BASE}/wms/tasks/{tid}/advance", headers=admin, timeout=60)
-    print("ADVANCE BYPASS PROBE:", a.status_code, a.text[:300])
+    assert a.status_code == 410, a.text[:300]

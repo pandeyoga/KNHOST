@@ -115,10 +115,13 @@ async def test_semua_jawaban_untuk_gudang_tanpa_angka(klien, db, siap, pesanan):
 
 async def test_penolakan_untuk_gudang_tanpa_angka(klien, db, siap, pesanan):
     h, bocor = siap["h_gudang"], {}
-    for url in (f"/api/outbound/tasks/{pesanan['tugas']}/dispatch", f"/api/picking-list/wh_tidak_ada/{pesanan['so']}/-/bawa",
-                f"/api/wms/tasks/outbound-from-order/{pesanan['so']}"):
-        r = await klien.post(url, headers=h, json={})
+    t = await db.wms_tasks.find_one({"id": pesanan["tugas"]})
+    muat = {"mode": "own_fleet", "vehicle_plate": "D 1 UJI", "driver_name": "Pak Uji", "warehouse_id": t["warehouse_id"], "alasan": "ikut truk uji",
+            "muatan": [{"order_id": pesanan["so"], "rencana_id": "", "roll_ids": ["roll_uji"]}]}
+    for url, isi in ((f"/api/outbound/tasks/{pesanan['tugas']}/dispatch", {}), (f"/api/picking-list/wh_tidak_ada/{pesanan['so']}/-/bawa", {}), ("/api/logistics/perjalanan", muat)):
+        r = await klien.post(url, headers=h, json=isi)
         assert r.status_code >= 400, (url, r.text)
+        assert isi != muat or r.json()["detail"]["code"] == "KIRIMAN_DITAHAN", r.text
         if _bocor(r.text) or re.search(r"Rp\s?\d", r.text):
             bocor[url] = r.text[:300]
     assert not bocor, json.dumps(bocor, ensure_ascii=False, indent=1)

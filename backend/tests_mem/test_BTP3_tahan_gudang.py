@@ -100,13 +100,14 @@ async def test_BTP3_ambil_diblok(klien, db, siap):
     assert await _status(db, t) == "created"
 
 
-async def test_BTP3_maju_tahap_diblok(klien, db, siap):
+async def test_BTP3_maju_tahap_ditutup(klien, db, siap):
+    """Dulu ditahan 409; sekarang pintunya sendiri tidak ada, dengan atau tanpa permintaan batal."""
     so = await _ajukan(klien, db, siap)
-    t = await _tugas(db, so, "created")
-    r = await klien.post(f"/api/wms/tasks/{t['id']}/advance", headers=siap["h"])
-    assert r.status_code == 409, r.text
-    assert _teks(r) == PESAN
-    assert await _status(db, t) == "created", "status tugas tidak berubah"
+    for order in (so, await _pesanan(klien, db, siap)):
+        t = await _tugas(db, order, "created")
+        r = await klien.post(f"/api/wms/tasks/{t['id']}/advance", headers=siap["h"])
+        assert r.status_code == 410 and "Picking list" in _teks(r), r.text
+        assert await _status(db, t) == "created", "status tugas tidak berubah"
 
 
 async def test_BTP3_eskalasi_tutup_sisa_diblok(klien, db, siap):
@@ -132,19 +133,20 @@ async def test_BTP3_batal_item_pesanan_khusus_diblok(klien, db, siap):
 async def test_BTP3_ditolak_pulih(klien, db, siap):
     so = await _ajukan(klien, db, siap)
     t = await _tugas(db, so, "created")
-    assert (await klien.post(f"/api/wms/tasks/{t['id']}/advance", headers=siap["h"])).status_code == 409
+    ambil = lambda: klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=siap["h"], params={"actual_qty": 1, "reason": "label rollnya sobek"})  # noqa: E731
+    assert (await ambil()).status_code == 409
     r = await klien.post(f"/api/sales-orders/{so['id']}/cancel-request/decision", headers=siap["hf"],
                          json={"decision": "reject", "note": "Pesanan jalan terus"})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/wms/tasks/{t['id']}/advance", headers=siap["h"])
+    r = await ambil()
     assert r.status_code == 200, r.text
-    assert r.json()["status"] == "picking"
+    assert await _status(db, t) == "picking"
 
 
 async def test_BTP3_tanpa_permintaan_tidak_ditahan(klien, db, siap):
     so = await _pesanan(klien, db, siap)
     t = await _tugas(db, so, "created")
-    r = await klien.post(f"/api/wms/tasks/{t['id']}/advance", headers=siap["h"])
+    r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=siap["h"], params={"actual_qty": 1, "reason": "label rollnya sobek"})
     assert r.status_code == 200, r.text
 
 

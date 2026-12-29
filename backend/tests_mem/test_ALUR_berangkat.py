@@ -208,6 +208,21 @@ async def test_diambil_pelanggan_dengan_kode(klien, db, d):
     assert (await tekan(klien, d, p["id"], aksi="serahkan", kode=kode, nama_pengambil="Pak Joko"))["status"] == "selesai" and len(await sj(db, so["id"])) == 1
 
 
+@pytest.mark.parametrize("cara", ["berangkat", "surat_jalan", "serahkan"])
+async def test_belum_dibayar_ditolak_dengan_kalimat_yang_sama(klien, db, d, cara):
+    """Syarat bayarnya gugur sesudah pengirimannya dibuat. Yang menekan orang gudang: kalimatnya sama dengan di Siap dimuat, tanpa angka uang."""
+    tempat = "soreang" if cara == "surat_jalan" else "transit"
+    so, k = await _siap(klien, db, d, f"Belum Bayar {cara}", gudang="soreang" if cara == "surat_jalan" else "woven")
+    p = await buat_pengiriman(klien, d, [muat(k)], tempat=tempat, db=db, **({"mode": "diambil", "vehicle_plate": "", "driver_name": "", "foto": False} if cara == "serahkan" else {}))
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"payment_term_code": "CBD", "payment_term_name": "CBD", "payment_term_days": 0}})
+    isi = {"aksi": "serahkan", "kode": (await db.perjalanan_kirim.find_one({"id": p["id"]}))["kode_ambil"], "nama_pengambil": "Pak Joko"} if cara == "serahkan" else {
+        "tahap": cara}
+    x = await tekan(klien, d, p["id"], siapa=d["h"][tempat], status=409, **isi)
+    assert x["code"] == "KIRIMAN_DITAHAN" and "belum dibayar sesuai syarat bayarnya" in x["message"] and "Rp" not in str(x), x
+    assert x["muatan"][0]["order_id"] == so["id"] and "belum dibayar sesuai syarat bayarnya" in x["muatan"][0]["sebab"]
+    assert await sj(db, so["id"]) == [] and await _status_roll(db, k) == {"committed"} and (await db.perjalanan_kirim.find_one({"id": p["id"]}))["status"] == "disusun"
+
+
 async def test_roll_berubah_sesudah_dimuat_menahan_seluruh_truk(klien, db, d):
     so1, k1 = await _siap(klien, db, d, "Utuh")
     so2, k2 = await _siap(klien, db, d, "Ditahan Mutu")

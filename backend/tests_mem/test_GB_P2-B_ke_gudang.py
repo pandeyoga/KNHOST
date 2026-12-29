@@ -84,22 +84,23 @@ async def test_tugas_kurang_tidak_pernah_terkirim_penuh(db):
 
 
 @pytest.mark.parametrize("status", ["confirmed", "partially_shipped", "shipped"])
-async def test_buat_tugas_melengkapi_pesanan_lama(klien, kepala_admin, db, status):
+async def test_buat_tugas_melengkapi_pesanan_lama(db, status):
+    from services.fulfillment_status import lahirkan_tugas
     so = await _kurang(db, status, kirim=status != "confirmed")
-    r = await asyncio.gather(*(klien.post(f"/api/wms/tasks/outbound-from-order/{so}", headers=kepala_admin) for _ in range(2)))
-    assert [x.status_code for x in r] == [200, 200], [x.text[:200] for x in r]
-    assert sorted(len(x.json()) for x in r) == [0, 2]
+    r = await asyncio.gather(*(lahirkan_tugas(so, {"id": "u", "name": "Uji"}) for _ in range(2)))
+    assert sorted(len(x) for x in r) == [0, 2]
     st, tugas = (await _lihat(db, so))[1], await db.wms_tasks.find({"order_id": so}).to_list(None)
     assert st == ("confirmed" if status == "confirmed" else "partially_shipped") and sorted(t["quantity"] for t in tugas) == [2, 50, 50]
     assert len({t["allocation_id"] for t in tugas}) == 3
 
 
-async def test_pesanan_terkirim_penuh_tidak_dibuka_lagi(klien, kepala_admin, db):
+async def test_pesanan_terkirim_penuh_tidak_dibuka_lagi(db):
+    from services.fulfillment_status import kurang_tugas, lahirkan_tugas
     so = await _kurang(db, "shipped")
     await db.sales_orders.update_one({"id": so}, [{"$set": {"allocations": {"$slice": ["$allocations", 1]}, "items": {"$slice": ["$items", 1]}, "has_sample": False}}])
-    r = await klien.post(f"/api/wms/tasks/outbound-from-order/{so}", headers=kepala_admin)
-    assert r.status_code == 409, r.text
-    assert (await _lihat(db, so))[1] == "shipped"
+    assert not await kurang_tugas(await db.sales_orders.find_one({"id": so}))
+    assert await lahirkan_tugas(so, {"id": "u", "name": "Uji"}) == []
+    assert (await _lihat(db, so))[1] == "shipped" and await db.wms_tasks.count_documents({"order_id": so}) == 1
 
 
 async def test_tugas_lama_tanpa_tanda_alokasi_dianggap_sudah_ada(db):

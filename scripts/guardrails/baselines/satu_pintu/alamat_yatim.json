@@ -35,8 +35,6 @@
 "POST /api/supplier-prepayments/{ump_id}/attachments": "routers.supplier_prepayments.upload_supplier_prepayment_attachment",
 "POST /api/suppliers/{supplier_id}/vendor-kind": "routers.expense_vendors.change_vendor_kind",
 "POST /api/todo/tasks/{tugas_id}/komentar": "routers.todo.komentar_tugas",
-"POST /api/wms/tasks/outbound-from-order/{order_id}": "routers.wms.create_outbound_from_order",
-"POST /api/wms/tasks/{task_id}/advance": "routers.wms.advance_task",
 "PUT /api/rfid/v2/ops/devices/{device_id}/config": "routers.rfid_v2.put_config",
 "PUT /api/rfid/v2/ops/devices/{device_id}/protocol": "routers.rfid_v2_ops.put_protocol"
 }
