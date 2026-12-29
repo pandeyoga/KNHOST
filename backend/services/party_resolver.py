@@ -458,7 +458,7 @@ async def siapkan_pemasok(journals: List[Dict[str, Any]], cache: Dict[Tuple[str,
 #: G6-D T10 — kas `ref_type` → cara menemukan karyawan: klaim reimbursement (`employee_id`), PD (`pemegang` berjenis
 #: karyawan), LPJ (rujukan LPJ → PD induk).
 _KAS_KARYAWAN = {"reimbursement_claim": "klaim", "cash_advance": "pd", "cash_advance_return": "lpj",
-                 "reimburse_payable": "lpj", "cash_count": "opname"}
+                 "reimburse_payable": "lpj", "cash_count": "opname", "cash_advance_full_return": "pd", "cash_count_repay": "opname"}
 
 
 async def _karyawan_pd(pd_id: Any, cache: Dict[Tuple[str, str], Any]) -> str:

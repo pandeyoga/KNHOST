@@ -451,7 +451,7 @@ async def _catat_bayar(v: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
         "cash_txn_id": cash_doc["id"], "cash_txn_number": cash_doc["number"],
         "cash_type": cash_doc.get("cash_type", ""), "account_id": cash_doc.get("account_id", ""),
         "gl_status": cash_doc.get("gl_status", ""), "notes": n["notes"],
-        "paid_by": actor["name"], "paid_at": n["paid_at"] or now_iso(),
+        "paid_by": actor["name"], "paid_by_id": actor.get("id", ""), "paid_at": n["paid_at"] or now_iso(),
     }
     new_paid = round(float(v.get("amount_paid", 0) or 0) + amount, 2)
     new_pay_status = "paid" if new_paid + 0.01 >= total_hutang(v) else "partial"

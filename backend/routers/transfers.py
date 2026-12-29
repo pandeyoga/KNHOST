@@ -7,8 +7,8 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc
 from schemas import (TransferCreate, TransferApprove, TransferReject, TransferStatusUpdate,
-                     TransferReceiveIn, TransferExceptionIn, TransferExceptionResolveIn)
-from services import pindah_gudang   # PINDAH-1 — pembuatan, dan penjaga isinya
+                     TransferReceiveIn, TransferExceptionIn, TransferExceptionResolveIn, LepasRollTertahan)
+from services import pindah_gudang   # PINDAH-1 — pembuatan, penjaga isinya, dan roll yang tertahan
 from services import transfer_receipt_service as trs   # P03 — transfer terkait SO + penerimaan aktual
 from entity_scope import entity_ctx, pt_disaring, resolve_scope_ids
 from services import line_scope              # FASE L — pagar & penyaring lini produk
@@ -266,6 +266,30 @@ async def _pisah_item_per_pt(payload: TransferCreate, ctx) -> Dict[str, List[Any
 #: PK-30 (IC-09) — jalur transfer antar-PT harga pokok dari kasir ditutup; jalur resmi = Permintaan Internal / Antar-PT.
 PESAN_TRANSFER_LAMA = ("Transfer antar-PT ini dibuat lewat jalur lama yang sudah ditutup. Tolak transfer ini, lalu buat "
                        "Permintaan Internal atau transaksi Antar-PT.")
+
+
+def _batas(ctx) -> Dict[str, Any]:
+    """Gudang dan PT yang boleh dilihat orangnya, untuk daftar roll yang tertahan."""
+    return {"gudang": None if ctx.warehouse_ids is None else list(ctx.warehouse_ids), "pt": list(ctx.allowed_entity_ids or [])}
+
+
+@router.get("/transfers/roll-tertahan")
+async def roll_tertahan(request: Request) -> Dict[str, Any]:
+    """PINDAH-1 — roll yang masih ditandai milik pindahan yang tidak ada atau sudah selesai. Hanya membaca."""
+    actor = await require_permission(request, "transfer", "view")
+    from dependencies import has_permission
+    rows = await pindah_gudang.cari_tertahan(**_batas(await entity_ctx(request)))
+    nama = {w["id"]: w.get("name", "") async for w in db.warehouses.find({"id": {"$in": sorted({r["warehouse_id"] for r in rows})}}, {"_id": 0, "id": 1, "name": 1})}
+    from services.muat_data import produk_untuk
+    prod = await produk_untuk((r["product_id"] for r in rows), ("sku", "name"))
+    return {"items": [{**r, "warehouse_name": nama.get(r["warehouse_id"], ""), "product_name": (prod.get(r["product_id"]) or {}).get("name", "")} for r in rows],
+            "boleh_lepas": await has_permission(actor, "transfer", "cancel")}
+
+
+@router.post("/transfers/roll-tertahan/lepas")
+async def lepas_roll_tertahan(payload: LepasRollTertahan, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "transfer", "cancel")
+    return await pindah_gudang.lepas_tertahan(payload.roll_ids, payload.reason, actor, **_batas(await entity_ctx(request)))
 
 
 @router.get("/transfers/so-options")

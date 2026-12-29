@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { HandCoins, Loader2, RefreshCw } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import BatalkanUang from "../../../components/BatalkanUang";   // PP-41
 import Button, { IconButton } from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import DocLink from "../../documents/preview/DocLink";
@@ -261,7 +262,8 @@ export default function CashHoldingsView({ currentUser = null }) {
 
       {buka && (
         <RincianSales key={`${buka.holder_user_id}-${muatKe}`} sales={buka} params={params} perms={currentUser?.permissions} onClose={() => setBuka(null)} error={actErr} onDismissError={() => setActErr("")}
-          setoran={(deps.items || []).filter((d) => d.holder_user_id === buka.holder_user_id)} tombolSetoran={tombolSetoran} alasan={alasan} />
+          setoran={(deps.items || []).filter((d) => d.holder_user_id === buka.holder_user_id)} tombolSetoran={tombolSetoran} alasan={alasan}
+          onBerubah={(kabar) => { setMsg(kabar); muatUlang(); }} />
       )}
 
       <FormModal open={Boolean(target)} onClose={() => setTarget(null)} title={`Terima setoran ${target?.number || ""}`}
@@ -286,7 +288,7 @@ export default function CashHoldingsView({ currentUser = null }) {
 }
 
 /** Rincian satu orang: setorannya yang menunggu diterima, lalu kwitansi tunai yang membentuk titipannya. */
-function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, onClose, error, onDismissError }) {
+function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, onBerubah, onClose, error, onDismissError }) {
   const [data, setData] = useState({ state: "loading", items: [], total: 0, error: "" });
   const [page, setPage] = useState(1);
   const muat = useCallback(async () => {
@@ -297,6 +299,11 @@ function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, on
     } catch (e) { setData({ state: "error", items: [], total: 0, error: apiErrorText(e, "Kwitansi titipan tidak bisa dimuat.") }); }
   }, [params, sales.holder_user_id, page]);
   useEffect(() => { muat(); }, [muat]);
+  // PP-41 — setoran yang sudah diterima: salah rekening atau nominal dibatalkan dari sini, lalu uangnya tercatat dipegang salesnya lagi.
+  const [diterima, setDiterima] = useState([]);
+  const muatDiterima = useCallback(() => axios.get(`${API}/cash-deposits`, { params: { ...params, holder_user_id: sales.holder_user_id, status: "diterima", page: 1, page_size: 10 } })
+    .then((r) => setDiterima(r.data?.items || [])).catch(() => setDiterima([])), [params, sales.holder_user_id]);
+  useEffect(() => { muatDiterima(); }, [muatDiterima]);
   // Unduhan = semua kwitansi orang ini, bukan hanya halaman yang tampil.
   const semua = async () => {
     const out = [];
@@ -321,6 +328,18 @@ function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, on
             {alasan && <p className="mt-1 text-fs-13 text-kn-text-2">{alasan}</p>}
           </section>
         ))}
+        {diterima.length > 0 && (
+          <section data-testid="cth-rinci-diterima">
+            <h3 className="mb-1 text-fs-14 font-semibold">{diterima.length === 10 ? "10 setoran terakhir yang sudah diterima" : "Setoran yang sudah diterima"}</h3>
+            {diterima.map((d) => (
+              <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-kn-row py-2 text-fs-14" data-testid={`cth-diterima-${d.id}`}>
+                <span className="min-w-0">{d.number} · <b className="tabular-nums">{formatCurrency(d.amount)}</b>
+                  <span className="text-fs-13 text-kn-text-2"> · diterima {formatDate(d.received_at || d.updated_at)}</span></span>
+                <BatalkanUang jenis="terima_setoran" docId={d.id} label="Batalkan penerimaan" onDone={() => onBerubah?.(`Penerimaan ${d.number} dibatalkan. Uangnya kembali tercatat dipegang ${sales.nama}.`)} />
+              </div>
+            ))}
+          </section>
+        )}
         <ResponsiveTable testId="cth-holdings-table" rows={data.items} loading={data.state === "loading" && !data.items.length} error={data.error} onRetry={muat}
           rowTestId={(x) => `cth-holding-row-${x.id}`} what="kwitansi" empty="Tidak ada kwitansi tunai yang belum disetor."
           columns={[

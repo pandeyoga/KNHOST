@@ -19,6 +19,7 @@ import { formatPeriodId } from "../../components/KNMonthPicker";
 import { entityShortById } from "../../utils/entityLabel";
 import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import SettlementCashModal from "./SettlementCashModal";   // PK-24 — pop-up kas: bayar reimburse / terima sisa
+import BatalkanUang from "../../components/BatalkanUang";
 import Button, { IconButton } from "../../components/Button";
 
 /**
@@ -161,6 +162,8 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
             {canSubmit && <Button jenis="utama" kecil icon={Send} testId="stl-submit-btn" onClick={() => act("submit", {}, `${stl.number} diajukan.`)} disabled={busy}>Ajukan</Button>}
             {canApprove && <Button jenis="utama" kecil icon={CheckCircle2} testId="stl-approve-btn" onClick={approve} disabled={busy}>Setujui & Posting GL</Button>}
             {canReject && <Button jenis="bahaya" kecil icon={XCircle} testId="stl-reject-btn" onClick={() => setReject(true)} disabled={busy}>Tolak</Button>}
+            {stl.status === "posted_to_gl" && (
+              <BatalkanUang jenis="lpj" docId={stl.id} label="Batalkan LPJ" onDone={() => { flash(`${stl.number} dibatalkan. Uang mukanya kembali menunggu LPJ.`); muatUlang(); }} />)}
             {canReopen && <Button jenis="utama" kecil icon={RotateCcw} testId="stl-reopen-btn" onClick={reopen} disabled={busy}>Perbaiki & Ajukan Lagi</Button>}
           </div>
         </div>
@@ -199,8 +202,16 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
             </div>
           )}
           {hr.status === "paid" && (
-            <p data-testid="stl-reimburse-paid" className="text-fs-12 font-semibold text-kn-success-text">
-              Reimburse dibayar · {hr.cash_txn_number}</p>)}
+            <div className="flex flex-wrap items-center gap-2">
+              <p data-testid="stl-reimburse-paid" className="text-fs-12 font-semibold text-kn-success-text">
+                Reimburse dibayar · {hr.cash_txn_number}</p>
+              <BatalkanUang jenis="bayar_lebih_lpj" docId={stl.id} label="Batalkan bayar kelebihan" onDone={() => { flash("Bayar kelebihannya dibatalkan."); muatUlang(); }} />
+            </div>)}
+          {sr.status === "returned" && (
+            <div className="flex flex-wrap items-center gap-2" data-testid="stl-remainder-paid">
+              <p className="text-fs-12 font-semibold text-kn-success-text">Sisa {rupiahText(sr.amount)} sudah diterima · {sr.cash_txn_number}</p>
+              <BatalkanUang jenis="terima_sisa_lpj" docId={stl.id} label="Batalkan terima sisa" onDone={() => { flash("Penerimaan sisanya dibatalkan."); muatUlang(); }} />
+            </div>)}
 
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-fs-12">
             <Meta k="Ref. PD" v={stl.cash_advance_number || "—"} />

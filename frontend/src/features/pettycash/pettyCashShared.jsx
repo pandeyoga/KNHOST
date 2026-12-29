@@ -31,6 +31,7 @@ export const STL_STATUS = {
   approved:     { label: "Menunggu jurnal",     cls: "pill-info", icon: Clock },
   posted_to_gl: { label: "Terposting GL",       cls: "pill-success", icon: CheckCheck },
   rejected:     { label: "Ditolak",             cls: "pill-danger", icon: XCircle },
+  cancelled:    { label: "Dibatalkan",          cls: "pill-muted", icon: XCircle },   // PP-41
 };
 
 // Urutan tahap approval PD (untuk timeline & progress).

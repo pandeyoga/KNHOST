@@ -304,7 +304,7 @@ async def test_GRG5_U6_regresi_jenis_lama(klien, kepala_admin, db, dunia_grg):
                                      f"roll_grg5{uuid.uuid4().hex[:8]}", f"rtag_grg5{uuid.uuid4().hex[:8]}",
                                      epc_acak(), epc_acak())
     await db.sales_orders.insert_one({"id": so, "number": f"SO-{so[-8:]}", "entity_id": KSC})
-    await db.inventory_rolls.insert_one({"id": rid, "roll_no": f"R-{rid[-6:]}", "warehouse_id": d["wh"],
+    await db.inventory_rolls.insert_one({"id": rid, "roll_no": f"R-{rid[-8:]}", "warehouse_id": d["wh"],
                                          "owner_entity_id": KSC, "status": "committed", "length_remaining": 25.0,
                                          "rfid_tag_id": tid, "reserved_ref": {"type": "sales_order", "id": so},
                                          "updated_at": "2026-12-09T08:00:00+07:00"})
@@ -312,7 +312,7 @@ async def test_GRG5_U6_regresi_jenis_lama(klien, kepala_admin, db, dunia_grg):
     await db.rfid_verify_sessions.insert_one({
         "id": sid, "kind": "loading_check", "order_id": so, "so_number": f"SO-{so[-8:]}", "print_job_id": None,
         "owner_entity_id": KSC, "warehouse_id": d["wh"], "status": "open", "scanned_epcs": [], "missing": [],
-        "extra": [], "expected": [{"epc": own, "roll_id": rid, "roll_no": f"R-{rid[-6:]}"}], "untagged": [],
+        "extra": [], "expected": [{"epc": own, "roll_id": rid, "roll_no": f"R-{rid[-8:]}"}], "untagged": [],
         "untagged_resolved": []})
     doc = f"{so}~{d['wh']}"
     out = await _kirim(klien, d, {"client_batch_id": f"grg5-{uuid.uuid4()}", "kind": "outbound_so", "doc_id": doc,

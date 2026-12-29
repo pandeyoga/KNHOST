@@ -328,6 +328,12 @@ def _settle_sides(a: Dict[str, Any], tr: Dict[str, Any], akun_bayar: str, akun_t
     ]
 
 
+def kunci_pelunasan(a: Dict[str, Any]) -> str:
+    """Kunci jurnal kembar pelunasan; sesudah pembayarannya dibatalkan (PP-41) bayar ulangnya memakai kunci berikutnya."""
+    ke = int((a.get("transfer") or {}).get("settle_ke") or 0)
+    return f"{a['id']}:settle" + (f"{ke}" if ke else "")
+
+
 async def settle_transfer(asset_id: str, actor: Dict[str, Any], note: str = "", *,
                           allowed_entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """E7g — bayar utang antar-PT atas aset yang dipindah (uang benar-benar berpindah).
@@ -361,7 +367,7 @@ async def settle_transfer(asset_id: str, actor: Dict[str, Any], note: str = "", 
         raise ValueError("Pembayaran pindah aset ini sudah dicatat.")
     price = round(float(tr.get("price") or 0), 2)
     tgl = tanggal_buku()
-    base = f"{asset_id}:settle"
+    base = kunci_pelunasan(a)
     if st == "settling":
         won = await db.fin_fixed_assets.find_one_and_update(
             {"id": asset_id, "transfer.settle_status": "settling",

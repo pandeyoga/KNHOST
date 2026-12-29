@@ -35,6 +35,7 @@ import { useTerbaru } from "../../../hooks/useSaatBuka";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import { kodeGalat } from "../../../utils/intentKeys";
 import { KEPALA_TETAP } from "../../../services/tanyaKembar";
+import { cocokkanSatu } from "./bankLineReceiptApi";
 import TagihanMungkinDibayar from "./TagihanMungkinDibayar";
 import TagihanDariMutasiForm, { cekTagihan, kirimTagihan, perluOrangKedua, tagihanAwal } from "./TagihanDariMutasiForm";
 
@@ -64,6 +65,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   const { entities } = useEntityScope();
   const intent = useIntentKey("brcatat");
   const batalIntent = useIntentKey("brcatatbatal");
+  const cocokIntent = useIntentKey("brcatatcocok");
   const set = (p) => setIsi((cur) => ({ ...cur, ...p }));
 
   const galatInduk = useTerbaru(onError);
@@ -171,6 +173,16 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
     finally { setBusy(false); }
   }
 
+  /** PP-15 — pembayarannya sudah tercatat: mutasi ini dicocokkan ke kas itu, tidak ada tagihan atau kas baru. */
+  async function cocokkan(x) {
+    setBusy(true); setErr("");
+    try {
+      await cocokIntent.send({ id: line.id, txn: x.kas_id }, (k) => cocokkanSatu(line.id, x.kas_id, k));
+      onDone?.(`Mutasi dicocokkan dengan pembayaran ${x.nomor} (${x.kas_nomor}).`);
+    } catch (e) { setErr(apiErrorText(e)); onError?.(e); }
+    finally { setBusy(false); }
+  }
+
   const ln = data?.line || line;
   const ajukanTb = tb && perluOrangKedua(pilih?.kontrol, ln.amount);
   const ajukan = Boolean(pilih?.dua_orang) || ajukanTb;
@@ -237,7 +249,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
                 <>
                   <TagihanDariMutasiForm pilih={pilih} line={ln} value={tagihan} onChange={(v) => { setMirip(null); setTagihan(v); }} />
                   {salahTb && <p className="text-fs-12 text-kn-warning-text" data-testid="recon-tb-salah">{salahTb}</p>}
-                  {mirip && <TagihanMungkinDibayar mirip={mirip} busy={busy} onTetap={() => kirim(true)}
+                  {mirip && <TagihanMungkinDibayar mirip={mirip} busy={busy} onTetap={() => kirim(true)} onCocokkan={cocokkan}
                     onBayar={onBayarPemasok && ((x) => onBayarPemasok(ln, "", { type: "vendor_bill", id: x.id }))} />}
                 </>
               )}

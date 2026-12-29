@@ -18,6 +18,7 @@ import FilterChips from "../../../components/FilterChips";
 import FormModal from "../../../components/FormModal";
 import { apiErrorText } from "../../../utils/apiError";
 import useIntentKey from "../../../hooks/useIntentKey";
+import { cocokkanSatu } from "./bankLineReceiptApi";
 import { moneyPost } from "../../../utils/moneyRequest";
 import { useTerbaru } from "../../../hooks/useSaatBuka";
 
@@ -63,7 +64,7 @@ export default function ReconMatchModal({ line, onClose, onDone, onError }) {
     try {
       const body = { txn_id: txnId };
       await matchIntent.send({ id: line.id, ...body },
-        (k) => moneyPost(`${API}/bank-reconciliation/lines/${line.id}/match`, body, k));
+        (k) => cocokkanSatu(line.id, txnId, k));
       onDone(`Mutasi ditautkan${score ? ` (skor ${Number(score).toFixed(0)})` : ""}.`);
     } catch (e) { setMErr(apiErrorText(e)); onError?.(e); } finally { setBusy(""); }
   }

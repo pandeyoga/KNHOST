@@ -5,12 +5,12 @@ Sebabnya (sudah dibetulkan 29 Des 2026, PINDAH-1): saat pindah gudang dibuat, ro
 meninggalkan roll "dipesan" yang tidak dimiliki siapa pun: tidak bisa dijual, tidak tampil di pindahan mana pun.
 
 Tiga golongan:
-  menahan        rollnya tidak bisa dipakai
-  tanda saja     rollnya tetap bisa dipakai, tandanya saja yang tertinggal
-  di jalan       tercatat masih di perjalanan; lihat dulu barangnya di gudang yang disebut
+  menahan        rollnya tidak bisa dipakai. Dilepas orang yang berwenang dari layar Transfer, bilah "roll masih ditandai", dengan alasan
+  tanda saja     rollnya tetap bisa dipakai, tandanya saja yang tertinggal. Dibersihkan dari bilah yang sama
+  di jalan       tercatat masih di perjalanan. Dilepas dari bilah yang sama, sesudah barangnya terlihat di gudang yang disebut
 
-Skrip ini HANYA MEMBACA (tidak ada pilihan menerapkan), lewat `services/pindah_gudang.cari_tertahan`. Melepas rollnya lewat layar menunggu
-jawaban pemilik (`docs/kartu/PINDAH-1.md` bagian 10). Menjalankannya pada data nyata adalah keputusan pemilik.
+Skrip ini HANYA MEMBACA (tidak ada pilihan menerapkan), memakai daftar yang sama dengan layarnya (`services/pindah_gudang.cari_tertahan`).
+Menjalankannya pada data nyata adalah keputusan pemilik.
 
 Pakai (di dalam kontainer backend, repo = /app; DB dari `backend/.env` atau `--db`):
     python /app/scripts/cek_data_2026_12_29_roll_pindah_tertahan.py [--db nama] [--json]

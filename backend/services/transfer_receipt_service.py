@@ -695,9 +695,10 @@ def _sudah_kembali(roll: Dict[str, Any], transfer_id: str) -> bool:
     return (roll.get("returned_from_transfer") or {}).get("ref_id") == transfer_id
 
 
-async def kembalikan_roll(roll: Dict[str, Any], transfer: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> bool:
+async def kembalikan_roll(roll: Dict[str, Any], transfer: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, aksi: str = "transfer_return_to_source",
+                          sebab: str = "exception transfer: kembali ke gudang asal") -> bool:
     """Satu roll yang tercatat di jalan kembali ke gudang asalnya: rollnya (atau komitmennya ke pesanan), mutasi baliknya, lalu saldonya. Aman
-    diulang; → False bila rollnya tidak lagi milik perjalanan ini."""
+    diulang; → False bila rollnya tidak lagi milik perjalanan ini. Dipakai juga `pindah_gudang.lanjutkan_lepas`."""
     if not _sudah_kembali(roll, transfer["id"]):
         if roll.get("status") != "in_transit_transfer" or not owned_by_transfer(roll, transfer["id"]):
             return False
@@ -705,8 +706,7 @@ async def kembalikan_roll(roll: Dict[str, Any], transfer: Dict[str, Any], alasan
         keep = bool(so_id) and await so_still_open(so_id)
         semula = roll.get("transfer_prior_status") if roll.get("transfer_prior_status") in SO_HELD else "reserved"   # pesanan yang sudah dilepas tetap `committed`
         if not await _rs.transition(
-                roll["id"], semula if keep else "available", from_=roll["status"], reason=f"exception transfer: kembali ke gudang asal — {alasan}",
-                actor=actor.get("name", ""), action="transfer_return_to_source",
+                roll["id"], semula if keep else "available", from_=roll["status"], reason=f"{sebab} — {alasan}", actor=actor.get("name", ""), action=aksi,
                 ref={"type": "warehouse_transfer", "id": transfer["id"], "no": transfer.get("code", "")},
                 extra_filter={k: v for k, v in held_cas(roll).items() if k not in ("id", "status")},
                 extra_set={"reserved_ref": roll.get("reserved_ref") if keep else None, "transfer_ref": None, "transfer_prior_status": None,

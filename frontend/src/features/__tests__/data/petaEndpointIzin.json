@@ -865,6 +865,7 @@
 "GET /transfers": {"salah_satu": [], "semua": [["transfer", "view"]]},
 "GET /transfers/*": {"salah_satu": [], "semua": [["transfer", "view"]]},
 "GET /transfers/*/receipt": {"salah_satu": [], "semua": [["transfer", "view"]]},
+"GET /transfers/roll-tertahan": {"salah_satu": [], "semua": [["transfer", "view"]]},
 "GET /transfers/so-options": {"salah_satu": [], "semua": [["transfer", "create"]]},
 "GET /transfers/so-rolls": {"salah_satu": [], "semua": [["transfer", "create"]]},
 "GET /turn-notifications/map": {"salah_satu": [], "semua": [["system_tools", "view"]]},

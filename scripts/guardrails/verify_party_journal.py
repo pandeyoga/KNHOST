@@ -60,6 +60,10 @@ NAMA_PARAM_JENIS = ("st", "jenis", "sumber", "rev_type", "jenis_jurnal")
 #: Lokasi `berkas:fungsi` yang `source_type`-nya SENGAJA tidak bisa dipastikan statik — wajib beralasan. Fail-closed:
 #: lokasi tak terselesaikan lain = merah [4]; entri yang tidak lagi dipakai = merah [5].
 DITINJAU: Dict[str, str] = {
+    "services/pembatalan.py:_jalankan": (
+        "pembalik `…_reversal` dari jurnal milik dokumen yang disebut tiap `Jenis` (PP-41): `interco_settlement`, `interco_loan`, `interco_loan_repayment`, "
+        "`interco_incentive_charge_settlement`, `fixed_asset_transfer_settlement`, `fixed_asset_acquisition`, `petty_cash_settlement`; "
+        "semuanya terklasifikasi dan jenis `…_reversal` ikut kelas jenis asalnya"),
     "services/gl_service.py:reverse_order_journals": (
         "jenis pembalik `{jenis jurnal yang dibaca}_reversal`; kueri pemanggil membatasinya ke `sales_order`, "
         "`sales_cogs`, `shipment_revenue`, `shipment_cogs`, `advance_reclass` — semuanya terklasifikasi dan jenis "

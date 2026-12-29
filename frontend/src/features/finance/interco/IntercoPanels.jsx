@@ -13,6 +13,7 @@
  */
 import { Plus } from "lucide-react";
 import useListSearch from "@/hooks/useListSearch";
+import BatalkanUang from "../../../components/BatalkanUang";   // PP-41
 import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
 import { HelpTip } from "../../../components/ListPageParts";
@@ -207,7 +208,7 @@ export function BalancesPanel({ accounts, onNetting, onRemind, canWrite, netPair
 }
 
 /** M35 — "Buat Pelunasan" (dulu di kepala layar bersama tiga tombol lain) = tombol buat daftar pelunasan ini. */
-export function SettlementsPanel({ rows, focusId = "", onCreate, loading = false }) {
+export function SettlementsPanel({ rows, focusId = "", onCreate, onChanged, loading = false }) {
   const { labelOf } = usePaymentMethods("keluar");
   // Pelunasan yang dituju tautan dokumen ditaruh paling atas supaya selalu ada di halaman pertama.
   const urut = focusId ? [...rows].sort((a, b) => (b.id === focusId) - (a.id === focusId)) : rows;
@@ -230,8 +231,10 @@ export function SettlementsPanel({ rows, focusId = "", onCreate, loading = false
           { key: "kind", header: "Jenis", mobile: "badge", render: (s) => (s.kind === "refund"
             ? <StatusBadge tone="warning" icon="none" label="Dana kembali" testId={`interco-set-refund-${s.id}`} /> : "Pelunasan") },
           { key: "method", header: "Cara bayar", render: (s) => (s.method === "netting" ? "Saling hapus" : labelOf(s.method)) },
+          { key: "status", header: "Keadaan", render: (s) => (s.status === "cancelled" ? <StatusBadge status="cancelled" label="Dibatalkan" testId={`interco-set-batal-${s.id}`} /> : s.status === "posted" ? "Tercatat" : "Belum selesai") },
           { key: "total_applied", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (s) => <Angka v={s.total_applied} tebal /> },
-        ]} />
+        ]}
+        actions={(s) => (s.status === "posted" ? <BatalkanUang jenis="pelunasan_antar_pt" docId={s.id} label={s.kind === "refund" ? "Batalkan pengembalian" : "Batalkan pelunasan"} onDone={onChanged} /> : null)} />
       {srch.pager}
     </div>
   );

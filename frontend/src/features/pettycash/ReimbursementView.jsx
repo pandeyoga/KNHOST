@@ -19,6 +19,7 @@ import { Ban, CheckCircle2, HandCoins, HandHelping, Pencil, Plus, RefreshCw, Rot
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
+import BatalkanUang from "../../components/BatalkanUang";
 import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import OkNotice from "../../components/OkNotice";
@@ -488,6 +489,8 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
               <Button kecil icon={Send} testId="rmb-kirim-ulang-btn" disabled={busy} onClick={() => act("approve", {}, `${doc.number} dikirim ulang ke slip gaji.`)}>Kirim ulang ke slip gaji</Button>)}
             {canPay && bolehBayarKlaim(doc) && onPay && (
               <Button jenis="utama" kecil icon={HandCoins} testId="rmb-bayar-btn" disabled={busy} onClick={() => onPay(doc)}>Bayar {rupiahText(h.amount)}</Button>)}
+            {disetujui && h.status === "paid" && (
+              <BatalkanUang jenis="bayar_reimbursement" docId={doc.id} label="Batalkan pembayaran" onDone={async () => { flash?.(`Pembayaran ${doc.number} dibatalkan. Klaimnya kembali menunggu dibayar.`); await onReload?.(); }} />)}
             {bolehAnulir && (
               <Button jenis="bahaya" kecil icon={RotateCcw} testId="rmb-anulir-btn" disabled={busy} onClick={anulir}>Anulir</Button>)}
           </div>

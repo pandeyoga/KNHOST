@@ -26,7 +26,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, guard_doc, resolve_requested_entity, resolve_scope_ids
 from pagination import MAX_PAGE_SIZE
-from schemas_finance import CashCountApprove, CashCountCancel, CashCountCreate, CashCountReject
+from schemas_finance import CashCountApprove, CashCountCancel, CashCountCreate, CashCountReject, CashCountRepay
 from services import approval_policy_service, cash_count_service as ccs
 
 router = APIRouter(prefix="/api/cash-counts")
@@ -110,6 +110,17 @@ async def reject_cash_count(count_id: str, payload: CashCountReject, request: Re
     res = await ccs.tolak(count_id, payload.alasan, actor)
     await audit(actor["name"], "cash_count_rejected", "cash_count", count_id,
                 {**_jejak_audit(res), "alasan": payload.alasan}, scope_entity_id=res.get("entity_id", ""))
+    return res
+
+
+@router.post("/{count_id}/pelunasan")
+async def repay_cash_count(count_id: str, payload: CashCountRepay, request: Request) -> Dict[str, Any]:
+    """PP-41 (PG-550) — karyawan membayar kekurangan kas yang ditanggungnya. Izin `cash.approve`, sama dengan yang membebankannya."""
+    actor = await require_permission(request, "cash", "approve")
+    await _dokumen(request, count_id, tulis=True)
+    res = await ccs.terima_pelunasan(count_id, payload, actor)
+    await audit(actor["name"], "cash_count_repaid", "cash_count", count_id, {**_jejak_audit(res), "nominal": payload.amount, "sisa": res.get("sisa_piutang")},
+                scope_entity_id=res.get("entity_id", ""))
     return res
 
 
