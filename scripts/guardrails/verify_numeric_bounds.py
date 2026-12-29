@@ -21,12 +21,16 @@ Dua lapis (metodologi Guardrail v2, adaptasi Rahaza Travel):
      **positive control** (UOM `factor_to_base=-1` HARUS 422). Bila field tak-berbound
      menerima nilai buruk (200/201) → LEAK terbukti (bukan sekadar teori skema).
 
+Isian yang memang boleh minus ditandai di skemanya, dengan alasannya: `# minus-sah: <alasan>` tepat di atas isiannya. NaN dan tak hingga tetap
+harus ditolak (`Field(allow_inf_nan=False)`); tanpa itu tandanya tidak berlaku. Hanya untuk nominal, bukan persen atau jumlah barang.
+
 Resilient: backend down / login gagal → bagian RUNTIME di-SKIP; STATIK tetap dievaluasi.
 Exit 1 hanya bila ada HARD static-violation ATAU runtime-leak terbukti.
-Usage: cd /app && python scripts/guardrails/verify_numeric_bounds.py
+Usage: cd /app && python scripts/guardrails/verify_numeric_bounds.py [--self-test]
 """
 import ast
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -118,6 +122,30 @@ def _lit(node):
         return "…"
 
 
+MINUS_SAH = re.compile(r"^\s*#\s*minus-sah:\s*\S.{19,}$")
+
+
+def minus_sah(stmt: ast.AnnAssign, baris: list, cat: str) -> bool:
+    """Isian nominal bertanda `# minus-sah: <alasan>` tepat di atasnya, dan NaN/tak hingga ditolak."""
+    return (cat == "MONEY" and stmt.lineno >= 2 and bool(MINUS_SAH.match(baris[stmt.lineno - 2])) and isinstance(stmt.value, ast.Call)
+            and any(k.arg == "allow_inf_nan" and _lit(k.value) is False for k in stmt.value.keywords))
+
+
+def self_test() -> int:
+    alasan = "    # minus-sah: penyesuaian kelebihan bulan lalu dicatat minus\n"
+    tolak = "    amount: float = Field(allow_inf_nan=False)\n"
+    kasus = [("bertanda dan beralasan", alasan + tolak, "MONEY", True), ("tanpa tanda", tolak, "MONEY", False),
+             ("alasan terlalu pendek", "    # minus-sah: ok\n" + tolak, "MONEY", False), ("NaN masih diterima", alasan + "    amount: float\n", "MONEY", False),
+             ("tanda di baris lain", alasan + "    x: str\n" + tolak, "MONEY", False), ("jumlah barang tidak boleh minus", alasan + tolak, "QTY", False)]
+    gagal = []
+    for nama, isi, cat, harap in kasus:
+        teks = "class AInput:\n" + isi
+        if minus_sah(ast.parse(teks).body[0].body[-1], teks.splitlines(), cat) != harap:
+            gagal.append(nama)
+    print(f"{R}[SELF-TEST GAGAL]{X} {gagal}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus)} kasus.")
+    return 1 if gagal else 0
+
+
 def _category(name: str) -> str:
     n = name.lower()
     if any(k in n for k in PERCENT_KEYS):
@@ -190,7 +218,8 @@ def scan_static() -> None:
     global checks
     for fp in sorted(BACKEND.glob("schemas*.py")) + _router_files():
         try:
-            tree = ast.parse(fp.read_text(encoding="utf-8"))
+            isi = fp.read_text(encoding="utf-8")
+            tree = ast.parse(isi)
         except Exception as e:  # noqa: BLE001
             print(f"  {Y}[SKIP]{X} parse {fp.name}: {e}")
             continue
@@ -216,7 +245,7 @@ def scan_static() -> None:
                     missing.append("ge=/gt=")
                 if need_upper and not bnd["has_upper"]:
                     missing.append("le=/lt=")
-                if not missing:
+                if not missing or minus_sah(stmt, isi.splitlines(), cat):
                     continue
                 loc = f"{fp.name}: {cls.name}.{fname}: {ntype}"
                 dv = bnd["default"]
@@ -365,6 +394,8 @@ def _summary() -> int:
 
 
 if __name__ == "__main__":
+    if "--self-test" in sys.argv:
+        sys.exit(self_test())
     try:
         rc = main()
     except Exception as ex:  # noqa: BLE001

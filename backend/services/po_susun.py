@@ -244,7 +244,7 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
     """Dokumen PO utuh, belum disimpan: pajak, termin, jatuh tempo, persetujuan, anggaran, dan jejaknya. `asal` = kolom milik pintunya
     (permintaan, penawaran, kontrak). `paksa` = sebab persetujuan yang tidak bergantung nilainya. Nomornya diambil di sini;
     `coba` = hanya memeriksa, jadi tidak mengambil nomor."""
-    from services import blanket_po_service as bps, budget_service
+    from services import blanket_po_service as bps, budget_service, line_scope
     from services.po_board_service import PO_BOARD_EMPTY
     from services.supplier_service import pajak_pemasok, payment_due_date, ppn_mode_of
     from role_registry import role_label
@@ -289,7 +289,7 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
         "supplier_id": pemasok["id"], "supplier_name": pemasok["name"], "supplier_contact": pemasok["contact"], "supplier_npwp": pemasok["npwp"],
         "warehouse_id": gudang["id"], "warehouse_name": gudang.get("name", ""), "warehouse_city": gudang.get("city", ""),
         "ship_to_site_id": tujuan.get("site_id", ""), "ship_to_site_name": tujuan.get("site_name", ""),
-        "items": items, "line_codes": sorted({i["line_code"] for i in items if i.get("line_code")}),
+        "items": items, "line_codes": line_scope.codes_from_items(items),
         "contract_ids": sorted({i["contract_id"] for i in items if i.get("contract_id")}),
         "total_amount": total,   # invarian: GROSS; diskon & pajak di kolom terpisah
         **{k: pricing[k] for k in ("items_discount_total", "order_discount_percent", "order_discount_amount", "discount_total", "net_subtotal", "dpp",

@@ -30,7 +30,7 @@ class RemittanceInput(BaseModel):
     """PK-22 (FY-07) — setoran kewajiban BPJS / PPh 21. PT = PT aktif (bukan isi permintaan, `02` N1)."""
     kind: str                      # "bpjs" | "pph21"
     period: str                    # YYYY-MM (masa gaji yang disetor)
-    amount: float
+    amount: float = Field(gt=0, allow_inf_nan=False)
     paid_date: str                 # YYYY-MM-DD = tanggal jurnal
     account_id: str = ""           # rekening sumber (`bank_accounts`); kosong = rekening tunggal PT jenis kas itu
     cash_type: str = "kas_besar"   # "kas_besar" (bank) | "kas_kecil"
@@ -80,7 +80,8 @@ class PayInputCreate(BaseModel):
     employee_id: str
     component_code: str
     pay_period: str
-    amount: float
+    # minus-sah: penyesuaian kelebihan bulan lalu dicatat minus (`hr_pay_inputs._amount`, petunjuk isian di Masukan Gaji)
+    amount: float = Field(allow_inf_nan=False)
     label: str = Field(default="", max_length=120)
     basis_period: str = ""
     reason: str = Field(default="", max_length=500)

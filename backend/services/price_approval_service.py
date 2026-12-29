@@ -248,7 +248,7 @@ async def hidupkan_yang_digantikan(oleh: str) -> int:
     """Penggantinya dibatalkan → harga khusus yang digantikannya berlaku lagi sampai batas akhirnya semula."""
     n = 0
     async for r in db[COLL].find({"superseded_by": oleh, "status": {"$in": ["superseded", "approved"]}, "valid_until_semula": {"$exists": True}}, {"_id": 0}):
-        n += (await db[COLL].update_one({"id": r["id"], "superseded_by": oleh}, {
+        n += (await db[COLL].update_one({"id": r["id"], "status": r["status"], "superseded_by": oleh}, {   # diakhiri orang lain di sela ini = tetap berakhir
             "$set": {"status": "approved", "valid_until": r["valid_until_semula"], "updated_at": now_iso()},
             "$unset": {"superseded_by": "", "superseded_at": "", "valid_until_semula": ""}})).modified_count
     return n
