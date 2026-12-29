@@ -517,7 +517,7 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
     doc = await db.fin_fixed_assets.find_one({"id": aid}, {"_id": 0})
     if doc is None and not sumber_tagihan:   # PP-15 (PG-1110) — barang yang sama mungkin sudah lahir dari tagihan biaya
         from services import mungkin_kembar
-        await mungkin_kembar.tanya_aset(entity_id=ent, nama=name, nilai=cost, tanggal=acq_date)
+        await mungkin_kembar.tanya_aset(entity_id=ent, nama=name, nilai=cost, tanggal=acq_date, seri=str(payload.get("serial_number") or ""))
     if doc is None and source == "kas":   # PP-14 (PG-507) — uang keluar tanpa tagihan
         from services import uang_keluar
         await uang_keluar.periksa_langsung(actor, entity_id=ent, nominal=cost, dok={"entity_id": ent, "name": name},

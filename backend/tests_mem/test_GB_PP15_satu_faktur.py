@@ -110,12 +110,14 @@ async def test_draf_bulanan_tahu_tagihan_bulan_itu(d, db):
 async def test_aset_yang_sama_dari_dua_pintu(d, db):
     """PG-1110."""
     from services import mungkin_kembar as mk
-    await db.fin_fixed_assets.insert_one({"id": uid("fa"), "number": "FA-1", "name": "Mesin Obras", "acquisition_cost": 6_000_000, "acquisition_date": hari(), "entity_id": KSC, "status": "active"})
+    await db.fin_fixed_assets.insert_one({"id": uid("fa"), "number": "FA-1", "name": "Mesin Obras", "acquisition_cost": 6_000_000, "acquisition_date": hari(), "entity_id": KSC, "status": "active",
+                                          "serial_number": "OB-1"})
     from fastapi import HTTPException
     with pytest.raises(HTTPException) as e:
         await mk.tanya_aset(entity_id=KSC, nama="mesin  obras", nilai=6_000_000, tanggal=hari())
     assert e.value.detail["code"] == mk.KODE and "FA-1" in e.value.detail["message"]
     await mk.tanya_aset(entity_id=KSC, nama="Mesin Obras", nilai=6_500_000, tanggal=hari())
+    await mk.tanya_aset(entity_id=KSC, nama="Mesin Obras", nilai=6_000_000, tanggal=hari(), seri="ob 2")   # nomor serinya lain: barang lain
 
 
 # ═══ Ongkir: satu perjalanan satu catatan, satu faktur boleh banyak perjalanan ══════════════════════════════════════

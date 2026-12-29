@@ -181,7 +181,8 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, b
         for it in isi["items"]:
             if it.get("jenis_baris") == "aset":   # PG-1110 — mesin yang sama mungkin sudah dicatat lewat Tambah aset
                 await mungkin_kembar.tanya_aset(entity_id=entity_id, nama=(it.get("aset") or {}).get("name") or it.get("description") or "",
-                                                nilai=float(it.get("line_total") or it.get("subtotal") or 0), tanggal=isi["bill_date"])
+                                                nilai=float(it.get("line_total") or it.get("subtotal") or 0), tanggal=isi["bill_date"],
+                                                seri=(it.get("aset") or {}).get("serial_number") or "")
     bill = await _draf_baru(isi, entity_id, bill_id=bid, pembuat=actor,
                             editors=[actor.get("id", "")],
                             jejak=timeline_entry("created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),

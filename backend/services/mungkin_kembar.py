@@ -61,7 +61,8 @@ def _sebut(x: Dict[str, Any]) -> str:
 async def cari_tagihan(*, entity_id: str, pihak_id: str = "", nama: str = "", nomor: str = "", tanggal: str, nilai: float = 0.0, kecuali: str = "",
                        sebulan: bool = False, templat: str = "") -> List[Dict[str, Any]]:
     """Catatan aktif lain untuk pihak yang sama: nilainya sama dan tanggalnya berdekatan (`tagihan_biaya.kembar_hari`), atau, `sebulan`, apa pun
-    di bulan yang sama. Dua faktur yang nomornya sama-sama terisi dan berbeda bukan kembar; begitu juga draf dari templat bulanan LAIN
+    di bulan yang sama. Bila nomornya sama-sama terisi tidak ada yang perlu ditanya: berbeda = faktur lain, sama = ditolak
+    (`isi_tagihan`). Begitu juga draf dari templat bulanan LAIN
     (`templat` = templat drafnya sendiri): sewa gudang dan sewa kantor ke pemilik yang sama."""
     from services.config_resolver import value_of
     k, n = kunci_nama(nama), kunci_nomor(nomor)
@@ -78,7 +79,7 @@ async def cari_tagihan(*, entity_id: str, pihak_id: str = "", nama: str = "", no
                 continue
             sama = (pihak_id and kol_id and x.get(kol_id) == pihak_id) or (k and kunci_nama(x.get(kol_nama)) == k)
             total = float(x.get(kol_nilai) if x.get(kol_nilai) is not None else x.get("total_cost") or 0)
-            if sama and (sebulan or (sen(total) == sen(nilai) and not (n and kunci_nomor(x.get("supplier_invoice_no")) not in ("", n)))):
+            if sama and (sebulan or (sen(total) == sen(nilai) and not (n and kunci_nomor(x.get("supplier_invoice_no"))))):
                 out.append({"jenis": sebut, "id": x["id"], "nomor": x.get(kol_no) or "", "tanggal": str(x.get(kol_tgl) or "")[:10], "nilai": round(total, 2)})
     return sorted(out, key=lambda x: x["tanggal"], reverse=True)[:5]
 
@@ -120,13 +121,16 @@ async def tanya_pembayaran(*, entity_id: str, pihak_id: str, nama: str, nominal:
             f"{nama or 'Pemasok ini'} punya {_sebut(mirip[0])} yang belum dibayar. Bila mutasi ini pembayarannya, bayar tagihan itu dan jangan catat tagihan baru.")})
 
 
-async def tanya_aset(*, entity_id: str, nama: str, nilai: float, tanggal: str) -> None:
-    """PG-1110 — aset bernama, bernilai, dan berbulan perolehan sama sudah ada (dari tagihan maupun Tambah aset)."""
+async def tanya_aset(*, entity_id: str, nama: str, nilai: float, tanggal: str, seri: str = "") -> None:
+    """PG-1110 — aset bernama, bernilai, dan berbulan perolehan sama sudah ada (dari tagihan maupun Tambah aset). Nomor seri yang sama-sama terisi
+    dan berbeda = barang lain."""
     if dijawab_tetap() or not kunci_nama(nama):
         return
     async for a in db.fin_fixed_assets.find({"entity_id": entity_id, "status": {"$nin": ["cancelled", "void", "voided"]},
                                              "acquisition_date": {"$gte": tanggal[:7] + "-01", "$lte": tanggal[:7] + "-31~"}},
-                                            {"_id": 0, "id": 1, "number": 1, "name": 1, "acquisition_cost": 1, "acquisition_date": 1}):
+                                            {"_id": 0, "id": 1, "number": 1, "name": 1, "acquisition_cost": 1, "acquisition_date": 1, "serial_number": 1}):
+        if kunci_nomor(seri) and kunci_nomor(a.get("serial_number")) not in ("", kunci_nomor(seri)):
+            continue
         if kunci_nama(a.get("name")) == kunci_nama(nama) and sen(a.get("acquisition_cost")) == sen(nilai):
             x = {"jenis": "aset", "id": a["id"], "nomor": a.get("number") or "", "tanggal": str(a.get("acquisition_date") or "")[:10], "nilai": a.get("acquisition_cost")}
             raise tolak(f"Aset {nama} sudah ada: {_sebut(x)}. Pastikan ini barang yang berbeda.", [x])

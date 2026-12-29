@@ -2734,7 +2734,8 @@ async def reclass_suspense(*, amount: float, side: str, target_account: str, not
 async def _periksa_isi_akun_sementara(entity_id: str, lines: List[Dict[str, Any]], date: str) -> None:
     """PP-14 (PG-585) — jurnal manual yang memindahkan isi akun sementara dibatasi isinya, sama dengan Reklas."""
     from services.book_date import tanggal_buku
-    gerak = to_cents(sum(float(b["debit"]) - float(b["credit"]) for b in lines if b["account_code"] == ACC_SUSPENSE))
+    sus = await _known("lain.suspense")
+    gerak = to_cents(sum(float(b["debit"]) - float(b["credit"]) for b in lines if b["account_code"] in sus))
     if not gerak:
         return
     side, tgl = "credit" if gerak > 0 else "debit", tanggal_buku(date or None)
