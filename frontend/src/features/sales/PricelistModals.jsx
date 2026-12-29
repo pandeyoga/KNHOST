@@ -20,7 +20,7 @@ import { notifySuccess } from "../../utils/feedback";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { askConfirm } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatPct, todayWib } from "../../utils/formatters";
 import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { Field } from "../rnd/RndField";
 import { parseDecimal, teksBaku } from "../../utils/decimalInput";
@@ -262,7 +262,7 @@ export function ImporHargaModal({ berkas, entityId, entityName, onClose, onSeles
           <p data-testid="pl-impor-ringkas">{jadi} harga berubah, {hasil.tidak_berubah || 0} tetap, {hasil.skipped || 0} dilewati.</p>
           {(hasil.errors || []).length > 0 && <ul data-testid="pl-impor-galat" className="max-h-32 list-disc space-y-0.5 overflow-y-auto pl-5 text-fs-13 text-kn-danger-text">{hasil.errors.map((x) => <li key={x}>{x}</li>)}</ul>}
           {aneh > 0 && <>
-            <p className="text-kn-warning-text" data-testid="pl-impor-aneh">{aneh} harga berubah lebih dari {hasil.batas_wajar_pct}%. Pastikan kolomnya tidak tertukar.</p>
+            <p className="text-kn-warning-text" data-testid="pl-impor-aneh">{aneh} harga berubah lebih dari {formatPct(hasil.batas_wajar_pct, 1, { trim: true })}. Pastikan kolomnya tidak tertukar.</p>
             <ResponsiveTable testId="pl-impor-sorot" rows={hasil.tak_wajar} rowKey="baris" what="harga" columns={KOLOM_SOROT} />
             <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" data-testid="pl-impor-yakin" checked={yakin} onChange={(e) => setYakin(e.target.checked)} /><span>Harganya memang segitu, terapkan saja</span></label>
           </>}

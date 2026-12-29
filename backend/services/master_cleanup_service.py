@@ -109,8 +109,11 @@ async def _salin_harga(src_id: str, dst: Dict[str, Any], batch_id: str, *, harga
 
 async def _hapus_salinan(salinan: Any, batch_id: str) -> None:
     """Batalkan `_salin_harga`. Batch lama menyimpan daftar id harga PT saja."""
-    for coll, ids in ({"entity_prices": salinan} if isinstance(salinan, list) else salinan or {}).items():
-        await db[coll].delete_many({"id": {"$in": ids}, "cleanup_batch": batch_id})
+    ids = {"entity_prices": salinan} if isinstance(salinan, list) else salinan or {}
+    milik = {k: {"id": {"$in": ids.get(k) or []}, "cleanup_batch": batch_id} for k in ("entity_prices", "customer_prices", "price_approvals")}
+    await db.entity_prices.delete_many(milik["entity_prices"])
+    await db.customer_prices.delete_many(milik["customer_prices"])
+    await db.price_approvals.delete_many(milik["price_approvals"])
 
 
 async def _retire(step: Dict[str, Any], batch_id: str, sets: Dict[str, Any]) -> Dict[str, Any]:

@@ -97,7 +97,8 @@ class Kelompok:
         return next(iter(self.barang.values())).get("base_unit") or ""
 
 
-_ISI_KUNCI = {"_id": 0, "id": 1, "sku": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1}
+#: Kolom barang yang dibaca `kunci` dan `kelompok_jual`; pembaca barang yang harganya dihitung per warna menggabungkannya ke kolomnya sendiri.
+KOLOM_KUNCI = {"_id": 0, "id": 1, "sku": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1}
 
 
 async def nomor_versi(ids: Iterable[str]) -> Dict[str, int]:
@@ -108,10 +109,10 @@ async def nomor_versi(ids: Iterable[str]) -> Dict[str, int]:
 async def versi_lain(ids: Iterable[str]) -> Dict[str, List[str]]:
     """{barang: versi lain dari warna dan mutu yang sama, urut nomor versi} — hanya yang punya. Untuk harga yang dibaca per warna."""
     ids = sorted({i for i in ids if i})
-    punya = await db.products.find({"id": {"$in": ids}, "kelompok_jual": {"$gt": ""}}, _ISI_KUNCI).to_list(None) if ids else []
+    punya = await db.products.find({"id": {"$in": ids}, "kelompok_jual": {"$gt": ""}}, KOLOM_KUNCI).to_list(None) if ids else []
     if not punya:
         return {}
-    kel = _susun(await db.products.find({"kelompok_jual": {"$in": sorted({p["kelompok_jual"] for p in punya})}}, _ISI_KUNCI).to_list(None), True)
+    kel = _susun(await db.products.find({"kelompok_jual": {"$in": sorted({p["kelompok_jual"] for p in punya})}}, KOLOM_KUNCI).to_list(None), True)
     return {p["id"]: [x["id"] for n, ps in sorted(kel[kunci(p)].versi.items()) if n != nomor(p) for x in ps] for p in punya if kunci(p) in kel}
 
 

@@ -283,7 +283,7 @@ async def _shipment_row(ctx: _Ctx, o: Dict[str, Any], sh: Dict[str, Any]) -> Opt
 
 def _nota_tangguh(ctx: _Ctx, o: Dict[str, Any], cn: Dict[str, Any], kirim: List[Dict[str, Any]], date_f: Dict[str, str]):
     """Baris nota koreksi yang sebagian barangnya belum terkirim, per tanggal pengakuannya di buku besar (`incentive_facts.nota_menurut_buku`)."""
-    from services import gl_service as gl
+    from services import baris_pesanan
     from services.incentive_facts import nota_menurut_buku
     lines = [ln for ln in cn.get("lines") or [] if ln.get("product_id")] or [{}]
     for tgl, isi in nota_menurut_buku(o, cn, kirim):
@@ -291,7 +291,7 @@ def _nota_tangguh(ctx: _Ctx, o: Dict[str, Any], cn: Dict[str, Any], kirim: List[
             continue
         per = isi if isinstance(isi, dict) else {lines[0].get("product_id") or "": isi}
         for pid, nilai in per.items():
-            src = gl._order_item_for(o, pid) or {} if pid else {}   # noqa: SLF001
+            src = next((it for _id, it in baris_pesanan.baris(o, pid)), {}) if pid else {}   # nama dan satuannya; nilainya sudah per baris dari bukunya
             r = ctx.row(o, {"product_id": pid, "product_name": src.get("product_name") or "(Tanpa Produk)", "category": src.get("category") or "",
                             "base_unit": src.get("base_unit") or src.get("unit") or ""}, -nilai, 0.0, 0.0, 0.0, tgl)
             r["oid"] = ""

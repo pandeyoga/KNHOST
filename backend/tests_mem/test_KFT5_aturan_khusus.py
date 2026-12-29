@@ -31,7 +31,8 @@ P1, P2 = "prd_kft5_p1", "prd_kft5_p2"
 R1, R2 = "roll_kft5_r1", "roll_kft5_r2"
 NAMA = {C1: "Toko Aturan Satu", C2: "Toko Aturan Dua", C3: "Toko Kanda Tiga", P1: "Kain Aturan P1", P2: "Kain Aturan P2"}
 KUNCI_PELANGGAN = {"payment.variance_tolerance_rupiah", "payment.variance_underpay_default",
-                   "payment.variance_overpay_default"}
+                   "payment.variance_overpay_default",
+                   "sales.special_order_uang_muka_persen"}   # PP-10 (keputusan pemilik C06) — uang muka pesanan khusus per PT dan per pelanggan
 #: CR-T4 — kunci denda tanpa lapisan pelanggan (aturan satu pelanggan di profil kreditnya).
 KUNCI_DENDA = {"ar.denda_rate_pct_per_month", "ar.grace_days", "payment.penalty_mode", "payment.penalty_base",
                "payment.penalty_cap_pct"}
@@ -193,13 +194,16 @@ async def test_KFT5_U11_nilai_efektif_per_lapisan(klien, kepala_admin):
                         params={"scope": "customer", "customer_id": C1, "entity_id": "ent_ksc"})
     assert r.status_code == 200, r.text
     items = {it["key"]: it for it in r.json()["items"]}
-    assert len(items) == 3 and set(items) == KUNCI_PELANGGAN
+    assert set(items) == KUNCI_PELANGGAN and len(r.json()["items"]) == len(KUNCI_PELANGGAN)
     assert all("layer_value" in it and "inherited_value" in it for it in items.values())
     # U2 mencabut perlakuan lebih bayar C1 → tidak punya nilai sendiri; U3 mengisi toleransi C1 = 20.000 (PT: 5.000).
     assert items["payment.variance_overpay_default"]["layer_value"] is None
     assert items["payment.variance_overpay_default"]["inherited_value"] == "deposit"
     assert items["payment.variance_tolerance_rupiah"]["layer_value"] == 20000
     assert items["payment.variance_tolerance_rupiah"]["inherited_value"] == 5000
+    # PP-10 — belum diisi untuk pelanggan ini: ikut PT, bawaannya tidak wajib.
+    assert items["sales.special_order_uang_muka_persen"]["layer_value"] is None
+    assert items["sales.special_order_uang_muka_persen"]["inherited_value"] == 0
     r = await klien.get("/api/config/effective", headers=kepala_admin, params={"scope": "product", "product_id": P1})
     assert r.status_code == 200, r.text
     items = {it["key"]: it for it in r.json()["items"]}

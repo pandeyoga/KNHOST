@@ -28,9 +28,8 @@ KUNCI_UANG_MUKA = "sales.special_order_uang_muka_persen"
 MIN_ALASAN_PPN = 10   # huruf; sama dengan pesanan (`routers.sales_orders.NON_PPN_MIN_REASON_LETTERS`)
 SUMBER = {"kredit": "termin bawaan di bagian Kredit toko ini", "kartu_toko": "cara bayar di kartu toko", "pt": "bawaan PT",
           "izin_kredit": "termin yang diizinkan untuk toko ini", "uang_muka_khusus": "aturan uang muka pesanan khusus", "dipilih": "dipilih di pesanan"}
-TUNAI = ("tunai", "kontan", "cash")
-#: cara di kartu toko → jenis termin di daftar Syarat Bayar
-JENIS = {**{k: ("cash",) for k in TUNAI}, "tempo": ("credit",), "dp": ("dp",), "bertahap": ("installment",), "cicilan": ("installment",)}
+#: cara di kartu toko → jenis termin di daftar Syarat Bayar. Kata lain untuk tunai dibakukan `_baku`.
+JENIS = {"tunai": ("cash",), "tempo": ("credit",), "dp": ("dp",), "bertahap": ("installment",), "cicilan": ("installment",)}
 
 
 def _angka(v: Any) -> float:
@@ -40,10 +39,23 @@ def _angka(v: Any) -> float:
         return 0.0
 
 
+def _baku(kata: Any) -> str:
+    """Cara di kartu toko dalam satu kata: semua sebutan tunai menurut daftar cara bayar menjadi "tunai", selain itu apa adanya."""
+    from services.payment_method_service import normalize
+    kata = str(kata or "").strip().lower()
+    try:
+        return "tunai" if normalize(kata) == "cash" else kata
+    except ValueError:   # cara khusus kartu toko (tempo, dp, bertahap) bukan cara bayar kwitansi
+        return kata
+
+
+def _dibolehkan(kartu: Optional[Dict[str, Any]]) -> List[str]:
+    return list(dict.fromkeys(_baku(x) for x in (kartu or {}).get("allowed_methods") or [] if x))
+
+
 def _cara(kartu: Dict[str, Any]) -> str:
     """Cara bayar bawaan kartu; yang tidak ikut dicentang diganti yang pertama dicentang."""
-    boleh = [str(x).strip().lower() for x in kartu.get("allowed_methods") or [] if x]
-    dft = str(kartu.get("default_method") or "").strip().lower()
+    boleh, dft = _dibolehkan(kartu), _baku(kartu.get("default_method"))
     return dft if dft and (not boleh or dft in boleh) else (boleh[0] if boleh else dft)
 
 
@@ -55,7 +67,7 @@ def dari_kartu(kartu: Optional[Dict[str, Any]], termin: List[Dict[str, Any]]) ->
     if cara == "tempo" and hari <= 0:   # tempo nol hari = bayar tunai
         cara = "tunai"
     jenis = [t for t in termin if str(t.get("type") or "").lower() in JENIS.get(cara, ())]
-    if cara in TUNAI:
+    if cara == "tunai":
         cocok, sebut = sorted(jenis, key=lambda t: _angka(t.get("dp_percent"))), "tunai"   # "Tunai" sebelum "Bayar sebelum kirim"
     elif cara == "tempo":
         cocok, sebut = [t for t in jenis if int(_angka(t.get("net_days"))) == hari], f"tempo {hari} hari"
@@ -74,13 +86,13 @@ def dari_kartu(kartu: Optional[Dict[str, Any]], termin: List[Dict[str, Any]]) ->
 
 def di_luar_kartu(kartu: Optional[Dict[str, Any]], termin: Optional[Dict[str, Any]]) -> str:
     """Kalimat peringatan bila termin yang dipilih lebih longgar dari kartu tokonya; "" = sesuai atau kartunya kosong."""
-    boleh = [str(x).strip().lower() for x in (kartu or {}).get("allowed_methods") or [] if x]
+    boleh = _dibolehkan(kartu)
     if not boleh or not termin:
         return ""
     jenis = str(termin.get("type") or "").lower()
     if jenis != "cash" and not any(jenis in JENIS.get(b, ()) for b in boleh):
         nama = {"credit": "tempo", "dp": "uang muka", "installment": "bertahap"}.get(jenis, jenis)
-        return f"Kartu toko ini tidak membolehkan {nama}. Yang dibolehkan: {', '.join('tunai' if b in TUNAI else b for b in boleh)}."
+        return f"Kartu toko ini tidak membolehkan {nama}. Yang dibolehkan: {', '.join(boleh)}."
     hari = int(_angka((kartu or {}).get("term_days")))
     if jenis == "credit" and "tempo" in boleh and hari > 0 and int(_angka(termin.get("net_days"))) > hari:
         return f"Kartu toko ini menulis tempo {hari} hari; termin yang dipilih {int(_angka(termin.get('net_days')))} hari."

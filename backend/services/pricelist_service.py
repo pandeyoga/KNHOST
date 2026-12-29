@@ -592,9 +592,9 @@ async def import_rows(entity_id: str, rows: List[Dict[str, Any]], actor_name: st
     (`tak_wajar`) dan harga di bawah harga pokok (`di_bawah_modal`). Selama ada yang tak wajar, impor nyata berhenti sebelum menulis apa pun
     sampai `tetap_lanjut`. Semua harga satu impor membawa `impor_id` yang sama, jadi bisa dibatalkan sekaligus (`batalkan_impor`). Pratinjau menjawab
     `dilihat` {barang: penanda harganya}; dikirim balik saat diterapkan, dan barang yang di antaranya diganti orang lain dilewati."""
-    from services.config_resolver import value_of
+    from services.nilai_pengaturan import nilai
     from services.price_guard_service import di_bawah_modal
-    batas = float(await value_of("pricelist.batas_ubahan_wajar_pct", {"entity_id": entity_id}) or 0)
+    batas = float(await nilai("pricelist.batas_ubahan_wajar_pct", entity_id))
     impor_id = new_id("himp")
     skus = [str(r.get("sku") or "").strip().upper() for r in rows if r.get("sku")]
     # KODE (Task 4) — SKU berkas lama yang sudah diganti kodenya tetap menemukan produknya lewat `kode_lama` (kode sekarang

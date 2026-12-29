@@ -332,12 +332,11 @@ async def harga_bs(entity_id: str, customer_id: str, product_ids: List[str], bar
     """Harga jual efektif (harga khusus → pelanggan → harga PT → harga umum) per produk, per satuan jualnya (kg untuk kiloan,
     yard/meter untuk roll BS). `baris` = [(barang, jumlah, satuan)] yang akan dipesan, dihitung sama dengan pesanannya; tanpa itu harga khusus
     yang punya jumlah minimum tidak dijanjikan. `kosong` = harga ≤ 0 (pesanan akan ditolak `HARGA_BS_KOSONG`)."""
-    from services import customer_price_service
+    from services import customer_price_service, versi_warna
     ids = list(dict.fromkeys(p for p in (product_ids or []) if p))
     prods = {p["id"]: p for p in await db.products.find(
-        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1, "base_unit": 1, "price": 1,
-                               "bs_kiloan": 1, "uom_conversions": 1, "gramasi": 1, "lebar": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1,
-                               "color": 1}).to_list(len(ids) + 1)} if ids else {}
+        {"id": {"$in": ids}}, {**versi_warna.KOLOM_KUNCI, "name": 1, "base_unit": 1, "price": 1, "bs_kiloan": 1, "uom_conversions": 1, "gramasi": 1,
+                               "lebar": 1, "color": 1}).to_list(len(ids) + 1)} if ids else {}
     punya = {p: (p, q, u) for p, q, u in baris or [] if p in prods}
     efektif = await customer_price_service.harga_baris(entity_id, customer_id, [punya.get(p) or (p, 0.0, "") for p in prods], prods) if prods else {}
     harga: Dict[str, Dict[str, Any]] = {}
