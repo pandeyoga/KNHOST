@@ -38,7 +38,7 @@ export default function KartuStok({ data, satuan = "", aktif = "", onPilih, onSi
           <div className="flex min-w-0 flex-1 basis-96 items-start gap-1.5">
             <AlertTriangle size={15} className="mt-0.5 shrink-0 text-kn-warning-text" aria-hidden="true" />
             <p className="min-w-0">
-              {sisa.rolls > 0 && <>{formatQty(sisa.rolls)} roll lagi ada di gudang tetapi belum bisa dipakai: {sisa.teks}. </>}
+              {sisa.rolls > 0 && <>{formatQty(sisa.rolls)} roll lagi ada di gudang tetapi belum bisa dipakai{sisa.sebab}. </>}
               {sisa.tanpaRoll && <>{sisa.tanpaRoll}, rollnya belum dipilih. </>}
               {sisa.rolls > 0 && onSisa && <Button jenis="teks" kecil className="!inline !h-auto !min-h-0 !p-0" onClick={onSisa} testId={`${testId}-lihat-sisa`}>Lihat rollnya</Button>}
             </p>

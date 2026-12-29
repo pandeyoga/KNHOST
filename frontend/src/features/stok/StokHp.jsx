@@ -104,7 +104,7 @@ function Barang({ barang, entityId, janji, buka, onPesan, onMinta, onTutup }) {
           <div className="grid grid-cols-3 gap-2">
             {kotak.map((k) => <Kotak key={k.key} label={k.pendek || k.label} isi={data.kartu[k.key]} satuan={satuan} aktif={pilih === k.key} onTekan={() => setPilih(pilih === k.key ? "" : k.key)} testId={`hp-stok-kotak-${k.key}`} />)}
           </div>
-          {sisa.rolls > 0 && <p className="kn-hp-support" data-testid="hp-stok-sisa">{formatQty(sisa.rolls)} roll lagi belum bisa dipakai: {sisa.teks}. <button type="button" className="font-semibold text-kn-action underline" onClick={() => setPilih("belum_bisa")} data-testid="hp-stok-lihat-sisa">Lihat rollnya</button></p>}
+          {sisa.rolls > 0 && <p className="kn-hp-support" data-testid="hp-stok-sisa">{formatQty(sisa.rolls)} roll lagi belum bisa dipakai{sisa.sebab}. <button type="button" className="font-semibold text-kn-action underline" onClick={() => setPilih("belum_bisa")} data-testid="hp-stok-lihat-sisa">Lihat rollnya</button></p>}
           {data.gudang_lain?.rolls > 0 && <p className="kn-hp-support" data-testid="hp-stok-gudang-lain">Gudang lain {banyakRoll(data.gudang_lain)}, {banyakPanjang(data.gudang_lain, satuan)}.</p>}
         </>
       )}

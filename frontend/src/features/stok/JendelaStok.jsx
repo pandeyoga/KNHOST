@@ -108,7 +108,7 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-fs-13 text-kn-text-2" data-testid={`${testId}-jumlah`}>
                     <b className="text-fs-14 text-kn-text">{formatQty(keadaan ? rolls.total || 0 : semuaRoll)} roll</b>
-                    {!keadaan && sisa.rolls > 0 && ` ${formatQty(sisa.rolls)} di antaranya belum bisa dipakai: ${sisa.teks}`}
+                    {!keadaan && sisa.rolls > 0 && ` ${formatQty(sisa.rolls)} di antaranya belum bisa dipakai${sisa.sebab}`}
                     {!keadaan && sisa.tanpaRoll && `. ${sisa.tanpaRoll}, rollnya belum dipilih`}
                   </p>
                   <FilterSelect testId={`${testId}-keadaan`} ariaLabel="Keadaan roll" value={keadaan} onChange={setKeadaan}

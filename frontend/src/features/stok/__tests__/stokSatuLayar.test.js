@@ -164,7 +164,8 @@ test("angka dan kalimat kartu", () => {
   expect(banyakRoll({ rolls: 20, kira: true })).toBe("kira-kira 20 roll");
   expect(banyakRoll({ rolls: null })).toBe("");
   expect(banyakPanjang({ per_satuan: { kg: 300, yard: 3150, meter: 0 } })).toBe("3.150 yard, 300 kg");   // satuan berbeda tidak dijumlah
-  expect(sisaStok({ makloon: { rolls: 0, qty: 100, label: "disiapkan untuk makloon" } }, "yard")).toEqual({ rolls: 0, teks: "", tanpaRoll: "100 yard disiapkan untuk makloon" });
+  expect(sisaStok({ makloon: { rolls: 0, qty: 100, label: "disiapkan untuk makloon" } }, "yard")).toEqual({ rolls: 0, teks: "", sebab: "", tanpaRoll: "100 yard disiapkan untuk makloon" });
+  expect(sisaStok({ lain: isi(3, 150, { label: "belum bisa dipesan" }) }, "yard")).toMatchObject({ rolls: 3, sebab: "" });   // yang tidak melihat mutu: jumlahnya saja
   expect(jumlahDiGudang({ kartu: KARTU, sisa: {}, di_gudang: isi(32, 1600) })).toBe("20 + 6 + 4 + 2 = 32 roll");
 });
 

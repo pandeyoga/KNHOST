@@ -35,12 +35,14 @@ export function banyakPanjang(isi, satuan = "") {
 
 export const berisi = (isi) => Boolean(isi) && (Number(isi.rolls) !== 0 || Math.abs(Number(isi.qty) || 0) > 0.004 || Boolean(banyakPanjang({ per_satuan: isi.per_satuan || {} })));
 
-/** Yang ada di gudang tetapi tidak di kartu mana pun: `{ rolls, teks }`, mis. "3 sedang diperiksa, 1 mutunya di bawah kodenya". */
+/** Yang ada di gudang tetapi tidak di kartu mana pun: `{ rolls, teks }`, mis. "3 sedang diperiksa, 1 mutunya di bawah kodenya". `sebab` = kelanjutan
+ *  kalimat "belum bisa dipakai"; kosong bagi yang tidak melihat mutu (`stock_figures.tanpa_sebab`). */
 export function sisaStok(sisa, satuan = "") {
   const daftar = Object.values(sisa || {}).filter((s) => berisi(s));
+  const teks = daftar.filter((s) => Number(s.rolls) > 0).map((s) => `${formatQty(s.rolls)} ${s.label}`).join(", ");
   return {
     rolls: daftar.reduce((n, s) => n + (Number(s.rolls) || 0), 0),
-    teks: daftar.filter((s) => Number(s.rolls) > 0).map((s) => `${formatQty(s.rolls)} ${s.label}`).join(", "),
+    teks, sebab: teks && !sisa.lain ? `: ${teks}` : "",
     // dicadangkan menurut jumlah, rollnya belum dipilih: panjangnya sudah keluar dari Tersedia, rollnya belum bisa disebut
     tanpaRoll: daftar.filter((s) => !Number(s.rolls)).map((s) => `${banyakPanjang(s, satuan)} ${s.label}`).join(", "),
   };
