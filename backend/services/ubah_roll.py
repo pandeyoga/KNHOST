@@ -117,9 +117,10 @@ async def hitung(order: Dict[str, Any], lines: List[Dict[str, Any]], siap: Any, 
 
 async def pengganti(order: Dict[str, Any], add: Dict[str, Any], siap: Any) -> None:
     """Barang per roll diganti barang atau warna lain: rollnya sebanyak semula dan utuh, dipilih orangnya atau yang paling lama di gudang."""
-    n = int(add.get("per_roll") or 0)
     if "per_roll" not in add:
         return
+    from services import so_override_service as mesin
+    n = int(add["per_roll"] or 0) or len(await mesin._held(order["id"], add["ganti_dari"]))   # pesanan lama tidak mencatat jumlah rollnya
     from services.roll_service import kelompok_lot
     p = await db.products.find_one({"id": add["product_id"]}, {"_id": 0}) or {}
     nama = p.get("name") or add["product_id"]

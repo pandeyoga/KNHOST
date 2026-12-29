@@ -166,6 +166,24 @@ async def test_sesudah_dikirim_sebagian_sisanya_masih_bisa_diubah(klien, db, dun
     assert so["status"] == "shipped" and buku["revenue"] + buku["ppn"] == pytest.approx(so["grand_total"], abs=1)
 
 
+@pytest.mark.parametrize("dp,faktur", [(0, False), (0, True), (1_000_000, False)])
+async def test_barang_yang_sudah_dikirim_ditambah_lalu_sisanya_dikurangi(klien, db, dunia, kain, dp, faktur):
+    """Merah 100 terkirim ditambah 50, linen dikurangi: yang dikirim lagi hanya tambahannya, dan yang dibukukan akhirnya sama dengan nilainya."""
+    from services import gl_service as gl
+    so = await pesan(klien, db, dunia, kain, dp=dp, faktur=faktur)
+    await kirim(klien, db, dunia, so["id"], kain["merah"])
+    kini = await setuju(klien, db, dunia, so["id"], {"lines": [{"product_id": kain["merah"], "quantity": 150}, {"product_id": kain["linen"], "quantity": 20}]})
+    assert kini["grand_total"] == pytest.approx(1_800_000 * 1.11) and kini["status"] == "partially_shipped"
+    nota = [(n["kind"], n["gross_amount"]) async for n in db.credit_notes.find({"order_id": so["id"]})]
+    assert nota == ([("debit_note", pytest.approx(50_000 * 1.11))] if faktur else [])
+    assert sorted((t["quantity"], t["status"]) for t in await tugas(db, so["id"], kain["merah"])) == [(50, "created"), (100, "dispatched")]
+    for p in ("merah", "linen"):
+        await kirim(klien, db, dunia, so["id"], kain[p])
+    so, buku = await so_kini(db, so["id"]), await gl.order_revenue_recognized(so["id"])
+    assert so["status"] == "shipped" and buku["revenue"] + buku["ppn"] == pytest.approx(so["grand_total"], abs=1)
+    assert float((so.get("paid_total") or 0)) == dp
+
+
 async def test_menghapus_seluruh_sisa_kiriman_lewat_tutup_sisa(klien, db, dunia, kain):
     so = await pesan(klien, db, dunia, kain)
     await kirim(klien, db, dunia, so["id"], kain["merah"])
