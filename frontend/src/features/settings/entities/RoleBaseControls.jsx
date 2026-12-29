@@ -17,7 +17,7 @@ export const baseOptions = (roles) => [
   { value: NO_BASE, label: "Tanpa peran dasar" },
   ...(roles || []).filter((r) => !r.custom && !r.locked && r.id !== "admin").map((r) => ({ value: r.id, label: r.label })),
 ];
-export const baseLabelOf = (roles, id) => (id ? ((roles || []).find((r) => r.id === id)?.label || id) : "tanpa peran dasar");
+export const baseLabelOf = (roles, id) => (id ? ((roles || []).find((r) => r.id === id)?.label || "peran tidak dikenal") : "tanpa peran dasar");
 
 // Pola UI 16 Nov (M43) — dua pemilih dalam satu baris; kalimat penjelasnya pindah ke ikon ? (dulu paragraf di bawahnya).
 export default function RoleBaseControls({ custom, roleId, baseRole, roles, disabled, onChooseBase, onCopy }) {

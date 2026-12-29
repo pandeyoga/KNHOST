@@ -128,7 +128,7 @@ function OverrideStatus({ status }) {
 
 /** Bagian "Izin kredit" di tab Kredit — riwayat izin kredit pelanggan (dulu tab "Override Kredit" / "Izin Kredit"):
  *  lingkup, sisa, masa berlaku, pemakaian (CR-T3). */
-export function CustomerOverrideSection({ rows = [] }) {
+export function CustomerOverrideSection({ rows }) {
   return (
     <section className="mt-3" aria-labelledby="customer-override-title" data-testid="customer-override-section">
       <h4 id="customer-override-title" className="mb-1.5 flex items-center gap-1.5 text-fs-13 font-bold text-kn-text">
@@ -150,7 +150,7 @@ export function CustomerOverrideSection({ rows = [] }) {
                   {ov.valid_until ? ` · berlaku sampai ${formatDate(ov.valid_until)}` : ""} · {ov.requested_by} · {formatDate(ov.created_at)}
                 </p>
                 {(ov.used_by || []).map((u) => (
-                  <p key={u.order_id} className="text-fs-12 text-kn-text-2">Dipakai pesanan {u.order_number || u.order_id} · <Money v={u.amount} /> · {formatDate(u.at)}</p>
+                  <p key={u.order_id} className="text-fs-12 text-kn-text-2">Dipakai pesanan {u.order_number || "tanpa nomor"} · <Money v={u.amount} /> · {formatDate(u.at)}</p>
                 ))}
               </div>
               <OverrideStatus status={ov.status} />
