@@ -54,7 +54,7 @@ async def uji(klien, db, akun, sesi, peran_tanpa_acuan):
                 "length_initial": 40.0, "length_remaining": 40.0, "unit": "meter", "grade": "A", "unit_cost": HARGA, "base_unit_cost": HARGA,
                 "acquired": {"via": "initial"}, "created_at": now_iso(), "updated_at": now_iso()})
         await db.inventory_rolls.insert_one({
-            "id": f"gd1_luar_{e}", "roll_no": f"GD1L-{e[-4:]}", "product_id": KAIN, "lot": "LOT-1", "owner_entity_id": e, "warehouse_id": LUAR, "status": "available",
+            "id": f"gd1_luar_{e}", "roll_no": f"GD1L-{e[-8:]}", "product_id": KAIN, "lot": "LOT-1", "owner_entity_id": e, "warehouse_id": LUAR, "status": "available",
             "length_initial": 7.0, "length_remaining": 7.0, "unit": "meter", "grade": "A", "unit_cost": HARGA, "base_unit_cost": HARGA,
             "acquired": {"via": "initial"}, "created_at": now_iso(), "updated_at": now_iso()})
         for k, w in (("a", WH), ("b", LUAR)):

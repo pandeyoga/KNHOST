@@ -227,7 +227,7 @@ async def test_PLG10_U5_pengganti_retur(klien, db, uji):
                          fulfillment_method="kirim", qc_request={"mode": "none"},
                          items=[{"product_id": prd, "quantity": 100, "base_quantity": 100, "line_total": 1_000_000,
                                  "price": 10_000, "unit": "yard", "grade": "A"}], **TERMIN)
-    ret = {"id": _uid("sr"), "number": f"RET-PLG10-{uuid.uuid4().hex[:4]}", "order_id": asal["id"], "entity_id": KSC,
+    ret = {"id": _uid("sr"), "number": f"RET-PLG10-{uuid.uuid4().hex[:12]}", "order_id": asal["id"], "entity_id": KSC,
            "customer_id": cus["id"], "return_type": "penggantian", "status": "credit_settled", "created_at": now_iso(),
            "items": [{"product_id": prd, "product_name": "Kain PLG10", "unit": "yard", "quantity_returned": 100,
                       "grade": "A", "inspection": {"accepted_qty": 100, "grade": "A"}}]}
@@ -387,7 +387,7 @@ async def test_PLG10_U12_akses_pt_lama_hanya_baca(klien, db, uji, akun, sesi, pe
 async def test_PLG10_U10_konversi_pesanan_khusus(klien, db, uji):
     cus = await pelanggan(db, nama="Sepuluh PLG10", sales_id=uji["s1"]["id"])
     pid = await _stok(db, KSC, 10)
-    od = {"id": _uid("spo"), "number": f"OD-PLG10-{uuid.uuid4().hex[:4]}", "customer_id": cus["id"],
+    od = {"id": _uid("spo"), "number": f"OD-PLG10-{uuid.uuid4().hex[:12]}", "customer_id": cus["id"],
           "customer_name": cus["name"], "entity_id": KSC, "status": "confirmed", "request_types": [],
           "linked_product_id": pid, "custom_item": {"description": "Motif PLG10", "quantity": 10, "unit": "meter"},
           "shipping_address": {"id": f"addr_{cus['id']}"}, "created_by": "uji", "created_at": now_iso()}
@@ -473,7 +473,7 @@ async def test_PLG10_U16_redesign_dijaga(klien, db, uji, kepala_admin):
                                         "created_at": now_iso()})
 
     async def _od() -> str:
-        od = {"id": _uid("spo"), "number": f"OD-PLG10-{uuid.uuid4().hex[:4]}", "customer_id": cus["id"],
+        od = {"id": _uid("spo"), "number": f"OD-PLG10-{uuid.uuid4().hex[:12]}", "customer_id": cus["id"],
               "customer_name": cus["name"], "entity_id": KSC, "status": "confirmed", "request_types": ["printing"],
               "items": [{"id": _uid("soi"), "line_no": 1, "description": "Motif PLG10", "quantity": 10, "unit": "meter",
                          "target_price": 20000, "source_design_id": dsg}],

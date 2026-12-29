@@ -16,7 +16,7 @@ KSC = "ent_ksc"
 
 
 async def _so(db) -> dict:
-    so = {"id": f"so_g1c_t4_{uuid.uuid4().hex[:6]}", "number": f"SO-G1C4-{uuid.uuid4().hex[:4]}", "entity_id": KSC,
+    so = {"id": f"so_g1c_t4_{uuid.uuid4().hex[:6]}", "number": f"SO-G1C4-{uuid.uuid4().hex[:12]}", "entity_id": KSC,
           "customer_name": "Toko Cetak", "status": "approved", "grand_total": 1000.0, "items": [],
           "created_at": "2026-11-20T00:00:00+00:00"}
     await db.sales_orders.insert_one(dict(so))

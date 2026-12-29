@@ -37,7 +37,7 @@ async def test_G3C_FX2_S1_meja_sample_antrean_jumlah_tersamar(klien, db, kepala_
                               entitas=(KSC,)), entitas=KSC)
     sid = f"so_fx2s_{uuid.uuid4().hex[:6]}"
     await db.sales_orders.insert_one({
-        "id": sid, "number": f"SOS-FX2S-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": "c",
+        "id": sid, "number": f"SOS-FX2S-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": "c",
         "customer_name": "Toko Sampel", "status": "confirmed", "order_type": "sample", "sample_billing": "paid",
         "grand_total": 7765237.0, "paid_total": 3331290.0, "created_at": "2026-11-29T05:00:00+00:00",
         "updated_at": "2026-11-29T05:00:00+00:00",

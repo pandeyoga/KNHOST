@@ -16,7 +16,7 @@ def _id(awal: str) -> str:
 
 
 async def _sos(db, **lebih) -> dict:
-    doc = {"id": _id("sos"), "number": f"SOS-G3-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "order_type": "sample",
+    doc = {"id": _id("sos"), "number": f"SOS-G3-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "order_type": "sample",
            "sample_billing": "paid", "status": "waiting_approval", "customer_name": "Toko Sample G3",
            "grand_total": 10_000.0, "paid_total": 0.0,
            "items": [{"product_name": "Katun", "quantity": 1, "unit": "yard", "unit_cost": 777.0}],

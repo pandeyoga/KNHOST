@@ -48,7 +48,7 @@ async def _data(db) -> dict:
     cid = cust.get("id") or "cus_fxi2"
     sid = f"so_fxi2_{uuid.uuid4().hex[:6]}"
     rid = f"sr_fxi2_{uuid.uuid4().hex[:6]}"
-    so = {"id": sid, "number": f"SO-FXI2-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": cid,
+    so = {"id": sid, "number": f"SO-FXI2-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cid,
           "customer_name": cust.get("name") or "Toko I2", "customer_city": "Solo", "status": "submitted",
           "order_type": "regular", "payment_status": "partial", "grand_total": 7773119.0, "total_amount": 7002809.0,
           "dpp": 7002809.0, "ppn_rate": 11, "ppn_amount": 770310.0, "paid_total": 3331117.0,
@@ -59,7 +59,7 @@ async def _data(db) -> dict:
           "refs": [{"rel": "child", "doc_type": "sales_return", "doc_id": rid, "note": "retur Rp 3.331.117"}]}
     await db.sales_orders.insert_one(dict(so))
     await db.sales_returns.insert_one({
-        "id": rid, "number": f"RJ-FXI2-{uuid.uuid4().hex[:4]}", "order_id": sid, "order_number": so["number"],
+        "id": rid, "number": f"RJ-FXI2-{uuid.uuid4().hex[:12]}", "order_id": sid, "order_number": so["number"],
         "entity_id": KSC, "customer_id": cid, "customer_name": so["customer_name"], "status": "pending",
         "total_refund": 3331117.0, "total_amount": 3331117.0, "credit_note_amount": 3331117.0,
         "created_at": "2026-11-29T05:00:00+00:00", "created_by": "sales@kainnusantara.id",

@@ -52,7 +52,7 @@ async def _pelanggan(db) -> dict:
 
 
 async def _pesanan(db, cus: dict, total: float, *, payments=(), payment_status="unpaid", status="partially_shipped"):
-    so = {"id": _id("so"), "number": f"SO-PK41-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": cus["id"],
+    so = {"id": _id("so"), "number": f"SO-PK41-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cus["id"],
           "customer_name": cus["name"], "status": status, "grand_total": float(total), "total_amount": float(total),
           "payments": [dict(p) for p in payments], "payment_status": payment_status, "payment_term_days": 30,
           "payment_term_code": "NET30", "created_at": "2026-08-25T03:00:00+00:00"}

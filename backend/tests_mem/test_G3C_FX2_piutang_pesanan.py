@@ -57,7 +57,7 @@ async def _terkirim_piutang(db, u: dict) -> dict:
     cust = await db.customers.find_one({"entity_id": KSC}, {"_id": 0}) or {}
     cid = cust.get("id") or "cus_fx2"
     sid = f"so_fx2p_{uuid.uuid4().hex[:6]}"
-    so = {"id": sid, "number": f"SO-FX2P-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": cid,
+    so = {"id": sid, "number": f"SO-FX2P-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cid,
           "customer_name": cust.get("name") or "Toko FX2", "status": "shipped", "order_type": "regular",
           "payment_status": "unpaid", "grand_total": 7773119.0, "total_amount": 7002809.0, "dpp": 7002809.0,
           "ppn_rate": 11, "ppn_amount": 770310.0, "paid_total": 0.0, "payments": [], "is_pkp": True,
@@ -69,7 +69,7 @@ async def _terkirim_piutang(db, u: dict) -> dict:
                      "price": 111043.0, "line_total": 7002809.0, "subtotal": 7002809.0}]}
     await db.sales_orders.insert_one(dict(so))
     shid = f"shp_fx2p_{uuid.uuid4().hex[:6]}"
-    await db.shipments.insert_one({"id": shid, "shipment_no": f"SJ-FX2P-{uuid.uuid4().hex[:4]}", "order_id": sid,
+    await db.shipments.insert_one({"id": shid, "shipment_no": f"SJ-FX2P-{uuid.uuid4().hex[:12]}", "order_id": sid,
                                    "entity_id": KSC, "customer_id": cid, "status": "dispatched",
                                    "rolls": [{"roll_id": "r_fx2", "length": 63.0}],
                                    "created_at": "2026-09-25T05:00:00+00:00"})

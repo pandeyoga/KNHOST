@@ -57,7 +57,7 @@ async def _so(db, status: str, harga_ids=(), lain=()) -> str:
               "requested_at": t, "requested_by": "Sari", "requested_by_id": "usr_sales_lain"} for h in harga_ids]
     entri += [{"status": "pending", "requested_at": t, "requested_by": "Sari", **e} for e in lain]
     await db.sales_orders.insert_one({
-        "id": sid, "number": f"SO-G4B3-{sid[-4:]}", "status": status, "entity_id": KSC, "grand_total": 5_000_000,
+        "id": sid, "number": f"SO-G4B3-{sid[-8:]}", "status": status, "entity_id": KSC, "grand_total": 5_000_000,
         "customer_name": "Toko Satu Tempat", "created_at": t, "updated_at": t, "items": [], "pending_approvals": entri})
     return sid
 

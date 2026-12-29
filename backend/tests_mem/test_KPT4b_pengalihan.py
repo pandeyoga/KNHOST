@@ -49,7 +49,7 @@ async def _po(db, ent, pembuat, total, chain=None):
     from services.config_service import build_approval_chain
     if chain is None:
         chain = (await build_approval_chain("purchase_order", total, ent))["approval_chain"]
-    po = {"id": _id("po"), "po_number": f"PO-KPT4-{uuid.uuid4().hex[:5]}", "entity_id": ent,
+    po = {"id": _id("po"), "po_number": f"PO-KPT4-{uuid.uuid4().hex[:12]}", "entity_id": ent,
           "status": "waiting_approval", "approval_status": "pending",
           "required_approval_role": chain[0].get("required_role", "manager"), "approval_chain": chain,
           "approval_level_current": chain[0]["level"], "created_by": pembuat["name"], "created_by_id": pembuat["id"],
@@ -183,7 +183,7 @@ async def test_KPT4_U7_migrasi_memberi_izin_setara(klien, db, orang, akun, sesi,
 
 # ── U8 — uang muka ent_kanda: J3 {finance} ──────────────────────────────────────────────────────────────────────────
 async def _uang_muka(db, ent, pemohon, status, total=2 * JT):
-    doc = {"id": _id("ca"), "number": f"PD-KPT4-{uuid.uuid4().hex[:5]}", "entity_id": ent, "status": status,
+    doc = {"id": _id("ca"), "number": f"PD-KPT4-{uuid.uuid4().hex[:12]}", "entity_id": ent, "status": status,
            "lines": [], "total_amount": total, "approvals": [], "created_by": pemohon["name"],
            "created_by_id": pemohon["id"], "created_at": now_iso()}
     await db.cash_advances.insert_one(dict(doc))
@@ -347,7 +347,7 @@ async def test_KPT4_can_decide_me_untuk_tombol(klien, orang):
 
 # ── U10 — pesanan khusus (lihat laporan: koreksi harapan blueprint) ────────────────────────────────────────────────
 async def _od(db, total):
-    od = {"id": _id("sord"), "number": f"OD-KPT4-{uuid.uuid4().hex[:5]}", "status": "draft", "type": "special_order",
+    od = {"id": _id("sord"), "number": f"OD-KPT4-{uuid.uuid4().hex[:12]}", "status": "draft", "type": "special_order",
           "entity_id": "ent_ksc", "total_amount": total, "items": [], "request_types": [], "customer_id": "",
           "customer_name": "Pelanggan Uji", "custom_item": {"description": "Kain uji", "quantity": 1, "unit": "m",
                                                             "target_price": total},

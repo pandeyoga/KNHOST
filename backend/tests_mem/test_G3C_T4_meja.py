@@ -22,7 +22,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 async def _so(db, total: float) -> dict:
     sid = f"so_g3c_t4_{uuid.uuid4().hex[:6]}"
-    so = {"id": sid, "number": f"SO-G3C4-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": "cus_g3c_t4",
+    so = {"id": sid, "number": f"SO-G3C4-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": "cus_g3c_t4",
           "customer_name": "Toko Meja", "customer_city": "Bandung", "sales_name": "Sales Uji", "status": "approved",
           "order_type": "regular", "grand_total": total, "total_amount": total, "paid_total": 0.0,
           "created_at": "2026-11-27T00:00:00+00:00", "updated_at": "2026-11-27T00:00:00+00:00",

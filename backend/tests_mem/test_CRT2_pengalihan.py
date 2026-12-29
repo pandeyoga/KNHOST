@@ -61,7 +61,7 @@ async def _f1(db, nama: str, *, total=1_000_000, term="NET30", hari=30, confirme
     cid = _id("cus")
     await db.customers.insert_one({"id": cid, "name": nama, "entity_id": KANDA, "status": "active",
                                    "payment_profile": {}, "deposit_balance": 0.0, "assigned_sales_id": ""})
-    so = {"id": _id("so"), "number": f"SO-CRT2B-{uuid.uuid4().hex[:5]}", "entity_id": KANDA, "customer_id": cid,
+    so = {"id": _id("so"), "number": f"SO-CRT2B-{uuid.uuid4().hex[:12]}", "entity_id": KANDA, "customer_id": cid,
           "customer_name": nama, "status": status, "grand_total": float(total), "total_amount": float(total),
           "ppn_amount": 0.0, "payments": [], "paid_total": 0.0, "payment_status": "unpaid", "payment_term_code": term,
           "items": [], "created_at": _jam(confirmed), "confirmed_at": _jam(confirmed)}

@@ -124,7 +124,7 @@ async def test_G3C_T6_U6_sapuan_peran_tersamar_tanpa_angka(klien, db, peran_tanp
     cust = await db.customers.find_one({"entity_id": KSC}, {"_id": 0}) or {}
     cid = cust.get("id") or "cus_g3c_t6"
     sid = f"so_g3c_t6_{uuid.uuid4().hex[:6]}"
-    so = {"id": sid, "number": f"SO-G3C6-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": cid,
+    so = {"id": sid, "number": f"SO-G3C6-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cid,
           "customer_name": cust.get("name") or "Toko Sapuan", "status": "approved", "order_type": "regular",
           "grand_total": 2750000.0, "total_amount": 2500000.0, "dpp": 2500000.0, "ppn_amount": 275000.0,
           "paid_total": 1000000.0, "payment_status": "partial", "created_at": "2026-11-26T00:00:00+00:00",

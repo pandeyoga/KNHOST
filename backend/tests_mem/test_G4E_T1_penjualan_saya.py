@@ -22,7 +22,7 @@ SKRG = "2026-11-28T00:00:00+00:00"
 
 
 def _so(**kw) -> dict:
-    d = {"id": f"so_g4e_{uuid.uuid4().hex[:7]}", "number": f"SO-G4E-{uuid.uuid4().hex[:4]}", "entity_id": KSC,
+    d = {"id": f"so_g4e_{uuid.uuid4().hex[:7]}", "number": f"SO-G4E-{uuid.uuid4().hex[:12]}", "entity_id": KSC,
          "customer_id": "cus_g4e", "customer_name": "Toko G4E", "order_type": "regular", "status": "waiting_approval",
          "grand_total": 1000.0, "created_at": SKRG, "updated_at": SKRG}
     d.update(kw)

@@ -48,7 +48,7 @@ async def test_G2C1_T5_S4_pilih_sales_dari_izin(klien, akun, sesi, peran_tanpa_a
 # ── S5 Permintaan internal: penindak = `internal_request.convert` ─────────────────────────────────────────────────
 async def test_G2C1_T5_S5_penindak_permintaan_internal_dari_izin(klien, db, akun, sesi, peran_tanpa_acuan):
     pengaju = await akun("sales")
-    doc = {"id": _id("pin"), "number": f"PIN-G2C1-{uuid.uuid4().hex[:5]}", "entity_id": "ent_ksc",
+    doc = {"id": _id("pin"), "number": f"PIN-G2C1-{uuid.uuid4().hex[:12]}", "entity_id": "ent_ksc",
            "status": "submitted", "requested_by_id": pengaju["id"], "requested_by": pengaju["name"], "items": [],
            "est_value": 0, "created_at": now_iso(), "updated_at": now_iso()}
     await db.internal_requests.insert_one(dict(doc))
@@ -76,7 +76,7 @@ async def test_G2C1_T5_S5_penindak_permintaan_internal_dari_izin(klien, db, akun
 
 # ── F4 Koreksi grade tanpa inspeksi: `inventory.override_grade` ──────────────────────────────────────────────────
 async def _roll(db):
-    roll = {"id": _id("roll"), "roll_no": f"R-G2C1-{uuid.uuid4().hex[:5]}", "entity_id": "ent_ksc", "grade": "B",
+    roll = {"id": _id("roll"), "roll_no": f"R-G2C1-{uuid.uuid4().hex[:12]}", "entity_id": "ent_ksc", "grade": "B",
             "grade_history": [], "status": "available", "created_at": now_iso()}
     await db.inventory_rolls.insert_one(dict(roll))
     return roll
@@ -104,7 +104,7 @@ async def test_G2C1_T5_F4_koreksi_grade_dari_izin(klien, db, akun, sesi, peran_t
 # ── W2 Kode ambil sendiri: `logistics.view_pickup_code` ───────────────────────────────────────────────────────────
 async def test_G2C1_T5_W2_kode_ambil_dari_izin(klien, db, akun, sesi, peran_tanpa_acuan):
     from services import logistics_service as lg
-    doc = {"id": _id("dlv"), "number": f"DLV-G2C1-{uuid.uuid4().hex[:5]}", "entity_id": "ent_ksc",
+    doc = {"id": _id("dlv"), "number": f"DLV-G2C1-{uuid.uuid4().hex[:12]}", "entity_id": "ent_ksc",
            "mode": "self_pickup", "status": "prepared", "pickup_code": "ABCD2345", "shipment_ids": [],
            "shipment_nos": [], "positions": [], "photos": [], "timeline": [], "created_at": now_iso()}
     await db[lg.COLL].insert_one(dict(doc))

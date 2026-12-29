@@ -254,7 +254,7 @@ async def test_tanpa_pengganti_menjadi_pending_lalu_yang_datang_diperiksa(klien,
     assert (await kirim_hasil(klien, d, doc)).status_code == 200
     assert await dipegang(db, so["id"]) == {b} and await spk(db, so["id"]) == []
     assert qr(await so_kini(db, so["id"]))["status"] == "passed", "yang dipegang sekarang sudah lulus; sisanya Pending"
-    await db.inventory_rolls.insert_one({**(await db.inventory_rolls.find_one({"id": b}, {"_id": 0})), "id": pk.uid("roll"), "roll_no": f"R-BARU-{pid[-4:]}", "status": "available",
+    await db.inventory_rolls.insert_one({**(await db.inventory_rolls.find_one({"id": b}, {"_id": 0})), "id": pk.uid("roll"), "roll_no": f"R-BARU-{pid[-8:]}", "status": "available",
                                          "reserved_ref": None, "rfid_tag_id": None, "inspection": {}})
     from services.roll_service import rebuild_balance
     await rebuild_balance(pid, d["wid"], KSC)
@@ -480,7 +480,7 @@ async def test_diubah_ke_contoh_roll_yang_sudah_ditandai_tidak_lolos_tidak_beran
     so = await pesan(klien, db, d, [(pid, 150)], qc_request="full", allow_backorder=True)
     await lulus(klien, db, d, so["id"])
     lama = await dipegang(db, so["id"])
-    await db.inventory_rolls.insert_one({**(await db.inventory_rolls.find_one({"id": min(lama)}, {"_id": 0})), "id": pk.uid("roll"), "roll_no": f"R-SUSUL-{pid[-4:]}", "status": "available",
+    await db.inventory_rolls.insert_one({**(await db.inventory_rolls.find_one({"id": min(lama)}, {"_id": 0})), "id": pk.uid("roll"), "roll_no": f"R-SUSUL-{pid[-8:]}", "status": "available",
                                          "reserved_ref": None, "rfid_tag_id": None, "inspection": {}})
     await rebuild_balance(pid, d["wid"], KSC)
     await auto_fulfill_backorders(pid, KSC)

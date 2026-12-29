@@ -19,7 +19,7 @@ async def _sample(db, d, *, satuan="yard", sku=True):
     tpl, spec, smp = uid("tpl"), uid("spec"), uid("smp")
     await db.product_templates.insert_one({"id": tpl, "name": f"Artikel {tpl[-4:]}", "stage": "finished", "fabric_type": "woven",
                                            "base_unit": "yard", "status": "active", "created_at": now_iso()})
-    await db.md_specs.insert_one({"id": spec, "number": f"KSC/SPEC-{spec[-4:]}", "title": "Kain uji", "status": "draft",
+    await db.md_specs.insert_one({"id": spec, "number": f"KSC/SPEC-{spec[-8:]}", "title": "Kain uji", "status": "draft",
                                   "template_id": tpl, "entity_id": KSC, "base_unit": satuan, "timeline": [],
                                   **({"sku_hint": f"G1H-{spec[-6:].upper()}"} if sku else {}),
                                   "target": {"fabric_type": "woven", "stage": "finished", "gramasi": 150, "lebar": 150},

@@ -33,7 +33,7 @@ async def _so_menunggu(db, entri):
     sid = f"so_g3_{uuid.uuid4().hex[:8]}"
     t = now_iso()
     await db.sales_orders.insert_one({
-        "id": sid, "number": f"SO-G3-{sid[-4:]}", "status": "waiting_approval", "entity_id": KSC,
+        "id": sid, "number": f"SO-G3-{sid[-8:]}", "status": "waiting_approval", "entity_id": KSC,
         "grand_total": 5_000_000, "customer_name": "Toko Persetujuan", "created_at": t, "updated_at": t, "items": [],
         "pending_approvals": [{"status": "pending", "requested_at": t, "requested_by": "Sari", **e} for e in entri]})
     return sid

@@ -66,7 +66,7 @@ async def _d1(db) -> dict:
     cid = _id("cus")
     await db.customers.insert_one({"id": cid, "name": f"Toko CR-T4b {cid[-4:]}", "entity_id": KANDA,
                                    "status": "active", "payment_profile": {}, "deposit_balance": 0.0})
-    so = {"id": _id("so"), "number": f"SO-CRT4B-{uuid.uuid4().hex[:5]}", "entity_id": KANDA, "customer_id": cid,
+    so = {"id": _id("so"), "number": f"SO-CRT4B-{uuid.uuid4().hex[:12]}", "entity_id": KANDA, "customer_id": cid,
           "customer_name": "Toko CR-T4b", "status": "shipped", "grand_total": 5_000_000.0,
           "total_amount": 5_000_000.0, "ppn_amount": 0.0, "payments": [], "paid_total": 0.0,
           "payment_status": "unpaid", "payment_term_code": "NET30", "payment_term_days": 30, "items": [],

@@ -61,7 +61,7 @@ async def _pelanggan(db, eid: str, nama: str = "Toko PK41") -> dict:
 
 async def _pesanan(db, cus: dict, total: float, *, payments=(), payment_status="unpaid", status="partially_shipped",
                    items=None, ppn: float = 0.0) -> dict:
-    so = {"id": _id("so"), "number": f"SO-PK41-{uuid.uuid4().hex[:5]}", "entity_id": cus["entity_id"],
+    so = {"id": _id("so"), "number": f"SO-PK41-{uuid.uuid4().hex[:12]}", "entity_id": cus["entity_id"],
           "customer_id": cus["id"], "customer_name": cus["name"], "status": status, "grand_total": float(total),
           "total_amount": float(total), "ppn_amount": ppn, "payments": [dict(p) for p in payments],
           "payment_status": payment_status, "payment_term_days": 30, "payment_term_code": "NET30",

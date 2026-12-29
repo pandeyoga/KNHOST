@@ -86,7 +86,7 @@ async def _d1(db, cid: str, eid: str = KANDA, nilai: float = 5_000_000, *, dibay
     from services import billing_schedule_service as bss
     from services import gl_service as gl
     from services import payment_plan_service as plans
-    so = {"id": _id("so"), "number": f"SO-CRT4-{uuid.uuid4().hex[:5]}", "entity_id": eid, "customer_id": cid,
+    so = {"id": _id("so"), "number": f"SO-CRT4-{uuid.uuid4().hex[:12]}", "entity_id": eid, "customer_id": cid,
           "customer_name": "Toko CR-T4", "status": "shipped", "grand_total": float(nilai), "total_amount": float(nilai),
           "ppn_amount": 0.0, "payments": [], "paid_total": 0.0, "payment_status": "unpaid", "payment_term_code": "NET30",
           "payment_term_days": 30, "items": [], "created_at": _jam("2026-08-25"), "confirmed_at": _jam("2026-08-25")}
@@ -339,7 +339,7 @@ async def test_CRT4_U11_bayar_lalu_bebas_saldo_nol(db, klien, adm):
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     # Fixture setara nota U1 (100.000, draft) — disisip supaya uji ini tidak bergantung pada mesin akrual baru.
     await db.penalties.insert_one({
-        "id": nid, "number": f"DN-DENDA-CRT4-{nid[-4:]}", "entity_id": KANDA, "doc_type": "sales_order",
+        "id": nid, "number": f"DN-DENDA-CRT4-{nid[-8:]}", "entity_id": KANDA, "doc_type": "sales_order",
         "doc_id": _id("so"), "doc_number": "SO-CRT4-U11", "plan_id": _id("pyp"), "line_seq": 1,
         "due_date": "2026-10-01", "period_key": "2026-10-01|2026-10", "customer_id": _id("cus"),
         "customer_name": "Toko CR-T4 U11", "base_amount": 5_000_000, "base": "installment", "amount": 100_000.0,

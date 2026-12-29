@@ -103,7 +103,7 @@ async def kiriman(db, d, mko, qty, *, grn_id=""):
     from services.goods_receipt_close_service import _post_mko
     gid = grn_id or f"grn_g6bt5_{uuid.uuid4().hex[:8]}"
     grn = {"id": gid, "number": f"GRN-{gid[-6:]}", "mko_partial": True, "warehouse_id": d["wh"],
-           "dn": {"number": f"SJ-{gid[-4:]}"}}
+           "dn": {"number": f"SJ-{gid[-8:]}"}}
     lines = [{"role": "output", "counted": {"qty": qty, "makloon_rolls": [
         {"lot": f"LOT-{gid[-6:]}", "length": qty, "grade": "A"}]}}]
     with _filter_larik():
@@ -321,7 +321,7 @@ async def kiriman_roll(db, d, mko, panjang, *, seq=1, grn_id=""):
     from services.goods_receipt_close_service import _post_mko
     gid = grn_id or f"grn_g6bt5r_{uuid.uuid4().hex[:8]}"
     grn = {"id": gid, "number": f"GRN-{gid[-6:]}", "mko_partial": True, "warehouse_id": d["wh"],
-           "dn": {"number": f"SJ-{gid[-4:]}"}}
+           "dn": {"number": f"SJ-{gid[-8:]}"}}
     lines = [{"role": "output", "counted": {"qty": sum(panjang), "makloon_rolls": [
         {"lot": f"LOT-{gid[-6:]}-{i}", "length": p, "grade": "A"} for i, p in enumerate(panjang)]}}]
     with _filter_larik():

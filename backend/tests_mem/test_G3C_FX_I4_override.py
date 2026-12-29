@@ -35,7 +35,7 @@ async def _peran_tanpa_harga(klien, kepala_admin, label: str) -> str:
 async def _so(db) -> str:
     sid = f"so_fxi4_{uuid.uuid4().hex[:6]}"
     await db.sales_orders.insert_one({
-        "id": sid, "number": f"SO-FXI4-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": "cus_fxi4",
+        "id": sid, "number": f"SO-FXI4-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": "cus_fxi4",
         "customer_name": "Toko I4", "status": "confirmed", "payment_term_code": "CBD",
         "grand_total": 6_160_500.0, "total_amount": 5_550_000.0,   # 10 × 555.000 + PPN 11 %
         "paid_total": 0, "payments": [], "fulfillment_method": "kirim", "order_type": "regular",

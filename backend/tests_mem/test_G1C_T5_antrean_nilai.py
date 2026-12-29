@@ -65,7 +65,7 @@ async def test_manajer_total_hanya_untuk_antrean_yang_sebanding(klien, db, sesi,
             "created_at": SKRG, "requested_by_name": "Sales"})
     for nilai in (1000000.0, 500000.0):
         await db.sales_orders.insert_one({
-            "id": f"so_g1c_t5_{uuid.uuid4().hex[:6]}", "number": f"SO-G1C5-{uuid.uuid4().hex[:3]}", "entity_id": KSC,
+            "id": f"so_g1c_t5_{uuid.uuid4().hex[:6]}", "number": f"SO-G1C5-{uuid.uuid4().hex[:12]}", "entity_id": KSC,
             "customer_name": "Toko ACC", "order_type": "regular", "status": "waiting_approval", "grand_total": nilai,
             "created_at": SKRG, "updated_at": SKRG})
     await db.purchase_returns.insert_one({"id": f"pr_g1c_{uuid.uuid4().hex[:6]}", "number": "RB-G1C-1", "entity_id": KSC,

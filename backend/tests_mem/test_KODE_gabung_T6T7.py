@@ -153,7 +153,7 @@ async def test_kiriman_per_kiriman_langkah_akhir_roll_bs_pindah_varian(klien, ke
                                            {"$set": {"steps.$.expected_output_qty": 5_000.0}})
         gid = f"grn_kodegab_{uuid.uuid4().hex[:8]}"
         grn = {"id": gid, "number": f"GRN-{gid[-6:]}", "mko_partial": True, "warehouse_id": rantai["wh"],
-               "dn": {"number": f"SJ-{gid[-4:]}"}}
+               "dn": {"number": f"SJ-{gid[-8:]}"}}
         lines = [{"role": "output", "counted": {"qty": 60, "makloon_rolls": [
             {"lot": f"LOT-{gid[-6:]}-0", "length": 50, "grade": "A"},
             {"lot": f"LOT-{gid[-6:]}-1", "length": 10, "grade": "BS"}]}}]

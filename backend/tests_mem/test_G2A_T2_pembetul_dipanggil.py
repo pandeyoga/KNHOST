@@ -221,7 +221,7 @@ async def test_G2A_T2_U7_override_jumlah_nominal_kode_ikut(klien, db, siap):
 async def test_G2A_T2_U8_rencana_manual_kode_baris_lama_batal(db, siap):
     from services import payment_code_service as pcs
     from services import payment_plan_service as pps
-    so = {"id": _id("so"), "number": f"SO-G2A2-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": siap["cus"],
+    so = {"id": _id("so"), "number": f"SO-G2A2-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": siap["cus"],
           "customer_name": "Toko G2A T2", "status": "shipped", "payment_term_code": "NET30", "grand_total": 500_000.0,
           "total_amount": 500_000.0, "items": [], "payments": [], "paid_total": 0.0, "created_at": now_iso()}
     await db.sales_orders.insert_one(dict(so))
@@ -249,7 +249,7 @@ async def test_G2A_T2_U9_batal_item_pesanan_khusus_nominal_ikut(db, siap):
               "unit": "meter", "base_unit": "meter", "price": 50_000, "special_order_item_id": od2}]
     from services import config_service
     pr = await config_service.compute_order_pricing(items, entity_id=KSC, tax_override="non_ppn")
-    so = {"id": _id("so"), "number": f"SO-G2A2-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": siap["cus"],
+    so = {"id": _id("so"), "number": f"SO-G2A2-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": siap["cus"],
           "customer_name": "Toko G2A T2", "status": "approved", "payment_term_code": "DP50", "payments": [],
           "paid_total": 0.0, "source_special_order_id": _id("od"), "tax_override": "non_ppn",
           "created_at": now_iso(), **pr}

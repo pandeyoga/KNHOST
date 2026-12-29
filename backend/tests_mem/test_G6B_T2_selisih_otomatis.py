@@ -65,7 +65,7 @@ async def spk(db, *, a="available", b="delivered"):
     from services import gl_service as gl
     await gl.seed_default_coa()
     mko, bill, ra, rb = uid("mko"), uid("vb"), uid("rollA"), uid("rollB")
-    await db.vendor_bills.insert_one({"id": bill, "bill_number": f"VBM-{bill[-5:]}", "bill_type": "makloon_service",
+    await db.vendor_bills.insert_one({"id": bill, "bill_number": f"VBM-{bill[-8:]}", "bill_type": "makloon_service",
                                       "entity_id": KSC, "status": "awaiting_invoice", "ap_mode": "saat_faktur",
                                       "net_amount": 2_000_000.0, "grand_total": 2_000_000.0, "ppn_amount": 0.0,
                                       "amount_paid": 0.0, "makloon_order_id": mko, "makloon_id": "mk_t2",
@@ -92,7 +92,7 @@ async def spk(db, *, a="available", b="delivered"):
 
 async def cocokkan(klien, h, mko, net, ppn=0.0, **lain):
     return await klien.post(f"/api/makloon-orders/{mko}/steps/1/service-invoice", headers=h,
-                            json={"supplier_invoice_no": f"INV-{mko[-5:]}", "net_amount": net, "ppn_amount": ppn,
+                            json={"supplier_invoice_no": f"INV-{mko[-8:]}", "net_amount": net, "ppn_amount": ppn,
                                   **lain})
 
 

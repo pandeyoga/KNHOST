@@ -14,7 +14,7 @@ KSC = "ent_ksc"
 
 
 async def _nota_debit(db, rid: str, sup: str, dpp: float, ppn: float, *, tanpa_grand: bool = False) -> None:
-    doc = {"id": rid, "number": f"PRET-{rid[-4:]}", "debit_note_number": f"DN-{rid[-4:]}", "entity_id": KSC,
+    doc = {"id": rid, "number": f"PRET-{rid[-8:]}", "debit_note_number": f"DN-{rid[-8:]}", "entity_id": KSC,
            "status": "approved", "supplier_outcome": "ap_credit", "ap_basis": "hutang", "supplier_id": sup,
            "total_amount": dpp, "ppn_amount": ppn, "approved_at": now_iso(), "created_at": now_iso()}
     if not tanpa_grand:

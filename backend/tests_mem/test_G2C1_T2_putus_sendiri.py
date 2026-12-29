@@ -62,7 +62,7 @@ async def sendirian(db, aksi, kecuali_id):
 
 
 async def _po(db, ent, pembuat, total=1000000):
-    po = {"id": f"po_g2c1_{uuid.uuid4().hex[:8]}", "po_number": f"PO-G2C1-{uuid.uuid4().hex[:5]}", "entity_id": ent,
+    po = {"id": f"po_g2c1_{uuid.uuid4().hex[:8]}", "po_number": f"PO-G2C1-{uuid.uuid4().hex[:12]}", "entity_id": ent,
           "status": "waiting_approval", "approval_status": "pending", "required_approval_role": "manager",
           "approval_chain": [{"level": 1, "label": "Manager", "required_role": "manager", "status": "pending",
                               "approved_by": "", "approved_by_id": "", "approved_at": ""}],

@@ -34,7 +34,7 @@ async def sample_acc(db, dunia, *, mitra: str, jenis: str = "labdip"):
     await db.products.insert_one({"id": v, "sku": f"MPT3-{v[-6:].upper()}", "name": "Kain R&D uji", "stage": "finished",
                                   "template_id": tpl, "spec_id": spec, "base_unit": "yard", "status": "active",
                                   "lifecycle": "disetujui", "created_at": now_iso()})
-    await db.md_specs.insert_one({"id": spec, "number": f"KSC/SPEC-{spec[-4:]}", "status": "approved",
+    await db.md_specs.insert_one({"id": spec, "number": f"KSC/SPEC-{spec[-8:]}", "status": "approved",
                                   "product_id": v, "template_id": tpl, "entity_id": KSC, "timeline": [],
                                   "created_at": now_iso()})
     snap = {"supplier_id": mitra, "supplier_name": "Mitra", "partner_kind": "makloon"}

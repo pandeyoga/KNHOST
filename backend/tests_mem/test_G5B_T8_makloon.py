@@ -45,7 +45,7 @@ async def siap(klien, kepala_admin, db):
 async def _spk(db, mitra="mk_g5b8", net=600_000.0):
     t = uuid.uuid4().hex[:8]
     mko, bill = f"mko_g5b8_{t}", f"vb_g5b8_{t}"
-    await db.vendor_bills.insert_one({"id": bill, "bill_number": f"VBM-G5B8-{t[:4]}", "bill_type": "makloon_service",
+    await db.vendor_bills.insert_one({"id": bill, "bill_number": f"VBM-G5B8-{t[:12]}", "bill_type": "makloon_service",
                                       "entity_id": KSC, "status": "awaiting_invoice", "ap_mode": "saat_faktur",
                                       "supplier_id": mitra, "supplier_name": "Celup Mitra G5B8", "makloon_id": mitra,
                                       "net_amount": net, "grand_total": net, "ppn_amount": 0.0, "amount_paid": 0.0,

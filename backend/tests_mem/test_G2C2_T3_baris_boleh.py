@@ -80,7 +80,7 @@ async def test_IZ06_can_preview_untuk_cakupan_milik_sendiri(klien, db, akun, ses
     milik, bukan = (f"so_g2c2_pv_{uuid.uuid4().hex[:6]}" for _ in range(2))
     for oid, pemilik in ((milik, u), (bukan, lain)):
         await db.sales_orders.insert_one({
-            "id": oid, "number": f"SO-PV-{oid[-4:]}", "status": "waiting_approval", "entity_id": KSC,
+            "id": oid, "number": f"SO-PV-{oid[-8:]}", "status": "waiting_approval", "entity_id": KSC,
             "grand_total": 500_000, "customer_name": "Toko PV", "created_by": pemilik["id"], "sales_id": pemilik["id"],
             "created_at": t, "updated_at": t, "items": []})
     h = await sesi(u)

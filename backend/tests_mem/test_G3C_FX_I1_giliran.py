@@ -37,7 +37,7 @@ async def _peran_tanpa_harga(klien, kepala_admin, label: str) -> str:
 async def _giliran_so(db, u: dict, harga: bool = False) -> dict:
     from services import turn_notification_service as tns
     sid = f"so_fxi1_{uuid.uuid4().hex[:6]}"
-    doc = {"id": sid, "number": f"SO-FXI1-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_name": "Toko GL",
+    doc = {"id": sid, "number": f"SO-FXI1-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_name": "Toko GL",
            "status": "approved", "grand_total": 7773119.0, "created_by_id": u["id"], "sales_id": u["id"],
            "created_at": "2026-11-30T00:00:00+00:00", "updated_at": "2026-11-30T00:00:00+00:00"}
     await db.sales_orders.insert_one(dict(doc))

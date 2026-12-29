@@ -111,7 +111,7 @@ async def _lewat_pesanan(klien, h, db, d, pid, qty, unit):
     """Minta restock dari pesanan penjualan → permintaan → PO."""
     from services import restock_service
     so = uid("so")
-    await db.sales_orders.insert_one({"id": so, "number": f"KSC/SO-{so[-5:]}", "entity_id": d["pt"], "customer_name": "Toko", "status": "confirmed", "allocations": [{"warehouse_id": d["simpan"]}],
+    await db.sales_orders.insert_one({"id": so, "number": f"KSC/SO-{so[-8:]}", "entity_id": d["pt"], "customer_name": "Toko", "status": "confirmed", "allocations": [{"warehouse_id": d["simpan"]}],
                                       "items": [{"product_id": pid, "quantity": qty, "unit": unit}]})
     hasil = await restock_service.request_repeat_restock(so, [{"product_id": pid, "quantity": qty, "unit": unit}], ADMIN, needed_by_date="2027-03-01")
     await db.purchase_requisitions.update_one({"id": hasil["pr"]["id"]}, {"$set": {"status": "approved"}})

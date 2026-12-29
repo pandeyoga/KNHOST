@@ -68,7 +68,7 @@ async def test_G2C1_T3_U2_admin_pengecualian_retur_http(klien, db, sesi):
     exc = {"id": f"rex_g2c1_{uuid.uuid4().hex[:8]}", "kind": "window", "label": "Batas waktu", "reason": "uji",
            "attachment_ids": [], "status": "pending", "requested_by": adm["name"], "requested_by_id": adm["id"],
            "requested_at": now_iso()}
-    ret = {"id": f"sr_g2c1_{uuid.uuid4().hex[:8]}", "number": f"RJ-G2C1-{uuid.uuid4().hex[:5]}",
+    ret = {"id": f"sr_g2c1_{uuid.uuid4().hex[:8]}", "number": f"RJ-G2C1-{uuid.uuid4().hex[:12]}",
            "entity_id": "ent_ksc", "status": "pending_approval", "items": [], "exceptions": [exc],
            "created_at": now_iso()}
     await db.sales_returns.insert_one(dict(ret))

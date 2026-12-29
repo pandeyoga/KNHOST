@@ -24,7 +24,7 @@ async def _pr(db, status, pemohon="Pemohon Uji"):
     pid = f"pr_g3_{uuid.uuid4().hex[:8]}"
     t = now_iso()
     await db.purchase_requisitions.insert_one({
-        "id": pid, "number": f"PR-G3-{pid[-4:]}", "status": status, "entity_id": "ent_ksc", "reason": "Benang kebutuhan",
+        "id": pid, "number": f"PR-G3-{pid[-8:]}", "status": status, "entity_id": "ent_ksc", "reason": "Benang kebutuhan",
         "total_est_amount": 750_000, "created_by": pemohon, "created_at": t, "updated_at": t, "items": []})
     return pid
 

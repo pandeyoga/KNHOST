@@ -153,7 +153,7 @@ async def _retur(db, *, sid, so, cid, rid_ret, status="pending", cn=None):
 
 
 def _so(cust, cid, u, **kw) -> dict:
-    so = {"id": f"so_fxm5_{uuid.uuid4().hex[:6]}", "number": f"SO-FXM5-{uuid.uuid4().hex[:4]}", "entity_id": KSC,
+    so = {"id": f"so_fxm5_{uuid.uuid4().hex[:6]}", "number": f"SO-FXM5-{uuid.uuid4().hex[:12]}", "entity_id": KSC,
           "customer_id": cid, "customer_name": cust.get("name") or "Toko Sapuan", "customer_city": "Solo",
           "status": "approved", "order_type": "regular", "payment_status": "partial", "grand_total": 7773119.0,
           "total_amount": 7002809.0, "dpp": 7002809.0, "ppn_rate": 11, "ppn_amount": 770310.0,
@@ -209,7 +209,7 @@ async def test_G3C_FX_M5_sapuan_bentuk_piutang_retur_selesai_sample(klien, db, k
              refs=[{"rel": "child", "doc_type": "sales_return", "doc_id": rid_ret}])
     await db.sales_orders.insert_one(dict(so))
     shid = f"shp_fxm5_{uuid.uuid4().hex[:6]}"
-    await db.shipments.insert_one({"id": shid, "shipment_no": f"SJ-FXM5-{uuid.uuid4().hex[:4]}", "order_id": so["id"],
+    await db.shipments.insert_one({"id": shid, "shipment_no": f"SJ-FXM5-{uuid.uuid4().hex[:12]}", "order_id": so["id"],
                                    "entity_id": KSC, "customer_id": cid, "status": "dispatched",
                                    "rolls": [{"roll_id": "r_fxm5", "length": 63.0}],
                                    "created_at": "2026-09-25T05:00:00+00:00"})

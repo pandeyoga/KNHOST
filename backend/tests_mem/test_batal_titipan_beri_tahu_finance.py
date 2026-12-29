@@ -49,7 +49,7 @@ async def siap(klien, db, kepala_admin, akun):
 
 
 async def _pesanan_dibayar(klien, db, siap, total: float, bayar: float) -> dict:
-    so = {"id": _id("so"), "number": f"SO-BTF-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": siap["P"],
+    so = {"id": _id("so"), "number": f"SO-BTF-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": siap["P"],
           "customer_name": "Uji BTF · Toko Kain", "status": "confirmed", "grand_total": float(total),
           "ppn_amount": 0.0, "payments": [], "paid_total": 0, "payment_status": "unpaid", "payment_term_code": "CBD",
           "items": [], "created_at": now_iso()}
