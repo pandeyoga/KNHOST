@@ -143,6 +143,8 @@ async def finish_count(grn_id: str, expected_version: int, actor: Dict[str, Any]
            if ln.get("decision") == "reject_line" and (ln.get("counted") or {}).get("rolls")]
     if bad:
         raise HTTPException(status_code=400, detail=f"Baris {bad} ditolak tetapi masih punya roll — batalkan rollnya dulu.")
+    from services.goods_receipt_service import bereskan_tertinggal
+    await bereskan_tertinggal(grn)
     grn = await refresh_counted(grn, actor["name"], expected_version)
     lines, discs = await compute_recon(grn)
     doc = await cas(grn, ["counting"], grn["version"], {"status": "reconcile", "lines": lines,
@@ -515,14 +517,19 @@ async def _close_preflight(grn: Dict[str, Any]) -> List[str]:
             st = await _lots.get_settings(str(task.get("entity_id") or ""))
             # BM-1 — dinilai seperti `complete_task` menuliskannya: seluruh roll tugas ini, lot pemasok per dye lot.
             rolls = await db.inventory_rolls.find({"grn_id": grn["id"], "grn_task_id": task["id"], "status": "receiving"},
-                                                  {"_id": 0, "dye_lot": 1, "supplier_lot": 1, "grn_line_no": 1}).to_list(None)
-            peta = _lots.lot_pemasok_per_celup(((r.get("dye_lot") or r.get("supplier_lot") or "", r.get("supplier_lot")) for r in rolls),
-                                               _lot_surat_jalan(live, task["id"]) or task.get("supplier_lot") or "")
-            for dl in dict.fromkeys(r.get("dye_lot") or r.get("supplier_lot") or "" for r in rolls if r.get("grn_line_no") == ln["line_no"]) or [""]:
+                                                  {"_id": 0, "dye_lot": 1, "supplier_lot": 1, "grn_line_no": 1, "grn_expected_seq": 1, "roll_no": 1,
+                                                   "length_initial": 1, "unit": 1}).to_list(None)
+
+            def celup(r: Dict[str, Any]) -> str:
+                return r.get("dye_lot") or r.get("supplier_lot") or ""
+            peta = _lots.lot_pemasok_per_celup(((celup(r), r.get("supplier_lot")) for r in rolls), "", _lot_surat_jalan(live, task["id"]) or task.get("supplier_lot") or "")
+            milik = [r for r in rolls if r.get("grn_line_no") == ln["line_no"]]
+            for dl in dict.fromkeys(map(celup, milik)) or [""]:
                 try:
                     await _lots.guard_capture(peta.get(dl, ""), dl or peta.get(dl, ""), st)
                 except _lots.LotError as exc:
-                    errs.append(f"Baris {ln['line_no']}: {exc}")
+                    errs.append(f"Baris {ln['line_no']}: {_lots.sebut_roll(r for r in milik if celup(r) == dl)}: {exc} Tekan Hitung ulang, batalkan roll itu, "
+                                "lalu catat lagi beserta lotnya.")
                     break
         elif t.get("type") == "mko_step":
             mko = await db.makloon_orders.find_one({"id": t.get("mko_id")}, {"_id": 0}) or {}

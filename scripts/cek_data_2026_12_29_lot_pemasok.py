@@ -7,7 +7,8 @@ Nomor di rollnya benar, jadi yang dicek kartunya terhadap rollnya. Klaim ke pema
 Tiga golongan:
   nomor lot lain     rollnya sepakat satu nomor, kartunya menulis nomor lain. Yang seharusnya disebut.
   rollnya campur     roll di satu kartu berasal dari beberapa nomor (lot digabung, atau digabung sebelum nomornya dicatat). Diputus orang.
-  roll ikut-ikutan   rollnya dihitung tanpa nomor lot, lalu diberi nomor lot lain di kedatangan yang sama. Dicocokkan ke surat jalannya.
+  roll ikut-ikutan   rollnya dihitung tanpa nomor lot, lalu diberi nomor lot lain di kedatangan yang sama. Belum tentu salah (bisa memang
+                     diketik orang begitu); dicocokkan ke surat jalannya.
 
 Lot hasil gabungan dan lot yang nomornya diganti orang (ada di riwayat identitasnya) tidak dilaporkan sebagai salah.
 

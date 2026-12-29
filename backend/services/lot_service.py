@@ -87,32 +87,39 @@ def capture_warnings(supplier_lot: str, dye_lot: str,
     """Peringatan kelengkapan traceability (D-27 mode `warn`)."""
     out: List[str] = []
     if settings.get("require_supplier_lot") and not (supplier_lot or "").strip():
-        out.append("Nomor lot supplier (supplier_lot) belum diisi — jejak asal barang "
-                   "tidak lengkap untuk penarikan/recall.")
+        out.append("Nomor lot pemasok belum diisi, jadi asal barangnya tidak bisa ditelusuri.")
     if settings.get("require_dye_lot") and not (dye_lot or "").strip():
-        out.append("Dye lot / shade belum diisi — keseragaman warna tidak dapat dijamin "
-                   "saat pengiriman.")
+        out.append("Lot celup belum diisi, jadi warna yang sama tidak bisa dijamin saat dikirim.")
     return out
 
 
-def lot_pemasok_per_celup(rolls: Iterable[Tuple[str, str]], cadangan: str = "") -> Dict[str, str]:
+def lot_pemasok_per_celup(rolls: Iterable[Tuple[str, str]], diketik: str = "", tebakan: str = "") -> Dict[str, str]:
     """BM-1 — `{dye lot: lot pemasoknya}` dari pasangan (dye lot, lot pemasok) tiap roll. Satu penerimaan sering berisi beberapa lot, jadi nomornya dibaca dari
-    rollnya sendiri. Yang rollnya tidak menulis lot memakai `cadangan` (isian satu nomor untuk seluruh penerimaan), kecuali nomor itu ternyata milik lot lain
-    di penerimaan yang sama: dibiarkan kosong daripada salah."""
+    rollnya sendiri. Yang rollnya tidak menulis lot memakai nomor yang DIKETIK orang untuk seluruh penerimaan; tanpa itu `tebakan` (lot di surat jalan atau
+    di tugasnya), kecuali tebakannya ternyata milik lot lain di penerimaan yang sama: dibiarkan kosong daripada salah."""
     out: Dict[str, str] = {}
     for celup, pemasok in rolls:
         out[celup] = out.get(celup) or (pemasok or "").strip()
-    cadangan = (cadangan or "").strip()
-    return {k: v or ("" if cadangan in out.values() else cadangan) for k, v in out.items()}
+    diketik, tebakan = (diketik or "").strip(), (tebakan or "").strip()
+    return {k: v or diketik or ("" if tebakan in out.values() else tebakan) for k, v in out.items()}
+
+
+def sebut_roll(rolls: Iterable[Dict[str, Any]], maks: int = 5) -> str:
+    """"Roll nomor 2 (RL-00018, 40 yard)" untuk kalimat penolakan; nomornya = urutan di surat jalan bila ada."""
+    def satu(r: Dict[str, Any]) -> str:
+        isi = ", ".join(filter(None, [r.get("roll_no") or "", f"{float(r.get('length_initial') or 0):g} {r.get('unit') or ''}".strip()]))
+        return f"Roll nomor {r['grn_expected_seq']} ({isi})" if r.get("grn_expected_seq") else f"Roll {isi}"
+    semua = [satu(r) for r in rolls]
+    return ", ".join(semua[:maks]) + (f", dan {len(semua) - maks} roll lagi" if len(semua) > maks else "")
 
 
 async def guard_capture(supplier_lot: str, dye_lot: str,
                         settings: Optional[Dict[str, Any]] = None) -> List[str]:
-    """Kembalikan peringatan; MENOLAK hanya bila mode penegakan = `block`."""
+    """Kembalikan peringatan; MENOLAK hanya bila mode penegakan = `block`. Pemanggil menambahkan roll mana dan harus menekan apa."""
     st = settings or await get_settings()
     warns = capture_warnings(supplier_lot, dye_lot, st)
     if warns and st.get("enforcement_mode") == "block":
-        raise LotError(" ".join(warns) + " (Mode penegakan lot = blokir.)")
+        raise LotError(" ".join(warns) + " PT ini mewajibkannya.")
     return warns
 
 

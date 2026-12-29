@@ -114,21 +114,42 @@ async def test_satu_lot_diketik_di_penerimaan(db, klien, kepala_admin):
     assert await _kartu(db, [po["items"][0]["product_id"]]) == [("55001", ["55001"]), ("55001", ["55001"])]
 
 
-async def test_lot_wajib_ditolak_sebelum_ditutup(db, klien, kepala_admin, monkeypatch):
-    """Nomor lot pemasok diwajibkan: roll tanpa lot menahan penutupan sebelum ada yang ditulis, bukan lolos memakai lot roll lain."""
+@pytest.fixture
+def lot_wajib(monkeypatch):
     from services import lot_service
     asli = lot_service.get_settings
 
-    async def wajib(ent):
-        return {**await asli(ent), "enforcement_mode": "block", "require_supplier_lot": True, "require_dye_lot": False}
+    async def wajib(ent=""):
+        return {**await asli(ent), "enforcement_mode": "block", "require_supplier_lot": True, "require_dye_lot": True}
     monkeypatch.setattr(lot_service, "get_settings", wajib)
+
+
+async def _label(klien, h, url, nomor, panjang=50, lot=""):
+    return await klien.post(url, headers=h, json={"raw": "", "manual": {"supplier_roll_no": nomor, "declared_length": panjang, "length_unit": "yard", "lot": lot, "reason": "no_barcode"}})
+
+
+async def test_nomor_yang_diketik_selalu_dipakai(db, klien, kepala_admin, lot_wajib):
+    """Satu roll sudah bernomor SL-1, satu tanpa nomor, dan orangnya mengetik SL-1 untuk seluruh penerimaan: itu jawabannya, bukan tebakan."""
+    po, (t,), _, _ = await _po(db, ("Katun diketik", 100.0))
+    for lot in ("SL-1", ""):
+        await _ok(await _label(klien, kepala_admin, f"/api/inbound/tasks/{t}/scan-label", uid("R"), 50, lot))
+    r = await klien.post(f"/api/inbound/tasks/{t}/complete", headers=kepala_admin, json={})
+    assert r.status_code == 400 and "RL-" in r.text and "50 yard" in r.text and "Nomor lot supplier" in r.text, r.text      # menyebut rollnya dan isian yang harus diisi
+    assert not any(x in r.text for x in ("supplier_lot", "dye_lot", "Mode penegakan")), r.text
+    await _ok(await klien.post(f"/api/inbound/tasks/{t}/complete", headers=kepala_admin, json={"supplier_lot": "SL-1"}))
+    assert await _kartu(db, [po["items"][0]["product_id"]]) == [("SL-1", ["SL-1"]), ("SL-1", ["SL-1"])]
+
+
+async def test_lot_wajib_ditolak_sebelum_ditutup(db, klien, kepala_admin, lot_wajib):
+    """Nomor lot pemasok diwajibkan: roll tanpa lot menahan penutupan sebelum ada yang ditulis, bukan lolos memakai lot roll lain."""
     po, (t,), sid, _ = await _po(db, ("Katun lot wajib", 100.0))
-    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [])])
-    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, lot="60001"))
-    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [(50, "60001"), (50, "")])])
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=1))
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=2))
     g = await _ok(await klien.post(f"{url}/finish-count", headers=kepala_admin, json={"expected_version": (await db.goods_receipts.find_one({"id": url.rsplit('/', 1)[1]}))["version"]}))
     r = await klien.post(f"{url}/close", headers=kepala_admin, json={"expected_version": g["version"]})
-    assert r.status_code == 400 and "lot supplier" in r.text.lower(), r.text
+    assert r.status_code == 400 and "Roll nomor 2 (RL-" in r.text and "Roll nomor 1" not in r.text and "Hitung ulang" in r.text, r.text
+    assert not any(x in r.text for x in ("supplier_lot", "dye_lot", "Mode penegakan")), r.text
     assert (await db.goods_receipts.find_one({"id": g["id"]}))["status"] == "reconcile"
 
 
@@ -158,8 +179,8 @@ async def test_skrip_lapor_kartu_lama(db):
     hasil = {r["lot"].removeprefix(tag): (r["golongan"], r["seharusnya"]) for r in await cek.periksa(db) if r["lot"].startswith(tag)}
     assert hasil == {"salah": ("nomor lot lain", "72316"), "campur": ("rollnya campur", ""), "ikut": ("roll ikut-ikutan", ""), "baris": ("roll ikut-ikutan", "A, B")}
     assert sebelum == [await db[k].find({}, {"_id": 0}).to_list(None) for k in ("inventory_lots", "inventory_rolls", "goods_receipts")]
-    # kartu yang lahir sesudah perbaikan (uji di atas) tidak dilaporkan
-    assert not [r for r in await cek.periksa(db) if not r["lot"].startswith(tag)]
+    # kartu yang lahir sesudah perbaikan (uji di atas) tidak dilaporkan, kecuali yang nomornya memang diketik orang untuk seluruh penerimaan
+    assert [(r["golongan"], r["tercatat"]) for r in await cek.periksa(db) if not r["lot"].startswith(tag)] == [("roll ikut-ikutan", "SL-1")]
 
 
 # ═══ Jalan lain yang mencatat lot ════════════════════════════════════════════════════════════════════════════════════
@@ -224,18 +245,57 @@ def test_kamus_lama_tanpa_warna_tidak_lagi_pasti():
     m = R.match_line(_baca(warna="RED 12"), [MERAH, BIRU], [], lama)
     assert _cocok(m) == ("ambiguous", "") and m["alasan"]
     assert _cocok(R.match_line(_baca(warna="Biru"), [MERAH, {**BIRU, "internal_color": "Biru"}], [], lama)) == ("probable", "t_biru")
-    assert _cocok(R.match_line(_baca(), [MERAH, BIRU], [], lama)) == ("exact", "t_biru")      # surat jalannya memang tidak menulis warna
 
 
-def test_kode_di_barang_pemasok_ikut_dicek_warnanya():
+def test_warna_tidak_tertulis_padahal_po_berisi_beberapa_warna():
+    """Catatan lama atau baru tanpa warna hanya pasti bila di PO itu tidak ada warna lain dari artikel yang sama."""
+    linen = {"id": "t_linen", "product_id": "p_linen", "product_name": "Linen", "artikel": "A2"}
+    merah, biru = {**MERAH, "artikel": "A1"}, {**BIRU, "artikel": "A1"}
+    for baca in (_baca(), _baca("")):      # dengan kode, dan nama saja
+        kamus = {R.desc_key(baca): {"product_id": "p_biru", "text": "x", "count": 3}}
+        m = R.match_line(baca, [merah, biru], [], kamus)
+        assert _cocok(m) == ("probable", "t_biru") and "beberapa warna" in m["alasan"], m
+        assert _cocok(R.match_line(baca, [MERAH, BIRU], [], kamus))[0] != "exact"      # artikelnya belum tercatat: tidak bisa dipastikan
+        assert _cocok(R.match_line(baca, [biru, linen], [], kamus)) == ("exact", "t_biru")
+        assert _cocok(R.match_line(baca, [biru], [], kamus)) == ("exact", "t_biru")
+
+
+def test_nama_saja_yang_pernah_diajari_dua_warna():
+    kamus = {**_ajar((("", "RED"), "p_merah"), (("", "BLUE"), "p_biru")), **_ajar((("",), "p_biru"))}
+    m = R.match_line(_baca(""), [MERAH, BIRU], [], kamus)
+    assert _cocok(m) == ("ambiguous", "") and set(m["candidates"]) == {"t_merah", "t_biru"} and "COTTON" in m["alasan"]
+    assert _cocok(R.match_line(_baca("", "RED"), [MERAH, BIRU], [], kamus)) == ("exact", "t_merah")
+    m = R.match_line(_baca("", "GREEN"), [MERAH, BIRU], [], kamus)
+    assert m["status"] != "exact" and "GREEN" in m["alasan"]
+
+
+def _berwarna(nama="", kode=""):
+    return {**BIRU, "supplier_colors": [{"supplier_color_name": nama, "supplier_color_code": kode}]}
+
+
+@pytest.mark.parametrize("nama, kode, tertulis, pasti", [
+    ("BLUE 04", "", "BLUE 04", True), ("BLUE 04", "", "blue-04", True), ("BLUE", "04", "BLUE 04", True), ("NAVY", "12", "12", True), ("NAVY", "B-12", "NAVY B-12", True),
+    ("BLUE", "", "LIGHT BLUE", False), ("NAVY BLUE", "", "BLUE", False), ("BLUE 04", "", "BLUE", False), ("BLUE", "", "RED", False),
+    ("", "12", "RED 112", False), ("NAVY", "5", "15", False), ("", "R", "GREEN", False), ("", "", "RED", False), ("BLUE", "", "", False)])
+def test_warna_barang_pemasok_dibandingkan_utuh(nama, kode, tertulis, pasti):
+    m = R.match_line(_baca(warna=tertulis), [MERAH, _berwarna(nama, kode)], [{"product_id": "p_biru", "supplier_sku": "K-20"}])
+    assert (m["status"] == "exact") is pasti and bool(m["alasan"]) is not pasti, m
+    if pasti:
+        assert m["task_id"] == "t_biru"
+
+
+def test_barang_pemasok_tanpa_warna_sama_sekali():
+    """Tidak ada warna di surat jalan maupun di Barang Pemasok: pasti hanya bila di PO itu tidak ada warna lain."""
     barang = [{"product_id": "p_biru", "supplier_sku": "K-20"}]
-    biru = {**BIRU, "supplier_colors": [{"supplier_color_name": "BLUE 04"}]}
-    m = R.match_line(_baca(warna="RED 12"), [MERAH, biru], barang)
-    assert _cocok(m) == ("ambiguous", "") and m["alasan"]
-    assert _cocok(R.match_line(_baca(warna="BLUE 04"), [MERAH, biru], barang)) == ("exact", "t_biru")
-    assert _cocok(R.match_line(_baca(warna="BLUE"), [MERAH, biru], barang)) == ("exact", "t_biru")
-    assert _cocok(R.match_line(_baca(warna="RED 12"), [MERAH, BIRU], barang)) == ("exact", "t_biru")      # warna pemasoknya belum pernah dicatat
-    assert _cocok(R.match_line(_baca(warna="RED"), [MERAH, {**BIRU, "supplier_colors": [{"supplier_color_code": "B4"}]}], barang)) == ("exact", "t_biru")      # hanya kodenya yang tercatat
+    assert _cocok(R.match_line(_baca(), [BIRU], barang)) == ("exact", "t_biru")
+    m = R.match_line(_baca(), [MERAH, BIRU], barang)
+    assert _cocok(m) == ("probable", "t_biru") and m["alasan"]
+
+
+def test_nomor_warna_tidak_dicari_di_dalam_nomor_lain():
+    m = R.match_line({"description": "Cotton", "color": "112"}, [MERAH, _berwarna("", "12")], [])
+    assert m["task_id"] != "t_biru"
+    assert R.match_line({"description": "Cotton", "color": "NAVY 12"}, [MERAH, _berwarna("", "12")], [])["task_id"] in ("", "t_biru")
 
 
 async def test_belajar_dua_kali(db):
@@ -265,25 +325,100 @@ async def test_warna_barang_pemasok_ikut_dibaca(db):
 
 
 # ═══ Roll surat jalan yang sama ══════════════════════════════════════════════════════════════════════════════════════
-async def test_roll_yang_sama_ditekan_dua_kali(db, klien, kepala_admin, monkeypatch):
-    """Petugas kedua membuka layar sebelum roll itu dicatat petugas pertama. (Yang benar-benar bersamaan: `scripts/uji_mati/terima.py sama`.)"""
-    from services import goods_receipt_service as gs
+async def _roll_tertinggal(db, url, t, seq, umur=120, **lain):
+    """Server mati sesudah rollnya ditulis, sebelum masuk ke tugasnya."""
+    from datetime import datetime, timedelta, timezone
+    asal = await db.inventory_rolls.find_one({"grn_id": url.rsplit("/", 1)[1]}, {"_id": 0}) or {}
+    rid, tag = uid("roll"), uid("tag")
+    await db.rfid_tags.insert_one({"id": tag, "epc": tag, "roll_id": rid, "status": "active"})
+    await db.inventory_rolls.insert_one({**asal, "id": rid, "roll_no": uid("RL"), "grn_id": url.rsplit("/", 1)[1], "grn_task_id": t, "grn_line_no": 1, "grn_expected_seq": seq,
+                                         "status": "receiving", "length_initial": 50.0, "actual_task_qty": 50.0, "unit": "yard", "rfid_tag_id": None,
+                                         "created_at": (datetime.now(timezone.utc) - timedelta(seconds=umur)).isoformat(), **lain})
+    return rid, tag
+
+
+async def _keadaan(db, url, t):
+    ln = (await db.goods_receipts.find_one({"id": url.rsplit("/", 1)[1]}))["lines"][0]
+    return ln["counted"]["rolls"], [r["status"] for r in ln["expected_rolls"]], (await db.wms_tasks.find_one({"id": t}))["received_qty"]
+
+
+async def test_roll_yang_sama_ditekan_dua_kali(db, klien, kepala_admin):
+    """(Yang benar-benar bersamaan: `scripts/uji_mati/terima.py sama`.)"""
     po, (t,), sid, _ = await _po(db, ("Katun ditekan dua kali", 100.0))
     _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [(50, "L1"), (50, "L1")])])
-    asli, sekali = gs.wajib_roll_belum_dihitung, []
+    satu = await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=1))
+    r = await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=1)
+    assert r.status_code == 409 and satu["roll"]["roll_no"] in r.text, r.text
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=2))      # roll lain yang sama panjang dan lotnya
+    assert await _keadaan(db, url, t) == (2, ["counted", "counted"], 100.0)
 
-    async def menyela(*a, **kw):
-        if not sekali:
-            sekali.append(1)      # roll dicatat petugas lain sesudah kedatangannya dibaca, sebelum rollnya ditulis; barisnya belum sempat dihitung ulang
-            rid = uid("roll")
-            await db.wms_tasks.update_one({"id": t}, {"$push": {"scan_log": {"roll_id": rid}}, "$inc": {"received_qty": 50.0}})
-            await db.inventory_rolls.insert_one({"id": rid, "roll_no": uid("RL"), "grn_id": url.rsplit("/", 1)[1], "grn_task_id": t, "grn_line_no": 1, "grn_expected_seq": 1,
-                                                 "status": "receiving", "length_initial": 50.0, "actual_task_qty": 50.0, "unit": "yard", "created_at": now_iso()})
-        return await asli(*a, **kw)
-    monkeypatch.setattr(gs, "wajib_roll_belum_dihitung", menyela)
-    r = await _hitung(klien, kepala_admin, url, 1, length=50, lot="L1", expected_seq=1)
-    assert r.status_code == 409 and "sudah" in r.text, r.text
-    assert await db.inventory_rolls.count_documents({"grn_id": url.rsplit("/", 1)[1]}) == 1
+
+async def test_roll_tertinggal_tidak_dianggap_sudah_dihitung(db, klien, kepala_admin):
+    po, (t,), sid, _ = await _po(db, ("Katun server mati", 100.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [(50, "L1"), (50, "L1")])])
+    rid, tag = await _roll_tertinggal(db, url, t, 1)
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=2))
+    assert await _keadaan(db, url, t) == (1, ["open", "counted"], 50.0)
+    assert rid not in {r["id"] for r in await _ok(await klien.get(f"{url}/rolls", headers=kepala_admin))}
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=1))
+    assert await _keadaan(db, url, t) == (2, ["counted", "counted"], 100.0)
+    assert not await db.inventory_rolls.find_one({"id": rid}) and (await db.rfid_tags.find_one({"id": tag}))["status"] == "retired"
+    await _tutup(klien, kepala_admin, db, url)
+    assert sum([r["length_initial"] async for r in db.inventory_rolls.find({"grn_task_id": t})]) == 100
+
+
+async def test_roll_tertinggal_tidak_masuk_stok_saat_ditutup(db, klien, kepala_admin):
+    """Yang tidak pernah ditekan lagi dibuang waktu selesai hitung; yang baru saja ditulis orang lain ditunggu dulu."""
+    po, (t,), sid, _ = await _po(db, ("Katun tertinggal", 50.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 50.0, 1, "", [(50, "L1")])])
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=1))
+    baru, _ = await _roll_tertinggal(db, url, t, None, umur=5)
     g = await db.goods_receipts.find_one({"id": url.rsplit("/", 1)[1]})
-    assert g["lines"][0]["counted"]["rolls"] == 1 and g["lines"][0]["expected_rolls"][0]["status"] == "counted"      # layarnya ikut dibetulkan
-    await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, lot="L1", expected_seq=2))
+    r = await klien.post(f"{url}/finish-count", headers=kepala_admin, json={"expected_version": g["version"]})
+    assert r.status_code == 409 and "sedang dicatat" in r.text, r.text
+    await db.inventory_rolls.update_one({"id": baru}, {"$set": {"created_at": "2026-12-01T00:00:00+00:00"}})
+    await _tutup(klien, kepala_admin, db, url)
+    assert [r["length_initial"] async for r in db.inventory_rolls.find({"grn_task_id": t})] == [50]
+
+
+async def test_label_mengisi_daftar_surat_jalan(db, klien, kepala_admin):
+    """HP memindai label, komputer mengukur Roll nomor 1: roll fisiknya satu, tercatat satu, dan yang tidak datang tetap ketahuan."""
+    po, (t,), sid, _ = await _po(db, ("Katun label dan daftar", 155.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 155.0, 3, "", [(50, "L1"), (50, "L1"), (55, "L2")])])
+    label = f"{url}/lines/1/scan-label"
+    satu = await _ok(await _label(klien, kepala_admin, label, uid("R"), 50, "L1"))
+    assert await _keadaan(db, url, t) == (1, ["counted", "open", "open"], 50.0)
+    r = await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=1)
+    assert r.status_code == 409 and satu["roll"]["roll_no"] in r.text, r.text
+    await _ok(await _label(klien, kepala_admin, label, uid("R"), 55, ""))                 # labelnya tanpa lot: panjangnya yang cocok, lotnya dari daftar
+    assert await _keadaan(db, url, t) == (2, ["counted", "open", "counted"], 105.0)
+    assert await db.inventory_rolls.count_documents({"grn_id": url.rsplit("/", 1)[1], "supplier_lot": "L2"}) == 1
+    luar = await _ok(await _label(klien, kepala_admin, label, uid("R"), 42, "L1"))        # tidak ada di daftar
+    ln = luar["grn"]["lines"][0]
+    assert ln["counted"]["rolls"] == 3 and ln["roll_check"]["extra"] == 1 and ln["roll_check"]["missing"] == [2]
+
+
+async def test_nomor_roll_pemasok_mulai_lagi_di_lot_lain(db, klien, kepala_admin):
+    po, (t,), sid, _ = await _po(db, ("Katun nomor roll", 250.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 250.0, 5, "", [])])
+    label, no = f"{url}/lines/1/scan-label", uid("X")
+    a = await _ok(await _label(klien, kepala_admin, label, no, 50, "L1"))
+    await _ok(await _label(klien, kepala_admin, label, no, 50, "L2"))
+    for lot in ("L1", "l1 ", "L2", ""):      # label yang sama dipindai lagi; tanpa lot tidak bisa dibedakan, jadi ditolak
+        r = await _label(klien, kepala_admin, label, no, 50, lot)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "DUPLICATE", (lot, r.text)
+    await _ok(await klien.delete(f"{url}/rolls/{a['roll']['id']}", headers=kepala_admin))
+    await _ok(await _label(klien, kepala_admin, label, no, 50, "L1"))
+    tanpa = uid("Y")
+    await _ok(await _label(klien, kepala_admin, label, tanpa, 50, ""))
+    assert (await _label(klien, kepala_admin, label, tanpa, 50, "L9")).status_code == 409
+
+
+async def test_label_yang_tertinggal_bisa_dipindai_lagi(db, klien, kepala_admin):
+    po, (t,), sid, _ = await _po(db, ("Katun label mati", 50.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 50.0, 1, "", [(50, "L1")])])
+    no = uid("Z")
+    await _roll_tertinggal(db, url, t, 1, supplier_id=po["supplier_id"], supplier_roll_no=no, supplier_lot="L1")
+    await db.supplier_roll_claims.insert_one({"_id": f"{po['supplier_id']}|L1|{no}", "task_id": t, "at": "2026-12-01T00:00:00+00:00"})
+    await _ok(await _label(klien, kepala_admin, f"{url}/lines/1/scan-label", no, 50, "L1"))
+    assert await _keadaan(db, url, t) == (1, ["counted"], 50.0)

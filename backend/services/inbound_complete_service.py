@@ -312,6 +312,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         from services import lot_service as _lots
         # FASE E-4 (E4.5) — ketatnya nomor lot juga per badan usaha.
         _lot_settings = await _lots.get_settings(str(task.get("entity_id") or ""))
+        _diketik = (payload.supplier_lot if payload and not via_grn else "") or ""   # lewat Kedatangan isinya lot di surat jalan, bukan ketikan
         _supplier_lot = ((payload.supplier_lot if payload else "") or
                          task.get("supplier_lot") or
                          next((r.get("supplier_lot") for r in _scanned_rolls if r.get("supplier_lot")), "") or
@@ -319,7 +320,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         _shade_ref = ((payload.shade_ref if payload else "") or "").strip()
         _lot_warnings: List[str] = []
         _distinct_dye = list(dict.fromkeys(s["dye_lot"] for s in roll_specs))
-        _lot_pemasok = _lots.lot_pemasok_per_celup(((s["dye_lot"], (s.get("existing") or {}).get("supplier_lot")) for s in roll_specs), _supplier_lot)
+        _lot_pemasok = _lots.lot_pemasok_per_celup(((s["dye_lot"], (s.get("existing") or {}).get("supplier_lot")) for s in roll_specs), _diketik, _supplier_lot)
         for _dl in _distinct_dye:
             try:
                 _lot_warnings.extend(await _lots.guard_capture(_lot_pemasok[_dl], _dl, _lot_settings))
@@ -327,7 +328,9 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                 if _lanjut:   # sudah lolos saat dimulai
                     continue
                 # D-27 mode `block`: tolak dengan pesan yang bisa ditindak petugas gudang
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+                _roll = _lots.sebut_roll(s["existing"] for s in roll_specs if s.get("existing") and s["dye_lot"] == _dl)
+                raise HTTPException(status_code=400, detail=f"{_roll + ': ' if _roll else ''}{exc} Isi Nomor lot supplier saat menekan Selesaikan Penerimaan"
+                                    + (", atau batalkan roll itu lalu catat lagi beserta lotnya." if _roll else ".")) from exc
 
         # T-01 Opsi B (INV-ATOMIC-01) — klaim tugas SESUDAH semua validasi 400 dan
         # SEBELUM roll/mutasi/PO ditulis: dua klik "Selesaikan" bersamaan tidak boleh
