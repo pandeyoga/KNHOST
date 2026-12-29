@@ -68,13 +68,17 @@ async def test_rincian_menyebut_semua_bagian_dan_jumlahnya_sama_dengan_pesanan(k
     papan = await pg._papan(klien, d, so)
     assert _q(papan["jalan"]["baris"]) == 50, "yang sudah sampai bukan dalam perjalanan"
     await pg._hasil(klien, d, p2, "failed")
+    assert _bagian(await _satu(klien, d, so)) == {"sampai": 50, "jalan": 0, "gagal": 50, "belum": 100}
+    papan = await pg._papan(klien, d, so)
+    assert set(papan) == {"gagal"}, "yang gagal tidak dihitung jalan, dan tidak hilang"
+    # ALUR-KIRIM — truk berikutnya membawa roll yang baru siap DAN yang gagal tadi, dengan surat jalan lamanya
     p3 = await pg._truk(klien, db, d, so, muat=muat, i=1, pindai=False)
     r = await _satu(klien, d, so)
-    assert _bagian(r) == {"sampai": 50, "jalan": 50, "gagal": 50, "belum": 50}
+    assert _bagian(r) == {"sampai": 50, "jalan": 100, "gagal": 0, "belum": 50}
     papan = await pg._papan(klien, d, so)
-    assert set(papan) == {"jalan", "gagal"} and _q(papan["jalan"]["baris"]) == 50
+    assert "gagal" not in papan and _q(papan["jalan"]["baris"]) == 100
     assert [p["id"] for p in papan["jalan"]["perjalanan"]] == [p3["id"]], "hanya truk yang sedang jalan"
-    assert len(papan["jalan"]["surat_jalan"]) == 1
+    assert len(papan["jalan"]["surat_jalan"]) == 2, "surat jalan yang gagal ikut lagi dengan nomornya sendiri"
     rinci = await klien.get(f"/api/logistics/rencana/{so['id']}/{r['id']}", headers=d["h_log"])
     assert _bagian(rinci.json()) == _bagian(r)
     # sisanya berangkat semua: tidak ada lagi yang gagal, papan tetap tidak menghitung yang sudah sampai

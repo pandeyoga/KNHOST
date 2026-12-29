@@ -205,13 +205,14 @@ def _sejatah(rolls: List[Dict[str, Any]], jatah: Dict[str, float]) -> List[str]:
     return ids
 
 
-async def isi_pengiriman(klien, d, pid: str, *, roll: Optional[Dict[str, List[str]]] = None, h=None, tambah: bool = False):
+async def isi_pengiriman(klien, d, pid: str, *, roll: Optional[Dict[str, List[str]]] = None, h=None, tambah: bool = False, tempat: str = ""):
     """Buat pengiriman pada truk yang sudah direncanakan: barang yang siap dimuat dipilihkan rollnya, jadi suratnya bernomor. `roll` = {id
-    pesanan: roll}; tanpa itu roll yang siap, sebanyak jatah truknya. `tambah` = yang sudah dipilih, ditambah semua yang siap. → jawaban mentah."""
+    pesanan: roll}; tanpa itu roll yang siap, sebanyak jatah truknya. `tambah` = yang sudah dipilih, ditambah semua yang siap. `tempat` = tempat muatnya bila bukan gudang kiriman pertama. Kiriman yang belum siap tidak
+    menyebut rollnya, seperti layarnya. → jawaban mentah."""
     from db import db
     from services import perjalanan_service as ps
     p = await ps.ambil(pid)
-    muatan, tempat = [], p.get("warehouse_id") or ""
+    muatan, tempat = [], tempat or p.get("warehouse_id") or ""
     for m in p["muatan"]:
         punya = [x["roll_id"] for isi in (m.get("roll") or {}).values() for x in isi]
         k = next((k for k in await siap_dimuat(klien, d, m["order_id"]) if k["rencana_id"] == m["rencana_id"] and (not tempat or k["tempat"] == tempat)), None)
@@ -229,7 +230,7 @@ async def isi_pengiriman(klien, d, pid: str, *, roll: Optional[Dict[str, List[st
             else:
                 ids = punya or _sejatah(k["rolls"] if k else [], jatah)
         r = next(x for x in await kiriman(klien, d, m["order_id"]) if x["id"] == m["rencana_id"])
-        muatan.append({"id": m["id"], "order_id": m["order_id"], "rencana_id": m["rencana_id"], "versi": r["versi"], "roll_ids": ids,
+        muatan.append({"id": m["id"], "order_id": m["order_id"], "rencana_id": m["rencana_id"], "versi": r["versi"], **({"roll_ids": ids} if ids or k else {}),
                        **({"surat_lama": m["surat_lama"]["shipment_no"]} if m.get("surat_lama") else {})})
     n = next(_n)
     truk = {"mode": p["mode"], "vehicle_id": p.get("vehicle_id") or "", "vehicle_plate": p.get("vehicle_plate") or f"D {n + 1000} UJ", "driver_user_id": p.get("driver_user_id") or "",
