@@ -602,6 +602,8 @@
 "POST /api/logistics/ekspedisi|features/logistics/rencana/rencanaApi.js": "",
 "POST /api/logistics/fleet/vehicles/{vehicle_id}/status|features/logistics/logisticsApi.js": "",
 "POST /api/logistics/fleet/vehicles|features/logistics/logisticsApi.js": "",
+"POST /api/logistics/kiriman-ekspedisi/resi|features/logistics/rencana/rencanaApi.js": "",
+"POST /api/logistics/kiriman-ekspedisi/sampai|features/logistics/rencana/rencanaApi.js": "",
 "POST /api/logistics/my-route|features/logistics/logisticsApi.js": "",
 "POST /api/logistics/ongkir|features/logistics/rencana/rencanaApi.js": "",
 "POST /api/logistics/perjalanan/{perjalanan_id}/batal|features/logistics/rencana/rencanaApi.js": "",

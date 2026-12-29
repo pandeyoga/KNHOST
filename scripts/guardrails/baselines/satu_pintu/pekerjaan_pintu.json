@@ -935,7 +935,6 @@
 "ongkir.bayar|POST /api/logistics/ongkir/{biaya_id}/tagihan-ekspedisi": "",
 "ongkir.bayar|PUT /api/sales-returns-manifests/{manifest_id}/cost": "",
 "ongkir.bayar|PUT /api/sales-returns/{return_id}/logistics": "",
-"ongkir.catat|PATCH /api/logistics/deliveries/{delivery_id}": "",
 "ongkir.catat|POST /api/logistics/ongkir": "",
 "ongkir.catat|POST /api/vehicle-usage-logs": "",
 "ongkir.catat|PUT /api/sales-returns-manifests/{manifest_id}/cost": "",

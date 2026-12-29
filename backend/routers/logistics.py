@@ -107,8 +107,9 @@ async def logistics_history(request: Request, entity_id: Optional[str] = Query(N
     actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
     data = await lg.history(await _cakupan(lg.COLL, ctx, entity_id), date_from, date_to, mode, status, q, page, size)
-    if await tugas_sopir.pengantar(actor):
+    if own_scoped(actor):      # C4 — biayanya dari catatan ongkir, yang bagi akun "milik saya" hanya terbuka untuk pesanannya sendiri
         data["stats"].pop("shipping_cost_total", None)
+        data["rows"] = [{k: v for k, v in r.items() if k != "shipping_cost"} for r in data["rows"]]
     return {**data, "rows": await tugas_sopir.tanpa_biaya(data["rows"], actor)}
 
 
@@ -439,6 +440,8 @@ async def transition(delivery_id: str, payload: TransitionIn, request: Request) 
         await require_permission(request, "logistics", "manage")   # P1-3: bongkar hanya gudang/manajer/admin
     if payload.to in ("loaded", "in_transit"):
         await _lewat_pengirimannya(before, "Berangkat")
+    if payload.to == "delivered" and before.get("mode") == "expedition":      # C4 — pintunya sendiri: tanpa foto, oleh admin logistik
+        raise HTTPException(status_code=409, detail="Kiriman ini dibawa ekspedisi. Tekan Tandai sampai di pengirimannya atau di daftar Kiriman lewat ekspedisi.")
     try:
         doc = await lg.transition(delivery_id, payload.model_dump(), actor["name"])
     except ValueError as e:

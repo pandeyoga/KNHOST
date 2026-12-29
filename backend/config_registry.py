@@ -215,6 +215,8 @@ _sisip_sub_kft7("pajak-pembukuan", _S("urutan-tutup-buku", "Urutan tutup buku"),
 _sisip_sub_kft7("pajak-pembukuan", _S("buku-pembantu", "Buku pembantu & pihak jurnal"), sesudah="tutup-buku")
 # G4-A — ongkir yang ditanggung pelanggan (`config_catalog_ongkir.py`).
 _sisip_sub_kft7("penjualan", _S("ongkir", "Ongkos kirim ke pelanggan"), sesudah="alur-pesanan")
+# C4 — berapa hari sebelum admin logistik diingatkan soal kiriman ekspedisi (`config_catalog_ongkir.py`).
+_sisip_sub_kft7("stok", _S("ekspedisi", "Kiriman lewat ekspedisi"), sesudah="kerja-gudang")
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})

@@ -57,6 +57,18 @@ async def pilihan_satu(ekspedisi_id: str) -> Optional[Dict[str, Any]]:
     return await db[COLL].find_one({"id": ekspedisi_id or "__none__", "aktif": True}, {"_id": 0})
 
 
+def lama_hari(perkiraan: Any) -> Optional[int]:
+    """Hari terlama dari perkiraan layanan yang ditulis bebas: "2 sampai 3 hari" → 3; tanpa angka → None."""
+    import re
+    angka = [int(x) for x in re.findall(r"\d+", str(perkiraan or ""))]
+    return max(angka) if angka else None
+
+
+async def lama_layanan() -> Dict[tuple, Optional[int]]:
+    """{(ekspedisi, nama layanan): hari terlamanya}, termasuk ekspedisi yang sudah dinonaktifkan."""
+    return {(e["id"], x.get("nama")): lama_hari(x.get("perkiraan_hari")) async for e in db[COLL].find({}, {"_id": 0, "id": 1, "layanan": 1}) for x in e.get("layanan") or []}
+
+
 async def _isi(data: Dict[str, Any], kecuali: str = "") -> Dict[str, Any]:
     nama = _teks(data.get("nama"))
     if len(nama) < 2:

@@ -110,7 +110,7 @@ describe("Checkout", () => {
 
   test("kurir dan ongkir yang diminta ikut dalam satu kiriman", async () => {
     const kirim = await buka();
-    await ubah("checkout-kurir-jenis", "armada"); await ubah("checkout-kurir-ongkir", "pelanggan");
+    await ubah("checkout-kurir-jenis", "armada"); expect(q("checkout-kurir-ongkir-pelanggan_langsung")).toBeNull(); await klik("checkout-kurir-ongkir-pelanggan");
     await klik("checkout-submit");
     expect(kirim.mock.calls[0][0].rencana_kirim).toMatchObject([{ cara: "kirim", address_id: "a1", kurir: { jenis: "armada" }, ongkir: { ditanggung: "pelanggan" }, baris: [{ line_id: "p1", qty: 100 }] }]);
   });

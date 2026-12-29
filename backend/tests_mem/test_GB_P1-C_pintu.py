@@ -106,21 +106,22 @@ async def test_harga_pemasok(klien, db, orang):
 
 
 async def test_pengiriman(klien, db, orang):
+    """Resinya punya pintu sendiri sejak C4 (`test_C4_ekspedisi.py`), jadi isian yang diperebutkan di sini catatannya."""
     await db.logistics_deliveries.delete_one({"id": "dlv_u"})
     await db.logistics_deliveries.insert_one({"id": "dlv_u", "number": "KSC/KRM-00001", "entity_id": KSC, "status": "planned", "mode": "expedition",
                                     "courier_name": "JNE", "tracking_no": "", "destination": "Jl. Lama 1", "notes": "", "timeline": [], "photos": []})
-    layar = {"courier_name": "JNE", "tracking_no": "", "destination": "Jl. Lama 1", "notes": ""}
+    layar = {"courier_name": "JNE", "destination": "Jl. Lama 1", "notes": ""}
 
     async def simpan(siapa, isi, dilihat):
         return await klien.patch("/api/logistics/deliveries/dlv_u", headers=orang[siapa], json={**isi, "dilihat": dilihat})
-    r = await simpan("a", {**layar, "tracking_no": "RESI-1"}, layar)
+    r = await simpan("a", {**layar, "notes": "titip satpam"}, layar)
     assert r.status_code == 200, r.text[:300]
     r = await simpan("b", {**layar, "destination": "Jl. Baru 2"}, layar)
     assert r.status_code == 200, r.text[:300]
     dok = await db.logistics_deliveries.find_one({"id": "dlv_u"})
-    assert (dok["tracking_no"], dok["destination"]) == ("RESI-1", "Jl. Baru 2")
-    r = await simpan("b", {**layar, "tracking_no": "RESI-2"}, layar)
-    assert r.status_code == 409 and "Nomor resi" in r.json()["detail"]["message"] and "Budi Satu" in r.json()["detail"]["message"], r.text[:300]
+    assert (dok["notes"], dok["destination"]) == ("titip satpam", "Jl. Baru 2")
+    r = await simpan("b", {**layar, "notes": "telepon dulu"}, layar)
+    assert r.status_code == 409 and "Catatan" in r.json()["detail"]["message"] and "Budi Satu" in r.json()["detail"]["message"], r.text[:300]
 
 
 async def test_pengiriman_berubah_keadaan_di_tengah_simpan(klien, db, orang, monkeypatch):

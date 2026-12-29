@@ -351,7 +351,7 @@ async def test_ongkir_dicatat_ditagih_dan_dibatalkan(klien, db, d):
     assert x.status_code == 200, x.text
     kini = (await _kiriman(so["id"]))[sebelum:]
     assert [x[0] for x in kini] == ["ongkir_dicatat", "ongkir_ditagih", "ongkir_tagih_batal", "ongkir_batal"], kini
-    assert p["number"] in kini[0][1] and "Ditagih ke pelanggan" in kini[0][1] and nota in kini[1][1] and "Salah tagih toko" in kini[2][1]
+    assert p["number"] in kini[0][1] and "Kita talangi dulu" in kini[0][1] and nota in kini[1][1] and "Salah tagih toko" in kini[2][1]
     assert not [x for x in kini if "987650" in x[1].replace(".", "").replace(",", "")], "nominal ongkir hanya untuk yang boleh melihat logistik"
     assert "Salah baca nota" in kini[3][1]
 

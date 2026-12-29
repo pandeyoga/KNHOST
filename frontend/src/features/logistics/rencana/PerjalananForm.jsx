@@ -10,7 +10,9 @@ import { ukuranRoll } from "../../wms/alur/alurKirim";
 import { IsianPengiriman, keMuatan, kunciMuatan, usePengiriman } from "./isianPengiriman";
 import { siapDimuat } from "./rencanaApi";
 
-const asalMuatan = (p) => (p.muatan || []).map((m) => keMuatan({ ...m, muatan_id: m.id, surat_lama: m.surat?.lama ? m.surat.nomor : "", baris: m.semua_barang || m.barang }));
+/** Kurir dan layanan satu kiriman di pengiriman ini, sebagai pembanding bila diganti. */
+export const kurirKini = (p, m) => (p.mode === "expedition" ? { jenis: "ekspedisi", ekspedisi_id: p.ekspedisi_id, layanan: m.layanan || "" } : { jenis: "armada" });
+const asalMuatan = (p) => (p.muatan || []).map((m) => keMuatan({ ...m, muatan_id: m.id, kurir: kurirKini(p, m), surat_lama: m.surat?.lama ? m.surat.nomor : "", baris: m.semua_barang || m.barang }));
 
 export default function PerjalananForm({ kiriman = [], perjalanan: p = null, gudangId = "", alasanAwal = "", onClose, onSaved }) {
   const [muatan, setMuatan] = useState(() => (p ? asalMuatan(p) : kiriman.map((k) => keMuatan(k, []))));

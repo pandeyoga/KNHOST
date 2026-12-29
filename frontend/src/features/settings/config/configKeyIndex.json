@@ -237,6 +237,11 @@
      "advanced": false
     },
     {
+     "id": "ekspedisi",
+     "label": "Kiriman lewat ekspedisi",
+     "advanced": false
+    },
+    {
      "id": "bs",
      "label": "Barang BS (sortir)",
      "advanced": false
@@ -3240,6 +3245,18 @@
   "logistik.sopir_hanya_tugasnya": [
    "stok",
    "kerja-gudang"
+  ],
+  "logistik.ingatkan_resi_hari": [
+   "stok",
+   "ekspedisi"
+  ],
+  "logistik.ingatkan_sampai_hari": [
+   "stok",
+   "ekspedisi"
+  ],
+  "logistik.ingatkan_biaya_hari": [
+   "stok",
+   "ekspedisi"
   ],
   "finance.potong_uang_muka_pemasok": [
    "pembelian",

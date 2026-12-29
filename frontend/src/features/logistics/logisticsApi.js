@@ -44,7 +44,7 @@ export const STATUS_PILL = {
 // istilah sama persis; server tetap mengirim `status_label`).
 export const STATUS_LABEL = DOMAIN_LABELS.delivery;
 export const PICKUP_STATUS_LABEL = { prepared: "Menunggu diambil", delivered: "Diserahkan", completed: "Selesai" };
-export const statusLabelOf = (d) => (d?.mode === "self_pickup" ? (PICKUP_STATUS_LABEL[d.status] || STATUS_LABEL[d.status]) : STATUS_LABEL[d?.status]) || d?.status;
+export const statusLabelOf = (d) => (d?.mode === "self_pickup" ? (PICKUP_STATUS_LABEL[d.status] || STATUS_LABEL[d.status]) : d?.mode === "expedition" && d.status === "in_transit" ? "Dibawa kurir" : STATUS_LABEL[d?.status]) || d?.status;
 export const MODE_LABEL = { expedition: "Ekspedisi", own_fleet: "Armada sendiri", self_pickup: "Diambil pelanggan" };
 export const MODE_PILL = { expedition: "pill-info", own_fleet: "pill-warning", self_pickup: "pill-purple" };
 export const STEPS = ["prepared", "loaded", "in_transit", "delivered", "completed"];

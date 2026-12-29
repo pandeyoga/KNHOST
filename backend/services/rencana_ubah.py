@@ -283,9 +283,13 @@ async def tetapkan(order_id: str, rencana_id: str, isi: Dict[str, Any], actor: D
                                          kota=order.get("fulfillment_city") or "", site_id=order.get("fulfillment_site_id") or "", lama=r)
         kurir = await rk.periksa_kurir((isi.get("kurir") if isi.get("kurir") is not None else r["kurir"])
                                        if tujuan["cara"] == "kirim" else {}, sebutan)
-        ongkir = rk.periksa_ongkir(isi.get("ongkir") if isi.get("ongkir") is not None else r["ongkir"], sebutan)
+        mau = isi.get("ongkir") if isi.get("ongkir") is not None else r["ongkir"]
+        if kurir["jenis"] != "ekspedisi" and (isi.get("ongkir") is None or tujuan["cara"] != "kirim") and mau.get("ditanggung") == rk.LANGSUNG:
+            mau = {**mau, "ditanggung": "kn"}      # C4 — tidak lagi lewat ekspedisi: tidak ada kurir yang bisa dibayar pelanggan
+        ongkir = rk.periksa_ongkir(mau, sebutan, kurir)
+        beban = "" if ongkir["ditanggung"] == r["ongkir"]["ditanggung"] else f" Ongkir: {rk.PENANGGUNG[ongkir['ditanggung']]}."
         jadi = {**r, **tujuan, "kurir": kurir, "ongkir": ongkir}
-        berubah = not rk.isi_sama({**r, "kurir": kurir if not r["kurir"]["jenis"] else r["kurir"],
+        berubah = not rk.isi_sama({**r, "kurir": kurir if rk.melengkapi(r["kurir"], kurir) else r["kurir"],
                                    "tanggal": tujuan["tanggal"] if not r["tanggal"] else r["tanggal"]}, jadi)
         alasan = " ".join(str(isi.get("alasan") or "").split())[:300]
         if berubah and len(alasan) < MIN_ALASAN:
@@ -299,7 +303,7 @@ async def tetapkan(order_id: str, rencana_id: str, isi: Dict[str, Any], actor: D
         _catat(jadi, "ditetapkan", actor, alasan if berubah else "", semula if berubah else "")
         baru = [_bersih(jadi if x["id"] == rencana_id else x) for x in lama]
         ke = f"Kiriman {[x['id'] for x in lama].index(rencana_id) + 1}: " if len(lama) > 1 else ""
-        kabar = ["kirim_ditetapkan", f"{ke}{rk.kalimat(jadi)}." + (f" Semula {semula}. Alasan: {alasan}." if berubah else "")]
+        kabar = ["kirim_ditetapkan", f"{ke}{rk.kalimat(jadi)}.{beban}" + (f" Semula {semula}. Alasan: {alasan}." if berubah else "")]
         if order["status"] == "shipped":
             hasil = await _simpan_jadwal(order, baru, actor, kabar)
         else:
@@ -307,7 +311,7 @@ async def tetapkan(order_id: str, rencana_id: str, isi: Dict[str, Any], actor: D
             await keadaan.ikutkan(hasil, rencana_id, actor)
     if berubah:
         await notify_sales(hasil, actor, f"Pengiriman pesanan {hasil.get('number', '')} diubah logistik",
-                           f"Semula: {semula}. Menjadi: {rk.kalimat(jadi)}. Alasan: {alasan}.")
+                           f"Semula: {semula}. Menjadi: {rk.kalimat(jadi)}.{beban} Alasan: {alasan}.")
     return hasil
 
 

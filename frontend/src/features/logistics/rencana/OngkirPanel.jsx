@@ -26,7 +26,7 @@ const KOLOM = [
   { key: "bayar", header: "Pembayaran", priority: 2, value: bayar },
 ];
 const UNDUH = [{ header: "Perjalanan", get: (d) => d.sumber.number }, { key: "tanggal", header: "Tanggal", type: "date" }, { key: "pengangkut", header: "Kendaraan / ekspedisi" }, { key: "entity_name", header: "PT" },
-  { header: "Pesanan", get: pesanan }, { key: "nomor_tagihan", header: "Nomor tagihan" }, { key: "amount", header: "Ongkir", type: "money" }, { key: "ditanggung_kn", header: "Ditanggung kita", type: "money" },
+  { header: "Pesanan", get: pesanan }, { key: "nomor_tagihan", header: "Nomor tagihan" }, { key: "amount", header: "Ongkir", type: "money" }, { key: "ditanggung_kn", header: "Ditanggung perusahaan", type: "money" },
   { key: "ditanggung_pelanggan", header: "Ditanggung pelanggan", type: "money" }, { header: "Pembayaran", get: bayar }];
 const KELOMPOK = [["", "Semua ongkir", "semua"], ["dokumen", "Pembayaran belum dicatat", "dokumen"], ["tagih", "Belum ditagih ke pelanggan", "tagih"], ["batal", "Dibatalkan", "batal"]];
 

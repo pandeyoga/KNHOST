@@ -45,6 +45,9 @@ export const kembalikanJemput = (id, returnId, { catatan = "", file }) => {
   const fd = new FormData(); fd.append("catatan", catatan); fd.append("file", file);
   return data(axios.post(`${L}/perjalanan/${id}/jemput/${returnId}/kembalikan`, fd, { headers: { "Content-Type": "multipart/form-data" } }));
 };
+// Kiriman lewat ekspedisi: resi per surat jalan dan sampainya. Jawabannya { tersimpan: [id], gagal: [{ id, surat_jalan, pesan }] }.
+export const simpanResi = (isian) => data(axios.post(`${L}/kiriman-ekspedisi/resi`, { isian }));
+export const tandaiSampai = (ids, isi) => data(axios.post(`${L}/kiriman-ekspedisi/sampai`, { ids, ...isi }));
 export const simpanEkspedisi = (id, isi) => data(id ? axios.patch(`${L}/ekspedisi/${id}`, isi) : axios.post(`${L}/ekspedisi`, isi));
 export const daftarKendaraan = () => data(axios.get(`${L}/kendaraan`, { params: { aktif: true } }));
 export const daftarSopir = () => data(axios.get(`${L}/drivers`));

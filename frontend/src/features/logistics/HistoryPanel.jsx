@@ -13,6 +13,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8: lencana status baku
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, wibDate } from "../../utils/formatters";
+import { sebutSampai } from "./rencana/ekspedisiKirim";
 import { carrierText, logisticsHistory, MODE_LABEL, uniqueNos } from "./logisticsApi";
 import SaringanPt from "../../components/SaringanPt";
 
@@ -46,7 +47,7 @@ export default function HistoryPanel({ params, onOpen, refreshKey, status = "", 
         { label: "Terkirim atau selesai", value: st.delivered ?? 0, testId: "history-stat-delivered" },
         { label: "Gagal kirim", value: st.failed ?? 0, tone: "var(--kn-danger-text)", testId: "history-stat-failed" },
         { label: "Rata-rata lama kirim", value: st.avg_lead_days == null ? "Belum ada" : `${st.avg_lead_days} hari`, testId: "history-stat-lead" },
-        ...(st.shipping_cost_total != null ? [{ label: "Biaya ekspedisi", value: formatCurrency(st.shipping_cost_total), testId: "history-stat-cost" }] : []),
+        ...(st.shipping_cost_total != null ? [{ label: "Ongkir tercatat", value: formatCurrency(st.shipping_cost_total), testId: "history-stat-cost" }] : []),
       ]} />
       <ListToolbar testId="history-toolbar" count={data ? `${data.total} pengiriman` : ""}>
         <FilterSelect testId="history-mode" ariaLabel="Cara kirim" value={mode} onChange={setMode} options={[{ key: "", label: "Semua cara kirim" }, ...Object.entries(MODE_LABEL).map(([key, label]) => ({ key, label }))]} />
@@ -61,7 +62,7 @@ export default function HistoryPanel({ params, onOpen, refreshKey, status = "", 
           { key: "customer_name", header: "Pelanggan", mobile: "subtitle", lebar: 210 },
           { key: "order_number", header: "Pesanan" },
           { key: "carrier", header: "Dibawa oleh", wrap: true, mobileWrap: true, lebar: 230, render: (r) => <>{r.mode_label}, {carrierText(r)}
-            {r.pod?.receiver_name && r.mode !== "self_pickup" && <span className="block text-fs-12 text-kn-text-2">Diterima {r.pod.receiver_name}</span>}
+            {r.pod && r.mode !== "self_pickup" && (r.pod.receiver_name || r.mode === "expedition") && <span className="block text-fs-12 text-kn-text-2">{r.mode === "expedition" ? sebutSampai(r.pod) : `Diterima ${r.pod.receiver_name}`}</span>}
             {r.fail_reason && <span className="block text-fs-12 text-kn-danger-text">{r.fail_reason}</span>}</> },
           { key: "shipment", header: "Surat jalan", lebar: 130, render: (r) => uniqueNos(r).join(", ") },
           { key: "shipping_cost", header: "Biaya", align: "right", mobile: "amount", render: (r) => (r.shipping_cost ? formatCurrency(r.shipping_cost) : null) },

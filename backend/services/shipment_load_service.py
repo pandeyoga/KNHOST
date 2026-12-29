@@ -207,11 +207,11 @@ async def lg_info(logistics_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
     out = {}
     async for d in db.logistics_deliveries.find({"id": {"$in": ids}}, {
             "_id": 0, "id": 1, "number": 1, "mode": 1, "vehicle_plate": 1, "driver_name": 1, "courier_name": 1,
-            "tracking_no": 1, "status": 1}):
+            "service_level": 1, "tracking_no": 1, "status": 1}):
         if d.get("mode") == "self_pickup":
             carrier = "Diambil pelanggan"
         elif d.get("mode") == "expedition":
-            carrier = " · ".join(x for x in (d.get("courier_name") or "Ekspedisi",
+            carrier = " · ".join(x for x in (d.get("courier_name") or "Ekspedisi", d.get("service_level"),
                                              f"resi {d['tracking_no']}" if d.get("tracking_no") else "") if x)
         else:
             carrier = " · ".join(x for x in (d.get("vehicle_plate"), d.get("driver_name")) if x) or "Armada sendiri"
