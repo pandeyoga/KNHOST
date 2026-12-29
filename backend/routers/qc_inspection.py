@@ -148,15 +148,15 @@ async def hold_roll_endpoint(roll_id: str, payload: Dict[str, Any], request: Req
 
 @router.post("/inventory/rolls/{roll_id}/release")
 async def release_roll_endpoint(roll_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-    """Lepas tahanan roll (manajer/admin) → kembali ke status sebelum ditahan. Tahanan MD Quality hanya ikut lepas bila pelakunya
-    juga berhak melepasnya; `sisa_tahanan` = pihak yang masih menahan."""
+    """Lepas tahanan roll (manajer/admin) → kembali ke status sebelum ditahan. Yang lepas hanya tahanan yang izinnya dimiliki pelakunya; `sisa_tahanan` =
+    pihak yang masih menahan."""
     actor = await require_permission(request, "wms", "approve")
-    from services.roll_hold_service import PEMILIK, aktif, boleh_lepas_mutu, release_roll
+    from services.roll_hold_service import PEMILIK, aktif, izin_lepas, release_roll
     roll = await _roll_guarded(roll_id, request)
     from services import approval_policy_service as _aps   # PP-06 — Aturan Persetujuan yang sama dengan melepas dari SPK
     await _aps.guard_door("inspection_hold", actor, doc={"id": roll_id, "entity_id": roll.get("owner_entity_id") or ""})
     try:
-        updated = await release_roll(roll, str(payload.get("note") or ""), actor, await boleh_lepas_mutu(actor))
+        updated = await release_roll(roll, str(payload.get("note") or ""), actor, await izin_lepas(actor))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor["name"], "roll_release", "inventory_roll", roll_id,

@@ -177,10 +177,14 @@ async def resolve_action(action_type: str, action_id: str, *, outcome: str = "",
     if not action_type or not action_id:
         return 0
     lewati = {"ref": {"$not": re.compile(f"^{re.escape(kecuali_ref)}(#|$)")}} if kecuali_ref else {}
+    return await tutup_kabar({"action_type": action_type, "action_id": action_id, **lewati}, outcome=outcome, actor=actor)
+
+
+async def tutup_kabar(saring: Dict[str, Any], *, outcome: str = "", actor: str = "") -> int:
+    """Tandai selesai semua kabar `saring` yang belum selesai: tetap terbaca di riwayat, tidak lagi menunggu. Aman diulang. → banyaknya."""
     try:
         res = await db.notifications.update_many(
-            {"action_type": action_type, "action_id": action_id,
-             "resolved_at": {"$exists": False}, **lewati},
+            {**saring, "resolved_at": {"$exists": False}},
             {"$set": {"read": True, "read_at": now_iso(), "resolved_at": now_iso(),
                       "resolution": (outcome or "selesai")[:120], "resolved_by": actor}},
         )

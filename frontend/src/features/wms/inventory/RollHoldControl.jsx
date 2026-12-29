@@ -9,6 +9,7 @@ import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import JanjiTerdampak from "../../../components/JanjiTerdampak";
 import { apiErrorText } from "../../../utils/apiError";
+import { notifySuccess } from "../../../utils/feedback";
 
 export function RollHoldControl({ roll, onChanged, size = "sm" }) {
   const [open, setOpen] = useState(false);
@@ -26,7 +27,8 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
     setBusy(true); setError("");
     try {
       const body = mode === "hold" ? { reason: text } : { note: text };
-      await axios.post(`${API}/inventory/rolls/${roll.id}/${mode}`, body);
+      const { data } = (await axios.post(`${API}/inventory/rolls/${roll.id}/${mode}`, body)) || {};
+      if (!isHold && data?.sisa_tahanan?.length) notifySuccess(`Tahanan dilepas. ${roll.roll_no || "Roll ini"} masih ditahan ${data.sisa_tahanan.join(" dan ")}.`);
       setOpen(false); setText("");
       onChanged?.();
     } catch (e) {

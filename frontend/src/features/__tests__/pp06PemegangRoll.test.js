@@ -18,6 +18,7 @@ import RollHoldControl from "../wms/inventory/RollHoldControl";
 import PutuskanTahanan from "../mobile/gudang/PutuskanTahanan";
 import StockBucketsView from "../inventory/StockBucketsView";
 import InspectionLinesTable from "../inspections/InspectionLinesTable";
+import { notifySuccess } from "../../utils/feedback";
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -88,6 +89,10 @@ test("roll pesanan yang ditahan gudang: Lepas menyebut alasannya, dan rollnya ke
   expect(info).toContain("kena air di rak");
   expect(info).toContain("dikirim lagi untuk pesanannya");
   expect(info).not.toContain("dijual lagi");
+  mockPost.mockResolvedValue({ data: { sisa_tahanan: ["MD Quality", "QC 4 poin"] } });
+  await isi("roll-hold-reason-input", "sudah dikeringkan dan bagus");
+  await klik("roll-release-submit");
+  expect(notifySuccess).toHaveBeenCalledWith("Tahanan dilepas. RL-1 masih ditahan MD Quality dan QC 4 poin.");
 });
 
 test("HP: hanya roll yang ditandai yang dilepas", async () => {

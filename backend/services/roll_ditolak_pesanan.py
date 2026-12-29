@@ -19,6 +19,7 @@ dari catatan di pesanannya (`roll_ditolak[]`, `kabar: false`), jadi yang terputu
 from __future__ import annotations
 
 import logging
+import re
 from contextvars import ContextVar
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -533,6 +534,8 @@ async def susulkan(order_ids: Optional[Iterable[str]] = None) -> int:
             for rid in await rh.disisihkan_dan_ditahan({}):   # data lama: bertahanan tetapi masih Tersedia
                 await rh.selaraskan(rid)
                 await tangani(rid, tunggu=1.0)
+            for ref in await db.notifications.distinct("ref", {"type": "roll_ditolak", "ref": {"$regex": f"^{SIAP}:"}, "resolved_at": {"$exists": False}}):
+                await kabari_dilepas(ref.split(":")[2])      # tahanannya lepas, servernya mati sebelum mengabari
     except Exception:  # noqa: BLE001 — dicoba lagi pada putaran berikutnya
         logger.exception("[roll_ditolak] belum semua roll yang ditolak diurus")
     return n
@@ -618,12 +621,38 @@ async def _kabari_diganti(order: Dict[str, Any], e: Dict[str, Any]) -> None:
 
 async def _kabari_disiapkan(order: Dict[str, Any], roll: Dict[str, Any]) -> None:
     no, sebab, alasan = _bahan(roll)
-    nomor, ref = order.get("number", ""), f"roll_ditolak_siap:{order['id']}:{roll['id']}:{_sejak(roll)}"
+    nomor, ref = order.get("number", ""), f"{SIAP}:{order['id']}:{roll['id']}:{_sejak(roll)}"
     isi = _titik(f"Roll {no} ({await _barang(roll)}) {sebab}" + (f": {alasan}" if alasan else ""))
     await _kabari_sales(order, ref, f"Roll pesanan {nomor} ditolak sebelum berangkat",
                         f"{isi} Rollnya sudah disiapkan gudang. Surat jalannya menunggu roll itu diganti, atau diizinkan dikirim dengan alasan.")
     await _kabari_gudang(order, roll.get("warehouse_id"), ref, f"Jangan muat roll {no}",
                          f"{isi} Sudah disiapkan untuk {nomor}. Tekan Ganti roll di daftar ambil, atau minta orang yang berizin mengizinkannya dikirim.")
+
+
+SIAP, BOLEH = "roll_ditolak_siap", "roll_boleh_muat"      # awalan `ref`: "Jangan muat roll …" dan penutupnya
+
+
+async def kabari_dilepas(roll_id: str) -> None:
+    """Semua tahanan roll ini sudah lepas: yang dulu menerima "Jangan muat roll …" dikabari bahwa rollnya boleh dimuat lagi, dan kabar lamanya ditandai
+    selesai. Roll yang sudah diganti atau sudah berangkat: hanya ditandai selesai. Masih ada tahanan lain: belum ada yang dikabari. Aman diulang."""
+    from services.notification_service import tutup_kabar
+    from services.roll_service import RELEASABLE_HELD_STATUSES
+    lama = await db.notifications.find({"type": "roll_ditolak", "ref": {"$regex": rf"^{SIAP}:[^:]+:{re.escape(roll_id)}:"}, "resolved_at": {"$exists": False}}, {"_id": 0}).to_list(None)
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or {}
+    if not lama or tanda(roll):
+        return
+    lepas = next((h for h in reversed(roll.get("hold_history") or []) if str(h.get("action") or "").startswith("release")), {})
+    no, oleh, note = roll.get("roll_no") or roll_id, lepas.get("by") or "Sistem", lepas.get("reason") or ""
+    masih = (roll.get("reserved_ref") or {}).get("id") if roll.get("status") in RELEASABLE_HELD_STATUSES else ""
+    for n in lama:
+        if masih and n.get("doc_id") == masih:
+            order = await db.sales_orders.find_one({"id": masih}, {"_id": 0, "number": 1}) or {}
+            nomor, isi = order.get("number", ""), _titik(f"Tahanan roll {no} ({await _barang(roll)}) sudah dilepas {oleh}" + (f": {note}" if note else ""))
+            await _kabar(n["ref"].replace(SIAP, BOLEH, 1), severity="info", **{k: n.get(k) or "" for k in ("link", "entity_id", "recipient_role", "warehouse_id", "doc_type", "doc_id")},
+                         recipient_user=n.get("recipient_user"), **({"title": f"Roll {no} boleh dimuat lagi", "body": f"{isi} Rollnya tetap untuk {nomor}; muat seperti biasa."}
+                                                                    if n.get("recipient_role") else {"title": f"Roll pesanan {nomor} boleh dikirim lagi",
+                                                                                                     "body": f"{isi} Surat jalannya tidak lagi menunggu roll ini."}))
+    await tutup_kabar({"id": {"$in": [n["id"] for n in lama]}}, outcome="tahanannya sudah dilepas" if masih else "rollnya sudah keluar dari pesanan itu", actor=oleh)
 
 
 async def kabari_berangkat(roll: Dict[str, Any], sebab: str = "", alasan: str = "") -> None:

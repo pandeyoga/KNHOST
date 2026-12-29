@@ -139,9 +139,105 @@ async def test_tahanan_md_quality_butuh_izinnya_sendiri(klien, db, d):
     await rh.tulis_mutu(rid, {"color_result": "tolak"}, {"held": True, "reason": "Warna turun", "by": "Nina", "at": pk.now_iso()}, UJI)
     assert (await _tahan(klien, d, rid)).status_code == 200
     r = await _roll(db, rid)
-    assert rh.yang_bisa_dilepas(r, False) == [rh.GUDANG] and set(rh.yang_bisa_dilepas(r, True)) == {rh.MD, rh.GUDANG}
-    kini = await rh.release_roll(r, ALASAN, UJI, False)
+    kini = await rh.release_roll(r, ALASAN, UJI, {rh.GUDANG, rh.TRANSFER})
     assert list(rh.aktif(kini)) == [rh.MD] and kini["status"] == r["status"] and kini["reserved_ref"]["id"] == so["id"]
+
+
+# ── tiap tahanan dilepas sendiri ────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+async def orang(akun, sesi, peran_tanpa_acuan):
+    """Semuanya boleh menekan Lepas di kartu roll; yang berbeda izin melepas tahanan mutunya."""
+    izin = {"kepala gudang": {}, "gudang dan MD": {"md_quality": ["view", "decide"]}, "pelepas tahanan": {"inspection": ["view", "release"]}}
+    return {k: await sesi(await akun(await peran_tanpa_acuan({"wms": ["view", "update", "approve"], **x}, label=k), entitas=(pk.KSC,))) for k, x in izin.items()}
+
+
+async def _tahan_dua(klien, db, d, keadaan, *pemilik):
+    pid = await barang(db, d, "Kain Dua Tahanan", rol=(50,))
+    rid = (await db.inventory_rolls.find_one({"product_id": pid}))["id"]
+    if keadaan == "diambil":
+        so = await pesan(klien, db, d, [(pid, 50)])
+        await ambil_semua(klien, db, d, so["id"])
+    for p in pemilik:
+        if p == rh.MD:
+            await rh.tulis_mutu(rid, {"color_result": "tolak"}, {"held": True, "reason": "Warna turun", "by": "Nina", "at": pk.now_iso()}, UJI)
+        else:
+            await rh.pasang(rid, p, "Sobek di tengah" if p == rh.QC else "Kena air di rak", UJI, "SPK-1" if p == rh.QC else "")
+    return rid
+
+
+@pytest.mark.parametrize("keadaan", ["di rak", "diambil"])
+@pytest.mark.parametrize("siapa,pemilik,sisa", [
+    ("kepala gudang", (rh.MD, rh.QC), [rh.MD, rh.QC]), ("gudang dan MD", (rh.MD, rh.QC), [rh.QC]), ("pelepas tahanan", (rh.MD, rh.QC), []),
+    ("kepala gudang", (rh.MD, rh.GUDANG), [rh.MD]), ("kepala gudang", (rh.QC, rh.GUDANG), [rh.QC]), ("kepala gudang", (rh.MD, rh.QC, rh.GUDANG), [rh.MD, rh.QC])])
+async def test_yang_lepas_hanya_tahanan_yang_izinnya_dimiliki(klien, db, d, orang, keadaan, siapa, pemilik, sisa):
+    rid = await _tahan_dua(klien, db, d, keadaan, *pemilik)
+    semula = (await _roll(db, rid))["status"]
+    x = await _lepas(klien, orang[siapa], rid)
+    if sisa == list(pemilik):
+        assert x.status_code == 400 and all(rh.PEMILIK[p] in x.text for p in sisa), x.text
+    else:
+        assert x.status_code == 200 and x.json()["sisa_tahanan"] == [rh.PEMILIK[p] for p in sisa], x.text
+    r = await _roll(db, rid)
+    assert list(rh.aktif(r)) == sisa and r["status"] == (semula if sisa or keadaan == "diambil" else "available")
+    assert bool((r["inspection"] or {}).get("hold", {}).get("held") if r.get("inspection") else False) is (rh.MD in sisa)
+
+
+@pytest.mark.parametrize("pemilik", [rh.QC, rh.GUDANG, rh.TRANSFER, rh.ACAK])
+async def test_satu_tahanan_di_rak_tidak_lebih_ketat(klien, db, d, orang, pemilik):
+    rid = await _tahan_dua(klien, db, d, "di rak", pemilik)
+    x = await _lepas(klien, orang["kepala gudang"], rid)
+    assert x.status_code == 200 and x.json()["sisa_tahanan"] == [] and (await _roll(db, rid))["status"] == "available", x.text
+
+
+# ── kabarnya ────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def _kabar(db, rid, awal):
+    return [n async for n in db.notifications.find({"type": "roll_ditolak", "ref": {"$regex": f"^{awal}:.*{rid}"}}, {"_id": 0}).sort("ref", 1)]
+
+
+async def test_yang_dulu_dikabari_jangan_muat_dikabari_boleh_dimuat(klien, db, d):
+    _pid, so, rid = await _siap(klien, db, d, "di truk")
+    assert (await _tahan(klien, d, rid)).status_code == 200
+    await rh.pasang(rid, rh.QC, "Sobek di tengah", UJI, "SPK-1")
+    lama = await _kabar(db, rid, "roll_ditolak_siap")
+    assert len(lama) == 2 and not any(n.get("resolved_at") for n in lama)
+    assert (await _lepas(klien, d["adm"], rid)).json()["sisa_tahanan"] == [rh.PEMILIK[rh.QC]]
+    assert not await _kabar(db, rid, "roll_boleh_muat") and not any(n.get("resolved_at") for n in await _kabar(db, rid, "roll_ditolak_siap")), "masih ditahan QC"
+    await rh.lepas(rid, [rh.QC], "Tepinya sudah dipotong", UJI, "SPK-1")
+    lama, baru = await _kabar(db, rid, "roll_ditolak_siap"), await _kabar(db, rid, "roll_boleh_muat")
+    assert all(n["resolved_at"] and n["read"] and n["resolved_by"] == "Lestari" for n in lama)
+    kunci = ("recipient_role", "recipient_user", "warehouse_id", "entity_id", "link", "doc_id")
+    assert [[n.get(k) for k in kunci] for n in baru] == [[n.get(k) for k in kunci] for n in lama], "orang yang sama"
+    no = (await _roll(db, rid))["roll_no"]
+    gudang, sales = next(n for n in baru if n["recipient_role"]), next(n for n in baru if n["recipient_user"])
+    assert gudang["title"] == f"Roll {no} boleh dimuat lagi" and so["number"] in sales["title"] and all("Tepinya sudah dipotong" in n["body"] for n in baru)
+    assert (await _tahan(klien, d, rid)).status_code == 200 and (await _lepas(klien, d["adm"], rid)).status_code == 200
+    assert len(await _kabar(db, rid, "roll_boleh_muat")) == 4, "masa tahanan berikutnya dikabari lagi"
+
+
+async def test_roll_yang_sudah_diganti_tidak_disuruh_dimuat(klien, db, d):
+    from services import roll_ditolak_pesanan as rdp
+    _pid, so, rid = await _siap(klien, db, d, "diambil")
+    assert (await _tahan(klien, d, rid)).status_code == 200
+    await rdp.ganti(so["id"], rid, UJI)
+    assert (await _roll(db, rid))["status"] == "blocked"
+    assert (await _lepas(klien, d["adm"], rid)).status_code == 200
+    assert not await _kabar(db, rid, "roll_boleh_muat") and all(n["resolved_at"] for n in await _kabar(db, rid, "roll_ditolak_siap"))
+
+
+async def test_server_mati_sebelum_kabarnya_terkirim(klien, db, d, monkeypatch):
+    from services import roll_ditolak_pesanan as rdp
+    _pid, _so, rid = await _siap(klien, db, d, "diambil")
+    assert (await _tahan(klien, d, rid)).status_code == 200
+    with monkeypatch.context() as m:
+        async def mati(*_a, **_k):
+            raise RuntimeError("server mati")
+        m.setattr(rdp, "kabari_dilepas", mati)
+        assert (await _lepas(klien, d["adm"], rid)).status_code == 200, "kabarnya tidak menggagalkan pelepasannya"
+    assert not await _kabar(db, rid, "roll_boleh_muat")
+    for _ in range(2):      # job "Barang Pending Siap"
+        await rdp.susulkan()
+    baru = await _kabar(db, rid, "roll_boleh_muat")
+    assert len(baru) == 2 and all(ALASAN in n["body"] for n in baru), "alasannya dibaca dari riwayat rollnya"
 
 
 async def test_hp_gudang_menawarkan_lepas(klien, db, d):
