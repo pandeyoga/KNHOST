@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 7640d511 pada 2026-12-29 -->
+<!-- Dihasilkan dari commit: a380e83e pada 2026-12-29 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -13,7 +13,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | Ukuran | Nilai |
 |---|---:|
 | Router (`backend/routers/*.py`) | 232 |
-| Endpoint (`@router.<method>`) | 2376 |
+| Endpoint (`@router.<method>`) | 2375 |
 | Service (`backend/services/*.py`) | 764 |
 | Koleksi MongoDB disentuh kode produksi | 252 |
 | Direktori fitur frontend (`src/features/*`) | 43 |
@@ -145,7 +145,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `ai_analytics.py` | 29 | 496 | `/catalog`, `/chat`, `/export.xlsx`, `/facts/rebuild`, `/facts/status`, `/feedback` … |
 | `ai_assist.py` | 7 | 82 | `/actions`, `/actions/{pid}`, `/actions/{pid}/confirm`, `/actions/{pid}/dismiss`, `/actions/{pid}/second`, `/insights` … |
 | `ai_finance_packs.py` | 3 | 126 | `/finance/closing-pack`, `/finance/closing-pack/{pack_id}`, `/finance/closing-pack/{pack_id}/export.xlsx` |
-| `alur_kirim.py` | 11 | 190 | `/bawaan`, `/bawaan/{bawaan_id}`, `/bawaan/{bawaan_id}/batal`, `/bawaan/{bawaan_id}/kembali`, `/bawaan/{bawaan_id}/tiba`, `/logistics/siap-dimuat` … |
+| `alur_kirim.py` | 10 | 173 | `/bawaan`, `/bawaan/{bawaan_id}`, `/bawaan/{bawaan_id}/batal`, `/bawaan/{bawaan_id}/kembali`, `/bawaan/{bawaan_id}/tiba`, `/logistics/siap-dimuat` … |
 | `amendments.py` | 11 | 199 | `/amendment-reasons`, `/amendments`, `/amendments/doc/{doc_type}/{doc_id}`, `/amendments/stats/summary`, `/amendments/{amd_id}`, `/amendments/{amd_id}/attachments` … |
 | `ap_payments.py` | 4 | 125 | `/ap-payments/accounts`, `/ap-payments/pending`, `/ap-payments/{intent_id}/cancel`, `/ap-payments/{intent_id}/resume` |
 | `approval_policies.py` | 5 | 149 | `/can-decide/me`, `/check`, `/kinds`, `/{doc_kind}` |
@@ -532,7 +532,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `cutting_service.py` | 337 | L06 LN-061 — Meja Cutting/Admin Cutting: kemampuan lokasi, antrean potong, serah-terima hasil potong. |
 | `cycle_count_service.py` | 205 | CYCLE COUNT RFID — stock opname kilat via sweep handheld. |
 | `cycle_count_state.py` | 133 | FIX-10 — TABEL TRANSISI status sesi OPNAME (`cycle_count_sessions`: opname per item & per roll, PENDAFTARAN AW |
-| `daftar_muat.py` | 374 | PP-03 — satu truk, satu daftar roll, satu surat jalan: roll MANA naik truk MANA. |
+| `daftar_muat.py` | 389 | PP-03 — satu truk, satu daftar roll, satu surat jalan: roll MANA naik truk MANA. |
 | `dasbor_penjualan.py` | 659 | G5-A — angka Dasbor Penjualan: kartu, tren, rincian yang bisa dibelah, dan dokumen pembentuk angka. |
 | `dasbor_penjualan_unduh.py` | 399 | G5-A — unduhan Dasbor Penjualan: Excel (ringkasan berkop, tren, rincian, daftar dokumen) dan PDF berkop PT. |
 | `data_fix_guard.py` | 433 | FIX-7 (butir 6) — pagar & jejak skrip PERBAIKAN DATA: DB uji ↔ produksi. |
@@ -739,7 +739,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `live_signal.py` | 110 | DS-T3 — penentuan PT pemilik sinyal (spec §5.4a) dan penerbitan sinyal tulis 2xx (§5.2-1). |
 | `live_stream.py` | 194 | Saluran SSE "data seketika" (DS-T4, spec §5.1, §5.4, §5.5) — format event, generator per koneksi, jawaban HTTP |
 | `live_topics.py` | 154 | DS-T2 — peta topik dampak sinyal data seketika (spec §5.3). |
-| `loading_check_service.py` | 843 | FASE R4 — FINAL LOADING CHECK: sweep handheld vs manifest SO sebelum naik mobil. |
+| `loading_check_service.py` | 847 | FASE R4 — FINAL LOADING CHECK: sweep handheld vs manifest SO sebelum naik mobil. |
 | `location_scope.py` | 399 | IMP-20 (P01) — cakupan LOKASI KERJA pengguna gudang (site → gudang). |
 | `location_service.py` | 686 | Location (Zona → Lemari/Rak → Tingkat → Bin) & Putaway — Fase 5, diperkuat P02. |
 | `location_stock_tree.py` | 171 | L10 LN-100/LN-102 — stok per alamat fisik (Lokasi → Gudang → Zona → Lemari → Rak → Bin). |
@@ -858,14 +858,14 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `penyimpanan_jenis.py` | 54 | G9-A — jenis berkas yang disimpan aplikasi: awalan path → nama sehari-hari. |
 | `period_unlock_service.py` | 309 | FASE G-5 — UNLOCK PERIODE BEROTORITAS ("wajib dua orang & menutup sendiri"). |
 | `periodic_posting.py` | 64 | PK-22 (FY-02, keputusan K-13) — tanggal buku jurnal PERIODIK: gaji, penyusutan aset, dan akrual insentif. |
-| `perjalanan_service.py` | 1186 | G4-A — perjalanan: satu truk (atau satu serahan ke ekspedisi) yang membawa beberapa kiriman, boleh dari bebera |
+| `perjalanan_service.py` | 1208 | G4-A — perjalanan: satu truk (atau satu serahan ke ekspedisi) yang membawa beberapa kiriman, boleh dari bebera |
 | `permintaan_perubahan_service.py` | 1539 | G6-B (gelombang besar, keputusan pemilik 6) — SATU pintu "Permintaan perubahan" pesanan penjualan. |
 | `persediaan_berjalan.py` | 129 | G7-T3 — saldo awal persediaan tidak dihitung selagi ada barang yang stoknya sudah berubah tetapi jurnalnya bel |
 | `pesanan_ganti_kota.py` | 177 | G1-D (gelombang besar, tinjauan 3) — pesanan yang diubah jadi AMBIL SENDIRI tidak boleh memegang roll kota lai |
 | `pesanan_tuntas.py` | 103 | G6-B putaran 5 — kunci pesanan untuk semua pintu yang membaca HARGA atau JUMLAH pesanan: koreksi yang prosesny |
 | `petty_expense_service.py` | 901 | G5-C (KK-1, permintaan pemilik N8 + N14; keputusan O7-1, O7-2, O7-6) — **pengeluaran kas kecil** (`petty_expen |
 | `petty_float_service.py` | 487 | Kas & Bank bagian 3 (C2) — **dana tetap kas kecil**: posisi per rekening dan **isi ulang** terkunci. |
-| `picking_list.py` | 248 | ALUR-KIRIM (C2) — picking list: satu daftar per GUDANG untuk satu KIRIMAN pesanan, bukan satu per barang. |
+| `picking_list.py` | 235 | ALUR-KIRIM (C2) — picking list: satu daftar per GUDANG untuk satu KIRIMAN pesanan, bukan satu per barang. |
 | `pindah_gudang.py` | 373 | PINDAH-1 — melahirkan pindah gudang, menjaga isinya, dan melepas roll yang tertahan tanpa pindahan. Satu pintu |
 | `pintu_status.py` | 251 | Pintu menulis status dokumen (G2-B): menulis dan mencatat kejadiannya sekaligus. |
 | `placement_rules.py` | 439 | P02 (IMP-22/24/25) — evaluator penempatan BERSAMA untuk semua jalur (putaway manual, scan |
@@ -1038,7 +1038,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `serempak.py` | 47 | G5-D — beberapa pekerjaan yang tidak saling menunggu dijalankan bersamaan, hasilnya tetap berurutan. |
 | `shipment_load_service.py` | 295 | G1-E (SJ-1 + SJ-2) — **MUATAN**: satu nomor Surat Jalan = satu SO × satu gudang × satu kendaraan. |
 | `shipment_service.py` | 313 | Shipment service (Sub-fase 1.8) — partial/multi shipment, SSOT-safe. |
-| `siap_dimuat.py` | 208 | ALUR-KIRIM (C1, C3) — barang yang sudah ada di tempat muatnya dan menunggu dibuatkan pengiriman. |
+| `siap_dimuat.py` | 209 | ALUR-KIRIM (C1, C3) — barang yang sudah ada di tempat muatnya dan menunggu dibuatkan pengiriman. |
 | `simpan_usang.py` | 247 | P1-C — satu pintu untuk "layar ini sudah usang": simpanan orang lain tidak tertimpa diam-diam. |
 | `site_receiving_service.py` | 121 | UAT 24 Okt (P9, fase F1) — LOKASI (site) sebagai tujuan kirim & konteks kerja. |
 | `site_stock_service.py` | 68 | UAT 24 Okt (P8, fase F1) — stok per LOKASI untuk katalog POS / HP. |
@@ -1149,7 +1149,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 392 | 65346 |
+| `__tests__` | 392 | 65368 |
 | `admin` | 54 | 7087 |
 | `approvals` | 14 | 1874 |
 | `catalog` | 46 | 4630 |
@@ -1170,10 +1170,10 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `inventory` | 32 | 4652 |
 | `kerja` | 11 | 1170 |
 | `kunjungan` | 15 | 1350 |
-| `logistics` | 32 | 3279 |
+| `logistics` | 32 | 3294 |
 | `manager` | 3 | 386 |
 | `marketing` | 13 | 1403 |
-| `mobile` | 91 | 9199 |
+| `mobile` | 91 | 9197 |
 | `notifications` | 1 | 70 |
 | `orders` | 46 | 5816 |
 | `pdf` | 5 | 1026 |
@@ -1191,7 +1191,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `tanya` | 27 | 2401 |
 | `todo` | 5 | 508 |
 | `transfers` | 1 | 18 |
-| `wms` | 171 | 21189 |
+| `wms` | 171 | 21212 |
 
 **Komponen bersama (`src/components/*.jsx`, 145):** `AlasanTombolMati.jsx`, `ArchivedReadOnlyBanner.jsx`, `AskKnButton.jsx`, `AttachmentThumb.jsx`, `AturanList.jsx`, `AuditHistoryPanel.jsx`, `BackToOriginBar.jsx`, `BaseFabricPicker.jsx`, `BatalkanUang.jsx`, `BentrokIsian.jsx`, `BinSelect.jsx`, `BudgetCheckNotice.jsx`, `Button.jsx`, `CashAccountField.jsx`, `CommandPalette.jsx`, `ConfirmHost.jsx`, `ConfirmModal.jsx`, `CoreWidgets.jsx`, `DaftarRincian.jsx`, `DateRangeFilter.jsx`, `DecimalInput.jsx`, `DesktopOnlyNotice.jsx`, `DetailDrawer.jsx`, `DetailModal.jsx`, `DetailParts.jsx`, `DetailPopup.jsx`, `DocNumber.jsx`, `DrafPerbaikan.jsx`, `DualName.jsx`, `EmptyState.jsx`, `EntityBadge.jsx`, `EntityGatedButton.jsx`, `EntityRequiredNotice.jsx`, `EntityScopeBanner.jsx`, `EntitySwitcher.jsx`, `ErrorBoundary.jsx`, `ErrorNotice.jsx`, `ExportMenu.jsx`, `FilterChips.jsx`, `FilterSelect.jsx`, `FocusNotice.jsx`, `FormModal.jsx`, `FormSection.jsx`, `FulfillmentInfo.jsx`, `GantiSandi.jsx`, `Grafik.jsx`, `GroupEntityBadge.jsx`, `GuidedTour.jsx`, `HasilImpor.jsx`, `HelpTip.jsx`, `HubTabs.jsx`, `JanjiTerdampak.jsx`, `JendelaPortal.jsx`, `JournalStatusBadge.jsx`, `KNDatePicker.jsx`, `KNDateTimePicker.jsx`, `KNMonthPicker.jsx`, `KNMultiSelect.jsx`, `KNPager.jsx`, `KNSelect.jsx`, `KNTimePicker.jsx`, `Kalender.jsx`, `KotaSelect.jsx`, `Kotak.jsx`, `LabelPrinterModal.jsx`, `LangkahList.jsx`, `LencanaStok.jsx`, `LineFilter.jsx`, `LinkCard.jsx`, `ListControls.jsx`, `ListPageParts.jsx`, `ListToolbar.jsx`, `LiveStatusDot.jsx`, `LoadingLine.jsx`, `LocationFields.jsx`, `LocationScopeBar.jsx`, `LoginScreen.jsx`, `MakloonLockBadge.jsx`, `MakloonSelect.jsx`, `MediaLightbox.jsx`, `MetricRow.jsx`, `MixedLotConfirmModal.jsx`, `MoneyInput.jsx`, `NotificationCenter.jsx`, `OkNotice.jsx`, `OpeningCostBanner.jsx`, `OrderBrief.jsx`, `PageTabs.jsx`, `PagedRows.jsx`, `PaginationBar.jsx`, `PantoneFinder.jsx`, `Papan.jsx`, `PaymentBadge.jsx`, `PeggingModal.jsx`, `PemilikBarang.jsx`, `PeringatanTerpotong.jsx`, `PeriodUnlockBanner.jsx`, `PeriodUnlockCard.jsx`, `PerkiraanSelesai.jsx`, `PilihRoll.jsx`, `PosisiRetur.jsx`, `PrinterStatusWidget.jsx`, `ProductColorChip.jsx`, `ProductColorTriad.jsx`, `ProductGallery.jsx`, `ProductQuickView.jsx`, `ProductSelect.jsx`, `QcRequestPicker.jsx`, `QcStatusBadge.jsx`, `QtyDual.jsx`, `ResponsiveTable.jsx`, `ReturnPolicyEditor.jsx`, `ReturnTimeline.jsx`, `RevisionProgress.jsx`, `RollCheckChips.jsx`, `RollLabelActions.jsx`, `RollPicker.jsx`, `RollReconcileSheet.jsx`, `RowMenu.jsx`, `SalesStockSummary.jsx`, `SampleKindChooser.jsx`, `SaringHp.jsx`, `SaringanGudang.jsx`, `SaringanPt.jsx`, `SavedViewsMenu.jsx`, `ScopeReadOnlyBanner.jsx`, `SearchInput.jsx`, `SeeAllModal.jsx`, `SiteSelect.jsx`, `SoStatusBadges.jsx`, `StatusBadge.jsx`, `StockFigures.jsx`, `StokSales.jsx`, `StoreCreditBadge.jsx`, `SupersedeHint.jsx`, `TableFilter.jsx`, `TandaJanjiRoll.jsx`, `TitikWarna.jsx`, `TourMenu.jsx`, `TreeCell.jsx`, `UomConvertHint.jsx`, `UomInputConvert.jsx`, `VariantAxisPicker.jsx`, `VersiWarna.jsx`, `WaitingQueueBoard.jsx`
 
