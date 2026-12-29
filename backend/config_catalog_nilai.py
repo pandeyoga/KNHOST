@@ -24,9 +24,9 @@ _KREDIT = ("services/customer_service.py:credit_thresholds",)
 
 E("ar.overdue_block_days", group="uang-masuk", section="kredit", type="duration", default=14, min=0, max=365, step=1,
   unit="hari", scopes=_GE,
-  label="Blokir pelanggan bila telat lebih dari (hari)",
-  help="Pelanggan tidak bisa membuat pesanan kredit baru bila tagihan tertuanya telat lebih dari angka ini. 0 = telat "
-       "satu hari pun langsung diblokir.",
+  label="Tahan pelanggan bila telat lebih dari (hari)",
+  help="Berlaku untuk pesanan kredit baru dan untuk barang yang akan disiapkan atau dikirim gudang, sampai dibayar atau diizinkan Finance. "
+       "0 = telat satu hari pun langsung ditahan. Satu toko boleh berbeda: atur di profil kreditnya.",
   impact="Status kredit pelanggan di umur piutang, kartu pelanggan, dan pemeriksaan kredit saat membuat pesanan berubah "
          "menjadi 'diblokir' lebih cepat (angka kecil) atau lebih lambat (angka besar).",
   example="14 → pelanggan yang tagihan tertuanya telat 10 hari berstatus peringatan; telat 15 hari diblokir",

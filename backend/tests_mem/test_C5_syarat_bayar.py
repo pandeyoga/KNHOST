@@ -151,6 +151,22 @@ async def test_menunggak_sesudah_pesanan_dibuat_ditahan_lalu_turun_sendiri(klien
     assert len(await _tugas(db, oid)) == 1 and (await _so(db, oid))["status"] == "confirmed"
 
 
+@pytest.mark.parametrize("pt, toko, ditahan", [(30, None, False), (7, None, True), (14, 30, False), (30, 7, True)])
+async def test_batas_hari_menunggak_mengikuti_pengaturan(klien, db, siap, pt, toko, ditahan):
+    """Batas harinya diatur (pemilik, 29 Des): bawaan PT, dan boleh berbeda untuk satu toko. Yang berlaku di gudang angka yang sama. Toko ini telat 20 hari."""
+    cus, _prd, oid = await _biasa(klien, db, siap)
+    await _menunggak(db, cus)
+    if toko is not None:
+        await db.customer_credit_profiles.insert_one({"id": _id("ccp"), "customer_id": cus, "entity_id": KSC, "overdue_block_days": toko, "credit_status": "aktif", "version": 1})
+    r = await klien.put("/api/config/values", headers=siap["h"], json={"items": [{"key": "ar.overdue_block_days", "value": pt, "scope_type": "entity", "scope_id": KSC, "reason": "uji batas hari"}]})
+    assert r.status_code == 200, r.text
+    try:
+        r = await _lepas(klien, siap, oid, *([409] if ditahan else []))
+        assert (len(await _tugas(db, oid)) == 0) is ditahan and (not ditahan or "batas 7 hari" in r["detail"])
+    finally:
+        await klien.put("/api/config/values", headers=siap["h"], json={"items": [{"key": "ar.overdue_block_days", "value": 14, "scope_type": "entity", "scope_id": KSC, "reason": "pulih"}]})
+
+
 async def test_menunggak_lalu_finance_mengizinkan(klien, db, siap):
     cus, _, oid = await _biasa(klien, db, siap)
     await _menunggak(db, cus)
