@@ -1894,7 +1894,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         res = await db.inventory_rolls.update_one(
             {"id": p["id"]},
             [{"$set": {"length_reservations": {"$filter": {"input": "$length_reservations", "as": "r",
-                                                           "cond": {"$not": [{"$in": ["$$r.id", [x["id"] for x in mine]]}]}}},
+                                                           "cond": {"$and": [{"$ne": ["$$r.id", x["id"]]} for x in mine]}}},
                        "updated_at": now_iso()}}, _recompute_reserved_stage()])
         if res.modified_count:
             total += q
