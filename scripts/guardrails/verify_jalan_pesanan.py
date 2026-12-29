@@ -48,6 +48,7 @@ WAJIB: Dict[Tuple[str, str], Set[str]] = {
 
 ALOKASI_LANGSUNG = {
     ("services/transfer_receipt_service.py", "_rehome_allocation"): "roll yang sudah dipegang pindah alamat gudang",
+    ("services/bawa_transit.py", "pindah_alamat"): "roll yang sudah dipegang tiba di Transit: alokasinya pindah alamat bersama tugasnya (ALUR-KIRIM)",
     ("services/rencana_tugas.py", "bagi"): "pembagian yang ada dipecah per kiriman",
     ("services/rencana_tugas.py", "sisihkan"): "sebagian pembagian yang ada dipisahkan ke kiriman lain",
     ("services/sample_sale_service.py", "_tuntaskan_potong"): "potongan contoh: pesanan contoh tidak berbatas waktu dan tidak memakai gerbang ini",

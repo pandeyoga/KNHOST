@@ -136,6 +136,9 @@ INLINE_DIBOLEHKAN: Dict[str, str] = {
     "features/sales/mobile/MobileLeads.jsx":
         "Layar HP (Sesi 17): form catat prospek MENUKAR seluruh layar (sub-halaman dengan tombol Kembali) — "
         "pola sama dengan MobileSalesNative; pop-up desktop tidak muat di HP.",
+    "features/logistics/SiapDimuat.jsx":
+        "ALUR-KIRIM: di layar sempit isian Buat pengiriman dibuka sebagai jendela; `PengirimanBaru` sendiri yang memakai `FormModal` "
+        "(sifat `jendela`), jadi tidak terlihat dari berkas ini.",
 }
 
 #: Create NAVIGATE yang disetujui pemilik (alur kompleks tetap halaman penuh).

@@ -900,6 +900,13 @@ for _mods in DEFAULT_PERMISSIONS.values():
     for _res, _act in PP02_REMOVED_PAIRS:
         if _act in (_mods.get(_res) or []):
             _mods[_res] = [a for a in _mods[_res] if a != _act]
+# ALUR-KIRIM — satu-satunya pemeriksanya "Buat tugas ambil" dengan tangan, yang sudah ditutup: tugas ambil lahir sendiri begitu pesanannya dilepas.
+# Tidak ada tombol yang memakainya. Matriks tersimpan dibersihkan sekali (`alur-kirim:jalan-lama`).
+ALUR_KIRIM_REMOVED_PAIRS = (("wms", "create"),)
+for _mods in DEFAULT_PERMISSIONS.values():
+    for _res, _act in ALUR_KIRIM_REMOVED_PAIRS:
+        if _act in (_mods.get(_res) or []):
+            _mods[_res] = [a for a in _mods[_res] if a != _act]
 
 # ═══════════════════════════════════════════════════════════════════════════
 # AG-T2 (K-45) — Asisten Keuangan: bertanya soal jurnal, laporan, piutang, hutang, kas, periode, antar-PT, pajak, dan

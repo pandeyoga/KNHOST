@@ -2321,6 +2321,8 @@ async def run_bootstrap() -> None:
     await _crt1_katalog()
     from services.custom_role_service import migrate_pp02_catalog as _pp02_katalog   # PP-02 — hak milik jalan lama
     await _pp02_katalog()
+    from services.custom_role_service import migrate_alur_kirim_catalog as _alur_katalog   # ALUR-KIRIM — hak milik jalan lama
+    await _alur_katalog()
     from services.custom_role_service import migrate_pk22_payroll_permission as _pk22_izin   # PK-22 — payroll.*
     await _pk22_izin()
     from services.custom_role_service import migrate_g3e1_bank_line_permission as _g3e1_izin   # G3-E1 — bank_line.*

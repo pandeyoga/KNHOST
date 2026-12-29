@@ -77,8 +77,13 @@ EXEMPT: dict[str, str] = {
         "mencatat gudang asal truk; muatannya boleh dari gudang lain — tidak menaruh/menggeser stok",
     "outbound_picking.py::ubah_daftar_muat":
         "PP-03 — mencatat roll yang naik truk dari gudang tempat rollnya memang berada — tidak menaruh/menggeser stok",
-    "logistik_rencana.py::terbitkan_surat_jalan":
-        "mengeluarkan barang yang tugas ambilnya memang di gudang itu — tidak menaruh stok di gudang mana pun",
+    # ALUR-KIRIM — mengubah truk yang belum berangkat, dan dua permintaan izin: tidak menaruh barang di gudang mana pun.
+    "logistik_rencana.py::ubah_perjalanan":
+        "mengubah pengiriman yang belum berangkat; rollnya harus sudah berada di tempat muatnya — tidak menaruh/menggeser stok",
+    "alur_kirim.py::minta_izin_bayar":
+        "mengabari pemberi izin bayar untuk barang yang sudah di gudang itu — tidak menyentuh stok",
+    "outbound_picking_extra.py::minta_izin_muat":
+        "mengabari pemberi izin muat untuk barang yang sudah di gudang itu — tidak menyentuh stok",
     # G7-T2 — tiga pintu yang tidak menaruh barang ke gudang mana pun.
     "handheld.py::create_device":
         "mendaftarkan alat pindai di gudang itu — tidak menyentuh stok",

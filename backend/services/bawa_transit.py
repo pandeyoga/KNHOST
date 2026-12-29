@@ -552,7 +552,7 @@ async def tampil(rows: List[Dict[str, Any]], boleh: Optional[Iterable[str]] = No
 STATUS = {"dibawa": ["approved", *JALAN], "kembali": ["returning"], "selesai": ["completed", "cancelled", "returned"]}
 
 
-async def daftar(arah: str, gudang: Optional[List[str]], pts: Iterable[str], *, status: str = "", cari: str = "", boleh: Optional[Iterable[str]] = None, pesanan: Optional[List[str]] = None, batas: int = 300) -> List[Dict[str, Any]]:
+async def daftar(arah: str, gudang: Optional[List[str]], pts: Iterable[str], *, status: str = "", cari: str = "", boleh: Optional[Iterable[str]] = None, pesanan: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """`gudang` = gudang yang sedang dilihat (None = semua); `pts` = PT pembacanya; `boleh` = gudang tugas akunnya."""
     from pagination import build_search
     sisi = {"masuk": ["dest_warehouse_id"], "keluar": ["source_warehouse_id"]}.get(arah, ["dest_warehouse_id", "source_warehouse_id"])
@@ -563,4 +563,9 @@ async def daftar(arah: str, gudang: Optional[List[str]], pts: Iterable[str], *, 
     if s:
         dan.append(s)
     q = {"jenis": BAWA, "entity_id": {"$in": list(pts)}, "status": {"$in": STATUS.get(status, [*STATUS["dibawa"], *STATUS["kembali"]])}, **({"$and": dan} if dan else {})}
-    return await tampil(await db[COLL].find(q, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).to_list(batas), boleh)
+    if status == "selesai" and not cari:      # riwayatnya sejauh yang ditampilkan picking list; yang lebih lama lewat pencarian
+        from datetime import datetime, timedelta, timezone
+
+        from services.picking_list import HARI_SELESAI
+        q["updated_at"] = {"$gte": (datetime.now(timezone.utc) - timedelta(days=HARI_SELESAI)).isoformat()}
+    return await tampil(await db[COLL].find(q, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).to_list(None), boleh)
