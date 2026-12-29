@@ -793,7 +793,7 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
             "muatan": muatan, "pengiriman": [{k: v for k, v in lg._enrich(d).items() if k not in ("timeline", "pickup_code", "shipping_cost")} for d in kirim],
             "belum_tuntas": p["status"] == "berangkat" and (any(d["status"] in BELUM_JALAN and not d.get("departed_at") for d in semua) or any(
                 s.get("logistics_status") in BELUM_JALAN and status.get(s.get("logistics_id")) == "in_transit" for rows in sj.values() for s in rows)),
-            "bisa_catat_ongkir": bool(muatan and await ongkir_service.kiriman_truk(perjalanan_id)),
+            "bisa_catat_ongkir": bool(muatan and not ongkir_service.tanpa_ongkir(p) and await ongkir_service.kiriman_truk(perjalanan_id)),
             "siap_berangkat": baru["tombol"]["boleh"], **{k: v for k, v in baru.items() if k != "per_muatan"}}
 
 
