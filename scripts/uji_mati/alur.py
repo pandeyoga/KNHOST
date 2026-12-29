@@ -121,22 +121,53 @@ def susun_truk(oid, ent="ent_ksc", baris=None, rencana_id="", **kw):
     return p["id"]
 
 
-def isi_truk(pjl, ent="ent_ksc"):
-    """Yang dikirim tombol Terbitkan: roll yang tampil di rincian perjalanannya."""
-    p = wajib(get(f"/logistics/perjalanan/{pjl}", ent=ent, **LOG), "lihat perjalanan")
-    return {"muatan": [{"order_id": m["order_id"], "rencana_id": m["rencana_id"], "warehouse_id": g["warehouse_id"], "roll_ids": [x["id"] for x in g["rolls"]]}
-                       for m in p["muatan"] for g in m["isi_truk"]]}
+def ke_tempat_muat(oid, ent="ent_ksc"):
+    """Barang yang sudah diambil dibawa ke Transit dan diterima di sana, bila gudangnya lewat Transit. Yang langsung tetap di tempatnya."""
+    for w in sorted({t["warehouse_id"] for t in tugas(oid) if not t.get("asal_bawaan") and t["status"] not in ("cancelled", "dispatched")}):
+        for r in [x["id"] for x in mdb.sales_orders.find_one({"id": oid}).get("rencana_kirim") or [] if x.get("status") != "batal"] or ["-"]:
+            x = get(f"/picking-list/{w}/{oid}/{r}", ent=ent)
+            bawa = ((x[1].get("aksi") or {}).get("bawa") or {}).get("roll_ids") if x[0] == 200 else None
+            if bawa:
+                b = wajib(post(f"/picking-list/{w}/{oid}/{r}/bawa", {"roll_ids": bawa}, ent=ent), "bawa")["bawaan"]
+                wajib(post(f"/bawaan/{b['id']}/tiba", {"jumlah": len(bawa)}, ent=ent), "tiba")
+
+
+def siap_dimuat(oid, ent="ent_ksc"):
+    """Baris Siap dimuat pesanan ini, masing-masing dengan `tempat` muatnya."""
+    no = mdb.sales_orders.find_one({"id": oid})["number"]
+    return [{**k, "tempat": t["warehouse_id"], "lewat_gerbang": t["lewat_gerbang"]} for t in wajib(get("/logistics/siap-dimuat", params={"cari": no}, ent=ent, **LOG), "siap dimuat")["tempat"]
+            for k in t["kiriman"] if k["order_id"] == oid and not k["surat_lama"]]
+
+
+def muatan(k, ids=None):
+    return {"order_id": k["order_id"], "rencana_id": k["rencana_id"], "versi": k["versi"], "roll_ids": ids or [r["roll_id"] for r in k["rolls"]]}
+
+
+def buat_pengiriman(baris, ent="ent_ksc", **kw):
+    """Buat pengiriman untuk baris-baris Siap dimuat ini, berikut foto muatnya. → rincinya."""
+    n = f"{_acak.randrange(10 ** 6):06d}"
+    p = wajib(post("/logistics/perjalanan", {"mode": "own_fleet", "vehicle_plate": f"D {n[:4]} UJ{n[4:]}", "driver_name": f"Pak Uji {n}", "tanggal": hari(0), "alasan": "ikut truk uji",
+                                             "warehouse_id": baris[0]["tempat"], "muatan": [muatan(k) for k in baris], **kw}, ent=ent, **LOG), "buat pengiriman")
+    mdb.perjalanan_kirim.update_one({"id": p["id"]}, {"$set": {"photos": [{"id": "foto_uji", "kind": "load", "filename": "muat.jpg", "at": hari(0), "by": "uji", "path": "uji"}]}})
+    return p
+
+
+def berangkatkan(p, ent="ent_ksc", srv=None):
+    """Tekan tombol utamanya sampai truknya jalan (dua kali di gudang langsung yang bergerbang). → jawaban terakhir."""
+    x = (0, {})
+    for tahap in (["surat_jalan"] if p["lewat_gerbang"] else []) + ["berangkat"]:
+        x = (srv or sehat())("POST", f"/logistics/perjalanan/{p['id']}/berangkat", {"tahap": tahap}, ent=ent, **LOG)
+        if x[0] != 200:
+            return x
+    return x
 
 
 def terbit(oid, ent="ent_ksc"):
-    """Kirim semua kiriman pesanan ini yang barangnya sudah diambil: tiap kiriman satu perjalanan."""
-    for r in wajib(get(f"/sales-orders/{oid}/rencana-kirim", ent=ent), "rencana")["rencana"]:
-        terbit_ = mdb.shipments.distinct("perjalanan_id", {"order_id": oid, "status": {"$ne": "cancelled"}})      # satu truk satu surat jalan: sisanya naik truk berikutnya
-        ada = mdb.perjalanan_kirim.find_one({"status": "disusun", "id": {"$nin": terbit_}, "muatan": {"$elemMatch": {"order_id": oid, "rencana_id": r["id"]}}})
-        pjl = ada["id"] if ada else susun_truk(oid, ent, rencana_id=r["id"])
-        h = wajib(post(f"/logistics/perjalanan/{pjl}/surat-jalan", isi_truk(pjl, ent), ent=ent, **LOG), "surat jalan")
-        if h["belum"]:
-            raise RuntimeError(("surat jalan", h["belum"]))
+    """Kirim semua kiriman pesanan ini yang barangnya sudah diambil: tiap kiriman satu pengiriman."""
+    ke_tempat_muat(oid, ent)
+    lewati_cek_muat(oid, ent)
+    for k in siap_dimuat(oid, ent):
+        wajib(berangkatkan(buat_pengiriman([k], ent), ent), "berangkat")
 
 
 def siap_kirim(n=1, **k):
