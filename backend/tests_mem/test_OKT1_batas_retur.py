@@ -130,3 +130,61 @@ async def test_tanpa_tanggal_atau_hari_ini_memakai_jam_sekarang(klien, db, d):
         assert r.status_code == 200, r.text
         pod = (await db.logistics_deliveries.find_one({"id": lid}))["pod"]
         assert pod["received_at"][:16] == pod["at"][:16]
+
+
+async def test_ditandai_diterima_di_pesanannya_dipakai_bila_catatan_antarnya_tidak_ada(db, d):
+    so, _ = await pesanan(db, d, "Tanpa antar", (hari(-9), "", ""))
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"status": "done", "delivered_at": jam(hari(-4))}})
+    for hapus in (False, True):   # catatan antarnya masih jalan, lalu tidak ada sama sekali
+        if hapus:
+            await db.logistics_deliveries.delete_many({"order_id": so["id"]})
+        x = await cek(await pk.so_kini(db, so["id"]))
+        assert x["reference_date"][:10] == hari(-4) and x["reference_source"]["basis"] == "diterima", x["reference_source"]
+    # dua kiriman: yang tercatat diterima memakai tanggalnya sendiri, yang tidak tercatat memakai tanggal pesanannya
+    so, (r1, r2) = await pesanan(db, d, "Dua antar", (hari(-20), hari(-18), ""), (hari(-9), "", ""))
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"status": "done", "delivered_at": jam(hari(-4))}})
+    so = await pk.so_kini(db, so["id"])
+    assert [(await cek(so, items=baris(so, r)))["reference_date"][:10] for r in (r1, r2)] == [hari(-18), hari(-4)]
+
+
+async def test_hari_yang_tercetak_di_surat_jalan_mengikat(klien, db, d):
+    """Kebijakan diganti sesudah barangnya berangkat: yang ditagih tetap hari yang tertulis di surat jalan toko itu."""
+    from services.pdf_resolvers import resolve_shipment
+    toko = d["toko"][KSC]["id"]
+    kebijakan = uid("srp")
+    await db.sales_return_policies.insert_one({"id": kebijakan, "entity_id": KSC, "name": "Sepuluh hari", "scope": "customer", "scope_ref": toko, "window_days": 10, "status": "active",
+                                               "allowed_return_types": ["retur"], "created_at": now_iso()})
+    pid = await pk.barang(db, d, "Tercetak", rol=[50])
+    so = await pk.pesan(klien, db, d, [(pid, 50)])
+    await pk.ambil_semua(klien, db, d, so["id"])
+    from services.shipment_service import dispatch_task
+    t, = await pk.tugas(db, so["id"])
+    await dispatch_task(t, 50, "Uji")
+    sj = await db.shipments.find_one({"order_id": so["id"]}, {"_id": 0})
+    assert sj["retur_hari"] == 10
+    await db.sales_return_policies.update_one({"id": kebijakan}, {"$set": {"window_days": 3}})
+    assert "10 hari sejak barang diterima" in (await resolve_shipment(sj, db))["notes"]
+    assert (await cek(await pk.so_kini(db, so["id"])))["window_days"] == 10
+    await db.shipments.update_one({"id": sj["id"]}, {"$unset": {"retur_hari": ""}})   # surat jalan lama tanpa catatan: kebijakan sekarang
+    assert (await cek(await pk.so_kini(db, so["id"])))["window_days"] == 3
+    await db.sales_return_policies.delete_one({"id": kebijakan})
+
+
+async def test_tiap_kiriman_memakai_hari_yang_tercetak_di_suratnya(klien, db, d):
+    so, (r1, r2) = await pesanan(db, d, "Beda hari", (hari(-9), hari(-8), ""), (hari(-6), hari(-5), ""))
+    sj = await db.shipments.find({"order_id": so["id"]}, {"_id": 0}).sort("created_at", 1).to_list(None)
+    await db.shipments.update_one({"id": sj[0]["id"]}, {"$set": {"retur_hari": 30}})
+    await db.shipments.update_one({"id": sj[1]["id"]}, {"$set": {"retur_hari": 2}})
+    r = await klien.get(f"/api/sales-returns-form/pesanan/{so['id']}", headers=d["h_sales"])
+    assert {x["roll_id"]: x["lewat_batas"] for x in r.json()["rolls"]} == {r1: False, r2: True}
+    x = await cek(so, items=baris(so, r1, r2))   # yang habis lebih dulu, walau diterimanya belakangan
+    assert (x["window_days"], x["deadline"][:10], x["within_window"]) == (2, hari(-3), False)
+
+
+async def test_retur_lama_tanpa_penilaian_dinilai_menurut_hari_diajukannya(klien, db, d):
+    so, (r1,) = await pesanan(db, d, "Retur lama", (hari(-20), hari(-18), ""))
+    rid = uid("sret")
+    await db.sales_returns.insert_one({"id": rid, "number": rid, "order_id": so["id"], "entity_id": KSC, "customer_id": so["customer_id"], "status": "pending_approval", "return_type": "retur",
+                                       "items": baris(so, r1), "submitted_at": jam(hari(-14)), "created_at": jam(hari(-15))})
+    r = await klien.get("/api/sales-return-policies/eligibility", headers=d["adm"], params={"order_id": so["id"], "return_id": rid})
+    assert r.status_code == 200 and r.json()["within_window"] is True, r.text   # diajukan hari ke-4 dari 7; dibuka hari ini sudah hari ke-18

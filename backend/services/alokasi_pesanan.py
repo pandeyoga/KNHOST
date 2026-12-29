@@ -182,18 +182,20 @@ async def layak(ctx: KonteksPesanan, product_id: str, rolls: List[Dict[str, Any]
         product_id, ctx.entity_id, ctx.order_id, ctx.customer_id, ctx.grade_wajib.get(product_id, ""), baris_bs, ctx.mutu_minimum)
 
 
-async def layak_pt_lain(order_id: str, product_id: str, pt_asal: str, rolls: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], float]:
+async def layak_pt_lain(order_id: str, product_id: str, pt_asal: str, rolls: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], float, float]:
     """Roll PT `pt_asal` yang dipilih sistem untuk pesanan ini (transfer antar-PT yang hanya menyebut jumlah): saringan yang sama dengan pencadangan
-    otomatis. Kotanya tidak diperiksa, rollnya berpindah pemilik di tempat. → (yang layak, panjang yang mutunya di bawah batas toko)."""
+    otomatis. Kotanya tidak diperiksa, rollnya berpindah pemilik di tempat. → (yang layak, panjang yang mutunya di bawah batas toko, panjang yang grade-nya belum diisi)."""
     from services.bs_penjualan import baris_bs
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) if order_id else None
     if not order:
-        return rolls, 0.0
+        return rolls, 0.0, 0.0
     ctx = await dari_pesanan(order)
     item = next((i for i in order.get("items") or [] if i.get("product_id") == product_id), {})
     boleh = await roll_service.saring_layak(rolls, product_id, pt_asal, ctx.order_id, ctx.customer_id, ctx.grade_wajib.get(product_id, ""),
                                             baris_bs(order, item), ctx.mutu_minimum)
-    return boleh, round(sum(roll_service.free_length(r) for r in rolls if _alasan_mutu(ctx, product_id, r.get("grade"))), 2)
+    sebab = await _sebab_mutu(ctx, product_id, rolls)
+    kosong = sum(roll_service.free_length(r) for r in rolls if sebab.get(r["id"]) == stok_pilih_roll.BELUM_DIISI)
+    return boleh, round(sum(roll_service.free_length(r) for r in rolls if r["id"] in sebab) - kosong, 2), round(kosong, 2)
 
 
 async def syarat_barang(order: Dict[str, Any], product_id: str, lokasi: Optional[Dict[str, str]] = None) -> Dict[str, str]:
@@ -322,8 +324,8 @@ async def sebab_tidak_layak(ctx: KonteksPesanan, product_id: str, roll_id: str) 
                                                             ctx.grade_wajib.get(product_id, ""), mutu_minimum=ctx.mutu_minimum)}
     if roll_id in layak:
         return ""
-    if batas := _alasan_mutu(ctx, product_id, r.get("grade")):
-        return f"{DI_BAWAH_BATAS}{await _rinci_mutu(batas)}"
+    if batas := (await _sebab_mutu(ctx, product_id, [r])).get(roll_id):
+        return f"{BELUM_DIISI}, isi dulu sebelum dipakai toko ini" if batas == BELUM_DIISI else f"{DI_BAWAH_BATAS}{await _rinci_mutu(batas)}"
     from services import hak_roll   # G5-B — seluruh sisanya sudah dijanjikan ke pesanan lain
     hak = await hak_roll.hitung([product_id], ctx.entity_id)
     if hak.lain(roll_id, ctx.order_id) + EPS >= roll_service.free_length(r):
@@ -385,11 +387,15 @@ async def periksa_kota(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[
                     f"{kalimat_kota(di, kota)}. Pilih roll di {nama_kota(kota)}.")})
 
 
-DI_BAWAH_BATAS = "di bawah batas mutu toko ini"
+DI_BAWAH_BATAS, BELUM_DIISI = "di bawah batas mutu toko ini", stok_pilih_roll.BELUM_DIISI
 
 
-def _alasan_mutu(ctx: KonteksPesanan, product_id: str, mutu: Any) -> str:
-    return "" if ctx.grade_wajib.get(product_id) else stok_pilih_roll.alasan_batas(ctx.mutu_minimum, mutu)
+async def _sebab_mutu(ctx: KonteksPesanan, product_id: str, rolls: Iterable[Dict[str, Any]]) -> Dict[str, str]:
+    """{roll: sebabnya} untuk roll yang tidak memenuhi batas mutu toko (`id`, `grade`)."""
+    if not ctx.mutu_minimum or ctx.grade_wajib.get(product_id):
+        return {}
+    kode = (await stok_pilih_roll.kode_mutu([product_id])).get(product_id)
+    return {r["id"]: a for r in rolls if (a := stok_pilih_roll.alasan_batas(ctx.mutu_minimum, r.get("grade"), kode))}
 
 
 async def _rinci_mutu(alasan: str) -> str:
@@ -403,15 +409,20 @@ async def periksa_mutu(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[
     ids = [x for x in roll_ids or [] if x]
     if not (ctx.mutu_minimum and ids):
         return
-    salah = [(r, a) async for r in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1, "grade": 1})
-             if (a := _alasan_mutu(ctx, product_id, r.get("grade")))]
-    if not salah:
+    rolls = [r async for r in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1, "grade": 1})]
+    sebab = await _sebab_mutu(ctx, product_id, rolls)
+    if not sebab:
         return
     p = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1}) or {}
+
+    def nomor(kosong: bool) -> str:
+        return ", ".join(r.get("roll_no") or r["id"] for r in rolls if r["id"] in sebab and (sebab[r["id"]] == BELUM_DIISI) == kosong)
+    rendah, kosong = nomor(False), nomor(True)
+    rinci = await _rinci_mutu("; ".join(dict.fromkeys(a for a in sebab.values() if a != BELUM_DIISI))) if rendah else ""
     raise HTTPException(status_code=409, detail={
-        "code": "GRADE_DITOLAK", "product_id": product_id, "roll_ids": [r["id"] for r, _ in salah],
-        "message": (f"{p.get('name') or 'Barang ini'}: roll {', '.join(r.get('roll_no') or r['id'] for r, _ in salah)} "
-                    f"{DI_BAWAH_BATAS}{await _rinci_mutu('; '.join(dict.fromkeys(a for _, a in salah)))}. Pilih roll lain.")})
+        "code": "GRADE_DITOLAK", "product_id": product_id, "roll_ids": list(sebab),
+        "message": " ".join([f"{p.get('name') or 'Barang ini'}:", *([f"roll {rendah} {DI_BAWAH_BATAS}{rinci}. Pilih roll lain."] if rendah else []),
+                             *([f"roll {kosong} {BELUM_DIISI}, sedangkan toko ini meminta batas mutu. Minta gudang atau QC mengisinya, atau pilih roll lain."] if kosong else [])])})
 
 
 async def lot_baru(ctx: KonteksPesanan, product_id: str, roll_ids: Iterable[str],
@@ -476,8 +487,7 @@ async def saring_roll(ctx: KonteksPesanan, product_id: str, roll_ids: List[str],
     tidak dicadangkan dan tidak ditahan (kekurangannya tetap terlihat di layar pemenuhan), begitu juga yang mutunya di bawah batas toko."""
     luar = await gudang_luar(ctx, product_id)
     if ctx.mutu_minimum:
-        rendah = {r["id"] async for r in db.inventory_rolls.find({"id": {"$in": list(roll_ids)}}, {"_id": 0, "id": 1, "grade": 1})
-                  if _alasan_mutu(ctx, product_id, r.get("grade"))}
+        rendah = await _sebab_mutu(ctx, product_id, [r async for r in db.inventory_rolls.find({"id": {"$in": list(roll_ids)}}, {"_id": 0, "id": 1, "grade": 1})])
         roll_ids = [x for x in roll_ids if x not in rendah]
     if luar:
         di_luar = {r["id"] async for r in db.inventory_rolls.find(
@@ -525,12 +535,13 @@ def tahanan_lot(info: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 async def tahanan_mutu(ctx: KonteksPesanan, product_id: str, kurang: float) -> Dict[str, Any]:
-    """LN-012 — {"mutu_tahan": {qty, at}} untuk baris kekurangan: kainnya ada, tetapi mutunya di bawah batas toko. {} = bukan itu sebabnya."""
+    """LN-012 — {"mutu_tahan": {qty, belum_diisi, at}} untuk baris kekurangan: kainnya ada, tetapi mutunya di bawah batas toko (`qty`) atau grade-nya
+    belum diisi. {} = bukan itu sebabnya."""
     if kurang <= EPS or not ctx.mutu_minimum or ctx.grade_wajib.get(product_id):
         return {}
-    n = await roll_service.mutu_tertahan(product_id, ctx.entity_id, ctx.order_id, ctx.customer_id, ctx.mutu_minimum,
+    n, kosong = await roll_service.mutu_tertahan(product_id, ctx.entity_id, ctx.order_id, ctx.customer_id, ctx.mutu_minimum,
                                          await gudang_luar(ctx, product_id))
-    return {"mutu_tahan": {"qty": round(min(n, kurang), 2), "at": now_iso()}} if n > EPS else {}
+    return {"mutu_tahan": {"qty": round(min(n, kurang), 2), "belum_diisi": round(min(kosong, kurang), 2), "at": now_iso()}} if n + kosong > EPS else {}
 
 
 async def penanda_segar(ctx: KonteksPesanan, order: Dict[str, Any], product_id: str, kurang: float) -> Dict[str, Any]:

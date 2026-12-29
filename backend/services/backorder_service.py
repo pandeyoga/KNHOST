@@ -256,7 +256,7 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
                    if ctx.wajib_satu and sisa > EPS and not bo.get("lot_wait") else None)
         rendah = await ap.tahanan_mutu(ctx, product_id, sisa)   # LN-012 — kainnya ada, mutunya di bawah batas toko: bukan stok habis
         menunggu = menunggu or bool(rendah)
-        if (bo.get("mutu_tahan") or {}).get("qty") != (rendah.get("mutu_tahan") or {}).get("qty"):
+        if any((bo.get("mutu_tahan") or {}).get(k) != (rendah.get("mutu_tahan") or {}).get(k) for k in ("qty", "belum_diisi")):
             penanda_berubah = True
             bo.pop("mutu_tahan", None)
             bo.update(rendah)

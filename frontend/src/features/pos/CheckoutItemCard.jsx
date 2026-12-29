@@ -84,8 +84,8 @@ export function CheckoutItemCard({
         <DecimalInput id={`qty-${pid}`} data-testid={`cart-item-qty-input-${pid}`} className="field" min={isSample ? "0.1" : "1"} max={isSample ? lim.max_qty : undefined} value={item.quantity} onChange={(v) => onUpdateQty(pid, v)} />
         </>)}
         <p data-testid={`cart-item-rolls-${pid}`} className={`mt-1 text-fs-12 ${short > 0 ? "text-kn-warning-text" : "text-kn-text-2"}`}>{stockText}{isSample ? `, dipotong gudang dari roll. Kain ${lim.label} paling banyak ${formatQty(lim.max_qty)} ${lim.unit}` : ""}</p>
-        {!isSample && !perRoll && Number(al?.mutu_tahan_qty) > 0 && (
-          <p data-testid={`cart-item-mutu-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatBatasMutu(al.mutu_tahan_qty, al.unit || baseUnit)}</p>
+        {!isSample && !perRoll && Number(al?.mutu_tahan_qty || 0) + Number(al?.belum_diisi_qty || 0) > 0 && (
+          <p data-testid={`cart-item-mutu-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatBatasMutu(al.mutu_tahan_qty, al.unit || baseUnit, al.belum_diisi_qty)}</p>
         )}
         {!isSample && bagi.datang + bagi.kurang > 0 && (
           <p data-testid={`cart-item-pasokan-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatPasokan(bagi, al.unit || baseUnit)}</p>

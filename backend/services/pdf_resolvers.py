@@ -1451,7 +1451,7 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
         "items": items,
         "totals": [{"label": "Total Roll", "value": _sum_rolls([p["rolls"] for p in load["products"]])},
                    {"label": "Total Kuantitas", "value": load["qty_text"], "strong": True}],
-        "notes": await ketentuan_surat_jalan({"customer_id": head.get("customer_id") or "", "entity_id": head.get("entity_id") or "", **so}),
+        "notes": await ketentuan_surat_jalan({"customer_id": head.get("customer_id") or "", "entity_id": head.get("entity_id") or "", **so}, head.get("retur_hari")),
         "signatures": [{"label": "Dikirim Oleh", "role": "Gudang", "name": head.get("created_by") or ""},
                        {"label": "Pengemudi / Ekspedisi", "role": "Sopir",
                         "name": ((lg or {}).get("driver_name") or (lg or {}).get("courier_name") or "")},

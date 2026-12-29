@@ -39,7 +39,7 @@ export function kalimatKekurangan(order) {
   if (ditahan && ditahan === kurang.length) return "Sisanya ada di lot lain, menunggu persetujuan toko.";
   const mutu = kurang.filter((b) => b.mutu_tahan);   // LN-012 — kainnya ada, mutunya di bawah batas toko
   if (mutu.length) {
-    const sebut = mutu.map((b) => `${b.product_name}: ${kalimatBatasMutu(b.mutu_tahan.qty, satuanBaris(order, b.product_id))}`).join(" ");
+    const sebut = mutu.map((b) => `${b.product_name}: ${kalimatBatasMutu(b.mutu_tahan.qty, satuanBaris(order, b.product_id), b.mutu_tahan.belum_diisi)}`).join(" ");
     return `${sebut} Sisanya menunggu barang yang memenuhi.`;
   }
   if (kurang.length && kurang.every((b) => b.stok_sejak)) return "Barangnya dilepas. Tidak ditahan lagi sebelum dipesan ulang atau ada kedatangan baru.";

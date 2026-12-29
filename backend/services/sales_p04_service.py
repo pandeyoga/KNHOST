@@ -171,7 +171,8 @@ async def save_rule(customer: Dict[str, Any], body: Dict[str, Any], actor: Dict[
     return await get_rule(customer["id"])
 
 
-def grade_block_reason(rule: Optional[Dict[str, Any]], grade: str, line_is_bs: bool = False) -> str:
+def grade_block_reason(rule: Optional[Dict[str, Any]], grade: str, line_is_bs: bool = False, kode: str = "") -> str:
+    """`kode` = grade yang dibawa kode barangnya (`stok_pilih_roll.kode_mutu`); hanya dibaca bila `rule` diisi."""
     g = grade or ""
     if g == "BS" and not line_is_bs:
         # BSK (R8) — roll BS tidak lagi masuk baris reguler walau pelanggan `accept_bs` ("terima BS" = boleh membeli
@@ -180,7 +181,7 @@ def grade_block_reason(rule: Optional[Dict[str, Any]], grade: str, line_is_bs: b
         return "BS dijual lewat Pesanan BS"
     if g != "BS" and line_is_bs:
         return "Baris ini pilihan BS — hanya roll BS"
-    return stok_pilih_roll.alasan_batas(_min_of(rule), g)
+    return stok_pilih_roll.alasan_batas(_min_of(rule), g, kode)
 
 
 def required_grade_reason(item: Dict[str, Any], grade: str) -> str:
@@ -190,9 +191,9 @@ def required_grade_reason(item: Dict[str, Any], grade: str) -> str:
     return ""
 
 
-def _sebab_mutu(item: Dict[str, Any], rule: Optional[Dict[str, Any]], grade: str, line_is_bs: bool) -> str:
+def _sebab_mutu(item: Dict[str, Any], rule: Optional[Dict[str, Any]], grade: str, line_is_bs: bool, kode: str) -> str:
     """Baris pengganti retur: mutunya wajib sama dengan yang dulu dijual, jadi batas toko tidak ikut (keduanya bersama = tidak ada roll yang boleh)."""
-    return required_grade_reason(item, grade) or grade_block_reason(None if (item or {}).get("required_grade") else rule, grade, line_is_bs)
+    return required_grade_reason(item, grade) or grade_block_reason(None if (item or {}).get("required_grade") else rule, grade, line_is_bs, kode)
 
 
 def _rank(g: str) -> int:
@@ -241,6 +242,7 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
     lot_boleh = {*lot_acuan, *lot_ctx.disetujui(product_id)}
     luar, kota = await ap.gudang_luar(lot_ctx), await ap.kota_ambil(lot_ctx)   # G1-D — ambil sendiri: hanya kota itu
     out, by_grade = [], {}
+    kode = (await stok_pilih_roll.kode_mutu([product_id])).get(product_id, "")
     for r in rolls:
         ref = r.get("reserved_ref") or {}
         mine = ref.get("id") == order["id"]
@@ -255,7 +257,7 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
             reasons.append(f"{(x := ap.kalimat_kota(luar[r['warehouse_id']], kota))[0].upper()}{x[1:]}")
         if r["id"] in picking:
             reasons.append("Sedang dalam pengambilan gudang")
-        gr = _sebab_mutu(item, rule, r.get("grade") or "", line_is_bs)
+        gr = _sebab_mutu(item, rule, r.get("grade") or "", line_is_bs, kode)
         if gr:
             reasons.append(gr)
         eligible = not reasons
@@ -283,8 +285,9 @@ async def assert_rolls_allowed(order: Dict[str, Any], product_id: str, roll_ids:
     # BSK — pesanan_bs(order) or quality_class == "bs" or grade == "BS" or required_grade == "BS"
     line_is_bs = baris_bs(order, item)
     rule = await get_rule(order.get("customer_id") or "")
+    kode = (await stok_pilih_roll.kode_mutu([product_id])).get(product_id, "")
     async for r in db.inventory_rolls.find({"id": {"$in": roll_ids}}, {"_id": 0, "roll_no": 1, "grade": 1}):
-        why = _sebab_mutu(item, rule, r.get("grade") or "", line_is_bs)
+        why = _sebab_mutu(item, rule, r.get("grade") or "", line_is_bs, kode)
         if why:
             raise ValueError(f"Roll {r.get('roll_no')}: {why}.")
 

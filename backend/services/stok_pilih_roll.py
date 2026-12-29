@@ -57,26 +57,58 @@ async def minimum_toko(customer_id: str) -> str:
     return (await minimum_banyak([customer_id])).get(customer_id, "")
 
 
-def alasan_batas(minimum: str, mutu: Any) -> str:
-    """Sebab roll bermutu `mutu` tidak boleh ke toko yang mutu terendahnya `minimum`; "" = boleh. Menyebut mutunya: hanya untuk yang boleh melihatnya."""
+BELUM_DIISI = "grade-nya belum diisi"
+
+
+def belum_diisi(mutu: Any, kode: Any) -> bool:
+    """Roll tanpa grade di barang yang kodenya membawa grade. Barang yang kodenya tidak membawa grade memang tidak memakainya: rollnya boleh kosong."""
+    return not str(mutu or "").strip() and bool(str(kode or "").strip())
+
+
+async def kode_mutu(product_ids: Iterable[str]) -> Dict[str, str]:
+    """{barang: grade yang dibawa kodenya}; "" = barang itu tidak memakai grade."""
+    return {p["id"]: p.get("grade") or "" async for p in db.products.find({"id": {"$in": sorted({x for x in product_ids if x})}}, {"_id": 0, "id": 1, "grade": 1})}
+
+
+def alasan_batas(minimum: str, mutu: Any, kode: Any) -> str:
+    """Sebab roll bermutu `mutu` tidak boleh ke toko yang mutu terendahnya `minimum`; "" = boleh. `kode` = grade yang dibawa kode barangnya
+    (`kode_mutu`). Selain `BELUM_DIISI` kalimatnya menyebut mutunya: hanya untuk yang boleh melihatnya."""
     m = str(mutu or "").strip().upper()
     if not minimum or m == "BS":   # BS dijaga aturan Pesanan BS
         return ""
+    if not m:
+        return BELUM_DIISI if belum_diisi(mutu, kode) else ""
     if dr.grade_rank(m) is None:
-        return f"Grade roll belum ditetapkan — pelanggan minimum {minimum}"
+        return f"Grade {m} tidak ada di Master Grade, jadi belum bisa dibandingkan dengan minimum pelanggan ({minimum})"
     if dr.grade_rank(m) > (dr.grade_rank(minimum) or 99):
         return f"Grade {m} di bawah minimum pelanggan ({minimum}); grade lebih tinggi boleh"
     return ""
 
 
 async def tandai_batas(rolls: List[Dict[str, Any]], customer_id: str) -> None:
-    """Untuk pemilih roll: `di_bawah_batas` pada roll yang akan ditolak pesanan toko itu (tanpa menyebut mutunya)."""
+    """Untuk pemilih roll: roll yang akan ditolak pesanan toko itu diberi `di_bawah_batas`, atau `grade_belum_diisi` (tanpa menyebut mutunya)."""
     minimum = await minimum_toko(customer_id)
-    mutu = {r["id"]: r.get("grade") async for r in db.inventory_rolls.find(
-        {"id": {"$in": [r["id"] for r in rolls]}}, {"_id": 0, "id": 1, "grade": 1})} if minimum and rolls else {}
+    mutu = {r["id"]: r async for r in db.inventory_rolls.find(
+        {"id": {"$in": [r["id"] for r in rolls]}}, {"_id": 0, "id": 1, "grade": 1, "product_id": 1})} if minimum and rolls else {}
+    kode = await kode_mutu(r["product_id"] for r in mutu.values()) if mutu else {}
     for r in rolls:
-        if r["id"] in mutu and alasan_batas(minimum, mutu[r["id"]]):
-            r["di_bawah_batas"] = True
+        m = mutu.get(r["id"])
+        if m and (sebab := alasan_batas(minimum, m.get("grade"), kode.get(m["product_id"]))):
+            r["grade_belum_diisi" if sebab == BELUM_DIISI else "di_bawah_batas"] = True
+
+
+async def saring_belum_diisi() -> Dict[str, Any]:
+    """Kueri roll yang grade-nya perlu diisi orang gudang atau QC: masih ada panjangnya, dan kode barangnya membawa grade."""
+    return {"grade": {"$in": [None, ""]}, "length_remaining": {"$gt": EPS},
+            "product_id": {"$in": await db.products.distinct("id", {"grade": {"$nin": [None, ""]}})}}
+
+
+async def tandai_belum_diisi(rolls: List[Dict[str, Any]]) -> None:
+    kosong = [r for r in rolls if not r.get("grade")]
+    kode = await kode_mutu(r.get("product_id") for r in kosong) if kosong else {}
+    for r in kosong:
+        if belum_diisi("", kode.get(r.get("product_id"))):
+            r["grade_belum_diisi"] = True
 
 
 async def panjang_bebas(roll: Dict[str, Any], produk: Dict[str, Dict[str, Any]], dihitung: set) -> float:

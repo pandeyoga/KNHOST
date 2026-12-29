@@ -8,6 +8,8 @@ test("kekurangan karena mutu ditulis jumlahnya, tanpa menyebut mutunya", () => {
   expect(kalimatKekurangan(so)).toBe("Katun Navy: 50 yard ada di gudang, tetapi mutunya di bawah batas toko ini. Sisanya menunggu barang yang memenuhi.");
   expect(kalimatKekurangan({ ...so, backorders: [{ ...so.backorders[0], mutu_tahan: undefined }] })).toMatch(/menunggu barang masuk/);
   expect(kalimatBatasMutu(0, "yard")).toBe("");
+  expect(kalimatKekurangan({ ...so, backorders: [{ ...so.backorders[0], mutu_tahan: { qty: 0, belum_diisi: 50 } }] }))
+    .toBe("Katun Navy: 50 yard ada di gudang, tetapi grade-nya belum diisi. Minta gudang atau QC mengisinya. Sisanya menunggu barang yang memenuhi.");
 });
 
 const FORM = {

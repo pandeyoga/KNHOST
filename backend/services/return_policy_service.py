@@ -313,10 +313,11 @@ DITERIMA, BERANGKAT, SURAT_JALAN = "diterima", "berangkat", "surat_jalan"
 
 async def tanggal_kiriman(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     """C43 — tiap surat jalan pesanan ini: [{number, date, basis, roll_ids, product_id}]. Tanggalnya = barang diterima toko menurut surat jalan yang
-    ditandatangani (`pod.received_at`), lalu saat ditandai diterima; belum ditandai → truknya berangkat, lalu tanggal surat jalannya. Pesanan lama
-    yang hanya mencatat satu tanggal terima memakainya bila suratnya memang satu."""
+    ditandatangani (`pod.received_at`), lalu saat ditandai diterima di pengirimannya atau di pesanannya; belum ditandai → truknya berangkat, lalu
+    tanggal surat jalannya. `hari` = batas hari yang tercetak di surat itu (`retur_hari`, dibekukan saat terbit); None = surat lama."""
     shps = await db.shipments.find({"order_id": order.get("id"), "status": {"$nin": ["cancelled", "void", "draft"]}},
-                                   {"_id": 0, "id": 1, "shipment_no": 1, "dispatched_at": 1, "created_at": 1, "product_id": 1, "rolls.roll_id": 1}).to_list(None)
+                                   {"_id": 0, "id": 1, "shipment_no": 1, "dispatched_at": 1, "created_at": 1, "product_id": 1, "rolls.roll_id": 1,
+                                    "retur_hari": 1}).to_list(None)
     if not shps:
         return []
     antar: Dict[str, Dict[str, Any]] = {}
@@ -324,15 +325,13 @@ async def tanggal_kiriman(order: Dict[str, Any]) -> List[Dict[str, Any]]:
                                                 {"_id": 0, "shipment_ids": 1, "status": 1, "delivered_at": 1, "departed_at": 1, "pod.received_at": 1}).sort("created_at", 1):
         for sid in x.get("shipment_ids") or []:   # dikirim ulang sesudah gagal: yang terakhir
             antar[sid] = x
-    satu = len({s.get("shipment_no") or s.get("id") for s in shps}) == 1
     out = []
     for s in shps:
         a = antar.get(s.get("id") or "") or {}
-        terima = ((a.get("pod") or {}).get("received_at") or a.get("delivered_at") if a.get("status") in ("delivered", "completed") else "") or (
-            order.get("delivered_at") if satu and not a else "")
+        terima = ((a.get("pod") or {}).get("received_at") or a.get("delivered_at") if a.get("status") in ("delivered", "completed") else "") or order.get("delivered_at")
         tanggal, basis = next(((t, b) for t, b in ((terima, DITERIMA), (a.get("departed_at") or s.get("dispatched_at"), BERANGKAT), (s.get("created_at"), SURAT_JALAN)) if t), ("", ""))
         if tanggal:
-            out.append({"number": s.get("shipment_no", ""), "date": tanggal, "basis": basis, "product_id": s.get("product_id") or "",
+            out.append({"number": s.get("shipment_no", ""), "date": tanggal, "basis": basis, "product_id": s.get("product_id") or "", "hari": s.get("retur_hari"),
                         "roll_ids": [r["roll_id"] for r in s.get("rolls") or [] if r.get("roll_id")]})
     return out
 
@@ -348,15 +347,25 @@ def _kiriman_barang(kiriman: List[Dict[str, Any]], items: Optional[List[Dict[str
     return kena
 
 
-async def customer_reference(order: Dict[str, Any], items: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """LN-083 — tanggal acuan batas customer beserta sumbernya. `items` = barang yang diretur: tanggal kirimannya sendiri; dari beberapa kiriman, yang
-    paling lama (batasnya habis lebih dulu). Tanpa `items` = pesanannya secara umum: kiriman terakhir."""
-    semua = await tanggal_kiriman(order)
+def hari_berlaku(kiriman: Dict[str, Any], kebijakan: int) -> int:
+    """Batas hari satu kiriman: yang tercetak di suratnya mengikat; surat lama tanpa catatan memakai kebijakan sekarang."""
+    return int(kebijakan if kiriman.get("hari") is None else kiriman["hari"])
+
+
+async def customer_reference(order: Dict[str, Any], items: Optional[List[Dict[str, Any]]] = None, window_days: int = 0) -> Dict[str, Any]:
+    """LN-083 — tanggal acuan batas customer, sumbernya, dan harinya (`window_days` = hari kebijakan sekarang, dipakai surat tanpa catatan). `items` =
+    barang yang diretur: kirimannya sendiri; dari beberapa kiriman, yang batasnya habis lebih dulu. Tanpa `items` = pesanannya secara umum: kiriman
+    yang batasnya habis paling akhir."""
+    semua = [{**k, "hari": hari_berlaku(k, window_days)} for k in await tanggal_kiriman(order)]
+    for k in semua:
+        k["deadline"] = compute_deadline(k["date"], k["hari"])
     kena = _kiriman_barang(semua, items)
     if semua:
-        x = min(kena, key=lambda k: k["date"]) if kena else max(semua, key=lambda k: k["date"])
-        return {"type": "shipment", "number": x["number"], "date": x["date"], "basis": x["basis"], "all": semua}
-    return {"type": "order_field", "number": order.get("number", ""), "date": _order_reference_date(order), "basis": "", "all": []}
+        x = min(kena, key=lambda k: k["deadline"]) if kena else max(semua, key=lambda k: k["deadline"])
+        return {"type": "shipment", **{k: x[k] for k in ("number", "date", "basis", "deadline")}, "window_days": x["hari"], "all": semua}
+    date = _order_reference_date(order)
+    return {"type": "order_field", "number": order.get("number", ""), "date": date, "basis": "", "window_days": window_days,
+            "deadline": compute_deadline(date, window_days), "all": []}
 
 
 async def kebijakan_pesanan(order: Dict[str, Any], assume: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -370,9 +379,15 @@ async def kebijakan_pesanan(order: Dict[str, Any], assume: Optional[Dict[str, An
     return policy
 
 
-async def ketentuan_surat_jalan(order: Dict[str, Any]) -> str:
-    """Ketentuan yang tercetak di surat jalan; harinya = batas yang benar-benar dipakai (dulu tertulis 7 hari untuk semua toko)."""
-    hari = int((await kebijakan_pesanan(order)).get("window_days") or 0)
+async def hari_kebijakan(order: Dict[str, Any]) -> int:
+    """Batas hari menurut kebijakan sekarang; dibekukan di surat jalan saat terbit (`shipment_service`, `retur_hari`)."""
+    return int((await kebijakan_pesanan(order)).get("window_days") or 0)
+
+
+async def ketentuan_surat_jalan(order: Dict[str, Any], tercetak: Optional[int] = None) -> str:
+    """Ketentuan yang tercetak di surat jalan (dulu tertulis 7 hari untuk semua toko). `tercetak` = hari yang dibekukan di surat itu: cetak ulangnya
+    sama, dan itulah yang ditagih (`hari_berlaku`)."""
+    hari = await hari_kebijakan(order) if tercetak is None else int(tercetak)
     return ("1) Periksa jumlah, warna, dan kondisi kain saat penerimaan. "
             "2) Barang yang sudah dipotong tidak dapat diklaim/retur. "
             f"3) Klaim/retur maksimal {hari} hari sejak barang diterima disertai surat jalan ini.")
@@ -386,10 +401,11 @@ def _roll_receipt(r: Dict[str, Any]) -> Dict[str, str]:
 
 
 async def batas_per_roll(order: Dict[str, Any], window_days: int) -> Dict[str, Dict[str, Any]]:
-    """{roll: {batas_retur, lewat_batas}} untuk form ajukan retur: tiap roll memakai tanggal kirimannya sendiri."""
+    """{roll: {batas_retur, lewat_batas}} untuk form ajukan retur: tiap roll memakai tanggal dan hari kirimannya sendiri. `window_days` = hari kebijakan
+    sekarang."""
     out: Dict[str, Dict[str, Any]] = {}
     for k in sorted(await tanggal_kiriman(order), key=lambda k: k["date"]):
-        batas = compute_deadline(k["date"], window_days)
+        batas = compute_deadline(k["date"], hari_berlaku(k, window_days))
         out.update({rid: {"batas_retur": batas, "lewat_batas": bool(batas and datetime.now(timezone.utc) > parse_dt(batas))} for rid in k["roll_ids"]})
     return out
 
@@ -453,10 +469,8 @@ async def check_sales_return_eligibility(order: Dict[str, Any],
     assume = await return_assumptions(order.get("entity_id", ""))
     policy = await kebijakan_pesanan(order, assume)
 
-    ref = await customer_reference(order, items)
-    ref_date = ref["date"]
-    window_days = int(policy.get("window_days") or 0)
-    deadline = compute_deadline(ref_date, window_days)
+    ref = await customer_reference(order, items, int(policy.get("window_days") or 0))
+    ref_date, window_days, deadline = ref["date"], ref["window_days"], ref["deadline"]
 
     rolls = await db.inventory_rolls.find(
         {"reserved_ref.type": "sales_order", "reserved_ref.id": order.get("id", "")},
@@ -524,6 +538,7 @@ async def check_sales_return_eligibility(order: Dict[str, Any],
         "reference_date": ref_date,
         "reference_source": {k: ref[k] for k in ("type", "number", "date", "basis")},
         "window_days": window_days,
+        "policy_window_days": int(policy.get("window_days") or 0),
         "deadline": deadline,
         "days_remaining": days_remaining,
         "require_inspection": bool(policy.get("require_inspection", True)),

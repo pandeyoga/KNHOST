@@ -1204,7 +1204,7 @@ E("returns.customer_window_days", group="retur-koreksi", section="retur", type="
   scopes=G, sensitif_baca=False, permission=_RETUR_PERM, risk="medium",
   label="Batas retur pelanggan sejak diterima",   # KF-T2 — ≤ 45 huruf (standar §2.1); satuan "hari" tampil di kartu
   help="Pelanggan boleh mengajukan retur sampai sekian hari sesudah barang diterima toko. Belum ditandai diterima: sesudah "
-       "berangkat. Angka ini juga tercetak di surat jalan. Kebijakan retur per kategori "
+       "berangkat. Angka ini juga tercetak di surat jalan, dan surat yang sudah terbit tetap memakai angkanya sendiri. Kebijakan retur per kategori "
        "atau pelanggan boleh menimpa angka ini.",
   impact="Retur yang diajukan lewat batas ini ditandai terlambat; kebijakan retur baru memakai angka ini sebagai "
          "jendela awal.",

@@ -453,6 +453,9 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[
         query["md_quality_via_sampling"] = {"$exists": True}
     elif check == "no_4point":
         query["inspected_4point"] = {"$ne": True}
+    elif check == "grade_kosong":   # LN-012 — yang perlu diisi gudang atau QC; toko berbatas mutu tidak bisa memakainya
+        from services.stok_pilih_roll import saring_belum_diisi
+        query["$and"] = [*(query.get("$and") or []), await saring_belum_diisi()]
     query = resolve_list_scope("inventory_rolls", query, ctx, owner_entity_id)
     # FIX-1 (K-B1-01) — layar roll WMS (Operasi Gudang › Stok, HP) meminta saringan lokasi kerja (`location_view=1`);
     # pemilih gudang eksplisit (`warehouse_id`) tetap menang. Pemakai lain (rekonsiliasi Finance, R&D) tidak berubah.
@@ -558,7 +561,7 @@ async def list_rolls(
     asal: str = "",
 ) -> Any:
     """Daftar roll fisik (SSOT) dengan filter owner/lot/status/warehouse.
-    UAT 24 Okt (P11.4) — `check`: no_mdq (belum dicek MD Quality) · mdq_sampling · no_4point (belum 4-point).
+    UAT 24 Okt (P11.4) — `check`: no_mdq (belum dicek MD Quality) · mdq_sampling · no_4point (belum 4-point) · grade_kosong.
 
     OPT-IN paginasi: bila ?page/?page_size hadir → envelope {items,total,...};
     kalau tidak → array telanjang (kompatibel mundur)."""
@@ -597,6 +600,7 @@ async def list_rolls(
 
     from services.field_visibility import hidden_for_user
     from services.roll_hold_service import tandai_aksi   # PP-06 — boleh ditahan atau dilepas
+    from services.stok_pilih_roll import tandai_belum_diisi
     tersembunyi = await hidden_for_user(actor)
 
     async def _with_search(qry: Dict[str, Any], text: str) -> Dict[str, Any]:
@@ -609,6 +613,7 @@ async def list_rolls(
                                         sort_field="created_at", sort_dir=-1)
         _enrich(items, pq)
         await tandai_aksi(items)
+        await tandai_belum_diisi(items)
         data = envelope(items, total, page, page_size)
         data["items"] = strip_cost_fields(data["items"], actor.get("role"))
         return data
@@ -625,6 +630,7 @@ async def list_rolls(
     rolls = rolls[:limit]
     _enrich(rolls, (q or "").strip())
     await tandai_aksi(rolls)
+    await tandai_belum_diisi(rolls)
     # FIX-5 (B3b LST-01) — array telanjang tetap (kompatibel), batas TIDAK lagi senyap: `X-Truncated` dari baris ke-(n+1)
     # (murah). Jumlah sungguhan saat terpotong hanya bila diminta (`with_total=1`) — menghitung ratusan ribu roll
     # menambah ±0,3 dtk; layar memakai mode berhalaman (`page`/`page_size`) yang sudah membawa `total`.

@@ -108,6 +108,31 @@ async def test_roll_pilihan_di_bawah_batas_ditolak_tanpa_menyebut_mutunya_ke_sal
     assert [x["id"] for x in r.json()["items"] if x.get("di_bawah_batas")] == [rb], r.text
 
 
+async def test_roll_yang_gradenya_kosong_disebut_belum_diisi(klien, db, d, toko, kepala_admin):
+    """Tetap tidak dianggap memenuhi batas, tetapi sebabnya bukan "mutunya di bawah batas", dan orang gudang bisa menyaring roll-rollnya."""
+    pid = await kain(db, d, "Belum dinilai", "A")
+    await db.products.update_one({"id": pid}, {"$set": {"grade": "A"}})
+    rid = (await db.inventory_rolls.find_one({"product_id": pid}))["id"]
+    await db.inventory_rolls.update_one({"id": rid}, {"$set": {"grade": ""}})
+    so = await so_kini(db, (await buat(klien, d, toko, pid, 50)).json()["id"])
+    t = so["backorders"][0]["mutu_tahan"]
+    assert await dipegang(db, so["id"]) == [] and (t["qty"], t["belum_diisi"]) == (0, 50), t
+    r = await buat(klien, d, toko, pid, 50, purchase_mode="roll", roll_lines=[{"roll_id": rid, "take_qty": 50}])
+    assert r.status_code == 409 and "grade-nya belum diisi" in r.json()["detail"]["message"] and "di bawah batas" not in r.json()["detail"]["message"], r.text
+    for h in (d["h_gdg"], kepala_admin):
+        r = await klien.get("/api/inventory/rolls", headers=h, params={"check": "grade_kosong", "product_id": pid, "page": 1, "page_size": 20})
+        assert r.status_code == 200 and [(x["id"], x["grade_belum_diisi"]) for x in r.json()["items"]] == [(rid, True)], r.text
+
+
+async def test_barang_yang_tidak_memakai_grade_tidak_kena_batas(klien, db, d, toko):
+    pid = await kain(db, d, "Tidak bergrade", "A")   # kode barangnya tidak membawa grade, rollnya juga tidak
+    await db.inventory_rolls.update_many({"product_id": pid}, {"$set": {"grade": ""}})
+    so = await so_kini(db, (await buat(klien, d, toko, pid, 50)).json()["id"])
+    assert so["status"] == "reserved" and not so["backorders"]
+    r = await klien.get("/api/inventory/rolls", headers=d["h_gdg"], params={"check": "grade_kosong", "product_id": pid, "page": 1, "page_size": 20})
+    assert r.json()["items"] == []
+
+
 async def test_pesanan_ditambah_tidak_mengambil_yang_di_bawah_batas(klien, db, d, toko):
     from services import so_override_service as mesin
     pid = await kain(db, d, "Ditambah", "AB")

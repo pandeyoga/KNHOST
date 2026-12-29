@@ -107,7 +107,7 @@ async def isi_form(order: Dict[str, Any], ctx: EntityContext) -> Dict[str, Any]:
     kebijakan = await _kebijakan(order)
     rolls, lepas = _bisa_diretur(await returnable(order["id"]))
     from services.return_policy_service import batas_per_roll
-    batas = await batas_per_roll(order, int(kebijakan.get("window_days") or 0))   # C43 — diterima bertahap: tiap roll batasnya sendiri
+    batas = await batas_per_roll(order, int(kebijakan.get("policy_window_days") or 0))   # C43 — diterima bertahap: tiap roll batasnya sendiri
     lewat = not kebijakan.get("within_window") or bool(kebijakan.get("blocked"))
     return {
         "order": {k: order.get(k) for k in ("id", "number", "customer_id", "customer_name", "entity_id", "created_at")},

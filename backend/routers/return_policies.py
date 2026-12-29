@@ -97,6 +97,7 @@ async def sales_return_eligibility(
     order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, tidak_ada="Pesanan tidak ditemukan")
     ret = await db.sales_returns.find_one({"id": return_id, "order_id": order["id"]}, {"_id": 0}) if return_id else None
     hasil = await rps.check_sales_return_eligibility(order, return_type=return_type, hangtag_missing=hangtag_missing,
+                                                     on_date=(ret or {}).get("submitted_at") or (ret or {}).get("created_at"),
                                                      cut_by_customer=cut_by_customer,
                                                      replacement_proof=replacement_proof, items=(ret or {}).get("items"))
     return rps.pakai_yang_tersimpan(hasil, ret) if ret else hasil

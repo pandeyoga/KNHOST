@@ -14,7 +14,7 @@ import MakloonLockBadge from "./MakloonLockBadge";
 import PilihRoll from "./PilihRoll";
 import RollCheckChips from "./RollCheckChips";
 import { useSites } from "./SiteSelect";
-import { DI_BAWAH_BATAS } from "../utils/batasMutu";
+import { DI_BAWAH_BATAS, GRADE_KOSONG } from "../utils/batasMutu";
 
 /** K-7 — umur roll (hari) sejak diterima; null bila tanggal tidak ada. */
 const rollAgeDays = (iso) => { if (!iso) return null; const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000); return Number.isFinite(d) && d >= 0 ? d : null; };
@@ -144,7 +144,7 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
                   const umur = rollAgeDays(r.created_at);
                   return (
                     <li key={r.id} data-testid={`roll-row-${r.id}`}>
-                      <button type="button" role="checkbox" aria-checked={on} disabled={!!r.di_bawah_batas} onClick={() => toggle(r)} data-testid={`roll-toggle-${r.id}`}
+                      <button type="button" role="checkbox" aria-checked={on} disabled={!!r.di_bawah_batas || !!r.grade_belum_diisi} onClick={() => toggle(r)} data-testid={`roll-toggle-${r.id}`}
                         className={`flex min-h-touch w-full items-start gap-3 px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60 ${on ? "bg-kn-info-soft" : "hover:bg-kn-app"}`}>
                         <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${on ? "border-kn-action bg-kn-action text-white" : "border-kn-divider-strong bg-kn-surface"}`}>
                           {on && <Check size={14} />}
@@ -160,7 +160,7 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
                           </span>
                           <span className="block">{r.warehouse_name}{ownerVisible && (
                             <span data-testid={`roll-badge-${r.is_cross_entity ? "cross" : "own"}-${r.id}`} className={r.is_cross_entity ? "text-kn-warning-text" : ""}> · {r.owner_entity_name}{r.is_cross_entity ? " · transfer" : ""}</span>)}</span>
-                          {r.di_bawah_batas && <span data-testid={`roll-batas-${r.id}`} className="block font-semibold text-kn-warning-text">{DI_BAWAH_BATAS}</span>}
+                          {(r.di_bawah_batas || r.grade_belum_diisi) && <span data-testid={`roll-batas-${r.id}`} className="block font-semibold text-kn-warning-text">{r.di_bawah_batas ? DI_BAWAH_BATAS : GRADE_KOSONG}</span>}
                           <span className="flex flex-wrap items-center gap-1">
                             <RollCheckChips roll={r} testId={`roll-check-${r.id}`} />
                             <MakloonLockBadge roll={r} unit={satuan} />

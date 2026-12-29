@@ -220,7 +220,8 @@ def _classify_one(
         "unit": prod.get("base_unit", "meter"),
         "requested_qty": round(float(qty), 2),
         "own_available": round(own_available, 2),
-        "mutu_tahan_qty": round(float(own.get("mutu_tahan") or 0), 2) if own_available + EPS < float(qty) else 0.0,
+        **{k: round(float(own.get(asal) or 0), 2) if own_available + EPS < float(qty) else 0.0
+           for k, asal in (("mutu_tahan_qty", "mutu_tahan"), ("belum_diisi_qty", "belum_diisi"))},
         "own_incoming": round(own_incoming, 2),
         "own_atp": own_atp,
         "other_entity_available": round(other_available_total, 2),
@@ -274,9 +275,9 @@ async def _kurangi_di_bawah_batas(supply: Dict[str, Any], product_ids: List[str]
     minimum = await minimum_toko(customer_id)
     for pid in dict.fromkeys(product_ids) if minimum else ():
         ent = (supply.get(pid) or {}).get(entity_id)
-        n = await roll_service.mutu_tertahan(pid, entity_id, "", customer_id, minimum) if ent else 0.0
-        if n > EPS:
-            ent["available"], ent["mutu_tahan"] = round(max(0.0, float(ent.get("available") or 0) - n), 2), n
+        n, kosong = await roll_service.mutu_tertahan(pid, entity_id, "", customer_id, minimum) if ent else (0.0, 0.0)
+        if n + kosong > EPS:
+            ent.update(available=round(max(0.0, float(ent.get("available") or 0) - n - kosong), 2), mutu_tahan=n, belum_diisi=kosong)
 
 
 async def classify_lines(items: List[Dict[str, Any]], entity_id: str, customer_id: str = "") -> Dict[str, Any]:
