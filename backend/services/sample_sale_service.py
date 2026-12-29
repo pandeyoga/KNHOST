@@ -538,7 +538,7 @@ async def _tuntaskan_potong(task: Dict[str, Any], n: Dict[str, Any]) -> Dict[str
                            "updated_at": now_iso()}}], projection={"_id": 0, "id": 1}):
             raise _niat.belum_berubah(HTTPException(status_code=409, detail=(
                 "Roll baru saja dipakai proses lain / panjang bebasnya sudah dipesan pesanan lain — pindai ulang.")))
-    await apply_remnant_rule(roll["id"], roll["product_id"], roll.get("owner_entity_id") or "")
+    await apply_remnant_rule(roll["id"], roll["product_id"], roll.get("owner_entity_id") or "", actor.get("name") or "")
     child = await lahirkan_potongan(child, roll, tanda["basis"])   # P-1: potongan lahir TANPA tag
     await catat_mutasi({
         "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],

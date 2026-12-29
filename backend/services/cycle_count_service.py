@@ -107,8 +107,9 @@ async def complete(session_id: str, actor_name: str, scope_ids: List[str]) -> Di
             continue
         roll = rolls_by_id.get(tag.get("roll_id"))
         wh = wh_names.get((roll or {}).get("warehouse_id")) or {}
-        extra_items.append({"epc": epc, "kind": "misplaced", "roll_no": (roll or {}).get("roll_no"),
-                            "sku": tag.get("sku"), "note": f"Terdaftar di {wh.get('name', 'gudang lain')} — salah lokasi"})
+        di_sini = (roll or {}).get("warehouse_id") == sess["warehouse_id"]      # PP-18 (PG-324) — milik PT di luar lingkup, atau masuk sesudah sesi dibuka
+        extra_items.append({"epc": epc, "kind": "other_scope" if di_sini else "misplaced", "roll_no": (roll or {}).get("roll_no"), "sku": tag.get("sku"),
+                            "note": "Memang di gudang ini, di luar daftar yang dihitung" if di_sini else f"Terdaftar di {wh.get('name', 'gudang lain')} — salah lokasi"})
     found = len(expected) - len(missing)
     # RF-17 — metrik terpisah; akurasi count = ditemukan / (eligible + extra): 100% hanya bila SEMUA roll fisik
     # ber-tag, terbaca, dan tidak ada EPC asing/salah lokasi.

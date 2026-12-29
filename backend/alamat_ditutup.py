@@ -35,6 +35,8 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/approval-rules", "PATCH /api/approval-rules/{rule_id}", "DELETE /api/approval-rules/{rule_id}",),
     "Harga jual sekarang diganti di Harga per PT, untuk satu PT atau semua PT. Harga di pesanan yang sudah ada diubah lewat Ubah pesanan.": (
         "POST /api/config/impact-preview", "POST /api/config/impact-apply",),
+    "Sekarang lewat Lepas semua roll, dengan alasan; pesanannya tetap ada sebagai Pending. Kalau memang tidak jadi, tekan Batal.": (
+        "POST /api/sales-orders/{order_id}/release-reservation",),
     "Hak akses peran sekarang diubah di layar Peran & Hak Akses.": (
         "PUT /api/permissions",),
     "Harga pokok roll sekarang diisi Keuangan di Buku Besar, tab Harga Pokok Stok.": (
@@ -71,6 +73,8 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/stock/hold", "POST /api/stock/hold/{hold_id}/release",),
     "Kain yang dikerjakan sekarang lewat dokumen Perbaikan atau perintah kerja produksi.": (
         "POST /api/stock/wip/start", "POST /api/stock/wip/{wip_id}/complete",),
+    "Opname sekarang dihitung per roll: pilih bagian gudangnya, lalu pindai rollnya satu per satu.": (   # PP-18, A03
+        "POST /api/cycle-count/sessions/{session_id}/items", "PATCH /api/cycle-count/sessions/{session_id}/items/{item_id}",),
     "Celup ulang sekarang lewat dokumen Perbaikan. Bila hasilnya menjadi barang lain, lewat order makloon.": (   # PP-06, A24
         "POST /api/lots/{lot_id}/rework",),
     "Barang antar-PT dijual lewat transaksi di menu Antar-PT, atau diminta sales lewat Permintaan Internal.": (

@@ -283,6 +283,8 @@ STATIK=(
   "guard:harga_roll (INV-HPP-ROLL-02, panjang roll berubah hanya bila harga yang dibaca masih sama)|python scripts/guardrails/verify_harga_roll.py"
   "guard:menu_gudang SELF-TEST (19 kasus)|python scripts/guardrails/verify_menu_gudang.py --self-test"
   "guard:menu_gudang (INV-GUDANG-MENU-01, menu gudang menurut gudang · harga pokok lewat satu pintu)|python scripts/guardrails/verify_menu_gudang.py"
+  "guard:susunan_gudang SELF-TEST (18 kasus)|python scripts/guardrails/verify_susunan_gudang.py --self-test"
+  "guard:susunan_gudang (INV-RAK-01, susunan gudang tidak saling menimpa · Lokasi Rak satu bentuk)|python scripts/guardrails/verify_susunan_gudang.py"
   # Des 2026 (unit U1) — layar memakai komponen baku (docs/gelombang-besar/KOMPONEN.md): tabel, isian, pop-up, tombol
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"
@@ -401,7 +403,9 @@ STATIK=(
   "guard:pesanan_ke_gudang (INV-KE-GUDANG-01, lepas ke gudang + terima pindah + saldo satu pintu)|python scripts/guardrails/verify_pesanan_ke_gudang.py"
   # C5 (catatan pemilik 28 Des 2026) — INV-SYARAT-KIRIM-01. Tugas gudang atau surat jalan yang lahir tanpa `services/syarat_kirim.py`
   # (CBD lunas, DP masuk, tidak menunggak) = MERAH, di jalur mana pun.
-  "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 19 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
+  "guard:jalan_pesanan SELF-TEST (bukti-merah dua arah, 11 kasus)|python scripts/guardrails/verify_jalan_pesanan.py --self-test"
+  "guard:jalan_pesanan (INV-JALAN-PESANAN-01, tiap keadaan pesanan punya jalan maju dan jalan batal)|python scripts/guardrails/verify_jalan_pesanan.py"
+  "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 22 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
   "guard:syarat_kirim (INV-SYARAT-KIRIM-01, syarat bayar sebelum tugas gudang dan surat jalan)|python scripts/guardrails/verify_syarat_kirim.py"
   # PP-08/PP-09 — INV-HARGA-JUAL-01. Harga jual yang ditulis di luar pintunya, urutan harga kedua, atau pengganti harga yang menulis pesanan = MERAH.
   "guard:harga_jual SELF-TEST (bukti-merah dua arah, 12 kasus)|python scripts/guardrails/verify_harga_jual.py --self-test"
@@ -454,6 +458,8 @@ STATIK=(
   "guard:hak_roll (INV-JANJI-01, roll bebas menghormati janji ke pesanan)|python scripts/guardrails/verify_hak_roll.py"
   "guard:pemegang_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_pemegang_roll.py --self-test"
   "guard:pemegang_roll (INV-PEMEGANG-01, satu roll satu pemegang)|python scripts/guardrails/verify_pemegang_roll.py"
+  "guard:mutu_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_mutu_roll.py --self-test"
+  "guard:mutu_roll (INV-MUTU-ROLL-01, mutu roll lewat satu pintu)|python scripts/guardrails/verify_mutu_roll.py"
   # FASE P5 — baseline UX (loading/empty/chart) akhirnya jadi GATE. Sebelum ini
   # `ux_audit.py` hanya dijalankan manual, tak punya `--self-test`, dan angkanya tak
   # pernah dibuktikan: dari 22 "ERROR" yang dilaporkannya, 17 ternyata TUDUHAN PALSU

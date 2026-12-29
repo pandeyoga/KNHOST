@@ -1,4 +1,4 @@
-/** Roll fisik yang bin-nya sudah tidak ada di data gudang. Membetulkan alamat wajib beralasan dan tercatat. */
+/** Roll fisik yang raknya sudah tidak ada di data gudang. Membetulkan alamat wajib beralasan dan tercatat. */
 import { useEffect, useState } from "react";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
@@ -12,12 +12,13 @@ import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import { q } from "./locUtils";
 
-export default function OrphanPanel({ whId, binOptions, onChanged }) {
+export default function OrphanPanel({ whId, binOptions, segar = 0, onChanged }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState(null);
   const [edit, setEdit] = useState(null);
   const load = () => { setErr(null); return axios.get(`${API}/warehouses/${whId}/orphans`).then((r) => setRows(r.data.rolls)).catch(setErr); };
   useEffect(() => { if (whId) { setRows(null); load(); } }, [whId]); // eslint-disable-line
+  useEffect(() => { if (segar && rows) load(); }, [segar]); // eslint-disable-line
   return (
     <div className="space-y-2">
       <ListToolbar testId="lp-orphan-bar" count={rows ? `${formatQty(rows.length)} roll` : ""}>
@@ -54,9 +55,9 @@ function BetulkanAlamat({ roll, binOptions, onClose, onDone }) {
     <FormModal open onClose={onClose} size="sm" testId={`lp-orphan-form-${roll.id}`} title={`Betulkan alamat ${roll.roll_no}`}
       subtitle={`Alamat lama ${roll.bin_id}`} onSubmit={submit} submitLabel="Simpan alamat" submitDisabled={reason.trim().length < 5} busy={busy} error={err}>
       <div className="space-y-3 text-fs-13">
-        <label className="block"><span className="field-label">Bin baru</span>
+        <label className="block"><span className="field-label">Rak baru</span>
           <KNSelect data-testid={`lp-orphan-bin-${roll.id}`} value={bin} onValueChange={setBin} className="field w-full" searchable
-            options={[{ value: "", label: "Kosongkan, kembali ke antrean penempatan" }, ...binOptions]} />
+            options={[{ value: "", label: "Kosongkan, jadi belum punya rak" }, ...binOptions]} />
         </label>
         <label className="block"><span className="field-label">Alasan (hasil cek di gudang)</span>
           <input value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`lp-orphan-reason-${roll.id}`} className="field w-full" />

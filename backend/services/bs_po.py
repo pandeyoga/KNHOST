@@ -19,7 +19,8 @@ Penerimaan barang (GRN, `goods_receipt_close_service`):
                      Tidak pernah melempar (galat dicatat di log; roll yang tertinggal tampil di Stok BS).
 QC kedatangan PO (`qc_service.process_qc_decision`):
   `gerbang_qc`       terima ber-grade BS (grade terima atau grade per roll) pada tugas ber-PO → izin `bs.approve` +
-                     alasan, selain itu 403 `BS_PO_PERLU_PERSETUJUAN` — sebelum tulisan apa pun. Tolak (rusak / retur)
+                     alasan, selain itu 403 `BS_PO_PERLU_PERSETUJUAN` — sebelum tulisan apa pun. PP-17: roll yang dihitung BS
+                     sama gerbangnya, grade apa pun yang dipilih saat menerimanya. Tolak (rusak / retur)
                      tidak terkena gerbang.
   `gerbang_spk`      gerbang yang sama untuk penutupan SPK penerimaan (`inspection_service.finish`), sebelum tulisan
                      apa pun. Alasannya hanya catatan pengguna — bukan teks keputusan otomatis "SPK …: Diterima…" yang
@@ -47,6 +48,8 @@ KEPUTUSAN = ("klaim", "terima")
 DETAIL = "{k} roll BS dari pemasok ({nomor}) — bawaan diklaim ke pemasok; terima sebagai BS butuh persetujuan."
 PESAN_QC = ("Ada roll BS, dan roll BS dari pemasok diklaim, bukan diterima. Tolak roll BS itu, atau minta Manajer yang "
             "memutuskan bila tetap mau diterima sebagai BS.")
+PESAN_DIHITUNG_BS = ("{nomor} dihitung BS waktu datang, dan roll BS dari pemasok diklaim, bukan diterima. Tolak roll itu, atau minta Manajer yang "
+                     "memutuskan bila ternyata bukan BS.")
 ALASAN_KARANTINA = "BS diklaim ke pemasok — menunggu retur"
 
 
@@ -158,17 +161,34 @@ async def sesudah_posting(grn: Dict[str, Any], lines: List[Dict[str, Any]], acto
 
 
 # ── QC kedatangan PO ─────────────────────────────────────────────────────────────────────────────────────────────────
+async def _dihitung_bs(roll: Dict[str, Any]) -> bool:
+    """Roll ini dihitung BS waktu datang: gradenya masih BS, atau pernah BS dan yang menggantinya tidak berwenang memutus barang BS."""
+    from dependencies import has_permission
+    if bs_nilai.adalah_bs(roll.get("grade")):
+        return True
+    for h in roll.get("grade_history") or []:
+        if bs_nilai.adalah_bs(h.get("grade_before")) and not bs_nilai.adalah_bs(h.get("grade_after")):
+            orang = await db.users.find_one({"id": h.get("changed_by_id") or ""}, {"_id": 0, "hashed_password": 0, "password": 0})
+            if not orang or not await has_permission(orang, "bs", "approve"):
+                return True
+    return False
+
+
 async def gerbang_qc(task: Dict[str, Any], *, accept_qty: float, accept_grade: Any,
-                     roll_grades: Optional[Dict[str, Any]], alasan: Any, actor: Dict[str, Any]) -> bool:
+                     roll_grades: Optional[Dict[str, Any]], alasan: Any, actor: Dict[str, Any],
+                     rolls: Optional[List[Dict[str, Any]]] = None) -> bool:
     """Gerbang keputusan QC (sebelum tulisan apa pun). True = tugas ber-PO menerima grade BS dan aktor berizin (sesudah
-    keputusan: `tandai_qc`); False = gerbang tidak berlaku."""
+    keputusan: `tandai_qc`); False = gerbang tidak berlaku. `rolls` = roll yang diterima, dengan grade hitungannya."""
     from dependencies import has_permission
     if not task.get("po_id") or float(accept_qty or 0) <= 0.01:
         return False
-    if not any(bs_nilai.adalah_bs(g) for g in [accept_grade, *(roll_grades or {}).values()]):
+    dihitung = [r.get("roll_no") or r["id"] for r in rolls or [] if await _dihitung_bs(r)]
+    if not dihitung and not any(bs_nilai.adalah_bs(g) for g in [accept_grade, *(roll_grades or {}).values()]):
         return False
     if not await has_permission(actor or {}, "bs", "approve"):
-        raise HTTPException(status_code=403, detail={"code": "BS_PO_PERLU_PERSETUJUAN", "message": PESAN_QC})
+        jadi_lain = [r for r in rolls or [] if (r.get("roll_no") or r["id"]) in dihitung and not bs_nilai.adalah_bs((roll_grades or {}).get(r["id"]))]
+        raise HTTPException(status_code=403, detail={"code": "BS_PO_PERLU_PERSETUJUAN", "message": (
+            PESAN_DIHITUNG_BS.format(nomor=", ".join(sorted(r.get("roll_no") or r["id"] for r in jadi_lain)[:10])) if jadi_lain else PESAN_QC)})
     _alasan(alasan)
     return True
 
@@ -190,9 +210,9 @@ async def gerbang_spk(doc: Dict[str, Any], keputusan: str, catatan: Any, rejecte
     if keputusan == "terima_sebagian":
         tolak |= set(rejected_roll_ids or [])
     terima = [r for r in await get_quarantine_rolls(task["id"]) if r["id"] not in tolak]
-    await gerbang_qc(task, accept_qty=sum(float(r.get("length_remaining") or 0) for r in terima), accept_grade="A",
+    await gerbang_qc(task, accept_qty=sum(float(r.get("length_remaining") or 0) for r in terima), accept_grade="",
                      roll_grades={r["id"]: (baris.get(r["id"]) or {}).get("grade_after") or r.get("grade") or "A"
-                                  for r in terima}, alasan=catatan, actor=actor)
+                                  for r in terima}, alasan=catatan, actor=actor, rolls=terima)
 
 
 async def tandai_qc(task: Dict[str, Any], roll_ids: List[str], actor: Dict[str, Any], alasan: str) -> None:

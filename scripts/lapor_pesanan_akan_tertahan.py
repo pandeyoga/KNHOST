@@ -6,6 +6,10 @@
     python scripts/lapor_pesanan_akan_tertahan.py --semua            # juga yang hari ini memang sudah tertahan
     python scripts/lapor_pesanan_akan_tertahan.py --csv daftar.csv   # sekaligus disimpan sebagai berkas
 
+Tiga bagian, terpisah: (1) dibayar GIRO yang belum cair, tertahan lagi sampai cair (PP-28, keputusan pemilik C19); (2) menunggak atau belum bayar;
+(3) hanya sebagai bahan keputusan, TIDAK tertahan: yang akan ikut tertahan bila sakelar "Tagihan bergiro tetap telat sampai cair" dinyalakan.
+Yang barangnya sudah berangkat semua tidak disebut.
+
 Isinya: nomor, pelanggan, PT, sebabnya, telat berapa hari, dan sudah di gudang atau belum, supaya Finance bisa menagih atau menyiapkan izinnya
 lebih dulu. Dijalankan dengan kode versi BARU terhadap basis data yang masih dipakai versi lama (`MONGO_URL`, `DB_NAME`; cukup akun baca).
 Penilaiannya fungsi yang sama dengan pintunya (`dispatch_payment_gate.evaluate`, `credit_gate.evaluate`); saldonya dihitung dari dokumen tanpa
@@ -24,6 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
 KOLOM = ("nomor", "pelanggan", "pt", "sebab", "telat_hari", "di_gudang", "jalan_keluar", "baru")
+GIRO, TUNGGAK, ANDAI = "giro", "tunggak", "andai"
+BAGIAN = {GIRO: "Dibayar giro yang belum cair: tertahan sampai gironya cair, atau diizinkan dengan alasan",
+          TUNGGAK: "Menunggak atau belum dibayar",
+          ANDAI: "Tidak tertahan. Akan ikut tertahan bila sakelar \"Tagihan bergiro tetap telat sampai cair\" dinyalakan"}
 JUDUL = {"nomor": "Nomor", "pelanggan": "Pelanggan", "pt": "PT", "sebab": "Sebabnya", "telat_hari": "Telat (hari)", "di_gudang": "Di gudang",
          "jalan_keluar": "Jalan keluarnya", "baru": "Baru"}
 DI_GUDANG = {"confirmed": "sudah", "partially_picked": "sudah, sebagian diambil", "picked": "sudah, siap dikirim", "partially_shipped": "sudah, sebagian terkirim"}
@@ -42,7 +50,7 @@ def tolak_tulisan(koleksi: Any) -> None:
 
 
 async def lapor(pt: str = "", semua: bool = False) -> List[Dict[str, Any]]:
-    """Baris menurut `KOLOM`, yang paling lama telat dulu. `semua=False`: hanya yang hari ini belum tertahan."""
+    """Baris menurut `KOLOM` + `bagian` (`BAGIAN`), yang paling lama telat dulu. `semua=False`: hanya yang hari ini belum tertahan."""
     from db import db
     from services import credit_gate as cg
     from services import customer_balance_service as cbs
@@ -53,6 +61,7 @@ async def lapor(pt: str = "", semua: bool = False) -> List[Dict[str, Any]]:
     q: Dict[str, Any] = {"status": {"$in": [*(PRE_FULFILL - {"draft"}), *DI_GUDANG]}, "order_type": {"$ne": "sample"}, **({"entity_id": pt} if pt else {})}
     nama_pt = {e["id"]: entity_short(e) async for e in db.business_entities.find({}, {"_id": 0})}
     saldo: Dict[tuple, Dict[str, Any]] = {}
+    TAHAN = (cg.TAHAN, cg.TOLAK)
     cache: Dict[str, Any] = {}
     out = []
     for so in await db.sales_orders.find(q, {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None):
@@ -60,26 +69,32 @@ async def lapor(pt: str = "", semua: bool = False) -> List[Dict[str, Any]]:
         pasangan = (so.get("customer_id") or "", so.get("entity_id") or "")
         if pasangan not in saldo:
             saldo[pasangan] = cbs.with_days(await cbs.compute(*pasangan)) or {}
-        bayar = (await dpg.evaluate(so, cache))["blocked"]
-        kredit = await cg.evaluate(customer_id=pasangan[0], entity_id=pasangan[1], checkpoint=cg.LEPAS_GUDANG if belum else cg.SURAT_JALAN, order=so,
-                                   saldo=saldo[pasangan])
-        alasan = [r["code"] for r in kredit["reasons"] if r["result"] in (cg.TAHAN, cg.TOLAK)] if kredit["result"] in (cg.TAHAN, cg.TOLAK) else []
+        st = await dpg.evaluate(so, cache)
+        bayar, giro = st["blocked"], bool(st["blocked"] and st["shortfall"] <= st["paid_giro_pending"] + dpg.EPS)   # PP-28 (C19) — tertahan hanya karena gironya belum cair
+        tanya = {"customer_id": pasangan[0], "entity_id": pasangan[1], "checkpoint": cg.LEPAS_GUDANG if belum else cg.SURAT_JALAN, "order": so,
+                 "saldo": saldo[pasangan]}
+        kredit = await cg.evaluate(**tanya)
+        alasan = [r["code"] for r in kredit["reasons"] if r["result"] in TAHAN] if kredit["result"] in TAHAN else []
         if so.get("credit_hold") and not alasan:
             alasan = [r.get("code") for r in (so.get("credit_hold_info") or {}).get("reasons") or []] or [KREDIT]
+        bagian = GIRO if giro and not alasan else TUNGGAK
         if not bayar and not alasan:
-            continue
+            kredit = await cg.evaluate(**tanya, giro_telat=True) if saldo[pasangan].get("giro_outstanding") else kredit
+            if kredit["result"] not in TAHAN:
+                continue
+            alasan, bagian = [r["code"] for r in kredit["reasons"] if r["result"] in TAHAN], ANDAI
         # Hari ini: pesanan CBD/DP biasa sudah menunggu bayar sebelum ke gudang, dan surat jalannya sudah ditahan; pesanan khusus langsung disiapkan.
-        baru = bool(alasan and not so.get("credit_hold")) or bool(bayar and belum and so.get("source_special_order_id"))
+        baru = bool(alasan and not so.get("credit_hold")) or bool(bayar and belum and so.get("source_special_order_id")) or giro
         if not baru and not semua:
             continue
-        jalan = (["pesanan ini dibayar, atau izin kirim tanpa lunas"] if bayar else []) + (
-            ["blokirnya dibuka"] if "BLOKIR_MANUAL" in alasan else ["tagihan telatnya dibayar, atau izin kredit"] if alasan else [])
+        jalan = (["gironya cair, atau izin kirim tanpa lunas" if giro else "pesanan ini dibayar, atau izin kirim tanpa lunas"] if bayar else []) + (
+            ["blokirnya dibuka"] if "BLOKIR_MANUAL" in alasan else ["gironya cair, atau izin kredit" if bagian == ANDAI else "tagihan telatnya dibayar, atau izin kredit"] if alasan else [])
         out.append({"nomor": so.get("number") or so["id"], "pelanggan": so.get("customer_name") or "", "pt": nama_pt.get(pasangan[1], pasangan[1]),
-                    "sebab": ", ".join(([SEBAB[BAYAR]] if bayar else []) + [SEBAB.get(k, SEBAB[KREDIT]) for k in alasan]),
+                    "sebab": ", ".join((["Giro belum cair" if giro else SEBAB[BAYAR]] if bayar else []) + [SEBAB.get(k, SEBAB[KREDIT]) for k in alasan]),
                     "telat_hari": kredit["overdue"].get("days", 0) if "TELAT" in alasan else 0,
                     "di_gudang": "belum, menunggu barang" if so["status"] == "waiting_stock" else "belum" if belum else DI_GUDANG[so["status"]],
-                    "jalan_keluar": "; ".join(jalan), "baru": "ya" if baru else "tidak"})
-    return sorted(out, key=lambda r: (r["baru"] != "ya", -r["telat_hari"], r["pt"], r["pelanggan"], r["nomor"]))
+                    "jalan_keluar": "; ".join(jalan), "baru": "ya" if baru else "tidak", "bagian": bagian})
+    return sorted(out, key=lambda r: (list(BAGIAN).index(r["bagian"]), r["baru"] != "ya", -r["telat_hari"], r["pt"], r["pelanggan"], r["nomor"]))
 
 
 async def jalankan(argv=None) -> int:
@@ -94,13 +109,16 @@ async def jalankan(argv=None) -> int:
     if a.csv:
         with open(a.csv, "w", encoding="utf-8-sig", newline="") as f:
             w = csv.writer(f)
-            w.writerow([JUDUL[k] for k in KOLOM])
-            w.writerows([[r[k] for k in KOLOM] for r in rows])
-    lebar = {k: max(len(JUDUL[k]), *(len(str(r[k])) for r in rows)) if rows else len(JUDUL[k]) for k in KOLOM}
-    for r in [JUDUL, *rows]:
-        print("  ".join(str(r[k]).ljust(lebar[k]) for k in KOLOM).rstrip())
-    di = sum(r["di_gudang"].startswith("sudah") for r in rows)
-    print(f"\n{len(rows)} pesanan, {len({r['pelanggan'] for r in rows})} pelanggan · belum di gudang {len(rows) - di} · sudah di gudang {di}. Tidak ada yang ditulis.")
+            w.writerow(["Bagian", *(JUDUL[k] for k in KOLOM)])
+            w.writerows([[BAGIAN[r["bagian"]], *(r[k] for k in KOLOM)] for r in rows])
+    for bagian, judul in BAGIAN.items():
+        isi = [r for r in rows if r["bagian"] == bagian]
+        di = sum(r["di_gudang"].startswith("sudah") for r in isi)
+        print(f"\n== {judul}\n   {len(isi)} pesanan, {len({r['pelanggan'] for r in isi})} pelanggan · belum di gudang {len(isi) - di} · sudah di gudang {di}")
+        lebar = {k: max(len(JUDUL[k]), *(len(str(r[k])) for r in isi)) if isi else 0 for k in KOLOM}
+        for r in [JUDUL, *isi] if isi else ():
+            print("  ".join(str(r[k]).ljust(lebar[k]) for k in KOLOM).rstrip())
+    print("\nTidak ada yang ditulis.")
     return 0
 
 

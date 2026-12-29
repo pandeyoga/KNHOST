@@ -12,9 +12,9 @@ import pytest
 from core_utils import now_iso
 
 p2 = import_module("test_GB_G3-A_p2_opname")
-op, barang = p2.op, p2.barang   # fixture yang sama: satu gudang, tiga PT, satu roll 50 m per PT
+op, barang, persetujuan_lama = p2.op, p2.barang, p2.persetujuan_lama   # fixture yang sama: satu gudang, tiga PT, satu roll 50 m per PT
 KSC, KANDA, CST, PTS, WH, BIN = p2.KSC, p2.KANDA, p2.CST, p2.PTS, p2.WH, p2.BIN
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("persetujuan_lama")]
 FISIK = {KSC: 48, KANDA: 44, CST: 47}
 SETUJU = {"reason": "Selisih opname bulanan"}
 
@@ -51,6 +51,14 @@ async def _terhenti_di_ksc(klien, db, op, barang, monkeypatch) -> str:
     s = await _baca(db, sid)
     assert [(_pada(s, e).get("adjustment") or {}).get("status") for e in (KANDA, KSC, CST)] == ["applied", "proses", None]
     return sid
+
+
+async def _sisanya_per_roll(klien, op, barang: dict, sid: str, ukur: dict) -> None:
+    """PP-18 (A03) — opname lama per barang yang dibuka kembali dilanjutkan per roll di sesi yang sama."""
+    await p2._ok(await klien.post(_url(sid, "roll-scope"), headers=op["petugas"], json={"node_id": ""}))
+    for pt, n in ukur.items():
+        await p2._ok(await klien.post(_url(sid, "roll-scans"), headers=op["petugas"], json={"code": barang["no"][pt], "bin_id": BIN, "measured_qty": n}))
+    await p2._ok(await klien.post(_url(sid, "submit"), headers=op["petugas"], json={}))
 
 
 async def _stok_bergerak(db, barang: dict, pt: str, jadi: float) -> None:
@@ -166,23 +174,20 @@ async def test_terhenti_lalu_stok_bergerak_dihitung_ulang(klien, db, op, barang,
     assert [_pada(j, e)["status"] for e in (KANDA, KSC, CST)] == ["counted", "counted", "pending"]
     assert (_pada(j, CST)["expected_qty"], _pada(j, CST)["actual_qty"]) == (40, None)
     assert _pada(j, KANDA)["adjustment"]["status"] == "applied" and _pada(j, KSC)["adjustment"]["status"] == "proses"
-    # baris yang stoknya sudah disesuaikan tidak bisa diubah lagi, yang belum bisa
-    for pt in (KANDA, KSC):
-        r = await klien.patch(_url(sid, f"items/{_pada(j, pt)['id']}"), headers=op["petugas"], json={"actual_qty": 10})
-        assert r.status_code == 409 and "sudah disesuaikan" in r.text, r.text[:300]
-    await p2._ok(await klien.patch(_url(sid, f"items/{_pada(j, CST)['id']}"), headers=op["petugas"], json={"actual_qty": 38}))
-    await p2._ok(await klien.post(_url(sid, "submit"), headers=op["petugas"], json={}))
-    j = await p2._ok(await klien.post(_url(sid, "approve"), headers=op["kepala"], json=SETUJU))
-    assert j["status"] == "approved" and all(i["adjustment"]["status"] == "applied" for i in j["items"]), j.get("exceptions")
+    # PP-18 (A03) — cara per barang sudah ditutup: sisanya dihitung per roll di sesi yang sama; yang stoknya sudah disesuaikan tetap di hasilnya
+    r = await klien.patch(_url(sid, f"items/{_pada(j, CST)['id']}"), headers=op["petugas"], json={"actual_qty": 38})
+    assert r.status_code == 410 and "per roll" in r.text, r.text[:300]
+    await _sisanya_per_roll(klien, op, barang, sid, {KSC: 48, KANDA: 44, CST: 38})
+    s = await _baca(db, sid)
+    assert {i["owner_entity_id"] for i in s["items"]} == {KSC, KANDA} and [i["owner_entity_id"] for i in s["items_lama"]] == [CST]
+    await p2._ok(await klien.post(_url(sid, "approve"), headers=op["kepala"], json=SETUJU))
+    s = await _baca(db, sid)
+    assert s["status"] == "approved" and all(i["adjustment"]["status"] == "applied" for i in s["items"]), s.get("roll_exceptions")
     await _akhir(db, barang, {KSC: 48, KANDA: 44, CST: 38}, {KSC: 50, KANDA: 50, CST: 40})
 
 
 async def test_pesan_menyebut_kode_rak(klien, db, op, barang):
-    sid = (await p2._ok(await klien.post("/api/cycle-count/sessions", headers=op["petugas"], json={"warehouse_id": WH, "name": "Per rak"})))["id"]
-    b = (await p2._ok(await klien.post(_url(sid, "items"), headers=op["petugas"],
-                                       json={"product_id": barang["prod"], "owner_entity_id": KSC, "bin_id": BIN})))
-    await p2._ok(await klien.patch(_url(sid, f"items/{b['id']}"), headers=op["petugas"], json={"actual_qty": 48}))
-    await p2._ok(await klien.post(_url(sid, "submit"), headers=op["petugas"], json={}))
+    sid = await p2.sesi_barang(klien, op["petugas"], WH, barang["prod"], {KSC: 48}, nama="Per rak", rak=BIN, kode="OP2-01")
     await _stok_bergerak(db, barang, KSC, 45)
     r = await klien.post(_url(sid, "approve"), headers=op["kepala"], json=SETUJU)
     assert r.status_code == 409 and "OP2-01" in r.text and BIN not in r.text, r.text[:300]
@@ -254,9 +259,8 @@ async def test_proses_mati_lalu_stok_bergerak(klien, db, op, barang, monkeypatch
     await niat.sapu()
     s = await _baca(db, sid)
     assert s["status"] == "submitted" and not s.get("saga_lock") and "Hitung ulang" in s["terhenti"]["sebab"], s.get("terhenti")
-    j = await p2._ok(await klien.post(_url(sid, "reopen"), headers=op["kepala"], json={}))
-    await p2._ok(await klien.patch(_url(sid, f"items/{_pada(j, CST)['id']}"), headers=op["petugas"], json={"actual_qty": 38}))
-    await p2._ok(await klien.post(_url(sid, "submit"), headers=op["petugas"], json={}))
+    await p2._ok(await klien.post(_url(sid, "reopen"), headers=op["kepala"], json={}))
+    await _sisanya_per_roll(klien, op, barang, sid, {KSC: 48, KANDA: 44, CST: 38})
     await p2._ok(await klien.post(_url(sid, "approve"), headers=op["kepala"], json=SETUJU))
     await _akhir(db, barang, {KSC: 48, KANDA: 44, CST: 38}, {KSC: 50, KANDA: 50, CST: 40})
 
@@ -314,16 +318,15 @@ async def test_dua_roll_temuan_tombol_yang_sama_melanjutkan(klien, db, op, baran
 
 
 async def test_hitungan_pt_lain_tidak_bisa_diubah(klien, db, op, barang):
-    sid = (await p2._ok(await klien.post("/api/cycle-count/sessions", headers=op["petugas"], json={"warehouse_id": WH, "name": "Tiga PT"})))["id"]
-    baris = {b["owner_entity_id"]: b["id"] for b in (await p2._ok(await klien.post(
-        _url(sid, "items"), headers=op["petugas"], json={"product_id": barang["prod"]})))["items_added"]}
+    """Sejak A03 yang dihitung adalah rollnya: pindaian PT lain tidak bisa dibuang, yang PT sendiri bisa."""
+    sid = await p2._sesi_roll(klien, op["petugas"], barang, FISIK, kirim=False)
+    baris = {x["owner_entity_id"]: x["id"] for x in (await _baca(db, sid))["roll_count"]["scans"]}
     for h in (op["dua_pt"], op["dua_pt_ksc"]):
-        r = await klien.patch(_url(sid, f"items/{baris[CST]}"), headers=h, json={"actual_qty": 1})
+        r = await klien.post(_url(sid, f"roll-scans/{baris[CST]}/hapus"), headers=h, json={})
         assert r.status_code == 404, (r.status_code, r.text[:200])
-        await p2._ok(await klien.patch(_url(sid, f"items/{baris[KSC]}"), headers=h, json={"actual_qty": 49}))
-    assert (await klien.patch(_url(sid, "items/tidak-ada"), headers=op["petugas"], json={"actual_qty": 1})).status_code == 404
-    s = await _baca(db, sid)
-    assert (_pada(s, CST)["actual_qty"], _pada(s, CST)["status"], _pada(s, KSC)["actual_qty"]) == (None, "pending", 49)
+    await p2._ok(await klien.post(_url(sid, f"roll-scans/{baris[KSC]}/hapus"), headers=op["dua_pt"], json={}))
+    assert (await klien.post(_url(sid, "roll-scans/tidak-ada/hapus"), headers=op["petugas"], json={})).status_code == 404
+    assert {x["owner_entity_id"] for x in (await _baca(db, sid))["roll_count"]["scans"]} == {KANDA, CST}
 
 
 async def test_pindaian_pt_lain_tidak_terbuka_dan_tidak_terganti(klien, db, op, barang):

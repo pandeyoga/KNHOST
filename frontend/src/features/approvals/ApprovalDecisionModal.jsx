@@ -21,7 +21,9 @@ import Button, { IconButton } from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
 import { Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
-import { formatCurrency, formatPct } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, formatPct } from "../../utils/formatters";
+import { teksTahan } from "../../utils/keepPending";
+import { bisaDipesanUlang, memegangRoll } from "../orders/lepasRoll";
 import { RETURN_TYPE_LABEL } from "../sales/ReturnShared";
 import { docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
@@ -102,6 +104,15 @@ function MiniTable({ cols, rows, testId, max = 8 }) {
   );
 }
 
+/** PP-28 — keadaan barang pesanan yang diputus: ditahan sampai kapan (dan sudah berapa kali disambung), atau rollnya sudah dilepas. */
+function KeadaanBarang({ doc }) {
+  const pegang = memegangRoll(doc), sampai = pegang && doc?.reservation_expires_at;
+  const isi = bisaDipesanUlang(doc) && !pegang
+    ? "Rollnya sudah dilepas, jadi tidak ada barang yang sedang ditahan. Keputusan Anda tetap berlaku; barangnya ditahan lagi begitu dipesan ulang."
+    : [sampai && `Barang ditahan sampai ${formatDateTime(sampai)}.`, pegang && teksTahan(doc.tahan) && `Stoknya sudah ${teksTahan(doc.tahan)}.`].filter(Boolean).join(" ");
+  return isi ? <p data-testid="decision-keadaan-barang" className="text-fs-12 text-kn-warning-text">{isi}</p> : null;
+}
+
 /** Isi detail per jenis — informasi yang dibutuhkan untuk MEMUTUSKAN, bukan seluruh dokumen. */
 function DetailBody({ item, doc }) {
   const k = kindOf(item);
@@ -117,22 +128,19 @@ function DetailBody({ item, doc }) {
           <Info label="Status SO">{docStatusLabel(doc?.status)}</Info>
           <Info label="Pembayaran">{doc?.payment_terms || docStatusLabel(doc?.payment_status) || "—"}</Info>
         </div>
+        <KeadaanBarang doc={doc} />
         {entry.type === "special_price" && (() => {
           // Trial 22 Okt (E10) — kartu Manajer: qty, % dari normal, selisih total, batas booking, dan akibat keputusan.
           const line = (doc?.items || []).find((it) => it.product_id === entry.product_id) || {};
           const nq = Number(line.quantity || 0);
           const np = Number(entry.normal_price || 0); const rp = Number(entry.requested_price ?? entry.amount ?? 0);
           const pct = np > 0 ? Math.round(((rp - np) / np) * 1000) / 10 : null;
-          const exp = doc?.reservation_expires_at ? new Date(doc.reservation_expires_at) : null;
           return (
             <div data-testid="decision-special-price" className="rounded-lg border border-kn-warning-soft bg-kn-warning-soft px-3 py-2 text-fs-12">
               <b>{entry.product_name || "Item"}</b>{nq ? ` · ${fmtN(nq)} ${line.unit || ""}` : ""} · harga normal{" "}
               {formatCurrency(np)} → diminta <b className="text-kn-warning-text">{formatCurrency(rp)}</b>
               {pct != null && <> ({pct > 0 ? "+" : ""}{formatPct(pct, 2, { trim: true })})</>}
               {nq > 0 && <p className="mt-0.5">Selisih total: <b>{formatCurrency((rp - np) * nq)}</b> (sebelum PPN)</p>}
-              {exp && !Number.isNaN(exp.getTime()) && (
-                <p className="mt-0.5 text-kn-warning-text">Barang ditahan sampai {exp.toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
-              )}
               <p className="mt-0.5 text-fs-12 text-kn-text-2">Setujui → harga baris berubah; bila Admin Sales sudah memeriksa, pesanan langsung dilepas ke gudang.
                 Tolak → sales memilih ajukan harga lain, lanjut harga normal, atau batalkan.</p>
             </div>

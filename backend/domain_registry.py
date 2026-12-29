@@ -1497,3 +1497,7 @@ GRADE_CHANGE_SOURCES.append({"value": "regrade_bs", "label": "Turun ke BS di gud
 GRADE_CHANGE_SOURCES.append({"value": "supplier_return", "label": "Barang kembali dari pemasok", "requires_reason": False})
 # ADAPTASI P4 (spec 2026-12-20 §6.5) — Ubah data roll (ERP/C5, izin `inventory.correct_roll`, alasan wajib).
 GRADE_CHANGE_SOURCES.append({"value": "roll_correction", "label": "Koreksi data roll", "requires_reason": True})
+# PP-17 — mutu yang ditulis pekerjaan lain, sekarang lewat pintu yang sama.
+GRADE_CHANGE_SOURCES.append({"value": "repair_receive", "label": "Hasil perbaikan atau celup ulang", "requires_reason": False})
+GRADE_CHANGE_SOURCES.append({"value": "return_reversed", "label": "Retur dibalik", "requires_reason": False})
+GRADE_CHANGE_SOURCES.append({"value": "cutting_remnant", "label": "Aturan sisa potong", "requires_reason": False})

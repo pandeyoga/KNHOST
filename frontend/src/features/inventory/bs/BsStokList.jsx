@@ -19,6 +19,7 @@ import { useEntityScope } from "../../../context/EntityScopeContext";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import ErrorNotice from "../../../components/ErrorNotice";
+import StatusBadge from "../../../components/StatusBadge";
 import { askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { queuedLabelText } from "../../../utils/labelQueue";
@@ -28,10 +29,12 @@ import { KirimLabelQrModal } from "../../rfid/KirimLabelQr";
 import { BENTUK_OPSI, KEADAAN_LABEL, KEADAAN_OPSI, STOK_ENDPOINT, turunkanNilai } from "./bsApi";
 import Button from "../../../components/Button";
 
-export const TEKS_KOSONG = "Belum ada barang BS di PT ini. BS (barang sortir) yang dicatat dari SPK makloon atau diturunkan dari roll akan muncul di sini.";
+export const TEKS_KOSONG = "Belum ada barang BS di gudang ini. Barang sortir dari makloon, karung kiloan, dan roll yang diturunkan ke BS tampil di sini.";
+/** Lencana keadaan: warnanya sama dengan lencana lain (hijau = bisa dipakai, kuning = menunggu keputusan). */
+const NADA = { tersedia: "success", dipesan: "info", menunggu_hapus: "warning", klaim: "warning" };
 const adaSaringan = (bentuk, keadaan, q) => Boolean(bentuk || keadaan || q);
 
-export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukanHapus, refreshKey = 0, awalQ = "", aksi }) {
+export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukanHapus, refreshKey = 0, awalQ = "" }) {
   const lihatNilai = can(perms, "costing", "view");
   const bolehSetuju = can(perms, "bs", "approve");
   const bolehCetak = can(perms, "wms", "scan");
@@ -68,16 +71,16 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
       <input type="checkbox" aria-label={`Pilih ${r.nomor}`} data-testid={`bs-pilih-${r.id}`} checked={Boolean(pilih[r.id])}
         onChange={(e) => setPilih((s) => { const n = { ...s }; if (e.target.checked) n[r.id] = r; else delete n[r.id]; return n; })} />) },
     { key: "nomor", header: "Nomor", mobile: "title", render: (r) => <span className="font-bold text-kn-action">{r.nomor}</span> },
-    { key: "bentuk", header: "Bentuk", render: (r) => (r.bentuk === "karung" ? "Karung" : "Roll") },
-    { key: "produk", header: "Barang", render: (r) => r.produk || "—" },
-    { key: "qty", header: "Jumlah", align: "right", priority: 1, render: (r) => `${formatQty(r.qty)} ${r.unit || ""}`.trim() },
-    { key: "gudang", header: "Gudang", render: (r) => (
+    { key: "bentuk", header: "Bentuk", priority: 5, render: (r) => (r.bentuk === "karung" ? "Karung" : "Roll") },
+    { key: "produk", header: "Barang", mobile: "subtitle", lebar: 280, tetap: true, render: (r) => r.produk || "—" },
+    { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (r) => `${formatQty(r.qty)} ${r.unit || ""}`.trim() },
+    { key: "gudang", header: "Gudang", priority: 1, render: (r) => (
       <span>{r.gudang || "—"}{semuaPt && r.pt ? <span className="block text-fs-12 text-kn-text-2">{r.pt}</span> : null}</span>) },
-    { key: "asal", header: "Asal", render: (r) => (
-      <span>{r.asal?.label || "—"}{r.asal?.ref_number ? <span className="block text-fs-12 text-kn-text-2">{r.asal.ref_number}</span> : null}</span>) },
-    { key: "keadaan", header: "Keadaan", render: (r) => KEADAAN_LABEL[r.keadaan] || r.keadaan || "—" },
-    { key: "umur_hari", header: "Umur (hari)", align: "right", priority: 2, render: (r) => r.umur_hari ?? 0 },
-    ...(lihatNilai ? [{ key: "nilai", header: "Nilai", align: "right", priority: 1, render: (r) => formatCurrency(r.nilai) }] : []),
+    { key: "asal", header: "Asal", priority: 4, render: (r) => (
+      <span>{r.asal?.label || "Belum tercatat"}{r.asal?.ref_number ? <span className="block text-fs-12 text-kn-text-2">{r.asal.ref_number}</span> : null}</span>) },
+    { key: "keadaan", header: "Keadaan", mobile: "badge", render: (r) => <StatusBadge tone={NADA[r.keadaan] || "neutral"} label={KEADAAN_LABEL[r.keadaan] || r.keadaan || "Belum diketahui"} /> },
+    { key: "umur_hari", header: "Umur", align: "right", priority: 3, render: (r) => `${formatQty(r.umur_hari)} hari` },
+    ...(lihatNilai ? [{ key: "nilai", header: "Nilai", align: "right", priority: 2, render: (r) => formatCurrency(r.nilai) }] : []),
   ];
 
   const csvKolom = [
@@ -121,7 +124,7 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
     <section className="grid gap-3" data-testid="bs-stok-list">
       {galat && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="bs-aksi-error" />}
       {info && <div className="notice-bar success" data-testid="bs-info"><span>{info}</span></div>}
-      <ListToolbar testId="bs-toolbar" actions={aksi} count={paged.loading && !paged.items.length ? "" : `${formatQty(paged.total ?? paged.items.length)} barang`}>
+      <ListToolbar testId="bs-toolbar" count={paged.loading && !paged.items.length ? "" : `${formatQty(paged.total ?? paged.items.length)} barang`}>
         <SearchInput value={q} onChange={setQ} placeholder="Cari nomor atau nama barang" testId="bs-search" />
         <SaringanPt />
         <FilterSelect testId="bs-bentuk" ariaLabel="Bentuk barang BS" value={bentuk} onChange={ganti(setBentuk)} options={BENTUK_OPSI} />

@@ -8,6 +8,7 @@ import { isianBeda, rekamIsian } from "@/utils/isianBerubah";
 import { daftarPenjaga, tanyaBuang } from "@/utils/penjagaIsian";
 import useSimpanLama, { TEKS_BELUM_DIJAWAB } from "@/hooks/useSimpanLama";
 import BentrokIsian from "@/components/BentrokIsian";
+import JendelaPortal from "@/components/JendelaPortal";
 import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
 /**
@@ -228,6 +229,7 @@ export default function FormModal({
   }
 
   return (
+    <JendelaPortal>
     <div className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(busy ? undefined : tutup)}>
       <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
@@ -284,5 +286,6 @@ export default function FormModal({
         </Wrapper>
       </div>
     </div>
+    </JendelaPortal>
   );
 }

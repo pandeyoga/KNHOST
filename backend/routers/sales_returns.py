@@ -1021,7 +1021,7 @@ async def release_quarantine(
     try:
         doc = await return_service.release_quarantine(
             return_id, user.get("name", user.get("email", "")),
-            decisions=[d.dict() for d in payload.decisions], notes=payload.notes)
+            decisions=[d.dict() for d in payload.decisions], notes=payload.notes, pelaku=user)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "sales_return_quarantine_released", "sales_return", return_id,

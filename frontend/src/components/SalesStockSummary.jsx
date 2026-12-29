@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../services/apiClient";
 import { formatQty } from "../utils/formatters";
+import PilihRoll from "./PilihRoll";
 
 /** P04 IMP-04 — ringkasan stok Sales: Reguler & BS terpisah; fisik/dikunci/bebas/datang/ATP tidak dicampur.
  *  FIX-2 (B3a STK-6/SSOT-4) — angka server kini definisi tunggal (Fisik termasuk dialokasikan/proses; Bebas dikurangi
@@ -36,6 +37,7 @@ export default function SalesStockSummary({ productId, entityId, hanyaBs = false
               Datang {formatQty(r.incoming)} {u} (belum siap kirim) · Menunggu {formatQty(r.pending_demand)} {u} · ATP <b data-testid="sales-stock-atp">{formatQty(r.atp)}</b>
             </span>
           )}
+          <PilihRoll data={r.pilih_roll} satuan={u} testId={`sales-stock-${r.class}-pilih-roll`} />
           {r.group_free > 0 && <span className="text-kn-text-2">+ grup {formatQty(r.group_free)} (keputusan Admin Sales)</span>}
         </div>
       ))}

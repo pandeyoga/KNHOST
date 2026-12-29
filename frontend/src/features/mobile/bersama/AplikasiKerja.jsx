@@ -6,7 +6,7 @@
  *     kelompok: [[id, nama]], ringkasan: { url, izin: [[modul, aksi]], topik }, lencana: { idTab: kunciJumlah }, testId }
  *
  *  · `pokok` = layar yang selalu ada walau tidak punya baris menu; `lencana` = angka di tab dari jawaban `ringkasan`.
- *  · Komponen layar menerima `{ user, buka, bukaLengkap, muatan, selesaiMuatan, jumlah }`. `buka(idLayar, muatan)` pindah layar; layarnya
+ *  · Komponen layar menerima `{ user, buka, bukaLengkap, pilihLokasi, muatan, selesaiMuatan, jumlah }`. `buka(idLayar, muatan)` pindah layar; layarnya
  *    mengambil `muatan` lalu memanggil `selesaiMuatan()`.
  *  · `kabar[..].nomor` = daftarnya disaring nomor dokumen notifikasi; tanpa itu rincian dokumennya langsung dibuka.
  */
@@ -68,7 +68,7 @@ export default function AplikasiKerja({ rancangan, ...props }) {
       judul: LAYAR_HP.find((l) => l.id === id && l.app === mobileAppKind(user?.role))?.judul,
       ...(lencana[id] ? { badge: jumlah[lencana[id]] || 0 } : {}),
       // Ganti lokasi kerja di kepala layar = daftar dimuat ulang.
-      render: () => <Layar key={props.locationChoice || ""} user={user} buka={buka} bukaLengkap={bukaLengkap} muatan={muatan?.layar === id ? muatan.isi : null} selesaiMuatan={() => setMuatan(null)} jumlah={jumlah} />,
+      render: () => <Layar key={props.locationChoice || ""} user={user} buka={buka} bukaLengkap={bukaLengkap} pilihLokasi={props.onLocationChange} muatan={muatan?.layar === id ? muatan.isi : null} selesaiMuatan={() => setMuatan(null)} jumlah={jumlah} />,
     }];
   }));
   const tabs = susunTab(user, isi);

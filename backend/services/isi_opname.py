@@ -118,6 +118,21 @@ async def jumlah(session: Dict[str, Any]) -> Dict[str, int]:
     return {"expected_rolls": len(rc.get("expected") or []), "scanned_rolls": sum(1 for s in kini.get("scans") or [] if s.get("roll_id"))}
 
 
+async def roll_terhitung(roll_ids: List[str]) -> Dict[str, str]:
+    """{id roll: nama sesi} untuk roll-roll ini yang sudah dipindai di opname yang masih dihitung atau menunggu disetujui."""
+    terbuka, ids, out, besar = {"status": {"$in": ["open", "submitted"]}, "mode": {"$ne": "registration"}}, set(roll_ids), {}, {}
+    async for s in db[SESI].find({**terbuka, "$or": [{"roll_count.scans.roll_id": {"$in": roll_ids}}, {"roll_count.potret": {"$exists": True}}]},
+                                 {"_id": 0, "name": 1, "roll_count.scans.roll_id": 1, "roll_count.potret": 1}):
+        rc, nama = s.get("roll_count") or {}, s.get("name") or "opname"
+        out.update({x["roll_id"]: nama for x in rc.get("scans") or [] if x.get("roll_id") in ids})
+        if rc.get("potret"):
+            besar[rc["potret"]] = nama
+    if besar:
+        async for x in db[ISI].find({"id": {"$in": [_id(p, PINDAI, i) for p in besar for i in roll_ids]}}, {"_id": 0, "kunci": 1, "potret": 1}):
+            out[x["kunci"]] = besar[x["potret"]]
+    return out
+
+
 async def jumlah_pindaian(sessions: List[Dict[str, Any]]) -> Dict[str, int]:
     """{session_id: banyak pindaian} untuk daftar sesi yang isinya terpisah."""
     ids = [s["id"] for s in sessions if s.get("potret")]
@@ -226,15 +241,35 @@ async def ubah_pindai(session: Dict[str, Any], scan: Dict[str, Any], terbuka: Di
         return False
 
 
-async def catat_dicari(session: Dict[str, Any], roll_id: str, isi: Dict[str, Any], terbuka: Dict[str, Any]) -> bool:
-    """Roll yang belum ketemu sudah dicari ulang dan tetap tidak ada."""
+async def buang_pindai(session: Dict[str, Any], scan: Dict[str, Any], terbuka: Dict[str, Any]) -> bool:
+    """Pindaian yang salah dibuang, hanya bila barisnya masih yang dibaca dan rollnya belum mulai disesuaikan."""
+    kunci = f"scan_{scan.get('roll_id') or ''}"
     if not terpisah(session):
-        r = await db[SESI].update_one(terbuka, {"$set": {f"roll_count.missing_recounts.{roll_id}": isi, "updated_at": now_iso()}})
+        syarat = {"id": scan["id"], "at": scan.get("at"), "adjustment.status": {"$nin": ["applied", "proses"]}}
+        r = await db[SESI].update_one({**terbuka, f"{OPS}.{kunci}": {"$exists": False}, "roll_count.scans": {"$elemMatch": syarat}},
+                                      {"$pull": {"roll_count.scans": {"id": scan["id"]}}, "$set": {"updated_at": now_iso()}})
+        return r.modified_count == 1
+    potret = terpisah(session)
+    try:
+        async with _masuk(session, terbuka, scan["id"]):
+            if await db[ISI].find_one({"id": _id(potret, OPERASI, kunci)}, {"_id": 1}):
+                return False
+            r = await db[ISI].delete_one({"id": _id(potret, PINDAI, _kunci(scan)), "isi.id": scan["id"], "isi.at": scan.get("at"),
+                                          "isi.adjustment.status": {"$nin": ["applied", "proses"]}})
+            return r.deleted_count == 1
+    except SesiBerubah:
+        return False
+
+
+async def catat_dicari(session: Dict[str, Any], roll_ids: List[str], isi: Dict[str, Any], terbuka: Dict[str, Any]) -> bool:
+    """Roll-roll yang belum ketemu sudah dicari ulang dan tetap tidak ada."""
+    if not terpisah(session):
+        r = await db[SESI].update_one(terbuka, {"$set": {**{f"roll_count.missing_recounts.{i}": isi for i in roll_ids}, "updated_at": now_iso()}})
         return r.modified_count == 1
     try:
         async with _masuk(session, terbuka, new_id("cr")):
-            r = await db[ISI].update_one({"id": _id(terpisah(session), HARAP, roll_id)}, {"$set": {"recount": isi}})
-            return r.matched_count == 1
+            r = await db[ISI].update_many({"id": {"$in": [_id(terpisah(session), HARAP, i) for i in roll_ids]}}, {"$set": {"recount": isi}})
+            return r.matched_count == len(roll_ids)
     except SesiBerubah:
         return False
 

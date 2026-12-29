@@ -311,7 +311,6 @@
 "cadangan_roll.lepas|POST /api/sales-orders/{order_id}/cancel": "",
 "cadangan_roll.lepas|POST /api/sales-orders/{order_id}/items/{product_id}/reallocate": "",
 "cadangan_roll.lepas|POST /api/sales-orders/{order_id}/items/{product_id}/release-rolls": "",
-"cadangan_roll.lepas|POST /api/sales-orders/{order_id}/release-reservation": "",
 "cadangan_roll.setujui|POST /api/sales-orders": "",
 "cadangan_roll.setujui|POST /api/sales-orders/{order_id}/lot-approval": "",
 "cadangan_roll.ubah|POST /api/sales-orders/{order_id}/extend-reservation": "",

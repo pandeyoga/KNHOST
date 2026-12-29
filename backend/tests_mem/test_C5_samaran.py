@@ -88,7 +88,7 @@ async def test_isian_uang_gerbang_dan_izin_terdaftar(db, pesanan):
                 yield from angka(v)
             elif isinstance(v, (int, float)) and not isinstance(v, bool):
                 yield k
-    assert not set(angka(st)) - reg.KUNCI_GERBANG_BAYAR - {"dp_percent"}
+    assert not set(angka(st)) - reg.KUNCI_GERBANG_BAYAR - {"dp_percent", "giro_batal_lembar"}   # persen dan jumlah lembar giro (PP-28) bukan uang
 
 
 async def test_semua_jawaban_untuk_gudang_tanpa_angka(klien, db, siap, pesanan):

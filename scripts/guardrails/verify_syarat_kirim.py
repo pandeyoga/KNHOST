@@ -8,7 +8,7 @@ APA YANG DIPERIKSA (statik, `ast`), di `backend/services` dan `backend/routers`:
   [1] tugas keluar gudang (`wms_tasks` ber-`flow_type: outbound`) ditulis hanya di `PEMBUAT_TUGAS`, dan pembuat tugas potong contoh hanya
       dipanggil dari sana;
   [2] surat jalan (`shipments`) ditulis hanya di `PENERBIT`; selain penerbitnya, tiap jalur punya alasan mengapa bukan barang yang ditagih;
-  [3] fungsi di `WAJIB` tetap memanggil pintu syarat bayarnya;
+  [3] fungsi di `WAJIB` tetap memanggil pintu syarat bayarnya, juga persetujuan dan permintaan batalnya (PP-28);
   [4] `lolos=True` (sudah dinilai) hanya diberikan pintu yang memang menilainya lebih dulu (`BOLEH_LOLOS`);
   [5] gerbang kredit di dua titik itu hanya dibaca `syarat_kirim`, dan tidak ada berkas lain yang menulis tandanya;
   [6] dua sakelarnya bawaannya menyala.
@@ -50,7 +50,12 @@ WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/credit_gate.py", "release"): {"tanda_lanjut", "lanjutkan_aman"},
     ("services/pay_hold_service.py", "clear_if_paid"): {"tanda_lanjut", "lanjutkan"},
     ("services/niat.py", "sapu"): {"sapu_syarat"},
-    (PINTU, "periksa"): {"evaluate", "tertahan"},
+    (PINTU, "periksa"): {"evaluate", "tertahan", "putusan"},
+    # PP-28 — persetujuan yang belum diputus, permintaan batal, dan pesanan tanpa barang dinilai di gerbang yang sama untuk semua pemicu
+    (PINTU, "putusan"): {"all_approved"},
+    (PINTU, "pastikan_lepas"): {"periksa", "barang_ada", "DiajukanBatal"},
+    ("services/so_release_service.py", "auto_release"): {"_yang_tertahan", "try_release"},
+    ("services/special_order_phase2.py", "_ke_gudang"): {"lepas_ke_gudang", "lahirkan_tugas"},
     # pesanan yang berakhir kehilangan tandanya, jumlah yang bertambah ikut dinilai, izin hanya untuk alasannya
     ("services/alokasi_pesanan.py", "simpan_pesanan"): {"cabut_bila_berakhir"},
     ("services/so_override_service.py", "_regen_tasks"): {"_jumlah_yang_boleh"},
@@ -180,6 +185,9 @@ UJI: List[Tuple[str, str, Optional[str], str]] = [   # (nama, berkas, teks lama 
     ("[3]", "services/shipment_service.py", "            await syarat_kirim.pastikan_kirim(task.get(\"order_id\"))\n", ""),
     ("[3]", "services/credit_gate.py", "    await syarat_kirim.lanjutkan_aman(order[\"id\"], actor, why)\n", ""),
     ("[3]", "services/niat.py", "await sapu_syarat()", "0"),
+    ("[3]", PINTU, "    out = putusan(order) if titik == cg.LEPAS_GUDANG else []\n", "    out = []\n"),
+    ("[3]", PINTU, "    if not barang_ada(order):\n        raise BelumAdaBarang(order)\n", ""),
+    ("[3]", "services/so_release_service.py", "        if await _yang_tertahan(order_id, trigger, why):\n            return await _load(order_id)\n", ""),
     ("[4]", "services/backorder_service.py", "only_alloc_ids=set(new_allocs))", "only_alloc_ids=set(new_allocs), lolos=True)"),
     ("[5]", "routers/logistik_rencana.py", None, "async def x(o):\n    from services import credit_gate as cg\n    await cg.check_order(o, 'surat_jalan', None)\n"),
     ("[5]", "services/rencana_ubah.py", None, "async def x(o):\n    await db.sales_orders.update_one({'id': o}, {'$unset': {'tugas_tertahan': ''}})\n"),

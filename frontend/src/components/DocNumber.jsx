@@ -8,8 +8,11 @@
  * tanpa awalan, dari `entityId` dokumen (konteks login, `entityCodeFromCtx`). Nomor tersimpan utuh ada di `title`
  * (disalin/dicari pengguna apa adanya). PT tak dikenal → tanpa lencana (tidak pernah id).
  *
+ * GUDANG-2 — di menu Gudang & Logistik PT-nya sudah punya kolom Pemilik, jadi nomornya ditulis biasa tanpa lencana: PT tidak dua kali dalam satu baris.
+ *
  * Props: number · entityId · entityCode (bila layar sudah tahu kodenya) · testId · className.
  */
+import { useEntityScope } from "../context/EntityScopeContext";
 import { entityCodeFromCtx } from "../utils/entityLabel";
 
 const PREFIXED = /^([A-Z0-9]{2,12})\/(.+)$/;
@@ -33,6 +36,8 @@ export function docNumberText(number, entityId = "") {
 }
 
 export default function DocNumber({ number, entityId = "", entityCode = "", testId, className = "" }) {
+  const { menuGudang } = useEntityScope() || {};
+  if (number && menuGudang) return <span className={`whitespace-nowrap ${className}`.trim()} data-testid={testId} data-docno={String(number)}>{String(number)}</span>;
   if (!number) return <span className={className} data-testid={testId}>—</span>;
   const { pt, no } = splitDocNumber(number);
   const code = pt || entityCode || entityCodeFromCtx(entityId);

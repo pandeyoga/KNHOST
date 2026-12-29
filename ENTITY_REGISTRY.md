@@ -44,7 +44,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Resep Proses (Konversi) | `process_recipes` | `routers/process_recipes.py` | `ProcessRecipeCreate` | `ProcessRecipesView` (Pembelian → Master Pembelian) |
 | Rute Produk (MP-T1) | `product_routes` | `routers/product_routes.py` | — (dict, divalidasi `product_route_service.validate`) | `FamilyRoutesTab` (Master Produk › induk › Rute) |
 | Order Makloon (Subkontrak) | `makloon_orders` | `routers/makloon_orders.py`, `services/makloon_order_service.py` | — | `MakloonOrdersView`, `MakloonOrderCreateModal` (Pembelian → PO → tab Order Makloon) |
-| Order Perbaikan / Celup Ulang | `repair_orders` | `routers/repair_orders.py`, `services/repair_order_service.py`, `services/repair_tagihan_service.py` (P1-A: tagihan mitra; `service_bill_id`, `service_invoice_status`, `gl_status`; tagihannya `vendor_bills.repair_order_id`) | — | `RepairOrdersView`, `RepairOrderDetail`, `RepairBillSection` (Gudang → Operasi Gudang → tab Perbaikan) |
+| Order Perbaikan / Celup Ulang | `repair_orders` | `routers/repair_orders.py`, `services/repair_order_service.py`, `services/repair_tagihan_service.py` (PP-17: `peringatan_mutu` list string, roll hasil yang tidak bisa pindah kode grade; P1-A: tagihan mitra; `service_bill_id`, `service_invoice_status`, `gl_status`; tagihannya `vendor_bills.repair_order_id`) | — | `RepairOrdersView`, `RepairOrderDetail`, `RepairBillSection` (Gudang → Operasi Gudang → tab Perbaikan) |
 | Aturan Hasil Makloon (G5-D) | `makloon_yield_rules` | `routers/makloon_hasil.py`, `services/makloon_hasil_service.py` | `AturanIn` (router) | `MakloonYieldRulesView` (Pembelian → Master Pembelian → Aturan Hasil Makloon) |
 | Daftar Kirim Bahan Makloon (GRG) | `makloon_issue_plans` | `routers/makloon_daftar_kirim.py`, `services/makloon_daftar_kirim.py`, `services/makloon_cek_muat.py`, `services/handheld_makloon.py` | model di router (`DaftarKirimIn`, `AlasanIn`, `SetujuiIn`, `KirimDaftarIn`) | `MkoDaftarKirimSlot`/`Panel`/`Modal` (kartu langkah Order Makloon); C5 jenis tugas `outbound_makloon` |
 | Document Template | `document_templates` | `routers/documents.py` | `TemplatePayload` | `DocumentsView`, `AdminView` (tab Templates) |
@@ -503,7 +503,7 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 >   pemilik (`md_quality`, `qc`, `periksa_acak`, `gudang`, `transfer`), hanya ditulis `roll_hold_service`; `hold` = ringkasannya.
 >   `tahanan.qc.lain[]` (PP-06) = tahanan QC dari SPK lain di roll yang sama. `inspections.lines[].hold_released_by/_at/hold_release_reason` = yang
 >   melepas tahanannya. `purchase_returns.panjang_disesuaikan[]` = roll yang panjangnya berubah sebelum sempat ditahan. `bucket_ref.type = turun_bs` =
->   roll yang sedang diturunkan ke karung.
+>   roll yang sedang diturunkan ke karung; isiannya di `niat_transaksi` jenis `turun_bs`.
 > * Jurnal baru: `subcon_invoice_variance` (per tagihan), `makloon_susut_abnormal` (`<SPK>:<langkah>`),
 >   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman), `subcon_tutup_kiriman` (`<SPK>:<langkah>`, langkah per
 >   kiriman ditutup tanpa hasil tambahan: Dr 1-1300 porsi roll di gudang / Dr 1-1350 porsi roll di mitra / Dr HPP
@@ -2604,10 +2604,12 @@ Key Fields:
                             `…-002[-B]`, induk lama bersumbu grade) ganti grade = PINDAH roll ke varian grade-nya
                             (`grade_variant_service`; lihat `ganti_varian_op`)
   grade_source     enum?    [FASE A · D-23] qc_inspection | quarantine_release | manager_override | migration
+                            [PP-17] + repair_receive | cutting_remnant | return_reversed (`domain_registry.GRADE_CHANGE_SOURCES`)
   grade_updated_at string?  [FASE A] waktu perubahan grade terakhir
   grade_history    list     [FASE A · PS-09] [{grade_before, grade_after, rank_before, rank_after,
                             direction, source, source_label, reason, changed_by, changed_by_id,
-                            changed_by_role, changed_at}] — WAJIB terisi setiap perubahan grade
+                            changed_by_role, changed_at}] — WAJIB terisi setiap perubahan grade;
+                            PP-17: kolom dan riwayatnya hanya dari `grade_service.tulisan` / `set_roll_grade`
   stage            enum?    [FASE A · PS-01] snapshot stage produk saat roll dibuat
   fabric_type      enum?    [FASE A · PS-02] snapshot woven|knit dari master produk
   qc_grade         string   P0-4 — grade hasil keputusan QC (saat accept; = grade)
@@ -4469,7 +4471,7 @@ Router:      routers/cycle_count.py
 Component:   CycleCount.jsx
 Status Lifecycle:  [FIX-10 — tabel transisi `services/cycle_count_state.py`, CAS + `status_history[]` SSOT]
   opname (item / mode roll): open → submitted → approved | approved_with_exceptions | rejected;
-                             submitted|rejected → open (buka kembali); mode roll: open → approved[_with_exceptions]
+                             submitted|rejected → open (buka kembali); mode roll: open → approved[_with_exceptions]; open → rejected (batal, PP-18)
   pendaftaran awal (mode=registration): draft → running → pending_approval → approved[_with_exceptions];
                              running → draft (kalah balapan mulai); pending_approval → running; draft|running|pending → rejected
   (status lama "in_progress" di dokumen ini tidak pernah ditulis kode)
@@ -4478,6 +4480,10 @@ Key Fields:
   id, session_number, warehouse_id, status, status_history[],
   items: [{id, product_id, expected_qty, actual_qty, variance, status}],
   submitted_by, approved_by, created_at
+
+PP-18 (29 Des 2026) — `items` hanya di sesi lama (opname per barang ditutup, A03); yang dilanjutkan per roll memindahkannya ke `items_lama`. `dibatalkan` bool: `rejected`
+  oleh penghitungnya sebelum dikirim. `roll_count.di_bengkel` int. Pindaian: `riwayat[]` (hitungan sebelumnya: bin_id, measured_qty, tag, by, at), `live_repair`,
+  `bin_id` "" = di luar rak, `adjustment.status` + `dilewati` (keluar sesudah dihitung), `adjustment.tanggal` = tanggal buku selisihnya (hari dihitung, C17).
 
 PP-05 (28 Des 2026) — opname per roll yang rollnya lebih dari 1.000: isinya di koleksi `cycle_count_lines`, satu dokumen per roll
   (`session_id`, `potret`, `jenis` = harap | pindai | dicari | ops, `kunci`, `urut`, `isi`); kepala sesinya menyimpan `roll_count.potret`, `n_harap`, `pt`.

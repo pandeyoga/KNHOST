@@ -137,3 +137,12 @@ test("lembar: Pakai hasil saya tertahan karena grade kosong, pembandingnya tetap
   expect(gulir.pop()).toBe("ins-sheet-belum-diisi"); expect(q("ins-sheet-belum-diisi").textContent).toBe("Pilih grade"); expect(q("ins-sheet-belum-diisi").parentElement.contains(q("ins-sheet-grade-l1"))).toBe(true);
   await isi(q("ins-sheet-cell-l1-3"), "??"); await klik("ins-sheet-save"); expect(q("ins-sheet-belum-diisi").parentElement.contains(q("ins-sheet-cell-l1-3"))).toBe(true);
 });
+
+test("PP-17: kolom yard mengikuti grade aktif di Master Grade, dan yard grade baru ikut tersimpan", async () => {
+  mockPost.mockResolvedValue({ data: { ...doc, lines: [line] } }); const api = require("../../../services/apiClient").default; const asli = api.get;
+  api.get = async () => ({ data: [{ code: "A", name: "A", active: true }, { code: "Z9", name: "Baru", active: true }, { code: "BS", name: "BS", active: true }] });
+  await pasang(<InspectSheetGrid doc={{ ...doc, lines: [{ ...line, yard_split: { A: 40, B: 5 } }] }} meta={meta} editable onSaved={() => {}} />);
+  await jeda(20); const kepala = [...document.querySelectorAll("thead tr:last-child th")].map((x) => x.textContent);
+  expect(kepala.slice(-3)).toEqual(["A", "Z9", "B"]);                    // B sudah pernah diisi: tetap tampil; BS tidak dibagi per yard
+  api.get = asli;
+});

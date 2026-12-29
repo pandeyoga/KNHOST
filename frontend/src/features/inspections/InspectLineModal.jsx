@@ -232,7 +232,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Isian label="Gsm sebenarnya"><Angka penuh testId="ins-gsm-actual" step="0.1" value={form.gsm_actual} onChange={(v) => set({ gsm_actual: v })} placeholder={line.gsm_standard ? tampilAngka(line.gsm_standard) : ""} /></Isian>
               <Isian label="Lebar sebenarnya, cm"><Angka penuh testId="ins-width-actual" step="0.1" value={form.width_actual} onChange={(v) => set({ width_actual: v })} placeholder={line.width_standard ? tampilAngka(line.width_standard) : ""} /></Isian>
-              <div><Isian label={`Grade${(line.roll_id || isReturn) && !gradeAuto ? " *" : ""}`}>{isiGrade}</Isian>{gradeKosong}</div>
+              <div><Isian label={`Grade${(line.roll_id || isReturn) && !gradeAuto ? " *" : ""}${line.grade_before ? `, tercatat ${line.grade_before}` : ""}`}>{isiGrade}</Isian>{gradeKosong}</div>
             </div>
             <GradeLoadNote error={gradesError} testId="ins-grade-load-note" />
           </Bagian>

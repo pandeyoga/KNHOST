@@ -23,6 +23,8 @@ from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db
+from services.lepas_reservasi import BISA as BISA_DILEPAS, bisa_dipesan_ulang   # satu daftar dengan pintunya
+from services.masa_tahan import tercatat
 from services.so_release_service import OPEN_FOR_REVIEW
 from services.so_status import sudah_diverifikasi
 
@@ -32,15 +34,14 @@ BELUM_JALAN = ("draft", "reserved", "waiting_approval", "pending_approval", "app
 SUDAH_JALAN = ("confirmed", "partially_picked", "picked", "partially_shipped")
 #: Pesanan yang masih boleh berstatus "belum diverifikasi".
 BISA_DIVERIFIKASI = (*BELUM_JALAN, "confirmed")
-#: Status yang barangnya bisa dilepas (sama dengan pintu `release-reservation`).
-BISA_DILEPAS = ("reserved", "waiting_approval", "approved", "waiting_stock")
 ROLL_DITAHAN = ("reserved", "committed", "in_transit_transfer")
 BATAS_PESAN, BATAS_BAYAR = "pesan", "bayar"
 
 _KOLOM = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, "status": 1, "entity_id": 1, "created_at": 1,
           "grand_total": 1, "sales_name": 1, "created_by": 1, "order_type": 1, "verification.status": 1, "admin_verified": 1,
           "backorders": 1, "items": 1, "allocations": 1, "linked_transfer_ids": 1, "reservation_expires_at": 1,
-          "pay_hold": 1, "fulfillment_decision": 1, "fulfillment_decisions": 1}
+          "pay_hold": 1, "fulfillment_decision": 1, "fulfillment_decisions": 1, "tahan_ke": 1, "tahan_sejak": 1,
+          "reservation_releases.id": 1, "status_history.stage": 1, "status_history.status": 1, "status_history.timestamp": 1, "pesan_ulang_pada": 1}
 
 
 # ── Batas waktu ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -66,8 +67,10 @@ def batas_pesanan(o: Dict[str, Any]) -> Tuple[str, str]:
 
 async def batas_pt(entity_id: str) -> Dict[str, int]:
     """Batas waktu yang ditampilkan di layar: lama barang ditahan, batas umur pesanan (0 = tanpa batas), dan jam pengingat."""
+    from services import masa_tahan
     from services import nilai_pengaturan as np
     return {"hari_tahan": int(await np.nilai("sales.reservation_days", entity_id or None)),
+            "hari_tunggu": await masa_tahan.hari_tunggu(entity_id or ""),
             "hari_umur": int(await np.nilai("sales.keep_max_age_days", entity_id or None)),
             "jam_ingat": int(await np.nilai("notif.reservation_expiry_warn_hours"))}
 
@@ -145,32 +148,35 @@ def kekurangan(o: Dict[str, Any]) -> Dict[str, float]:
     return out
 
 
-PASOKAN = ("terikat", "perkiraan", "ditahan_lot", "belum_ada_pasokan")
+PASOKAN = ("terikat", "perkiraan", "ditahan_lot", "dilepas", "belum_ada_pasokan")
 
 
 async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, float]]) -> Dict[Tuple[str, str], Dict[str, Any]]:
     """{(pesanan, barang): dari mana kekurangannya akan ditutup}. Pembagiannya sama dengan rincian pesanan
-    (`pasokan_bebas.pasokan_pesanan`), dihitung dari SEMUA pesanan yang menunggu. Jumlah empat bagian = yang ditunggu:
+    (`pasokan_bebas.pasokan_pesanan`), dihitung dari SEMUA pesanan yang menunggu. Jumlah lima bagian = yang ditunggu:
       terikat            kedatangannya sudah diikat ke pesanan ini saat disimpan; pesanan lain tidak bisa mengambilnya
       perkiraan          kebagian menurut antrean, belum diikat
       ditahan_lot        barangnya ada di lot lain, menunggu persetujuan toko
+      dilepas            rollnya dilepas orang, belum dipesan ulang, dan stok bebasnya MASIH ada sebanyak ini (PP-28)
       belum_ada_pasokan  belum ada kedatangan yang bisa menutupnya"""
+    from services import hak_roll
     from services import pasokan_bebas as pb
     per_barang: Dict[str, List[Dict[str, Any]]] = {}
     for r in await pb.baris(sorted({p for k in kurang.values() for p in k})):
         per_barang.setdefault(r["product_id"], []).append(r)
+    bebas = await hak_roll.sisa_dilepas(sorted({p for o in orders for p in pb.yang_dilepas(o)}))
     out: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for o in orders:
         if o["id"] not in kurang:
             continue
         rows = [r for p in kurang[o["id"]] for r in per_barang.get(p, [])]
-        for p in await pb.pasokan_pesanan(o, rows):
+        for p in await pb.pasokan_pesanan(o, rows, bebas):
             sumber = [r for r in per_barang.get(p["product_id"], []) if pb.bagian(r, o["id"]) > pb.EPS]
             datang = [{k: d[k] for k in ("source", "label", "tahap", "number", "eta", "qty")} | {"terikat": round(min(d["qty"], sum(
                 j["qty"] for j in r.get("dijanjikan") or [] if j["so_id"] == o["id"])), 2)} for d, r in zip(p["kedatangan"], sumber)]
             ikat = round(sum(d["terikat"] for d in datang), 2)
             out[(o["id"], p["product_id"])] = {
-                "terikat": ikat, "perkiraan": round(p["dari_kedatangan"] - ikat, 2), "ditahan_lot": p["ditahan_lot"],
+                "terikat": ikat, "perkiraan": round(p["dari_kedatangan"] - ikat, 2), "ditahan_lot": p["ditahan_lot"], "dilepas": p["dilepas"],
                 "belum_ada_pasokan": p["belum_ada_pasokan"], "kedatangan": datang}
         for pid, n in kurang[o["id"]].items():   # pesanan yang belum masuk antrean (draf lama): belum ada yang menutupnya
             out.setdefault((o["id"], pid), {**dict.fromkeys(PASOKAN, 0.0), "belum_ada_pasokan": n, "kedatangan": []})
@@ -203,6 +209,8 @@ def _baris(o: Dict[str, Any], batas: Dict[str, int], sekarang: datetime) -> Dict
             "belum_verifikasi": belum_diverifikasi(o),
             # Yang masuk akal menurut keadaan pesanannya; izin orangnya diperiksa layar dan pintunya sendiri. "Jadikan
             # pesanan jalan" = diajukan (sales) atau diperiksa lalu dilepas ke gudang (Admin Sales).
+            "tahan": tercatat(o),   # PP-28 — sudah berapa kali dan sejak kapan stoknya ditahan
+            "pesan_ulang": bisa_dipesan_ulang(o),   # PP-28 — barangnya dilepas orang, atau pesanan draf lama: bisa ditahan lagi
             "bisa": {"perpanjang": jenis == BATAS_PESAN, "lepas": o.get("status") in BISA_DILEPAS,
                      "ajukan": o.get("status") in ("reserved", "waiting_stock") and o.get("order_type") != "sample",
                      "lepas_gudang": o.get("status") in OPEN_FOR_REVIEW and o.get("order_type") != "sample"}}
@@ -308,7 +316,14 @@ async def perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama
     Aman bila dua orang menekan bersamaan: tulisannya bersyarat pada batas yang DILIHAT penekan (`batas_lama`); yang kedua
     mendapat 409 berisi batas barunya. Penyapu pesanan lewat batas memakai syarat yang sama, jadi pesanan yang sedang
     digugurkan atau dilepas tidak ikut terpanjang. `sales.keep_max_age_days` > 0 → sales tidak bisa menahan melewati umur
-    itu; `lewat_umur` = pelaku memegang izin verifikasi pesanan."""
+    itu; `lewat_umur` = pelaku memegang izin verifikasi pesanan. Pembagian stok di latar yang sedang memegang pesanannya ditunggu."""
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order["id"], "memperpanjang masa tahan"):
+        return await _perpanjang(await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}) or order, actor,
+                                  batas_lama=batas_lama or order.get("reservation_expires_at") or "", lewat_umur=lewat_umur)
+
+
+async def _perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama: str, lewat_umur: bool) -> Dict[str, Any]:
     from services import atomic_claim as saga
     from services import nilai_pengaturan as np
     from services import status_history as sh
@@ -322,6 +337,15 @@ async def perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama
         raise HTTPException(status_code=409, detail=f"Batasnya sudah diubah orang lain menjadi {_jam(lama)}. Muat ulang untuk melihatnya.")
     sekarang = datetime.now(timezone.utc)
     baru = await reservation_expires_at(order.get("entity_id"), sekarang)
+    from services import masa_tahan
+    if masa_tahan.menunggu(order):   # PP-28 (C32) — selama menunggu manajer ada batasnya sendiri; tidak bisa dilewati dengan memperpanjang
+        paling_lama = await masa_tahan.batas_menunggu(order)
+        akhir = _waktu(lama)
+        if baru > paling_lama and (paling_lama <= sekarang or (akhir and akhir >= paling_lama - timedelta(minutes=1))):
+            raise HTTPException(status_code=409, detail=(
+                f"Pesanan ini menunggu keputusan manajer, jadi barangnya ditahan paling lama sampai {_jam(lama)}. Minta keputusannya lebih dulu. "
+                "Bila batasnya lewat, barangnya dilepas tetapi pesanannya tetap ada dan bisa dipesan ulang."))
+        baru = min(baru, paling_lama)
     umur = int(await np.nilai("sales.keep_max_age_days", order.get("entity_id")))
     dibuat = _waktu(order.get("created_at"))
     if umur and dibuat and not lewat_umur:
@@ -335,7 +359,7 @@ async def perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama
     catatan = f"Batas tahan diperpanjang sampai {_jam(sampai)}" + (f" (sebelumnya {_jam(lama)})" if lama else "")
     res = await db.sales_orders.update_one(
         {"id": order["id"], "status": status, "reservation_expires_at": lama, saga.LOCK: {"$exists": False}},
-        {"$set": {"reservation_expires_at": sampai, "updated_at": now_iso()},
+        {"$set": {"reservation_expires_at": sampai, "updated_at": now_iso(), **masa_tahan.hitung_lagi(order)},
          "$push": {"status_history": sh.entry(status, user=actor.get("name", ""), note=catatan, stage="batas_diperpanjang")}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Pesanan ini baru saja diubah orang lain. Muat ulang lalu periksa batasnya.")

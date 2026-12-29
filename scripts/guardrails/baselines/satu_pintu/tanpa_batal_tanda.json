@@ -64,8 +64,6 @@
 "POST /api/rnd/samples/{sample_id}/issue-material": "POST /api/rnd/samples/{sample_id}/issue-material mengubah gerak stok, roll, jurnal, tetapi cara membatalkannya belum dijawab.",
 "POST /api/sales-orders/{order_id}/approvals/{approval_id}/decide": "POST /api/sales-orders/{order_id}/approvals/{approval_id}/decide mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/sales-orders/{order_id}/approve": "POST /api/sales-orders/{order_id}/approve mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"POST /api/sales-orders/{order_id}/release": "POST /api/sales-orders/{order_id}/release mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"POST /api/sales-orders/{order_id}/review-release": "POST /api/sales-orders/{order_id}/review-release mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/sales-orders/{order_id}/submit-for-approval": "POST /api/sales-orders/{order_id}/submit-for-approval mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/sales-returns/{return_id}/approve": "POST /api/sales-returns/{return_id}/approve mengubah gerak stok, roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/sales-returns/{return_id}/reject": "POST /api/sales-returns/{return_id}/reject mengubah gerak stok, roll, tetapi cara membatalkannya belum dijawab.",

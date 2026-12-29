@@ -60,7 +60,7 @@ DAFTAR: List[Tuple[str, List[str]]] = [
         "petty_expenses.py::update_petty_expense", "price_approvals.py::patch_price_approval", "reimbursements.py::update_reimbursement",
         "supplier_prepayments.py::update_supplier_prepayment", "tax_remittances.py::update_setor_pajak"]),
     ("tidak memuat uang atau rekening", [
-        "ai_analytics.py::update_schedule", "categories.py::update_category", "cycle_count.py::update_item", "design_gallery.py::update_gallery",
+        "ai_analytics.py::update_schedule", "categories.py::update_category", "design_gallery.py::update_gallery",
         "design_requests.py::update_request", "doc_numbering.py::put_doc_numbering", "entities.py::update_entity", "goods_receipts.py::patch_dn", "handheld.py::set_profile",
         "hr.py::update_org_unit", "hr_attendance.py::patch_attendance", "hr_attendance.py::update_device", "hr_attendance.py::update_geofence",
         "hr_attendance.py::update_shift", "integrations.py::update_integrations",
@@ -77,7 +77,7 @@ DAFTAR: List[Tuple[str, List[str]]] = [
         "recurring_templates.py::update_recurring_journal", "return_manifests.py::set_manifest_cost", "return_policies.py::update_sales_return_policy",
         "rnd.py::patch_spec", "sales_return_exceptions.py::set_logistics", "vehicle_logs.py::update_vehicle_log"]),
 ]
-BATAS = 68          # jumlah yang terdaftar; hanya boleh turun
+BATAS = 67          # jumlah yang terdaftar; hanya boleh turun
 BATAS_BELUM = 17    # di antaranya yang memang belum dipasang; hanya boleh turun
 #: Pintu lain yang menimpa isian uang: {berkas::fungsi: (pemeriksaan yang wajib dipanggilnya, …)}.
 WAJIB: Dict[str, Tuple[str, ...]] = {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
+import useIntentKey from "../../hooks/useIntentKey";
 import KNSelect from "../../components/KNSelect";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
@@ -12,7 +13,6 @@ import { apiErrorText } from "../../utils/apiError";
 import RollCountPanel from "./RollCountPanel";
 import OpnamePerPt, { AdjustmentLine, CatatanOpname } from "./OpnamePerPt";   // G3-A — hasil satu sesi per PT
 import { useEntityScope } from "../../context/EntityScopeContext";
-import BinSelect from "../../components/BinSelect";
 import { can } from "../../config/roles";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku
@@ -20,9 +20,7 @@ import { formatDate, formatDateTime, formatQty } from "../../utils/formatters"; 
 import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
 import { LIVE_TOPICS_WMS } from "../wms/liveWmsTopics";
-import ProductSelect from "../../components/ProductSelect";
 import Button from "../../components/Button";
-import DecimalInput from "../../components/DecimalInput";
 import DetailPopup from "../../components/DetailPopup";
 import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
@@ -31,7 +29,6 @@ import { kabarSetuju } from "./temuanOpname";
 import SaringanPt from "../../components/SaringanPt";
 import SearchInput from "../../components/SearchInput";
 import { askReason } from "../../services/confirmService";
-import { parseDecimal } from "../../utils/decimalInput";
 import { notifySuccess } from "../../utils/feedback";
 import { statusLabel } from "../../utils/statusVocab";
 
@@ -50,8 +47,6 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
   const [selectedSession, setSelectedSession] = useState(null);
   const [view, setView] = useState("list"); // list | create | detail
   const [form, setForm] = useState({ warehouse_id: "", name: "", notes: "" });
-  const [addItem, setAddItem] = useState({ product_id: "", bin_id: "", notes: "" });
-  const [actualQty, setActualQty] = useState({});
   const [approveReason, setApproveReason] = useState("");
   const [zeroCostReason, setZeroCostReason] = useState("");
   const [err, setErr] = useState("");
@@ -100,16 +95,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
 
   const loadSession = async (id) => {
     const res = await axios.get(`${API}/cycle-count/sessions/${id}`, { headers });
-    const data = res.data;
-    setSelectedSession(data);
-    // Initialize actualQty from existing counted items
-    const aq = {};
-    (data.items || []).forEach(item => {
-      if (item.actual_qty !== null && item.actual_qty !== undefined) {
-        aq[item.id] = item.actual_qty;
-      }
-    });
-    setActualQty(aq);
+    setSelectedSession(res.data);
   };
 
   useEffect(() => { loadSessions(); }, [saringPt]);
@@ -120,12 +106,24 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
     loadSession(focusSessionId).then(() => setView("detail")).catch(() => {}).finally(() => onFocusConsumed?.());
   }, [focusSessionId]); // eslint-disable-line
 
+  // PP-18 (PG-962) — petugas satu gudang tidak memilih gudang yang sudah diketahui
+  const bukaBuat = async () => {
+    setView("create"); setErr("");
+    try {
+      const { data: l } = await axios.get(`${API}/location-scope`, { headers });
+      const boleh = Array.isArray(l?.warehouse_ids) ? warehouses.filter((w) => l.warehouse_ids.includes(w.id)) : warehouses;
+      const rumah = boleh.filter((w) => (l?.home_warehouse_ids || []).includes(w.id));
+      const satu = boleh.length === 1 ? boleh[0] : rumah.length === 1 ? rumah[0] : null;
+      if (satu) setForm((f) => (f.warehouse_id ? f : { ...f, warehouse_id: satu.id }));
+    } catch { /* tidak terbaca: gudangnya dipilih seperti biasa */ }
+  };
+  const niatBuat = useIntentKey("opname");   // PG-963 — dua klik "Buat opname" tidak melahirkan dua opname
   const createSession = async () => {
     if (!form.warehouse_id) { setErr("Pilih gudangnya dulu."); return; }
     setErr("");
     let data;
     try {
-      const res = await axios.post(`${API}/cycle-count/sessions`, form, { headers });
+      const res = await niatBuat.send(form, (k) => axios.post(`${API}/cycle-count/sessions`, form, { headers: { ...headers, "Idempotency-Key": k } }));
       data = res.data;
     } catch (e) {
       setErr(apiErrorText(e, "Opname belum terbuat.")); return;
@@ -135,31 +133,6 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
     await loadSession(data.id);
     setView("detail");
     setForm({ warehouse_id: "", name: "", notes: "" });
-  };
-
-  const addItemToSession = async () => {
-    if (!selectedSession) return;
-    if (!addItem.product_id) { setErr("Pilih barangnya dulu."); return; }
-    try {
-      await axios.post(`${API}/cycle-count/sessions/${selectedSession.id}/items`, addItem, { headers });
-    } catch (e) {
-      setErr(apiErrorText(e, "Barang belum ditambahkan.")); return;
-    }
-    await loadSession(selectedSession.id);
-    setAddItem({ product_id: "", bin_id: "", notes: "" });
-    notifySuccess("Barang ditambahkan");
-  };
-
-  const updateActualQty = async (itemId) => {
-    if (actualQty[itemId] === undefined || Number.isNaN(parseDecimal(actualQty[itemId]))) return;
-    try {
-      await axios.patch(`${API}/cycle-count/sessions/${selectedSession.id}/items/${itemId}`,
-        { actual_qty: parseDecimal(actualQty[itemId]), notes: "" }, { headers });
-    } catch (e) {
-      setErr(apiErrorText(e, "Hitungan belum tersimpan.")); return;
-    }
-    await loadSession(selectedSession.id);
-    notifySuccess("Hitungan tersimpan");
   };
 
   const submitSession = async () => {
@@ -204,10 +177,25 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
     notifySuccess("Opname ditolak");
   };
 
-  const uncountedItems = (selectedSession?.items || []).filter(i => i.status !== "counted");
-  const canSubmit = selectedSession?.status === "open" && uncountedItems.length === 0 &&
-    ((selectedSession?.items || []).length > 0 || (selectedSession?.scan_count ?? (selectedSession?.roll_count?.scans || []).length) > 0);   // G3-A — per roll juga, sama dengan HP
-  const canApprove = can(storedPerms(), "inventory", "approve_count") && selectedSession?.status === "submitted";   // Sisir lanjutan gerbang peran (2026-10-21)
+  const batalkan = async () => {
+    const alasan = await askReason({ title: "Batalkan opname ini?", message: "Hitungannya tidak dipakai dan stok tidak berubah.", reasonLabel: "Alasan membatalkan", confirmLabel: "Batalkan opname",
+      danger: true, testId: "cc-batal-confirm" });
+    if (alasan === null) return;
+    try { await axios.post(`${API}/cycle-count/sessions/${selectedSession.id}/reject`, { reason: alasan }, { headers }); } catch (e) { setErr(apiErrorText(e, "Opname belum dibatalkan.")); return; }
+    await loadSession(selectedSession.id);
+    await loadSessions();
+    notifySuccess("Opname dibatalkan");
+  };
+
+  const perRoll = Boolean(selectedSession?.roll_count);
+  // PP-18 (A03) — opname lama per barang: yang belum menyentuh stok tidak bisa disetujui lagi; Hitung ulang membukanya untuk dihitung per roll
+  const sudahMulai = (selectedSession?.items || []).some((i) => i.adjustment);
+  const adaHitungan = (selectedSession?.scan_count ?? (selectedSession?.roll_count?.scans || []).length) > 0 || Object.keys(selectedSession?.roll_count?.missing_recounts || {}).length > 0;
+  const canSubmit = selectedSession?.status === "open" && (perRoll ? adaHitungan : sudahMulai);
+  const pemutus = can(storedPerms(), "inventory", "approve_count");   // Sisir lanjutan gerbang peran (2026-10-21)
+  const canReject = pemutus && selectedSession?.status === "submitted";
+  const canApprove = canReject && (perRoll || sudahMulai);
+  const canCancel = !sudahMulai && selectedSession?.status === "open";
   const canReopen = can(storedPerms(), "inventory", "approve_count") && ["submitted", "rejected"].includes(selectedSession?.status);
 
   // P18 INV-03 — stok bergerak sejak dihitung → buka ulang; item yang berubah wajib dihitung lagi.
@@ -231,8 +219,8 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
   const saring = Boolean(kata || status);
   const sesi = selectedSession;
   const items = sesi?.items || [];
+  const lama = [...items, ...(sesi?.items_lama || [])];
   const buka = sesi?.status === "open";
-  const perRoll = Boolean(sesi?.roll_count);
 
   return (
     <section data-testid="cycle-count-panel">
@@ -240,7 +228,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
         <>
           <ExportMenu dataset="cycle_count_sessions" label="sesi-opname" scope="work" testId="cc-export"
             filters={[["mode", "ne", "registration"]]} sort={[{ key: "created_at", dir: "desc" }]} />
-          <Button jenis="utama" icon={Plus} testId="new-cycle-count-button" onClick={() => { setView("create"); setErr(""); }}>Buat opname</Button>
+          <Button jenis="utama" icon={Plus} testId="new-cycle-count-button" onClick={bukaBuat}>Buat opname</Button>
         </>
       )}>
         <SearchInput testId="cc-cari" value={cari} onChange={setCari} placeholder="Cari opname atau gudang" />
@@ -268,9 +256,10 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
         <DetailPopup open onClose={() => { setView("list"); setSelectedSession(null); setErr(""); }} testId="cc-detail" maxWidth="max-w-5xl"
           title={namaSesi(sesi)} subtitle={[sesi.warehouse_name, sesi.created_by, formatDateTime(sesi.created_at)].filter(Boolean).join(", ")}
           badges={<StatusBadge status={sesi.status} domain="cycle_count" testId="cc-detail-status" />}
-          footer={(canSubmit || canApprove || canReopen) ? (
+          footer={(canSubmit || canCancel || canReject || canReopen) ? (
             <>
-              {canApprove && <Button jenis="bahaya" testId="cc-reject-button" onClick={rejectSession}>Tolak</Button>}
+              {canCancel && <Button jenis="teks" testId="cc-batal-button" onClick={batalkan}>Batalkan opname</Button>}
+              {canReject && <Button jenis="bahaya" testId="cc-reject-button" onClick={rejectSession}>Tolak</Button>}
               {canReopen && <Button testId="cc-reopen-button" onClick={reopenSession}>Hitung ulang</Button>}
               {canApprove && <Button jenis="utama" testId="cc-approve-button" onClick={approveSession}>Setujui</Button>}
               {buka && canSubmit && <Button jenis="utama" testId="cc-submit-button" onClick={submitSession}>Kirim untuk disetujui</Button>}
@@ -281,51 +270,25 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
             <DocumentActionsBar docType="cycle_count" sourceId={sesi.id} entityId={sesi.entity_id} number={sesi.number || namaSesi(sesi)}
               label="Laporan opname" esignable={false} autoCheckSignature={false} currentUser={{ role: userRole }} />
             {sesi.notes && <p>{sesi.notes}</p>}
+            {sesi.dibatalkan && <p className="notice-bar warning" data-testid="cc-dibatalkan"><span>Dibatalkan {sesi.rejected_by}: {sesi.rejection_reason}</span></p>}
+            {!perRoll && items.length > 0 && !sudahMulai && <p className="notice-bar warning" data-testid="cc-per-barang-ditutup"><span>
+              Opname ini dihitung per barang, jadi tidak diketahui roll mana yang hilang atau lebih. {buka ? "Pilih bagian gudangnya di bawah, lalu pindai rollnya satu per satu." : "Tekan Hitung ulang, lalu pindai rollnya satu per satu."} Hitungan lamanya tersimpan sebagai catatan.</span></p>}
             <CatatanOpname session={sesi} testId="cc-catatan" onBuka={(x) => loadSession(x.id).catch((e) => setErr(apiErrorText(e, "Opname lanjutannya belum bisa dibuka.")))} />
 
-            {(buka || perRoll) && !items.length && (
+            {(buka || perRoll) && (
               <RollCountPanel key={sesi.id} session={sesi} canApprove={can(storedPerms(), "inventory", "approve_count")}
                 onChanged={() => { loadSession(sesi.id); loadSessions(); }} />
             )}
 
-            {!perRoll && (
+            {lama.length > 0 && (
               <section className="grid gap-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h4 className="font-bold">Hitung per barang</h4>
-                  <span className="text-kn-text-2" data-testid="cc-ringkas">{[
-                    `${formatQty(items.length)} barang`, uncountedItems.length > 0 && `${uncountedItems.length} belum dihitung`,
-                    !buka && `${(sesi.discrepancies || []).length} selisih`].filter(Boolean).join(", ")}</span>
-                </div>
-                {buka && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="min-w-[200px] flex-1 max-sm:flex-none max-sm:basis-full">
-                      <ProductSelect compact triggerTestId="cc-add-product-select" value={addItem.product_id} label="Pilih barang"
-                        onSelect={(p) => setAddItem({ ...addItem, product_id: p.id })} />
-                    </div>
-                    {/* FIX-3a (B3b INP-02) — rak dari struktur gudang (terikat id), bukan teks bebas */}
-                    <BinSelect data-testid="cc-add-bin-select" warehouseId={sesi.warehouse_id} value={addItem.bin_id}
-                      onChange={(v) => setAddItem({ ...addItem, bin_id: v })} emptyLabel="Seluruh gudang" className="field min-w-[180px] flex-1 max-sm:!flex-none max-sm:!w-full" />
-                    <Button icon={Plus} testId="cc-add-item-button" disabled={!addItem.product_id} onClick={addItemToSession}>Tambah barang</Button>
-                  </div>
-                )}
-                <ResponsiveTable testId="cc-items" rows={items} rowKey="id" rowTestId={(it) => `cc-item-${it.id}`} cardFields={8}
-                  empty={buka ? "Belum ada barang. Tambahkan barang, atau hitung per roll di atas." : "Tidak ada barang di opname ini."}
+                <h4 className="font-bold">Hitungan per barang, sebagai catatan</h4>
+                <ResponsiveTable testId="cc-items" rows={lama} rowKey="id" rowTestId={(it) => `cc-item-${it.id}`} cardFields={8} empty="Tidak ada barang di opname ini."
                   columns={[
                     { key: "product_name", header: "Barang", mobile: "title", lebar: 230, render: (it) => <span title={it.sku} className="max-lg:whitespace-normal">{it.product_name || it.sku}</span> },
                     { key: "tempat", header: "Rak, pemilik", mobile: "subtitle", render: (it) => [it.bin_id ? it.bin_code || "rak tanpa kode" : "Seluruh gudang", it.owner_entity_id && entityShortFromCtx(it.owner_entity_id)].filter(Boolean).join(", ") },
                     { key: "expected_qty", header: "Di sistem", align: "right", render: (it) => formatQty(it.expected_qty) },
-                    { key: "actual_qty", header: "Dihitung", align: "right", mobileWrap: buka, render: (it) => (buka && !it.adjustment ? (   // G3-A — yang stoknya sudah disesuaikan tidak dihitung lagi
-                      <span className="inline-flex items-center justify-end gap-1">
-                        <DecimalInput className="field !w-24 text-right" min={0} value={actualQty[it.id] ?? ""} aria-label={`Jumlah dihitung ${it.product_name || it.sku}`}
-                          onChange={(v) => setActualQty({ ...actualQty, [it.id]: v })} data-testid={`cc-actual-qty-${it.id}`} />
-                        <Button kecil testId={`cc-save-qty-${it.id}`} disabled={actualQty[it.id] === undefined || actualQty[it.id] === ""} onClick={() => updateActualQty(it.id)}>Simpan</Button>
-                      </span>) : sudahHitung(it) ? formatQty(it.actual_qty) : "") },
-                    { key: "selisih", header: "Selisih", align: "right", mobile: "amount", render: (it) => {
-                      if (it.status !== "counted" || !sudahHitung(it)) return <span className="text-kn-text-2">Belum dihitung</span>;
-                      const beda = it.actual_qty - it.expected_qty;
-                      return Math.abs(beda) < 0.001 ? <span className="text-kn-success-text">Cocok</span>
-                        : <b className={beda > 0 ? "text-kn-action" : "text-kn-danger-text"}>{beda > 0 ? "+" : ""}{formatQty(beda)}</b>;
-                    } },
+                    { key: "actual_qty", header: "Dihitung", align: "right", render: (it) => (sudahHitung(it) ? formatQty(it.actual_qty) : "Belum dihitung") },
                     items.some((it) => it.adjustment) ? { key: "adjustment", header: "Penyesuaian stok", wrap: true, mobileWrap: true, lebar: 260, render: (it) => (it.adjustment ? <AdjustmentLine adj={it.adjustment} itemId={it.id} /> : "") } : null,
                   ].filter(Boolean)} />
               </section>

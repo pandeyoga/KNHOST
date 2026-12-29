@@ -78,7 +78,7 @@ export default function InitialStockForm({ stockForm, setStockForm, warehouses =
           <DecimalInput data-testid="stock-weight-input" value={stockForm.weight_kg ?? ""} onChange={(v) => setStockForm({ ...stockForm, weight_kg: v === "" ? null : v })} className="field" placeholder="0" min={0} />
         </div>
         <div>
-          <label className="field-label">Bin <span className="font-normal normal-case">(opsional)</span></label>
+          <label className="field-label">Rak <span className="font-normal normal-case">(opsional)</span></label>
           <BinSelect data-testid="stock-bin-select" warehouseId={stockForm.warehouse_id} value={stockForm.bin_id || ""}
             onChange={(v) => setStockForm({ ...stockForm, bin_id: v })} className="field" />
         </div>
