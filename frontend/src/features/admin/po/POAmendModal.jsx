@@ -2,6 +2,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import MoneyInput from "@/components/MoneyInput";
 import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Angka, Bagian, DaftarNilai, Isian } from "../../purchasing/daftarBagian";
@@ -20,6 +21,7 @@ import { useBarangDikenal } from "../../../hooks/useKatalog";
 import { unitOptions } from "../../../utils/uom";
 import axios, { API } from "../../../services/apiClient";                  // FASE U — satuan dari master
 import useUomConversions from "../../../hooks/useUomConversions";  // FASE U — memuat katalog
+import useAcuan from "../../../hooks/useAcuan";
 import { useSaatBuka } from "../../../hooks/useSaatBuka";
 import { parseDecimal } from "../../../utils/decimalInput";
 
@@ -94,8 +96,8 @@ export default function POAmendModal({
   const hargaPakai = (it) => dilepas(it)?.after ?? it.price;
   const [termin, setTermin] = useState(awal.termin);
   const [hargaPpn, setHargaPpn] = useState(awal.hargaPpn);
-  const [terms, setTerms] = useState([]);
-  useEffect(() => { axios.get(`${API}/payment-terms`).then((r) => setTerms(Array.isArray(r.data) ? r.data.filter((t) => t.active !== false) : [])).catch(() => setTerms([])); }, []);
+  const acuan = useAcuan({ terms: ["/payment-terms", "Daftar termin bayar", (d) => (Array.isArray(d) ? d.filter((t) => t.active !== false) : [])] });
+  const { terms } = acuan.isi;
   const BARU = { product_id: "", quantity: 0, unit: "", price: "", discount_percent: 0 };
   const [diminta, setDiminta] = useState({});   // permintaan yang belum dibeli, per barang yang ditambah atau dinaikkan
   const [newItem, setNewItem] = useState(BARU);
@@ -296,6 +298,7 @@ export default function POAmendModal({
         </div>
       )}>
       <div className="grid gap-5">
+        <ErrorNotice message={acuan.galat} onRetry={acuan.muat} testId="po-amend-acuan-galat" />
         {/* Peringatan persetujuan ulang (2.a) */}
         <p className="notice-bar warning" data-testid="po-amend-reapproval-warning"><span>{menunggu
           ? `PO ini masih menunggu persetujuan dan tetap menunggu sesudah diubah${berlaku ? ", kecuali barang, jumlah, harga, dan pemasoknya dikembalikan seperti yang terakhir berlaku" : ""}.`
