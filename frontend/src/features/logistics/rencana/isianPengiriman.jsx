@@ -24,13 +24,14 @@ import { kurirDiganti, LANGSUNG } from "../../../utils/rencanaKirim";
 import { GAGAL_EKSPEDISI, pilihanLayanan, useEkspedisi } from "../../pos/kiriman/KurirOngkir";
 import { kodeGalat, perBarang, ukuranRoll } from "../../wms/alur/alurKirim";
 import DaftarRollMuat from "../../wms/muat/DaftarRollMuat";
+import { TanpaTag } from "../../wms/muat/PenahanMuat";
 import ArmadaIsian from "../ArmadaIsian";
 import { barangTeks, daftarKendaraan, daftarSopir, MODE_PERJALANAN, returJemput, simpanPerjalanan, tanggal } from "./rencanaApi";
 
 export const kunciMuatan = (r) => { const lama = r.surat_lama?.shipment_no || r.surat_lama; return lama ? `sj:${lama}` : `${r.order_id}:${r.rencana_id || ""}`; };
 /** Kiriman siap dimuat, atau muatan yang sudah ada di pengiriman → bentuk isian. */
 export const keMuatan = (r, rolls = r.rolls || []) => ({ kunci: kunciMuatan(r), id: r.muatan_id || "", order_id: r.order_id, rencana_id: r.rencana_id || "", versi: r.versi, order_number: r.order_number, customer_name: r.customer_name,
-  entity_name: r.entity_name, kota: r.kota || r.tujuan || "", tanggal: r.tanggal, kurir: r.kurir || {}, rolls, dipilih: null, surat_lama: r.surat_lama?.shipment_no || r.surat_lama || "", barang: r.baris || r.barang || [],
+  entity_name: r.entity_name, kota: r.kota || r.tujuan || "", tanggal: r.tanggal, kurir: r.kurir || {}, rolls, dipilih: null, tanpa_tag: r.tanpa_tag || null, surat_lama: r.surat_lama?.shipment_no || r.surat_lama || "", barang: r.baris || r.barang || [],
   utuh: r.keadaan === "gagal", gagal: r.gagal || null, layanan: r.layanan, langsung: (r.ditanggung || r.kurir?.ongkir?.ditanggung) === LANGSUNG });
 export const rollIkut = (m) => (m.dipilih ? m.rolls.filter((r) => m.dipilih.includes(r.roll_id)) : m.rolls);
 /** Layanan surat jalan ini: yang dipilih di layar, lalu pilihan salesnya selama ekspedisinya sama. */
@@ -114,6 +115,7 @@ function BarisMuatan({ m, i, n, geser, hapus, onRoll, ekspedisi, onLayanan }) {
         <p className="tabular-nums">{m.surat_lama ? `Surat jalan lama ${m.surat_lama}${ikut.length ? `, ${ikut.length} roll` : ""}` : m.rolls.length ? <><b>{ikut.length} roll</b>, {ukuranRoll(ikut)}{ikut.length < m.rolls.length ? `. ${m.rolls.length - ikut.length} roll lain tetap Siap dimuat` : ""}</> : m.utuh ? "" : `${barangTeks(m.barang)}${m.barang.length ? ". " : ""}Rollnya belum dipilih`}</p>
         {m.utuh && <p className="text-fs-12 text-kn-text-2">{m.gagal ? `${barangTeks(m.gagal.baris)} yang gagal` : "Barang yang gagal dikirim"} dibawa lagi dengan surat jalan yang sama.{m.gagal?.lain?.length > 0 && ` ${barangTeks(m.gagal.lain)} sisanya ikut dengan surat jalan baru.`}</p>}
         {!m.surat_lama && m.rolls.length > 1 && <Button jenis="teks" kecil className="!px-0" testId={`${t}-roll`} onClick={() => onRoll(m)}>{m.dipilih ? "Ubah roll" : "Kirim sebagian roll"}</Button>}
+        <TanpaTag isi={m.tanpa_tag} ikut={ikut.map((r) => r.roll_id)} testId={`${t}-tanpa-tag`} />
         {ekspedisi && ((ekspedisi.layanan || []).length > 0
           ? <label className="mt-1 block"><span className="field-label">Layanan</span>
             <KNSelect className="field" value={layananMuatan(m, ekspedisi.id)} onValueChange={onLayanan} options={[{ value: "", label: "Belum dipilih" }, ...pilihanLayanan(ekspedisi)]} data-testid={`${t}-layanan`} /></label> : null)}

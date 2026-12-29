@@ -975,10 +975,9 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
             k = await terbit_sj.rancang(p, m)
             try:
                 from services.loading_check_service import dispatch_guard
-                await dispatch_guard(m["order_id"], p["warehouse_id"], m["rencana_id"], "", pid, roll_ids=[i for b in k["baris"] for i in b["roll_ids"]])
+                await dispatch_guard(m["order_id"], p["warehouse_id"], m["rencana_id"], "", pid, roll_ids=[i for b in k["baris"] for i in b["roll_ids"]], terbit_dulu=tahap == "surat_jalan")
             except HTTPException as exc:
-                from services.niat import _pesan
-                tahan.append({"muatan_id": m["id"], "order_id": m["order_id"], "order_number": m["order_number"], "sebab": _pesan(exc), "kode": exc.detail.get("code", "") if isinstance(exc.detail, dict) else ""})
+                tahan.append(_sebab_muatan(m, exc))
             kelompok.append(k)
         if tahap != "surat_jalan":      # yang suratnya sudah berlaku di tahap sebelumnya atau dikirim ulang juga berangkat sekarang: syarat bayarnya dinilai lagi
             from services import syarat_kirim
@@ -986,8 +985,14 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
                 try:
                     await syarat_kirim.pastikan_kirim(m["order_id"])
                 except HTTPException as exc:
-                    from services.niat import _pesan
-                    tahan.append({"muatan_id": m["id"], "order_id": m["order_id"], "order_number": m["order_number"], "sebab": _pesan(exc), "kode": "bayar"})
+                    tahan.append({**_sebab_muatan(m, exc), "kode": "bayar"})
+                    continue
+                try:      # barangnya naik truk sesudah suratnya terbit: ceknya dinilai sekarang
+                    from services.loading_check_service import pastikan_naik
+                    if m.get("roll") and not m.get("surat_lama"):
+                        await pastikan_naik(m["order_id"], p["warehouse_id"], m["rencana_id"], pid)
+                except HTTPException as exc:
+                    tahan.append(_sebab_muatan(m, exc))
         if tahan:
             raise _ditahan(tahan)
         kurang = {}
@@ -1004,8 +1009,16 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
     return label(await ambil(pid))
 
 
+def _sebab_muatan(m: Dict[str, Any], exc: HTTPException) -> Dict[str, Any]:
+    from services.niat import _pesan
+    d = exc.detail if isinstance(exc.detail, dict) else {}
+    return {"muatan_id": m["id"], "order_id": m["order_id"], "order_number": m["order_number"], "sebab": _pesan(exc), "kode": d.get("code", ""), **({"roll_ids": d["roll_ids"]} if d.get("roll_ids") else {})}
+
+
 def _ditahan(tahan: List[Dict[str, Any]]) -> HTTPException:
-    return rk.galat("KIRIMAN_DITAHAN", "; ".join(f"{x['order_number']}: {x['sebab'].rstrip('.')}" for x in tahan) + ". Selesaikan dulu, atau keluarkan kirimannya dari pengiriman ini.", 409, muatan=tahan)
+    # cek yang masih berjalan diselesaikan atau dibatalkan, bukan kirimannya yang dikeluarkan
+    lanjut = "" if all(x["kode"] == "CEK_BERJALAN" for x in tahan) else " Selesaikan dulu, atau keluarkan kirimannya dari pengiriman ini."
+    return rk.galat("KIRIMAN_DITAHAN", "; ".join(f"{x['order_number']}: {x['sebab'].rstrip('.')}" for x in tahan) + "." + lanjut, 409, muatan=tahan)
 
 
 async def _sebut_muatannya(exc: HTTPException, muatan: List[Dict[str, Any]], kelompok: List[Dict[str, Any]]) -> HTTPException:
@@ -1221,19 +1234,21 @@ async def surat_dan_tombol(p: Dict[str, Any], *, lihat_kode: bool = False) -> Di
     lewat = jalur.get("lewat_gerbang", False)
     macet = (await terbit_sj.truk_terhenti([p["id"]])).get(p["id"], "")
     ids = [x["roll_id"] for m in p["muatan"] for isi in (m.get("roll") or {}).values() for x in isi]
-    buku = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": [*ids, *(i for m in p["muatan"] for i in m.get("dipilih") or [])]}}, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "length_remaining": 1, "unit": 1})}
+    buku = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": [*ids, *(i for m in p["muatan"] for i in m.get("dipilih") or [])]}}, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "length_remaining": 1, "unit": 1, "rfid_tag_id": 1})}
     oids = [m["order_id"] for m in p["muatan"]]
     pesanan = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0})}
     disusun = p["status"] == "disusun"
     bayar = await syarat_kirim.tanda_kirim(oids, await holds_for_orders(oids)) if disusun and oids else {}
     batal_, ditolak = await so_cancel_service.held_orders(oids), await roll_ditolak_pesanan.tanda_banyak(ids)
+    from services import loading_check_service as lcs
+    cek = await lcs.untuk_pengiriman(p, pesanan, buku) if disusun else {}
     out, belum = {}, []
     for m in p["muatan"]:
         o, berlaku = pesanan.get(m["order_id"]) or {}, (m["order_id"], m["rencana_id"]) in sudah or bool(m.get("surat_lama"))
         naik = [x for isi in (m.get("roll") or {}).values() for x in isi]
         nama = {b["product_id"]: b["product_name"] for b in (rk.satu(o, m["rencana_id"]) or {}).get("baris") or []} if o else {}
         rolls = [{"roll_id": i, "roll_no": r.get("roll_no") or "", "product_id": r.get("product_id"), "product_name": nama.get(r.get("product_id"), ""), "lot": r.get("lot") or "", "panjang": round(float(r.get("length_remaining") or 0), 2),
-                  "satuan": r.get("unit") or "", "dimuat": bool(x), "terkunci": bool(x) and berlaku, "dipindai": bool(x and x.get("cara") in ("alat", "pindai")), "ditolak": ditolak.get(i)}
+                  "satuan": r.get("unit") or "", "dimuat": bool(x), "terkunci": bool(x) and berlaku, "dipindai": bool(x and (x.get("cara") in ("alat", "pindai") or i in cek.get(m["id"], {}).get("cocok", ()))), "ditolak": ditolak.get(i)}
                  for i in dict.fromkeys([*(m.get("dipilih") or []), *(x["roll_id"] for x in naik)]) if (r := buku.get(i)) for x in [next((x for x in naik if x["roll_id"] == i), None)]]
         jumlah: Dict[str, float] = {}
         for r in rolls:
@@ -1246,12 +1261,14 @@ async def surat_dan_tombol(p: Dict[str, Any], *, lihat_kode: bool = False) -> Di
             o, kunci, [{**buku[x["roll_id"]]} for x in naik if x["roll_id"] in buku], bayar.get(m["order_id"]), m["order_id"] in batal_, ditolak) if naik and not berlaku else (
             siap_dimuat.tahan_bayar(o, kunci, bayar.get(m["order_id"])))
         out[m["id"]] = {"surat_ulang": sorted({n for d in await kirim_ulang.siap_diambil(m, p["id"]) for n in d.get("shipment_nos") or []}) if disusun and m.get("kirim_ulang") else [], "surat": {"nomor": s["nomor"], "cetakan": s.get("cetakan") or 1, "berlaku": berlaku, "lama": bool(s.get("lama")), "cetak": "" if s.get("lama") else f"/api/pdf/render/surat_jalan_siap/{m['id']}",
-                                  "roll": sum(1 for r in rolls if r["dimuat"]), "jumlah": [{"qty": q, "unit": u} for u, q in jumlah.items()]} if s else None, "rolls": rolls, "tahan": tahan}
+                                  "roll": sum(1 for r in rolls if r["dimuat"]), "jumlah": [{"qty": q, "unit": u} for u, q in jumlah.items()]} if s else None, "rolls": rolls, "tahan": tahan, "cek": cek.get(m["id"], {}).get("sesi"),
+                        "tanpa_tag": None if berlaku else cek.get(m["id"], {}).get("tanpa_tag")}
         if not berlaku and not naik and not await kirim_ulang.siap_diambil(m, p["id"]):
             belum.append(m["order_number"])
     baru = any(m.get("roll") and not m.get("surat_lama") and (m["order_id"], m["rencana_id"]) not in sudah for m in p["muatan"])
     aksi = "" if not disusun else "surat_jalan" if lewat and baru else "serahkan" if p["mode"] == DIAMBIL else "berangkat"
     tertahan = [f"{m['order_number']}: {out[m['id']]['tahan']['kalimat']}" for m in p["muatan"] if out[m["id"]]["tahan"]]
+    tertahan += [f"{m['order_number']}: {x}" for m in p["muatan"] for x in [cek[m["id"]]["sesi"] and cek[m["id"]]["kalimat"] or (out[m["id"]]["tanpa_tag"] or {}).get("kalimat")] if x] if cek else []
     sebab = ("" if macet or not aksi else f"{', '.join(dict.fromkeys(belum))}: belum ada barang yang dimuat." if belum else tertahan[0] if tertahan else
              "Isi kendaraan dan sopirnya dulu." if aksi == "berangkat" and p["mode"] == "own_fleet" and not (p.get("vehicle_plate") and p.get("driver_name")) else
              "Ambil foto muat dulu." if aksi == "berangkat" and p["mode"] == "own_fleet" and p["muatan"] and not p.get("photos") else "")

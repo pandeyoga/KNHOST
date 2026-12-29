@@ -77,7 +77,7 @@ async function denganTanya(id, tahap, rollIds) {
 export default function useLangkah(p, { segar, onChanged } = {}) {
   const [sibuk, setSibuk] = useState("");
   const [galat, setGalat] = useState("");
-  const [ditahan, setDitahan] = useState([]);      // [{ muatan_id, order_number, sebab }] sesudah server menolak berangkat
+  const [tertahan, setDitahan] = useState([]);      // [{ muatan_id, order_number, sebab }] sesudah server menolak berangkat
   const jalankan = async (nama, kerja, kabar) => {
     setSibuk(nama); setGalat("");
     try {
@@ -86,12 +86,15 @@ export default function useLangkah(p, { segar, onChanged } = {}) {
       await segar?.(); onChanged?.(); setSibuk("");
       return r;
     } catch (e) {
-      if (kodeGalat(e) === "KIRIMAN_DITAHAN") setDitahan(e.response.data.detail.muatan || []);
-      setGalat(apiErrorText(e, "Belum berhasil. Coba lagi."));
+      const kena = kodeGalat(e) === "KIRIMAN_DITAHAN" ? e.response.data.detail.muatan || [] : [];
+      setDitahan(kena);
+      setGalat(kena.length ? "" : apiErrorText(e, "Belum berhasil. Coba lagi."));      // tiap kiriman yang ditahan sudah menyebut sebab dan jalan keluarnya
       await segar?.(); setSibuk("");
       return null;
     }
   };
+  // cek yang sudah diselesaikan atau dibatalkan tidak lagi menahan
+  const ditahan = tertahan.filter((x) => x.kode !== "CEK_BERJALAN" || p?.muatan?.find((m) => m.id === x.muatan_id)?.cek);
   const t = p?.tombol || {};
   const lanjut = Boolean(p && (p.terhenti || p.belum_tuntas));
   const aksi = t.aksi || (lanjut ? "berangkat" : "");

@@ -794,6 +794,7 @@
   "POST /api/outbound/loading-check/{session_id}/complete": {"kelas": "pintu", "pekerjaan": ["barang_keluar.periksa"]},
   "POST /api/outbound/loading-check/{session_id}/scan": {"kelas": "langkah", "pekerjaan": ["barang_keluar.periksa"]},
   "POST /api/outbound/loading-check/{session_id}/scan-label": {"kelas": "langkah", "pekerjaan": ["barang_keluar.periksa"]},
+  "POST /api/outbound/loading-check/{session_id}/scan-roll": {"kelas": "langkah", "pekerjaan": ["barang_keluar.periksa"]},
   "POST /api/outbound/so/{order_id}/cut-samples": {"kelas": "pintu", "pekerjaan": ["pesanan_contoh.potong"]},
   "POST /api/outbound/so/{order_id}/loading-check/minta-izin": {"kelas": "langkah", "pekerjaan": ["barang_keluar.periksa"]},
   "POST /api/outbound/so/{order_id}/loading-check/override": {"kelas": "pintu", "pekerjaan": ["barang_keluar.periksa"]},
