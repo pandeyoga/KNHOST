@@ -29,7 +29,9 @@
   position: absolute; top: 4px; right: 2px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 0; border-radius: 999px;
   background: var(--kn-danger); color: #fff; font-size: 12px; font-weight: 700;
 }
-.m-appbar .entity-switcher, .app-hp .topbar .entity-switcher { flex-shrink: 1; min-width: 72px; }
+/* Daftarnya diukur dari kepala layar, bukan dari tombolnya yang sempit di tengah, supaya tidak keluar dari tepi layar. */
+.m-appbar .entity-switcher, .app-hp .topbar .entity-switcher { position: static; flex-shrink: 1; min-width: 72px; }
+:is(.m-appbar, .app-hp .topbar) .entity-switcher-menu { left: 12px; right: 12px; min-width: 0; max-width: none; }
 .m-appbar .entity-switcher-trigger, .app-hp .topbar .entity-switcher-trigger { height: var(--touch-min); max-width: min(46vw, 100%); padding: 0 8px; border: 0; background: transparent; color: inherit; font-size: 14px; }
 :is(.m-appbar, .app-hp .topbar) .entity-switcher-trigger :is(.entity-switcher-lokasi, .entity-switcher-ro-tag) { color: var(--kn-head-text-2); }
 :is(.m-appbar, .app-hp .topbar) .entity-switcher-lokasi { display: block; }   /* terpotong dengan titik-titik, bukan di tengah huruf */

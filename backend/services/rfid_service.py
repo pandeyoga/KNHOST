@@ -58,8 +58,8 @@ async def _enrich_roll(roll: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ─── Tags ────────────────────────────────────────────────────────────────────
-def _tags_query(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str]) -> Dict[str, Any]:
-    q: Dict[str, Any] = {"owner_entity_id": {"$in": scope_ids}}
+def _tags_query(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str], cari: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    q: Dict[str, Any] = {"owner_entity_id": {"$in": scope_ids}, **({"$and": [cari]} if cari else {})}
     if warehouse_id:
         q["warehouse_id"] = warehouse_id
     if status:
@@ -67,14 +67,14 @@ def _tags_query(scope_ids: List[str], warehouse_id: Optional[str], status: Optio
     return q
 
 
-async def count_tags(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str]) -> int:
+async def count_tags(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str], cari: Optional[Dict[str, Any]] = None) -> int:
     """FIX-5 (B3b LST-01) — jumlah sungguhan untuk label "(n)" (dulu = panjang potongan 1.000)."""
-    return await db.rfid_tags.count_documents(_tags_query(scope_ids, warehouse_id, status))
+    return await db.rfid_tags.count_documents(_tags_query(scope_ids, warehouse_id, status, cari))
 
 
 async def list_tags(scope_ids: List[str], warehouse_id: Optional[str], status: Optional[str],
-                    limit: int = 1000, skip: int = 0) -> List[Dict[str, Any]]:
-    tags = await db.rfid_tags.find(_tags_query(scope_ids, warehouse_id, status), {"_id": 0})         .sort([("encoded_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
+                    limit: int = 1000, skip: int = 0, cari: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    tags = await db.rfid_tags.find(_tags_query(scope_ids, warehouse_id, status, cari), {"_id": 0})         .sort([("encoded_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     return [safe_doc(t) for t in tags]
 
 
@@ -298,6 +298,15 @@ async def simulator_problem(device: Dict[str, Any], entity_id: str = "") -> Opti
     return None
 
 
+def terpasang(dev: Dict[str, Any]) -> bool:
+    """Alatnya sudah pernah melapor sendiri. Detak yang ditulis mode simulasi (saat didaftarkan atau dinyalakan dari layar) tidak dihitung. Hanya untuk
+    kalimat di layar; keputusan gerbang tidak membacanya."""
+    detak = str(dev.get("last_heartbeat") or "")
+    if dev.get("v2_telemetry_at"):
+        return True
+    return bool(detak) and (dev.get("heartbeat_source") != "simulated" or detak > str(dev.get("updated_at") or dev.get("created_at") or ""))
+
+
 async def create_device(payload: Dict[str, Any], actor_name: str = "System", *, sim_entity: Optional[str] = None
                         ) -> Dict[str, Any]:
     dtype = (payload.get("type") or "").strip()
@@ -493,8 +502,8 @@ async def reader_scan(device_id: str, scope_ids: List[str], cap: int = 60, *, si
 
 # ─── Locations (rekonsiliasi last-seen vs bin) ───────────────────────────────
 async def rfid_locations(scope_ids: List[str], warehouse_id: Optional[str],
-                         limit: int = 1000, skip: int = 0) -> List[Dict[str, Any]]:
-    tags = await list_tags(scope_ids, warehouse_id, status="active", limit=limit, skip=skip)
+                         limit: int = 1000, skip: int = 0, cari: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    tags = await list_tags(scope_ids, warehouse_id, status="active", limit=limit, skip=skip, cari=cari)
     roll_ids = [t["roll_id"] for t in tags if t.get("roll_id")]
     rolls = {r["id"]: r for r in await db.inventory_rolls.find(
         {"id": {"$in": roll_ids}}, {"_id": 0, "id": 1, "bin_id": 1, "warehouse_id": 1, "status": 1}).to_list(2000)}

@@ -99,7 +99,7 @@ async def catalogue_soft(order_id: str, payload: SoftIn, request: Request) -> Di
 @router.get("/sample-orders")
 async def list_sample_orders(request: Request, status: str = None, entity_id: str = None,
                              mine: Optional[bool] = None, customer_id: str = None, limit: int = 300,
-                             skip: int = 0) -> Any:
+                             skip: int = 0, cari: str = "") -> Any:
     """FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 300 = batas lama, maks 500) + jumlah sungguhan di header
     `X-Total-Count`/`X-Truncated` (dulu terpotong 300 diam-diam). Array tetap (kompatibel)."""
     actor = await require_permission(request, "sample_order", "view")
@@ -110,7 +110,10 @@ async def list_sample_orders(request: Request, status: str = None, entity_id: st
     if customer_id:
         q["customer_id"] = customer_id
     q = sales_ownership.apply_scope(q, actor, mine)
-    from pagination import clamp_limit, window_meta, window_headers
+    from pagination import build_search, clamp_limit, merge_query, window_meta, window_headers
+    if cari.strip():
+        from services.cari_dokumen import id_barang
+        q = merge_query(q, {"$or": [*build_search(cari, ("number", "customer_name", "sales_name"))["$or"], {"items.product_id": {"$in": await id_barang(cari)}}]})
     lim, sk = clamp_limit(limit, 300, 500), clamp_limit(skip, 0, 10 ** 7, minimum=0)
     total = await db.sales_orders.count_documents(q)
     rows = await db.sales_orders.find(q, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(sk).limit(lim).to_list(lim)

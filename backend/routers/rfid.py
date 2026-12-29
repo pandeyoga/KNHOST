@@ -126,10 +126,22 @@ async def get_summary(request: Request, warehouse_id: Optional[str] = None,
 
 
 # ─── Tags ────────────────────────────────────────────────────────────────────
+async def _cari_roll(q: str, *lain: str) -> Optional[Dict[str, Any]]:
+    """Kotak cari daftar roll dan tag: nomor roll, lot, atau barang, dicari di semuanya, bukan di baris yang kebetulan sudah dimuat. `lain` = kolom
+    tambahan daftar itu. None = tidak sedang mencari."""
+    if not q.strip():
+        return None
+    from pagination import search_pattern
+    from services.cari_dokumen import id_barang
+    from services.field_visibility import pelaku_boleh_lihat
+    rx = {"$regex": search_pattern(q), "$options": "i"}
+    return {"$or": [{"roll_no": rx}, *([{"lot": rx}] if await pelaku_boleh_lihat("lot") else []), *({k: rx} for k in lain), {"product_id": {"$in": await id_barang(q)}}]}
+
+
 @router.get("/rfid/tags")
 async def get_tags(request: Request, warehouse_id: Optional[str] = None,
                    status: Optional[str] = None, entity_id: Optional[str] = None,
-                   limit: int = 1000, skip: int = 0) -> Dict[str, Any]:
+                   limit: int = 1000, skip: int = 0, q: str = "") -> Dict[str, Any]:
     """FIX-5 (B3b LST-01/03) — `skip`/`limit` (1–2.000, bawaan 1.000) + `total`/`truncated` sungguhan
     (dulu label tab "(1000)" = panjang potongan)."""
     await require_permission(request, "wms", "view")
@@ -137,9 +149,9 @@ async def get_tags(request: Request, warehouse_id: Optional[str] = None,
     scope = resolve_scope_ids(ctx, entity_id)
     from pagination import clamp_limit, window_meta
     lim, sk = clamp_limit(limit, 1000, 2000), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    wh = await _wh_filter(ctx, warehouse_id)
-    tags = await rfid.list_tags(scope, wh, status, limit=lim, skip=sk)
-    return {"count": len(tags), "tags": tags, **window_meta(await rfid.count_tags(scope, wh, status), len(tags), sk, lim)}
+    wh, cari = await _wh_filter(ctx, warehouse_id), await _cari_roll(q, "epc", "last_seen_location")
+    tags = await rfid.list_tags(scope, wh, status, limit=lim, skip=sk, cari=cari)
+    return {"count": len(tags), "tags": tags, **window_meta(await rfid.count_tags(scope, wh, status, cari), len(tags), sk, lim)}
 
 
 @router.get("/rfid/lookup")
@@ -395,13 +407,9 @@ async def get_untagged(request: Request, warehouse_id: Optional[str] = None,
     from pagination import clamp_limit, window_meta
     from services import rfid_print_plan as plan
     lim, sk = clamp_limit(limit, 500, 2000), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    wh, cari = await _wh_filter(ctx, warehouse_id), None
-    if q.strip():
-        from pagination import search_pattern
-        from services.cari_dokumen import id_barang
-        from services.field_visibility import pelaku_boleh_lihat
-        rx = {"$regex": search_pattern(q), "$options": "i"}
-        cari = {"$or": [{"roll_no": rx}, *([{"lot": rx}] if await pelaku_boleh_lihat("lot") else []), {"product_id": {"$in": await id_barang(q)}}]}
+    wh, cari = await _wh_filter(ctx, warehouse_id), await _cari_roll(q)
+    if cari:
+        cari["$or"] += await plan.roll_dokumen(q)
     rolls = await plan.attach_sources(await rfid.untagged_rolls(scope, wh, limit=lim, skip=sk, cari=cari))
     return {"count": len(rolls), "rolls": rolls,
             **window_meta(await rfid.count_untagged_rolls(scope, wh, cari), len(rolls), sk, lim)}
@@ -573,7 +581,7 @@ async def post_reader_scan(payload: ReaderScanPayload, request: Request) -> Dict
 # ─── Locations ───────────────────────────────────────────────────────────────
 @router.get("/rfid/locations")
 async def get_locations(request: Request, warehouse_id: Optional[str] = None,
-                        entity_id: Optional[str] = None, limit: int = 1000, skip: int = 0) -> Dict[str, Any]:
+                        entity_id: Optional[str] = None, limit: int = 1000, skip: int = 0, q: str = "") -> Dict[str, Any]:
     """FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 1.000 = batas lama, maks 2.000) + `total/truncated` sungguhan
     (jumlah tag aktif di cakupan; dulu 1.000 tanpa penanda)."""
     await require_permission(request, "wms", "view")
@@ -581,10 +589,15 @@ async def get_locations(request: Request, warehouse_id: Optional[str] = None,
     scope = resolve_scope_ids(ctx, entity_id)
     from pagination import clamp_limit, window_meta
     lim, sk = clamp_limit(limit, 1000, 2000), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    wh = await _wh_filter(ctx, warehouse_id)
-    items = await rfid.rfid_locations(scope, wh, limit=lim, skip=sk)
+    wh, cari = await _wh_filter(ctx, warehouse_id), await _cari_roll(q, "epc", "last_seen_location")
+    if cari:      # rak yang tercatat ada di rollnya, bukan di tagnya
+        from pagination import search_pattern
+        rx = {"$regex": search_pattern(q), "$options": "i"}
+        rak = [b async for b in db.inventory_rolls.find({"bin_code": rx, "owner_entity_id": {"$in": scope}, "rfid_tag_id": {"$nin": [None, ""]}}, {"_id": 0, "id": 1})]
+        cari["$or"].append({"roll_id": {"$in": [b["id"] for b in rak]}})
+    items = await rfid.rfid_locations(scope, wh, limit=lim, skip=sk, cari=cari)
     return {"count": len(items), "items": items,
-            **window_meta(await rfid.count_tags(scope, wh, "active"), len(items), sk, lim)}
+            **window_meta(await rfid.count_tags(scope, wh, "active", cari), len(items), sk, lim)}
 
 
 # ─── FASE R1 — Print Jobs & Verifikasi ───────────────────────────────────────
@@ -630,14 +643,19 @@ async def post_print_job_preview(payload: PrintPreviewPayload, request: Request)
 @router.get("/rfid/print-candidates")
 async def get_print_candidates(request: Request, warehouse_id: Optional[str] = None,
                                entity_id: Optional[str] = None,
-                               limit: int = Query(500, ge=1, le=2000)) -> Dict[str, Any]:
+                               limit: int = Query(500, ge=1, le=2000), q: str = "") -> Dict[str, Any]:
     """Paket B — roll ber-tag yang label RFID-nya belum pernah dicetak (tag `pending_print`, atau tag aktif ber-EPC
     sistem tanpa bukti chip). Melengkapi `/rfid/untagged-rolls` di "Cetak & Verifikasi" (kueri roll tanpa tag tetap).
     ADAPTASI P5 — tiap roll membawa `source_key`/`source_label` (dokumen asal; resolver pratinjau/job cetak)."""
     await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
     from services import rfid_print_plan as plan
-    res = await plan.tagged_candidates(resolve_scope_ids(ctx, entity_id), await _wh_filter(ctx, warehouse_id), limit)
+    scope, cari = resolve_scope_ids(ctx, entity_id), await _cari_roll(q)
+    dokumen = await plan.roll_dokumen(q) if cari else []
+    if dokumen:
+        ids = await db.inventory_rolls.distinct("id", {"owner_entity_id": {"$in": scope}, "length_remaining": {"$gt": 0}, "$or": dokumen})
+        cari["$or"] += [{"roll_id": {"$in": ids}}, {"id": {"$in": ids}}]      # daftarnya gabungan tag dan roll
+    res = await plan.tagged_candidates(scope, await _wh_filter(ctx, warehouse_id), limit, cari=cari)
     await plan.attach_sources(res["rolls"])
     return res
 

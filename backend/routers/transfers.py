@@ -123,6 +123,7 @@ async def list_transfers(
     kelompok: str = Query("", description="PP-05 — `aktif` (belum tuntas) atau `selesai`; HP memuat keduanya terpisah"),
     limit: int = Query(200, description="FIX-5 — 1–500 (bawaan 200)"),
     skip: int = Query(0, description="FIX-5 — geser halaman"),
+    q: str = Query("", description="Kotak cari: nomor, pesanan, peminta, gudang, PT, atau barang"),
 ) -> List[Dict[str, Any]]:
     """List all transfers with optional filtering by status, warehouse, or transfer_kind.
     FIX-5 (B3b LST-01) — `skip`/`limit` + `X-Total-Count`/`X-Truncated` (dulu 200 terbaru dipotong diam-diam)."""
@@ -159,7 +160,14 @@ async def list_transfers(
             {"dest_warehouse_id": warehouse_id},
         ]}]}
     
-    from pagination import clamp_limit, window_headers, window_meta
+    from pagination import build_search, clamp_limit, window_headers, window_meta
+    if q.strip():
+        from services.cari_dokumen import id_barang
+        gd = await db.warehouses.distinct("id", build_search(q, ("name",)))
+        pt = await db.business_entities.distinct("id", build_search(q, ("short_name", "legal_name")))
+        query_filter = {"$and": [query_filter, {"$or": [*build_search(q, ("code", "sales_order_number", "requested_by"))["$or"],
+            {"source_warehouse_id": {"$in": gd}}, {"dest_warehouse_id": {"$in": gd}}, {"source_entity_id": {"$in": pt}}, {"dest_entity_id": {"$in": pt}},
+            {"items.product_id": {"$in": await id_barang(q)}}]}]}
     lim, sk = clamp_limit(limit, 200, 500), clamp_limit(skip, 0, 10 ** 6, minimum=0)
     _tq = line_scope.narrow(query_filter, actor, line, field=line_scope.LINES_FIELD)
     transfers = await db.warehouse_transfers.find(_tq, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(sk).limit(lim).to_list(lim)

@@ -12,7 +12,7 @@ import SearchInput from "../../components/SearchInput";
 import SaringanGudang from "../../components/SaringanGudang";
 import SaringanPt from "../../components/SaringanPt";
 import { useAppNav } from "../../context/AppNavContext";
-import useListSearch from "../../hooks/useListSearch";
+import usePagedRows from "../../hooks/usePagedRows";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
 import axios, { API } from "../../services/apiClient";
@@ -20,6 +20,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatQty } from "../../utils/formatters";
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import { useTunda } from "../mobile/bersama/bagian";
 import { fmtTime, Pill, RfidHeader, useWarehouses } from "./rfidShared";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17: data seketika
 
@@ -34,7 +35,9 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
   const [keadaan, setKeadaan] = useState("");   // saringan keadaan lokasi; "" = semua
   const [simBuka, setSimBuka] = useState(false);
   const tampil = useMemo(() => (keadaan ? items.filter((i) => i.state === keadaan) : items), [items, keadaan]);
-  const srch = useListSearch(tampil, null, { testId: "rfid-loc" });
+  const [q, setQ] = useState("");
+  const cari = useTunda(q.trim());      // disaring server di semua tag, bukan di yang kebetulan sudah dimuat
+  const hal = usePagedRows(tampil, { pageSize: 25, testId: "rfid-loc-pager" });
   const [readers, setReaders] = useState([]);
   const [simMode, setSimMode] = useState(false);
   const [readerId, setReaderId] = useState("");
@@ -52,7 +55,7 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
     try {
       const params = whId ? { warehouse_id: whId } : {};
       const [l, d] = await Promise.all([
-        axios.get(`${API}/rfid/locations`, { params: { ...params, ...(turn.quiet ? liveLimit(items.length, 1000, 2000) : {}) } }),
+        axios.get(`${API}/rfid/locations`, { params: { ...params, ...(cari ? { q: cari } : {}), ...(turn.quiet ? liveLimit(items.length, 1000, 2000) : {}) } }),
         axios.get(`${API}/rfid/devices`, { params }),
       ]);
       if (!turn.current()) return;
@@ -68,13 +71,13 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
       setError(e);
     } finally { if (turn.end()) setLoading(false); }
   };
-  useEffect(() => { load(); }, [whId, selectedEntity]); // eslint-disable-line
+  useEffect(() => { hal.setPage(1); load(); }, [whId, selectedEntity, cari]); // eslint-disable-line
   useRfidLive(RFID_TOPICS.locations, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });   // ulasan akhir I1 — ≤ 2.000 baris
 
   const loadMore = async () => {   // FIX-7 (B3b LST-01) — dulu 1.000 tag tanpa tanda
     setMoreBusy(true);
     try {
-      const l = await axios.get(`${API}/rfid/locations`, { params: { ...(whId ? { warehouse_id: whId } : {}), skip: items.length } });
+      const l = await axios.get(`${API}/rfid/locations`, { params: { ...(whId ? { warehouse_id: whId } : {}), ...(cari ? { q: cari } : {}), skip: items.length } });
       const seen = new Set(items.map((i) => i.tag_id));
       const next = [...items, ...(l.data.items || []).filter((i) => !seen.has(i.tag_id))];
       setItems(next);
@@ -111,9 +114,9 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
         { label: "Beda gudang", value: loading ? "…" : formatQty(counts.drift), hint: termuat, tone: counts.drift ? "var(--kn-danger-text)" : undefined, active: keadaan === "drift", onClick: pilih("drift"), testId: "rfid-loc-drift" },
       ]} />
 
-      <ListToolbar testId="rfid-loc-toolbar" count={loading ? "" : `${formatQty(srch.shown.length)} tag`} actions={(
+      <ListToolbar testId="rfid-loc-toolbar" count={loading ? "" : `${formatQty(keadaan ? tampil.length : locMeta?.total ?? items.length)} tag`} actions={(
         <>
-          <ExportMenu dataset="rfid_tags" label="lokasi-tag-rfid" testId="rfid-loc-export" search={srch.q}
+          <ExportMenu dataset="rfid_tags" label="lokasi-tag-rfid" testId="rfid-loc-export" search={q}
             filters={[whId && ["warehouse_id", "eq", whId]]} sort={[{ key: "last_seen_at", dir: "desc" }]} />
           <RowMenu teks="Lainnya" testId="rfid-loc-menu" items={[
             { key: "opname", label: "Opname dengan sapu RFID", testId: "rfid-loc-opname-link",
@@ -126,12 +129,12 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
         </>
       )}>
         <SaringanGudang testId="rfid-loc-wh" value={whId} onChange={setWhId} options={whOpts} />
-        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari kode tag, barang, roll, atau rak" testId="rfid-loc-search" />
+        <SearchInput value={q} onChange={setQ} placeholder="Cari kode tag, barang, roll, atau rak" testId="rfid-loc-search" />
         <SaringanPt />
       </ListToolbar>
-      <ListLimitNote meta={locMeta} noun="tag" onMore={loadMore} loading={moreBusy} hint="pencarian hanya mencakup tag yang sudah dimuat." testId="rfid-loc-limit" />
-      <ResponsiveTable testId="rfid-loc-table" rows={srch.pageRows} rowKey="tag_id" rowTestId={(i) => `rfid-loc-row-${i.tag_id}`} what="lokasi tag" loading={loading} error={error} onRetry={load}
-        filtered={!!(srch.q || keadaan)} onReset={() => { srch.setQ(""); setKeadaan(""); }} footer={srch.pager}
+      <ListLimitNote meta={locMeta} noun="tag" onMore={loadMore} loading={moreBusy} hint={keadaan ? "keadaannya disaring dari tag yang sudah dimuat." : ""} testId="rfid-loc-limit" />
+      <ResponsiveTable testId="rfid-loc-table" rows={hal.pageRows} rowKey="tag_id" rowTestId={(i) => `rfid-loc-row-${i.tag_id}`} what="lokasi tag" loading={loading} error={error} onRetry={load}
+        filtered={!!(cari || keadaan)} onReset={() => { setQ(""); setKeadaan(""); }} footer={tampil.length > 25 ? hal.pager : null}
         empty="Belum ada tag. Pasang tag ke roll di menu Tag RFID dulu." columns={[
           { key: "roll_no", header: "Roll", render: (i) => <b>{i.roll_no || "Tanpa roll"}</b> },
           { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 260, render: (i) => i.product_name || i.sku },

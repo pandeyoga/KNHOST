@@ -821,12 +821,19 @@ async def refs_of(doc_type: str, doc_id: str, resolve_targets: bool = True,
             if tgt:
                 row["doc_number"] = number_of(r["doc_type"], tgt)
                 row["status"] = tgt.get("status") or ""
+                khusus = kamus_status.label_khusus(r["doc_type"], row["status"], tgt)
+                if khusus:
+                    row["status_label"] = khusus
                 row["link"] = node_of(r["doc_type"], tgt)["link"]
                 if r["doc_type"] in _BERJENIS_HUTANG:   # G4-C R2 — samaran & tombol buka per jenis hutang target
                     row["ap_ledger"] = ledger_simpul(r["doc_type"], tgt)
         row = redact_node(row, viewer_perms)
         if resolve_targets and row.get("alive"):
             await _pagar_pemilik(row, DOC_TYPES[r["doc_type"]]["collection"], tgt, pembaca)
+        # satu surat jalan disimpan satu baris per barang: suratnya cukup disebut sekali
+        if r.get("doc_type") == "shipment" and row.get("doc_number") and any(
+                (x.get("doc_type"), x.get("rel"), x.get("doc_number")) == ("shipment", row.get("rel"), row["doc_number"]) for x in out):
+            continue
         out.append(row)
     return {"doc_type": doc_type, "doc_id": doc_id,
             "number": number_of(doc_type, doc), "refs": out,

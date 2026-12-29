@@ -59,6 +59,7 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
   useEffect(() => { load(); }, [load]);
 
   const plan = data?.plan;
+  const tagihan = plan ? [] : data?.tagihan || [];      // tagihan dari termin pesanan; ada walau rencananya belum disusun
   // Sisir gerbang peran (2026-10-20): susun/ubah rencana = payment_plan.create/update, hitung denda = penalty.issue.
   const canEdit = can(currentUser?.permissions, "payment_plan", plan?.id ? "update" : "create");
   const canAccrue = can(currentUser?.permissions, "penalty", "issue");
@@ -145,11 +146,23 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
         </div>
       )}
 
-      {!loading && !plan && !edit && (
+      {!loading && !plan && !edit && !err && !tagihan.length && (
         <p data-testid="sop-empty" className="py-2 text-fs-12 text-kn-text-2">
-          Belum ada jadwal pembayaran. Tekan <b>Susun Jadwal</b> untuk membuat DP + cicilan,
-          milestone, atau pelunasan NET — bisa diubah bebas per pesanan.
+          Belum ada tagihan. Tagihannya terbit saat barang dikirim, mengikuti termin pesanan{canEdit ? <>. Untuk DP atau cicilan, tekan <b>Susun Jadwal</b></> : ""}.
         </p>
+      )}
+
+      {tagihan.length > 0 && !edit && (
+        <div className="space-y-1.5" data-testid="sop-tagihan">
+          <p className="text-fs-12 text-kn-text-2">Mengikuti termin pesanan{canEdit ? <>. Untuk DP atau cicilan, tekan <b>Susun Jadwal</b></> : ""}.</p>
+          <ResponsiveTable testId="sop-tagihan-baris" rowKey="line_id" what="tagihan" rows={tagihan} columns={[
+            { key: "label", header: "Tagihan", wrap: true, render: (l) => l.label || "Tagihan" },
+            { key: "due_date", header: "Jatuh tempo", mobile: "subtitle", render: (l) => formatDate(l.due_date) || "Belum ada" },
+            { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (l) => money(l.amount) },
+            { key: "paid_amount", header: "Terbayar", align: "right", render: (l) => money(l.paid_amount) },
+            { key: "outstanding", header: "Sisa", align: "right", mobile: "badge", render: (l) => (l.outstanding > 0 ? <b>{money(l.outstanding)}</b> : "Lunas") },
+          ]} />
+        </div>
       )}
 
       {plan && !edit && (

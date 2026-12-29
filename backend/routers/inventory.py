@@ -795,6 +795,7 @@ async def list_rolls_available(
         visible_entity_ids=_allowed or None,   # FIX-9 (B3a #7) — nomor MKO/PR kunci makloon hanya PT yang diizinkan
         warehouse_ids=ctx.warehouse_ids,       # G3-A — petugas berlokasi: roll di gudangnya; peran lain tanpa batas
         city=(city or "").strip(),
+        penjual=selling_entity if all_entities else "", lokasi=actor.get("location_site_ids") or None,
     )
     for it in data["items"]:
         it["is_cross_entity"] = bool(selling_entity and it.get("owner_entity_id") != selling_entity)

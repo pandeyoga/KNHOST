@@ -36,6 +36,7 @@ import SaringanPt from "../../components/SaringanPt";
 import usePagedRows from "../../hooks/usePagedRows";
 import { warehouseOptions } from "./warehouseOptions";
 import { useBarangDikenal } from "../../hooks/useKatalog";
+import { useTunda } from "../mobile/bersama/bagian";
 
 const EMPTY_SCAN = { doc_uom: "", doc_qty: "", batch: "", lot: "", dye_lot: "",
                      grade: "A", roll_id: "", bin_id: "" };
@@ -51,12 +52,13 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const [error, setError] = useState("");
   const [selectedTask, setSelectedTask] = useState(null);
   const [filterStatus, setFilterStatus] = useState("all");
-  // Pola UI gelombang Gudang (M26) — cari & saringan gudang di layar (atas tugas termuat), sama dengan Barang Keluar.
+  // Kata cari disaring server di semua tugas; saringan gudang di layar.
   const [q, setQ] = useState("");
+  const cari = useTunda(q.trim());
   const [whFilter, setWhFilter] = useState("");
   const [loadErr, setLoadErr] = useState(null);   // galat muat daftar (403 ≠ "tidak ada tugas")
   const term = q.toLowerCase().trim();
-  const visibleTasks = shownTasks.filter((t) => (!whFilter || t.warehouse_id === whFilter) && (!term
+  const visibleTasks = shownTasks.filter((t) => (!whFilter || t.warehouse_id === whFilter) && (!term || term === cari.toLowerCase()
     || [t.po_number, t.supplier_name, t.product_name, t.sku, t.warehouse_name].filter(Boolean).join(" ").toLowerCase().includes(term)));
   const whOptions = warehouseOptions(shownTasks, whFilter);
 
@@ -89,7 +91,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const [barangTugas] = useBarangDikenal([selectedTask?.product_id]);
   const products = Object.fromEntries(barangTugas.map((p) => [p.id, p]));
 
-  useEffect(() => { fetchTasks(); }, [filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { fetchTasks(); }, [filterStatus, kerja.param, cari]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Jembatan PO → Gudang ("Terima Barang" di detail PO): pilih tugas penerimaan PO itu
   // yang masih terbuka (bila semua selesai, tugas terbaru) lalu buka jendelanya.
@@ -130,7 +132,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
     setMoreBusy(true);
     try {
       const res = await axios.get(`${API}/inbound/tasks`, {
-        params: { ...(filterStatus !== "all" ? { status: filterStatus } : {}), ...kerja.param, skip: tasks.length } });
+        params: { ...(filterStatus !== "all" ? { status: filterStatus } : {}), ...kerja.param, ...(cari ? { cari } : {}), skip: tasks.length } });
       const seen = new Set(tasks.map((t) => t.id));
       const next = [...tasks, ...rememberDocEntities(res.data || []).filter((t) => !seen.has(t.id))];
       setTasks(next);
@@ -141,7 +143,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const fetchTasks = async () => {
     setLoading(true);
     try {
-      const params = [filterStatus !== "all" && `status=${filterStatus}`, kerja.aktif && new URLSearchParams(kerja.param).toString()]
+      const params = [filterStatus !== "all" && `status=${filterStatus}`, kerja.aktif && new URLSearchParams(kerja.param).toString(), cari && `cari=${encodeURIComponent(cari)}`]
         .filter(Boolean).join("&");
       const res = await axios.get(`${API}/inbound/tasks${params ? `?${params}` : ""}`);
       setTasks(rememberDocEntities(res.data));   // FIX-1 — tugas lintas PT: aksi atas nama PT tugas
@@ -385,7 +387,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
         filtered={kerja.aktif || filterStatus !== "all" || Boolean(whFilter) || Boolean(q.trim())}
         onReset={() => { setFilterStatus("all"); setWhFilter(""); setQ(""); kerja.kosongkan(); }}
         footer={<>{pager}<ListLimitNote meta={listMeta} noun="tugas" onMore={loadMoreTasks} loading={moreBusy}
-          hint={q.trim() || whFilter ? "cari dan saringan gudang hanya atas tugas yang sudah dimuat." : undefined} testId="inbound-limit" /></>}
+          hint={whFilter ? "saringan gudang hanya atas tugas yang sudah dimuat." : undefined} testId="inbound-limit" /></>}
         columns={[
           { key: "po_number", header: "PO", mobile: "subtitle", render: (t) => <b>{t.po_number}</b> },
           { key: "supplier_name", header: "Pemasok", lebar: 190 },
