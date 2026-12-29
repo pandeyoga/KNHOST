@@ -219,9 +219,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if payload.catalogue:
         from services import sample_sale_service as _smpc
         if (payload.order_type or "").strip().lower() != "sample":
-            raise HTTPException(status_code=400, detail="Catalogue hanya untuk Pesanan Sample.")
+            raise HTTPException(status_code=400, detail="Katalog hanya untuk Pesanan Sample.")
         if not (payload.catalogue.soft_product_id or "").strip():
-            raise HTTPException(status_code=400, detail="Pilih satu warna soft (+2 yd) untuk catalogue.")
+            raise HTTPException(status_code=400, detail="Pilih satu warna soft (+2 yd) untuk katalog.")
         catalogue_doc = await _smpc.build_catalogue(
             payload.catalogue.template_id, payload.entity_id or customer.get("entity_id") or active_entity_or(DEFAULT_ENTITY_ID),
             payload.catalogue.soft_product_id)
@@ -229,7 +229,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                                           sample_kind="catalogue")
                          for pid, q in _smpc.catalogue_items(catalogue_doc).items()]
     elif any((it.sample_kind or "").strip().lower() == "catalogue" for it in payload.items):
-        raise HTTPException(status_code=400, detail="Sample catalogue dibuat lewat komposisi catalogue (template + warna soft).")
+        raise HTTPException(status_code=400, detail="Sample katalog dibuat lewat Buat katalog (artikel dan warna soft).")
     # VP-3 — versi warna diputus sebelum barangnya dibaca dan harganya dihitung: pilihannya bisa menyusun ulang barisnya. Warna yang
     # pemasoknya hanya satu tidak tersentuh.
     from services import versi_warna

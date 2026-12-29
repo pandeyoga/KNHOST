@@ -21,14 +21,14 @@ import { cekSiap, cetakDaftarAmbil, daftarAmbil } from "./rencanaApi";
 const KOLOM = [
   { key: "bin", header: "Rak", priority: 1, value: (r) => r.bin || "Belum di rak" },
   { key: "roll_no", header: "Nomor roll", mobile: "title", value: (r) => r.roll_no || "Belum ada roll" },
-  { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 190, value: (r) => r.product_name || "" },
+  { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 190, value: (r) => [r.product_name, r.contoh].filter(Boolean).join(", ") },
   { key: "order_number", header: "Pesanan", priority: 2, lebar: 200, value: (r) => [r.order_number, r.customer_name, r.kiriman_ke ? `kiriman ${r.kiriman_ke}` : ""].filter(Boolean).join(", ") },
   { key: "length", header: "Jumlah", align: "right", priority: 3, render: (r) => `${formatQty(r.length)} ${r.unit || ""}${r.potong ? " (potong)" : ""}` },
   { key: "picked", header: "Keadaan", mobile: "badge", render: (r) => <span className="inline-flex flex-wrap gap-1"><StatusBadge tone={r.picked ? "success" : "neutral"} label={r.picked ? "Sudah diambil" : "Belum diambil"} />
     {r.ditolak && <TandaDitolak ditolak={r.ditolak} testId={`ditolak-${r.roll_id}`} />}
     {r.tagged === false && <StatusBadge tone="warning" icon="tag" label="Tanpa tag" testId={`tanpa-tag-${r.roll_id}`} />}</span> },
 ];
-const barisGudang = (w) => [...w.rolls, ...(w.tanpa_roll || []).map((x) => ({ ...x, roll_id: `tanpa-${x.order_id}-${x.rencana_id || ""}-${x.sku}`, length: x.qty }))];
+const barisGudang = (w) => [...w.rolls, ...(w.tanpa_roll || []).map((x) => ({ ...x, roll_id: `tanpa-${x.order_id}-${x.rencana_id || ""}-${x.sku}${x.contoh ? `-${x.contoh}` : ""}`, length: x.qty }))];
 
 /** Kesiapan tiap kiriman beserta sebabnya; dipakai juga rincian perjalanan sebelum menerbitkan surat jalan. */
 export function KesiapanKiriman({ rows = [], testId = "kesiapan" }) {

@@ -27,6 +27,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatQty } from "../../utils/formatters";
 import { printSampleLabel, printSampleLabels } from "../../utils/rollLabels";
+import { rapatPotong, ringkasJenisPotong } from "../../utils/sampleOrder";
 import SampleCutPanel from "./SampleCutPanel";
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3b LST-01)
 import usePotongRoll from "./cutting/usePotongRoll";
@@ -117,7 +118,8 @@ export default function CuttingOpsView() {
       return { key: p.key, entity_id: p.entity_id, jenis: "sample", testId: `cutting-pkg-${p.order_id}`, nomor: p.order_number, pelanggan: p.customer_name,
         barang: nama.length > 1 ? `${nama[0]} dan ${nama.length - 1} kain lain` : nama[0], gudang_id: p.warehouse_id, gudang: p.warehouse_name,
         jumlah: `${p.lines.length} baris`, maju: `dipotong ${p.lines.length - belum.length}/${p.lines.length}`, tahap: tahap.has("cut") ? "cut" : tahap.has("handoff") ? "handoff" : "ready",
-        tahaps: tahap, cari: [p.order_number, p.customer_name, ...p.lines.flatMap((l) => [l.product_name, l.sku, l.suggested_roll_no])], paket: p, belum };
+        tahaps: tahap, jenisTeks: ringkasJenisPotong(p.lines),
+        cari: [p.order_number, p.customer_name, ...p.lines.flatMap((l) => [l.product_name, l.sku, l.suggested_roll_no, l.sample_potong?.label])], paket: p, belum };
     }),
     ...potong.items.map((it) => ({ key: it.reservation_id, entity_id: it.owner_entity_id, jenis: "so", testId: `cutting-roll-${it.reservation_id}`, nomor: it.order_number, pelanggan: `Roll ${it.roll_no}`,
       barang: it.product_name, gudang_id: it.warehouse_id, jumlah: `${formatQty(it.qty)} ${it.unit || ""}`, maju: `dari ${formatQty(it.parent_length)} ${it.unit || ""}`,
@@ -185,7 +187,7 @@ export default function CuttingOpsView() {
           { key: "nomor", header: "Pesanan", mobile: "subtitle", render: (r) => <b className="text-kn-action">{r.nomor || "Tanpa nomor"}</b> },
           { key: "barang", header: "Barang", mobile: "title", lebar: 180, render: (r) => <span title={r.barang}>{r.barang}</span> },
           { key: "pelanggan", header: "Pelanggan atau roll", lebar: 150 },
-          { key: "jenis", header: "Jenis", priority: 5, render: (r) => JENIS[r.jenis] },
+          { key: "jenis", header: "Jenis", lebar: 140, wrap: true, priority: 2, render: (r) => r.jenisTeks || JENIS[r.jenis] },
           { key: "gudang", header: "Gudang", lebar: 115, render: (r) => r.gudang || namaGudang[r.gudang_id] || "Gudang tanpa nama" },
           { key: "jumlah", header: "Jumlah", align: "right", mobile: "amount", render: (r) => <span title={r.maju}>{r.jumlah}</span> },
           { key: "tahap", header: "Tahap", mobile: "badge", render: (r) => <StatusBadge {...TAHAP[r.tahap]} /> },
@@ -222,7 +224,7 @@ function BarisPaket({ p, manual, setManual, onCut }) {
           : <IconButton kecil icon={Printer} label="Cetak label" onClick={() => printSampleLabel({ ...l, cut_roll_no: l.parent_roll_no, length: l.picked_qty, sales_order_number: l.order_number })} />)}
         columns={[
           { key: "product_name", header: "Barang", mobile: "title", lebar: 230, render: (l) => <b title={l.sku}>{l.product_name || l.sku}</b> },
-          { key: "quantity", header: "Jumlah", align: "right", mobile: "amount", render: (l) => `${formatQty(l.quantity)} ${l.unit || ""}` },
+          { key: "sample_potong", header: "Jenis dan ukuran", lebar: 190, wrap: true, mobile: "subtitle", render: (l) => rapatPotong(l.sample_potong?.teks) || `${formatQty(l.quantity)} ${l.unit || ""}` },
           { key: "roll", header: "Roll", render: (l) => (lineStage(l) === "cut" ? (l.suggested_roll_no ? `Saran ${l.suggested_roll_no}` : "Belum ada saran") : `${l.child_roll_no || ""} dari ${l.parent_roll_no || "roll lain"}`) },
           { key: "tahap", header: "Tahap", mobile: "badge", render: (l) => <StatusBadge {...TAHAP[lineStage(l)]} /> },
         ]} />

@@ -124,6 +124,8 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
                            "product_id": t["product_id"], "product_name": t.get("product_name", ""), "sku": t.get("sku", ""),
                            "quantity": t.get("quantity"), "picked_qty": t.get("picked_qty"), "shipped_qty": t.get("shipped_qty"),
                            "unit": t.get("unit"), "status": t.get("status")})
+    from services.sample_sale_service import tandai_potong
+    contoh = {k: t["sample_potong"]["teks"] for t in await tandai_potong(tasks) if t.get("sample_potong") for k in (t["id"], t.get("roll_id")) if k}      # per tugas dan per hasil potongnya
     pnames = {ln["product_id"]: ln["product_name"] for w in whs.values() for ln in w["lines"]}
     for r in rolls:
         p = punya.get(r["id"]) or {}
@@ -137,7 +139,7 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
             "kiriman_ke": sg.tujuan_kiriman(info, oid, rid)["kiriman_ke"], "product_id": r.get("product_id"), "product_name": pnames.get(r.get("product_id"), ""),
             "lot": r.get("lot", ""), "bin": bins.get(r.get("bin_id")) or r.get("bin_code") or "",
             "length": p["panjang"] if p.get("potong") else r.get("length_remaining"), "unit": r.get("unit"), "status": r.get("status"),
-            "potong": bool(p.get("potong")), "picked": r["id"] in picked, "tagged": bool(r.get("rfid_tag_id")),
+            "potong": bool(p.get("potong")), "contoh": contoh.get(r["id"], ""), "picked": r["id"] in picked, "tagged": bool(r.get("rfid_tag_id")),
             "ditolak": ditolak.get(r["id"])})
     for w in whs.values():
         w["rolls"].sort(key=lambda x: (x["bin"], x["order_number"], x["roll_no"]))
@@ -145,8 +147,8 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
         # belum ada rollnya: sample yang belum dipotong, atau roll yang baru dipilih saat diambil
         w["tanpa_roll"] = [{**{k: ln[k] for k in ("order_id", "order_number", "rencana_id", "kiriman_ke", "product_name", "sku", "unit")},
                             "customer_name": sos[ln["order_id"]].get("customer_name", ""),
-                            "qty": round(float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0), 2)}
-                           for ln in w["lines"] if (ln["order_id"], ln["product_id"], ln["rencana_id"]) not in ada and float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0) > EPS]
+                            "qty": round(float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0), 2), "contoh": contoh.get(ln["task_id"], "")}
+                           for ln in w["lines"] if ((ln["order_id"], ln["product_id"], ln["rencana_id"]) not in ada or contoh.get(ln["task_id"]) and not float(ln["picked_qty"] or 0)) and float(ln["quantity"] or 0) - float(ln["shipped_qty"] or 0) > EPS]
         w["roll_count"] = len(w["rolls"])
         w["picked_count"] = sum(1 for x in w["rolls"] if x["picked"])
     return {"orders": [{"order_id": s["id"], "order_number": s.get("number", ""), "customer_name": s.get("customer_name", ""),

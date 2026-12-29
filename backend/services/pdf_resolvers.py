@@ -1072,12 +1072,12 @@ async def _baris_ambil(db, doc) -> list:
         for r in sorted(w["rolls"], key=lambda x: (x["kiriman_ke"], x["bin"], x["roll_no"])):
             tolak = r.get("ditolak")
             ket = (f"JANGAN DIAMBIL: {tolak['label']}" if tolak and not tolak.get("izin") else SUDAH_AMBIL if r["picked"] else "Potong dulu" if r["potong"] else BELUM_AMBIL)
-            out.append({"product_name": r["product_name"], "sku": sku.get((r["product_id"], r["rencana_id"])) or satu.get(r["product_id"]) or "", "warehouse_name": w["warehouse_name"],
+            out.append({"product_name": ", ".join(filter(None, [r["product_name"], r.get("contoh")])), "sku": sku.get((r["product_id"], r["rencana_id"])) or satu.get(r["product_id"]) or "", "warehouse_name": w["warehouse_name"],
                         "kiriman": f"Ke-{r['kiriman_ke']}" if r["kiriman_ke"] else "", "bin_id": r["bin"] or "-", "roll_no": r["roll_no"] or r["roll_id"], "lot": r["lot"] or "-",
                         "qty": float(r["length"] or 0), "unit": r["unit"] or "", "ket": ket})
         for x in w["tanpa_roll"]:
             out.append({"product_name": x["product_name"], "sku": x["sku"], "warehouse_name": w["warehouse_name"], "kiriman": f"Ke-{x['kiriman_ke']}" if x["kiriman_ke"] else "",
-                        "bin_id": "-", "roll_no": "-", "lot": "-", "qty": x["qty"], "unit": x["unit"] or "", "ket": "Roll dipilih saat diambil"})
+                        "bin_id": "-", "roll_no": "-", "lot": "-", "qty": x["qty"], "unit": x["unit"] or "", "ket": f"Potong contoh: {x['contoh']}" if x.get("contoh") else "Roll dipilih saat diambil"})
     if out:
         return out
     rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id"), **({"warehouse_id": {"$in": gudang}} if gudang is not None else {})}, "outbound")

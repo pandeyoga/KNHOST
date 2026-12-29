@@ -246,6 +246,8 @@ async def lengkapi_kirim(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     info, kini = await info_kirim(t.get("order_id") for t in tasks), hari_ini()
     from services import versi_warna   # VP-3
     await versi_warna.tandai_tugas(tasks)
+    from services.sample_sale_service import tandai_potong
+    await tandai_potong(tasks)      # contoh jenis apa, berapa potong, dan ukurannya
     return [_lengkap(t, info_tugas(info, t), kini) for t in tasks]
 
 

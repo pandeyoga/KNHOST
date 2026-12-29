@@ -51,7 +51,8 @@ export function KabarPickingList({ d, onSegar, onGalat, hp = false }) {
         <div key={b.task_id} className="notice-bar warning flex-wrap" data-testid={`pl-kendala-${b.task_id}`}>
           <span className="min-w-0 flex-1"><b>{b.product_name} menunggu keputusan Admin Gudang.</b> {b.escalation?.reason || ""}{b.escalation?.escalated_by ? ` Dilaporkan ${b.escalation.escalated_by}.` : ""}</span>
           {boleh && <Button kecil={!hp} className={tombol} sibuk={sibuk} testId={`pl-putuskan-${b.task_id}`} onClick={() => putuskan(b)}>Putuskan</Button>}</div>))}
-      {d.menunggu_potong && <p className="notice-bar warning" data-testid="pl-potong"><span>Contohnya belum dipotong atau belum diterima Admin Cutting. Kerjakan di tab Cutting.</span></p>}
+      {d.menunggu_potong && <p className="notice-bar warning" data-testid="pl-potong"><span>Contohnya belum dipotong atau belum diterima Admin Cutting. Kerjakan di tab Cutting.
+        {d.barang.filter((b) => b.sample_potong && !Number(b.picked_qty)).map((b) => <span key={b.task_id} className="block" data-testid={`pl-potong-${b.task_id}`}><b>{b.product_name}</b>: {b.sample_potong.teks}</span>)}</span></p>}
       <KabarQc qc={d.qc?.status ? d.qc : null} testId="pl-qc" />
       {d.barang.filter((b) => b.versi_warna?.text).map((b) => <KabarVersi key={b.task_id} versi={b.versi_warna} testId={`pl-versi-${b.task_id}`} />)}
       {putus && <JendelaKendala task={putus} onClose={() => setPutus(null)} onSelesai={() => { setPutus(null); onSegar(); }} />}
@@ -113,7 +114,7 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
         columns={[
           { key: "bin", header: "Rak", mobile: "subtitle", render: (r) => (["dibawa", "tiba"].includes(r.keadaan) ? <span className="text-kn-text-2">Sudah keluar</span> : <b>{r.bin || "Belum di rak"}</b>) },
           { key: "roll_no", header: "Roll", mobile: "title", tetap: true, render: (r) => r.roll_no },
-          { key: "product_name", header: "Barang", lebar: 150, priority: 3 },
+          { key: "product_name", header: "Barang", lebar: 150, priority: 3, value: (r) => [r.product_name, r.contoh].filter(Boolean).join(", ") },
           { key: "lot", header: "Lot", priority: 4, render: (r) => r.lot || "Belum diisi" },
           { key: "panjang", header: "Panjang", align: "right", mobile: "amount", render: (r) => `${formatQty(r.panjang)} ${r.satuan || ""}` },
           { key: "keadaan", header: "Keadaan", mobile: "badge", wrap: true, render: (r) => { const [tone, label, icon] = KEADAAN[r.keadaan] || KEADAAN.belum_diambil; return (

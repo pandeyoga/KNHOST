@@ -729,3 +729,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `services/cara_bayar_toko.py`: termin kredit toko, cara bayar di kartu toko, termin bawaan PT, lalu yang diizinkan; sumbernya disimpan (`payment_term_source`, `tax_source`) dan yang bukan dari
   tokonya disebut kalimatnya (`payment_term_note`). Tanda "tanpa PPN" di kartu toko diubah pemegang `order.tax_override` beserta alasannya. Pesanan Khusus menyimpan termin dan PPN sejak dibuat
   (`services/special_order_bayar.py`), diperiksa lagi sebelum harganya dikunci. Pemeriksa: `scripts/guardrails/verify_syarat_toko.py`. Uji: `tests_mem/test_PP10_syarat_toko.py`.
+- **INV-JENIS-CONTOH-01 — tugas potong contoh selalu menyebut jenis, banyak potong, dan ukurannya** (catatan lapangan pemilik no. 11, 29 Des 2026). Satu daftar jenis (`sample_sale_service.SAMPLE_KINDS`)
+  dan satu perakit kalimatnya (`rincian_potong`, untuk daftar lewat `tandai_potong`), dipakai Cutting, Meja Cutting, HP, C5, picking list, Surat Pengambilan, dan label. Selama belum dipotong dibaca dari
+  pesanannya; begitu dipotong dibekukan di `wms_tasks.sample_potong`. Baris pesanannya dikenali `wms_tasks.sample_line`, jadi satu barang dengan dua jenis tidak tertukar. Uji:
+  `tests_mem/test_SAMPLE_jenis_potong.py`, `frontend/src/features/__tests__/jenisSamplePotong.test.js`.

@@ -66,7 +66,7 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
   if (pilih?.jenis === "sample") return <PotongSample task={pilih.isi} onTutup={tutup} onBerubah={segarkan} />;
   if (pilih?.jenis === "potong") return <PotongRoll baris={pilih.isi} onTutup={tutup} onBerubah={segarkan} />;
 
-  const potongTampil = potongSample.filter((t) => cocokCari(q, t.product_name, t.sku, t.order_number, t.customer_name));
+  const potongTampil = potongSample.filter((t) => cocokCari(q, t.product_name, t.sku, t.order_number, t.customer_name, t.sample_potong?.label));
   const antreTampil = antrePotong.baris.filter((c) => cocokCari(q, c.roll_no, c.order_number, c.product_name));
   const turunTampil = belumTurun.filter((r) => cocokCari(q, r.order_number, r.customer_name, ...(r.barang || []).map((b) => b.nama)));
   const isi = aktif === "tunggu" ? tunggu : ambil;
@@ -101,8 +101,8 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
             {aktif === "bayar" && turunTampil.map((r) => <BarisBelumTurun key={r.order_id} row={r} hp />)}
             {aktif === "potong" && potongTampil.map((t) => (
               <KartuKerja key={t.id} testId={`mw-task-${t.id}`} className={contoh.segar(t.id)} onBuka={() => setPilih({ jenis: "sample", isi: t })} pt={t.work_entity_id}
-                judul={t.product_name || t.sku || "Barang tanpa nama"} lencana={<span className="kn-hp-tag">Sample</span>}
-                keterangan={[[t.order_number, t.customer_name].filter(Boolean).join(", "), `Potong ${formatQty(t.quantity)} ${t.unit || ""}${t.suggested_roll_no ? ` dari ${t.suggested_roll_no}` : ""}`]} />))}
+                judul={t.product_name || t.sku || "Barang tanpa nama"} lencana={<span className="kn-hp-tag">{t.sample_potong?.label || "Contoh"}</span>}
+                keterangan={[[t.order_number, t.customer_name].filter(Boolean).join(", "), `${t.sample_potong?.teks || `Potong ${formatQty(t.quantity)} ${t.unit || ""}`}${t.suggested_roll_no ? ` dari ${t.suggested_roll_no}` : ""}`]} />))}
             {aktif === "potong" && antreTampil.map((c) => (
               <KartuKerja key={c.reservation_id} testId={`hp-potong-${c.reservation_id}`} onBuka={() => setPilih({ jenis: "potong", isi: c })}
                 judul={c.product_name || c.roll_no} lencana={<span className="kn-hp-tag">Pesanan</span>}

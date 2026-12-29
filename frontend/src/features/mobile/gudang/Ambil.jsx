@@ -96,7 +96,7 @@ export default function Ambil({ baris, user, kodeAwal, onTutup, onBerubah, onPot
               <button type="button" className="m-press flex min-h-touch min-w-0 flex-1 items-center gap-3 text-left" disabled={!bisaAmbil(r)} onClick={() => ambil(r)} data-testid={`hp-ambil-roll-${r.roll_no}`} data-tanda={s}>
                 {s === "sudah" ? <CheckCircle2 size={24} className="shrink-0 text-kn-success-text" aria-hidden="true" /> : s === "antre" ? <CloudUpload size={24} className="shrink-0 text-kn-warning-text" aria-hidden="true" /> : <Circle size={24} className="shrink-0 text-kn-text-2" aria-hidden="true" />}
                 <span className="min-w-0 flex-1"><span className="block kn-hp-info"><b>{["dibawa", "tiba"].includes(r.keadaan) ? "" : `${r.bin || "Belum di rak"}, `}</b><span className="whitespace-nowrap">{r.roll_no}</span></span>
-                  <span className="block kn-hp-support">{[r.product_name, r.lot && `lot ${r.lot}`, s === "antre" && "belum terkirim", r.potong && s === "belum" && "potong dulu", r.keadaan === "dibawa" && "dibawa ke Transit", r.keadaan === "tiba" && "sudah di Transit"].filter(Boolean).join(", ")}</span>
+                  <span className="block kn-hp-support">{[r.product_name, r.contoh, r.lot && `lot ${r.lot}`, s === "antre" && "belum terkirim", r.potong && s === "belum" && "potong dulu", r.keadaan === "dibawa" && "dibawa ke Transit", r.keadaan === "tiba" && "sudah di Transit"].filter(Boolean).join(", ")}</span>
                   <TandaDitolak ditolak={r.ditolak} testId={`hp-ambil-tanda-${r.roll_no}`} />{!r.ditolak && <TandaQcRoll qc={r.qc} testId={`hp-ambil-qc-${r.roll_no}`} />}</span>
                 <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.panjang)} {r.satuan}</span>
               </button>

@@ -14,12 +14,11 @@ import { Banknote, CheckCircle2, Scissors, XCircle } from "lucide-react";
 import StatusBadge from "../../components/StatusBadge";
 import { can } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatPct, formatQty, isMasked } from "../../utils/formatters";
+import { namaJenisSample } from "../../utils/sampleOrder";
 import CatalogueComponents from "./CatalogueComponents";
 import { keadaanBayar, sampleKurangBayar } from "./samplePayment";
 
 const CUT = { requested: "menunggu potong", cut: "sudah dipotong", awaiting_internal: "menunggu pembelian internal (stok PT lain)" };
-// UAT 24 Okt (audit UI tahap 2) — G2-19: satu istilah "Katalog" (dulu "Catalogue").
-const KIND = { standard: "Standar", hanger: "Hanger", catalogue: "Katalog" };
 
 export default function SampleOrderDetailBody({ order, perms, busyId = "", onApprovePay, onResubmitPay, onForward, onCancel, onCatalogueChanged }) {
   const sel = order;
@@ -38,7 +37,7 @@ export default function SampleOrderDetailBody({ order, perms, busyId = "", onApp
           <li key={i.product_id} className="px-2.5 py-1.5">
             <p className="flex flex-wrap items-center gap-x-2 text-fs-13 font-semibold text-kn-text">
               <span>{i.product_name} <span className="font-normal text-kn-text-2">{i.sku}</span></span>
-              <StatusBadge tone="warning" label={KIND[i.sample_kind || "standard"]} testId={`sample-line-kind-${i.product_id}`} />
+              <StatusBadge tone="warning" label={namaJenisSample(i.sample_kind)} testId={`sample-line-kind-${i.product_id}`} />
             </p>
             {/* G2-18 — SOS batal tidak lagi berbunyi "menunggu potong · saran roll …". */}
             <p className="text-fs-12 font-normal text-kn-text" data-testid={`sample-line-cut-${i.product_id}`}>{formatQty(i.quantity)} {i.base_unit || i.unit} · {
