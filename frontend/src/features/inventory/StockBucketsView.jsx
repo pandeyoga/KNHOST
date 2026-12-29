@@ -1,20 +1,17 @@
 /**
- * StockBucketsView (F2) — Multi-bucket Stock: WIP, In-transit, Hold (Pending SO).
- * Papan ringkasan bucket per produk + operasi Tahan(Hold)/Lepas & WIP Mulai/Selesai.
+ * StockBucketsView (F2) — stok terinci per kantong: tersedia, ditahan, diproses, di jalan, dan pesanan yang menunggu. Hanya dibaca.
+ * Menahan dan melepas dilakukan per roll dari kartu rollnya; kain yang dikerjakan lewat Perbaikan atau perintah kerja (PP-06).
  * Akses: admin/manager/warehouse (permission inventory). Sumber: /api/stock/*.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Hammer, Hand, Layers, PackageSearch, PauseCircle } from "lucide-react";
+import { Hammer, Layers, PackageSearch, PauseCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import SaringanGudang from "../../components/SaringanGudang";
-import FormModal from "../../components/FormModal";
 import HelpTip from "../../components/HelpTip";
-import KNSelect from "../../components/KNSelect";
 import ListToolbar from "../../components/ListToolbar";
 import MetricRow from "../../components/MetricRow";
 import PageTabs from "../../components/PageTabs";
@@ -22,15 +19,10 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import SaringanPt from "../../components/SaringanPt";
 import { useEntityScope } from "../../context/EntityScopeContext";
-import DecimalInput from "../../components/DecimalInput";
 import usePagedRows from "../../hooks/usePagedRows";
-import { apiErrorText } from "../../utils/apiError";
-import { notifySuccess } from "../../utils/feedback";
 import { formatQty } from "../../utils/formatters";
 import PendingSoTab from "./PendingSoTab";
 import AtpDetailPanel from "./AtpDetailPanel";
-import { can } from "../../config/roles";
-import { parseDecimal } from "../../utils/decimalInput";
 
 const HOLD_TYPES = [
   { value: "general", label: "Umum" },
@@ -43,22 +35,22 @@ const KANTONG = [
   { key: "available_qty", label: "Tersedia", kolom: true },
   { key: "reserved_qty", label: "Dipesan", kolom: true },
   { key: "committed_qty", label: "Dialokasikan", kolom: true },
-  { key: "hold_qty", label: "Ditahan", kolom: true },
+  { key: "ditahan_qty", label: "Ditahan", kolom: true },
   { key: "wip_qty", label: "Diproses", kolom: true },
   { key: "subcon_qty", label: "Di makloon", kolom: true },
   { key: "in_transit_qty", label: "Di jalan", kolom: true },
   { key: "quarantine_qty", label: "Karantina", kolom: true },
-  { key: "blocked_qty", label: "Diblokir" },
   { key: "damaged_qty", label: "Rusak" },
 ];
 const RUMUS = "Siap dijanjikan = tersedia + barang akan datang (sampai 14 hari) dikurangi pesanan yang menunggu stok, dihitung per barang dan "
-  + "per PT, sama dengan layar Stok dan ketersediaan. Ditahan = disisihkan untuk alasan tertentu. Diproses = sedang dikerjakan di gudang.";
+  + "per PT, sama dengan layar Stok dan ketersediaan. Ditahan = tidak boleh dijual sampai tahanannya dilepas dari kartu rollnya. Diproses = sedang diperbaiki atau dikerjakan.";
+// PP-06 — satu kata "Ditahan" untuk semua roll yang ditahan: dari kartu roll, QC, atau MD Quality, dan yang ditahan dokumen.
+const denganDitahan = (r) => ({ ...r, ditahan_qty: (Number(r?.hold_qty) || 0) + (Number(r?.blocked_qty) || 0) });
 const Angka = ({ v, tebal = false }) => <span className={`${Number(v || 0) === 0 ? "text-kn-text-2" : ""} ${tebal ? "font-bold" : ""}`.trim()}>{formatQty(v || 0)}</span>;
 const jumlahPerSatuan = (byUnit) => Object.entries(byUnit || {}).filter(([, q]) => Math.abs(Number(q) || 0) > 0.0001)
   .sort(([a], [b]) => a.localeCompare(b)).map(([u, q]) => `${formatQty(q)} ${u}`).join(" · ") || "0";
 
-export default function StockBucketsView({ entities = [], currentUser }) {
-  const canManage = can(currentUser?.permissions, "inventory", "update");   // Sisir gerbang peran (2026-10-20) — /stock/hold & /stock/wip
+export default function StockBucketsView({ entities = [] }) {
   const [tab, setTab] = useState("board");
   const [q, setQ] = useState("");
   const [whFilter, setWhFilter] = useState("");
@@ -70,7 +62,6 @@ export default function StockBucketsView({ entities = [], currentUser }) {
   const [terbuka, setTerbuka] = useState("");   // barang yang rinciannya sedang dibuka
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [opModal, setOpModal] = useState(null); // {type:'hold'|'wip', row, product}
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -81,7 +72,7 @@ export default function StockBucketsView({ entities = [], currentUser }) {
         axios.get(`${API}/stock/wip`),
         axios.get(`${API}/stock/pending-so`),
       ]);
-      setBoard(b.data || []); setHolds(h.data || []); setWips(w.data || []); setPendingSo(ps.data || []);
+      setBoard((b.data || []).map((p) => ({ ...p, totals: denganDitahan(p.totals), warehouses: (p.warehouses || []).map(denganDitahan) }))); setHolds(h.data || []); setWips(w.data || []); setPendingSo(ps.data || []);
     } catch (e) {
       setError(e.response?.data?.detail || "Gagal memuat data stok.");
     } finally {
@@ -117,21 +108,13 @@ export default function StockBucketsView({ entities = [], currentUser }) {
 
   // UAT 24 Okt (audit UI 058) — total PER SATUAN: { kg: …, yard: … }. Dulu kg + yard dijumlah jadi satu angka.
   const totals = useMemo(() => {
-    const t = { available_qty: {}, hold_qty: {}, wip_qty: {}, atp_qty: {}, pending_qty: {} };
+    const t = { available_qty: {}, ditahan_qty: {}, wip_qty: {}, atp_qty: {}, pending_qty: {} };
     const add = (k, unit, q) => { const u = unit || "meter"; t[k][u] = (t[k][u] || 0) + (q || 0); };
-    view.board.forEach((p) => { ["available_qty", "hold_qty", "wip_qty", "atp_qty"].forEach((k) => add(k, p.base_unit, p.totals?.[k])); });
+    view.board.forEach((p) => { ["available_qty", "wip_qty", "atp_qty"].forEach((k) => add(k, p.base_unit, p.totals?.[k])); });
+    view.holds.forEach((r) => add("ditahan_qty", r.unit, r.quantity));      // dijumlah dari daftarnya sendiri, jadi judul dan isinya sama
     view.pending.forEach((r) => add("pending_qty", r.unit, r.backorder_qty));
     return t;
   }, [view]);
-
-  const releaseHold = async (id) => {
-    try { await axios.post(`${API}/stock/hold/${id}/release`); notifySuccess("Tahanan dilepas", "Stoknya kembali tersedia."); load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal melepas tahanan."); }
-  };
-  const completeWip = async (id) => {
-    try { await axios.post(`${API}/stock/wip/${id}/complete`); notifySuccess("Proses selesai", "Stoknya kembali tersedia."); load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal menyelesaikan proses."); }
-  };
 
   const saring = Boolean(q.trim() || whFilter);
   const kosongkan = () => { setQ(""); setWhFilter(""); };
@@ -145,7 +128,7 @@ export default function StockBucketsView({ entities = [], currentUser }) {
       <MetricRow testId="sb-angka" items={[
         { label: "Siap dijanjikan", value: jumlahPerSatuan(totals.atp_qty), hint: `Tersedia ${jumlahPerSatuan(totals.available_qty)}`, icon: Layers,
           testId: "sb-kpi-atp", onClick: () => setTab("board"), active: tab === "board" },
-        { label: "Ditahan", value: jumlahPerSatuan(totals.hold_qty), hint: `${n.holds} tahanan`, icon: PauseCircle,
+        { label: "Ditahan", value: jumlahPerSatuan(totals.ditahan_qty), hint: `${n.holds} tahanan`, icon: PauseCircle,
           testId: "sb-kpi-hold", onClick: () => setTab("holds"), active: tab === "holds" },
         { label: "Diproses", value: jumlahPerSatuan(totals.wip_qty), hint: `${n.wip} barang`, icon: Hammer,
           testId: "sb-kpi-wip", onClick: () => setTab("wip"), active: tab === "wip" },
@@ -165,21 +148,17 @@ export default function StockBucketsView({ entities = [], currentUser }) {
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="sb-error" />
 
       {tab === "board" && <DaftarBarang {...umum} rows={view.board} onBuka={(p) => setTerbuka(p.product_id)} aktif={terbuka} />}
-      {tab === "holds" && <DaftarSisihan {...umum} rows={view.holds} entities={entities} canManage={canManage} aksi={releaseHold} namaAksi="Lepas"
+      {tab === "holds" && <DaftarSisihan {...umum} rows={view.holds} entities={entities}
         kosong="Tidak ada stok yang ditahan." awalan="sb-hold" keterangan="reason" />}
-      {tab === "wip" && <DaftarSisihan {...umum} rows={view.wips} entities={entities} canManage={canManage} aksi={completeWip} namaAksi="Selesai"
+      {tab === "wip" && <DaftarSisihan {...umum} rows={view.wips} entities={entities}
         kosong="Tidak ada barang yang sedang diproses." awalan="sb-wip" keterangan="note" />}
       {tab === "pending" && <PendingSoTab {...umum} rows={view.pending} entities={entities} />}
 
       {barang && (
         <DetailPopup open onClose={() => setTerbuka("")} title={barang.product_name} subtitle={`${barang.sku} · ${barang.base_unit || "meter"}`}
           testId="sb-rinci" maxWidth="max-w-5xl">
-          <RincianBarang p={barang} entities={entities} canManage={canManage} onOp={setOpModal} />
+          <RincianBarang p={barang} entities={entities} />
         </DetailPopup>
-      )}
-      {opModal && (
-        <OpModal data={opModal} entities={entities} onClose={() => setOpModal(null)}
-          onDone={(msg) => { setOpModal(null); notifySuccess(msg); load(); }} />
       )}
     </div>
   );
@@ -196,7 +175,7 @@ function DaftarBarang({ rows, onBuka, aktif, ...umum }) {
         { key: "sku", header: "SKU", mobile: "subtitle", lebar: 110, render: (p) => <span className="text-kn-text-2" title={p.sku}>{p.sku}</span> },
         // Kantong yang kosong untuk semua barang tidak memakan tempat; isinya tetap ada di rincian barang.
         ...KANTONG.filter((k) => k.kolom && (k.key === "available_qty" || berisi.has(k.key))).map((k) => ({ key: k.key, header: k.label, align: "right",
-          mobile: ["available_qty", "hold_qty", "wip_qty"].includes(k.key) ? "field" : "hidden", render: (p) => <Angka v={p.totals?.[k.key]} /> })),
+          mobile: ["available_qty", "ditahan_qty", "wip_qty"].includes(k.key) ? "field" : "hidden", render: (p) => <Angka v={p.totals?.[k.key]} /> })),
         { key: "atp_qty", header: "Siap dijanjikan", align: "right", mobile: "amount",
           render: (p) => <span data-testid={`sb-atp-${p.product_id}`}><Angka v={p.totals?.atp_qty} tebal /><span className="ml-1 font-normal text-kn-text-2 sm:hidden">{p.base_unit}</span></span> },
         { key: "base_unit", header: "Satuan", mobile: "hidden" },
@@ -204,7 +183,7 @@ function DaftarBarang({ rows, onBuka, aktif, ...umum }) {
   );
 }
 
-/** Isi jendela rincian: semua kantong yang berisi, stok per gudang dan PT (dengan Tahan / Proses), lalu asal angka siap dijanjikan. */
+/** Isi jendela rincian: semua kantong yang berisi, stok per gudang dan PT lalu asal angka siap dijanjikan. */
 /** Janji stok dihitung per PT: barang milik beberapa PT memilih PT-nya di sini. */
 function AtpPerPt({ p, entities }) {
   const pts = [...new Set((p.warehouses || []).map((w) => w.owner_entity_id).filter(Boolean))];
@@ -221,7 +200,7 @@ function AtpPerPt({ p, entities }) {
   );
 }
 
-function RincianBarang({ p, entities, canManage, onOp }) {
+function RincianBarang({ p, entities }) {
   const isi = KANTONG.filter((k) => Number(p.totals?.[k.key] || 0) > 0);
   return (
     <div className="grid gap-4">
@@ -235,18 +214,11 @@ function RincianBarang({ p, entities, canManage, onOp }) {
       </dl>
       <ResponsiveTable testId={`sb-seg-${p.product_id}`} rows={p.warehouses || []} rowKey={(w, i) => `${w.warehouse_id}-${w.owner_entity_id || i}`}
         rowTestId={(w) => `sb-seg-${p.product_id}-${w.warehouse_id}`} empty="Belum ada stok di gudang."
-        actions={canManage ? (w) => (
-          <span className="inline-flex gap-2">
-            <Button kecil icon={Hand} disabled={w.available_qty <= 0} title={w.available_qty <= 0 ? "Tidak ada stok tersedia di gudang ini" : undefined}
-              testId={`sb-hold-btn-${p.product_id}-${w.warehouse_id}`} onClick={() => onOp({ type: "hold", row: w, product: p })}>Tahan</Button>
-            <Button kecil icon={Hammer} disabled={w.available_qty <= 0} title={w.available_qty <= 0 ? "Tidak ada stok tersedia di gudang ini" : undefined}
-              testId={`sb-wip-btn-${p.product_id}-${w.warehouse_id}`} onClick={() => onOp({ type: "wip", row: w, product: p })}>Proses</Button>
-          </span>) : undefined}
         columns={[
           { key: "warehouse_name", header: "Gudang", mobile: "title" },
           { key: "owner_entity_id", header: "Pemilik", mobile: "badge", render: (w) => <EntityBadge entityId={w.owner_entity_id} entities={entities} /> },
           { key: "available_qty", header: "Tersedia", align: "right", render: (w) => <Angka v={w.available_qty} /> },
-          { key: "hold_qty", header: "Ditahan", align: "right", render: (w) => <Angka v={w.hold_qty} /> },
+          { key: "ditahan_qty", header: "Ditahan", align: "right", render: (w) => <Angka v={w.ditahan_qty} /> },
           { key: "wip_qty", header: "Diproses", align: "right", render: (w) => <Angka v={w.wip_qty} /> },
           { key: "on_hand_qty", header: "Stok fisik", align: "right", render: (w) => <Angka v={w.on_hand_qty} /> },
           { key: "atp_qty", header: "Siap dijanjikan", align: "right", render: (w) => <Angka v={w.atp_qty} tebal /> },
@@ -256,95 +228,21 @@ function RincianBarang({ p, entities, canManage, onOp }) {
   );
 }
 
-/** Stok yang disisihkan: ditahan atau sedang diproses. */
-function DaftarSisihan({ rows, entities, canManage, aksi, namaAksi, kosong, awalan, keterangan, ...umum }) {
+/** Stok yang disisihkan: ditahan atau sedang diproses. Hanya dibaca: menahan dan melepas dilakukan per roll dari kartu rollnya (PP-06). */
+function DaftarSisihan({ rows, entities, kosong, awalan, keterangan, ...umum }) {
   const { pageRows, pager } = usePagedRows(rows, { testId: `${awalan}-pager` });
   const alasan = (it) => [it.hold_type && it.hold_type !== "general" ? HOLD_TYPES.find((h) => h.value === it.hold_type)?.label || "Tahanan lain" : "",
     it[keterangan], it.ref_doc_id ? `menunggu ${it.ref_doc_id}` : ""].filter(Boolean).join(" · ");
   return (
     <ResponsiveTable testId={awalan} rows={pageRows} rowKey="ref_id" what="barang" empty={kosong} {...umum} footer={pager}
-      actions={canManage ? (it) => <Button kecil testId={`${awalan}-action-${it.ref_id}`} onClick={() => aksi(it.ref_id)}>{namaAksi}</Button> : undefined}
       columns={[
         { key: "product_name", header: "Barang", mobile: "title", render: (it) => <b title={it.product_name}>{it.product_name}</b> },
         { key: "sku", header: "SKU", mobile: "subtitle", lebar: 150 },
         { key: "warehouse_name", header: "Gudang" },
         { key: "owner_entity_id", header: "Pemilik", mobile: "badge", render: (it) => <EntityBadge entityId={it.owner_entity_id} entities={entities} /> },
+        { key: "roll_nos", header: "Roll", wrap: true, mobileWrap: true, render: (it) => (it.roll_nos || []).join(", ") || `${it.roll_count} roll` },
         { key: "quantity", header: "Jumlah", align: "right", mobile: "amount", render: (it) => `${formatQty(it.quantity)} ${it.unit || ""}` },
-        { key: "alasan", header: "Keterangan", mobileWrap: true, render: alasan },
+        { key: "alasan", header: "Keterangan", wrap: true, mobileWrap: true, render: alasan },
       ]} />
-  );
-}
-
-// Fase 4 · R3 (L-03) — pop-up `fixed inset-0` buatan sendiri → FormModal (layar penuh di HP, Esc berlapis); galat
-// validasi/server kini tampil DI pop-up (dulu dikirim ke bilah halaman di belakang lapisan). Testid `sb-op-*` tetap.
-function OpModal({ data, entities, onClose, onDone }) {
-  const isHold = data.type === "hold";
-  const { row, product } = data;
-  const [qty, setQty] = useState("");
-  const [text, setText] = useState("");
-  const [refDoc, setRefDoc] = useState("");
-  const [holdType, setHoldType] = useState("general");
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState("");
-
-  const submit = async () => {
-    const q = parseDecimal(qty);
-    if (!q || q <= 0) { setErr("Jumlah harus lebih dari 0."); return; }
-    if (q > row.available_qty + 0.01) { setErr(`Jumlah melebihi stok tersedia (${formatQty(row.available_qty)}).`); return; }
-    setSaving(true); setErr("");
-    try {
-      if (isHold) {
-        await axios.post(`${API}/stock/hold`, {
-          product_id: product.product_id, warehouse_id: row.warehouse_id, owner_entity_id: row.owner_entity_id,
-          quantity: q, reason: text, hold_type: holdType,
-          ref_type: refDoc ? "sales_order" : "", ref_id: refDoc,
-        });
-        onDone(`${formatQty(q)} ${product.base_unit} ditahan.`);
-      } else {
-        await axios.post(`${API}/stock/wip/start`, {
-          product_id: product.product_id, warehouse_id: row.warehouse_id, owner_entity_id: row.owner_entity_id,
-          quantity: q, note: text,
-        });
-        onDone(`${formatQty(q)} ${product.base_unit} mulai diproses.`);
-      }
-    } catch (e) {
-      setErr(apiErrorText(e, "Operasi gagal."));
-      setSaving(false);
-    }
-  };
-
-  return (
-    <FormModal open onClose={onClose} size="sm" icon={isHold ? Hand : Hammer} testId="sb-op-modal"
-      title={isHold ? "Tahan stok" : "Mulai proses"} onSubmit={submit} busy={saving} error={err}
-      submitTestId="sb-op-submit" submitLabel={isHold ? "Tahan" : "Mulai proses"}>
-      <div className="grid gap-3 text-fs-13">
-        <div>
-          <p className="font-semibold text-kn-text">{product.product_name}</p>
-          <p className="text-fs-12 text-kn-text-2">{product.sku} · {row.warehouse_name} · <EntityBadge entityId={row.owner_entity_id} entities={entities} /></p>
-          <p className="text-fs-12 text-kn-success-text mt-1">Tersedia: <b>{formatQty(row.available_qty)} {product.base_unit}</b></p>
-        </div>
-        <div>
-          <label className="mb-1 block text-fs-13 font-semibold">Jumlah ({product.base_unit})</label>
-          <DecimalInput data-testid="sb-op-qty" className="field" value={qty} onChange={(v) => setQty(v)} max={row.available_qty} />
-        </div>
-        <div>
-          <label className="mb-1 block text-fs-13 font-semibold">{isHold ? "Alasan" : "Catatan proses"} <span className="text-kn-text-2 font-normal">(opsional)</span></label>
-          <input data-testid="sb-op-text" className="field" value={text} onChange={(e) => setText(e.target.value)} placeholder={isHold ? "Mis. tahan untuk pelanggan X" : "Mis. potong & jahit"} />
-        </div>
-        {isHold && (
-          <div>
-            <label className="mb-1 block text-fs-13 font-semibold">Jenis tahanan</label>
-            <KNSelect data-testid="sb-op-hold-type" className="field" value={holdType} onValueChange={setHoldType}
-              options={HOLD_TYPES.map((h) => ({ value: h.value, label: h.label }))} />
-          </div>
-        )}
-        {isHold && (
-          <div>
-            <label className="mb-1 block text-fs-13 font-semibold">Nomor pesanan yang menunggu <span className="text-kn-text-2 font-normal">(opsional)</span></label>
-            <input data-testid="sb-op-ref" className="field" value={refDoc} onChange={(e) => setRefDoc(e.target.value)} placeholder="Mis. KSC/SO-00099" />
-          </div>
-        )}
-      </div>
-    </FormModal>
   );
 }

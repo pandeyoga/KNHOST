@@ -178,6 +178,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
         ret.origin_sales_return_number && ["Asal retur jual", ret.origin_sales_return_number],
         ret.origin_interco_return_number && ["Asal retur antar-PT", ret.origin_interco_return_number],
         ret.notes && ["Catatan", ret.notes],
+        ret.panjang_disesuaikan?.length > 0 && ["Panjang berubah", `${ret.panjang_disesuaikan.join(", ")}. Jumlah dan nilainya sudah mengikuti.`],
       ]} />
       <IsiHargaRetur ret={ret} bolehIsi={bolehIsiHarga} onSaved={onChanged} />
       {/* PK-27 (IV-06) — nilai buku roll yang keluar dari persediaan vs nilai nota debit (retur yang sudah disetujui). */}

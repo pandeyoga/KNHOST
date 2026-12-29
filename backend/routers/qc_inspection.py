@@ -35,7 +35,10 @@ async def list_task_rolls(task_id: str, request: Request) -> List[Dict[str, Any]
     # Sandang (200) padahal `/plan` tugas yang sama 404. Kini lewat penjaga yang sama dengan `/plan`.
     await _qc_task(task_id, request)
     from core_utils import strip_cost_fields
-    return strip_cost_fields(await rolls_for_task(task_id), actor.get("role"))
+    from services.roll_hold_service import tandai_aksi   # PP-06, tombol Tahan dan Lepas di jendela ini
+    rolls = await rolls_for_task(task_id)
+    await tandai_aksi(rolls)
+    return strip_cost_fields(rolls, actor.get("role"))
 
 
 async def _qc_task(task_id: str, request: Request) -> Dict[str, Any]:
@@ -150,6 +153,8 @@ async def release_roll_endpoint(roll_id: str, payload: Dict[str, Any], request: 
     actor = await require_permission(request, "wms", "approve")
     from services.roll_hold_service import PEMILIK, aktif, boleh_lepas_mutu, release_roll
     roll = await _roll_guarded(roll_id, request)
+    from services import approval_policy_service as _aps   # PP-06 — Aturan Persetujuan yang sama dengan melepas dari SPK
+    await _aps.guard_door("inspection_hold", actor, doc={"id": roll_id, "entity_id": roll.get("owner_entity_id") or ""})
     try:
         updated = await release_roll(roll, str(payload.get("note") or ""), actor, await boleh_lepas_mutu(actor))
     except ValueError as exc:

@@ -7,18 +7,34 @@ beres. Akibatnya barang yang sudah bebas tetap terbaca dipesan sampai ada geraka
 Maka setiap pengambilalihan (`atomic_claim`, `niat`, `doc_posting_claim`) dan pelepasan kunci oleh Admin mencocokkan lebih
 dulu, di satu tempat ini: hanya barang yang tersentuh sejak proses pertama mulai, dan hanya yang benar berbeda yang ditulis.
 Selisih lama pada barang lain tidak disentuh; itu urusan pemeriksa data. Proses biasa tidak pernah lewat sini.
+
+PP-06 — pekerjaan yang hanya satu tulisan (tahan, lepas, hapus BS) tidak punya kunci atau niat, jadi tidak ada yang mengambil alihnya. Penyapu
+berkala (`sapu`) mencocokkan barang yang rollnya tersentuh sejak putaran sebelumnya, juga putaran sebelum servernya mati.
 """
 from __future__ import annotations
 
 import collections
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 
 logger = logging.getLogger(__name__)
+PUTARAN, PUTARAN_MENIT, TERJAUH_HARI = "saga_lock_watch", 15, 7   # penyapunya jalan tiap 10 menit
 EPS = 0.02   # saldo dibulatkan dua desimal per ember
 Segmen = Tuple[str, str, str]
+
+
+async def sapu() -> int:
+    """Dipanggil `niat.sapu`, saat server menyala dan tiap putaran penyapu. Mulai dari putaran terakhir yang selesai, mundur `PUTARAN_MENIT` supaya
+    yang tertulis selagi putaran itu berjalan ikut. → jumlah saldo dan lot yang dibetulkan."""
+    kini = datetime.now(timezone.utc)
+    batas = (kini - timedelta(days=TERJAUH_HARI)).isoformat()
+    lalu = await db.sys_scheduler_runs.find_one({"job_id": PUTARAN, "status": "success", "started_at": {"$gt": batas}}, {"_id": 0, "started_at": 1},
+                                                sort=[("started_at", -1)])
+    sejak = (datetime.fromisoformat(lalu["started_at"]) - timedelta(minutes=PUTARAN_MENIT)).isoformat() if lalu else batas
+    return await cocokkan(max(sejak, batas))
 
 
 async def cocokkan(sejak: Optional[str]) -> int:
@@ -44,7 +60,7 @@ async def _cocokkan(sejak: str) -> int:
     for p, w, o in beda:
         await rebuild_balance(p, w, o)
     lot = {x for x in await db.inventory_rolls.distinct("lot_id", baru) if x}
-    lot = lot & set(await lot_service.lot_tidak_cocok()) if lot else lot
+    lot = set(await lot_service.lot_tidak_cocok(sorted(lot))) if lot else lot
     await lot_service.recompute_many(sorted(lot))
     if beda or lot:
         logger.warning("[saldo_tertinggal] %d saldo dan %d lot dihitung ulang sesudah proses terputus", len(beda), len(lot))

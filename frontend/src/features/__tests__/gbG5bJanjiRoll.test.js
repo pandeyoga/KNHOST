@@ -42,7 +42,7 @@ test("kalimatnya: satu, beberapa, tidak ada, dan tidak terbaca", () => {
 });
 
 test("tahan roll dari daftar roll: pesanannya disebut sebelum menekan Tahan", async () => {
-  await pasang(<RollHoldControl roll={{ id: "r1", roll_no: "R-1", status: "available" }} />);
+  await pasang(<RollHoldControl roll={{ id: "r1", roll_no: "R-1", status: "available", aksi_tahan: { aksi: "hold", minimal: 5 } }} />);
   expect(axios.get).not.toHaveBeenCalled();
   await act(async () => { q("roll-hold-btn-r1").click(); });
   await diam();

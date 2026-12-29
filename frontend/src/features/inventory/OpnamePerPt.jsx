@@ -112,7 +112,7 @@ export function AdjustmentLine({ adj, itemId }) {
     <div data-testid={`cc-adj-${itemId}`}
       className={`text-fs-13 ${ok ? "text-kn-success-text" : "text-kn-warning-text"}`}>
       Diminta {fmt.format(adj.requested)} · diterapkan {fmt.format(adj.applied)}
-      {!ok && <b> · belum terterapkan {fmt.format(adj.unresolved)}</b>}
+      {!ok && <b> · belum terterapkan {fmt.format(adj.unresolved)}{adj.sebab ? `. ${adj.sebab}` : ""}</b>}
       {!tanpaNilai && <span>{" · "}nilai Rp {rp.format(Math.abs(adj.value || 0))}</span>}
       {adj.cost_basis && adj.unit_cost !== undefined && !isMasked(adj.unit_cost)
         && <span> (HPP {fmt.format(adj.unit_cost)}/unit · {adj.cost_basis})</span>}

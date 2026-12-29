@@ -27,7 +27,7 @@ from core_utils import new_id, now_iso
 from services import alokasi_pesanan as ap
 from services import baris_pesanan
 from services.atomic_claim import LOCK, milik
-from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
+from services.roll_state import BEBAS   # G3-C, PP-06 — roll yang ditahan atau disisihkan siapa pun tidak diambil
 logger = logging.getLogger(__name__)
 
 
@@ -469,7 +469,7 @@ async def _tahan_untuk_pesanan(order: Dict[str, Any], roll_ids: List[str]) -> No
     from services.roll_service import TAHAN_LOT
     if roll_ids:
         await db.inventory_rolls.update_many(
-            {"id": {"$in": roll_ids}, "status": "available", **TIDAK_DITAHAN, "earmarked_for": {"$in": [None, ""]}},
+            {"id": {"$in": roll_ids}, "status": "available", **BEBAS},
             {"$set": {"earmarked_for": {"type": "order", "id": order["id"], "name": order.get("number", ""),
                                         "note": "Menunggu persetujuan toko atas lot berbeda", "by": "Sistem",
                                         "at": now_iso(), "source": TAHAN_LOT}, "updated_at": now_iso()}})

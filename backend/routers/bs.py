@@ -242,6 +242,7 @@ class AjukanHapusIn(BaseModel):
 class PutuskanHapusIn(BaseModel):
     setuju: bool
     alasan: str = Field("", max_length=1000)
+    sisihan_dilihat: List[str] = Field(default_factory=list, max_length=500)   # PP-06 — barang sisihan yang sudah disebut ke penyetujunya
 
 
 _BARANG_HAPUS = ("roll_id", "roll_no", "bentuk", "product_id", "qty", "unit", "status_sebelum", "hasil")
@@ -267,7 +268,11 @@ async def _hapus_rinci(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, An
     pids = list({it.get("product_id") for it in d.get("items") or [] if it.get("product_id")})
     produk = {p["id"]: p.get("name", "") for p in await db.products.find(
         {"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(pids) + 1)}
-    return _hapus(d, await has_permission(actor, "costing", "view"), await whscope.entity_name_map(), produk)
+    out = _hapus(d, await has_permission(actor, "costing", "view"), await whscope.entity_name_map(), produk)
+    sisih = await bs_penghapusan.disisihkan(d) if d.get("status") == "menunggu" else {}      # PP-06 — penyetuju melihat untuk siapa barangnya disisihkan
+    for it in out["items"]:
+        it["disisihkan_untuk"] = sisih.get(it["roll_id"], "")
+    return out
 
 
 @router.post("/penghapusan")
@@ -319,7 +324,8 @@ async def rinci_hapus(doc_id: str, request: Request) -> Dict[str, Any]:
 async def putuskan_hapus(doc_id: str, payload: PutuskanHapusIn, request: Request) -> Dict[str, Any]:
     """Setujui (barang habis, beban penghapusan bila bernilai) atau tolak (alasan wajib, barang kembali)."""
     actor = await require_permission(request, "bs", "approve")
-    doc = await bs_penghapusan.putuskan(doc_id, setuju=payload.setuju, alasan=payload.alasan, actor=actor)
+    doc = await bs_penghapusan.putuskan(doc_id, setuju=payload.setuju, alasan=payload.alasan, actor=actor,
+                                         sisihan_dilihat=payload.sisihan_dilihat)
     await audit(actor.get("name", ""), "bs_hapus_disetujui" if payload.setuju else "bs_hapus_ditolak", "bs_penghapusan",
                 doc_id, {"number": doc.get("number"), "status": doc.get("status"), "gl_status": doc.get("gl_status")},
                 reason=payload.alasan, scope_entity_id=doc.get("entity_id") or "")

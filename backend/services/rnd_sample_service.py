@@ -1809,6 +1809,9 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
     if roll.get("status") != "available":
         raise RndError(f"Roll {roll.get('roll_no')} berstatus '{roll.get('status')}' — "
                        "hanya roll tersedia (available) yang boleh dipakai sample.")
+    from services import pemegang_roll   # PP-06 — sisihan toko, perbaikan, perpindahan; panjang yang dipesan sebagian diperiksa di bawah
+    if sebab := await pemegang_roll.alasan([roll], abaikan=("makloon", "pesanan", "dokumen", "pindah")):
+        raise RndError(sebab)
     have = float(roll.get("length_remaining") or 0)
     if have + EPS < qty:
         raise RndError(f"Sisa roll {roll.get('roll_no')} hanya {have:g} "
@@ -1835,7 +1838,7 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
         r["id"], "consumed" if new_len <= EPS else r.get("status"), from_=r.get("status"),
         reason=f"bahan sample {cur.get('number') or sample_id}", actor=actor or "", action="sample_issue",
         ref={"type": "sample_request", "id": sample_id, "no": cur.get("number") or ""},
-        extra_filter={"length_remaining": r.get("length_remaining"), **_rs.TIDAK_DITAHAN, **harga_roll.syarat(r),
+        extra_filter={"length_remaining": r.get("length_remaining"), **_rs.BEBAS, **harga_roll.syarat(r),
                       "length_reserved": r.get("length_reserved") if r.get("length_reserved")
                       else {"$in": [None, 0, 0.0]}},
         extra_set={"length_remaining": max(new_len, 0.0)}, rebuild=False, return_doc=True,

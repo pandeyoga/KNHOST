@@ -57,7 +57,7 @@
   "services/purchase_return_service.py::_roll_back_to_stock": "Rollnya baru kembali dari pemasok, bukan stok bebas; pemanggilnya memberitahukan lewat `hak_roll.sesudah_fakta`.",
   "services/return_cutloss_split_service.py::_potongan": "Roll retur pelanggan, bukan kedatangan yang dijanjikan ke pesanan.",
   "services/return_disposition_service.py::_claim": "Roll retur pelanggan, bukan kedatangan yang dijanjikan ke pesanan.",
-  "services/return_disposition_service.py::_dispose": "Roll retur pelanggan, bukan kedatangan yang dijanjikan ke pesanan.",
+  "services/roll_service.py::buang_roll": "Roll retur pelanggan yang dibuang, bukan kedatangan yang dijanjikan ke pesanan.",
   "services/return_disposition_service.py::_finish": "Roll retur pelanggan, bukan kedatangan yang dijanjikan ke pesanan.",
   "services/return_disposition_service.py::_release": "Roll retur pelanggan, bukan kedatangan yang dijanjikan ke pesanan.",
   "services/return_identity_service.py::restore_identity_roll": "Roll retur pelanggan, bukan kedatangan yang dijanjikan ke pesanan.",

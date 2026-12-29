@@ -103,7 +103,7 @@ async def test_BSK4_U2_jadi_karung(db):
     ds = {d["roll_id"]: d for d in h["penurunan"]}
     assert {k: (v["sumber"], v["pct"], v["selisih"], v["gl_status"]) for k, v in ds.items()} == {
         a["id"]: ("kiloan", 0.0, 600_000.0, "posted"), b["id"]: ("kiloan", 0.0, 200_000.0, "posted")}
-    for x, nilai, asal in ((a, 600_000.0, "available"), (b, 200_000.0, "damaged")):
+    for x, nilai, asal in ((a, 600_000.0, "hold"), (b, 200_000.0, "damaged")):      # PP-06 — roll bebas dipegang dulu, baru dinolkan dan dihabiskan
         rr = await _roll(db, x["id"])
         assert (rr["status"], rr["length_remaining"], rr["bs_jadi_karung"]) == ("consumed", 0, kunci)
         assert (rr["unit_cost"], rr["base_unit_cost"], rr["grade"]) == (0.0, 0.0, x["grade"])

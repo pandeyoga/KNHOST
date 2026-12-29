@@ -1,4 +1,4 @@
-"""P2-A (temuan 4 dan 5) — roll yang DIPEGANG retur lewat pemasok, dari disetujui sampai rollnya keluar atau kembali.
+"""P2-A (temuan 4 dan 5) — roll yang DIPEGANG retur lewat pemasok, dari diajukan sampai rollnya keluar atau kembali.
 
 Dulu persetujuan retur lewat pemasok tidak menahan apa pun. Roll yang sama bisa diretur lagi lewat retur lain (kainnya sudah pergi,
 lalu "barang kembali" membuatnya tersedia lagi), atau dipesan pelanggan dan kemudian dilepas oleh retur itu. Sekarang:
@@ -9,7 +9,11 @@ lalu "barang kembali" membuatnya tersedia lagi), atau dipesan pelanggan dan kemu
   * Dilepas (`lepas`) = kembali ke status asalnya: retur dibatalkan sebelum dikirim, persetujuannya tidak jadi, atau sisa roll yang
     hanya diretur sebagian.
 
-Retur dari sebelum aturan ini: rollnya ditahan saat dikirim. Penanda lama di roll yang returnya sudah selesai tidak menghalangi siapa pun."""
+PP-06 (PG-849) — ditahannya sejak returnya DIAJUKAN (`ajukan`), bukan menunggu disetujui: di sela itu rollnya dijual, lalu returnya tidak bisa
+disetujui dan klaim ke pemasoknya hangus. Ditolak atau dihapus → dilepas ke keadaan asalnya. Retur yang sudah menunggu dari sebelum aturan ini
+ditahan saat disetujui, seperti dulu.
+
+Retur dari sebelum aturan P2-A: rollnya ditahan saat dikirim. Penanda lama di roll yang returnya sudah selesai tidak menghalangi siapa pun."""
 from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
@@ -33,6 +37,11 @@ def dipegang(roll: Optional[Dict[str, Any]], return_id: str) -> bool:
     return ((roll or {}).get("supplier_return_ref") or {}).get("id") == return_id
 
 
+async def yang_dipegang(ret: Dict[str, Any]) -> List[str]:
+    return sorted([r["id"] async for r in db.inventory_rolls.find({"id": {"$in": roll_ids(ret)}, "status": "quarantine", "supplier_return_ref.id": ret["id"]},
+                                                                  {"_id": 0, "id": 1})])
+
+
 def _rujukan(ret: Dict[str, Any]) -> Dict[str, str]:
     return {"type": "purchase_return", "id": ret["id"], "no": ret.get("number", "")}
 
@@ -40,6 +49,8 @@ def _rujukan(ret: Dict[str, Any]) -> Dict[str, str]:
 def _masih_memegang(ret: Dict[str, Any], roll_id: str = "") -> bool:
     if ret.get("saga_lock"):   # sedang disetujui, dikirim, atau diterima
         return True
+    if ret.get("status") == "pending_approval":
+        return bool(ret.get("supplier_flow"))
     if ret.get("status") != "approved":
         return False
     if ret.get("supplier_status") in BELUM_SELESAI:
@@ -50,7 +61,7 @@ def _masih_memegang(ret: Dict[str, Any], roll_id: str = "") -> bool:
 async def yang_masih_memegang(return_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
     """Dari id retur yang tertulis di roll: yang benar-benar masih memegang barangnya."""
     return {r["id"]: r async for r in db.purchase_returns.find({"id": {"$in": list(return_ids)}}, {
-        "_id": 0, "id": 1, "number": 1, "status": 1, "supplier_status": 1, "saga_lock": 1, "supplier_rejected_rolls": 1}) if _masih_memegang(r)}
+        "_id": 0, "id": 1, "number": 1, "status": 1, "supplier_flow": 1, "supplier_status": 1, "saga_lock": 1, "supplier_rejected_rolls": 1}) if _masih_memegang(r)}
 
 
 async def penanda_boleh(pilih: Dict[str, Any], return_id: str = "") -> Dict[str, Any]:
@@ -77,7 +88,9 @@ async def sebab(roll_id: str, ret: Dict[str, Any]) -> str:
         return f"{no} (sudah keluar lewat retur {dok.get('number', '')})" if dok else f"{no} (sudah diretur ke pemasok)"
     if r.get("status") == "quarantine":
         return f"{no} (sedang diubah orang lain)"
-    return f"{no} ({(await alasan_tidak_tersedia(r, entity_id=ret.get('entity_id') or '')).split(' — ')[0].rstrip('.') or 'sedang diubah orang lain'})"
+    from services import pemegang_roll
+    kata = await pemegang_roll.inti(r) or (await alasan_tidak_tersedia(r, entity_id=ret.get("entity_id") or "")).split(" — ")[0].rstrip(".")
+    return f"{no} ({kata or 'sedang diubah orang lain'})"
 
 
 async def tahan(ret: Dict[str, Any], actor: str) -> None:
@@ -85,22 +98,69 @@ async def tahan(ret: Dict[str, Any], actor: str) -> None:
     yang sempat ditahan tetap ditahan, pemanggil yang memutuskan melepasnya."""
     gagal = []
     for rid in roll_ids(ret):
-        roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0}) or {}
-        asal = roll.get("status")
-        if dipegang(roll, ret["id"]) and asal == "quarantine":
-            continue
-        if asal not in ("available", "quarantine") or not await _rs.transition(
+        for _ in range(_rs.ULANG_TAHANAN):
+            roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0}) or {}
+            asal, panjang = roll.get("status"), roll.get("length_remaining") or 0
+            jadi = dipegang(roll, ret["id"]) and asal == "quarantine"
+            if jadi or asal not in ("available", "quarantine") or panjang <= 0:
+                break
+            jadi = await _rs.transition(
                 rid, "quarantine", from_=asal, actor=actor, action=AKSI_TAHAN, ref=_rujukan(ret),
                 reason=f"ditahan untuk retur beli {ret.get('number', '')} ke pemasok",
-                extra_filter={"owner_entity_id": ret.get("entity_id"), "length_remaining": {"$gt": 0}, "length_reserved": {"$not": {"$gt": 0}},
+                extra_filter={"owner_entity_id": ret.get("entity_id"), "length_remaining": panjang, "length_reserved": {"$not": {"$gt": 0}},
                               "$and": [await penanda_boleh({"id": rid}, ret["id"])],
                               **({"active_movement": None} if asal == "available" else {})},
-                extra_set={"supplier_return_ref": {**_rujukan(ret), "asal": asal}}, rebuild=False):
+                extra_set={"supplier_return_ref": {**_rujukan(ret), "asal": asal}}, rebuild=False)
+            if jadi or not await db.inventory_rolls.count_documents({"id": rid, "status": asal, "length_remaining": {"$ne": panjang}}):
+                break      # selain panjang yang keburu dipotong orang, dibaca lagi tidak mengubah jawabannya
+        if not jadi:
             gagal.append(rid)
     await hak_roll.sesudah_fakta(await saldo(ret))
     if gagal:
         raise ValueError(f"Roll {', '.join([await sebab(r, ret) for r in gagal])} tidak bisa ditahan untuk retur "
                          f"{ret.get('number', '')}. {SARAN}")
+
+
+async def ajukan(ret: Dict[str, Any], actor: str) -> None:
+    """Retur lewat pemasok yang baru diajukan memegang rollnya. Ada yang tidak bisa → semuanya dilepas lagi dan `ValueError` menyebut sebabnya;
+    pemanggil mengurungkan pengajuannya. Aman diulang."""
+    if ret.get("supplier_flow") and ret.get("status") == "pending_approval" and roll_ids(ret):
+        if ret.get("dampak_diajukan") is None:   # penyetuju tetap melihat pesanan yang kehilangan barang, walau rollnya sudah ditahan
+            from services.purchase_return_service import janji_terdampak
+            await db.purchase_returns.update_one({"id": ret["id"], "dampak_diajukan": {"$exists": False}}, {"$set": {"dampak_diajukan": await janji_terdampak(ret)}})
+        try:
+            await tahan(ret, actor)
+        except ValueError:
+            await lepas(ret, actor, f"pengajuan retur {ret.get('number', '')} tidak jadi")
+            raise
+        if ubah := await ikuti_panjang(ret):
+            await db.purchase_returns.update_one({"id": ret["id"], "status": "pending_approval"}, {"$set": ubah})
+            ret.update(ubah)
+
+
+async def _panjang(ret: Dict[str, Any]) -> Dict[str, float]:
+    return {r["id"]: round(float(r.get("length_remaining") or 0), 2) async for r in db.inventory_rolls.find(
+        {"id": {"$in": roll_ids(ret)}}, {"_id": 0, "id": 1, "length_remaining": 1})}
+
+
+async def ikuti_panjang(ret: Dict[str, Any]) -> Dict[str, Any]:
+    """PP-06 — jumlah dan nilai baris mengikuti panjang roll yang benar-benar ditahan: selagi diajukan, rollnya bisa keburu dipotong. Baris yang
+    meretur rollnya utuh tetap utuh; yang sebagian paling banyak sepanjang rollnya. → kolom retur yang berubah ({} = tidak ada)."""
+    from services.purchase_return_service import _retotal
+    kini, items, catatan = await _panjang(ret), [], []
+    for it in ret.get("items") or []:
+        lama = {k: round(float(v or 0), 2) for k, v in (it.get("roll_qtys") or {}).items() if k in kini}
+        beda = [r for r in lama if abs(lama[r] - kini[r]) > 0.005]
+        if not beda:
+            items.append(it)
+            continue
+        jumlah, total = float(it.get("quantity") or 0), round(sum(kini[r] for r in lama), 2)
+        nomor = {m["roll_id"]: m.get("roll_no") or m["roll_id"] for m in it.get("rolls") or []}
+        catatan += [f"{nomor.get(r, r)} dari {lama[r]:g} menjadi {kini[r]:g} {it.get('unit') or ''}".strip() for r in beda]
+        items.append({**{k: v for k, v in it.items() if k not in ("quantity_input", "unit_input")},
+                      "quantity": total if jumlah >= sum(lama.values()) - 0.01 else min(jumlah, total), "roll_qtys": {**it["roll_qtys"], **{r: kini[r] for r in lama}},
+                      "rolls": [{**m, "length_remaining": kini.get(m["roll_id"], m.get("length_remaining"))} for m in it.get("rolls") or []]})
+    return {**await _retotal(ret, items), "panjang_disesuaikan": catatan} if catatan else {}
 
 
 async def saldo(ret: Dict[str, Any], ids: Optional[Iterable[str]] = None) -> List[Dict[str, str]]:

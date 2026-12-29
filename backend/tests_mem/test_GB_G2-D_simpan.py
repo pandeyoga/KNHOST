@@ -394,7 +394,7 @@ POST_BUKAN_TIMPA = {
     **dict.fromkeys(("/api/goods-receipts/{grn_id}/lines", "/api/goods-receipts/{grn_id}/lines/{line_no}/rolls", "/api/goods-receipts/{grn_id}/lines/{line_no}/scan-label",
                      "/api/inbound/rolls/{roll_id}/confirm-measure", "/api/inbound/rolls/{roll_id}/inspect", "/api/inbound/tasks/{task_id}/complete",
                      "/api/inbound/tasks/{task_id}/scan-label", "/api/inbound/tasks/{task_id}/scan-receive", "/api/inspections/{ins_id}/lines/{line_id}/inspect",
-                     "/api/inventory/rolls/{roll_id}/grade-override", "/api/lots/{lot_id}/rework", "/api/lots/{lot_id}/split", "/api/purchase-returns/{return_id}/goods-back",
+                     "/api/inventory/rolls/{roll_id}/grade-override", "/api/lots/{lot_id}/split", "/api/purchase-returns/{return_id}/goods-back",
                      "/api/purchase-returns/{return_id}/supplier-rejected-goods-back", "/api/registration/sessions/{sid}/lines",
                      "/api/sales-returns/{return_id}/quarantine/release",
                      "/api/sales-orders/{order_id}/lot-approval"), _CATATAN_LAPANGAN),

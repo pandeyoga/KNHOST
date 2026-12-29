@@ -88,7 +88,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
     **{a: "services.purchase_return_service:lanjutkan" for a in (   # G7-T2, retur beli
         "purchase_return_finalize_stock", "purchase_return_ship_to_supplier", "purchase_return_partial_goods_back",
         "purchase_return_goods_back", "purchase_return_reverse", "purchase_return_approve_rma", "purchase_return_cancel_rma",
-        "purchase_return_reject")},   # P2-A
+        "purchase_return_reject",   # P2-A
+        "purchase_return_ajukan")},   # PP-06, rollnya dipegang sejak diajukan
     "purchase_return_po": "services.purchase_return_service:lanjutkan_dari_po",   # PP-12, kunci PO selama returnya dibukukan atau dibatalkan
     "sales_return_create_purchase_return": "services.purchase_return_service:lanjutkan_dari_retur_jual",
     **{a: "services.return_manifest_service:lanjutkan" for a in (   # G7-T2, kiriman retur
@@ -162,6 +163,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "sales_return_qc2_found": "services.return_qc2_transit:lanjutkan_ketemu",   # P2-C
     "return_back_shipment": "services.return_roll_settlement_service:lanjutkan_kirim_balik",   # G7-T2
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
+    "lot_pindah_roll": "services.lot_service:lanjutkan_pindah",   # PP-06, pisahkan, gabungkan, dan tautkan roll ke lot
     "repair_receive": "services.repair_order_service:lanjutkan",   # G7-T3 bagian kedua
     "repair_bill_create": "services.repair_tagihan_service:lanjutkan",   # P1-A
     "special_order_create_sku": "services.special_order_service:lanjutkan_sku",
@@ -601,6 +603,10 @@ async def sapu() -> Dict[str, Any]:
     from services.special_order_beli import sapu_tautan
     from services.special_order_phase2 import sapu_harga
     from services.syarat_kirim import sapu as sapu_syarat
+    from services.bs_penghapusan import sapu as sapu_hapus_bs
+    from services.bs_regrade import sapu as sapu_turun_bs
+    from services.inspection_service import sapu_tahan
+    turun_bs, gagal_qc, hapus_bs = await sapu_turun_bs(basi), await sapu_tahan(tua, basi), await sapu_hapus_bs(tua, basi)
     return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua),   # G6-A
             "pesanan_khusus_disamakan": await sapu_tautan(tua), "harga_khusus_diteruskan": await sapu_harga(tua),
             "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
@@ -608,4 +614,6 @@ async def sapu() -> Dict[str, Any]:
             "putusan_batal_dicatat": await sapu_putusan(tua, basi),   # G7-T2
             "selisih_bayar_diputus": await sapu_putusan_selisih(tua, basi),   # PP-13
             "retur_antar_pt_ditahan_lagi": await sapu_tugas_gugur(tua, basi),   # P1-A
-            "tugas_gudang_diturunkan": await sapu_syarat()}   # C5
+            "turun_bs_dilepas": turun_bs, "gagal_qc_ditahan": gagal_qc, "hapus_bs_dituntaskan": hapus_bs,   # PP-06
+            "tugas_gudang_diturunkan": await sapu_syarat(),   # C5
+            "saldo_dihitung_ulang": await saldo_tertinggal.sapu()}   # PP-06 — terakhir: juga sesudah semua kelanjutan di atas

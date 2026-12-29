@@ -501,6 +501,9 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 >   `<SPK>:<langkah>:susut`), idempoten.
 > * `inventory_rolls.tahanan {<pemilik>: {reason, by, at, spk}}`, `tahanan_aktif[]`, `tahanan_rev` (G3-C): tahanan roll per
 >   pemilik (`md_quality`, `qc`, `periksa_acak`, `gudang`, `transfer`), hanya ditulis `roll_hold_service`; `hold` = ringkasannya.
+>   `tahanan.qc.lain[]` (PP-06) = tahanan QC dari SPK lain di roll yang sama. `inspections.lines[].hold_released_by/_at/hold_release_reason` = yang
+>   melepas tahanannya. `purchase_returns.panjang_disesuaikan[]` = roll yang panjangnya berubah sebelum sempat ditahan. `bucket_ref.type = turun_bs` =
+>   roll yang sedang diturunkan ke karung.
 > * Jurnal baru: `subcon_invoice_variance` (per tagihan), `makloon_susut_abnormal` (`<SPK>:<langkah>`),
 >   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman), `subcon_tutup_kiriman` (`<SPK>:<langkah>`, langkah per
 >   kiriman ditutup tanpa hasil tambahan: Dr 1-1300 porsi roll di gudang / Dr 1-1350 porsi roll di mitra / Dr HPP
@@ -6827,4 +6830,17 @@ Pengaturan:  `system_settings{scope: "integrations"}.cloudflare_r2`; kunci rahas
 Rute:        `/api/admin/integrations/penyimpanan-foto` (GET, PUT, /uji, /aktif, /pindahkan, /kosongkan), izin `integration.manage`.
 Penjadwal:   foto_awan_kirim (10 menit), foto_terhapus_buang (03.50).
 Baca gagal:  Cloudflare putus = 503 `PenyimpananTakTerhubung`, bukan 404.
+```
+
+### Pemegang roll (PP-06, 28 Des 2026)
+```
+Pintu:       `services/pemegang_roll.py`: `catatan(roll)` = semua yang memegang roll ini, dibaca dari kolomnya sendiri; `kalimat` / `alasan` / `tolak` = sebabnya, satu kalimat
+             untuk semua layar; `sisihkan` = penulis `earmarked_for`. Tidak ada koleksi baru.
+Kolom yang dibaca di `inventory_rolls`: status, reserved_ref, length_reservations[], repair_open, bucket_ref, supplier_return_ref, return_id + qc_status, qc_task_id, bs_hapus_id, bs_po,
+             active_movement, tahanan{} / inspection.hold, earmarked_for.
+Kolom baru:  `inventory_rolls.disposed_qty`, `disposed_at` = panjang roll yang dibuang (`length_remaining` = 0), juga dari Nasib barang retur · `inventory_rolls.pindah_lot` = penanda pindah lot terakhir ·
+             `mfg_work_orders.qc.{task_id}` + `completion.{qc, roll_ids[]}` · `wms_tasks.source_type: "work_order"` (`wo_id`, `wo_number`) = QC hasil produksi sendiri ·
+             `purchase_returns.dampak_diajukan[]` = pesanan yang kehilangan barang saat retur diajukan · `inventory_lots.saga_lock` aksi `lot_pindah_roll` ·
+             `cycle_count_sessions.items[].adjustment.sebab` = mengapa selisihnya tidak diterapkan.
+Untuk layar: `GET /api/inventory/rolls` membawa `aksi_tahan {aksi: hold|release|"", minimal}`; `GET /api/production/work-orders/{id}` membawa `roll_bahan {bahan: [roll]}` selama dirilis.
 ```

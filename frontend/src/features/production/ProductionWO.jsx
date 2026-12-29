@@ -49,7 +49,8 @@ export function WOTable({ wos, perms, busyId, onDetail, onAction, activeKey, ...
       columns={[
         { key: "wo_number", header: "Nomor", mobile: "subtitle", render: (w) => <b className="text-kn-action" data-testid={`wo-detail-${w.id}`}>{w.wo_number}</b> },
         { key: "output_name", header: "Barang jadi", mobile: "title", lebar: 260, render: (w) => <span title={w.bom_name}>{w.output_name || "Barang tidak dikenal"}</span> },
-        { key: "planned_qty", header: "Jumlah", align: "right", mobile: "amount", render: (w) => `${formatQty(w.planned_qty)} ${w.output_unit || ""}` },
+        { key: "planned_qty", header: "Jumlah", align: "right", mobile: "amount", render: (w) => (w.status === "completed" && Math.abs(Number(w.produced_qty || 0) - Number(w.planned_qty || 0)) > 0.004
+          ? `${formatQty(w.produced_qty)} dari ${formatQty(w.planned_qty)} ${w.output_unit || ""}` : `${formatQty(w.planned_qty)} ${w.output_unit || ""}`) },
         { key: "warehouse_name", header: "Gudang", lebar: 190 },
         { key: "total_cost", header: "HPP", align: "right", priority: 1, render: (w) => (w.status === "completed" ? formatCurrency(w.total_cost) : <span className="text-kn-text-2">Belum ada</span>) },
         { key: "status", header: "Status", mobile: "badge", render: (w) => <WoStatus status={w.status} /> },

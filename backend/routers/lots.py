@@ -21,7 +21,7 @@ from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_list_scope
 from pagination import envelope, get_page_params, is_paged
 from schemas_lots import (LotAttachRollsIn, LotCreateIn, LotLabelIn, LotMergeIn,
-                          LotPatchIn, LotReworkIn, LotSplitIn,
+                          LotPatchIn, LotSplitIn,
                           LotStatusIn)
 from services import lot_service as ls
 from services import warehouse_scope_service as whscope
@@ -210,8 +210,7 @@ async def create_lot(payload: LotCreateIn, request: Request) -> Dict[str, Any]:
             note=payload.note, parent_lot_ids=payload.parent_lot_ids,
             actor=actor.get("name", "Admin"))
         if payload.roll_ids:
-            lot = await ls.attach_rolls(lot["id"], payload.roll_ids,
-                                        actor=actor.get("name", "Admin"))
+            lot = await ls.pindahkan_rolls(lot["id"], payload.roll_ids, reason=payload.note or "Lot baru dari layar Lot", actor=actor.get("name", "Admin"))
     except ls.LotError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "lot_created", "inventory_lot", lot["id"],
@@ -260,13 +259,12 @@ async def attach_rolls(lot_id: str, payload: LotAttachRollsIn,
     if not payload.roll_ids:
         raise HTTPException(status_code=400, detail="Pilih minimal 1 roll.")
     try:
-        lot = await ls.attach_rolls(lot_id, payload.roll_ids,
-                                    set_lot_string=not payload.keep_lot_string,
-                                    actor=actor.get("name", "Admin"))
+        lot = await ls.pindahkan_rolls(lot_id, payload.roll_ids, reason=payload.reason,
+                                       set_lot_string=not payload.keep_lot_string, actor=actor.get("name", "Admin"))
     except ls.LotError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "lot_rolls_attached", "inventory_lot", lot_id,
-                {"rolls": payload.roll_ids[:20], "count": len(payload.roll_ids)})
+                {"rolls": payload.roll_ids[:20], "count": len(payload.roll_ids), "reason": payload.reason})
     return lot
 
 
@@ -308,26 +306,6 @@ async def merge_lots(payload: LotMergeIn, request: Request) -> Dict[str, Any]:
     await audit(actor.get("name", ""), "lot_merged", "inventory_lot", out["lot"]["id"],
                 {"lot_number": out["lot"]["lot_number"], "sources": out["sources"],
                  "rolls": out["moved_rolls"]}, "Fase C — merge lot")
-    return out
-
-
-@router.post("/lots/{lot_id}/rework")
-async def rework_lot(lot_id: str, payload: LotReworkIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "inventory", "update")
-    await _guard_lot(request, lot_id)
-    try:
-        out = await ls.rework_lot(lot_id, process_type=payload.process_type,
-                                  roll_ids=payload.roll_ids or None,
-                                  partner_id=payload.partner_id,
-                                  partner_name=payload.partner_name,
-                                  to_stage=payload.to_stage, dye_lot=payload.dye_lot,
-                                  reason=payload.reason, actor=actor.get("name", "Admin"))
-    except ls.LotError as exc:
-        raise _err(exc) from exc
-    await audit(actor.get("name", ""), "lot_rework", "inventory_lot", lot_id,
-                {"child": out["child"]["lot_number"], "process": payload.process_type,
-                 "to_stage": payload.to_stage, "rolls": out["moved_rolls"]},
-                "Fase C — rework lot")
     return out
 
 

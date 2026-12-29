@@ -250,10 +250,11 @@ async def _cas_op(op: Dict[str, Any]) -> bool:
         # seperti sebelumnya, jejak status roll). Saldo dibangun ulang di `_finish_op` (op["rebuild"]).
         from services import roll_state as _rs
         upd.pop("updated_at", None)
-        n = await _rs.transition(op["roll"]["id"], to, from_=PHYSICAL_ROLL_STATUSES,
+        n = await _rs.transition(op["roll"]["id"], to, from_=[op["status_roll"]] if op.get("status_roll") else PHYSICAL_ROLL_STATUSES,
                                  reason=f"opname — {op.get('ref') or ''}".strip(" —"), action="cycle_count",
                                  ref={"type": "cycle_count", "id": str(op.get("ref") or "").split(":")[0]},
-                                 extra_filter=dict(op["cas"]), extra_set={**upd, "count_op": op["token"]},
+                                 extra_filter={**op["cas"], **(_rs.TANPA_PEMEGANG if op.get("status_roll") else {})},   # PP-06 — keburu dipesan: dihitung ulang
+                                 extra_set={**upd, "count_op": op["token"]},
                                  rebuild=False)
         return n == 1
     cas = {"id": op["roll"]["id"], **op["cas"], "status": {"$in": PHYSICAL_ROLL_STATUSES}}
@@ -433,6 +434,9 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
         block = await _relocation_block(roll, scan["bin_id"])
         if block:
             return {"status": "exception", "message": block, "at": now_iso()}
+    if "qty_diff" in kinds and _adj.rencana(roll, scan["measured_qty"], scan["live_qty"])["upd"].get("status"):   # PP-06 — terhitung habis
+        if sebab := await _dipegang(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}) or roll):
+            return {"status": "exception", "message": sebab, "at": now_iso()}
     roll = {k: v for k, v in roll.items() if k in ROLL_FIELDS}
     upd: Dict[str, Any] = {"updated_at": now_iso()}
     out: Dict[str, Any] = {"status": "applied", "at": now_iso(), "by": actor}
@@ -480,6 +484,15 @@ async def start_roll_op(session: Dict[str, Any], key: str, cas_fields: Dict[str,
     return await _apply_op(session, key, cas_fields, upd, op, conflict)
 
 
+async def _dipegang(roll: Dict[str, Any]) -> str:
+    """PP-06 — sebab roll ini tidak boleh hilang dari stok lewat opname: masih dipesan, di bengkel, dipindah, diretur, diajukan hapus, atau disisihkan."""
+    from services import pemegang_roll
+    if sebab := await pemegang_roll.alasan([roll], abaikan=("tahanan", "qc_datang")):
+        return sebab
+    return "Roll hilang masih dipesan. Lepas dari pesanannya dulu, baru dihapus." if roll.get("status") in ("reserved", "committed", "picked", "packed") \
+        or float(roll.get("length_reserved") or 0) > EPS else ""
+
+
 async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: str, *,
                             post_journal: bool = True, label: str = "hilang",
                             tanpa_jurnal: Optional[bool] = None) -> Dict[str, Any]:
@@ -494,20 +507,19 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
         return resumed
     cas = {"id": e["roll_id"], "warehouse_id": session["warehouse_id"], "bin_id": e["bin_id"],
            "length_remaining": e["qty"], "status": {"$in": PHYSICAL_ROLL_STATUSES}}
-    roll = await db.inventory_rolls.find_one(cas, {**ROLL_FIELDS, "length_reserved": 1, "active_movement": 1})
+    roll = await db.inventory_rolls.find_one(cas, {"_id": 0})
     if not roll:
         return {"status": "recount", "message": "Roll berubah sejak snapshot — tidak dihapus, hitung ulang.", "at": now_iso()}
-    if roll.get("status") in ("reserved", "committed", "picked", "packed") or float(roll.get("length_reserved") or 0) > EPS \
-            or (roll.get("active_movement") or {}).get("id"):
-        return {"status": "exception", "message": "Roll hilang masih dialokasikan/dipesan atau sedang dipindah — "
-                "lepas alokasi pesanan dulu, baru dihapus.", "at": now_iso()}
+    if sebab := await _dipegang(roll):
+        return {"status": "exception", "message": sebab, "at": now_iso()}
+    status_roll = roll["status"]
     roll = {k: v for k, v in roll.items() if k in ROLL_FIELDS}
     plan = _adj.rencana(roll, 0.0, e["qty"])   # ADAPTASI P4 — rumus satu sumber: qty → 0 = consumed, nilai × HPP
     value = plan["value"]
     upd = {**plan["upd"], "updated_at": now_iso(),
            "lost_in_count": {"session_id": session["id"], "qty": e["qty"], "by": actor, "at": now_iso()}}
     tanpa = await _adaptasi(roll) if tanpa_jurnal is None else ({"adaptasi": True} if tanpa_jurnal else {})
-    op = {"ref": ref, "roll": roll, "rebuild": True,
+    op = {"ref": ref, "roll": roll, "rebuild": True, "status_roll": status_roll,
           "qty": {"new": 0.0, "expected": float(e["qty"]), "type": "cycle_count_write_off"} if plan["changed"] else None,
           "movements": [{"qty": -float(e["qty"]), "type": "cycle_count_write_off",
                          "extra": {"qty_rolls": -1, **tanpa}}],

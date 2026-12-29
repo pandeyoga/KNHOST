@@ -233,7 +233,9 @@ async def reserve_roll_mode_item(
         if roll.get("product_id") != product_id:
             raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no', rid)} bukan milik produk ini.")
         if roll.get("status") != "available":
-            raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} sudah tidak tersedia.")
+            from services import pemegang_roll   # PP-06 — kalimat yang sama dengan layar lain
+            raise HTTPException(status_code=409, detail=await pemegang_roll.alasan([roll], milik=[order_id, _cust])
+                                or f"Roll {roll.get('roll_no', rid)} sudah tidak tersedia. Pilih roll lain.")
         try:
             await _rid.assert_not_origin_customer(roll, _cust, selling_entity_id)
         except ValueError as e:
