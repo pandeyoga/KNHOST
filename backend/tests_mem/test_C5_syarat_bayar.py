@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 from core_utils import now_iso
-from pembantu_c5 import (JUTA, KSC, _barang, _bayar, _biasa, _crt3, _dipesan, _id, _izin, _lepas, _menunggak, _pesan, _pesanan_khusus,  # noqa: F401
+from pembantu_c5 import (_berangkat, JUTA, KSC, _barang, _bayar, _biasa, _crt3, _dipesan, _id, _izin, _lepas, _menunggak, _pesan, _pesanan_khusus,  # noqa: F401
                          _sebagian, _so, _toko, _tugas, siap)
 
 pytestmark = pytest.mark.anyio
@@ -271,18 +271,6 @@ def muat_beres(monkeypatch):
     async def lolos(*_a, **_k):
         return None
     monkeypatch.setattr(lcs, "pastikan_muat", lolos)
-
-
-async def _berangkat(klien, siap, oid):
-    from tests_mem import pembantu_kirim as pk
-    d = {"h_log": siap["h"], "wid": "wh_c5"}
-    (k,) = await pk.siap_dimuat(klien, d, oid)
-    ada = siap.setdefault("pj", {})
-    if oid not in ada:
-        r = next(x for x in await pk.kiriman(klien, d, oid) if x["id"] == k["rencana_id"])
-        ada[oid] = (await pk.susun_truk(klien, d, oid, r))["id"]
-    x = await pk.isi_pengiriman(klien, d, ada[oid])
-    return pk.Jawaban(x) if x.status_code != 200 else await pk.berangkatkan(klien, d, ada[oid])
 
 
 async def test_surat_jalan_ditahan_selama_menunggak(klien, db, siap, muat_beres):

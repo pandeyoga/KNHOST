@@ -30,7 +30,8 @@ PENUTUP = "Bila tombolnya masih tampak, muat ulang aplikasinya."
 _PENGGANTI: Dict[str, Tuple[str, ...]] = {
     "Barang pesanan sekarang berangkat dari Pengiriman, bagian Siap dimuat: pilih barangnya, tekan Buat pengiriman, lalu Berangkat. Gudang penyimpanan cukup menekan Bawa ke Transit.": (
         "POST /api/outbound/so/{order_id}/dispatch-batch", "POST /api/outbound/so/{order_id}/kabari-logistik", "POST /api/logistics/perjalanan/{perjalanan_id}/surat-jalan",
-        "POST /api/logistics/surat-jalan/{order_id}/terbit", "POST /api/logistics/deliveries",),
+        "POST /api/logistics/surat-jalan/{order_id}/terbit", "POST /api/logistics/deliveries",
+        "POST /api/outbound/tasks/{task_id}/dispatch", "POST /api/logistics/surat-jalan/{order_id}/rancang",),
     "Pengaturannya sekarang diubah di Pusat Pengaturan, supaya tercatat siapa yang mengubah, kapan, dan alasannya.": (
         "PUT /api/settings", "PUT /api/lots/settings", "PUT /api/uom-conversions/settings", "PUT /api/receiving/uom-settings",
         "PUT /api/supplier-contracts/policy", "PUT /api/hr/settings", "PUT /api/hr/payroll/settings",),
@@ -70,8 +71,6 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/wms/tasks",),
     "Roll dipindai di layar ambil atau muat tugasnya.": (
         "POST /api/wms/tasks/{task_id}/scan",),
-    "Barang pesanan sekarang dikirim lewat tombol Kirim di Barang Keluar, sekaligus untuk semua barang di satu truk.": (
-        "POST /api/outbound/tasks/{task_id}/dispatch", "POST /api/logistics/surat-jalan/{order_id}/rancang",),
     "Barang sekarang dipindahkan lewat Pindah Gudang.": (
         "POST /api/sales-returns/{return_id}/relocate",),
     "Barang sekarang ditahan dan dilepas per roll, dari kartu rollnya atau SPK Inspeksi.": (   # PP-06, A04

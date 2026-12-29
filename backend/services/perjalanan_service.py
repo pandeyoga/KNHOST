@@ -911,6 +911,14 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
                 from services.niat import _pesan
                 tahan.append({"muatan_id": m["id"], "order_id": m["order_id"], "order_number": m["order_number"], "sebab": _pesan(exc), "kode": exc.detail.get("code", "") if isinstance(exc.detail, dict) else ""})
             kelompok.append(k)
+        if tahap != "surat_jalan":      # yang suratnya sudah berlaku di tahap sebelumnya atau dikirim ulang juga berangkat sekarang: syarat bayarnya dinilai lagi
+            from services import syarat_kirim
+            for m in (m for m in p["muatan"] if m["id"] not in {b["id"] for b in baru}):
+                try:
+                    await syarat_kirim.pastikan_kirim(m["order_id"])
+                except HTTPException as exc:
+                    from services.niat import _pesan
+                    tahan.append({"muatan_id": m["id"], "order_id": m["order_id"], "order_number": m["order_number"], "sebab": _pesan(exc), "kode": "bayar"})
         if tahan:
             raise rk.galat("KIRIMAN_DITAHAN", "; ".join(f"{x['order_number']}: {x['sebab'].rstrip('.')}" for x in tahan) + ". Selesaikan dulu, atau keluarkan kirimannya dari pengiriman ini.", 409, muatan=tahan)
         kurang = {}
@@ -1145,7 +1153,11 @@ async def surat_dan_tombol(p: Dict[str, Any], *, lihat_kode: bool = False) -> Di
             if r["dimuat"]:
                 jumlah[r["satuan"]] = round(jumlah.get(r["satuan"], 0.0) + r["panjang"], 2)
         s = m.get("surat")
-        tahan = await siap_dimuat._tahan(o, (p.get("warehouse_id") or "", m["order_id"], m["rencana_id"]), [{**buku[x["roll_id"]]} for x in naik if x["roll_id"] in buku], bayar.get(m["order_id"]), m["order_id"] in batal_, ditolak) if disusun and naik and not berlaku and o else None
+        kunci = (p.get("warehouse_id") or "", m["order_id"], m["rencana_id"])
+        # Yang suratnya sudah berlaku atau dikirim ulang: barangnya tidak diperiksa lagi, bayarnya tetap (dinilai lagi oleh `_melangkah`)
+        tahan = None if not disusun or not o else await siap_dimuat._tahan(
+            o, kunci, [{**buku[x["roll_id"]]} for x in naik if x["roll_id"] in buku], bayar.get(m["order_id"]), m["order_id"] in batal_, ditolak) if naik and not berlaku else (
+            siap_dimuat.tahan_bayar(o, kunci, bayar.get(m["order_id"])))
         out[m["id"]] = {"surat_ulang": sorted({n for d in await kirim_ulang.siap_diambil(m, p["id"]) for n in d.get("shipment_nos") or []}) if disusun and m.get("kirim_ulang") else [], "surat": {"nomor": s["nomor"], "cetakan": s.get("cetakan") or 1, "berlaku": berlaku, "lama": bool(s.get("lama")), "cetak": "" if s.get("lama") else f"/api/pdf/render/surat_jalan_siap/{m['id']}",
                                   "roll": sum(1 for r in rolls if r["dimuat"]), "jumlah": [{"qty": q, "unit": u} for u, q in jumlah.items()]} if s else None, "rolls": rolls, "tahan": tahan}
         if not berlaku and not naik and not await kirim_ulang.siap_diambil(m, p["id"]):

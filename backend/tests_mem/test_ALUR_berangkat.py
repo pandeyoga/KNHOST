@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests_mem import pembantu_alur as pa
+from tests_mem import pembantu_alur as pa, pembantu_kirim as pk
 from tests_mem.pembantu_alur import ambil, barang, buat_pengiriman, gerbang, ke_transit, muat, siap, tekan
 from tests_mem.pembantu_kirim import KANDA, KSC, hari, pesan, sj, so_kini
 
@@ -118,6 +118,39 @@ async def test_ditahan_syarat_bayar_menahan_truk_dan_disebut_yang_mana(klien, db
     assert (await buat_pengiriman(klien, d, [muat(b)], status=409))["code"] == "KIRIMAN_DITAHAN"
     r = await klien.post("/api/logistics/siap-dimuat/minta-izin", headers=d["h_log"], json={"order_id": so2["id"], "rencana_id": b["rencana_id"], "warehouse_id": d["w"]["transit"]})
     assert r.status_code == 200 and r.json()["pada"] and (await siap(klien, d, so2))[0]["tahan"]["diminta_pada"] == r.json()["pada"], r.text
+
+
+@pytest.mark.parametrize("cara", ["soreang", "soreang_diambil", "kirim_ulang"])
+async def test_syarat_bayar_dinilai_lagi_walau_suratnya_sudah_berlaku(klien, db, d, kepala_admin, cara):
+    """Uangnya hilang sesudah surat jalannya berlaku (gudang bergerbang), atau sesudah kirimannya gagal: barangnya tetap tidak jalan sebelum dibayar atau diizinkan."""
+    gudang = "woven" if cara == "kirim_ulang" else "soreang"
+    tempat = "transit" if cara == "kirim_ulang" else "soreang"
+    so, k = await _siap(klien, db, d, f"Bayar Lagi {cara}", 40, 41, gudang=gudang)
+    lain, k2 = await _siap(klien, db, d, f"Teman Truk {cara}", 30, gudang=gudang)
+    kw = {"mode": "diambil", "vehicle_plate": "", "driver_name": ""} if cara == "soreang_diambil" else {}
+    p = await buat_pengiriman(klien, d, [muat(k), *([] if kw else [muat(k2)])], tempat=tempat, db=db, **kw)
+    if cara == "kirim_ulang":
+        await tekan(klien, d, p["id"])
+        lg_ = (await sj(db, so["id"]))[0]["logistics_id"]
+        r = await klien.post(f"/api/logistics/deliveries/{lg_}/transition", headers=d["h_log"], json={"to": "failed", "reason": "Toko sedang tutup"})
+        assert r.status_code == 200, r.text
+        r, = await pk.kiriman(klien, d, so["id"])
+        p = await pk.perjalanan(klien, d, pk.armada(d, 0, driver_user_id="", driver_name="Pak Umar", warehouse_id=d["w"]["transit"]), [{"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"]}])
+        await db.perjalanan_kirim.update_one({"id": p["id"]}, {"$set": {"photos": [{"id": "f1", "kind": "load", "filename": "muat.jpg", "at": "2026-12-29", "by": "uji", "path": "x"}]}})
+    else:
+        await tekan(klien, d, p["id"], tahap="surat_jalan", aksi="serahkan" if cara == "soreang_diambil" else "berangkat")
+    n, stok = await _jurnal(db, so, lain), await _status_roll(db, k)
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"payment_term_code": "CBD", "payment_term": "CBD", "payment_terms": "CBD"}})
+    isi = {"aksi": "serahkan", "kode": p["kode_ambil"], "nama_pengambil": "Pak Joko"} if cara == "soreang_diambil" else {}
+    x = await tekan(klien, d, p["id"], status=409, **isi)
+    assert x["code"] == "KIRIMAN_DITAHAN" and [m["order_number"] for m in x["muatan"]] == [so["number"]] and "Rp" not in x["message"], x
+    kini = (await klien.get(f"/api/logistics/perjalanan/{p['id']}", headers=d["h_log"])).json()
+    assert kini["status"] == "disusun" and kini["muatan"][0]["tahan"]["kode"] == "bayar" and not kini["tombol"]["boleh"] and so["number"] in kini["tombol"]["sebab"], kini["tombol"]
+    assert (await _jurnal(db, so, lain), await _status_roll(db, k)) == (n, stok)
+    r = await klien.post(f"/api/sales-orders/{so['id']}/dispatch-payment-release", headers=kepala_admin, json={"reason": "Manajer sudah bicara dengan toko"})
+    assert r.status_code == 200, r.text
+    p = await tekan(klien, d, p["id"], **isi)
+    assert p["status"] in ("berangkat", "selesai") and await _jurnal(db, so, lain) == n
 
 
 async def test_soreang_dua_tahap_gerbang_hijau_sesudah_surat_berlaku(klien, db, d):

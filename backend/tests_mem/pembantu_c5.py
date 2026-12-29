@@ -126,3 +126,17 @@ async def _biasa(klien, db, siap, term="NET30"):
     cus = await _toko(db)
     prd = await _barang(db, 100)
     return cus, prd, (await _pesan(klien, siap, cus, prd, term))["id"]
+
+
+async def _berangkat(klien, siap, oid):
+    """Buat pengiriman (sekali; yang sudah berangkat tidak dipakai lagi), lalu Berangkat → `pembantu_kirim.Jawaban`."""
+    from db import db
+    from tests_mem import pembantu_kirim as pk
+    d = {"h_log": siap["h"], "wid": "wh_c5"}
+    (k,) = await pk.siap_dimuat(klien, d, oid)
+    ada = siap.setdefault("pj", {})
+    if oid not in ada or not await db.perjalanan_kirim.find_one({"id": ada[oid], "status": "disusun"}):
+        r = next(x for x in await pk.kiriman(klien, d, oid) if x["id"] == k["rencana_id"])
+        ada[oid] = (await pk.susun_truk(klien, d, oid, r))["id"]
+    x = await pk.isi_pengiriman(klien, d, ada[oid])
+    return pk.Jawaban(x) if x.status_code != 200 else await pk.berangkatkan(klien, d, ada[oid])

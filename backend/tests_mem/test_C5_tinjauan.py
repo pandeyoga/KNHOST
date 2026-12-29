@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 
 from core_utils import now_iso
-from pembantu_c5 import (JUTA, KSC, _barang, _bayar, _biasa, _crt3, _id, _izin, _lepas, _menunggak, _pesan, _pesanan_khusus,  # noqa: F401
+from pembantu_c5 import (JUTA, KSC, _barang, _bayar, _berangkat, _biasa, _crt3, _id, _izin, _lepas, _menunggak, _pesan, _pesanan_khusus,  # noqa: F401
                          _sebagian, _so, _toko, _tugas, siap)
 
 pytestmark = pytest.mark.anyio
@@ -34,8 +34,7 @@ async def _kirim(klien, db, siap, oid, jumlah):
     roll = await db.inventory_rolls.find_one({"product_id": t["product_id"], "reserved_ref.id": oid})
     r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=siap["h"], params={"roll_id": roll["id"], "actual_qty": jumlah})
     assert r.status_code == 200, r.text
-    await db.sales_orders.update_one({"id": oid}, {"$set": {"loading_check": {"result": "override", "at": now_iso()}}})
-    r = await klien.post(f"/api/outbound/tasks/{t['id']}/dispatch", headers=siap["h"])
+    r = await _berangkat(klien, siap, oid)
     assert r.status_code == 200, r.text
 
 
@@ -87,10 +86,11 @@ async def test_dikirim_ulang_sesudah_ditutup_tahanannya_tidak_tersangkut(klien, 
     cus, oid, lama = await _tertahan_sesudah_kirim(klien, db, siap)
     await _tutup(siap, oid)
     sj = await db.shipments.find_one({"order_id": oid, "status": "dispatched"}, {"_id": 0})
+    r = await klien.post(f"/api/logistics/deliveries/{sj['logistics_id']}/transition", headers=siap["h"], json={"to": "failed", "reason": "Salah muat ke truk lain"})
+    assert r.status_code == 200, r.text      # truknya sudah jalan: gagal dulu, baru suratnya dibatalkan
     await batal_sj.batalkan(sj["id"], "salah muat ke truk lain", siap["finance"])
     (t,) = await _tugas(db, oid)
-    kirim = f"/api/outbound/tasks/{t['id']}/dispatch"
-    r = await klien.post(kirim, headers=siap["h"])
+    r = await _berangkat(klien, siap, oid)
     assert r.status_code == 409 and (await _so(db, oid))["credit_hold"] is True, r.text
     await syarat_kirim.sapu()
     assert (await _so(db, oid))["credit_hold"] is True      # masih menunggak
@@ -98,7 +98,7 @@ async def test_dikirim_ulang_sesudah_ditutup_tahanannya_tidak_tersangkut(klien, 
     assert (await _so(db, oid))["credit_hold"] is False
     baris = [x for x in (await klien.get("/api/outbound/tasks", headers=siap["h"])).json() if x["id"] == t["id"]]
     assert baris and not baris[0]["tahan_kirim"] and not baris[0]["held_reason"]
-    r = await klien.post(kirim, headers=siap["h"])
+    r = await _berangkat(klien, siap, oid)
     assert r.status_code == 200 and [x["quantity"] for x in await _tugas(db, oid)] == [60], r.text
 
 
