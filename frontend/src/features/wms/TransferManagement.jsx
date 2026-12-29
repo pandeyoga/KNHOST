@@ -286,10 +286,10 @@ export default function TransferManagement({
     }
   };
 
-  const handleUpdateStatus = async (transferId, newStatus) => {
+  const handleUpdateStatus = async (transferId, newStatus, isi = {}) => {
     setActionError("");
     try {
-      await axios.post(`${API}/transfers/${transferId}/status`, { status: newStatus, updated_by: user?.name || "Warehouse" });
+      await axios.post(`${API}/transfers/${transferId}/status`, { status: newStatus, updated_by: user?.name || "Warehouse", ...isi });
       notifySuccess("Status transfer diperbarui", `Sekarang: ${statusLabel(newStatus)}.`);
       fetchTransfers();
       setSelectedTransfer(null);

@@ -16,7 +16,7 @@ Invarian diuji (SO):
 
 Resilient: backend down / data kurang → SKIP. Exit 1 hanya bila invarian dilanggar.
 
-⚠️ GATE INI MENGUBAH DATA (memanggil endpoint cancel/advance sungguhan).
+⚠️ GATE INI MENGUBAH DATA (memanggil endpoint cancel sungguhan).
    Sejak 2026-07-26 seluruh perubahan DIPULIHKAN otomatis lewat `DbSnapshot`
    (snapshot sebelum uji → restore di `finally`). Sebelum perbaikan itu, setiap
    `gate.sh` merusak data demo permanen: order seed so_006 dibatalkan, reservasi
@@ -82,7 +82,7 @@ def main() -> int:
         return 0
     mc = MongoClient(os.environ["MONGO_URL"])[os.environ.get("DB_NAME", "test_database")]
 
-    # Gate ini SENGAJA mengubah state (cancel SO, advance task). Ambil snapshot dulu,
+    # Gate ini SENGAJA mengubah state (cancel SO). Ambil snapshot dulu,
     # pulihkan di `finally` supaya data demo tidak rusak — lihat docstring modul.
     # PENTING: snapshot diambil SEBELUM login, karena login sendiri menulis
     # audit_logs/login_attempts. Bila snapshot diambil sesudahnya, baris audit itu
@@ -144,7 +144,7 @@ def _run_checks(mc, H) -> int:
         else:
             ok(f"SM-2 TERMINAL-GUARD: cancel SO terminal '{term.get('status')}' ditolak ({rc}).")
 
-    # ---- SM-WMS-1: WMS task terminal (completed/done) TIDAK boleh bisa di-advance (anti-resurrection) ----
+    # ---- SM-WMS-1: WMS task terminal (completed/done) TIDAK boleh hidup lagi (anti-resurrection); `advance` sudah ditutup (410) ----
     term_tasks = list(mc.wms_tasks.find({"status": {"$in": ["completed", "done"]}},
                                         {"_id": 0, "id": 1, "status": 1, "flow_type": 1}).limit(6))
     if not term_tasks:
@@ -152,16 +152,15 @@ def _run_checks(mc, H) -> int:
     else:
         resurrected = []
         for t in term_tasks:
-            rc = requests.post(f"{BASE}/wms/tasks/{t['id']}/advance", headers=H, timeout=15).status_code
-            if rc == 200:
+            rc = [requests.post(f"{BASE}/wms/tasks/{t['id']}/{aksi}", headers=H, json={"reason": "uji tugas selesai"}, timeout=15).status_code for aksi in ("advance", "takeover")]
+            if 200 in rc:
                 now = mc.wms_tasks.find_one({"id": t["id"]}, {"_id": 0, "status": 1})
                 resurrected.append(f"{t['id']}({t['status']}→{now.get('status')})")
         if resurrected:
-            bad(f"SM-WMS-1 RESURRECTION: {len(resurrected)}/{len(term_tasks)} task TERMINAL bisa di-advance (200) — "
-                f"task terminal 'hidup lagi': {resurrected[:3]}. Akar: status ('completed'/'qc_pending'/'waiting_goods') "
-                f"TAK ADA di FLOW_STAGES → advance() reset current_idx=0 → maju ke stage[1]. Risiko double-proses/receipt.")
+            bad(f"SM-WMS-1 RESURRECTION: {len(resurrected)}/{len(term_tasks)} task TERMINAL bisa diubah (200) — "
+                f"task terminal 'hidup lagi': {resurrected[:3]}. Risiko double-proses/receipt.")
         else:
-            ok(f"SM-WMS-1 RESURRECTION: {len(term_tasks)} task terminal ditolak advance (aman).")
+            ok(f"SM-WMS-1 RESURRECTION: {len(term_tasks)} task terminal tidak bisa diubah (aman).")
 
     # ---- SM-PO-1: approve PO salah-state (bukan waiting_approval) HARUS ditolak ----
     po_done = mc.purchase_orders.find_one({"status": {"$in": ["completed", "pending", "receiving"]}},

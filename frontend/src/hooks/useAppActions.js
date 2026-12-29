@@ -24,6 +24,7 @@ import { alamatUtama } from "../utils/alamatPelanggan";
 import { ambilPelanggan } from "./useKatalog";
 import { kalimatTerikat } from "../utils/pasokan";
 import { ringkasImpor } from "../components/HasilImpor";
+import { izinkanDariNotif } from "../features/wms/muat/MintaIzin";
 
 // G0-11 — nama resource API → kata benda Indonesia untuk dialog & pesan Master Data.
 const RESOURCE_LABEL = {
@@ -794,6 +795,16 @@ export function useAppActions(state) {
   // Depth #3 — approve PO langsung dari kartu notifikasi.
   const approveFromNotification = async (notif) => {
     if (!notif?.action_id) return null;
+    if (notif.action_type === "izin_muat") {   // PP-03 — izin kirim yang diminta gudang
+      try {
+        const kalimat = await izinkanDariNotif(notif);
+        if (kalimat) { setNotice(kalimat); try { await axios.post(`${API}/notifications/${notif.id}/read`); } catch (_) {} await loadNotifications(); }
+        return kalimat || null;
+      } catch (error) {
+        setNotice(apiErrorText(error, "Izinnya belum tercatat. Coba lagi."));
+        return null;
+      }
+    }
     if (notif.action_type === "vendor_bill_approve") {   // COMM-04 — tagihan vendor kampanye
       // PK-13 (A5) — muat tagihan dulu (nomor, pemasok, nominal, PT) lalu tanya; gagal memuat → galat, TIDAK disetujui.
       let bill;

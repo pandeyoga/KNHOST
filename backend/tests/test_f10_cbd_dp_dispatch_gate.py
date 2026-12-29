@@ -20,6 +20,7 @@ import os
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from pymongo import MongoClient
 from _plg_pegang import pegang  # PLG R-T14c
 
@@ -53,7 +54,7 @@ def u():
                                   ("adm", "admin@kainnusantara.id"))}
 
 
-def _product():
+def _product(kecuali=""):
     """Produk KSC dengan ≥2 roll tersedia & bebas reservasi (qty kecil → satu roll / satu potong)."""
     pipeline = [{"$match": {"owner_entity_id": ENT, "status": "available", "length_remaining": {"$gt": 20},
                             "length_reserved": {"$not": {"$gt": 0}}}},
@@ -61,17 +62,19 @@ def _product():
     for g in DB.inventory_rolls.aggregate(pipeline):
         p = DB.products.find_one({"id": g["_id"], "is_active": {"$ne": False}, "base_unit": "yard",
                                   "stage": {"$in": ["finished", None]}}, {"_id": 0, "id": 1})   # barang jual, bukan bahan grey
-        if p:
+        if p and p["id"] != kecuali:
             return p["id"]
     pytest.skip("stok roll uji tidak cukup — jalankan restore data acuan")
 
 
-def _ready_to_ship(u, term):
-    """SO bertermin `term` sampai barang ter-pick & loading check di-override → tinggal kirim."""
+def _ready_to_ship(u, term, barang=1):
+    """SO bertermin `term` sampai barang ter-pick & loading check di-override → tinggal kirim. `barang` = 2 untuk pesanan yang dibagi ke
+    dua truk (PP-03)."""
     pid = _product()
+    isi = [pid, _product(kecuali=pid)][:barang]
     c, so = u["sales"].call("POST", "/sales-orders", {
         "customer_id": CUST, "shipping_address_id": "", "entity_id": ENT, "payment_term_code": term,
-        "items": [{"product_id": pid, "quantity": 12.5, "unit": "yard"}], "confirm_mixed_lot": True,
+        "items": [{"product_id": x, "quantity": 12.5 / len(isi), "unit": "yard"} for x in isi], "confirm_mixed_lot": True,
         "fulfillment_method": "kirim", "qc_request": "none"})
     assert c == 200, so
     assert so["payment_term_code"] == term
@@ -113,10 +116,10 @@ def _ready_to_ship(u, term):
     c, tasks = u["wh"].call("GET", "/outbound/tasks")
     tl = [t for t in tasks if t.get("order_id") == so["id"]]
     assert tl and rolls, ("tugas/alokasi tidak terbentuk", tl, rolls)
-    by_wh = {t["warehouse_id"]: t for t in tl}
+    per = {(t["warehouse_id"], t["product_id"]): t for t in tl}      # satu gudang bisa menyimpan dua barang pesanan ini
     for r in rolls:
-        roll = DB.inventory_rolls.find_one({"id": r["roll_id"]}, {"_id": 0, "warehouse_id": 1})
-        c, b = u["wh"].call("POST", f"/outbound/tasks/{by_wh[roll['warehouse_id']]['id']}/scan-pick",
+        roll = DB.inventory_rolls.find_one({"id": r["roll_id"]}, {"_id": 0, "warehouse_id": 1, "product_id": 1})
+        c, b = u["wh"].call("POST", f"/outbound/tasks/{per[(roll['warehouse_id'], roll['product_id'])]['id']}/scan-pick",
                             params={"actual_qty": r["length"], "roll_id": r["roll_id"]})
         assert c == 200, (r, b)
     c, b = u["whadm"].call("POST", f"/outbound/so/{so['id']}/loading-check/override",
@@ -134,7 +137,8 @@ def _ready_to_ship(u, term):
 def _dispatch(u, tasks):
     out = []
     for t in tasks:
-        out.append(u["wh"].call("POST", f"/outbound/tasks/{t['id']}/dispatch"))
+        r = kirim_tugas(DB, BASE, u["wh"].h, t["id"])
+        out.append((r.status_code, r.json()))
     return out
 
 
@@ -150,7 +154,7 @@ def test_cbd_belum_bayar_tertahan_lalu_lunas_boleh_kirim_dan_alasan_tampil_di_gu
     so, tasks = _ready_to_ship(u, "CBD")
     c, b = _dispatch(u, tasks)[0]
     assert c == 409, b                                                       # dulu 200 (SJ terbit tanpa bayar)
-    assert "Tertahan pembayaran" in b["detail"] and "CBD" in b["detail"], b
+    assert "belum dibayar" in str(b["detail"]), b
     assert DB.shipments.count_documents({"order_id": so["id"]}) == 0
 
     c, g = u["wh"].call("GET", f"/sales-orders/{so['id']}/dispatch-payment-gate")

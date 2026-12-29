@@ -74,10 +74,14 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
         for r in roll.get("length_reservations") or []:
             if (r.get("ref") or {}).get("type") != "makloon":
                 tambah("potong", f"Potong {float(r.get('qty') or 0):g} {roll.get('unit') or ''}".strip(), ref={"id": r["id"], "qty": r.get("qty")})
-    if st == "in_transit_transfer" and izin[("transfer", "update")]:
+    if st == "in_transit_transfer":
         tid = (roll.get("transfer_ref") or {}).get("id") or (roll.get("reserved_ref") or {}).get("id") or ""
-        trf = await db.warehouse_transfers.find_one({"id": tid}, {"_id": 0, "id": 1, "code": 1}) if tid else None
-        if trf:
+        trf = await db.warehouse_transfers.find_one({"id": tid}, {"_id": 0, "id": 1, "code": 1, "jenis": 1}) if tid else None
+        from services import bawa_transit
+        b = await bawa_transit.menuju(roll, actor)
+        if b and izin[("wms", "update")]:      # ALUR-KIRIM — barang pesanan yang dibawa ke Transit
+            tambah("terima_bawaan", "Terima kembali di gudang asal" if b["status"] == "returning" else "Terima di Transit", ref={"id": b["id"], "nomor": b.get("code") or ""})
+        elif trf and trf.get("jenis") != "bawa_transit" and izin[("transfer", "update")]:
             tambah("terima_transfer", f"Terima dari transfer {trf.get('code') or ''}".strip(), ref={"id": trf["id"], "nomor": trf.get("code") or ""})
     if izin[("warehouse", "update")] and st != "in_transit_transfer":
         tambah("rak", "Pindah rak", st in pr.PLACEABLE, "Roll ini tidak sedang berada di rak gudang.")
@@ -131,15 +135,27 @@ async def ringkas(actor: Dict[str, Any], ctx: Any) -> Dict[str, int]:
 
     if await boleh("wms", "view"):
         dasar = line_scope.narrow(await resolve_work_scope("wms_tasks", {}, ctx), actor, "")
-        for jenis, lewat in (("inbound", TUGAS_SELESAI + TUNGGU_QC), ("outbound", TUGAS_SELESAI), ("sample_cut", TUGAS_SELESAI)):
+        for jenis, lewat in (("inbound", TUGAS_SELESAI + TUNGGU_QC), ("sample_cut", TUGAS_SELESAI)):
             await hitung(jenis, "wms_tasks", {"$and": [dasar, sg.JENIS[jenis], {"status": {"$nin": lewat}}]})
+        # ALUR-KIRIM — picking list yang belum selesai; di Transit: bawaan yang ditunggu dan kiriman yang siap dimuat
+        from services import bawa_transit, picking_list, siap_dimuat
+        from services.lingkup_gudang import gudang_dilihat
+        lihat = gudang_dilihat(ctx)
+        out["outbound"] = sum(g["jumlah"] for g in await picking_list.daftar(dasar, lihat=lihat))
+        out["pengiriman"] = await db.warehouse_transfers.count_documents({"jenis": bawa_transit.BAWA, "status": {"$in": list(bawa_transit.JALAN)}, "entity_id": {"$in": list(ctx.allowed_entity_ids)},
+                                                                          **({"dest_warehouse_id": {"$in": lihat}} if lihat is not None else {})})
+        if await boleh("logistics", "view"):
+            out["pengiriman"] += sum(t["jumlah"] for t in await siap_dimuat.daftar(dasar, await cakupan_daftar("shipments", {}, ctx), surat_lama=await boleh("logistics", "manage")))
+            # yang sudah dibuatkan pengiriman tetapi truknya belum jalan: masih harus dimuat dan diberangkatkan
+            pj = await db.perjalanan_kirim.find({"status": "disusun", "muatan.surat": {"$exists": True}, "entity_ids": {"$in": list(ctx.allowed_entity_ids)}, **({"warehouse_id": {"$in": lihat}} if lihat is not None else {})}, {"_id": 0, "id": 1}).to_list(None)
+            out["pengiriman"] += len(pj)
     if await boleh("goods_receipt", "view"):
         await hitung("kedatangan", "goods_receipts", await resolve_work_scope("goods_receipts", {"status": {"$nin": KEDATANGAN_SELESAI}}, ctx))
     if await boleh("transfer", "view"):
         from routers.transfers import _transfer_scope_clause   # cakupan PT yang sama dengan daftar transfer
         q = location_scope.narrow_view("warehouse_transfers", dict(_transfer_scope_clause(list(ctx.allowed_entity_ids))),
                                        await location_scope.view_for(ctx))
-        await hitung("transfer", "warehouse_transfers", {"$and": [q, {"status": {"$in": TRANSFER_JALAN}}]})
+        await hitung("transfer", "warehouse_transfers", {"$and": [q, {"status": {"$in": TRANSFER_JALAN}}, {"jenis": {"$ne": "bawa_transit"}}]})
     if await boleh("inventory", "cycle_count"):
         await hitung("opname", "cycle_count_sessions", await resolve_work_scope(
             "cycle_count_sessions", {"mode": {"$ne": "registration"}, "status": {"$in": ["open", "submitted"]}}, ctx))
@@ -148,15 +164,18 @@ async def ringkas(actor: Dict[str, Any], ctx: Any) -> Dict[str, int]:
         await hitung("rak", "inventory_rolls", resolve_list_scope("inventory_rolls", _unbinned_query(None), ctx, None))
     if await boleh("repair_order", "view"):
         await hitung("perbaikan", "repair_orders", await cakupan_daftar("repair_orders", {"status": {"$in": PERBAIKAN_JALAN}}, ctx))
-    if await boleh("logistics", "manage"):
-        rows = await db.shipments.aggregate([
-            {"$match": await cakupan_daftar("shipments", {"logistics_id": {"$in": [None, ""]}, "status": {"$nin": ["cancelled", "void"]}}, ctx)},
-            {"$group": {"_id": {"$ifNull": ["$shipment_no", "$id"]}}}, {"$count": "n"}]).to_list(1)
-        out["pengiriman"] = rows[0]["n"] if rows else 0
     if await boleh("task", "view"):
         from services.todo_service import STATUS_TERBUKA
         await hitung("tugas", "todo_tasks", {"assignee_id": actor.get("id"), "status": STATUS_TERBUKA})
     return out
+
+
+async def bekerja_di_transit(ctx: Any) -> bool:
+    """Semua gudang tugas akun ini gedung Transit: pekerjaannya Masuk dan Pengiriman, bukan picking list. Tab bawah HP-nya mengikuti."""
+    from services.lingkup_gudang import lingkup_gudang
+    from services.warehouse_profile_service import GEDUNG_TRANSIT
+    ids = await lingkup_gudang(ctx)
+    return bool(ids) and await db.warehouses.count_documents({"id": {"$in": list(ids)}, **GEDUNG_TRANSIT}) == len(set(ids))
 
 
 async def lengkapi_papan_transfer(papan: List[Dict[str, Any]]) -> None:

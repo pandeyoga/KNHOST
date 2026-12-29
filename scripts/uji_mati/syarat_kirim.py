@@ -109,14 +109,13 @@ def siap():
         wajib(konfirmasi(h["so"]), "lepas")
         if JENIS == "ditutup":
             [wajib(x, "ambil") for x in ambil(h["so"])]
-            lewati_cek_muat(h["so"])
-            wajib(post(f"/outbound/tasks/{tugas(h['so'])[0]['id']}/dispatch", {}), "kirim")
+            terbit(h["so"])
         h["lama"] = menunggak(h["cus"])
         barang(40, p=h["prd"])
         # barang yang tiba selagi pesanannya dikunci orang diisikan begitu kuncinya lepas (`backorder_service.isi_yang_dilepas`)
         mdb.sales_orders.update_one({"id": h["so"]}, {"$set": {"backorder_fill_retry": [h["prd"]]}})
         for _ in range(100):
-            post(f"/wms/tasks/outbound-from-order/{h['so']}")
+            wajib(post("/scheduler/jobs/backorder_ready/run"), "job Barang Pending Siap")
             if (mdb.sales_orders.find_one({"id": h["so"]}).get("tugas_tertahan") or {}).get("alokasi"):
                 break
             time.sleep(0.1)

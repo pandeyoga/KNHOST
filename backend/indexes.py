@@ -263,7 +263,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("truk_gagal", A)],   # G4-A — ongkir truk yang gagal, barangnya lalu diambil sendiri
     ],
     # G4-A — perjalanan yang disusun (saringan status/tanggal) dan kiriman yang dibawanya
-    "perjalanan_kirim": [[("status", A), ("tanggal", D)], [("muatan.order_id", A)], [("driver_user_id", A), ("status", A)],
+    "perjalanan_kirim": [[("status", A), ("tanggal", D)], [("muatan.order_id", A)], [("muatan.id", A)], [("driver_user_id", A), ("status", A)],
                          [("jemput.return_id", A)]],   # G4-B — perjalanan yang menjemput satu retur
     "biaya_kirim": [[("entity_id", A), ("tanggal", D)], [("sumber.id", A)], [("rincian.order_id", A)]],
     "repair_orders": [[("entity_id", A), ("created_at", D)], [("status", A), ("created_at", A)]],
@@ -1638,6 +1638,11 @@ BSK_INDEXES: List[Dict[str, Any]] = [
     # G7-T — proses terhenti (penyapu tiap 10 menit, panel Posting Gagal), kunci kirim ulangnya, dan potongan roll yang
     # belum lahir (hanya roll yang sedang dibelah masuk indeks).
     {"collection": "niat_transaksi", "name": "ix_niat_status", "keys": [("gl_status", A), ("updated_at", A)]},
+    {"collection": "niat_transaksi", "name": "ix_niat_pesanan", "keys": [("isi.order_id", A), ("gl_status", A)], "partial": {"isi.order_id": {"$gt": ""}}},   # PP-03, dibaca setiap pesanan dikunci
+    {"collection": "niat_transaksi", "name": "ix_niat_dokumen", "keys": [("doc_id", A), ("gl_status", A)]},      # ALUR-KIRIM, bawaan dan penerimaan yang terhenti
+    {"collection": "niat_transaksi", "name": "ix_niat_truk", "keys": [("isi.order_ids", A), ("gl_status", A)], "partial": {"isi.order_ids": {"$gt": ""}}},      # ALUR-KIRIM, truk yang terhenti
+    {"collection": "warehouse_transfers", "name": "ix_bawaan_pesanan", "keys": [("sales_order_id", A), ("jenis", A)], "partial": {"jenis": "bawa_transit"}},
+    {"collection": "warehouse_transfers", "name": "ix_bawaan_gudang", "keys": [("jenis", A), ("status", A), ("created_at", D)], "partial": {"jenis": "bawa_transit"}},
     {"collection": "niat_transaksi", "name": "ix_niat_kunci", "keys": [("kunci", A)], "partial": {"kunci": {"$gt": ""}}},
     {"collection": "inventory_rolls", "name": "ix_belah_tertunda", "keys": [("belah_tertunda.at", A)],
      "partial": {"belah_tertunda.at": {"$exists": True}}},

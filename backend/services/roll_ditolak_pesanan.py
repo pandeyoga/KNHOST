@@ -360,6 +360,8 @@ async def _lepas_roll(order_id: str, n: Dict[str, Any]) -> None:
             "movement_type": "release_reservation", "quantity": b["qty"], "unit": e["unit"] or "meter", "lot": e["lot"], "roll_id": e["roll_id"],
             "qty_rolls": None if b["reservation_id"] else 1, "source_document": order_id, "timestamp": now_iso(),
             "note": f"dilepas dari pesanan: roll {e['sebab']}"}}, upsert=True)
+    from services import daftar_muat
+    await daftar_muat.roll_keluar(order_id, e["roll_id"])      # ALUR-KIRIM — juga dari truk yang sudah disiapkan
     kini = await db.inventory_rolls.find_one({"id": e["roll_id"]}, {"_id": 0}) or {}
     if kini.get("status") == "available":            # tahanannya keburu dilepas: ditawarkan lagi seperti roll yang baru bebas
         await hak_roll.sesudah_fakta([kini])
@@ -469,9 +471,33 @@ async def _status_menunggu(order_id: str) -> None:
 
 
 # ── tindakan orang ──────────────────────────────────────────────────────────────────────────────────────────────────
-async def ganti(order_id: str, roll_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+async def _tahan_rusak(order_id: str, roll_id: str, alasan: str, actor: Dict[str, Any]) -> None:
+    """PP-03 (PG-983) — roll pesanan yang ternyata rusak saat disiapkan: ditahan gudang dengan alasannya, supaya tidak ikut berangkat dan
+    tidak ditawarkan lagi sesudah keluar dari pesanan."""
+    from input_rules import require_reason
+    from services.roll_service import SHIPPABLE_STATUSES
+    alasan = require_reason(alasan, label="Apa yang rusak pada roll ini")
+
+    def syarat(kini: Dict[str, Any]) -> None:
+        if (kini.get("reserved_ref") or {}).get("id") != order_id or kini.get("status") not in SHIPPABLE_STATUSES:
+            raise ValueError("Roll ini sudah tidak dipegang pesanan ini, atau sudah berangkat. Muat ulang daftarnya.")
+    try:
+        if not _rs.ditahan(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or {}):
+            await rh.pasang(roll_id, rh.GUDANG, alasan, actor, syarat=syarat)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+async def ganti(order_id: str, roll_id: str, actor: Dict[str, Any], *, rusak: str = "") -> Dict[str, Any]:
     """Gudang mengganti roll ditolak yang sudah terlanjur disiapkan: pindaiannya dibatalkan, rollnya keluar dari pesanan dan masuk
-    antrean kembali ke rak, bagiannya diisi roll lain atau menjadi Pending."""
+    antrean kembali ke rak, bagiannya diisi roll lain atau menjadi Pending. `rusak` = yang dilihat gudang, untuk roll yang belum ditahan."""
+    if rusak:
+        await _tahan_rusak(order_id, roll_id, rusak, actor)
+        # belum dipindai: tahanannya sendiri sudah mencarikan gantinya
+        so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "roll_ditolak": 1}) or {}
+        sudah = [x for x in so.get("roll_ditolak") or [] if x.get("roll_id") == roll_id]
+        if sudah and not await db.inventory_rolls.find_one({"id": roll_id, "$or": [{"reserved_ref.id": order_id}, {"length_reservations.ref.id": order_id}]}, {"_id": 1}):
+            return sudah[-1]
     penanda = _mengurus.set(True)
     try:
         async with kunci_pesanan(order_id, "mengganti roll yang ditolak"):

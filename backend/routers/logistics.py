@@ -12,7 +12,7 @@ from db import db
 from pagination import envelope, get_page_params, is_paged
 from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
 from services.lingkup_gudang import gudang_dilihat, lingkup_gudang
-from schemas_logistics import (DeliveryCreateIn, DeliveryUpdateIn, MyRouteIn, PickupHandoverIn, PositionIn,
+from schemas_logistics import (DeliveryUpdateIn, MyRouteIn, PickupHandoverIn, PositionIn,
                                TransitionIn, VehicleIn, VehicleStatusIn, VehicleUpdateIn)
 from services import logistics_service as lg
 from services import fleet_service as fleet
@@ -186,6 +186,7 @@ async def set_vehicle_status(vehicle_id: str, payload: VehicleStatusIn, request:
 class KirimanIn(BaseModel):
     order_id: str
     rencana_id: str = ""
+    perjalanan_id: str = ""      # cek siap untuk satu truk: roll di daftar truk itu saja
 
 
 class TripOrdersIn(BaseModel):
@@ -312,36 +313,18 @@ async def list_deliveries(request: Request, entity_id: Optional[str] = Query(Non
     return JSONResponse(jsonable_encoder(out), headers=window_headers(window_meta(total, len(out), sk, lim)))
 
 
-@router.post("/deliveries")
-async def create_delivery(payload: DeliveryCreateIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "logistics", "manage")
-    ctx = await entity_ctx(request)
-    pt = ctx.active_entity_id
-    if ctx.lintas_pt_gudang:   # G3-A — PT dari surat jalannya, gudangnya wajib tempat kerja petugas
-        from services.lingkup_gudang import pt_tunggal, wajib_di_gudang
-        sjs = await db.shipments.find({"id": {"$in": payload.shipment_ids}},
-                                      {"_id": 0, "entity_id": 1, "warehouse_id": 1}).to_list(None)
-        for w in {s.get("warehouse_id") for s in sjs}:
-            await wajib_di_gudang(ctx, w, "mengirim barang dari gudang ini")
-        pt = pt_tunggal(sjs, "entity_id")
-        if sjs and not pt:
-            raise HTTPException(status_code=400, detail=(
-                "Surat jalan yang dipilih milik lebih dari satu PT. Buat satu pengiriman per PT; mobilnya boleh sama."))
-        pt = pt or ctx.active_entity_id
-    try:
-        doc = await lg.create_delivery(payload.model_dump(), actor, pt, armada_bersama=ctx.gudang_semua_pt)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor["name"], "logistics_create", lg.COLL, doc["id"],
-                {"number": doc["number"], "shipments": doc["shipment_nos"], "mode": doc["mode"]})
-    return await _balas(doc, actor)
-
-
 @router.get("/deliveries/{delivery_id}")
 async def get_delivery(delivery_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
     return await _balas(await _guard(delivery_id, ctx), actor)
+
+
+async def _lewat_pengirimannya(d: Dict[str, Any], tombol: str) -> None:
+    """ALUR-KIRIM — kiriman yang truknya belum berangkat diberangkatkan bersama isi truk lainnya, bukan satu per satu dari kartunya."""
+    p = await db.perjalanan_kirim.find_one({"id": d.get("perjalanan_id") or "__none__", "status": "disusun"}, {"_id": 0, "number": 1})
+    if p:
+        raise HTTPException(status_code=409, detail=f"Kiriman ini bagian pengiriman {p['number']}. Buka pengirimannya, lalu tekan {tombol}.")
 
 
 @router.post("/deliveries/{delivery_id}/pickup-handover")
@@ -351,6 +334,7 @@ async def pickup_handover(delivery_id: str, payload: PickupHandoverIn, request: 
     ctx = await entity_ctx(request)
     before = await _guard(delivery_id, ctx)
     _guard_driver_write(before, actor)
+    await _lewat_pengirimannya(before, "Serahkan")
     try:
         doc = await lg.pickup_handover(delivery_id, payload.model_dump(), actor["name"])
     except ValueError as e:
@@ -453,6 +437,8 @@ async def transition(delivery_id: str, payload: TransitionIn, request: Request) 
     _guard_driver_write(before, actor)
     if payload.to == "prepared" and before.get("status") == "loaded":
         await require_permission(request, "logistics", "manage")   # P1-3: bongkar hanya gudang/manajer/admin
+    if payload.to in ("loaded", "in_transit"):
+        await _lewat_pengirimannya(before, "Berangkat")
     try:
         doc = await lg.transition(delivery_id, payload.model_dump(), actor["name"])
     except ValueError as e:

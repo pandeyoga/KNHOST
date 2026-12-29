@@ -1030,11 +1030,11 @@ E("catalog.sales_hidden_stages", group="stok", section="memilih-stok", type="lis
   items="options")
 
 E("wms.location_scope_enforced", group="stok", section="kerja-gudang", type="bool", default=False, scopes=("global",),
-  label="Petugas gudang hanya lihat lokasinya",
-  help="Bila aktif, petugas gudang hanya melihat dan mengerjakan tugas di lokasi yang ditugaskan pada akunnya. "
-       "Petakan lokasi tiap akun dulu sebelum mengaktifkan.",
-  impact="Mengaktifkan tanpa memetakan akun membuat petugas gudang kehilangan antrean kerjanya. Petakan dulu, lalu aktifkan.",
-  example="Petugas Soreang tidak melihat antrean Jakarta walau badan usahanya sama",
+  label="Petugas gudang wajib punya gudang tugas",
+  help="Petugas yang sudah punya gudang tugas selalu hanya melihat dan mengerjakan gudang itu. Pengaturan ini untuk yang belum punya: "
+       "bila aktif, ia tidak melihat pekerjaan gudang mana pun sampai ditugaskan; bila mati, ia masih melihat semuanya.",
+  impact="Mengaktifkan sebelum semua akun gudang punya gudang tugas membuat yang belum punya kehilangan antrean kerjanya. Tugaskan dulu, lalu aktifkan.",
+  example="Petugas baru yang belum ditugaskan ke Soreang atau Rancamalang belum melihat antrean apa pun",
   consumers=("services/location_scope.py:enforced",),
   risk="high")
 

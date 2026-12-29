@@ -10,6 +10,7 @@ import os
 import sys
 
 import requests
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from dotenv import dotenv_values
 from pymongo import MongoClient
 
@@ -76,14 +77,11 @@ def seed():
     h = hdr()
     # (A) dikirim parsial 8 dari 20 yard
     oid_a, num_a = make_order(h, 20.0, 0.5, "TEST PRORATA 299 (frontend · parsial)")
-    requests.post(f"{BASE}/wms/tasks/outbound-from-order/{oid_a}", headers=h,
-                  json={}, timeout=120).raise_for_status()
     for t in db.wms_tasks.find({"order_id": oid_a, "flow_type": "outbound"},
                                {"_id": 0, "id": 1, "quantity": 1}):
         requests.post(f"{BASE}/outbound/tasks/{t['id']}/scan-pick", headers=h,
                       params={"actual_qty": t["quantity"]}, json={}, timeout=120).raise_for_status()
-        r = requests.post(f"{BASE}/outbound/tasks/{t['id']}/dispatch", headers=h,
-                          params={"ship_qty": 8.0}, json={}, timeout=120)
+        r = kirim_tugas(db, BASE, h, t["id"], sebagian=8.0)
         r.raise_for_status()
     st = db.sales_orders.find_one({"id": oid_a}, {"_id": 0, "status": 1})["status"]
     print(f"A parsial: {num_a} status={st}")

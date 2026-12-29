@@ -170,7 +170,9 @@ async def cari_roll(request: Request, actor: Dict[str, Any], code: str, *, recor
     # FIX-1 (B3a SCP-1, P0) — pagar memakai DOKUMEN ROLL ASLI. Dulu dict sintetis `{"entity_id": owner}` sementara
     # field cakupan roll = `owner_entity_id` (dan lokasi = `warehouse_id`) → kedua cek lolos: petugas Soreang/Kanda
     # membaca roll KSC Jakarta & HPP roll Cipta Sandang.
-    assert_entity_access(roll, "inventory_rolls", ctx)
+    from services import bawa_transit
+    if ctx.warehouse_ids is None or not await bawa_transit.menuju(roll, actor):      # ALUR-KIRIM — yang sedang dibawa ke gudangnya boleh dipindai penerimanya
+        assert_entity_access(roll, "inventory_rolls", ctx)
     product = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0, "name": 1, "sku": 1})
     # Sesi 11 — pindai → aksi: tugas WMS terbuka yang menyentuh roll ini (ambil / terima / potong).
     ors: list = [{"roll_id": roll["id"]}, {"suggested_roll_id": roll["id"]}, {"roll_ids": roll["id"]}, {"roll_id": roll.get("roll_no")}]

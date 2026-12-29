@@ -67,6 +67,8 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
     (r"/api/shipments(/|$)", "surat jalan"),
     (r"/api/logistics(/|$)", "pengiriman dan armada"),
     (r"/api/transfers(/|$)", "pindah gudang"),
+    (r"/api/picking-list(/|$)", "picking list per gudang"),   # ALUR-KIRIM
+    (r"/api/bawaan(/|$)", "barang pesanan yang dibawa ke Transit"),
     (r"/api/putaway-orders(/|$)", "perintah penempatan"),
     (r"/api/cutting(/|$)", "potong"),
     (r"/api/cycle-count(/|$)", "opname"),
@@ -103,7 +105,7 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
 PINTU_BACA: Tuple[Tuple[str, str], ...] = (
     (r"/api/todo/tasks$", "daftar tugas"),   # G8-B — membuat tugas tetap atas nama PT penugasannya
     # Hanya jenis cetak pekerjaan gudang; jenis lain (kontrabon, faktur, nota antar-PT, …) ikut aturan PT dokumennya.
-    (r"/api/pdf/render/(transfer|cycle_count|picking_list|delivery_note|shipment|manual_issue|delivery_manifest|trip_recap|put_away|"
+    (r"/api/pdf/render/(transfer|cycle_count|picking_list|delivery_note|shipment|surat_jalan_siap|manual_issue|delivery_manifest|trip_recap|put_away|"
      r"po_receipt|goods_receipt|inspection_spk|makloon_sj|makloon_spk|purchase_return|sales_return)/", "cetak dokumen gudang"),
     (r"/api/documents/(relations|refs|trace)/", "riwayat dokumen gudang"),
     (r"/api/sales-orders/[^/]+$", "rincian pesanan yang barangnya ada di gudang"),
@@ -496,6 +498,23 @@ async def terkait_gudang(ctx: Any, collection: str, doc: Dict[str, Any]) -> bool
     if not klausa or not (doc or {}).get("id"):
         return False
     return bool(await db[collection].find_one({"$and": [{"id": doc["id"]}, klausa]}, {"_id": 0, "id": 1}))
+
+
+async def saring_pesanan(query: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
+    """Pasangan daftar dari `pesanan_di_gudang_lain`: staf yang punya gudang tugas melihat pesanan yang barangnya di gudangnya, atau belum di mana pun."""
+    return query if await lingkup_gudang(ctx) is None else await saring_kaitan("sales_orders", query, ctx, "entity_id")
+
+
+async def pesanan_di_gudang_lain(ctx: Any, order: Dict[str, Any]) -> bool:
+    """W5 (pemilik, 29 Des 2026: tugas gudang "dipisah, tidak menyatu") — seluruh barang pesanan ini di gudang lain, jadi staf yang punya gudang tugas tidak
+    membukanya. Barang yang sedang atau pernah dibawa ke gudangnya terhitung miliknya. Belum ada di gudang mana pun: mengikuti pagar PT."""
+    ids, oid = await lingkup_gudang(ctx), (order or {}).get("id")
+    if ids is None or not oid:
+        return False
+    ada = set(await db.wms_tasks.distinct("warehouse_id", {"order_id": oid, "flow_type": "outbound"})) | set(await db.shipments.distinct("warehouse_id", {"order_id": oid}))
+    ada |= set(await db.inventory_rolls.distinct("warehouse_id", {"reserved_ref.id": oid})) | set(await db.warehouse_transfers.distinct("dest_warehouse_id", {"sales_order_id": oid}))
+    ada -= {None, ""}
+    return bool(ada) and not ada & set(ids)
 
 
 async def saring_kaitan(collection: str, query: Dict[str, Any], ctx: Any, kolom_pt: str) -> Dict[str, Any]:

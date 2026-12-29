@@ -283,8 +283,8 @@ async def _siap(klien, db, d, rol=(50, 50, 50), qty=100) -> tuple:
     return pid, so, so["allocations"][0]["rolls"][0]["roll_id"]
 
 
-async def _kirim(klien, d, oid: str):
-    return await klien.post(f"/api/outbound/so/{oid}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
+async def _kirim(klien, d, oid: str, pj: str = ""):
+    return await pk.kirim_muatan(klien, d, oid, pj=pj)
 
 
 async def test_roll_yang_sudah_disiapkan_bertanda_dan_surat_jalannya_tertahan(klien, db, d):
@@ -299,8 +299,10 @@ async def test_roll_yang_sudah_disiapkan_bertanda_dan_surat_jalannya_tertahan(kl
     assert {x["id"]: (x["ditolak"] or {}).get("label") for x in daftar}[r1] == "Ditolak MD Quality" and sum(bool(x["ditolak"]) for x in daftar) == 1
     muat = (await klien.get(f"/api/outbound/so/{so['id']}/loading-check", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})).json()["ditolak"]
     assert [(x["roll_id"], x["label"], x["alasan"], x["izin"]) for x in muat] == [(r1, "Ditolak MD Quality", "Warna turun", None)]
-    for jalan in (await _kirim(klien, d, so["id"]), await klien.post(f"/api/outbound/tasks/{t['id']}/dispatch", headers=d["h_gdg"])):
-        assert jalan.status_code == 409 and jalan.json()["detail"]["code"] == "ROLL_DITOLAK" and r["roll_no"] in jalan.text, jalan.text
+    jalan = await _kirim(klien, d, so["id"])
+    assert jalan.status_code == 409 and jalan.json()["detail"]["code"] == "ROLL_DITOLAK" and r["roll_no"] in jalan.text, jalan.text
+    jalan = await klien.post(f"/api/outbound/tasks/{t['id']}/dispatch", headers=d["h_gdg"])
+    assert jalan.status_code in (404, 405, 410), "PP-03 (A08): kirim per barang ditutup"
     from services.roll_service import ship_order_rolls
     with pytest.raises(HTTPException) as e:                # penentu terakhir, di tulisan rollnya
         await ship_order_rolls(so["id"], pid, d["wid"], 50, roll_ids=[r1])
@@ -344,10 +346,13 @@ async def test_dikirim_dengan_alasan_oleh_yang_berizin(klien, db, d):
     x = await klien.post(alamat, headers=d["adm"], json=isi)
     assert x.status_code == 200 and x.json()["izin"]["reason"] == isi["reason"], x.text
     assert rs.ditahan(await satu(db, r1)), "tahanannya tidak dilepas"
+    r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
+    pj = (await pk.susun_truk(klien, d, so["id"], r))["id"]      # satu pengiriman yang sama, ditekan sebelum dan sesudah izin barunya
     await rh.pasang(r1, rh.QC, "QC 4-point GAGAL", UJI)
-    assert (await _kirim(klien, d, so["id"])).status_code == 409, "tolakan baru sesudah izinnya: izin lama gugur"
+    x = await _kirim(klien, d, so["id"], pj)
+    assert x.status_code == 409 and "ROLL_DITOLAK" in x.text and await sj(db, so["id"]) == [], "tolakan baru sesudah izinnya: izin lama gugur"
     assert (await klien.post(alamat, headers=d["adm"], json=isi)).status_code == 200
-    k = await _kirim(klien, d, so["id"])
+    k = await _kirim(klien, d, so["id"], pj)
     assert k.status_code == 200, k.text
     assert r1 in {e["roll_id"] for s in await sj(db, so["id"]) for e in s["rolls"]}
     catatan = await db.audit_logs.find_one({"action": "roll_ditolak_diizinkan_kirim", "entity_id": r1}) or await db.audit_logs.find_one({"action": "roll_ditolak_diizinkan_kirim"})
@@ -369,7 +374,7 @@ async def test_surat_jalan_per_armada_juga_tertahan(klien, db, d):
     r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
     p = await pk.perjalanan(klien, d, pk.armada(d), [{"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"]}])
     await tolak(r1)
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/surat-jalan", headers=d["h_log"])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)
     assert "Ditolak MD Quality" in x.text and await sj(db, so["id"]) == [], x.text
 
 

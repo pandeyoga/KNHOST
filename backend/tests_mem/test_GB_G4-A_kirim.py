@@ -25,7 +25,7 @@ async def d(db, akun, sesi, kepala_admin):
 
 
 async def _terbit(klien, d, pid, status=200):
-    r = await klien.post(f"/api/logistics/perjalanan/{pid}/surat-jalan", headers=d["h_log"])
+    r = await pk.terbit_truk(klien, d, pid, h=d["h_log"], status=None)
     assert r.status_code == status, r.text
     return r.json()
 
@@ -62,14 +62,14 @@ async def test_contoh_pemilik_abc_sampai_surat_jalan(klien, db, d):
     await ambil_semua(klien, db, d, so["id"])
     hasil = await _terbit(klien, d, p["id"])
     assert [x["lines"] for x in hasil["terbit"]] == [1] and hasil["belum"] == []
-    r = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
-    assert r.status_code == 200, r.text
+    for r in await pk.kirim_semua(klien, d, so["id"]):      # PP-03 (A08): dibawa kurir pelanggan dan diambil sendiri, masing-masing satu muatan
+        assert r.status_code == 200, r.text
     rows = await sj(db, so["id"])
     assert len({s["shipment_no"] for s in rows}) == 3
     per = {s["product_id"]: s for s in rows}
     assert [per[x]["fulfillment_method"] for x in (a, b, c)] == ["kirim", "kirim", "ambil"]
     assert (per[b]["ship_to"]["city"], per[b]["ship_to"]["recipient_name"]) == ("Cimahi", "Pak Dadang")
-    assert per[a]["perjalanan_id"] == p["id"] and not per[b].get("perjalanan_id")
+    assert per[a]["perjalanan_id"] == p["id"] and len({s["perjalanan_id"] for s in rows}) == 3, "ALUR-KIRIM: yang dibawa kurir pelanggan dan diambil juga punya pengirimannya"
     assert sum(s["qty"] for s in rows) == 150 == await _keluar(db, so["id"])
     assert (await so_kini(db, so["id"]))["status"] == "shipped"
     kirim = await db.logistics_deliveries.find_one({"perjalanan_id": p["id"]}, {"_id": 0})
@@ -89,12 +89,15 @@ async def test_satu_kiriman_dua_armada(klien, db, d):
     # kirim per barang ditolak: barangnya sudah dibagi ke perjalanan
     t, = await tugas(db, so["id"])
     x = await klien.post(f"/api/outbound/tasks/{t['id']}/dispatch", headers=d["h_gdg"])
-    assert x.status_code == 409 and x.json()["detail"]["code"] == "ADA_PERJALANAN", x.text
+    assert x.status_code in (404, 405, 410), x.text                     # PP-03 (A08): kirim per barang ditutup, bukan hanya ditolak di sini
+    x = await pk.berangkatkan(klien, d, p1["id"], terbit=True)
+    assert x.status_code == 409 and x.json()["detail"]["code"] == "ISI_KOSONG", "tiga roll, dua truk: gudang memilih rollnya dulu"
+    await pk.muat_truk(klien, d, so["id"], {p1["id"]: [40, 20], p2["id"]: [40]})
     await _terbit(klien, d, p1["id"])
     satu, = await sj(db, so["id"])
     assert (satu["qty"], len(satu["rolls"]), satu["perjalanan_id"]) == (60, 2, p1["id"])
-    dua_kali = await _terbit(klien, d, p1["id"])             # klik kedua: jatah truk ini sudah terbit
-    assert dua_kali["terbit"] == [] and len(await sj(db, so["id"])) == 1
+    dua_kali = await pk.berangkatkan(klien, d, p1["id"], terbit=True)             # klik kedua: jatah truk ini sudah terbit
+    assert dua_kali.status_code == 200 and dua_kali.json()["terbit"] == [] and len(await sj(db, so["id"])) == 1
     await _terbit(klien, d, p2["id"])
     rows = await sj(db, so["id"])
     assert sorted((s["qty"], s["perjalanan_id"] == p1["id"]) for s in rows) == [(40, False), (60, True)]
@@ -114,26 +117,28 @@ async def test_satu_truk_dua_pt_berangkat_bersama(klien, db, d):
     p = await pk.perjalanan(klien, d, armada(d), [_muat(so1, r1), _muat(so2, r2)])
     assert p["entity_ids"] == [KANDA, KSC] and p["jumlah_kiriman"] == 2
     await ambil_semua(klien, db, d, so1["id"])
-    hasil = await _terbit(klien, d, p["id"])
-    assert len(hasil["terbit"]) == 1 and not hasil["perjalanan"]["siap_berangkat"]
+    # semua pesanan di truk berlaku bersama: yang satu belum diambil gudang, jadi belum ada surat jalan yang terbit, dan disebut yang mana
+    x = await pk.terbit_truk(klien, d, p["id"], status=409)
+    assert x.json()["detail"]["code"] == "ISI_KOSONG" and so2["number"] in x.text and await sj(db, so1["id"]) == [], x.text
     h = {"headers": d["h_sopir"]}
     foto = await klien.post(f"/api/logistics/perjalanan/{p['id']}/foto", **h, files={"file": ("muat.png", pk.PNG, "image/png")})
     assert foto.status_code == 200, foto.text
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", **h)
-    assert x.status_code == 409 and x.json()["detail"]["code"] == "SJ_BELUM_TERBIT", x.text
+    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"])
+    assert x.status_code == 409 and x.json()["detail"]["code"] in ("SURAT_BELUM_BERLAKU", "ISI_KOSONG"), x.text
     await ambil_semua(klien, db, d, so2["id"])
     assert (await _terbit(klien, d, p["id"]))["perjalanan"]["siap_berangkat"]
     # surat jalan yang sudah terbit lalu dibatalkan: truk tidak bisa berangkat sebelum penggantinya terbit
     assert (await _batal(klien, d, (await sj(db, so1["id"]))[0]["id"])).status_code == 200
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", **h)
-    assert x.status_code == 409 and x.json()["detail"]["code"] == "SJ_BELUM_TERBIT", x.text
+    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"])
+    assert x.status_code == 409 and x.json()["detail"]["code"] == "SURAT_BELUM_BERLAKU", x.text
     kini = (await _terbit(klien, d, p["id"]))["perjalanan"]
     assert kini["siap_berangkat"] and len(kini["pengiriman"]) == 2
     s1, s2 = (await sj(db, so1["id"]))[0], (await sj(db, so2["id"]))[0]
     assert (s1["entity_id"], s2["entity_id"]) == (KSC, KANDA) and s1["shipment_no"] != s2["shipment_no"]
     rekap = await _rekap(db, p["id"])
     assert rekap["nomor"] == {s1["shipment_no"], s2["shipment_no"]} and rekap["jumlah"] == 150 and "Milik PT" in rekap["kolom"]
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", **h)
+    assert (await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", **h)).status_code == 403, "ALUR-KIRIM: yang menekan petugas tempat muat, bukan sopirnya"
+    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"])
     assert x.status_code == 200, x.text
     assert {k["status"] for k in x.json()["pengiriman"]} == {"in_transit"} and x.json()["status"] == "berangkat"
     assert (await db.fleet_vehicles.find_one({"id": d["mobil"][0]}))["status"] == "on_trip"
@@ -168,8 +173,7 @@ async def test_batal_surat_jalan_mengembalikan_barang_dan_jurnal(klien, db, d):
     sebelum = {r["id"]: (r["status"], r["length_remaining"]) async for r in db.inventory_rolls.find({"product_id": a}, {"_id": 0})}
     status_awal = (await tugas(db, so["id"]))[0]["status"]
     saldo = await db.inventory_balances.find_one({"product_id": a, "warehouse_id": d["wid"]}, {"_id": 0, "updated_at": 0})
-    url = f"/api/outbound/so/{so['id']}/dispatch-batch"
-    x = await klien.post(url, headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
+    x = await pk.kirim_muatan(klien, d, so["id"])
     assert x.status_code == 200, x.text
     lama, = await sj(db, so["id"])
     diakui = (await gl.order_revenue_recognized(so["id"]))["revenue"]
@@ -192,7 +196,7 @@ async def test_batal_surat_jalan_mengembalikan_barang_dan_jurnal(klien, db, d):
     assert (t["shipped_qty"], t["picked_qty"], t["status"]) == (0, 80, status_awal)
     assert (await so_kini(db, so["id"]))["status"] not in ("shipped", "partially_shipped", "done")
     # terbit lagi: nomor baru, saling menyebut
-    x = await klien.post(url, headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
+    x = await pk.kirim_muatan(klien, d, so["id"])
     assert x.status_code == 200, x.text
     baru, = await sj(db, so["id"])
     lama = await db.shipments.find_one({"id": lama["id"]}, {"_id": 0})
@@ -212,6 +216,7 @@ async def test_batal_satu_dari_dua_armada(klien, db, d):
     assert p2["detail"]["code"] == "SUDAH_DIMUAT"
     p2 = await pk.perjalanan(klien, d, armada(d, 1, driver_user_id=""), [_muat(so, r, baris=[{"line_id": a, "qty": 50}])])
     await ambil_semua(klien, db, d, so["id"])
+    await pk.muat_truk(klien, d, so["id"], {p1["id"]: [50], p2["id"]: [50]})
     await _terbit(klien, d, p1["id"])
     await _terbit(klien, d, p2["id"])
     dua = next(s for s in await sj(db, so["id"]) if s["perjalanan_id"] == p2["id"])
@@ -253,7 +258,6 @@ async def test_batal_surat_jalan_sesudah_koreksi_harga(klien, db, d, akun, sesi,
     a, b = await barang(db, d, "Katun Koreksi"), await barang(db, d, "Linen Koreksi", rol=(50,), harga=15000)
     so = await pesan(klien, db, d, [(a, 100), (b, 50)])
     oid, manajer = so["id"], await sesi(await akun("manager", entitas=(KSC,)))
-    url, wh = f"/api/outbound/so/{oid}/dispatch-batch", {"warehouse_id": d["wid"]}
     per = {x["id"]: x for x in so["allocations"]}
 
     async def ambil(pid):
@@ -262,13 +266,18 @@ async def test_batal_surat_jalan_sesudah_koreksi_harga(klien, db, d, akun, sesi,
                 r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": e["roll_id"]})
                 assert r.status_code == 200, r.text
 
-    async def kirim():
-        r = await klien.post(url, headers=d["h_gdg"], params=wh)
+    truk = {}
+
+    async def kirim(pid):      # PP-03 (A08): dua barang yang berangkat di hari berbeda = dua truk, masing-masing satu surat jalan
+        if pid not in truk:
+            r = (await pk.kiriman(klien, d, oid))[0]
+            truk[pid] = (await pk.susun_truk(klien, d, oid, r, baris=[{"line_id": pid, "qty": 100 if pid == a else 50}]))["id"]
+        r = await pk.kirim_muatan(klien, d, oid, pj=truk[pid])
         assert r.status_code == 200, r.text
         return await _piutang(db, oid), (await gl.order_revenue_recognized(oid))["revenue"]
 
     await ambil(b)
-    await kirim()
+    await kirim(b)
     satu, = await sj(db, oid)
     r = await klien.post(f"/api/sales-orders/{oid}/changes", headers=d["h_sales"], json={"lines": [{"product_id": b, "price": harga}]})
     assert r.status_code == 200 and r.json()["status"] == "pending_approval", r.text
@@ -276,25 +285,26 @@ async def test_batal_surat_jalan_sesudah_koreksi_harga(klien, db, d, akun, sesi,
     assert r.status_code == 200, r.text
     awal = await _piutang(db, oid), (await gl.order_revenue_recognized(oid))["revenue"]
     await ambil(a)
-    lengkap = await kirim()
+    lengkap = await kirim(a)
     nilai = await gl.order_effective_totals(await so_kini(db, oid))
     assert lengkap == (nilai["grand"], nilai["net"]) and nilai["net"] == 1_000_000 + 50 * harga
     dua = next(x for x in await sj(db, oid) if x["id"] != satu["id"])
     assert (await _batal(klien, d, dua["id"])).status_code == 200
     assert (await _piutang(db, oid), (await gl.order_revenue_recognized(oid))["revenue"]) == awal
-    assert await kirim() == lengkap
+    assert await kirim(a) == lengkap
     # surat jalan pertama juga: selama barangnya di gudang, piutang di buku dan jadwalnya tetap sama
     dua = next(x for x in await sj(db, oid) if x["id"] != satu["id"])
     assert (await _batal(klien, d, dua["id"])).status_code == 200
     r = await _batal(klien, d, satu["id"])
     if r.status_code == 200:
         await _piutang(db, oid)
+        await kirim(b)
     else:
         assert r.status_code == 409 and r.json()["detail"]["code"] == "ADA_NOTA_KOREKSI", r.text
-    assert await kirim() == lengkap
+    assert await kirim(a) == lengkap
 
 
-async def test_server_mati_di_tengah_dua_armada_diteruskan(klien, db, d, monkeypatch):
+async def test_server_mati_di_tengah_dua_kiriman_diteruskan(klien, db, d, monkeypatch):
     """Proses berhenti sesudah surat jalan pertama: klik berikutnya meneruskan yang kedua, tidak menggandakan yang pertama."""
     from services import terbit_sj
     a, b = await barang(db, d, "Mati A"), await barang(db, d, "Mati B")
@@ -310,13 +320,14 @@ async def test_server_mati_di_tengah_dua_armada_diteruskan(klien, db, d, monkeyp
             raise RuntimeError("server mati")
         return await asli(*args, **kw)
     monkeypatch.setattr(terbit_sj, "_satu_baris", putus)
-    with pytest.raises(RuntimeError):
-        await terbit_sj.terbitkan(so["id"], d["wid"], d["gdg"])
+    ra, rb = await pk.kiriman(klien, d, so["id"])
+    p = await pk.perjalanan(klien, d, armada(d, driver_user_id="", driver_name="Pak Uji"), [_muat(so, ra), _muat(so, rb)])
+    assert (await pk.terbit_truk(klien, d, p["id"], status=500)).status_code == 500
     satu, = await sj(db, so["id"])
     r = await _batal(klien, d, satu["id"])                       # penerbitannya belum tuntas: jangan dibatalkan di tengah
     assert r.status_code == 409 and r.json()["detail"]["code"] == "MASIH_DIPROSES", r.text
     monkeypatch.setattr(terbit_sj, "_satu_baris", asli)
-    r = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
+    r = await pk.berangkatkan(klien, d, p["id"], terbit=True)
     assert r.status_code == 200, r.text
     rows = await sj(db, so["id"])
     assert len(rows) == 2 and len({s["shipment_no"] for s in rows}) == 2 and satu["shipment_no"] in {s["shipment_no"] for s in rows}

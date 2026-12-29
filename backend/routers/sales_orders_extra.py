@@ -26,6 +26,7 @@ from services import definisi_penjualan as penjualan   # G5-A — satu definisi 
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
 from pagination import is_paged, get_page_params, fetch_page, envelope, parse_sort
 from services.cari_dokumen import saring_cari
+from services.lingkup_gudang import saring_pesanan
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services.roll_service import (
     set_order_rolls_status,
@@ -210,7 +211,7 @@ async def list_orders(request: Request, status: str = None, customer_id: str = N
         query["status"] = parts[0] if len(parts) == 1 else {"$in": parts}
     if customer_id:
         query["customer_id"] = customer_id
-    query = resolve_list_scope("sales_orders", query, ctx, entity_id)
+    query = await saring_pesanan(resolve_list_scope("sales_orders", query, ctx, entity_id), ctx)
     query = sales_ownership.apply_scope(query, actor, mine)
     # FASE L — pagar lini + chip `?line=`. Dipakai field TURUNAN `line_codes` (kepala
     # dokumen) supaya penyaringan memakai index, bukan membongkar `items[]`.
@@ -251,7 +252,7 @@ async def get_orders_stats(request: Request, entity_id: str = None,
     # kartu "12 pesanan" di atas daftar yang berisi 0 baris adalah bug yang membuat
     # pengguna berhenti percaya pada angka.
     ctx = await entity_ctx(request)
-    scope = resolve_list_scope("sales_orders", {"order_type": {"$ne": "sample"}}, ctx, entity_id)
+    scope = await saring_pesanan(resolve_list_scope("sales_orders", {"order_type": {"$ne": "sample"}}, ctx, entity_id), ctx)
     scope = sales_ownership.apply_scope(scope, actor, mine)
     # FASE L — kartu ringkasan WAJIB memakai penyaring lini yang sama dengan daftarnya;
     # kalau tidak, kartu "12 pesanan" berdiri di atas daftar berisi 3 baris (kelas bug

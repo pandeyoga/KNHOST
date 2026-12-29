@@ -68,10 +68,7 @@ def antar(oid):
                 wajib(call("POST", f"/outbound/tasks/{t['id']}/scan-pick", {}, params={"roll_id": r["id"]}), "pindai")
                 dipakai.add(r["id"])
                 perlu -= n
-    lewati_cek_muat(oid)
-    for t in tugas(oid):
-        if t["status"] not in ("dispatched", "cancelled"):
-            wajib(post(f"/outbound/tasks/{t['id']}/dispatch", {}), "kirim")
+    terbit(oid)
 
 
 # ── retur sampai pengganti ──

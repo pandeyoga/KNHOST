@@ -24,7 +24,7 @@ from services import so_verify_service as verify_svc
 from services import work_desk_service as desks
 from services import desk_queue_access as _dqa   # G2-C2 — pintu meja = salah satu izin antreannya (M43 b)
 from services import kelompok_antrean
-from services.lingkup_gudang import CakupanMeja, cakupan_meja_campur, cakupan_meja_gudang, gudang_petugas   # G3-A
+from services.lingkup_gudang import CakupanMeja, cakupan_meja_campur, cakupan_meja_gudang, gudang_petugas, saring_pesanan   # G3-A
 
 router = APIRouter(prefix="/api")
 
@@ -184,7 +184,8 @@ async def desk_so_tracker(request: Request, desk: str = Query("me"), entity_id: 
     # dengan izin logistik saja melihat 89 SO beserta nilainya). Kini hanya pemegang `order.view`.
     if not await has_permission(actor, "order", "view"):   # PR-T2 — tanpa jalan pintas nama peran Admin
         raise HTTPException(status_code=403, detail="Pelacak SO hanya untuk peran yang berizin melihat pesanan.")
-    _, scope, _ = await _scope(request, entity_id or None)
+    ctx, scope, _ = await _scope(request, entity_id or None)
+    scope = await saring_pesanan(scope, ctx)
     scope = await owner_scope.saring(actor, "sales_orders", scope)   # G1-E — cakupan yang sama dengan daftar pesanan
     return await sot.so_tracker(sot.desk_for(desk), actor, scope)
 

@@ -5,6 +5,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import safe_doc
+from services import daftar_muat
 from services import loading_check_service as lcs
 from services import saringan_gudang as sg
 from services.shipment_service import picked_roll_ids
@@ -174,11 +175,15 @@ async def trip_check(order_ids: List[str], entity_ids: List[str], warehouse_ids:
         r["butuh"] += float(t.get("quantity") or 0) - kirim
         r["diambil"] += float(t.get("picked_qty") or 0) - kirim
     rows = []
+    truk = {(k["order_id"], k.get("rencana_id") or ""): k["perjalanan_id"] for k in kiriman or [] if k.get("perjalanan_id")}
     for (oid, wid, rid), r in per.items():
         reason = "" if r["diambil"] > EPS else "Barangnya belum diambil gudang."
         if not reason:
             try:
-                await lcs.dispatch_guard(oid, wid, rid)
+                pj = truk.get((oid, rid), "")
+                if pj and (await lcs.status_for_order(oid, wid, rid, pj))["sumber"] == daftar_muat.BELUM:
+                    raise HTTPException(status_code=409, detail=daftar_muat.SEBUT_BELUM)
+                await lcs.dispatch_guard(oid, wid, rid, perjalanan_id=pj)
             except HTTPException as e:
                 reason = e.detail if isinstance(e.detail, str) else str((e.detail or {}).get("message") or "Belum bisa dikirim.")
         rows.append({"order_id": oid, "order_number": sos[oid].get("number", ""), "customer_name": sos[oid].get("customer_name", ""),

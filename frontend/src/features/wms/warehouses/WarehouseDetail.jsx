@@ -7,7 +7,7 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatQty } from "../../../utils/formatters";
 import { warehouseOccupancy } from "./warehouseApi";
-import { beraturan, gateSummary, rulesSummary } from "./warehouseProfileUtils";
+import { beraturan, gateSummary, jalurKirim, rulesSummary } from "./warehouseProfileUtils";
 
 /** Zona → jumlah lemari dan kode bin; rak lama menyimpan bin langsung di lemarinya. */
 const zonaRak = (w) => (w.zones || []).map((z) => ({ id: z.id, name: z.name, racks: (z.racks || []).length,
@@ -28,6 +28,7 @@ export default function WarehouseDetail({ warehouse: w, site, owners, entityName
     ["Barang yang boleh disimpan", rulesSummary(w.storage_rules, entityNames), `wh-profile-summary-${w.id}`],
     ["Bentuk simpan", w.storage_form === "floor" ? "Petak lantai" : "Rak bertingkat"],
     ["Cara catat gerak", gateSummary(w)],
+    ["Barang pesanan dikirim", jalurKirim(w), `wh-jalur-${w.id}`],
   ];
   return (
     <DetailPopup open onClose={onClose} testId="wh-detail" title={w.name} subtitle={w.code} badges={<StatusBadge status={w.active === false ? "inactive" : "active"} />}
@@ -45,7 +46,8 @@ export default function WarehouseDetail({ warehouse: w, site, owners, entityName
             <dd>{cekMuat ? (
               <KNSelect data-testid={`wh-lc-policy-${w.id}`} value={w.loading_check_policy || "optional"} aria-label="Cek muat sebelum kirim" onValueChange={cekMuat} className="field w-full"
                 options={[{ value: "optional", label: "Opsional" }, { value: "required", label: "Wajib sebelum kirim" }]} />
-            ) : (w.loading_check_policy === "required" ? "Wajib" : "Opsional")}</dd>
+            ) : (w.loading_check_policy === "required" ? "Wajib" : "Opsional")}
+              <span className="mt-1 block text-fs-12 text-kn-text-2">Berlaku untuk pesanan, bahan makloon, dan pindah gudang. Perbaikan dan retur ke pemasok belum memakai cek muat.</span></dd>
           </div>
         </dl>
         <section>

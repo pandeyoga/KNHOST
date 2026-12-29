@@ -1,5 +1,5 @@
 // Meja gelombang 3 · Tugas 5 — Meja Gudang mengerjakan di tempat: setujui/tolak transfer (satu sumber dengan layar
-// Transfer), buat pengiriman, buka pengiriman, tugaskan SPK. Endpoint & izin sama dengan layar asal; tanpa izin →
+// Transfer), buka kiriman siap dimuat, buka pengiriman, tugaskan SPK. Endpoint & izin sama dengan layar asal; tanpa izin →
 // navigasi lama.
 import React, { act } from "react";
 import fs from "fs";
@@ -7,6 +7,7 @@ import path from "path";
 import { createRoot } from "react-dom/client";
 import RoleDesk from "../desks/RoleDesk";
 import LogisticsView from "../logistics/LogisticsView";
+import { LOGISTICS_EVENT } from "../logistics/logisticsDeepLink";
 import { IN_PLACE_ROLE_DESK, roleDeskQueues } from "../desks/roleDeskActions";
 import { setujuiTransfer } from "../wms/transfer/transferDecision";
 import { docEntityFor, forgetDocEntities } from "../../services/docEntityRegistry";
@@ -36,16 +37,12 @@ jest.mock("../home/ReturnDeskSummaryCard", () => ({
   default: () => <div data-testid="return-desk-stub" />,
 }));
 // Dialog berat dipasang sebagai kerangka yang memantulkan props-nya (yang diuji: dipasang apa, dengan apa).
-jest.mock("../logistics/DeliveryCreateModal", () => ({ __esModule: true,
-  default: (p) => <div role="dialog" data-testid="stub-delivery-create" data-shipment={p.preselectShipmentId} data-entity={p.params?.entity_id}>
-    <button type="button" data-testid="stub-delivery-created" onClick={() => p.onCreated("dl9")}>dibuat</button></div> }));
 jest.mock("../logistics/DeliveryDetailModal", () => ({ __esModule: true,
   default: (p) => <div role="dialog" data-testid="stub-delivery-detail" data-id={p.id} data-manage={String(p.canManage)}
     data-update={String(p.canUpdate)} data-order={String(p.canOpenOrder)}>
     <button type="button" data-testid="stub-delivery-changed" onClick={() => p.onChanged()}>berubah</button></div> }));
-// Perbaikan akhir G3 (I3) — Dasbor Logistik menerima `canManage`/`canUpdate` yang sama dengan rincian pengiriman.
-jest.mock("../logistics/DispatchDashboard", () => ({ __esModule: true,
-  default: (p) => <div data-testid="stub-dispatch" data-manage={String(p.canManage)} data-update={String(p.canUpdate)} /> }));
+// Perbaikan akhir G3 (I3) — Siap dimuat menerima `canManage` yang sama dengan rincian pengiriman.
+jest.mock("../logistics/SiapDimuat", () => ({ __esModule: true, default: (p) => <div data-testid="stub-siap" data-manage={String(p.canManage)} data-cari={p.cariAwal} /> }));
 jest.mock("../logistics/DriverTodayPanel", () => ({ __esModule: true, default: () => <div data-testid="stub-driver-today" /> }));
 jest.mock("../inspections/InspectionDetailPanel", () => ({ __esModule: true,
   default: (p) => <div data-testid="stub-spk-panel" data-doc={p.doc?.id} data-kinds={(p.meta?.kinds || []).join(",")}>
@@ -85,14 +82,14 @@ afterEach(async () => {
 const TRF = { ref_type: "warehouse_transfer", ref_id: "t1", number: "TRF-1", title: "Gudang A → Gudang B", entity_id: "ent_kanda",
   badge: "transfer", action: "Setujui", action_kind: "open" };
 const SJ = { ref_type: "shipment", ref_id: "sj1", number: "SJ-1", title: "Toko Andalas", entity_id: "ent_kanda",
-  action: "Buat pengiriman", action_kind: "create_delivery" };
+  action: "Buka", action_kind: "open" };
 const DLV = { ref_type: "logistics_delivery", ref_id: "dl1", number: "DLV-1", title: "Toko Andalas", entity_id: "ent_kanda",
   action: "Buka", action_kind: "open" };
 const SPK = { ref_type: "inspection", ref_id: "i1", number: "SPK-1", title: "Penerimaan PO", entity_id: "ent_kanda",
   action: "Tugaskan", action_kind: "open" };
 const DESK = { role: "warehouse_admin", queues: [
   { id: "persetujuan_gudang", label: "Opname & transfer menunggu persetujuan", count: 1, action_label: "Setujui", rows: [TRF] },
-  { id: "sj_belum_diangkut", label: "SJ belum diangkut", count: 1, action_label: "Buat pengiriman", rows: [SJ] },
+  { id: "sj_belum_diangkut", label: "Siap dimuat", count: 1, action_label: "Buka", rows: [SJ] },
   { id: "logistik", label: "Pengiriman", count: 1, action_label: "Buka", rows: [DLV] },
   { id: "spk", label: "SPK belum ditugaskan", count: 1, action_label: "Tugaskan", rows: [SPK] },
 ] };
@@ -200,7 +197,7 @@ test("izin transfer: hanya tolak → 'Tolak' jadi aksi utama; tanpa keduanya →
   expect(baris({ transfer: ["approve"] })._moreActions).toBeUndefined();
   expect(baris({ transfer: ["reject"] })).toMatchObject({ action_kind: "reject_transfer", action: "Tolak" });
   expect(baris({})).toMatchObject({ action_kind: "open" });
-  ["approve_transfer", "reject_transfer", "create_delivery", "open_delivery", "assign_inspection"].forEach((k) => expect(IN_PLACE_ROLE_DESK).toContain(k));
+  ["approve_transfer", "reject_transfer", "open_delivery", "assign_inspection"].forEach((k) => expect(IN_PLACE_ROLE_DESK).toContain(k));
 });
 
 test("TransferManagement tetap memakai teks & endpoint yang sama (lewat transferDecision)", async () => {
@@ -217,36 +214,15 @@ test("TransferManagement tetap memakai teks & endpoint yang sama (lewat transfer
   expect(mockPost).not.toHaveBeenCalled();
 });
 
-test("Buat pengiriman membuka DeliveryCreateModal dengan shipment terpilih, tanpa navigasi", async () => {
-  routeGet({ ...PETA, "/logistics/deliveries": {} });
-  const open = jest.fn();
+test("kiriman siap dimuat membuka Pengiriman pada nomornya; pengiriman tidak dibuat dari meja", async () => {
+  routeGet(PETA);
+  const open = jest.fn(); const tujuan = [];
+  const dengar = (e) => tujuan.push(e.detail); window.addEventListener(LOGISTICS_EVENT, dengar);
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={open} />);
   await aksi("wh-desk", "sj1"); await tunggu();
-  expect(q("wh-desk-detail")).toBeNull();
-  const dlg = q("stub-delivery-create");
-  expect(dlg.dataset.shipment).toBe("sj1");
-  expect(dlg.dataset.entity).toBe("ent_kanda");
-  expect(dialogs()).toBe(1);
-  expect(open).not.toHaveBeenCalled();
-  // Sesudah dibuat: rincian pengiriman dibuka bergantian (tidak bertumpuk), meja dimuat ulang.
-  const awal = muat("/warehouse-admin/desk");
-  await klik("stub-delivery-created"); await tunggu();
-  expect(q("stub-delivery-create")).toBeNull();
-  expect(q("stub-delivery-detail").dataset.id).toBe("dl9");
-  expect(dialogs()).toBe(1);
-  expect(muat("/warehouse-admin/desk")).toBeGreaterThan(awal);
-});
-
-test("tanpa logistics.manage → pekerjaannya terlihat, tombolnya mati, yang berhak disebut (T-08); layar Logistik tetap terbuka", async () => {
-  routeGet({ ...PETA, "/warehouse-admin/desk": { ...DESK, pemegang: { "logistics.manage": ["Admin Gudang", "Manajer"] } } });
-  const open = jest.fn();
-  await mount(<RoleDesk desk="warehouse_admin" currentUser={tanpa({ logistics: ["view"] })} onOpenDocument={open} />);
-  await pilih("wh-desk", "sj1");
-  expect(q("wh-desk-detail-action").disabled).toBe(true);
-  expect(q("wh-desk-berhak").textContent).toBe("Bisa dikerjakan oleh Admin Gudang atau Manajer.");
-  await klik("wh-desk-detail-open-full"); await tunggu();
-  expect(q("stub-delivery-create")).toBeNull();
-  expect(open).toHaveBeenCalledWith(expect.objectContaining({ view: "logistics" }));
+  window.removeEventListener(LOGISTICS_EVENT, dengar);
+  expect(dialogs()).toBe(0); expect(mockPost).not.toHaveBeenCalled();
+  expect(tujuan).toEqual([{ siap: "SJ-1" }]);
 });
 
 test("Buka pengiriman: DeliveryDetailModal dengan canManage/canUpdate/canOpenOrder dari izin", async () => {
@@ -296,18 +272,18 @@ test("I3 — LogisticsView memakai rumus izin yang sama (canUpdate = logistics.u
   routeGet({});
   const lihat = async (user) => {
     await mount(<LogisticsView currentUser={user} selectedEntity="all" />);
-    const d = q("stub-dispatch").dataset;
-    const hasil = { manage: d.manage, update: d.update, hanyaLihat: Boolean(q("logistics-readonly")) };
+    const d = q("stub-siap").dataset;
+    const hasil = { manage: d.manage, hanyaLihat: Boolean(q("logistics-readonly")) };
     for (const r of roots) await act(async () => r.unmount());
     roots = []; document.body.innerHTML = "";
     return hasil;
   };
   expect(await lihat({ role: "staf_kustom", permissions: { logistics: ["view", "manage"] } }))
-    .toEqual({ manage: "true", update: "false", hanyaLihat: false });
+    .toEqual({ manage: "true", hanyaLihat: false });
   expect(await lihat({ role: "staf_kustom", permissions: { logistics: ["view", "update"] } }))
-    .toEqual({ manage: "false", update: "true", hanyaLihat: false });
+    .toEqual({ manage: "false", hanyaLihat: false });
   expect(await lihat({ role: "staf_kustom", permissions: { logistics: ["view"] } }))
-    .toEqual({ manage: "false", update: "false", hanyaLihat: true });
+    .toEqual({ manage: "false", hanyaLihat: true });
   const src = fs.readFileSync(path.join(__dirname, "../logistics/LogisticsView.jsx"), "utf8");
   expect(src).not.toMatch(/canManage \|\| isDriver/);
 });

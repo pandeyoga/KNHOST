@@ -312,8 +312,9 @@ async def _default_warehouse(order: Dict[str, Any]) -> str:
         except HTTPException:
             continue
     from services import warehouse_scope_service as whscope
+    from services.warehouse_profile_service import fungsi
     q: Dict[str, Any] = {"$and": [whscope.usable_query(order.get("entity_id")), {"active": {"$ne": False}}]}
     rows = await db.warehouses.find(q, {"_id": 0, "id": 1, "roles": 1, "sharing_mode": 1}).sort("code", 1).to_list(100)
-    rows.sort(key=lambda w: (0 if {"central_inbound", "transit"} & set(w.get("roles") or []) else 1,
+    rows.sort(key=lambda w: (0 if {"central_inbound", "transit"} & set(fungsi(w.get("roles"))) else 1,
                              0 if w.get("sharing_mode") == "dedicated" else 1))
     return rows[0]["id"] if rows else ""

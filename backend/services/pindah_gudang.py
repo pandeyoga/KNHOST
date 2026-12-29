@@ -40,6 +40,8 @@ async def buat(kepala: Dict[str, Any], bagian: List[Dict[str, Any]], actor: Dict
         if (lama.get("langkah") or {}).get("urung"):
             raise await _tidak_jadi(lama)
         return await _dokumennya(lama["isi"])
+    if kepala["pesanan"]:
+        await _bukan_ke_transitnya(kepala["asal"], kepala["tujuan"])
     isi = {**kepala, "bagian": [{**b, "id": new_id("trn"), "kode": await next_doc_number(
         COLL, "code", "TRF-", entity_id=b["pt"] or kepala["pt_aktif"] or None)} for b in bagian]}   # FASE E-1 (E1.7) — nomor per PT
     async with kunci_pesanan([kepala["pesanan"]] if kepala["pesanan"] else [], "memindahkan roll pesanan"):
@@ -47,6 +49,15 @@ async def buat(kepala: Dict[str, Any], bagian: List[Dict[str, Any]], actor: Dict
                               number=isi["bagian"][0]["kode"], isi=isi, actor=actor, kunci=kunci)
         await _kerjakan(n, actor)
     return await _dokumennya(isi)
+
+
+async def _bukan_ke_transitnya(asal: str, tujuan: str) -> None:
+    """ALUR-KIRIM (INV-KIRIM-02) — barang pesanan sampai di Transit hanya lewat picking list gudangnya. Ke gudang lain tetap pindah gudang biasa."""
+    from services import jalur_kirim
+    j = await jalur_kirim.satu(asal)
+    if j["cara"] == jalur_kirim.TRANSIT and j["transit_id"] == tujuan:
+        raise HTTPException(status_code=409, detail=f"Barang pesanan dari {j['gudang']} ke {j['transit_nama']} dibawa lewat picking list: buka pesanannya di Barang Keluar, "
+                                                    "lalu tekan Bawa ke Transit.")
 
 
 async def lanjutkan_buat(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
@@ -305,6 +316,7 @@ async def cari_tertahan(gudang: Optional[List[str]] = None, pt: Optional[List[st
     dok = {t["id"]: t async for t in db[COLL].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "code": 1, "status": 1})}
     jalan = {b["id"] async for n in db.niat_transaksi.find({"jenis": JENIS_BUAT, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "isi.bagian.id": 1})
              for b in n["isi"]["bagian"]}
+    jalan |= {n["doc_id"] async for n in db.niat_transaksi.find({"jenis": "bawa_transit", "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "doc_id": 1})}      # ALUR-KIRIM — sedang dibawa ke Transit
     out = []
     for r in rolls:
         t = dok.get(rujukan(r))

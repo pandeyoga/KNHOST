@@ -15,7 +15,7 @@ jest.mock("../../../logistics/DeliveryPhoto", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const SOPIR = { id: "u1", name: "Asep", role: "driver", permissions: { logistics: ["view", "update"] }, allowed_entity_ids: ["ent_ksc"], view_resources: null };
 const SJ = { id: "sh1", shipment_no: "SJ-1", qty_rolls: 2, qty_text: "60 yard", barang: [{ product_name: "Katun", qty: 60, unit: "yard" }] };
-const jalan = (x = {}) => ({ id: "pjl1", number: "JLN-1", status: "disusun", tanggal: "2030-01-02", vehicle_plate: "D 1 AB", driver_user_id: "u1", jumlah_kiriman: 2, jumlah_jemput: 1, kota: ["Bandung"], photos: [], siap_berangkat: true,
+const jalan = (x = {}) => ({ id: "pjl1", number: "JLN-1", status: "disusun", mode: "own_fleet", tanggal: "2030-01-02", vehicle_plate: "D 1 AB", driver_user_id: "u1", jumlah_kiriman: 2, jumlah_jemput: 1, kota: ["Bandung"], photos: [], siap_berangkat: true,
   muatan: [{ id: "m1", urut: 1, order_id: "so1", customer_name: "Toko Maju", tujuan: "Jl. Braga 1", surat_jalan: [SJ], barang: [], entity_id: "ent_ksc" }, { id: "m2", urut: 2, order_id: "so2", customer_name: "Toko Dua", tujuan: "Jl. Asia 2", surat_jalan: [{ ...SJ, id: "sh2", shipment_no: "SJ-2" }], barang: [], entity_id: "ent_kanda" }],
   jemput: [{ return_id: "ret1", return_number: "RET-1", status: "rencana", customer_name: "Toko Retur", alamat: "Jl. Riau 3", barang: [{ product_name: "Denim", qty: 25, unit: "yard", rolls: 1 }] }],
   pengiriman: [{ id: "lg2", order_id: "so2", status: "in_transit", customer_name: "Toko Dua", destination: "Jl. Asia 2", shipment_nos: ["SJ-2"], positions: [] }, { id: "lg1", order_id: "so1", status: "in_transit", customer_name: "Toko Maju", destination: "Jl. Braga 1", shipment_nos: ["SJ-1"], positions: [] }], ...x });
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { root?.unmount(); }); document.body.innerHTML = ""; setAccessContext(null); });
 
-test("hanya perjalanan sendiri yang belum selesai; muatan per surat jalan, foto dulu baru berangkat", async () => {
+test("hanya perjalanan sendiri yang belum selesai; muatan per surat jalan; sopir memfoto, petugas gudang yang memberangkatkan", async () => {
   await pasang(jalan({ gudang_asal: "Gudang Kopo A" }));
   expect(document.querySelectorAll('[data-testid^="sopir-jalan-"][data-testid$="-buka"]').length).toBe(1);
   // server yang menyaring: sopir bisa melihat perjalanan se-PT, jadi 50 teratas belum tentu memuat miliknya
@@ -54,13 +54,19 @@ test("hanya perjalanan sendiri yang belum selesai; muatan per surat jalan, foto 
   jawab["/api/logistics/perjalanan/pjl1"] = jalan({ photos: [{ id: "f1" }] });
   await foto("sopir-foto-muat");
   expect(mockPost.mock.calls[0][0]).toBe("/api/logistics/perjalanan/pjl1/foto");
-  await klik("sopir-berangkat");
-  expect(mockPost).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { setuju_kurang: false });
+  expect(q("sopir-foto-muat")).toBeNull(); expect(q("sopir-berangkat")).toBeNull();
+  expect(teks("sopir-tunggu")).toMatch(/Menunggu petugas gudang menekan Berangkat/);
 });
 
 test("belum semua surat jalan terbit: sopir diberi tahu, tombol berangkat tidak ada", async () => {
-  await pasang(jalan({ siap_berangkat: false })); await klik("sopir-jalan-pjl1-buka");
-  expect(teks("sopir-tunggu")).toMatch(/Menunggu gudang/); expect(q("sopir-foto-muat")).toBeNull(); expect(q("sopir-berangkat")).toBeNull();
+  await pasang(jalan({ muatan: jalan().muatan.map((m, i) => (i ? { ...m, surat_jalan: [], surat: null } : m)) })); await klik("sopir-jalan-pjl1-buka");
+  expect(teks("sopir-tunggu")).toMatch(/Menunggu gudang/); expect(q("sopir-berangkat")).toBeNull();
+});
+
+test("truk yang hanya menjemput retur diberangkatkan sopirnya sendiri", async () => {
+  await pasang(jalan({ muatan: [], jumlah_kiriman: 0, tombol: { aksi: "berangkat", label: "Berangkat", boleh: true, sebab: "" } })); await klik("sopir-jalan-pjl1-buka");
+  expect(q("sopir-tunggu")).toBeNull(); await klik("sopir-berangkat");
+  expect(mockPost).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { tahap: "berangkat", setuju_kurang: false });
 });
 
 test("tujuan urut: tiba, foto dan nama penerima, serahkan", async () => {

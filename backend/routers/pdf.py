@@ -151,7 +151,7 @@ async def render_document(doc_type: str, source_id: str, request: Request,
     from services.field_visibility import hidden_for_user
     from services.nominal import samar_cetak_untuk
     hidden = await hidden_for_user(user)
-    source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
+    source = await svc.ambil_sumber(doc_type, source_id)
     if not source:
         raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
     await pastikan_akses(source, reg["collection"], ctx)

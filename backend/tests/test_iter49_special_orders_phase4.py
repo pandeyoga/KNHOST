@@ -16,6 +16,7 @@ import uuid
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_muatan  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 
 
 def _read_backend_url():
@@ -280,8 +281,8 @@ class TestFullPhase4Flow:
         r = requests.post(f"{BASE}/api/outbound/tasks/{out_tid}/scan-pick?actual_qty={QTY}",
                           headers=warehouse_h, json={}, timeout=30)
         assert r.status_code == 200, r.text
-        r = requests.post(f"{BASE}/api/outbound/tasks/{out_tid}/dispatch",
-                          headers=warehouse_h, json={}, timeout=30)
+        t = r.json()
+        r = kirim_muatan(f"{BASE}/api", warehouse_h, t["order_id"], t["warehouse_id"])
         assert r.status_code == 200, r.text
         oid = TestFullPhase4Flow.state["oid"]
         od = _get(f"{BASE}/api/special-orders/{oid}", admin_h)

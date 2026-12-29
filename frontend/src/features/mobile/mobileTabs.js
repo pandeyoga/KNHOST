@@ -92,10 +92,14 @@ export function tabHp(user) {
 
 /** Tab satu aplikasi HP: daftar di atas + isinya. `isi[id]` = `{ render, badge?, flush?, … }`; tab tanpa isi dan tanpa
  *  `buka` gugur. Isi yang tidak menjadi tab tetap bisa dibuka (`tersembunyi`), mis. Ringkas dari menu Lainnya.
+ *  `tukar` = `{ dari, ke }`: satu tab diganti tab lain untuk tempat kerja tertentu (Transit: Keluar → Pengiriman; gudang yang mengirim langsung:
+ *  Stok → Pengiriman), hanya bila layar gantinya memang boleh dibuka akun itu.
  *  Aplikasi yang memberi isi untuk tab layar bersama (mis. Stok di aplikasi gudang) memakai layarnya sendiri. */
-export function susunTab(user, isi) {
+export function susunTab(user, isi, tukar = null) {
   const pasang = (t) => { const { buka, ...sisa } = t; return isi[t.id] ? { ...sisa, ...isi[t.id] } : t; };
-  const tampil = tabHp(user).filter((t) => t.buka || isi[t.id]).map(pasang);
+  const urut = tabHp(user);
+  const pilih = tukar && isi[tukar.ke] && !urut.some((t) => t.id === tukar.ke) ? urut.map((t) => (t.id === tukar.dari ? { id: tukar.ke, ...KATALOG_TAB_HP[tukar.ke] } : t)) : urut;
+  const tampil = pilih.filter((t) => t.buka || isi[t.id]).map(pasang);
   const ada = new Set(tampil.map((t) => t.id));
   return [...tampil, ...Object.keys(isi).filter((id) => !ada.has(id)).map((id) => ({ ...pasang({ id, ...KATALOG_TAB_HP[id] }), tersembunyi: true }))];
 }

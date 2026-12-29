@@ -22,11 +22,15 @@ from fastapi import HTTPException
 from db import db
 from core_utils import new_id, now_iso, safe_doc
 
-VALID_ROLES = {"transit", "storage", "return", "staging", "central_inbound", "inspection", "material"}
+VALID_ROLES = {"transit", "storage", "return", "central_inbound", "inspection", "material"}      # satu gedung boleh beberapa, misalnya inspeksi dan retur
+#: "Staging" dihapus dari fungsi gudang (pemilik, 29 Des 2026): barang singgah di Transit. Data lama yang menyebutnya dibaca sebagai Transit.
+STAGING_LAMA = "staging"
+#: Saringan basis data untuk gedung Transit, termasuk data lama.
+GEDUNG_TRANSIT = {"roles": {"$in": ["transit", STAGING_LAMA]}}
 VALID_RULE_MODES = {"none", "category", "grade", "combined"}
 ROLE_LABEL = {
     "transit": "Transit", "storage": "Penyimpanan", "return": "Retur",
-    "staging": "Staging", "central_inbound": "Penerimaan Pusat",
+    "central_inbound": "Penerimaan Pusat",
     "inspection": "Inspeksi", "material": "Gudang Bahan",
 }
 #: Gedung tempat roll DISIMPAN (tujuan putaway). `material` = gudang bahan (greige, benang, …).
@@ -115,6 +119,11 @@ def normalize_gate_config(gc: Optional[Dict[str, Any]], *, strict: bool = False)
     return {"has_gate": has_gate, "physical_gate": has_gate, "confirm_mode": mode, "pairs": pairs}
 
 
+def fungsi(roles: Any) -> List[str]:
+    """Fungsi gedung untuk dibaca dan disimpan: urut, tanpa kembar, dan `staging` lama menjadi `transit`."""
+    return sorted({"transit" if r == STAGING_LAMA else r for r in (str(x).strip().lower() for x in roles or []) if r})
+
+
 def _choice(data: Dict[str, Any], key: str, allowed: tuple, label: str) -> str:
     v = str(data.get(key) or "").strip().lower() or allowed[0]
     if v not in allowed:
@@ -126,11 +135,11 @@ def validate_profile(data: Dict[str, Any]) -> Dict[str, Any]:
     """Validasi + normalisasi field profil (roles, storage_rules, gate_config, site_id, stock_mode, storage_form)."""
     out: Dict[str, Any] = {}
     if "roles" in data:
-        roles = [str(r).strip().lower() for r in (data.get("roles") or [])]
+        roles = fungsi(data.get("roles"))
         bad = [r for r in roles if r not in VALID_ROLES]
         if bad:
             raise HTTPException(status_code=400, detail=f"Peran gudang tidak valid: {', '.join(bad)}")
-        out["roles"] = sorted(set(roles))
+        out["roles"] = roles
     if "storage_rules" in data:
         out["storage_rules"] = normalize_rules(data.get("storage_rules"))
     if "gate_config" in data:
@@ -229,7 +238,7 @@ async def warehouse_gate_policy(warehouse_id: str) -> Dict[str, Any]:
 
 
 def has_role(wh: Optional[Dict[str, Any]], *roles: str) -> bool:
-    return bool(set((wh or {}).get("roles") or []) & set(roles))
+    return bool(set(fungsi((wh or {}).get("roles"))) & set(roles))
 
 
 async def assert_site_exists(site_id: str) -> None:
@@ -296,7 +305,7 @@ BLUEPRINT_SITES = [
 #: Bawaannya semua gudang menerima semua barang; pemilik yang membatasi lewat profil gudang (29 Des 2026).
 BLUEPRINT_WH = [
     {"site": "rancamalang", "code": "RCM-TRANSIT", "name": "Gedung Transit (Central)",
-     "roles": ["transit", "central_inbound", "staging"], "gate": False,
+     "roles": ["transit", "central_inbound"], "gate": False,
      "rules": {"mode": "none", "categories": [], "grades": []}},
     {"site": "rancamalang", "code": "RCM-WOVEN", "name": "Gedung Woven",
      "roles": ["storage"], "gate": True, "rules": {"mode": "none", "categories": [], "grades": []}},

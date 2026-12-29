@@ -21,7 +21,7 @@ HARGA = 10_000
 def sela(monkeypatch):
     """`sela(kerja)`: jalankan `kerja` sekali, tepat sebelum tulisan yang mengubah panjang/status roll."""
     s: Dict[str, Any] = {"kerja": None, "n": 0}
-    for nama in ("update_one", "find_one_and_update"):
+    for nama in ("update_one", "update_many", "find_one_and_update"):      # PP-03 — roll satu truk keluar dalam satu tulisan
         asli = getattr(mongomock_motor.AsyncMongoMockCollection, nama)
 
         async def bungkus(self, flt, upd, *a, _asli=asli, **kw):
@@ -182,6 +182,46 @@ async def test_kirim_dan_produksi_memakai_harga_terbaru(db, sela):
         assert (await _baca(db, rid))["status"] == "picked"
         h = await rs.ship_order_rolls("so_uji_kirim", pid, wid, 100)
     assert s["n"] == 1 and h["rolls"][0]["extended_cost"] == 100 * HARGA
+
+
+async def test_harga_diisi_di_sela_kirim_diulang_sendiri(db, sela):
+    """PP-03 — orang gudang tidak diminta menekan lagi hanya karena Keuangan baru mengisi harga pokoknya."""
+    from services import roll_service as rs
+    so = uid("so")
+    ent, pid, wid, rid = await _siap(db, status="picked", reserved_ref={"type": "sales_order", "id": so})
+    s = sela(lambda: _isi_langsung(ent, pid))
+    h = await rs.ship_order_rolls(so, pid, wid, 100, roll_ids=[rid], shipment_id=uid("shp"))
+    assert (s["n"], h["shipped"], h["rolls"][0]["extended_cost"], (await _baca(db, rid))["status"]) == (1, 100, 100 * HARGA, "in_transit_sales")
+
+
+async def test_opname_tepat_di_sela_kirim(db, sela):
+    """Opname yang mau memotong 100 jadi 80 tepat sebelum rollnya keluar. Dulu surat jalannya 100, rollnya 80, dan bukunya selisih 200.000. Sejak PP-06
+    opname tidak memotong roll yang dipegang pesanan (disebut di hasilnya), jadi yang keluar utuh dan bukunya pas. Roll yang tetap memendek di selanya
+    menghentikan kirimnya: `test_ALUR_terhenti.py::test_roll_memendek_sesudah_dibaca_menghentikan_tanpa_sisa`."""
+    from services import roll_service as rs
+    ent, pid, wid, rid = await _siap(db)
+    await _isi_langsung(ent, pid)
+    so = uid("so")
+    await db.inventory_rolls.update_one({"id": rid}, {"$set": {"status": "picked", "reserved_ref": {"type": "sales_order", "id": so}}})
+    hasil, kerja = [], await _opname(db, ent, pid, wid, rid)
+
+    async def opname():
+        hasil.append(await kerja())
+    s = sela(opname)
+    h = await rs.ship_order_rolls(so, pid, wid, 100, roll_ids=[rid], shipment_id=uid("shp"))
+    assert s["n"] == 1 and hasil[0]["status"] == "exception" and hasil[0]["applied"] == 0 and "sudah dipesan" in hasil[0]["sebab"], hasil
+    kini = await _baca(db, rid)
+    assert (kini["status"], kini["length_remaining"]) == ("in_transit_sales", 100)
+    assert (h["shipped"], h["rolls"][0]["length"], h["rolls"][0]["extended_cost"]) == (100, 100, 100 * HARGA)
+    assert abs((await _rekon(ent))["difference"] + 100 * HARGA) < 1, "selisihnya tinggal HPP kiriman ini, yang dijurnal bersama surat jalannya"
+
+
+def test_masih_seperti_mengelompokkan_menurut_panjang_dan_kedua_harga():
+    from services import harga_roll
+    a, b, c, e = ({"id": i, "length_remaining": p, "unit_cost": u, "base_unit_cost": u} for i, p, u in (("a", 50, 10), ("b", 50, 10), ("c", 50, 11), ("e", 40, 10)))
+    assert harga_roll.masih_seperti([a, b, c, e, {"id": "f", "length_remaining": 50}]) == {"$or": [
+        {"id": {"$in": ["a", "b"]}, "length_remaining": 50, "unit_cost": 10, "base_unit_cost": 10}, {"id": {"$in": ["c"]}, "length_remaining": 50, "unit_cost": 11, "base_unit_cost": 11},
+        {"id": {"$in": ["e"]}, "length_remaining": 40, "unit_cost": 10, "base_unit_cost": 10}, {"id": {"$in": ["f"]}, "length_remaining": 50, "unit_cost": None, "base_unit_cost": None}]}
 
 
 async def test_potong_terhenti_lalu_harganya_diisi(db):

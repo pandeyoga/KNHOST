@@ -225,7 +225,6 @@ def main() -> int:
             masuk = ft.get("flow_type") == "inbound"
             run_case(Hw, "WMS write-scan", "POST", f"/inbound/tasks/{tid}/scan-label" if masuk else f"/outbound/tasks/{tid}/scan-pick", "write",
                      {"raw": "xentity-sweep-probe"} if masuk else {})
-            run_case(Hw, "WMS write-advance", "POST", f"/wms/tasks/{tid}/advance", "write", {})
 
     # ===== Modul HR / RFID / cycle-count — SKIP terdokumentasi bila data kurang =====
     if not foreign_doc(mc, "hr_employees", "entity_id", {"__none__"}):

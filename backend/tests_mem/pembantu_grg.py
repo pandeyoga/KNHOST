@@ -35,6 +35,15 @@ def uid(awal: str) -> str:
     return f"{awal}_grg_{uuid.uuid4().hex[:8]}"
 
 
+async def kirim_lewat_jalan_lama(klien, h, o, body: Dict[str, Any]) -> None:
+    """PP-03 (A23) — tombol kirim langsung kini ditolak selama langkahnya punya daftar kirim. Keadaan "sudah dikirim lewat jalan lain"
+    tinggal ada pada data dari sebelum aturan itu; keadaan itulah yang ditulis di sini, sesudah pintunya terbukti menolak."""
+    r = await klien.post(f"/api/makloon-orders/{o['id']}/issue", headers=h, json=body)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ADA_DAFTAR_KIRIM", r.text
+    from services.makloon_order_service import issue_step
+    await issue_step(o["id"], body["step_seq"], from_warehouse_id=body["from_warehouse_id"], roll_ids=body["roll_ids"], dari_daftar=True)
+
+
 def epc_acak() -> str:
     """EPC kanonik 24 hex (`E2A0` + 20 hex acak)."""
     return f"E2A0{uuid.uuid4().hex[:20]}".upper()

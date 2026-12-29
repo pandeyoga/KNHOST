@@ -1,12 +1,12 @@
 """Outbound Picking router: scan-based picking with multi-warehouse support & escalation."""
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 from db import db
 from services import pintu_status
 from dependencies import require_permission, audit
 from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proyeksi_pagar, pt_disaring, resolve_work_scope
 from core_utils import new_id, now_iso, safe_doc
-from services.shipment_service import dispatch_task
 from services.fulfillment_status import recompute_so_status
 from services.doc_events import atas_nama
 from services import outbound_task_state as _ots   # FIX-3b — tabel transisi tugas ambil (daftar-izin + CAS)
@@ -246,22 +246,22 @@ async def _resolve_pick_roll(task: Dict[str, Any], code: str, bin_id: str, lot: 
     from services.roll_service import SHIPPABLE_STATUSES
     problems = []
     if roll.get("product_id") != task.get("product_id"):
-        problems.append("produk berbeda")
+        problems.append(f"bukan {task.get('product_name') or 'barang yang diminta'}")
     if roll.get("warehouse_id") != task.get("warehouse_id"):
-        problems.append("gudang berbeda")
+        problems.append("tercatat di gudang lain")
     if task.get("entity_id") and roll.get("owner_entity_id") and roll["owner_entity_id"] != task["entity_id"]:
-        problems.append("pemilik berbeda")
+        problems.append("milik PT lain")
     if (roll.get("reserved_ref") or {}).get("id") != task.get("order_id") or roll.get("status") not in SHIPPABLE_STATUSES:
         from services import makloon_roll_lock as _mlk   # FIX-9 — sebut MKO/PR bila roll dikunci cadangan makloon
         held = _mlk.hold_text(roll, [task["entity_id"]] if task.get("entity_id") else None)             if _mlk.roll_locked_qty(roll) > 0 else ""
-        problems.append("tidak ter-alokasi untuk order ini" + (f" ({held})" if held else ""))
+        problems.append("bukan untuk pesanan ini" + (f" ({held})" if held else ""))
     if bin_id and roll.get("bin_id") and roll["bin_id"] != bin_id:
-        problems.append("bin berbeda")
+        problems.append("tercatat di rak lain")
     rlen = round(float(roll.get("length_remaining") or 0), 4)
     if qty is not None and qty > rlen + 0.01:
         problems.append(f"qty {qty} > panjang roll {roll.get('length_remaining')}")
     if problems:
-        raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no') or code} ditolak: {', '.join(problems)}.")
+        raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no') or code} ditolak: {', '.join(problems)}. Kembalikan ke raknya, lalu ambil roll yang ada di daftar.")
     if qty is not None and qty + 0.01 < rlen:
         raise HTTPException(status_code=400, detail=(
             f"Roll {roll.get('roll_no') or code} panjangnya {rlen:g} — ambil roll UTUH. Mengambil sebagian roll sama "
@@ -275,7 +275,41 @@ async def _resolve_pick_roll(task: Dict[str, Any], code: str, bin_id: str, lot: 
     already = {e.get("roll_id") for e in task.get("scan_log") or [] if e.get("scan_type") == "pick"}
     if roll["id"] in already:
         raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no') or code} sudah dipindai di tugas ini.")
+    # PP-03 (PG-373) — pesanan yang sama bisa punya beberapa tugas untuk barang yang sama (dua kiriman, barang susulan)
+    lain = await db.wms_tasks.find_one({"order_id": task.get("order_id"), "flow_type": "outbound", "id": {"$ne": task["id"]}, "status": {"$ne": "cancelled"},
+                                        "scan_log": {"$elemMatch": {"scan_type": "pick", "roll_id": roll["id"]}}}, {"_id": 0, "rencana_id": 1})
+    if lain:
+        raise HTTPException(status_code=409, detail=(
+            f"Roll {roll.get('roll_no') or code} sudah diambil untuk {await _sebut_kiriman(task.get('order_id'), lain)} pesanan ini. Ambil roll lain yang ada di daftar."))
     return roll["id"], bin_id or roll.get("bin_id", ""), lot or roll.get("lot", ""), roll
+
+
+async def _sebut_kiriman(order_id: Optional[str], tugas: Dict[str, Any]) -> str:
+    from services import rencana_kirim as rk
+    so = await db.sales_orders.find_one({"id": order_id or "__none__"}, {"_id": 0}) or {}
+    semua = rk.baca(so) if so else []
+    ke = next((i for i, r in enumerate(semua, 1) if r["id"] == rk.id_kiriman(so, tugas)), 0) if len(semua) > 1 else 0
+    return f"kiriman {ke}" if ke else "tugas lain"
+
+
+class BatalPindaiIn(BaseModel):
+    roll_id: str
+    alasan: str = Field("", max_length=300)
+
+
+@router.post("/outbound/tasks/{task_id}/scan-pick/batal")
+async def batal_pindai(task_id: str, payload: BatalPindaiIn, request: Request) -> Dict[str, Any]:
+    """PP-03 (PG-373, PG-983) — roll yang salah dipindai kembali menjadi "belum diambil". Rollnya tetap milik pesanan ini."""
+    actor = await require_permission(request, "wms", "update")
+    task = safe_doc(await db.wms_tasks.find_one({"id": task_id}, {"_id": 0}))
+    if not task:
+        raise HTTPException(status_code=404, detail="Outbound task tidak ditemukan")
+    assert_entity_access(task, "wms_tasks", await entity_ctx(request))
+    from services import batal_ambil
+    hasil = await batal_ambil.batalkan(task_id, payload.roll_id, payload.alasan, actor)
+    await audit(actor["name"], "outbound_scan_pick_cancelled", "wms_task", task_id, {"roll_no": hasil["roll_no"], "picked_qty": hasil["task"].get("picked_qty")},
+                reason=hasil["alasan"])
+    return hasil
 
 
 @router.post("/outbound/tasks/{task_id}/scan-pick")
@@ -520,57 +554,6 @@ async def reopen_outbound_escalation(task_id: str, request: Request) -> Dict[str
 
 
 
-@router.post("/outbound/tasks/{task_id}/dispatch")
-async def dispatch_outbound(task_id: str, request: Request, ship_qty: float = None) -> Dict[str, Any]:
-    """Sub-fase 1.8 — Dispatch task outbound (mendukung PENGIRIMAN PARSIAL).
-
-    SSOT-safe: roll order committed→in_transit_sales (BUKAN $inc balance). Setiap dispatch
-    mencatat 1 record `shipments` (No. Surat Jalan SJ-####). `ship_qty` opsional — default
-    = sisa yang sudah di-pick & belum dikirim. Status SO terderivasi otomatis.
-    """
-    actor = await require_permission(request, "wms", "update")
-
-    task = safe_doc(await db.wms_tasks.find_one({"id": task_id}, {"_id": 0}))
-    if not task:
-        raise HTTPException(status_code=404, detail="Outbound task tidak ditemukan")
-    assert_entity_access(task, "wms_tasks", await entity_ctx(request))
-
-    # FASE R4 — Final Loading Check menjaga pintu dispatch (selisih = blokir).
-    from services import loading_check_service as lc
-    await lc.dispatch_guard(task.get("order_id"), task.get("warehouse_id"), task.get("rencana_id") or "", task_id)
-    from services import terbit_sj   # G4-A — yang sudah masuk perjalanan diterbitkan utuh per armada
-    await terbit_sj.tolak_per_tugas(task)
-
-    updated_task, shipment = await dispatch_task(task, ship_qty, actor["name"], cek_muat=True)
-
-    await audit(actor["name"], "outbound_dispatched", "wms_task", task_id, {
-        "ship_qty": shipment["qty"], "shipment_no": shipment["shipment_no"],
-        "task_status": updated_task["status"],
-    })
-
-    return {"task": updated_task, "shipment": shipment}
-
-
-@router.post("/outbound/so/{order_id}/dispatch-batch")
-async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: str, rencana_id: str = "") -> Dict[str, Any]:
-    """Trial 22 Okt (A2) — kirim semua tugas pesanan ini (atau satu kirimannya, `rencana_id`) di satu gudang yang siap kirim dengan SATU nomor Surat Jalan
-    (dulu tiap baris satu SJ). Gerbang yang sama dengan kirim per tugas (bayar, QC, serah potong, cek muat)."""
-    actor = await require_permission(request, "wms", "update")
-    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number")))
-    if not order:
-        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    ctx = await entity_ctx(request)
-    await pastikan_akses(order, "sales_orders", ctx)
-    warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id, aksi="mengirim barang dari gudang ini") or ""
-    from services import loading_check_service as lc
-    await lc.dispatch_guard(order_id, warehouse_id, rencana_id)
-    from services.shipment_service import dispatch_order_batch as _batch
-    out = await _batch(order_id, warehouse_id, actor["name"], rencana_id, cek_muat=True)
-    await audit(actor["name"], "outbound_dispatched_batch", "sales_order", order_id,
-                {"shipment_no": out["shipment_no"], "lines": out["lines"], "qty": out["qty"]})
-    return out
-
-
 # ─── FASE R4 — Final Loading Check (handheld vs manifest SO sebelum naik mobil) ──
 from entity_scope import resolve_scope_ids as _resolve_scope_ids
 from services import loading_check_service as _lc
@@ -616,13 +599,19 @@ async def _roll_pesanan(order_id: str, roll_id: str, request: Request, aksi: str
     await _gudang_muat(ctx, roll.get("warehouse_id"), order_id=order_id, aksi=aksi)
 
 
+class GantiRollIn(BaseModel):
+    """`rusak` = apa yang gudang lihat pada rollnya. Diisi bila rollnya belum ditahan siapa pun."""
+    rusak: str = Field("", max_length=300)
+
+
 @router.post("/outbound/so/{order_id}/roll/{roll_id}/ganti")
-async def ganti_roll_ditolak(order_id: str, roll_id: str, request: Request) -> Dict[str, Any]:
-    """G3-C — roll yang sudah disiapkan lalu ditolak MD Quality/QC keluar dari pesanan; bagiannya diisi roll lain atau Pending."""
+async def ganti_roll_ditolak(order_id: str, roll_id: str, request: Request, payload: Optional[GantiRollIn] = None) -> Dict[str, Any]:
+    """G3-C — roll yang sudah disiapkan lalu ditolak MD Quality/QC keluar dari pesanan; bagiannya diisi roll lain atau Pending. PP-03
+    (PG-983) — roll yang ternyata rusak ditahan gudang dulu dengan alasannya, lalu diganti dengan cara yang sama."""
     actor = await require_permission(request, "wms", "update")
     await _roll_pesanan(order_id, roll_id, request, "mengganti roll di gudang ini")
     from services import roll_ditolak_pesanan as _rdt
-    hasil = await _rdt.ganti(order_id, roll_id, actor)
+    hasil = await _rdt.ganti(order_id, roll_id, actor, rusak=payload.rusak if payload else "")
     await audit(actor["name"], "roll_ditolak_diganti", "sales_order", order_id,
                 {k: hasil.get(k) for k in ("roll_no", "qty", "unit", "tanda", "ganti", "pending")})
     return hasil
@@ -639,7 +628,8 @@ async def izinkan_roll_ditolak(order_id: str, roll_id: str, payload: Dict[str, A
 
 
 @router.post("/outbound/so/{order_id}/loading-check/start")
-async def start_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None, rencana_id: str = "") -> Dict[str, Any]:
+async def start_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None, rencana_id: str = "",
+                              perjalanan_id: str = "") -> Dict[str, Any]:
     actor = await require_permission(request, "wms", "update")
     ctx = await entity_ctx(request)
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
@@ -647,13 +637,44 @@ async def start_loading_check(order_id: str, request: Request, warehouse_id: Opt
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
     await pastikan_akses(so, "sales_orders", ctx)
     warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id)
-    from services import qc_pesanan
-    await qc_pesanan.pastikan_muat(order_id, warehouse_id, rencana_id)   # GQ-1
-    sess = await _lc.start(order_id, _resolve_scope_ids(ctx, None), actor["name"], warehouse_id, rencana_id)
+    sess = await _lc.start(order_id, _resolve_scope_ids(ctx, None), actor["name"], warehouse_id, rencana_id, perjalanan_id)
     await audit(actor["name"], "loading_check_started", "sales_order", order_id,
                 {"session_id": sess["id"], "expected": len(sess.get("expected", [])),
-                 "warehouse_id": warehouse_id, "rencana_id": sess.get("rencana_id") or ""})
+                 "warehouse_id": warehouse_id, "rencana_id": sess.get("rencana_id") or "", "perjalanan_id": sess.get("perjalanan_id") or ""})
     return sess
+
+
+class DaftarMuatIn(BaseModel):
+    """Roll yang naik atau turun dari satu truk. `tambah` dan `lepas` berisi kode pindai: nomor roll, tag RFID, atau id."""
+    warehouse_id: str
+    rencana_id: str = ""
+    perjalanan_id: str = ""
+    tambah: List[str] = Field(default_factory=list, max_length=5000)
+    lepas: List[str] = Field(default_factory=list, max_length=5000)
+    kosongkan: bool = False      # mulai memindai dari nol
+    semua: bool = False          # semua roll yang sudah diambil dan belum di truk lain
+    cara: str = Field("pilih", pattern="^(pilih|pindai)$")
+
+
+@router.post("/outbound/so/{order_id}/loading-check/rolls")
+async def ubah_daftar_muat(order_id: str, payload: DaftarMuatIn, request: Request) -> Dict[str, Any]:
+    """PP-03 — roll mana naik truk mana. Satu daftar per truk untuk komputer, HP, dan alat; dua petugas boleh mengisinya bersamaan."""
+    actor = await require_permission(request, "wms", "update")
+    so = await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number"))
+    if not so:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
+    ctx = await entity_ctx(request)
+    await pastikan_akses(so, "sales_orders", ctx)
+    wid = await _gudang_muat(ctx, payload.warehouse_id, order_id=order_id, aksi="memuat barang dari gudang ini") or ""
+    from services import daftar_muat
+    hasil = await daftar_muat.ubah(order_id, wid, payload.rencana_id, payload.perjalanan_id, actor, tambah=payload.tambah, lepas=payload.lepas,
+                                   kosongkan=payload.kosongkan, semua=payload.semua, cara=payload.cara)
+    await _lc.segarkan_sesi(order_id, wid, payload.rencana_id, hasil["perjalanan_id"])
+    if hasil["ditambah"] or hasil["dilepas"]:
+        await audit(actor["name"], "loading_list_changed", "sales_order", order_id, {
+            "perjalanan_id": hasil["perjalanan_id"], "warehouse_id": wid, "ditambah": hasil["ditambah"][:50], "dilepas": hasil["dilepas"][:50],
+            "jumlah": len(hasil["ditambah"]) - len(hasil["dilepas"])})
+    return {**hasil, "muatan": await _lc.status_for_order(order_id, wid, payload.rencana_id, hasil["perjalanan_id"])}
 
 
 @router.post("/outbound/loading-check/{session_id}/scan")
@@ -714,9 +735,9 @@ async def override_loading_check(order_id: str, payload: Dict[str, Any], request
     warehouse_id = await _gudang_muat(ctx, payload.get("warehouse_id") or None, order_id=order_id)
     dilihat = payload.get("roll_ids")
     lc = await _lc.override(order_id, str(payload.get("reason") or ""), actor["name"], warehouse_id, str(payload.get("rencana_id") or ""),
-                            [str(x) for x in dilihat] if isinstance(dilihat, list) else None)
+                            [str(x) for x in dilihat] if isinstance(dilihat, list) else None, str(payload.get("perjalanan_id") or ""))
     await audit(actor["name"], "loading_check_override", "sales_order", order_id,
-                {"reason": lc["reason"], "rolls": len(lc["manifest"]), "kiriman": lc["rencana_ids"]}, reason=lc["reason"])
+                {"reason": lc["reason"], "rolls": len(lc["manifest"]), "kiriman": lc["rencana_ids"], "perjalanan_id": lc["perjalanan_id"]}, reason=lc["reason"])
     return lc
 
 
@@ -751,11 +772,14 @@ async def complete_loading_check(session_id: str, request: Request) -> Dict[str,
 
 
 @router.get("/outbound/so/{order_id}/loading-check")
-async def get_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None, rencana_id: str = "") -> Dict[str, Any]:
+async def get_loading_check(order_id: str, request: Request, warehouse_id: Optional[str] = None, rencana_id: str = "", perjalanan_id: str = "") -> Dict[str, Any]:
     await require_permission(request, "wms", "view")
     # FIX-1 (G-SCOPE-01) — status cek muat SO PT lain tidak dibuka lewat id pesanan.
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "entity_id": 1})
     if not so:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    await pastikan_akses(so, "sales_orders", await entity_ctx(request))
-    return await _lc.status_for_order(order_id, warehouse_id, rencana_id)
+    ctx = await entity_ctx(request)
+    await pastikan_akses(so, "sales_orders", ctx)
+    if ctx.warehouse_ids is not None:
+        warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id, aksi="melihat muatan di gudang ini")
+    return await _lc.status_for_order(order_id, warehouse_id, rencana_id, perjalanan_id, pts=ctx.allowed_entity_ids)

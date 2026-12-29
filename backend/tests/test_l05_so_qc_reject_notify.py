@@ -28,14 +28,15 @@ def so(admin):  # noqa: F811
     DB.logistics_deliveries.delete_one({"id": dlv})
 
 
-def _advance(admin, so):  # noqa: F811
+def _cek_muat(admin, so):  # noqa: F811
+    """Mulai cek muat: barang yang belum lulus QC tidak naik truk."""
     tid = f"wt_rq_{uuid.uuid4().hex[:8]}"
     DB.wms_tasks.insert_one({"id": tid, "flow_type": "outbound", "status": "staging", "entity_id": ENT,
                              "stages": ["created", "picking", "packing", "staging", "dispatched"],
                              "order_id": so["id"], "order_number": so["number"], "product_id": PROD,
                              "quantity": 10, "picked_qty": 10, "shipped_qty": 0, "unit": "yard", "_test_t1": True})
     try:
-        return requests.post(f"{BASE}/wms/tasks/{tid}/advance", headers=admin, timeout=60)
+        return requests.post(f"{BASE}/outbound/so/{so['id']}/loading-check/start", headers=admin, timeout=60)
     finally:
         DB.wms_tasks.delete_one({"id": tid})
 
@@ -61,7 +62,7 @@ def test_badge_and_reject_after_pass_blocks(admin, so):  # noqa: F811
     s2 = requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=admin, timeout=30)
     assert s2.status_code == 200, s2.text[:300]
     assert _finish(admin, s2.json(), "tolak").status_code == 200
-    a = _advance(admin, so)
+    a = _cek_muat(admin, so)
     assert a.status_code == 400 and "meminta QC" in a.text, a.text[:300]
     # GQ-1 — roll yang ditolak keluar dan gantinya menunggu diperiksa: "required", bukan berhenti di "failed"
     assert _qc_status(admin, sid) in ("required", "failed")

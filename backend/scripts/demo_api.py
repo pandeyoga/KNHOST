@@ -53,6 +53,23 @@ class Session:
         return await self.call("PUT", path, json=json or {}, entity=entity)
 
 
+async def kirim_muatan(u: Session, order_id: str, warehouse_id: str, entity: str = "") -> Any:
+    """Satu muatan berangkat seperti dari layar (PP-03): perjalanannya disusun bila kirimannya diantar dan belum punya truk, lalu surat
+    jalannya terbit berisi roll yang tampil. None = tidak ada roll yang sudah diambil di gudang itu."""
+    from services.book_date import tanggal_buku
+    url = f"/outbound/so/{order_id}/loading-check"
+    st = await u.get(url, entity, warehouse_id=warehouse_id)
+    if st["perlu_truk"]:
+        k = next(r for r in (await u.get(f"/sales-orders/{order_id}/rencana-kirim", entity))["rencana"] if r["id"] == st["rencana_id"])
+        p = await u.post("/logistics/perjalanan", {"mode": "own_fleet", "tanggal": max(str(k.get("tanggal") or "")[:10], tanggal_buku()), "alasan": "Ikut jadwal truk",
+                                                   "muatan": [{"order_id": order_id, "rencana_id": k["id"], "versi": k["versi"]}]}, entity)
+        st = await u.get(url, entity, warehouse_id=warehouse_id, perjalanan_id=p["id"])
+    if not st["rolls"]:
+        return None
+    return await u.call("POST", f"/outbound/so/{order_id}/dispatch-batch", json={"roll_ids": [r["id"] for r in st["rolls"]]}, entity=entity,
+                        params={"warehouse_id": warehouse_id, **({"perjalanan_id": st["perjalanan_id"]} if st["perjalanan_id"] else {})})
+
+
 class Api:
     def __init__(self) -> None:
         from server import app

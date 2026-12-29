@@ -5,11 +5,11 @@ atau dikirim. Yang mengubah panjang roll, melahirkan potongannya, atau menjurnal
 diisi tepat di sela itu membuat potongannya lahir tanpa harga, atau jurnalnya memakai harga lama, padahal bukunya sudah bertambah.
 
 Aturannya satu: tulisan itu mensyaratkan harga yang dibaca masih sama (`syarat`), dan bila hanya harganya yang berubah, diulang
-dengan harga terbaru (`dengan_harga_terbaru`). Pemeriksa: `scripts/guardrails/verify_harga_roll.py` (INV-HPP-ROLL-02).
+dengan harga terbaru (`dengan_harga_terbaru`). Banyak roll dalam satu tulisan: `masih_seperti`. Pemeriksa: `scripts/guardrails/verify_harga_roll.py` (INV-HPP-ROLL-02).
 """
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 
@@ -26,6 +26,15 @@ def foto(roll: Dict[str, Any]) -> Dict[str, Any]:
 def syarat(roll: Dict[str, Any]) -> Dict[str, Any]:
     """Saringan tulisan: harganya masih seperti `roll` yang dibaca."""
     return {"unit_cost": roll.get("unit_cost"), "base_unit_cost": roll.get("base_unit_cost")}
+
+
+def masih_seperti(rolls: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    """Saringan satu tulisan untuk banyak roll: panjang dan harga tiap roll masih seperti yang dibaca (PP-03). Roll dikelompokkan menurut
+    ketiganya, jadi seribu roll cukup beberapa tulisan. Yang tertulis kurang dari yang diminta = ada yang berubah sejak dibaca."""
+    per: Dict[tuple, List[Dict[str, Any]]] = {}
+    for r in rolls:
+        per.setdefault((r.get("length_remaining"), *syarat(r).values()), []).append(r)
+    return {"$or": [{"id": {"$in": [r["id"] for r in sama]}, "length_remaining": sama[0].get("length_remaining"), **syarat(sama[0])} for sama in per.values()]}
 
 
 def satuan(roll: Dict[str, Any]) -> float:

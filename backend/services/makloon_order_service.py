@@ -1131,11 +1131,12 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
                      roll_ids: Optional[List[str]] = None, roll_codes: Optional[List[str]] = None,
                      actor_name: str = "system", sent_from: Optional[Dict[str, Any]] = None,
                      can_approve_deviation: bool = False, deviation_reason: str = "",   # GRG — toleransi kirim
-                     pre_approval: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     pre_approval: Optional[Dict[str, Any]] = None, dari_daftar: bool = False) -> Dict[str, Any]:
     """Keluarkan bahan langkah `seq` ke mitra. `roll_ids`/`roll_codes` (nomor roll/EPC) diisi → roll TERTENTU yang
     keluar dan qty = Σ panjangnya (`makloon_issue_rolls`); kosong → jalur lama berdasarkan jumlah (FEFO).
     GRG — kiriman dari gudang sendiri dinilai toleransinya (`makloon_kirim_toleransi.periksa`):
-    `can_approve_deviation` + `deviation_reason` = persetujuan langsung, `pre_approval` = persetujuan daftar kirim."""
+    `can_approve_deviation` + `deviation_reason` = persetujuan langsung, `pre_approval` = persetujuan daftar kirim.
+    PP-03 (A23) — selama langkahnya punya daftar kirim, bahan hanya keluar menurut daftar itu (`dari_daftar`)."""
     order = await _get_order(mko_id)
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — baris Riwayat sesudah potret ini didorong, bukan ditimpa
     if order.get("status") == CANCELLED:
@@ -1163,6 +1164,9 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
     wh = from_warehouse_id or order.get("from_warehouse_id") or ""
     if not wh:
         raise HTTPException(status_code=400, detail="Gudang sumber bahan wajib diisi")
+    if not (dari_daftar or sent_from):
+        from services.makloon_daftar_kirim import tolak_kirim_langsung
+        await tolak_kirim_langsung(mko_id, seq, wh)
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum bahan keluar gudang (jurnal persediaan → WIP makloon).
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="dokumen makloon")

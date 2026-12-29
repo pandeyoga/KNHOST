@@ -19,6 +19,7 @@ import uuid
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from dotenv import dotenv_values
 from pymongo import MongoClient
 
@@ -218,9 +219,6 @@ class TestAdvanceBeforeShipment:
 class TestDispatchRecognition:
     def test_07_pick_and_dispatch(self, hdr):
         oid = STATE["oid"]
-        r = requests.post(f"{BASE}/wms/tasks/outbound-from-order/{oid}", headers=hdr,
-                          json={}, timeout=120)
-        assert r.status_code in (200, 201), f"outbound-from-order -> {r.status_code}: {r.text[:400]}"
         tasks = list(db.wms_tasks.find({"order_id": oid, "flow_type": "outbound"},
                                        {"_id": 0, "id": 1, "quantity": 1, "status": 1}))
         assert tasks, "tidak ada tugas outbound"
@@ -229,8 +227,7 @@ class TestDispatchRecognition:
                                headers=hdr, params={"actual_qty": t.get("quantity")},
                                json={}, timeout=120)
             assert rr.status_code == 200, f"scan-pick -> {rr.status_code}: {rr.text[:400]}"
-            rr = requests.post(f"{BASE}/outbound/tasks/{t['id']}/dispatch", headers=hdr,
-                               json={}, timeout=120)
+            rr = kirim_tugas(db, BASE, hdr, t["id"])
             assert rr.status_code == 200, f"dispatch -> {rr.status_code}: {rr.text[:400]}"
         o = db.sales_orders.find_one({"id": oid}, {"_id": 0, "status": 1})
         print("status after dispatch:", o.get("status"))

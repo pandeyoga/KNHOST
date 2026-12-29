@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import requests
 
-from tests.test_bp_C5_syarat_kirim_mongo import BASE, DB, _bersama, _kini, _lepas, _pesan, _post, _so, _tugas, _uid, u  # noqa: F401
+from tests.test_bp_C5_syarat_kirim_mongo import BASE, DB, _bersama, _kini, _lepas, _pesan, _post, _so, _truk, _tugas, _uid, u  # noqa: F401
 
 JEDA = (-200, -60, -10, 0, 10, 60, 200)
 ALASAN = "toko minta ditunda"
@@ -170,15 +170,15 @@ def test_surat_jalan_lawan_giro_ditolak(u):  # noqa: F811
         assert _post(u["mgr"], f"/sales-orders/{oid}/dispatch-payment-release", {"reason": "giro bank besar"}).status_code == 200
         (t,), roll = _tugas(oid), DB.inventory_rolls.find_one({"reserved_ref.id": oid})
         assert requests.post(f"{BASE}/outbound/tasks/{t['id']}/scan-pick", params={"roll_id": roll["id"], "actual_qty": 100}, headers=u["adm"], timeout=60).status_code == 200
-        assert _post(u["mgr"], f"/outbound/so/{oid}/loading-check/override", {"reason": "uji tanpa alat baca label"}).status_code == 200
-        a, b = _bersama(jeda, lambda: _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch"), lambda: _post(u["adm"], f"/ar-receipts/{rc.json()['id']}/void", {}))
+        berangkat = _truk(u, oid)
+        a, b = _bersama(jeda, berangkat, lambda: _post(u["adm"], f"/ar-receipts/{rc.json()['id']}/void", {}))
         assert b.status_code == 200 and a.status_code in (200, 409), (jeda, a.text[:300], b.text[:300])
         gerbang = requests.get(f"{BASE}/sales-orders/{oid}/dispatch-payment-gate", headers=u["adm"], timeout=60).json()
         assert gerbang["blocked"] and gerbang["release_exceeded"]["sebab"] == "giro", (jeda, gerbang)
         izin = _so(oid)["dispatch_payment_release"]
         assert DB.notifications.count_documents({"doc_id": oid, "type": "izin_giro_gugur", "recipient_user": izin["by_id"]}) == 1, jeda
         if a.status_code == 409:
-            assert "gugur" in a.text and _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch").status_code == 409, a.text[:300]
+            assert "belum dibayar" in a.text and berangkat().status_code == 409, a.text[:300]
         hasil.add(a.status_code)
     assert hasil == {200, 409}, hasil
 

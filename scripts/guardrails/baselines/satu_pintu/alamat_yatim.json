@@ -22,7 +22,6 @@
 "POST /api/hr/leave-balances/set": "routers.hr_leave.set_leave_entitlement",
 "POST /api/hr/payroll/runs/preview": "routers.hr_payroll.preview_payroll_run",
 "POST /api/labels/preview": "routers.label_printer.preview_label",
-"POST /api/logistics/surat-jalan/{order_id}/rancang": "routers.logistik_rencana.rancang_surat_jalan",
 "POST /api/payment-plans/{plan_id}/void": "routers.payment_plans.void_plan",
 "POST /api/rfid/printers/recover-effects": "routers.rfid_printers.post_recover_effects",
 "POST /api/rfid/v2/ops/crossings/move": "routers.rfid_v2_review.move_crossing",
@@ -36,8 +35,6 @@
 "POST /api/supplier-prepayments/{ump_id}/attachments": "routers.supplier_prepayments.upload_supplier_prepayment_attachment",
 "POST /api/suppliers/{supplier_id}/vendor-kind": "routers.expense_vendors.change_vendor_kind",
 "POST /api/todo/tasks/{tugas_id}/komentar": "routers.todo.komentar_tugas",
-"POST /api/wms/tasks/outbound-from-order/{order_id}": "routers.wms.create_outbound_from_order",
-"POST /api/wms/tasks/{task_id}/advance": "routers.wms.advance_task",
 "PUT /api/rfid/v2/ops/devices/{device_id}/config": "routers.rfid_v2.put_config",
 "PUT /api/rfid/v2/ops/devices/{device_id}/protocol": "routers.rfid_v2_ops.put_protocol"
 }

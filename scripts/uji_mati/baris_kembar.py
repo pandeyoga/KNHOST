@@ -68,14 +68,12 @@ def siap():
     c = {"kain": p, "so": o, "tugas": next(t["id"] for t in tugas(o) if t["allocation_id"] == baris_dua["id"])}
     if JENIS == "kirim":
         ambil(o)
-        lewati_cek_muat(o)
         return c
     for e in baris_dua["rolls"]:
         x = post(f"/outbound/tasks/{c['tugas']}/scan-pick?roll_id={e['roll_id']}", {})
         assert x[0] == 200, pendek(x[1])
     if JENIS == "tutup":
-        lewati_cek_muat(o)
-        wajib(post(f"/outbound/tasks/{c['tugas']}/dispatch", {}), "kirim baris kedua")
+        terbit(o)      # baris kedua saja yang sudah diambil
         return c
     od = {"id": uid("od"), "number": uid("OD"), "status": "in_fulfillment", "entity_id": PT, "customer_id": so["customer_id"], "linked_sales_order_id": o,
           "created_at": kini(), "updated_at": kini(), "items": [{"id": f"od{n}_{o}", "status": "active", "product_id": p, "quantity": q, "unit": "meter"} for n, q in ((1, 60), (2, 40))]}
@@ -115,7 +113,11 @@ def aksi(c):
         return "POST", f"/sales-orders/{c['so']}/close-remaining", {"reason": "uji titik mati tutup sisa"}, {"key": "k" + c["so"]}
     if JENIS == "batal":
         return "POST", f"/special-orders/{c['od']}/items/od1_{c['so']}/cancel", {"reason": "uji titik mati batal"}, {}
-    return "POST", f"/outbound/tasks/{c['tugas']}/dispatch", {}, {}
+    pjl = c.get("pjl")
+    if not pjl:      # ALUR-KIRIM — barangnya sudah di tempat muatnya: buat pengirimannya, lalu Berangkat
+        ke_tempat_muat(c["so"])
+        pjl = c["pjl"] = izinkan(buat_pengiriman([siap_dimuat(c["so"])[0]]))["id"]
+    return "POST", f"/logistics/perjalanan/{pjl}/berangkat", {"tahap": "berangkat"}, dict(LOG)
 
 
 if __name__ == "__main__":

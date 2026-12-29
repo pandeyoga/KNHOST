@@ -3,7 +3,7 @@ Pesanan BS: pelanggan terima BS, karung dijual utuh, roll BS tidak bocor ke pesa
 
 Alur lewat API: `POST /api/sales-orders` (pola `test_G2B_T5_tim_pesanan.py`), Ganti Roll
 `POST /api/sales-orders/{id}/items/{pid}/reallocate`, kandidat `GET …/roll-candidates`, konfirmasi `POST …/confirm`,
-ambil `POST /api/outbound/tasks/{id}/scan-pick`; kirim satu muatan = `shipment_service.dispatch_order_batch` (pola
+ambil `POST /api/outbound/tasks/{id}/scan-pick`; kirim satu muatan = Buat pengiriman dan Berangkat (pola
 `test_G1E_sj_muatan.py`). Pesanan reguler lama (U10) = fixture: aturan baru tidak bisa lagi membuatnya.
 
 Hitungan tangan:
@@ -453,8 +453,10 @@ async def test_BSK6_U10_pesanan_lama(klien, db, siap):
     t = await db.wms_tasks.find_one({"order_id": so_id, "flow_type": "outbound"}, {"_id": 0})
     r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=h, params={"roll_id": bs["roll_no"]})
     assert r.status_code == 200, r.text
-    from services import shipment_service as shs
-    muatan = await shs.dispatch_order_batch(so_id, bs["warehouse_id"], "Uji BSK6")
+    from tests_mem.pembantu_kirim import kirim_muatan
+    r = await kirim_muatan(klien, {"h_log": h, "wid": bs["warehouse_id"]}, so_id, izin=True)
+    assert r.status_code == 200, r.text
+    muatan = r.json()
     assert (muatan["lines"], muatan["qty"]) == (1, 40.0)
     (nbs,) = await _roll(db, [bs])
     assert nbs["status"] in ("in_transit_sales", "delivered") and nbs["grade"] == "BS"

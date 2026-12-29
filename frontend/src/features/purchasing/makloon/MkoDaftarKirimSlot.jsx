@@ -7,6 +7,7 @@
  *
  * `onChanged` = muat ulang SPK induk: dipanggil sesudah bahan terkirim, saat server membatalkan/menandai daftar karena
  * langkah sudah dikirim lewat jalur lain, dan saat aksi daftar ditolak 404/409 (keadaan di server sudah lain).
+ * `onAktif(seq, ada)` = langkah ini punya daftar yang belum dikirim: tombol kirim langsung disembunyikan (PP-03, A23).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ListChecks } from "lucide-react";
@@ -26,7 +27,7 @@ export default function MkoDaftarKirimSlot(props) {
   return <IsiSlot {...props} />;
 }
 
-function IsiSlot({ mkoId, step, warehouses = [], defaultWh = "", perms, onChanged }) {
+function IsiSlot({ mkoId, step, warehouses = [], defaultWh = "", perms, onChanged, onAktif }) {
   const seq = step.seq;
   const [plan, setPlan] = useState(null);
   const [dimuat, setDimuat] = useState(false);
@@ -66,6 +67,7 @@ function IsiSlot({ mkoId, step, warehouses = [], defaultWh = "", perms, onChange
   const muatUlangSemua = () => { muat(); induk.current?.(); };
 
   const aktif = Boolean(plan) && AKTIF.includes(plan.status);
+  useEffect(() => { onAktif?.(seq, aktif); }, [seq, aktif]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan && !canIssue && !galatMuat) return null;
   return (
     <div className="mt-2 space-y-2" data-testid={`mko-dk-slot-${seq}`}>

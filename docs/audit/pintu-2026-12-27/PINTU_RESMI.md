@@ -81,6 +81,7 @@ Huruf dan angka dalam kurung (K, S, N) adalah nomor di daftar fitur kembar. Meny
 | Cara lainnya | Pindah Gudang untuk gedung di lokasi yang sama: diarahkan ke Perintah simpan. Yang otomatis sesudah potong: tetap, dengan pemeriksaan yang sama. |
 | Dipindahkan dulu | Daftar gedung mana yang dianggap satu lokasi. |
 | Yang terdampak | Petugas gudang dan Admin Gudang. |
+| Perubahan 29 Des 2026 | Barang pesanan dari gudang penyimpanan ke Transit tidak lewat Pindah Gudang atau Perintah simpan, tetapi **Bawa ke Transit** di picking list gudangnya. Kartu: `docs/kartu/ALUR-KIRIM.md`. |
 | **Jawaban Anda** | Setuju. |
 | Temuan | 2, 0 berat |
 
@@ -108,6 +109,7 @@ Huruf dan angka dalam kurung (K, S, N) adalah nomor di daftar fitur kembar. Meny
 | Cara lainnya | Buat pengiriman (komputer dan HP): ditutup. Kartu pengiriman satuan di HP sopir: ditutup sesudah yang di jalan selesai. Jadwalkan ulang: diganti Kirim ulang dengan truk lain. |
 | Dipindahkan dulu | Truk sewaan, sopir tanpa akun, ekspedisi untuk surat jalan yang sudah terbit, dan ambil sendiri harus bisa di Susun perjalanan. Sekitar 42 surat jalan lama dibereskan. |
 | Yang terdampak | Admin Gudang, petugas gudang, Admin Sales, sopir. |
+| Perubahan 29 Des 2026 | Pintunya menjadi **Buat pengiriman** dari Siap dimuat: truk sendiri, ekspedisi, atau diambil pelanggan. Menunggu kalimat Anda. Kartu: `docs/kartu/ALUR-KIRIM.md`. |
 | **Jawaban Anda** | Setuju. |
 | Temuan | 16, 2 berat |
 
@@ -120,6 +122,7 @@ Huruf dan angka dalam kurung (K, S, N) adalah nomor di daftar fitur kembar. Meny
 | Cara lainnya | Kirim semua dan Kirim sebagian per barang: ditutup. |
 | Dipindahkan dulu | Kirim satu muatan harus muncul juga untuk pesanan satu barang. Kirim sebagian roll. |
 | Yang terdampak | Petugas gudang dan Admin Gudang. Truknya harus dipilih dulu sebelum surat jalan terbit. |
+| Perubahan 29 Des 2026 | Surat jalan bernomor saat Buat pengiriman, dan baru berlaku saat **Berangkat**, **Diserahkan ke kurir**, atau **Serahkan dengan kode**. Kirim satu muatan ikut ditutup. Menunggu kalimat Anda. Kartu: `docs/kartu/ALUR-KIRIM.md`. |
 | **Jawaban Anda** | Setuju. |
 | Temuan | 12, 5 berat |
 

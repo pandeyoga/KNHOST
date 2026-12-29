@@ -1,5 +1,5 @@
 """Probe runtime sesi 17: klaim categories PATCH (rename kaskade, 409 saat terkunci, kunci lepas),
-klaim convert-to-so (409 saat terkunci), klaim outbound-from-order (2× bersamaan → satu set tugas),
+klaim convert-to-so (409 saat terkunci), outbound-from-order yang sudah ditutup,
 endpoint layar HP baru (leads CRUD+convert, inbox persetujuan manajer). Jalankan: python scripts/probe_sesi17.py"""
 import asyncio
 import os
@@ -72,23 +72,9 @@ async def main():
     else:
         print("SKIP convert-to-so (tidak ada special order confirmed tanpa SO)")
 
-    # ── outbound-from-order: SO confirmed tanpa tugas → 2× bersamaan hanya satu set tugas ──
-    order = db.sales_orders.find_one({"status": "confirmed", "allocations.0": {"$exists": True}}, {"_id": 0, "id": 1})
-    if order:
-        oid = order["id"]
-        backup = list(db.wms_tasks.find({"order_id": oid, "flow_type": "outbound"}))
-        db.wms_tasks.delete_many({"order_id": oid, "flow_type": "outbound"})
-        n_alloc = len(db.sales_orders.find_one({"id": oid}, {"_id": 0, "allocations": 1})["allocations"])
-        rs = await asyncio.gather(*[admin.post(f"/wms/tasks/outbound-from-order/{oid}") for _ in range(2)])
-        codes = sorted(x.status_code for x in rs)
-        n_tasks = db.wms_tasks.count_documents({"order_id": oid, "flow_type": "outbound"})
-        locked = "saga_lock" in (db.sales_orders.find_one({"id": oid}, {"_id": 0, "saga_lock": 1}) or {})
-        check("outbound-from-order 2× bersamaan → tugas = alokasi (tak ganda), kunci lepas", n_tasks == n_alloc and not locked and 409 in codes or (n_tasks == n_alloc and not locked), f"{codes} tasks={n_tasks} alloc={n_alloc}")
-        db.wms_tasks.delete_many({"order_id": oid, "flow_type": "outbound"})
-        if backup:
-            db.wms_tasks.insert_many(backup)
-    else:
-        print("SKIP outbound-from-order (tidak ada SO confirmed)")
+    # ── membuat tugas ambil dengan tangan sudah ditutup: tugasnya turun sendiri saat pesanannya dilepas ──
+    r = await admin.post("/wms/tasks/outbound-from-order/so_apa_saja")
+    check("outbound-from-order → 410 beserta jalan barunya", r.status_code == 410 and "Periksa & lepas" in r.text, f"{r.status_code} {r.text[:80]}")
 
     # ── leads HP: buat, geser tahap, konversi ──
     r = await sales.post("/crm/leads", json={"name": f"Lead {tag}", "company": f"Toko {tag}", "phone": "0812", "source": "whatsapp", "stage": "new", "est_value": 5000000, "notes": "probe"})

@@ -1,4 +1,4 @@
-// G4-A — API papan Rencana kirim, perjalanan, surat jalan, ekspedisi, dan kendaraan.
+// API Pengiriman: siap dimuat, pengiriman (perjalanan), rencana kirim, ekspedisi, dan kendaraan.
 import axios, { API } from "../../../services/apiClient";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
 import { simpanBlob } from "../../../hooks/useBlobUrl";
@@ -12,16 +12,21 @@ export const tetapkanRencana = (r, isi) => data(axios.post(`${L}/rencana/${r.ord
 export const satuPerjalanan = (id) => data(axios.get(`${L}/perjalanan/${id}`));
 export const simpanPerjalanan = (id, isi) => data(id ? axios.put(`${L}/perjalanan/${id}`, isi) : axios.post(`${L}/perjalanan`, isi));
 export const batalkanPerjalanan = (id, alasan) => data(axios.post(`${L}/perjalanan/${id}/batal`, { alasan }));
-export const terbitkanSJ = (id) => data(axios.post(`${L}/perjalanan/${id}/surat-jalan`));
-export const berangkatkan = (id, setujuKurang = false) => data(axios.post(`${L}/perjalanan/${id}/berangkat`, { setuju_kurang: setujuKurang }));
-/** Isian perjalanan yang sudah ada, dengan daftar kiriman `muatan` (mis. satu dikeluarkan). */
-export const isiPerjalanan = (p, muatan) => ({ ...Object.fromEntries(["mode", "tanggal", "vehicle_id", "driver_user_id", "ekspedisi_id", "service_level", "tracking_no", "catatan", "versi"].map((k) => [k, p[k] ?? ""])),
-  alasan: "", jemput: (p.jemput || []).map((j) => j.return_id), muatan: muatan.map((m) => ({ id: m.id, order_id: m.order_id, rencana_id: m.rencana_id, versi: m.versi, baris: m.baris || [] })) });
-export const terbitkanKiriman = (r, gudangId) => data(axios.post(`${L}/surat-jalan/${r.order_id}/terbit`, { warehouse_id: gudangId, rencana_id: r.rencana_id }));
+export const siapDimuat = (params) => data(axios.get(`${L}/siap-dimuat`, { params }));
+/** Barang keluar dari stok, surat jalannya berlaku, penjualannya dicatat. `tahap`: "berangkat", atau "surat_jalan" lebih dulu di gudang bergerbang. */
+/** `rollIds` = roll yang tampil dan bertanda dimuat (`rollTampil`): bila orang lain baru saja mengubahnya, server menolak dan menyebut rollnya. */
+export const berangkatkan = (id, { tahap = "berangkat", setujuKurang = false, rollIds } = {}) => data(axios.post(`${L}/perjalanan/${id}/berangkat`, { tahap, setuju_kurang: setujuKurang, ...(rollIds ? { roll_ids: rollIds } : {}) }));
+/** Surat jalan satu pengiriman di daftar: `{ baru, ulang }`. Kiriman yang hanya dibawa lagi tidak punya surat jalan baru. */
+export const suratDaftar = (p) => (p.muatan || []).reduce((n, m) => { const u = (m.kirim_ulang || []).length; return { ulang: n.ulang + u, baru: n.baru + (u && !m.surat ? 0 : 1) }; }, { baru: 0, ulang: 0 });
+/** Yang suratnya sudah berlaku (tahap pertama di gudang bergerbang) tidak ikut: rollnya sudah keluar dari daftar muat. */
+export const rollTampil = (p) => { const r = (p?.muatan || []).filter((m) => !m.surat?.berlaku).flatMap((m) => m.rolls || []).filter((x) => x.dimuat); return r.length ? r.map((x) => x.roll_id) : undefined; };
+export const serahkanAmbil = (id, isi) => data(axios.post(`${L}/perjalanan/${id}/serahkan`, isi));
+/** Satu kiriman keluar dari pengiriman: nomor suratnya ditandai batal, barangnya kembali Siap dimuat. */
+export const keluarkanMuatan = (id, muatanId, alasan) => data(axios.post(`${L}/perjalanan/${id}/muatan/${muatanId}/keluarkan`, { alasan }));
 /** Daftar ambil gabungan dan cek siap, untuk kiriman yang dipilih. */
-const pilihan = (rows) => ({ kiriman: rows.map((r) => ({ order_id: r.order_id, rencana_id: r.rencana_id })) });
+const pilihan = (rows, perjalananId = "") => ({ kiriman: rows.map((r) => ({ order_id: r.order_id, rencana_id: r.rencana_id, ...(perjalananId ? { perjalanan_id: perjalananId } : {}) })) });
 export const daftarAmbil = (rows) => data(axios.post(`${L}/trip/picking-list`, pilihan(rows)));
-export const cekSiap = (rows) => data(axios.post(`${L}/trip/check`, pilihan(rows)));
+export const cekSiap = (rows, perjalananId = "") => data(axios.post(`${L}/trip/check`, pilihan(rows, perjalananId)));
 export const cetakDaftarAmbil = (rows) => data(axios.post(`${L}/trip/picking-list/cetak`, pilihan(rows), { responseType: "blob" })).then((isi) => simpanBlob(isi, "daftar-ambil.pdf"));
 export const batalkanSJ = (id, alasan) => data(axios.post(`${L}/surat-jalan/${id}/batal`, { alasan }));
 export const unggahFoto = (id, file) => {

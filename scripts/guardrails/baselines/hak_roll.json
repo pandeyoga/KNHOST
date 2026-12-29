@@ -30,7 +30,7 @@
   "services/backorder_service.py::_tahan_untuk_pesanan": "Roll yang sudah dicadangkan untuk pesanan itu sendiri; pencadangannya yang bertanya ke `hak_roll`.",
   "services/rencana_tugas.py::_belah": "Roll yang sudah dicadangkan untuk pesanan itu sendiri; pencadangannya yang bertanya ke `hak_roll`.",
   "services/roll_service.py::set_order_rolls_status": "Roll yang sudah dicadangkan untuk pesanan itu sendiri; pencadangannya yang bertanya ke `hak_roll`.",
-  "services/roll_service.py::ship_order_rolls": "Roll yang sudah dicadangkan untuk pesanan itu sendiri; pencadangannya yang bertanya ke `hak_roll`.",
+  "services/roll_service.py::_coba_berangkat": "Roll yang sudah dicadangkan untuk pesanan itu sendiri; pencadangannya yang bertanya ke `hak_roll`.",
   "services/roll_service.py::confirm_cut": "Roll yang sudah dicadangkan untuk pesanan itu sendiri; pencadangannya yang bertanya ke `hak_roll`.",
   "services/bs_penghapusan.py::_tahan": "Barang BS: tidak pernah layak bagi janji pesanan baru.",
   "services/bs_po.py::_klaim": "Barang BS: tidak pernah layak bagi janji pesanan baru.",

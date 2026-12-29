@@ -36,6 +36,8 @@ class MuatanIn(BaseModel):
     rencana_id: str
     versi: Optional[int] = None
     baris: List[BarisMuatanIn] = Field(default_factory=list, max_length=200)   # kosong = seluruh sisa kiriman itu
+    roll_ids: Optional[List[str]] = Field(None, max_length=5000)   # roll yang dipilih di Siap dimuat; null = tidak berubah (atau belum dipilih)
+    surat_lama: str = Field("", max_length=60)   # nomor surat jalan versi lama yang belum diangkut
 
 
 class PerjalananIn(BaseModel):
@@ -44,6 +46,8 @@ class PerjalananIn(BaseModel):
     mode: str = "own_fleet"
     vehicle_id: str = ""
     driver_user_id: str = ""
+    vehicle_plate: str = Field("", max_length=20)      # truk sewaan; diabaikan bila `vehicle_id` diisi
+    driver_name: str = Field("", max_length=60)        # sopir tanpa akun; diabaikan bila `driver_user_id` diisi
     ekspedisi_id: str = ""
     service_level: str = ""
     tracking_no: str = ""
@@ -59,15 +63,21 @@ class AlasanIn(BaseModel):
 
 
 class BerangkatIn(BaseModel):
-    """`setuju_kurang` = petugas sudah melihat daftar barang yang tidak ikut dan tetap memberangkatkan truknya."""
+    """`setuju_kurang` = petugas sudah melihat daftar barang yang tidak ikut dan tetap memberangkatkan truknya. `tahap` = tombol yang ditekan:
+    `surat_jalan` hanya di gudang langsung yang bergerbang."""
     setuju_kurang: bool = False
+    tahap: str = Field("berangkat", pattern="^(berangkat|surat_jalan)$")
+    roll_ids: Optional[List[str]] = Field(None, max_length=20000)   # roll yang tampil di layar; berbeda dari yang tercatat = diminta melihat lagi
 
 
-class TerbitSJIn(BaseModel):
-    """Menerbitkan surat jalan. `muat` = {id perjalanan: [id roll]} bila petugas memilih sendiri rollnya."""
-    warehouse_id: str
-    rencana_id: str = ""
-    muat: Dict[str, List[str]] = Field(default_factory=dict)
+class SerahkanIn(BaseModel):
+    """Barang yang diambil pelanggan diserahkan ke orang yang menunjukkan kodenya."""
+    kode: str = Field("", max_length=20)
+    nama_pengambil: str = Field("", max_length=80)
+    no_identitas: str = Field("", max_length=60)
+    catatan: str = Field("", max_length=300)
+    tahap: str = Field("serahkan", pattern="^(serahkan|surat_jalan)$")
+    roll_ids: Optional[List[str]] = Field(None, max_length=20000)
 
 
 class EkspedisiIn(BaseModel):

@@ -346,7 +346,20 @@ async def _payment_instruction(doc) -> dict:
             "_receiving_account": (doc.get("receiving_account") or {}) if doc.get("receiving_account_id") else {}}
 
 
+def _kiriman_pesanan(doc) -> dict:
+    """PP-03 (PG-1386) — pesanan yang dikirim ke beberapa alamat: kota di kepala surat dan tabel tiap tujuan beserta barang dan tanggalnya.
+    Satu tujuan: {} (alamatnya sudah di kotak penerima)."""
+    from services.rencana_kirim import dipecah, semua_tujuan
+    if not dipecah(doc):
+        return {}
+    semua = semua_tujuan(doc)
+    kota = list(dict.fromkeys(k for r in doc.get("rencana_kirim") or [] if r.get("status") != "batal" for k in [
+        "Ambil sendiri" if r.get("cara") == "ambil" else (r.get("alamat") or {}).get("city") or r.get("kota")] if k))
+    return {"kota": f"{len(semua)} kiriman: {', '.join(kota)}", "tabel": tabel_kiriman(semua, barang=True)}
+
+
 async def resolve_sales_order(doc, db):
+    kiriman = _kiriman_pesanan(doc)
     items = []
     for i, it in enumerate(doc.get("items", []), 1):
         items.append({
@@ -364,13 +377,14 @@ async def resolve_sales_order(doc, db):
         "meta": [
             {"label": "Sales", "value": doc.get("sales_name", "-")},
             {"label": "Termin Bayar", "value": doc.get("payment_term_name", "-")},
-            {"label": "Kota Kirim", "value": doc.get("shipping_city", "-")},
+            {"label": "Kota Kirim", "value": kiriman.get("kota") or doc.get("shipping_city", "-")},
             {"label": "Status Bayar", "value": doc.get("payment_status", "-")},
         ],
         "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Produk"),
                     _col_rolls(), _col("qty", "Jumlah", "num"), _col("price", "Harga", "num"),
                     _col("disc", "Disc", "num"), _col("total", "Subtotal", "num")],
         "items": items, "totals": totals,
+        **({"extra_tables": [kiriman["tabel"]]} if kiriman else {}),
         "terbilang": terbilang(doc.get("grand_total", doc.get("total_amount"))),
         "notes": doc.get("notes"),
         "signatures": [{"label": "Dibuat", "role": "Sales", "name": doc.get("sales_name") or doc.get("created_by")},
@@ -1038,6 +1052,42 @@ async def _beri_nama_rak(db, rows: list) -> list:
     return rows
 
 
+SUDAH_AMBIL, SUDAH_KIRIM, BELUM_AMBIL = "Sudah diambil", "Sudah dikirim", "Belum diambil"
+
+
+async def _baris_ambil(db, doc) -> list:
+    """PP-03 (PG-984, PG-1428) — baris Surat Pengambilan = daftar roll di layar: tiap roll sekali, yang sudah dan yang belum diambil, menurut
+    gudang, kiriman, lalu raknya. Roll yang sudah berangkat tidak ikut, dan yang ditolak mutu ditandai. Sumbernya sama dengan daftar ambil
+    gabungan (`trip_service.picking_list`). Pesanan yang semua barangnya sudah keluar dicetak dari catatan pindaiannya."""
+    from services.trip_service import OPEN_TASK, picking_list
+    terbuka = await db.wms_tasks.count_documents({"order_id": doc.get("id"), "flow_type": "outbound", "status": OPEN_TASK}, limit=1)
+    d = await picking_list([doc.get("id")], []) if terbuka else {"warehouses": []}
+    gudang = doc.get("gudang_pembaca")      # staf gudang mencetak barang di gudangnya saja, sama dengan picking list di layarnya
+    out = []
+    for w in d["warehouses"]:
+        if gudang is not None and w["warehouse_id"] not in gudang:
+            continue
+        sku = {(x["product_id"], x["rencana_id"]): x["sku"] for x in w["lines"]}
+        satu = {x["product_id"]: x["sku"] for x in w["lines"]}
+        for r in sorted(w["rolls"], key=lambda x: (x["kiriman_ke"], x["bin"], x["roll_no"])):
+            tolak = r.get("ditolak")
+            ket = (f"JANGAN DIAMBIL: {tolak['label']}" if tolak and not tolak.get("izin") else SUDAH_AMBIL if r["picked"] else "Potong dulu" if r["potong"] else BELUM_AMBIL)
+            out.append({"product_name": r["product_name"], "sku": sku.get((r["product_id"], r["rencana_id"])) or satu.get(r["product_id"]) or "", "warehouse_name": w["warehouse_name"],
+                        "kiriman": f"Ke-{r['kiriman_ke']}" if r["kiriman_ke"] else "", "bin_id": r["bin"] or "-", "roll_no": r["roll_no"] or r["roll_id"], "lot": r["lot"] or "-",
+                        "qty": float(r["length"] or 0), "unit": r["unit"] or "", "ket": ket})
+        for x in w["tanpa_roll"]:
+            out.append({"product_name": x["product_name"], "sku": x["sku"], "warehouse_name": w["warehouse_name"], "kiriman": f"Ke-{x['kiriman_ke']}" if x["kiriman_ke"] else "",
+                        "bin_id": "-", "roll_no": "-", "lot": "-", "qty": x["qty"], "unit": x["unit"] or "", "ket": "Roll dipilih saat diambil"})
+    if out:
+        return out
+    rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id"), **({"warehouse_id": {"$in": gudang}} if gudang is not None else {})}, "outbound")
+    rows = await _isi_roll_dicadangkan(db, doc.get("id"), rows)      # data lama tanpa tugas terbuka
+    kirim = set()
+    async for x in db.shipments.find({"order_id": doc.get("id"), "status": {"$ne": "cancelled"}}, {"_id": 0, "rolls.roll_id": 1}):
+        kirim |= {y.get("roll_id") for y in x.get("rolls") or []}
+    return [{**r, "kiriman": "", "ket": SUDAH_KIRIM if r["roll_id"] in kirim else BELUM_AMBIL if r["roll_id"] == "-" else SUDAH_AMBIL} for r in rows]
+
+
 async def _isi_roll_dicadangkan(db, order_id: str, rows: list) -> list:
     """Surat pengambilan yang dicetak SEBELUM barang dipindai: baris tugas tanpa roll diganti roll yang sudah
     dicadangkan untuk pesanan ini, supaya petugas tahu roll mana yang diambil dan di rak mana."""
@@ -1068,29 +1118,43 @@ _KETENTUAN_SJ = (
 )
 
 
-def tabel_kiriman(kiriman: list) -> dict:
-    """P1-B — tujuan tiap kiriman di surat gudang, supaya barang dua kiriman pesanan yang sama tidak tertukar."""
-    kolom = [_col(k, label) for k, label in (("pesanan", "Pesanan"), ("tujuan", "Kirim ke"), ("penerima", "Penerima"), ("tanggal", "Tanggal"), ("kurir", "Kurir"))]
+def tabel_kiriman(kiriman: list, barang: bool = False) -> dict:
+    """P1-B — tujuan tiap kiriman di surat gudang, supaya barang dua kiriman pesanan yang sama tidak tertukar. `barang` = isinya disebut."""
+    kolom = [_col(k, label) for k, label in (("pesanan", "Kiriman" if barang else "Pesanan"), *((("barang", "Barang"),) if barang else ()), ("tujuan", "Kirim ke"), ("penerima", "Penerima"),
+                                             ("tanggal", "Tanggal"), ("kurir", "Kurir"))]
     return {"title": "Tujuan kiriman", "columns": kolom, "items": [
-        {"pesanan": " · ".join(x for x in (k.get("order_number"), f"kiriman {k['kiriman_ke']}" if k.get("kiriman_ke") else "") if x),
+        {**({"barang": ", ".join(f"{b['product_name']} {fmt_num(b['qty'])} {b['unit']}".strip() for b in k.get("baris") or [])} if barang else {}),
+         "pesanan": " · ".join(x for x in (k.get("order_number"), f"kiriman {k['kiriman_ke']}" if k.get("kiriman_ke") else "") if x),
          "tujuan": "Diambil sendiri" if k["cara"] == "ambil" else k["alamat_tujuan"] or "Belum diisi",
          "penerima": k["penerima"] or ("-" if k["cara"] == "ambil" else "Belum diisi"), "tanggal": fmt_date(k["tanggal"]) or "Belum ditentukan",
          "kurir": k["kurir"] or ("-" if k["cara"] == "ambil" else "Belum ditentukan")} for k in kiriman]}
 
 
 # ── Surat Pengambilan Barang (Picking List) — dari sales_orders ──────────────
+async def _ambil_untuk(so, user):
+    from services.lingkup_gudang import lingkup_gudang
+    return {**so, "gudang_pembaca": await lingkup_gudang(user)}
+
+
 async def resolve_picking_list(doc, db):
     from services import saringan_gudang as sg
     from services.rencana_kirim import semua_tujuan
     info = await sg.info_kirim([doc.get("id")])
     kiriman = [{"order_number": doc.get("number", ""), **sg.tujuan_kiriman(info, doc.get("id"), k["rencana_id"])} for k in semua_tujuan(doc)] if info else []
-    rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id")}, "outbound")
-    rows = await _isi_roll_dicadangkan(db, doc.get("id"), rows)
-    items = [{"no": i, "sku": r["sku"], "desc": r["product_name"], "bin": r["bin_id"],
-              "roll": r["roll_no"], "lot": r["lot"], "qty": f"{fmt_num(r['qty'])} {r['unit']}"}
+    rows = await _baris_ambil(db, doc)
+    gudang = list(dict.fromkeys(r["warehouse_name"] for r in rows if r["warehouse_name"]))
+    beberapa = len(kiriman) > 1
+    # Nomor dibaca petugas di rak, jadi tidak patah di tengah. Yang luar biasa panjang tetap boleh patah; SKU dan lot utuh hanya selama kolomnya cukup.
+    lapang = len(gudang) < 2 and not beberapa
+
+    def utuh(kunci: str, rata: str, cukup: bool = True) -> str:
+        return f"{rata} utuh".strip() if cukup and all(len(str(r[kunci] or "")) <= 24 for r in rows) else rata
+    items = [{"no": i, "sku": r["sku"], "desc": r["product_name"], "gudang": r["warehouse_name"], "kiriman": r["kiriman"], "bin": r["bin_id"],
+              "roll": r["roll_no"], "lot": r["lot"], "qty": f"{fmt_num(r['qty'])} {r['unit']}", "ket": r["ket"]}
              for i, r in enumerate(rows, 1)]
-    wh = next((r["warehouse_name"] for r in rows if r["warehouse_name"]), "-")
+    wh = ", ".join(gudang) or "-"
     total = _sum_by_unit([(r["qty"], r["unit"]) for r in rows])
+    belum = [r for r in rows if r["ket"] not in (SUDAH_AMBIL, SUDAH_KIRIM)]
     return {
         "title": "Surat Pengambilan Barang", "number": doc.get("number"),
         "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
@@ -1099,11 +1163,13 @@ async def resolve_picking_list(doc, db):
                  {"label": "Gudang", "value": wh},
                  {"label": "Pelanggan", "value": doc.get("customer_name", "-")},
                  {"label": "Dicetak", "value": fmt_now()}],
-        "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Nama Barang"),
-                    _col("bin", "Lokasi Bin", "ctr"), _col("roll", "Roll ID", "ctr"),
-                    _col("lot", "Lot", "ctr"), _col("qty", "Qty Ambil", "num")],
+        "columns": [_col("no", "No", "num"), _col("sku", "SKU", utuh("sku", "", lapang)), _col("desc", "Nama Barang"),
+                    *([_col("gudang", "Gudang")] if len(gudang) > 1 else []), *([_col("kiriman", "Kiriman", "ctr")] if beberapa else []),
+                    _col("bin", "Lokasi Bin", "ctr"), _col("roll", "Roll ID", utuh("roll_no", "ctr")),
+                    _col("lot", "Lot", utuh("lot", "ctr", lapang)), _col("qty", "Qty Ambil", "num"), _col("ket", "Keterangan")],
         "items": items, "extra_tables": [tabel_kiriman(kiriman)] if kiriman else [],
         "totals": [{"label": "Jumlah Baris", "value": str(len(rows))},
+                   *([{"label": "Belum diambil", "value": f"{len(belum)} baris, {_sum_by_unit([(r['qty'], r['unit']) for r in belum])}"}] if belum and len(belum) < len(rows) else []),
                    {"label": "Total Kuantitas", "value": total, "strong": True}],
         "notes": (doc.get("picking_notes") or "Ambil sesuai lokasi bin & roll ID. Scan setiap roll saat pengambilan untuk validasi.") if items else "⚠ Belum ada alokasi pengambilan (outbound) untuk order ini. Konfirmasi & proses picking di gudang terlebih dahulu.",
         "signatures": [{"label": "Disiapkan", "role": "Picker Gudang", "name": ""},
@@ -1128,6 +1194,7 @@ def _unit_text(agg) -> str:
 
 
 async def resolve_delivery_note(doc, db):
+    kiriman = _kiriman_pesanan(doc)
     from services import shipment_load_service as sls
     oid = doc.get("id")
     loads = [ld for ld in await sls.loads_for_order(oid) if ld["status"] != "cancelled"]
@@ -1213,6 +1280,7 @@ async def resolve_delivery_note(doc, db):
                    {"label": "Diterima pelanggan", "value": _unit_text(_by_unit("diterima"))},
                    {"label": "Belum dikirim", "value": _unit_text(sisa), "strong": True}],
         "extra_tables": [
+            *([kiriman["tabel"]] if kiriman else []),
             {"title": "Per barang",
              "columns": [_col("nama", "Barang"), _col("kode", "Kode Brg"), _col("dipesan", "Dipesan", "num"),
                          _col("terkirim", "Terkirim", "num"), _col("diterima", "Diterima", "num"),
@@ -1287,18 +1355,66 @@ def _carrier_text(lg) -> str:
 _KIRIM_BALIK = {"return_back": "Kirim balik retur", "cutloss_return": "Kirim balik potongan"}
 
 
+async def _surat_siap(muatan_id: str):
+    """ALUR-KIRIM — surat jalan yang nomornya sudah ada tetapi belum berlaku: satu muatan pengiriman yang belum berangkat. Bentuknya disamakan
+    dengan perjalanannya, jadi pagar PT dan gudangnya sama."""
+    from db import db
+    from services.alamat_cetak import potret_alamat
+    from services.rencana_kirim import satu
+    p = await db.perjalanan_kirim.find_one({"muatan.id": muatan_id or "__none__"}, {"_id": 0, "timeline": 0, "photos": 0, "kode_ambil": 0})
+    m = next((m for m in (p or {}).get("muatan") or [] if m["id"] == muatan_id and m.get("surat")), None)
+    if not m:
+        return None
+    so = await db.sales_orders.find_one({"id": m["order_id"]}, {"_id": 0}) or {}
+    r = satu(so, m["rencana_id"]) if so else None
+    cust = await db.customers.find_one({"id": so.get("customer_id")}, {"_id": 0, "addresses": 1, "pic_name": 1, "phone": 1, "contacts": 1})
+    return {**p, "id": muatan_id, "entity_id": m["entity_id"], "entity_ids": [m["entity_id"]], "muatan": [m], "order_id": m["order_id"], "customer_id": so.get("customer_id"), "customer_name": m.get("customer_name", ""),
+            "ship_to": potret_alamat(r["alamat"], cust) if r and r["cara"] == "kirim" else {}, "cara": (r or {}).get("cara") or "kirim"}
+
+
+async def resolve_surat_siap(doc, db):
+    """Lembar yang sama dengan Surat Jalan, dari roll yang sekarang dipilih untuk truknya. Sudah berlaku → lembar surat jalannya sendiri."""
+    from services.perjalanan_service import sebut
+    m = doc["muatan"][0]
+    s = m["surat"]
+    sj = await db.shipments.find_one({"$or": [{"batch_id": s["batch_id"] or "__none__"}, {"id": {"$in": (m.get("surat_lama") or {}).get("shipment_ids") or []}}],
+                                      "status": {"$nin": ["cancelled", "void"]}}, {"_id": 0})
+    if sj:
+        return await resolve_shipment(sj, db)
+    ids = [x["roll_id"] for isi in (m.get("roll") or {}).values() for x in isi]
+    wh = await db.warehouses.find_one({"id": doc.get("warehouse_id")}, {"_id": 0, "name": 1}) or {}
+    per = {}
+    for r in await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "product_id": 1, "length_remaining": 1, "unit": 1, "lot": 1}).sort("roll_no", 1).to_list(None):
+        per.setdefault(r["product_id"], []).append(r)
+    if not per:
+        raise ValueError(f"{s['nomor']} belum berisi roll. Pilih dulu rollnya di pengirimannya.")
+    nama = {p["id"]: p for p in await db.products.find({"id": {"$in": list(per)}}, {"_id": 0, "id": 1, "name": 1, "sku": 1}).to_list(len(per))}
+    docs = [{"id": f"{s['batch_id']}:{pid}", "shipment_no": s["nomor"], "batch_id": s["batch_id"], "entity_id": m["entity_id"], "order_id": m["order_id"], "order_number": m["order_number"],
+             "customer_id": doc.get("customer_id"), "customer_name": doc.get("customer_name"), "warehouse_id": doc.get("warehouse_id"), "warehouse_name": wh.get("name", ""), "product_id": pid,
+             "product_name": (nama.get(pid) or {}).get("name", ""), "sku": (nama.get(pid) or {}).get("sku", ""), "qty": round(sum(float(r["length_remaining"]) for r in rs), 2), "unit": rs[0].get("unit") or "",
+             "qty_rolls": len(rs), "ship_to": doc.get("ship_to") or {}, "fulfillment_method": doc.get("cara"), "status": "disiapkan", "created_at": s.get("dibuat_pada") or doc.get("created_at"), "created_by": s.get("oleh") or "",
+             "rolls": [{"roll_id": r["id"], "lot": r.get("lot") or "", "length": float(r["length_remaining"]), "unit": r.get("unit") or ""} for r in rs]} for pid, rs in per.items()]
+    return await _surat_jalan(docs, db, pengangkut={"number": doc.get("number"), "carrier": sebut(doc), "driver_name": doc.get("driver_name"), "courier_name": doc.get("courier_name")},
+                              cetakan=int(s.get("cetakan") or 1))
+
+
 async def resolve_shipment(doc, db):
     from services import shipment_load_service as sls
-    docs = await sls.siblings(doc)
+    return await _surat_jalan(await sls.siblings(doc), db)
+
+
+async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
+    """Isi lembar surat jalan. `pengangkut` = belum berlaku: truknya dari pengirimannya, dan nomor urutnya yang berikutnya."""
+    from services import shipment_load_service as sls
     head = docs[0]
     # Kirim balik retur tidak punya pesanan sendiri (`order_id` ""), pesanannya ada di rujukan.
     so = await db.sales_orders.find_one({"id": head.get("order_id") or head.get("ref_order_id")}, {
         "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1}) or {}
     balik = _KIRIM_BALIK.get(head.get("kind") or "")
     so_no = so.get("number") or head.get("order_number") or head.get("ref_order_number") or "-"
-    seq = None if balik else await sls.seq_of(head)
+    seq = None if balik else await sls.nomor_berikut(head["order_id"]) if pengangkut else await sls.seq_of(head)
     pengiriman = f"{balik} · {head.get('return_number') or '-'}" if balik else f"Pengiriman ke-{seq} · {so_no}"
-    lg = (await sls.lg_info([head.get("logistics_id")])).get(head.get("logistics_id")) if head.get("logistics_id") else None
+    lg = pengangkut or ((await sls.lg_info([head.get("logistics_id")])).get(head.get("logistics_id")) if head.get("logistics_id") else None)
     rolls = await sls.roll_rows(docs)
     load = sls.summarize(docs, seq=seq, rolls=rolls)
     lama = list(dict.fromkeys(d["menggantikan"].get("shipment_no") or "-" for d in docs if d.get("menggantikan")))
@@ -1333,6 +1449,7 @@ async def resolve_shipment(doc, db):
                  # G4-A — surat jalan batal dan penggantinya saling menyebut
                  *([{"label": "Menggantikan", "value": ", ".join(lama)}] if lama else []),
                  *([{"label": "Status", "value": _tanda_sj_batal(docs)}] if _tanda_sj_batal(docs) else []),
+                 *([{"label": "Cetakan", "value": f"ke-{cetakan}, menggantikan cetakan sebelumnya"}] if cetakan > 1 else []),
                  {"label": "Dicetak", "value": fmt_now(seconds=True)}],
         "columns": _kolom_barang_sj(),
         "items": items,
@@ -2351,7 +2468,7 @@ KODE_TERSEMBUNYI_PELANGGAN = frozenset({"origin", "supplier", "grade"})
 #: daftar kemasan) termasuk SJ Barang Keluar Manual, rekap pengiriman, retur & nota kredit/denda, kwitansi, rencana bayar,
 #: pesanan khusus. Dokumen internal & ke pemasok (PO, GRN, bukti terima PO, transfer, picking, put-away, opname, SPK
 #: makloon, label roll) TIDAK di sini → mencetak kode lengkap.
-DOKUMEN_PELANGGAN = frozenset({"quotation", "sales_order", "invoice", "tax_invoice", "shipment", "manual_issue",
+DOKUMEN_PELANGGAN = frozenset({"quotation", "sales_order", "invoice", "tax_invoice", "shipment", "surat_jalan_siap", "manual_issue",
                                "delivery_note", "sales_return", "credit_note", "penalty", "ar_receipt", "payment_plan",
                                "special_order"})
 
@@ -2400,7 +2517,8 @@ DOC_REGISTRY = {
     "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count,
                         "aksi_lihat": "cycle_count", "untuk_pembaca": _opname_untuk},
     # ── GAP documents (ditambah 2026-07-21) ──────────────────────────────────
-    "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list},
+    "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list,
+                        "untuk_pembaca": _ambil_untuk},
     # G1-E (SJ-1) — "Daftar Kemasan" tingkat SO dicabut: daftar roll kini lampiran tiap Surat Jalan per muatan dan tabel
     # status roll di Rekap. "Surat Jalan Pengiriman" tingkat SO menjadi REKAP PENGIRIMAN (bukan SJ; tidak ditandatangani).
     # G1-fix (Z-I2, keputusan lead) — Rekap = dokumen PELACAKAN pesanan tanpa harga yang ditanyakan pelanggan ke sales:
@@ -2417,6 +2535,11 @@ DOC_REGISTRY = {
                                    "pengiriman_ke": _tok("Pengiriman ke-n", "Pengiriman"),
                                    "gudang_asal": _tok("Gudang asal", "Gudang Asal"),
                                    "ekspedisi": _tok("Kendaraan / ekspedisi pengangkut", "Kendaraan / Pengangkut")}},
+    # ALUR-KIRIM — surat jalan yang sudah bernomor sebelum truknya berangkat, dibawa sopir. Naskah dan kopnya dari templat Surat Jalan.
+    "surat_jalan_siap": {"label": "Surat Jalan (disiapkan)", "collection": "perjalanan_kirim", "module": "logistics", "esignable": False,
+                         "resolver": resolve_surat_siap, "sumber": _surat_siap, "template_of": "shipment",
+                         "tokens": {"no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"), "pengiriman_ke": _tok("Pengiriman ke-n", "Pengiriman"),
+                                    "gudang_asal": _tok("Gudang asal", "Gudang Asal"), "ekspedisi": _tok("Kendaraan / ekspedisi pengangkut", "Kendaraan / Pengangkut")}},
     # G1-E (SJ-2) — manifest satu kendaraan (nomor LG, semua SJ + roll), ditandatangani gudang & sopir.
     # ADAPTASI P1b — surat jalan + daftar kemasan Barang Keluar Manual (BKL). K-75 "bukan templat baru": `template_of` =
     # naskah/kop/tanda tangan dibaca dari templat Surat Jalan (`pdf_service.template_type`; tidak tampil & tidak bisa

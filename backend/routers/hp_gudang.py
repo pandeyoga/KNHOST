@@ -29,6 +29,7 @@ async def kartu_roll(request: Request, code: str = Query(..., min_length=1), rec
 
 @router.get("/wms/hp/ringkas")
 async def ringkas(request: Request) -> Dict[str, Any]:
-    """Jumlah pekerjaan yang menunggu per menu HP gudang (lencana tab dan menu Lainnya)."""
+    """Jumlah pekerjaan yang menunggu per menu HP gudang (lencana tab dan menu Lainnya). `di_transit` = akun ini hanya bekerja di gedung Transit."""
     actor = await require_permission(request, "wms", "view")
-    return {"jumlah": await svc.ringkas(actor, await entity_ctx(request))}
+    ctx = await entity_ctx(request)
+    return {"jumlah": await svc.ringkas(actor, ctx), "di_transit": await svc.bekerja_di_transit(ctx)}

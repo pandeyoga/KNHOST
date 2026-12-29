@@ -1,25 +1,15 @@
-"""WMS router: tasks, scanning, stage advance."""
-from typing import Any, Dict, List, Optional
+"""WMS router: daftar tugas gudang, cakupan lokasi, dan ambil alih tugas."""
+from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request, Response
 from pymongo import ReturnDocument
 from db import db
-from services import pintu_status
 from dependencies import has_permission, require_permission, audit
 from core_utils import now_iso, safe_doc
 from entity_scope import entity_ctx, resolve_work_scope, assert_entity_access
-from services.shipment_service import dispatch_task
 
 router = APIRouter(prefix="/api")
 
-FLOW_STAGES = {
-    "inbound": ["created", "in_transit", "receiving", "qc_check", "put_away", "done"],
-    "outbound": ["created", "picking", "packing", "staging", "dispatched"],
-    "transfer": ["created", "picking", "in_transit", "receiving", "done"],
-    "picking": ["created", "picking", "done"],
-}
-
-# KN-078-WMS-RESURRECTION (INV-STATE-01): status terminal WMS — advance/scan HARUS ditolak.
-# Mencakup 'completed' (dipakai flow inbound) selain terminal FLOW_STAGES (done/dispatched) + cancelled.
+# KN-078-WMS-RESURRECTION (INV-STATE-01): status terminal WMS — pindai dan ambil alih HARUS ditolak.
 TERMINAL_STATUSES = {"done", "dispatched", "completed", "cancelled"}
 
 
@@ -110,26 +100,6 @@ async def _perkaya(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return tasks
 
 
-@router.post("/wms/tasks/outbound-from-order/{order_id}")
-async def create_outbound_from_order(order_id: str, request: Request) -> List[Dict[str, Any]]:
-    actor = await require_permission(request, "wms", "create")
-    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    if not order:
-        raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    from entity_scope import guard_doc   # FIX-1 (G-SCOPE-01) — SO PT lain; G3-A — orang gudang lewat kaitan fisiknya
-    await guard_doc(request, "sales_orders", order, strict=False)
-    from services import fulfillment_status
-    # P2-B — pesanan lama yang terlanjur "Dikirim" padahal ada barang yang tidak pernah diminta diambil ikut bisa dilengkapi
-    if order["status"] not in ["confirmed", "partially_picked", "picked", "partially_shipped"] and not (
-            order["status"] == "shipped" and await fulfillment_status.kurang_tugas(order)):
-        raise HTTPException(status_code=409, detail="Tugas ambil hanya bisa dibuat untuk pesanan yang sudah dilepas ke gudang dan belum terkirim semua.")
-    # Sub-fase 1.8 — idempotent via service (cegah duplikasi dgn auto-create saat confirm); kuncinya di sana
-    created_tasks = await fulfillment_status.lahirkan_tugas(order_id, actor)
-    await audit(actor["name"], "outbound_tasks_created", "wms_task", order_id,
-                {"order_number": order["number"], "tasks_count": len(created_tasks)})
-    return created_tasks
-
-
 def _pt_lokasi(ctx: Any) -> List[str]:
     """T-41 — gudang adalah tempat, bukan milik satu PT: yang ditawarkan di bilah atas = gudang yang melayani salah satu PT penugasan
     akunnya, apa pun PT yang sedang dipilih (menggantikan M33). Gudang khusus PT di luar penugasannya tetap tidak ditawarkan; orang
@@ -182,77 +152,4 @@ async def takeover_task(task_id: str, payload: Dict[str, Any], request: Request)
                          "$push": {"takeover_log": entry}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     await audit(actor["name"], "wms_task_takeover", "wms_task", task_id, entry, reason=reason)
-    return safe_doc(updated)
-
-
-@router.post("/wms/tasks/{task_id}/advance")
-async def advance_task(task_id: str, request: Request, expected_status: Optional[str] = None) -> Dict[str, Any]:
-    """Maju satu tahap. `expected_status` (opsional, dikirim UI) = status yang DILIHAT pengguna;
-    bila sudah berubah (klik ganda / orang lain lebih dulu) → 409, bukan melompat dua tahap."""
-    actor = await require_permission(request, "wms", "update")
-    task = safe_doc(await db.wms_tasks.find_one({"id": task_id}, {"_id": 0}))
-    if task and expected_status and task.get("status") != expected_status:
-        raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",
-                            "message": f"Tugas sudah berstatus '{task.get('status')}' (Anda melihat '{expected_status}'). Muat ulang layar."})
-    if not task:
-        raise HTTPException(status_code=404, detail="Task tidak ditemukan")
-    assert_entity_access(task, "wms_tasks", await entity_ctx(request))  # S#074 IDOR
-    # GRN Fase 0.1 — tugas penerimaan hanya boleh maju lewat aksi penerimaan (scan/QC/complete);
-    # `advance` dulu bisa membawa put_away → completed TANPA posting stok/HPP/GL.
-    if task.get("flow_type") == "inbound":
-        raise HTTPException(status_code=409, detail={"code": "USE_RECEIVING_FLOW", "message": (
-            "Tugas penerimaan tidak bisa dimajukan manual. Gunakan alur penerimaan "
-            "(Terima → Selesai) agar stok, HPP, dan jurnal tercatat.")})
-    stages = task.get("stages", FLOW_STAGES.get(task["flow_type"], ["created", "done"]))
-    status = task["status"]
-    # KN-078-WMS-RESURRECTION (P2, INV-STATE-01): anti-resurrection.
-    # (1) Task terminal TIDAK boleh di-advance (cegah double-proses/double-receipt).
-    if status in TERMINAL_STATUSES:
-        raise HTTPException(status_code=409, detail=f"Task sudah terminal ('{status}') — tidak bisa di-advance.")
-    # (2) Status di luar alur (vocab mismatch) → JANGAN reset current_idx ke 0 (itu akar bug).
-    #     Tolak eksplisit; gunakan aksi alur yang sesuai (scan-receive/qc-decision/complete).
-    if status not in stages:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Status '{status}' di luar alur {task['flow_type']}; gunakan aksi alur yang sesuai (scan/QC/complete).")
-    current_idx = stages.index(status)
-    if current_idx >= len(stages) - 1:
-        raise HTTPException(status_code=409, detail="Task sudah di stage akhir")
-    next_stage = stages[current_idx + 1]
-    if task["flow_type"] == "outbound":   # BTP-3 (A2-4) — tahan selama permintaan batal/tutup sisa menunggu
-        from services import so_cancel_service
-        await so_cancel_service.assert_not_pending(task.get("order_id"))
-        from services import permintaan_perubahan_service as pps   # PP-27
-        await pps.tolak_bila_ditahan(task)
-        if next_stage == "staging":   # GQ-1 — area muat hanya untuk barang yang sudah lulus QC permintaan sales
-            from services import qc_pesanan
-            await qc_pesanan.pastikan_muat(task.get("order_id") or "", task.get("warehouse_id"), task.get("rencana_id") or "", task_id)
-    update_data = {"status": next_stage, "updated_at": now_iso()}
-    # Sub-fase 1.8 — outbound mencapai 'dispatched': delegasi ke shipment_service
-    # (SSOT-safe: roll committed→in_transit_sales + catat shipment, BUKAN $inc balance).
-    if next_stage == "dispatched" and task["flow_type"] == "outbound":
-        from services import loading_check_service as _lc   # pagar sama dengan jalur dispatch utama (QC & loading)
-        from services import terbit_sj   # G4-A — kiriman yang sudah masuk perjalanan terbit sekaligus, bukan per barang
-        await terbit_sj.tolak_per_tugas(task)
-        await _lc.dispatch_guard(task.get("order_id"), task.get("warehouse_id"), task.get("rencana_id") or "", task_id)
-        updated_task, shipment = await dispatch_task(task, None, actor["name"], cek_muat=True)
-        await audit(actor["name"], "wms_task_advanced", "wms_task", task_id,
-                    {"status": updated_task["status"], "shipment_no": shipment["shipment_no"]})
-        return updated_task
-    # Sesi 13 — CAS: status harus masih sama seperti saat dibaca; klik ganda → 409.
-    from services.kunci_pesanan import kunci_pesanan   # G6-B — menunggu koreksi pesanan yang sedang ditulis
-    async with kunci_pesanan((task.get("order_id") or "") if task["flow_type"] == "outbound" else "", "tugas gudang"):
-        if task["flow_type"] == "outbound":   # VP-3 — versi yang tokonya tidak (jadi) setuju tidak ikut disiapkan
-            from services import versi_warna
-            await versi_warna.pastikan_kirim(task.get("order_id") or "", [task.get("product_id")], ambil=True)
-        updated = await pintu_status.ambil("wms_tasks",
-            {"id": task_id, "status": status}, {"$set": update_data}, aktor=actor
-        )
-    if not updated:
-        raise HTTPException(status_code=409, detail={"code": "STATE_CHANGED",
-                            "message": f"Tugas sudah berubah dari '{status}' (aksi lain masuk lebih dulu). Muat ulang layar."})
-    if task["flow_type"] == "outbound" and task.get("order_id"):   # G6-B — barangnya mulai disiapkan
-        from services import permintaan_perubahan_service as pps
-        await pps.tutup_yang_mustahil(task["order_id"])
-    await audit(actor["name"], "wms_task_advanced", "wms_task", task_id, {"status": next_stage})
     return safe_doc(updated)

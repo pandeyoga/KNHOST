@@ -59,7 +59,7 @@ async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
             label = "Stok sendiri CUKUP — alokasikan langsung dari gudang."
             steps = ["Alokasikan roll ke SO (layar Alokasi/Pegging)",
                      "Picking per gudang → gate-out → staging transit",
-                     "Final Loading Check → dispatch + Surat Jalan"]
+                     "Cek muat → surat jalan"]
         elif others and others[0]["available_qty"] >= qty - own_total:
             rec, scen = "interco", "S4"
             src = others[0]
@@ -68,7 +68,7 @@ async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
                      f"{', ada kontrak internal' if src['contract'] else ', TANPA kontrak internal — harga perlu override'}).")
             steps = [f"Buat DRAFT Interco: {src['entity_name']} → {ent_names.get(buyer, buyer)}",
                      "Konfirmasi → ship → receive (kepemilikan pindah, jurnal kembar otomatis)",
-                     "Alokasikan ke SO → picking → loading check → kirim"]
+                     "Alokasikan ke SO → picking → cek muat → kirim"]
             needs_interco.setdefault(src["entity_id"], []).append(
                 {"product_id": pid, "quantity": round(qty - own_total, 2)})
         else:
@@ -78,7 +78,7 @@ async def analyze(so_id: str, scope_ids: List[str]) -> Dict[str, Any]:
                      "(barang tiba di transit langsung disiapkan kirim, tidak di-putaway).")
             steps = ["Buat DRAFT PR (1-klik di bawah) → approve → PO",
                      "Terima barang di Gudang Transit → print tag → verifikasi",
-                     "Set routing CROSS-DOCK → staging → loading check → kirim"]
+                     "Set routing CROSS-DOCK → staging → cek muat → kirim"]
             needs_procurement.append({"product_id": pid, "sku": it.get("sku", ""),
                                       "product_name": it.get("product_name", ""),
                                       "quantity": round(qty - own_total, 2), "unit": unit})

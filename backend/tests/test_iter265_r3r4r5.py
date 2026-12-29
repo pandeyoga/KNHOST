@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_muatan, kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from dotenv import dotenv_values
 from pymongo import MongoClient
 import spk_retur_uji
@@ -377,9 +378,9 @@ class TestR4LoadingCheck:
         lc = (STATE.get("lc_initial") or {}).get("last_result")
         if not lc or lc.get("result") == "clean":
             pytest.skip("hasil terakhir bersih/kosong — blokir diuji di test_04")
-        r = api.post(f"{BASE}/api/outbound/tasks/{STATE['lc_task']}/dispatch", timeout=60)
+        r = kirim_tugas(MDB, f"{BASE}/api", dict(api.headers), STATE["lc_task"])
         assert r.status_code == 400, f"harus 400, dapat {r.status_code} {r.text[:300]}"
-        assert "Loading Check" in r.json()["detail"], r.json()
+        assert "cek muat" in r.json()["detail"].lower(), r.json()
 
     def test_02_start_session(self, api):
         r = api.post(f"{BASE}/api/outbound/so/{STATE['lc_so']}/loading-check/start", timeout=60)
@@ -393,19 +394,21 @@ class TestR4LoadingCheck:
         assert again.status_code == 200 and again.json()["id"] == sess["id"]
 
     def test_03_dispatch_diblokir_sesi_terbuka(self, api):
-        r = api.post(f"{BASE}/api/outbound/tasks/{STATE['lc_task']}/dispatch", timeout=60)
+        r = kirim_tugas(MDB, f"{BASE}/api", dict(api.headers), STATE["lc_task"])
         assert r.status_code == 400, r.text[:300]
         assert "berjalan" in r.json()["detail"].lower(), r.json()
 
     def test_04_complete_tanpa_scan_with_issues_dan_dispatch_diblokir(self, api):
+        # PP-03 (PG-986): "Selesai" tanpa satu bacaan pun kini = batal; satu bacaan asing membuatnya tetap dinilai
+        api.post(f"{BASE}/api/outbound/loading-check/{STATE['sess_id']}/scan", json={"epcs": ["E2ASING0000000000000265"]}, timeout=60)
         r = api.post(f"{BASE}/api/outbound/loading-check/{STATE['sess_id']}/complete", timeout=60)
         assert r.status_code == 200, r.text[:300]
         sess = r.json()
         assert sess["result"] == "with_issues", sess
         assert sess["missing"], "missing harus terisi"
-        d = api.post(f"{BASE}/api/outbound/tasks/{STATE['lc_task']}/dispatch", timeout=60)
+        d = kirim_tugas(MDB, f"{BASE}/api", dict(api.headers), STATE["lc_task"])
         assert d.status_code == 400, d.text[:300]
-        assert "TIDAK BERSIH" in d.json()["detail"], d.json()
+        assert "Cek muat belum cocok" in d.json()["detail"], d.json()
         r2 = api.post(f"{BASE}/api/outbound/loading-check/{STATE['sess_id']}/complete", timeout=60)
         assert r2.status_code == 400, r2.text[:200]
 
@@ -450,16 +453,16 @@ class TestR4LoadingCheck:
                 pytest.skip("tidak ada roll utuh pesanan ini yang muat di sisa tugas (data demo)")
             p = api.post(f"{BASE}/api/outbound/tasks/{tid}/scan-pick", params={"roll_id": roll["roll_no"]}, timeout=60)
             assert p.status_code == 200, f"scan-pick gagal: {p.status_code} {p.text[:300]}"
-        d = api.post(f"{BASE}/api/outbound/tasks/{tid}/dispatch", timeout=60)
+        d = kirim_muatan(f"{BASE}/api", dict(api.headers), task["order_id"], task["warehouse_id"])
         if d.status_code == 409 and "Roll commit" in d.text:
             pytest.skip("gerbang loading check TERBUKA (bukan 400 Loading Check) tetapi SO ini "
                         "tidak punya roll committed di data demo — batas SSOT lain, bukan R4: "
                         + d.text[:160])
         assert d.status_code == 200, f"dispatch harus berhasil: {d.status_code} {d.text[:400]}"
         body = d.json()
-        assert body["shipment"]["shipment_no"], body
-        assert body["shipment"]["qty"] > 0
-        STATE["shipment_no"] = body["shipment"]["shipment_no"]
+        assert body["shipment_no"], body
+        assert body["qty"] > 0
+        STATE["shipment_no"] = body["shipment_no"]
 
     def test_07_start_untuk_so_bogus_404(self, api):
         r = api.post(f"{BASE}/api/outbound/so/so_bogus999/loading-check/start", timeout=60)

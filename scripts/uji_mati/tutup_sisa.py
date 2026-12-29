@@ -56,15 +56,13 @@ def siap():
     post(f"/outbound/tasks/{t['id']}/release", {})
     rolls = list(mdb.inventory_rolls.find({"reserved_ref.id": oid}).sort("id", 1))
     [wajib(pindai(t, r), "ambil") for r in rolls[:2]]
-    lewati_cek_muat(oid)
-    wajib(post(f"/outbound/tasks/{t['id']}/dispatch", {}), "kirim")
+    terbit(oid)
     if JENIS == "koreksi":
         a = wajib(post(f"/sales-orders/{oid}/changes", {"lines": [{"product_id": merah, "price": 9000}], "note": "uji titik mati"}), "harga")
         if a["status"] == "pending_approval":
             wajib(post(f"/amendments/{a['id']}/decision", {"action": "approve", "note": "uji titik mati"}, u="manager"), "setuju")
         assert mdb.credit_notes.find_one({"order_id": oid, "source": "amendment"}), "harganya tidak dikoreksi lewat nota"
     wajib(pindai(t, rolls[2]), "ambil lagi")
-    lewati_cek_muat(oid)
     assert mdb.sales_orders.find_one({"id": oid})["status"] == "partially_shipped"
     return {"so": oid, "kain": {"merah": merah}, "roll": [r["id"] for r in rolls], "cus": c["id"], "tugas": t["id"]}
 
@@ -126,7 +124,12 @@ def balap(n):
     global JENIS
     JENIS, buruk, dua = "koreksi", 0, [Server(), Server()]
     tok("admin")
-    lawan = {"kirim": lambda c: (f"/outbound/tasks/{c['tugas']}/dispatch", {}, None),
+    def kirim_sisa(c):
+        """Roll ketiga sudah diambil: pengirimannya dibuat dulu, yang beradu dengan tutup sisa tombol Berangkat-nya."""
+        ke_tempat_muat(c["so"])
+        p = izinkan(buat_pengiriman(siap_dimuat(c["so"])))
+        return f"/logistics/perjalanan/{p['id']}/berangkat", {"tahap": "berangkat"}, None
+    lawan = {"kirim": kirim_sisa,
              "pindai-ambil": lambda c: (f"/outbound/tasks/{c['tugas']}/scan-pick", {}, {"roll_id": mdb.inventory_rolls.find_one({"id": c["roll"][3]})["roll_no"]}),
              "tutup sisa": lambda c: (*aksi(c)[1:3], None)}
     for nama, isi in lawan.items():

@@ -7,7 +7,7 @@ Titik mati tiap tulisan: `scripts/uji_mati/koreksi_pesanan.py sebagian|roll|kiri
 """
 import requests
 
-from tests.test_bp_C5_syarat_kirim_mongo import BASE, DB, ENT, W, _bersama, _kini, _post, _so, _tugas, _uid, u  # noqa: F401
+from tests.test_bp_C5_syarat_kirim_mongo import BASE, DB, ENT, W, _bersama, _kini, _post, _so, _truk, _tugas, _uid, u  # noqa: F401
 
 JEDA = (-250, -80, -20, 0, 20, 80, 250)
 
@@ -205,18 +205,14 @@ def test_dikirim_lawan_disetujui(u):  # noqa: F811
         oid, a, b = _pesan(u)
         for _ in range(2):
             assert _pindai(u, oid, a).status_code == 200
-        r = _post(u["mgr"], f"/outbound/so/{oid}/loading-check/override", {"reason": "uji tanpa tag dicek manual"})
-        assert r.status_code == 200, r.text
+        berangkat = _truk(u, oid)
         amd = _ajukan(u, oid, b, 50).json()["id"]
-        t = next(x for x in _tugas(oid) if x["product_id"] == a)
-        d, r = _bersama(jeda, lambda: _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch"), lambda: _putus(u, amd))
+        d, r = _bersama(jeda, berangkat, lambda: _putus(u, amd))
         assert d.status_code == 200 and r.status_code == 200, (jeda, d.text[:200], r.text[:200])
         so = _so(oid)
         assert so["status"] == "partially_shipped" and _jumlah(so, b) == 50, (jeda, so["status"])
         assert _pindai(u, oid, b).status_code == 200
-        _post(u["mgr"], f"/outbound/so/{oid}/loading-check/override", {"reason": "uji tanpa tag dicek manual"})
-        t = next(x for x in _tugas(oid) if x["product_id"] == b)
-        assert _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch").status_code == 200, jeda
+        assert _truk(u, oid)().status_code == 200, jeda
         so = _so(oid)
         sj = [s["id"] for s in DB.shipments.find({"order_id": oid})]
         buku = sum(j["total_debit"] for j in DB.journal_entries.find({"source_type": "shipment_revenue", "source_id": {"$in": sj}, "status": {"$ne": "void"}}))

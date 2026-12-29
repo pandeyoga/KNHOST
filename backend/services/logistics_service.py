@@ -193,7 +193,7 @@ def _validate_mode_fields(doc: Dict[str, Any]) -> None:
             raise ValueError("ETA harus berformat tanggal YYYY-MM-DD.")
 
 
-def _gen_pickup_code() -> str:
+def gen_pickup_code() -> str:
     return "".join(secrets.choice(PICKUP_ALPHABET) for _ in range(6))
 
 
@@ -274,7 +274,7 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
                     "shipment_nos": list(dict.fromkeys(s.get("shipment_no", "") for s in ships
                                                        if s.get("order_id") == o))} for o in order_ids]
     multi = len(order_ids) > 1
-    pickup_order = True in ambil
+    pickup_order = True in ambil or bool(payload.get("perjalanan_id") and payload.get("mode") == "self_pickup")      # ALUR-KIRIM — termasuk kurir yang dikirim pelanggan
     mode = (payload.get("mode") or "expedition").strip()
     if mode not in MODES:
         raise ValueError(f"Mode harus salah satu: {', '.join(MODES)}.")
@@ -330,7 +330,7 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
             dict.fromkeys(o["destination"] for o in orders_meta if o["destination"]))).strip(),
         "receiver_phone": (payload.get("receiver_phone") or contact["receiver_phone"]).strip(),
         "receiver_name_hint": contact["receiver_name_hint"],
-        "pickup_code": _gen_pickup_code() if is_pickup else "",
+        "pickup_code": (str(payload.get("pickup_code") or "") or gen_pickup_code()) if is_pickup else "",      # kodenya sudah dipegang pelanggan sejak pengirimannya dibuat
         "pickup_date": tgl_ambil if is_pickup else "",
         "pickup_attempts": 0,
         "notes": (payload.get("notes") or "").strip(),
@@ -720,7 +720,7 @@ async def delete_position(delivery_id: str, pos_id: str, actor_name: str) -> Dic
     return {"id": pos_id, "deleted": True}
 
 
-async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
+async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str, *, dinilai: bool = False) -> Dict[str, Any]:
     doc = await _get(delivery_id)
     cur, to = doc.get("status"), (payload.get("to") or "").strip()
     is_pickup = doc.get("mode") == "self_pickup"
@@ -735,16 +735,17 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
     upd: Dict[str, Any] = {"status": to, "updated_at": now_iso()}
     note = (payload.get("note") or "").strip()
     if to == "loaded":
-        if not any(p.get("kind") == "load" for p in photos):
+        if not dinilai and not any(p.get("kind") == "load" for p in photos):      # `dinilai` = satu truk, sudah diperiksa `perjalanan_service` sebelum suratnya berlaku
             raise ValueError("Wajib unggah FOTO MUAT (barang naik kendaraan) sebelum menandai Dimuat.")
         upd["loaded_at"] = now_iso()
     elif to == "in_transit":
-        if doc.get("mode") == "expedition" and not doc.get("tracking_no"):
+        if doc.get("mode") == "expedition" and not doc.get("tracking_no") and not doc.get("perjalanan_id"):      # resi pengiriman boleh menyusul
             raise ValueError("Isi NOMOR RESI ekspedisi sebelum berangkat.")
         if doc.get("mode") == "own_fleet" and not (doc.get("vehicle_plate") and doc.get("driver_name")):
             raise ValueError("Pilih kendaraan dan sopirnya dulu sebelum berangkat.")
         from services import roll_ditolak_pesanan   # PP-06 (PG-911) — roll yang ditahan tidak ikut jalan
-        await roll_ditolak_pesanan.periksa_berangkat(doc.get("shipment_ids") or [])
+        if not dinilai:
+            await roll_ditolak_pesanan.periksa_berangkat(doc.get("shipment_ids") or [])
         upd["departed_at"] = now_iso()
     elif to == "delivered":
         # L-4 — satu pesan lengkap: sebut SEMUA yang kurang.
@@ -783,7 +784,7 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
     berangkat = to == "in_transit" and doc.get("mode") == "own_fleet"
     armada_ = {k: doc.get(k) for k in ("vehicle_id", "driver_user_id")} if berangkat else {}
     async with kendaraan_service.pegang_armada(**armada_):
-        if berangkat:
+        if berangkat and not dinilai:
             pj = doc.get("perjalanan_id") or ""
             if doc.get("vehicle_id"):
                 await kendaraan_service.boleh_dipakai(doc["vehicle_id"], pj, "" if pj else doc.get("entity_id", ""), kecuali=delivery_id)
@@ -804,7 +805,7 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
         await fleet.mark_on_trip(doc.get("vehicle_id", ""), pj or delivery_id)
     elif to in ("delivered", "failed", "completed", "prepared") and not (pj and await perjalanan_service.masih_di_jalan(pj)):
         await fleet.release(pj or delivery_id)
-    if pj and to in ("delivered", "failed", "completed"):
+    if pj and to in ("in_transit", "delivered", "failed", "completed"):
         await perjalanan_service.segarkan(pj)
     if to in ("delivered", "failed"):
         await _notify_sales(doc, to, note, actor_name)
@@ -926,7 +927,7 @@ async def ikut_rencana(delivery_id: str, shipment_ids: List[str], r: Dict[str, A
                     # truknya sudah jalan: siapa yang mengangkut tetap tercatat untuk ongkirnya (`ongkir_service.sumber`)
                     **({"angkut_gagal": {k: doc.get(k) or "" for k in ("mode", "vehicle_plate", "courier_name", "ekspedisi_id", "tracking_no")}}
                        if doc.get("departed_at") and not dulu else {}),
-                    **({} if dulu else {"pickup_code": _gen_pickup_code(), "pickup_attempts": 0}),
+                    **({} if dulu else {"pickup_code": gen_pickup_code(), "pickup_attempts": 0}),
                     **{k: "" for k in ("vehicle_id", "vehicle_plate", "driver_name", "driver_user_id", "courier_name", "ekspedisi_id",
                                        "service_level", "tracking_no", "perjalanan_id")}})
     else:

@@ -4,7 +4,8 @@
  * Isi: nomor daftar, status (progres sesi C5 saat dicek), target & batas toleransi, qty yang AKAN dikirim (hasil cek
  * bila sudah dicek), hasil cek muat (bersih/tidak, roll yang harus dikembalikan, roll yang tidak dimuat), dan
  * persetujuan selisih. Tombol menurut status dan izin (`can(perms, "makloon_order", …)`):
- * kirim sesuai cek muat / sesuai daftar, Setujui selisih, Batalkan cek muat, Ubah daftar, Batalkan daftar.
+ * kirim sesuai cek muat / sesuai daftar, Setujui selisih, Batalkan cek muat, Ubah daftar, Batalkan daftar. Gudang yang wajib cek muat:
+ * pemegang izin `wms.approve` bisa mengizinkan bahan yang belum bertag berangkat tanpa cek, sama dengan pesanan (PP-03).
  *
  * Setiap aksi membawa `rev` yang ditampilkan (bila server menerimanya). Galat 404/409 = keadaan di server sudah lain →
  * daftar dan SPK dimuat ulang supaya pengguna melihat keadaan nyata, bukan hanya pesan galat.
@@ -17,7 +18,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { can } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatDateTime, formatQty } from "../../../utils/formatters";
-import { approveIssuePlan, cancelIssueCheck, cancelIssuePlan, issueFromPlan } from "./makloonApi";
+import { approveIssuePlan, cancelIssueCheck, cancelIssuePlan, issueFromPlan, izinkanTanpaCek } from "./makloonApi";
 import {
   LABEL_HASIL_CEK, LABEL_STATUS_TOLERANSI, NADA_STATUS_DAFTAR, labelStatusDaftar, perluMuatUlang, teksSelisih,
   teksTarget,
@@ -47,6 +48,7 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
   const intent = useIntentKey("mkoplan");
   const canIssue = can(perms, "makloon_order", "issue");
   const canApprove = can(perms, "makloon_order", "approve_issue_deviation");
+  const bolehIzin = can(perms, "wms", "approve");
 
   const st = plan.status;
   const aktif = AKTIF.includes(st);
@@ -56,13 +58,15 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
   const cekTidakSah = alasanCekTidakSah(cek);
   const butuhSetuju = Boolean(plan.perlu_persetujuan);
   const bisaDikirim = st === "draft" || st === "checked";
-  const bolehKirim = canIssue && bisaDikirim && !cekTidakSah && (!butuhSetuju || canApprove);
+  const bolehKirim = canIssue && bisaDikirim && !cekTidakSah && !plan.wajib_cek && (!butuhSetuju || canApprove);
+  const tampilIzin = bolehIzin && (Boolean(plan.wajib_cek) || Boolean(cekTidakSah) || (cek?.tidak_dimuat || []).some((t) => t.alasan === "tanpa_tag"));
   const tampilSetujui = canApprove && butuhSetuju && bisaDikirim && !cekTidakSah;
   const [nadaSt, ikonSt] = NADA_STATUS_DAFTAR[st] || ["neutral", "circle"];
   const qtyKirim = `${kirim.roll_count} roll · ${formatQty(kirim.qty)} ${unit}`;
 
   let petunjuk = "";
-  if (st === "draft") petunjuk = `Cek muat di handheld: Keluar · Makloon › ${plan.nomor}. Bisa juga dikirim tanpa cek muat.`;
+  if (st === "draft") petunjuk = plan.wajib_cek ? `Gudang ini mewajibkan cek muat. Cek di handheld: Keluar · Makloon › ${plan.nomor}.${bolehIzin ? "" : " Rollnya belum bertag? Minta izin Kepala Gudang."}`
+    : plan.izin_muat ? "" : `Cek muat di handheld: Keluar · Makloon › ${plan.nomor}. Bisa juga dikirim tanpa cek muat.`;
   if (st === "loading") petunjuk = "Cek muat sedang berjalan di handheld — selesaikan di handheld atau batalkan cek muat.";
   if (cekTidakSah) petunjuk = cekTidakSah;
   else if (bisaDikirim && butuhSetuju && !canApprove) {
@@ -85,6 +89,10 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
           + `${formatQty(plan.bawah)}–${formatQty(plan.atas)} ${unit} (${formatQty(plan.toleransi_pct)}%). `
           + "Persetujuan berlaku untuk roll dan jumlah ini saja.",
         confirmLabel: "Setujui selisih", withReason: true, reasonLabel: "Alasan menyetujui selisih" };
+    }
+    if (aksi === "izin") {
+      return { ...dasar, title: "Izinkan kirim tanpa cek muat?", message: `Izin ini hanya untuk ${plan.roll_count} roll di daftar ${plan.nomor || "ini"}. Daftar yang diubah sesudahnya perlu izin baru.`,
+        confirmLabel: "Izinkan", withReason: true, reasonLabel: "Kenapa tanpa cek muat?" };
     }
     if (aksi === "batal") {
       return { ...dasar, title: `Batalkan daftar kirim ${plan.nomor || ""}?`,
@@ -109,6 +117,7 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
         const body = { alasan_selisih: alasan || "", rev };
         d = await intent.send({ mkoId, seq, ...body }, (k) => issueFromPlan(mkoId, seq, body, k));
       } else if (aksi === "setujui") d = await approveIssuePlan(mkoId, seq, alasan, rev);
+      else if (aksi === "izin") d = await izinkanTanpaCek(mkoId, seq, alasan, rev);
       else if (aksi === "batal") d = await cancelIssuePlan(mkoId, seq, alasan);
       else if (aksi === "batal_cek") d = await cancelIssueCheck(mkoId, seq, alasan);
       tutup();
@@ -181,6 +190,9 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
           Selisih disetujui {ap.by || "—"}{ap.at ? ` · ${formatDateTime(ap.at)}` : ""}{ap.alasan ? ` — ${ap.alasan}` : ""}
         </p>
       )}
+      {plan.izin_muat && aktif && (
+        <p className="mt-1.5 text-kn-success-text" data-testid="mko-dk-izin-muat">Boleh dikirim tanpa cek muat, diizinkan {plan.izin_muat.by}: {plan.izin_muat.alasan}</p>
+      )}
       {st === "issued" && (
         <p className="mt-1.5" data-testid="mko-dk-terkirim">
           Terkirim {formatQty(plan.issued?.qty)} {unit}{plan.issued?.by ? ` oleh ${plan.issued.by}` : ""}.
@@ -191,8 +203,8 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
           Daftar dibatalkan{plan.cancel?.alasan ? `: ${plan.cancel.alasan}` : ""}.
         </p>
       )}
-      {aktif && canIssue && petunjuk && <p className="mt-1.5 text-kn-text-2" data-testid="mko-dk-petunjuk">{petunjuk}</p>}
-      {aktif && (canIssue || tampilSetujui) && (
+      {aktif && (canIssue || bolehIzin) && petunjuk && <p className="mt-1.5 text-kn-text-2" data-testid="mko-dk-petunjuk">{petunjuk}</p>}
+      {aktif && (canIssue || tampilSetujui || tampilIzin) && (
         <div className="mt-2 flex flex-wrap gap-2">
           {canIssue && bisaDikirim && (
             <button type="button" className="primary-button btn-sm" data-testid="mko-dk-kirim-plan" disabled={!bolehKirim}
@@ -203,6 +215,10 @@ export default function MkoDaftarKirimPanel({ mkoId, seq, plan, perms, onEdit, o
           {tampilSetujui && (
             <button type="button" className="secondary-button btn-sm" data-testid="mko-dk-setujui"
               onClick={() => buka("setujui")}><ShieldCheck size={12} /> Setujui selisih</button>
+          )}
+          {tampilIzin && (
+            <button type="button" className="secondary-button btn-sm" data-testid="mko-dk-izinkan"
+              onClick={() => buka("izin")}><ShieldCheck size={12} /> Izinkan tanpa cek muat</button>
           )}
           {canIssue && st === "loading" && (
             <button type="button" className="secondary-button btn-sm" data-testid="mko-dk-batal-cek"

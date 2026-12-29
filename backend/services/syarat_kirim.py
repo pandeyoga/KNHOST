@@ -17,7 +17,8 @@ PEMANGGILNYA
   tahan_tugas       `fulfillment_status.create_outbound_tasks_for_order`: tugas susulan pesanan yang sudah di gudang (sisa pesanan,
                     koreksi, pecah kiriman, roll pindah gudang)
   pastikan_tugas    `fulfillment_status.lahirkan_tugas`: tombol "Buat tugas ambil" dan kelanjutan yang tertahan
-  pastikan_kirim    `loading_check_service.dispatch_guard`, lalu sekali lagi di dalam kunci pesanan oleh penerbit surat jalan
+  pastikan_kirim    `perjalanan_service` saat barangnya dimuat ke pengiriman, dan `loading_check_service.dispatch_guard` di dalam kunci
+                    pesanan saat Berangkat, Diserahkan ke kurir, atau Serahkan
 
 TANDANYA di pesanan. Belum masuk gudang: `pay_hold` dan `credit_hold` yang sudah ada. Barangnya sudah dipesan tetapi tugasnya belum
 lahir: `tugas_tertahan = {sejak, sebab[], alokasi[], lengkap}`. Syaratnya terpenuhi (uang masuk, izin): tandanya diganti `lepas_lanjut` dalam
@@ -373,9 +374,11 @@ async def pastikan_kirim(order_id: Optional[str]) -> None:
     if not sebab:
         return
     kode = [s["kode"] for s in sebab]
-    if kode[0] != KREDIT:   # nominalnya disamarkan `redaksi_respons` bagi yang bekerja per gudang
+    if kode[0] == CONTOH:
         raise Tertahan(kode, sebab[0]["pesan"])
-    raise Tertahan(kode, f"Pesanan {order.get('number') or order['id']} ditahan kredit. {untuk_gudang(sebab[0]['order'], kode)['kalimat']}")
+    # kalimatnya sama dengan yang tampil di Siap dimuat; rincian pembayarannya dibaca di pesanannya
+    kalimat = untuk_gudang(sebab[-1]["order"], kode)["kalimat"]
+    raise Tertahan(kode, kalimat if kode[0] != KREDIT else f"Pesanan {order.get('number') or order['id']} ditahan kredit. {kalimat}")
 
 
 # ── begitu syaratnya terpenuhi ──────────────────────────────────────────────────────────────────────────────────────

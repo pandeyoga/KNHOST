@@ -70,13 +70,12 @@ def _set_cfg(s, key, value):
     assert r.status_code == 200, r.text
 
 
-# 0.1 ─ advance menolak tugas inbound
+# 0.1 ─ tugas inbound tidak bisa dimajukan tanpa penerimaan: pintunya sudah ditutup
 @pytest.mark.parametrize("status", ["qc_check", "put_away"])
 def test_advance_rejects_inbound(admin, synth_task, mdb, status):
     tid = synth_task(status=status)
     r = admin.post(f"{BASE}/wms/tasks/{tid}/advance", timeout=30)
-    assert r.status_code == 409, r.text
-    assert r.json()["detail"]["code"] == "USE_RECEIVING_FLOW"
+    assert r.status_code == 410, r.text
     assert mdb.wms_tasks.find_one({"id": tid})["status"] == status
 
 

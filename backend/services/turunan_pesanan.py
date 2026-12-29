@@ -2,7 +2,7 @@
 
 Satu daftar untuk semua yang mematikan pesanan (batal, kedaluwarsa, tutup sisa) dan untuk pemeriksa data
 (`scripts/verify_data_integrity.py`, INV-TURUN-01). Tugas ambil dan roll tetap milik `outbound_task_state` dan
-`roll_service`; di sini hanya SPK QC pesanan dan sesi cek muat, yang dulu tertinggal di antrean gudang.
+`roll_service`; di sini SPK QC pesanan dan sesi cek muat, yang dulu tertinggal di antrean gudang, dan pengiriman yang belum berangkat.
 """
 from __future__ import annotations
 
@@ -52,4 +52,9 @@ async def tutup(order_id: str, aktor: Dict[str, Any], alasan: str) -> Dict[str, 
             out[kol] = await kerja(order_id, saring, aktor, alasan)
         except Exception as exc:  # noqa: BLE001 — lihat docstring
             logger.error("Turunan %s dari pesanan %s belum tertutup: %s", kol, order_id, exc)
+    try:      # ALUR-KIRIM — pengiriman yang belum berangkat: kirimannya keluar dan nomor suratnya batal
+        from services import perjalanan_service
+        out["perjalanan_kirim"] = await perjalanan_service.keluarkan_pesanan(order_id, aktor, alasan)
+    except Exception as exc:  # noqa: BLE001 — lihat docstring
+        logger.error("Pengiriman pesanan %s belum dikeluarkan: %s", order_id, exc)
     return out

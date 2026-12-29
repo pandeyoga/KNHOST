@@ -26,16 +26,19 @@ const MASUK = [
   { id: "t_qc", flow_type: "inbound", status: "qc_pending", product_name: "Katun QC", expected_qty: 10, received_qty: 10, unit: "yard" },
   { id: "t_nanti", flow_type: "inbound", status: "waiting_goods", product_name: "Voile", expected_qty: 90, received_qty: 0, unit: "yard", tanggal_datang: "2026-12-30" },
   { id: "t_terima", flow_type: "inbound", status: "waiting_goods", product_name: "Rayon", po_number: "PO-51", expected_qty: 240, received_qty: 0, unit: "yard", tanggal_datang: "2026-12-20" }];
-const KELUAR = [{ id: "k1", flow_type: "outbound", status: "created", order_id: "so1", order_number: "SO-107", product_name: "Denim", quantity: 100, picked_qty: 0, unit: "yard", warehouse_id: "w1" }];
-const ROLLS = [{ id: "r1", roll_no: "RL-1", length_remaining: 50, unit: "yard", bin_code: "A-02", picked: false }, { id: "r2", roll_no: "RL-2", length_remaining: 50, unit: "yard", bin_code: "A-01", picked: false }];
+const PL = { order_id: "so1", rencana_id: "rk1", warehouse_id: "w1", order_number: "SO-107", customer_name: "Toko Sinar", status: "belum_diambil", status_label: "Belum diambil", cara: "kirim", tanggal: "",
+  roll: { total: 2, diambil: 0, dibawa: 0, tiba: 0 }, jumlah: [], menunggu_lain: [], task_ids: ["k1"], tahan: null };
+const JALUR = { cara: "transit", transit_nama: "Gudang Transit" };
+const rinci = (sudah = []) => ({ ...PL, gudang: "Gudang Woven", jalur: JALUR, barang: [], bawaan: [], tanpa_roll: [], qc: {}, roll: { ...PL.roll, diambil: sudah.length }, aksi: { bawa: { boleh: sudah.length > 0, sebab: "", roll: sudah.length, roll_ids: sudah } },
+  rolls: [["r1", "RL-1", "A-02"], ["r2", "RL-2", "A-01"]].map(([roll_id, roll_no, bin]) => ({ roll_id, roll_no, bin, task_id: "k1", product_name: "Denim", panjang: 50, satuan: "yard", keadaan: sudah.includes(roll_id) ? "diambil" : "belum_diambil" })) });
 let jawab;
 beforeEach(() => {
   localStorage.clear(); window.history.replaceState(null, "", "/"); Element.prototype.scrollTo = () => {};
   window.matchMedia = (m) => ({ matches: /max-width/.test(m), addEventListener() {}, removeEventListener() {} });
-  jawab = { "/api/wms/hp/ringkas": { jumlah: { inbound: 2, outbound: 1, transfer: 3, opname: 1 } }, "/api/outbound/tasks/k1/pick-list": { rolls: ROLLS, pending_cuts: [] } };
+  jawab = { "/api/wms/hp/ringkas": { jumlah: { inbound: 2, outbound: 1, transfer: 3, opname: 1 } }, "/api/picking-list": { gudang: [{ warehouse_id: "w1", gudang: "Gudang Woven", jalur: JALUR, picking_list: [PL] }] }, "/api/picking-list/w1/so1/rk1": rinci() };
   mockGet.mockReset(); mockPost.mockReset();
   mockGet.mockImplementation((url, c) => {
-    if (url === "/api/wms/tasks") return Promise.resolve({ data: c?.params?.jenis === "inbound" ? MASUK : c?.params?.jenis === "keluar" ? KELUAR : [], headers: {} });
+    if (url === "/api/wms/tasks") return Promise.resolve({ data: c?.params?.jenis === "inbound" ? MASUK : [], headers: {} });
     return Promise.resolve({ data: jawab[url] ?? [], headers: {} });
   });
 });
@@ -64,13 +67,34 @@ test("Masuk: yang harus diterima lebih dulu, urut tanggal datang; yang menunggu 
 });
 
 test("Keluar: satu ketukan mencatat roll dan barisnya langsung bertanda; ketukan kedua tidak mengirim lagi", async () => {
-  const kirim = []; http.defaults.adapter = async (c) => { kirim.push([c.url, c.params]); return { data: { scan_log: [{ roll_id: "r2" }] }, status: 200, statusText: "OK", headers: {}, config: c }; };
-  await pasang(staf, { initialTab: "outbound" }); await klik("mw-task-k1-buka");
+  const kirim = []; http.defaults.adapter = async (c) => { kirim.push([c.url, c.params]); jawab["/api/picking-list/w1/so1/rk1"] = rinci(["r2"]); return { data: {}, status: 200, statusText: "OK", headers: {}, config: c }; };
+  await pasang(staf, { initialTab: "outbound" }); await klik("hp-pl-w1-so1-buka");
   const baris = () => [...document.querySelectorAll('[data-testid^="hp-ambil-roll-RL"]')].map((b) => `${b.dataset.testid.slice(14)}:${b.dataset.tanda}`);
   expect(baris()).toEqual(["RL-2:belum", "RL-1:belum"]);   // urut rak
   await klik("hp-ambil-roll-RL-2");
   expect(kirim).toEqual([["/api/outbound/tasks/k1/scan-pick", { roll_id: "RL-2" }]]);
   expect(baris()).toEqual(["RL-2:sudah", "RL-1:belum"]); expect(q("hp-ambil-roll-RL-2").disabled).toBe(true);
+  expect(teks("hp-ambil-bawa")).toBe("Bawa 1 roll ke Transit");
+});
+
+test("petugas yang hanya bekerja di Transit: tab Keluar diganti Pengiriman, dengan jumlahnya", async () => {
+  jawab["/api/wms/hp/ringkas"] = { jumlah: { inbound: 2, outbound: 0, pengiriman: 3 }, di_transit: true };
+  await pasang(staf);
+  expect([...document.querySelectorAll('[data-testid^="mobile-tab-btn-"]')].map((b) => b.dataset.testid).filter((id) => !id.endsWith("-badge"))).toEqual(["mobile-tab-btn-inbound", "mobile-tab-btn-pengiriman", "mobile-tab-btn-scan", "mobile-tab-btn-stok", "mobile-tab-btn-more"]);
+  expect(teks("mobile-tab-btn-pengiriman-badge")).toContain("3");
+});
+
+test("gudang yang mengirim langsung: petugasnya juga memuat, jadi Pengiriman di bilah bawah dan Stok di Lainnya; bila salah satu gudangnya lewat Transit tetap seperti biasa", async () => {
+  const petugas = { ...staf, permissions: { ...IZIN, warehouse: ["view"], product: ["view"] } };
+  const tab = () => [...document.querySelectorAll('[data-testid^="mobile-tab-btn-"]')].map((b) => b.dataset.testid.slice(15)).filter((id) => !id.endsWith("-badge"));
+  jawab["/api/warehouses"] = [{ id: "w5", jalur_kirim_efektif: { cara: "langsung" } }, { id: "w1", jalur_kirim_efektif: { cara: "transit" } }];
+  jawab["/api/location-scope"] = { warehouse_ids: ["w5"] };
+  await pasang(petugas); expect(tab()).toEqual(["inbound", "outbound", "scan", "pengiriman", "more"]);
+  await klik("mobile-tab-btn-more"); expect(q("hp-menu-stok")).not.toBeNull(); expect(q("hp-menu-pengiriman")).toBeNull();
+  await act(async () => { root.unmount(); }); document.body.innerHTML = "";
+  jawab["/api/location-scope"] = { warehouse_ids: ["w5", "w1"] }; await pasang(petugas); expect(tab()).toEqual(["inbound", "outbound", "scan", "stok", "more"]);
+  await act(async () => { root.unmount(); }); document.body.innerHTML = "";
+  jawab["/api/location-scope"] = { warehouse_ids: null }; await pasang(petugas); expect(tab()).toEqual(["inbound", "outbound", "scan", "stok", "more"]);      // akun tanpa batas gudang
 });
 
 test("lencana angka di tab Masuk dan Keluar mengikuti jumlah pekerjaan dari server", async () => {
@@ -83,7 +107,7 @@ test("notifikasi: pesanan membuka Barang keluar disaring nomornya; transfer memb
   jawab["/api/transfers/tr1"] = { id: "tr1", code: "TRF-1", status: "dispatched", items: [], rolls: [] };
   await pasang(staf, { notifications: kabar, unreadCount: 2 });
   await klik("mobile-notif-btn"); await klik("mobile-notif-n1");
-  expect(teks("mobile-appbar-title")).toBe("Barang keluar"); expect(q("hp-keluar-cari").value).toBe("SO-107"); expect(q("mw-task-k1")).not.toBeNull();
+  expect(teks("mobile-appbar-title")).toBe("Barang keluar"); expect(q("hp-keluar-cari").value).toBe("SO-107"); expect(q("hp-pl-w1-so1")).not.toBeNull();
   await klik("mobile-notif-btn"); await klik("mobile-notif-n2");
   expect(mockGet.mock.calls.some(([u]) => u === "/api/transfers/tr1")).toBe(true);
 });
@@ -303,11 +327,10 @@ describe("Opname di HP: kode yang tidak dikenal", () => {   // G3-A putaran 4
   });
 });
 
-test("Keluar: barang yang baru sebagian diambil menyebut pengambil terakhirnya, yang belum atau sudah lengkap tidak", () => {
-  const log = [{ scan_type: "pick", actor: "Eko", timestamp: "2026-12-16T05:47:00+00:00" }, { scan_type: "pick", actor: "Gilang", timestamp: "2026-12-16T06:10:00+00:00" }, { scan_type: "dispatch", actor: "Sopir", timestamp: "2026-12-16T07:00:00+00:00" }];
-  expect(pengambilTerakhir({ quantity: 10, picked_qty: 4, scan_log: log })).toMatch(/^Terakhir diambil Gilang, 16 Des 2026/);
-  expect(pengambilTerakhir({ quantity: 10, picked_qty: 0, scan_log: log })).toBe("");
-  expect(pengambilTerakhir({ quantity: 10, picked_qty: 10, scan_log: log })).toBe("");
+test("Keluar: yang baru sebagian diambil menyebut pengambil terakhirnya, yang belum atau sudah lengkap tidak", () => {
+  const terakhir = { oleh: "Gilang", pada: "2026-12-16T06:10:00+00:00" };
+  expect(pengambilTerakhir({ status: "sebagian", terakhir })).toMatch(/^Terakhir diambil Gilang, 16 Des 2026/);
+  expect(pengambilTerakhir({ status: "belum_diambil", terakhir })).toBe(""); expect(pengambilTerakhir({ status: "diambil", terakhir })).toBe(""); expect(pengambilTerakhir({ status: "sebagian" })).toBe("");
 });
 
 test("opname per barang di HP: dilanjutkan per roll dari sini, dan hitungan lamanya tetap bisa dilihat", async () => {   // PP-18, A03

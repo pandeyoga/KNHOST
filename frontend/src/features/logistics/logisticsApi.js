@@ -6,7 +6,6 @@ import { DOMAIN_LABELS } from "../../utils/statusVocab";
 const L = `${API}/logistics`;
 export const logisticsMeta = () => axios.get(`${L}/meta`).then((r) => r.data);
 export const logisticsSummary = (params) => axios.get(`${L}/summary`, { params }).then((r) => r.data);
-export const logisticsDashboard = (params) => axios.get(`${L}/dashboard`, { params }).then((r) => r.data);
 export const logisticsHistory = (params) => axios.get(`${L}/history`, { params }).then((r) => r.data);
 export const listDeliveries = (params) => axios.get(`${L}/deliveries`, { params }).then((r) => r.data);
 // FIX-7 (B3b LST-01) — daftar + jumlah sungguhan dari header (X-Total-Count/X-Truncated) untuk penanda batas.
@@ -14,11 +13,8 @@ export const listDeliveriesPage = (params) => axios.get(`${L}/deliveries`, { par
   .then((r) => ({ rows: Array.isArray(r.data) ? r.data : [], total: Number(r.headers?.["x-total-count"] ?? NaN),
     truncated: String(r.headers?.["x-truncated"] || "0") === "1" }));
 export const getDelivery = (id) => axios.get(`${L}/deliveries/${id}`).then((r) => r.data);
-// G1-E (SJ-2) — satu baris per NOMOR Surat Jalan; `shipment_ids` = semua baris barang nomor itu (naik satu kendaraan).
-export const unassignedShipments = (params) => axios.get(`${L}/shipments/unassigned`, { params }).then((r) => r.data);
 /** G1-E (SJ-2) — nomor SJ unik sebuah pengiriman (data lama menyimpan satu nomor per baris barang). */
 export const uniqueNos = (d) => [...new Set((d?.shipment_nos || []).filter(Boolean))];
-export const createDelivery = (payload) => axios.post(`${L}/deliveries`, payload).then((r) => r.data);
 export const deliveryManifest = (id) => axios.get(`${L}/deliveries/${id}/manifest`).then((r) => r.data);
 export const updateDelivery = (id, payload) => axios.patch(`${L}/deliveries/${id}`, payload).then((r) => r.data);
 export const addPosition = (id, payload) => axios.post(`${L}/deliveries/${id}/positions`, payload).then((r) => r.data);

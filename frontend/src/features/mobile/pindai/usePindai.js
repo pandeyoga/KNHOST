@@ -11,9 +11,11 @@
  *  · `antre` = daftar kode milik layar ini yang belum terkirim (`cocokAntre(butir)` → kode); `belumTerkirim(kode)`.
  *  · `gagal(e, kode)` (boleh kosong) → `{ jenis, teks, rinci }` untuk penolakan yang perlu kalimat sendiri.
  *  · `nama(kode, tambahan)` (boleh kosong) → sebutan di layar bila `kode` yang dikirim bukan nomor yang dikenal petugas.
+ *  · `langsung` = tanpa antrean HP (layar komputer): yang gagal terkirim langsung dikabarkan.
  *  · Pindai yang datang beruntun dikerjakan berurutan, tidak ada yang hilang.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import axios from "../../../services/apiClient";
 import { offlinePost, pending, removePending, usang } from "../../../utils/offlineQueue";
 import { apiErrorText } from "../../../utils/apiError";
 import { useAntrean } from "../antrean/DaftarAntrean";
@@ -21,12 +23,12 @@ import { tandaPindai } from "./tanda";
 
 export const samaKode = (a, b) => String(a || "").trim().toUpperCase() === String(b || "").trim().toUpperCase();
 
-export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal, nama }) {
+export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal, nama, langsung = false }) {
   const [hasil, setHasil] = useState(null);
   const [sibuk, setSibuk] = useState(0);
   const q = useAntrean();
   const cocokRef = useRef(cocokAntre); cocokRef.current = cocokAntre;
-  const acuan = useRef({}); acuan.current = { kirim, berhasil, sudah, gagal, nama };
+  const acuan = useRef({}); acuan.current = { kirim, berhasil, sudah, gagal, nama, langsung };
   const giliran = useRef(Promise.resolve());
   const kode_ = (daftar) => daftar.map((it) => cocokRef.current?.(it)).filter(Boolean);
   const antre = useMemo(() => kode_(q), [q]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,7 +50,7 @@ export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal, n
     if (sama.some((it) => !usang(it))) { kabar("ganda", `${sebutan} sudah dipindai`, "Masih menunggu dikirim dari HP ini."); return null; }
     try {
       const { url, params, data, label } = a.kirim(kode, tambahan);
-      const r = await offlinePost(url, data ?? null, { params, label });
+      const r = a.langsung ? await axios.post(url, data ?? null, { params }) : await offlinePost(url, data ?? null, { params, label });
       sama.forEach((it) => removePending(it.key));
       if (r.queued) { kabar("antre", `${sebutan} tersimpan di HP`, "Dikirim sendiri begitu sinyal kembali."); return { queued: true }; }
       const s = await a.berhasil(r.data, kode, tambahan);

@@ -36,6 +36,11 @@ export default function useTindakanRoll({ selesai, buka, khusus = {} }) {
     const roll = { ...kartu.roll, product_name: kartu.product_name, sku: kartu.sku, gudang: kartu.gudang, rak: kartu.rak };
     if (khusus[t.key]) { khusus[t.key](t, kartu); return; }
     if (LAYAR[t.key]) { buka?.(LAYAR[t.key], { tindakan: t.key, roll, ref: t.ref }); return; }
+    if (t.key === "terima_bawaan") {      // yang dibatalkan ditunggu kembali di gudang asalnya, selain itu di Transit
+      const b = await axios.get(`${API}/bawaan/${t.ref.id}`).then((r) => r.data, () => null);
+      buka?.(b?.status === "kembali" ? "outbound" : "pengiriman", { bagian: b?.status === "kembali" ? "bawaan" : "tiba", cari: t.ref.nomor || "" });
+      return;
+    }
     if (["cetak", "riwayat", "koreksi"].includes(t.key)) { setPopup({ jenis: t.key, roll }); return; }
     if (t.key === "tahan") {
       const janji = kalimatTerdampak(await pesananTerdampak(`/inventory/rolls/${roll.id}/janji-terdampak`));

@@ -54,7 +54,6 @@ export const WH_ROLES = [
   { key: "transit", label: "Transit" },
   { key: "storage", label: "Penyimpanan" },
   { key: "return", label: "Retur" },
-  { key: "staging", label: "Staging" },
   { key: "central_inbound", label: "Penerimaan Pusat" },
   // PREP-C (K-GDG-04/06) — tempat inspeksi (kini Gedung Retur RCM) & gudang bahan (greige, benang, …)
   { key: "inspection", label: "Inspeksi" },

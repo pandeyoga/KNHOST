@@ -42,7 +42,7 @@ async def _truk(klien, db, d, *so, i=0):
     p = await pk.perjalanan(klien, d, armada(d, i), await _muatan(klien, d, *so))
     for s in so:
         await ambil_semua(klien, db, d, s["id"])
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h_log"])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)
     assert x.status_code == 200 and not x.json()["belum"], x.text
     return p
 
@@ -174,18 +174,13 @@ async def test_ambil_sendiri_dari_papan_sampai_serah_terima(klien, db, d):
                     if r["order_id"] == so["id"])
     r = await baris()
     assert r["cara"] == "ambil" and r["keadaan"] == "siap" and r["gudang"][0]["id"] == d["wid"]
-    x = await klien.post(f"{LG}/surat-jalan/{so['id']}/terbit", headers=d["h_gdg"], json={"warehouse_id": d["wid"], "rencana_id": r["rencana_id"]})
+    x = await pk.kirim_muatan(klien, d, so["id"], rid=r["rencana_id"])
     assert x.status_code == 200, x.text
-    r = await baris()
-    s, = r["surat_jalan"]
-    if not s["logistics_id"]:
-        x = await klien.post(f"{LG}/deliveries", headers=d["h_log"], json={"mode": "self_pickup", "shipment_ids": s["shipment_ids"]})
-        assert x.status_code == 200, x.text
-        s, = (await baris())["surat_jalan"]
+    p = await db.perjalanan_kirim.find_one({"id": x.json()["perjalanan"]["id"]})
+    s, = (await baris())["surat_jalan"]
     kirim = await db.logistics_deliveries.find_one({"id": s["logistics_id"]}, {"_id": 0})
-    assert kirim["mode"] == "self_pickup" and kirim["pickup_code"]
-    x = await klien.post(f"{LG}/deliveries/{kirim['id']}/pickup-handover", headers=d["h_log"], json={
-        "pickup_code": kirim["pickup_code"], "picker_name": "Bu Rina", "picker_id_no": "3273010101010001"})
+    assert kirim["mode"] == "self_pickup" and kirim["pickup_code"] == p["kode_ambil"], "satu kode, di pengirimannya dan di yang dipegang pelanggan"
+    x = await klien.post(f"{LG}/perjalanan/{p['id']}/serahkan", headers=d["h_log"], json={"kode": p["kode_ambil"], "nama_pengambil": "Bu Rina", "no_identitas": "3273010101010001"})
     assert x.status_code == 200, x.text
     assert (await _kiriman(klien, d, so))[0]["keadaan"] == "selesai" and (await so_kini(db, so["id"]))["status"] in ("delivered", "done", "completed")
 
@@ -220,7 +215,7 @@ async def test_pesanan_sample_di_papan_dan_dimuat(klien, db, d):
                                     async for i, r_ in _nomori(db.inventory_rolls.find({"product_id": k, "is_sample_cut": True}, {"_id": 0, "id": 1}))])
     async for r_ in db.inventory_rolls.find({"product_id": k, "is_sample_cut": True}, {"_id": 0, "id": 1}):
         await db.inventory_rolls.update_one({"id": r_["id"]}, {"$set": {"rfid_tag_id": f"tag_{r_['id']}"}})
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h_log"])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)
     assert x.status_code == 200 and not x.json()["belum"] and len(x.json()["terbit"]) == 1, x.text
     assert [round(s["qty"], 2) for s in await sj(db, oid)] == [1.0]
 

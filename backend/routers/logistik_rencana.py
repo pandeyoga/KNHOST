@@ -1,8 +1,8 @@
 """G4-A — logistik: papan Rencana kirim, perjalanan (satu truk, beberapa kiriman, boleh beberapa PT), surat jalan per armada,
 pembatalan surat jalan, daftar ekspedisi, dan satu daftar kendaraan.
 
-Lihat = izin `logistics.view`; menetapkan, menyusun, membatalkan = `logistics.manage`; menerbitkan surat jalan juga butuh
-`wms.update` (izin yang sama dengan tombol Kirim di layar gudang).
+Lihat = izin `logistics.view`; menetapkan, membuat pengiriman, membatalkan = `logistics.manage`. ALUR-KIRIM — memberangkatkan dan menyerahkan =
+`logistics.update` ditambah `wms.update` atau `logistics.manage`: saat itulah stok keluar, jadi bukan tombol sopir.
 """
 from typing import Any, Dict, List, Optional
 
@@ -13,10 +13,10 @@ from db import db
 from dependencies import audit, require_permission
 from entity_scope import cakupan_daftar, entity_ctx, pastikan_akses
 from pagination import envelope, get_page_params
-from schemas_kirim import AlasanIn, BerangkatIn, EkspedisiIn, PerjalananIn, TerbitSJIn, TetapkanIn
+from schemas_kirim import AlasanIn, BerangkatIn, EkspedisiIn, PerjalananIn, SerahkanIn, TetapkanIn
 from services import (batal_sj, ekspedisi_service, jemput_niat, jemput_retur, kendaraan_service, owner_scope, papan_kirim, perjalanan_service,
-                      rencana_ubah, terbit_sj)
-from services.lingkup_gudang import boleh_di_gudang, wajib_di_gudang
+                      rencana_ubah)
+from services.lingkup_gudang import wajib_di_gudang
 
 router = APIRouter(prefix="/api/logistics", tags=["logistics"])
 
@@ -30,17 +30,24 @@ async def _pesanan(order_id: str, request: Request) -> Dict[str, Any]:
     return order
 
 
-async def _perjalanan(perjalanan_id: str, request: Request, *, gudang_barang: bool = False) -> Dict[str, Any]:
-    """Perjalanan yang akan diubah: semua PT-nya harus terjangkau. `gudang_barang` = petugas gudang lain yang barangnya ikut truk
-    ini juga boleh (menerbitkan surat jalan barangnya)."""
+async def _perjalanan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
+    """Perjalanan yang akan diubah: semua PT-nya harus terjangkau, dan gudangnya gudang tugas penekannya."""
     p = await perjalanan_service.ambil(perjalanan_id)
-    await perjalanan_service.pagari(p, await entity_ctx(request), ubah=True, gudang_barang=gudang_barang)
+    await perjalanan_service.pagari(p, await entity_ctx(request), ubah=True)
     return p
 
 
+async def _rinci(perjalanan_id: str, actor: Dict[str, Any], **kw: Any) -> Dict[str, Any]:
+    from services.logistics_service import boleh_lihat_kode_ambil
+    return await perjalanan_service.rinci(perjalanan_id, lihat_kode=await boleh_lihat_kode_ambil(actor), **kw)
+
+
 async def _muatan_boleh(payload: PerjalananIn, request: Request) -> None:
-    for oid in dict.fromkeys(m.order_id for m in payload.muatan):
+    for oid in dict.fromkeys(m.order_id for m in payload.muatan if not (m.surat_lama and not m.order_id)):
         await _pesanan(oid, request)
+    for no in {m.surat_lama for m in payload.muatan if m.surat_lama}:      # kirim balik retur tidak punya pesanan: suratnya sendiri yang dipagari
+        sj = await db.shipments.find_one({"shipment_no": no}, {"_id": 0}) or {}
+        await pastikan_akses(sj, "shipments", await entity_ctx(request))
     for rid in dict.fromkeys(payload.jemput or []):
         await owner_scope.ambil_dokumen(request, "sales_returns", rid, tidak_ada="Retur tidak ditemukan.")
 
@@ -103,18 +110,18 @@ async def buat_perjalanan(payload: PerjalananIn, request: Request) -> Dict[str, 
     p = await perjalanan_service.simpan(payload.model_dump(), actor)
     await audit(actor["name"], "trip_created", "perjalanan_kirim", p["id"], {"number": p["number"], "kiriman": len(p["muatan"]), "jemput": len(p["jemput"]),
                                                                              "armada": perjalanan_service.sebut(p)}, reason=payload.alasan)
-    return await perjalanan_service.rinci(p["id"])
+    return await _rinci(p["id"], actor)
 
 
 @router.get("/perjalanan/{perjalanan_id}")
 async def satu_perjalanan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
-    await require_permission(request, "logistics", "view")
+    actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
     p = await perjalanan_service.ambil(perjalanan_id)
     saya = await perjalanan_service.pagari(p, ctx)
     if p.get("driver_user_id") and p["driver_user_id"] == ctx.user.get("id"):      # sopirnya melihat semua isi truknya
-        return await perjalanan_service.rinci(perjalanan_id)
-    return await perjalanan_service.rinci(perjalanan_id, pts=ctx.allowed_entity_ids, pesanan=saya)
+        return await _rinci(perjalanan_id, actor)
+    return await _rinci(perjalanan_id, actor, pts=ctx.allowed_entity_ids, pesanan=saya)
 
 
 @router.put("/perjalanan/{perjalanan_id}")
@@ -122,10 +129,12 @@ async def ubah_perjalanan(perjalanan_id: str, payload: PerjalananIn, request: Re
     actor = await require_permission(request, "logistics", "manage")
     await _perjalanan(perjalanan_id, request)
     await _muatan_boleh(payload, request)
+    if payload.warehouse_id:
+        await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "mengirim barang dari gudang ini")
     p = await perjalanan_service.simpan(payload.model_dump(), actor, perjalanan_id)
     await audit(actor["name"], "trip_updated", "perjalanan_kirim", p["id"], {"number": p["number"], "kiriman": len(p["muatan"]), "jemput": len(p["jemput"]),
                                                                              "armada": perjalanan_service.sebut(p)}, reason=payload.alasan)
-    return await perjalanan_service.rinci(p["id"])
+    return await _rinci(p["id"], actor)
 
 
 @router.post("/perjalanan/{perjalanan_id}/batal")
@@ -134,42 +143,7 @@ async def batalkan_perjalanan(perjalanan_id: str, payload: AlasanIn, request: Re
     await _perjalanan(perjalanan_id, request)
     p = await perjalanan_service.batal(perjalanan_id, payload.alasan, actor)
     await audit(actor["name"], "trip_cancelled", "perjalanan_kirim", p["id"], {"number": p["number"]}, reason=payload.alasan)
-    return await perjalanan_service.rinci(p["id"])
-
-
-@router.post("/perjalanan/{perjalanan_id}/surat-jalan")
-async def terbitkan_perjalanan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
-    """Terbitkan surat jalan semua kiriman yang barangnya sudah siap untuk armada ini (satu nomor per kiriman). Petugas satu
-    gudang hanya menerbitkan barang gudangnya; barang gudang lain disebut di `belum` dan diterbitkan petugas gudang itu."""
-    actor = await require_permission(request, "logistics", "manage")
-    await require_permission(request, "wms", "update")
-    p = await _perjalanan(perjalanan_id, request, gudang_barang=True)
-    ctx = await entity_ctx(request)
-    from services import loading_check_service as lc
-    from services.handheld_tasks import wh_names
-    terbit, belum = [], []
-    for m in p["muatan"]:
-        for wid in await perjalanan_service.gudang_siap(m):
-            if not await boleh_di_gudang(ctx, wid):
-                gudang = (await wh_names([wid])).get(wid) or "gudang lain"
-                belum.append({"order_id": m["order_id"], "order_number": m["order_number"], "customer_name": m["customer_name"],
-                              "sebab": f"Barangnya di {gudang}. Petugas gudang itu yang menerbitkan surat jalannya."})
-                continue
-            try:
-                await lc.dispatch_guard(m["order_id"], wid, m["rencana_id"])
-                r = await terbit_sj.terbitkan(m["order_id"], wid, actor, rencana_id=m["rencana_id"], perjalanan_id=perjalanan_id, cek_muat=True)
-            except HTTPException as exc:      # satu toko tertahan tidak menahan toko lain; sebabnya ditampilkan
-                if not await perjalanan_service.gudang_siap(m):     # orang lain baru saja menerbitkannya: tidak ada yang tertinggal
-                    continue
-                d = exc.detail
-                belum.append({"order_id": m["order_id"], "order_number": m["order_number"], "customer_name": m["customer_name"],
-                              "sebab": d.get("message") if isinstance(d, dict) else str(d)})
-                continue
-            terbit += r["surat_jalan"]
-            await audit(actor["name"], "outbound_dispatched_batch", "sales_order", m["order_id"],
-                        {"shipment_no": [x["shipment_no"] for x in r["surat_jalan"]], "perjalanan": p["number"], "qty": r["qty"]})
-    return {"terbit": [{k: v for k, v in x.items() if k != "shipments"} for x in terbit], "belum": belum,
-            "perjalanan": await perjalanan_service.rinci(perjalanan_id)}
+    return await _rinci(p["id"], actor)
 
 
 @router.post("/perjalanan/{perjalanan_id}/foto")
@@ -231,14 +205,57 @@ async def kembalikan_jemput(perjalanan_id: str, return_id: str, request: Request
     return await perjalanan_service.rinci(perjalanan_id)
 
 
+async def _yang_memberangkatkan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
+    """Petugas tempat muat atau admin logistik. Sopir tidak: saat ditekan stok keluar dan tagihannya lahir, jadi yang menekan harus orang yang
+    melihat barangnya naik. Truk yang hanya menjemput retur tidak membawa barang keluar, jadi sopirnya sendiri yang berangkat."""
+    from dependencies import has_permission
+    from services.data_scope import own_scoped
+    actor = await require_permission(request, "logistics", "update")
+    if not (await perjalanan_service.ambil(perjalanan_id)).get("muatan"):
+        await _perjalanan_petugas(perjalanan_id, request, actor)
+        return actor
+    if own_scoped(actor) or not (await has_permission(actor, "logistics", "manage") or await has_permission(actor, "wms", "update")):
+        raise HTTPException(status_code=403, detail="Truknya diberangkatkan petugas gudang atau admin logistik. Beri tahu mereka bila barangnya sudah naik semua.")
+    p = await _perjalanan(perjalanan_id, request)
+    if p.get("warehouse_id"):
+        await wajib_di_gudang(await entity_ctx(request), p["warehouse_id"], "memberangkatkan barang dari gudang ini")
+    return actor
+
+
 @router.post("/perjalanan/{perjalanan_id}/berangkat")
 async def berangkatkan(perjalanan_id: str, request: Request, payload: Optional[BerangkatIn] = None) -> Dict[str, Any]:
-    """Truknya kurang muat → 409 `KURANG_MUAT` beserta barang dan roll yang tertinggal, sampai `setuju_kurang` dikirim."""
-    actor = await require_permission(request, "logistics", "update")
-    await _perjalanan_petugas(perjalanan_id, request, actor)
-    p = await perjalanan_service.berangkat(perjalanan_id, actor, setuju_kurang=bool(payload and payload.setuju_kurang))
-    await audit(actor["name"], "trip_departed", "perjalanan_kirim", p["id"], {"number": p["number"], "armada": perjalanan_service.sebut(p)})
-    return await perjalanan_service.rinci(perjalanan_id)
+    """Truk berangkat atau barang diserahkan ke kurir: semua surat jalannya berlaku saat ini. Kurang dari yang dipilih → 409 `KURANG_MUAT` sampai
+    `setuju_kurang` dikirim."""
+    actor = await _yang_memberangkatkan(perjalanan_id, request)
+    isi = payload or BerangkatIn()
+    p = await perjalanan_service.berangkat(perjalanan_id, actor, tahap=isi.tahap, setuju_kurang=isi.setuju_kurang, roll_ids=isi.roll_ids)
+    await audit(actor["name"], "trip_documents_issued" if isi.tahap == "surat_jalan" else "trip_departed", "perjalanan_kirim", p["id"], {
+        "number": p["number"], "armada": perjalanan_service.sebut(p), "surat_jalan": [m["surat"]["nomor"] for m in p["muatan"] if m.get("surat")]})
+    return await _rinci(perjalanan_id, actor)
+
+
+@router.post("/perjalanan/{perjalanan_id}/serahkan")
+async def serahkan_barang(perjalanan_id: str, payload: SerahkanIn, request: Request) -> Dict[str, Any]:
+    """Barang yang diambil pelanggan diserahkan dengan kodenya; surat jalannya berlaku saat ini."""
+    actor = await _yang_memberangkatkan(perjalanan_id, request)
+    try:
+        p = await perjalanan_service.serahkan(perjalanan_id, actor, kode=payload.kode, nama=payload.nama_pengambil, no_identitas=payload.no_identitas, catatan=payload.catatan, tahap=payload.tahap, roll_ids=payload.roll_ids)
+    except HTTPException as exc:
+        if isinstance(exc.detail, dict) and exc.detail.get("code") == "KODE_SALAH":
+            await audit(actor["name"], "trip_pickup_rejected", "perjalanan_kirim", perjalanan_id, {"picker_name": payload.nama_pengambil}, reason=exc.detail["message"])
+        raise
+    await audit(actor["name"], "trip_documents_issued" if payload.tahap == "surat_jalan" else "trip_handed_over", "perjalanan_kirim", p["id"], {
+        "number": p["number"], "picker_name": payload.nama_pengambil, "surat_jalan": [m["surat"]["nomor"] for m in p["muatan"] if m.get("surat")]})
+    return await _rinci(perjalanan_id, actor)
+
+
+@router.post("/perjalanan/{perjalanan_id}/muatan/{muatan_id}/keluarkan")
+async def keluarkan_kiriman(perjalanan_id: str, muatan_id: str, payload: AlasanIn, request: Request) -> Dict[str, Any]:
+    """Satu kiriman tidak jadi ikut truk ini (ditahan, atau rollnya bermasalah), supaya yang lain tetap bisa berangkat."""
+    actor = await _yang_memberangkatkan(perjalanan_id, request)
+    p = await perjalanan_service.keluarkan_muatan(perjalanan_id, muatan_id, payload.alasan, actor)
+    await audit(actor["name"], "trip_item_removed", "perjalanan_kirim", p["id"], {"number": p["number"], "muatan_id": muatan_id}, reason=payload.alasan)
+    return await _rinci(perjalanan_id, actor)
 
 
 async def _perjalanan_petugas(perjalanan_id: str, request: Request, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -253,28 +270,6 @@ async def _perjalanan_petugas(perjalanan_id: str, request: Request, actor: Dict[
 
 
 # ── surat jalan ─────────────────────────────────────────────────────────────────────────────────────────────────────
-@router.post("/surat-jalan/{order_id}/rancang")
-async def rancang_surat_jalan(order_id: str, payload: TerbitSJIn, request: Request) -> Dict[str, Any]:
-    """Pratinjau: roll mana naik armada mana (tidak menulis apa pun)."""
-    await require_permission(request, "logistics", "view")
-    await _pesanan(order_id, request)
-    await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "melihat barang di gudang ini")
-    return await terbit_sj.rancang(order_id, payload.warehouse_id, rencana_id=payload.rencana_id, muat=payload.muat or None)
-
-
-@router.post("/surat-jalan/{order_id}/terbit")
-async def terbitkan_surat_jalan(order_id: str, payload: TerbitSJIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "wms", "update")
-    await _pesanan(order_id, request)
-    await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "mengirim barang dari gudang ini")
-    from services import loading_check_service as lc
-    await lc.dispatch_guard(order_id, payload.warehouse_id, payload.rencana_id)
-    r = await terbit_sj.terbitkan(order_id, payload.warehouse_id, actor, rencana_id=payload.rencana_id, muat=payload.muat or None, cek_muat=True)
-    await audit(actor["name"], "outbound_dispatched_batch", "sales_order", order_id,
-                {"shipment_no": [x["shipment_no"] for x in r["surat_jalan"]], "lines": r["lines"], "qty": r["qty"]})
-    return r
-
-
 @router.post("/surat-jalan/{shipment_id}/batal")
 async def batalkan_surat_jalan(shipment_id: str, payload: AlasanIn, request: Request) -> Dict[str, Any]:
     """Batalkan surat jalan yang belum berangkat: barang kembali ke gudang untuk pesanan yang sama."""

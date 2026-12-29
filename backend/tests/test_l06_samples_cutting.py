@@ -5,6 +5,7 @@ import uuid
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from pymongo import MongoClient
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
@@ -176,10 +177,8 @@ def test_ln061_t02_catalogue_two_locations_handoff(h, art):
     to_recv = [r for q in desk["queues"] if q["key"] == "to_receive" for r in q["rows"] if r["order_id"] == sid]
     assert len(to_recv) == 5
     from_b = next(t for t in tasks if t["warehouse_id"] == WH_B)
-    adv = requests.post(f"{BASE}/wms/tasks/{from_b['id']}/advance", headers=h, timeout=60)
-    print("advance packing:", adv.status_code, adv.text[:200])
     DB.wms_tasks.update_many({"order_id": sid, "task_subtype": "sample_cut"}, {"$set": {"status": "staging"}})
-    d = requests.post(f"{BASE}/outbound/tasks/{from_b['id']}/dispatch", headers=h, timeout=60)
+    d = kirim_tugas(DB, BASE, h, from_b["id"])
     assert d.status_code == 400 and "Admin Cutting" in d.text, d.text[:300]
     for t in tasks:
         rv = requests.post(f"{BASE}/cutting/tasks/{t['id']}/receive", json={"to_warehouse_id": WH_A}, headers=h, timeout=60)
@@ -209,7 +208,7 @@ def test_ln061_t02_catalogue_two_locations_handoff(h, art):
     child = DB.inventory_rolls.find_one({"id": moved["roll_id"]})
     assert child["warehouse_id"] == WH_A and child["parent_roll_id"] == art["rolls"][from_b["product_id"]]
     DB.warehouse_transfers.delete_many({"id": {"$in": trf_ids}})
-    d2 = requests.post(f"{BASE}/outbound/tasks/{from_b['id']}/dispatch", headers=h, timeout=60)
+    d2 = kirim_tugas(DB, BASE, h, from_b["id"])
     assert "Admin Cutting" not in d2.text, d2.text[:300]
 
 

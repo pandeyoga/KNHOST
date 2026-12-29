@@ -1,4 +1,4 @@
-"""Sesi 13 retest: POST /api/wms/tasks/{id}/advance dgn expected_status."""
+"""Maju satu tahap (`POST /api/wms/tasks/{id}/advance`) sudah ditutup: dijawab 410 beserta jalan barunya, dan status tugasnya tidak berubah."""
 import os
 import pathlib
 import uuid
@@ -29,8 +29,6 @@ def admin():
 def synthetic_task():
     from pymongo import MongoClient
     db = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
-    # GRN Fase 0.1 — tugas inbound kini DITOLAK advance (lihat test_grn_phase0.py); uji CAS
-    # expected_status memakai tugas non-inbound dengan tahapan yang sama.
     base = db.wms_tasks.find_one({"flow_type": "inbound"}, {"_id": 0})
     tid = "wms_test_" + uuid.uuid4().hex[:6]
     t = {**base, "id": tid, "status": "created", "flow_type": "internal_transfer",
@@ -41,23 +39,9 @@ def synthetic_task():
     db.wms_tasks.delete_one({"id": tid})
 
 
-def test_advance_expected_status_ok_then_409(admin, synthetic_task):
+@pytest.mark.parametrize("params", [{}, {"expected_status": "created"}])
+def test_maju_tahap_ditutup(admin, synthetic_task, params):
     tid, db = synthetic_task
-    r1 = admin.post(f"{BASE}/wms/tasks/{tid}/advance", params={"expected_status": "created"})
-    assert r1.status_code == 200, r1.text
-    assert r1.json()["status"] == "receiving"
-    # second call with STALE expected_status → 409 STATE_CHANGED
-    r2 = admin.post(f"{BASE}/wms/tasks/{tid}/advance", params={"expected_status": "created"})
-    assert r2.status_code == 409
-    body = r2.json()
-    assert "STATE_CHANGED" in str(body)
-    # DB status stays receiving (no double-jump)
-    doc = db.wms_tasks.find_one({"id": tid}, {"_id": 0, "status": 1})
-    assert doc["status"] == "receiving"
-
-
-def test_advance_without_expected_status_still_works(admin, synthetic_task):
-    tid, _ = synthetic_task
-    r = admin.post(f"{BASE}/wms/tasks/{tid}/advance")
-    assert r.status_code == 200
-    assert r.json()["status"] == "receiving"
+    r = admin.post(f"{BASE}/wms/tasks/{tid}/advance", params=params)
+    assert r.status_code == 410 and "Picking list" in r.text, r.text
+    assert db.wms_tasks.find_one({"id": tid}, {"_id": 0, "status": 1})["status"] == "created"

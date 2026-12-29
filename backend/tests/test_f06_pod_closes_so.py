@@ -38,7 +38,21 @@ def _photo(api, did, kind):
 
 
 def _deliver(u, ship_ids, receiver="Bu Rina (uji F-06)"):
-    """Ekspedisi: buat pengiriman → foto muat → Dimuat → Berangkat → foto POD → Terkirim (Admin Gudang)."""
+    """Ekspedisi: buat pengiriman → foto muat → Dimuat → Berangkat → foto POD → Terkirim (Admin Gudang). PP-03: surat jalan yang terbit
+    dari perjalanan sudah punya pengirimannya, jadi truknya yang diberangkatkan, lalu tiap pengirimannya diterima."""
+    import requests
+    truk = DB.shipments.distinct("perjalanan_id", {"id": {"$in": ship_ids}, "perjalanan_id": {"$nin": [None, ""]}})
+    for p in truk:
+        r = requests.post(f"{base.BASE}/logistics/perjalanan/{p}/foto", headers=u["whadm"].h, files={"file": ("muat.png", PNG, "image/png")}, timeout=60)
+        assert r.status_code == 200, r.text[:300]
+        c, b = u["whadm"].call("POST", f"/logistics/perjalanan/{p}/berangkat", {"setuju_kurang": True})
+        assert c == 200, b
+        for d in DB.logistics_deliveries.find({"perjalanan_id": p}, {"_id": 0, "id": 1}):
+            _photo(u["whadm"], d["id"], "pod")
+            c, b = u["whadm"].call("POST", f"/logistics/deliveries/{d['id']}/transition", {"to": "delivered", "receiver_name": receiver})
+            assert c == 200, b
+    if truk:
+        return None
     c, d = u["whadm"].call("POST", "/logistics/deliveries", {
         "shipment_ids": ship_ids, "mode": "expedition", "courier_name": "JNE", "tracking_no": "RESI-F06-UJI"})
     assert c == 200, d
@@ -78,17 +92,16 @@ def test_pod_semua_sj_menutup_so_otomatis(u):
 
 
 def test_sj_belum_pod_menahan_penutupan(u):
-    so, tasks = base._ready_to_ship(u, "NET30")
+    so, tasks = base._ready_to_ship(u, "NET30", barang=2)
     t = tasks[0]
-    qty = float(DB.wms_tasks.find_one({"id": t["id"]}, {"_id": 0, "picked_qty": 1})["picked_qty"])
-    c, b = u["wh"].call("POST", f"/outbound/tasks/{t['id']}/dispatch", params={"ship_qty": round(qty / 2, 2)})
+    from tests.kirim_muatan import kirim_tugas      # PP-03 (A08): sebagian naik truk pertama, sisanya truk berikutnya
+    r = kirim_tugas(DB, base.BASE, u["wh"].h, t["id"], sebagian=1, izin=u["whadm"].h)
+    c, b = r.status_code, r.json()
     assert c == 200, b
     first = b["shipment"]["id"]
-    c, b = u["whadm"].call("POST", f"/outbound/so/{so['id']}/loading-check/override",   # manifest berubah (RF-06)
-                           {"reason": "uji F-06 kirim sisa tanpa perangkat RFID - validasi manual"})
-    assert c == 200, b
-    for c, b in base._dispatch(u, tasks):                                     # sisa (dan tugas gudang lain bila ada)
-        assert c == 200, b
+    for x in tasks:                                                          # sisa (dan tugas gudang lain bila ada), dengan izin truknya sendiri
+        r = kirim_tugas(DB, base.BASE, u["wh"].h, x["id"], izin=u["whadm"].h)
+        assert r.status_code == 200, r.text
     assert _status(so["id"])["status"] == "shipped"
     ships = [s["id"] for s in DB.shipments.find({"order_id": so["id"]}, {"_id": 0, "id": 1})]
     assert len(ships) >= 2, ships

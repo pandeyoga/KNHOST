@@ -101,8 +101,80 @@ def ambil(oid, ent="ent_ksc"):
 
 
 def lewati_cek_muat(oid, ent="ent_ksc"):
-    return post(f"/outbound/so/{oid}/loading-check/override",
-                {"reason": "uji titik mati tanpa tag RFID dicek manual"}, u="manager", ent=ent)
+    """Izin berangkat tanpa cek, diberikan per gudang dan per kiriman seperti dari layar (izin tanpa gudang tidak berlaku untuk pesanan
+    yang dipecah)."""
+    r = [x["id"] for x in mdb.sales_orders.find_one({"id": oid}).get("rencana_kirim") or [] if x.get("status") != "batal"]
+    hasil = [post(f"/outbound/so/{oid}/loading-check/override", {"reason": "uji titik mati tanpa tag RFID dicek manual", "warehouse_id": w, "rencana_id": k}, u="manager", ent=ent)
+             for w in sorted({t["warehouse_id"] for t in tugas(oid)}) for k in (r if len(r) > 1 else [""])]
+    return next((h for h in hasil if h[0] == 200), hasil[-1])
+
+
+LOG = {"u": "wh.admin"}
+
+
+def susun_truk(oid, ent="ent_ksc", baris=None, rencana_id="", **kw):
+    """Perjalanan untuk satu kiriman pesanan ini (kendaraan menyusul). → id perjalanan."""
+    r = next(x for x in wajib(get(f"/sales-orders/{oid}/rencana-kirim", ent=ent), "rencana")["rencana"] if not rencana_id or x["id"] == rencana_id)
+    tgl = max(str(r.get("tanggal") or ""), hari(0))
+    p = wajib(post("/logistics/perjalanan", {"mode": "own_fleet", "tanggal": tgl, "alasan": "ikut truk uji", "muatan": [
+        {"order_id": oid, "rencana_id": r["id"], "versi": r["versi"], **({"baris": baris} if baris else {})}], **kw}, ent=ent, **LOG), "perjalanan")
+    return p["id"]
+
+
+def ke_tempat_muat(oid, ent="ent_ksc"):
+    """Barang yang sudah diambil dibawa ke Transit dan diterima di sana, bila gudangnya lewat Transit. Yang langsung tetap di tempatnya."""
+    for w in sorted({t["warehouse_id"] for t in tugas(oid) if not t.get("asal_bawaan") and t["status"] not in ("cancelled", "dispatched")}):
+        for r in [x["id"] for x in mdb.sales_orders.find_one({"id": oid}).get("rencana_kirim") or [] if x.get("status") != "batal"] or ["-"]:
+            x = get(f"/picking-list/{w}/{oid}/{r}", ent=ent)
+            bawa = ((x[1].get("aksi") or {}).get("bawa") or {}).get("roll_ids") if x[0] == 200 else None
+            if bawa:
+                b = wajib(post(f"/picking-list/{w}/{oid}/{r}/bawa", {"roll_ids": bawa}, ent=ent), "bawa")["bawaan"]
+                wajib(post(f"/bawaan/{b['id']}/tiba", {"jumlah": len(bawa)}, ent=ent), "tiba")
+
+
+def siap_dimuat(oid, ent="ent_ksc"):
+    """Baris Siap dimuat pesanan ini, masing-masing dengan `tempat` muatnya."""
+    no = mdb.sales_orders.find_one({"id": oid})["number"]
+    return [{**k, "tempat": t["warehouse_id"], "lewat_gerbang": t["lewat_gerbang"]} for t in wajib(get("/logistics/siap-dimuat", params={"cari": no}, ent=ent, **LOG), "siap dimuat")["tempat"]
+            for k in t["kiriman"] if k["order_id"] == oid and not k["surat_lama"]]
+
+
+def muatan(k, ids=None):
+    return {"order_id": k["order_id"], "rencana_id": k["rencana_id"], "versi": k["versi"], "roll_ids": ids or [r["roll_id"] for r in k["rolls"]]}
+
+
+def buat_pengiriman(baris, ent="ent_ksc", **kw):
+    """Buat pengiriman untuk baris-baris Siap dimuat ini, berikut foto muatnya. → rincinya."""
+    n = f"{_acak.randrange(10 ** 6):06d}"
+    p = wajib(post("/logistics/perjalanan", {"mode": "own_fleet", "vehicle_plate": f"D {n[:4]} UJ{n[4:]}", "driver_name": f"Pak Uji {n}", "tanggal": hari(0), "alasan": "ikut truk uji",
+                                             "warehouse_id": baris[0]["tempat"], "muatan": [muatan(k) for k in baris], **kw}, ent=ent, **LOG), "buat pengiriman")
+    mdb.perjalanan_kirim.update_one({"id": p["id"]}, {"$set": {"photos": [{"id": "foto_uji", "kind": "load", "filename": "muat.jpg", "at": hari(0), "by": "uji", "path": "uji"}]}})
+    return p
+
+
+def izinkan(p, ent="ent_ksc"):
+    """Roll uji tidak bertag: manajer mengizinkan muatan truk ini tanpa cek. Izinnya untuk truk ini saja, jadi diberikan sesudah pengirimannya dibuat."""
+    for m in p["muatan"]:
+        wajib(post(f"/outbound/so/{m['order_id']}/loading-check/override", {"reason": "uji titik mati tanpa tag RFID dicek manual", "warehouse_id": p["warehouse_id"], "rencana_id": m["rencana_id"],
+                                                                            "perjalanan_id": p["id"], "roll_ids": [r["roll_id"] for r in m["rolls"]]}, u="manager", ent=ent), "izin muat")
+    return p
+
+
+def berangkatkan(p, ent="ent_ksc", srv=None):
+    """Tekan tombol utamanya sampai truknya jalan (dua kali di gudang langsung yang bergerbang). → jawaban terakhir."""
+    x = (0, {})
+    for tahap in (["surat_jalan"] if p["lewat_gerbang"] else []) + ["berangkat"]:
+        x = (srv or sehat())("POST", f"/logistics/perjalanan/{p['id']}/berangkat", {"tahap": tahap}, ent=ent, **LOG)
+        if x[0] != 200:
+            return x
+    return x
+
+
+def terbit(oid, ent="ent_ksc"):
+    """Kirim semua kiriman pesanan ini yang barangnya sudah diambil: tiap kiriman satu pengiriman."""
+    ke_tempat_muat(oid, ent)
+    for k in siap_dimuat(oid, ent):
+        wajib(berangkatkan(izinkan(buat_pengiriman([k], ent), ent), ent), "berangkat")
 
 
 def siap_kirim(n=1, **k):
@@ -117,7 +189,7 @@ def siap_kirim(n=1, **k):
 
 def kirim(n=1, **k):
     so, rs, t = siap_kirim(n, **k)
-    wajib(post(f"/outbound/tasks/{t['id']}/dispatch", {}, ent=k.get("ent", "ent_ksc")), "kirim")
+    terbit(so["id"], k.get("ent", "ent_ksc"))
     return mdb.sales_orders.find_one({"id": so["id"]}, {"_id": 0}), rs
 
 

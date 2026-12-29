@@ -158,7 +158,7 @@ def _muat(so, r, **kw):
 
 
 async def _terbit(klien, d, pid):
-    r = await klien.post(f"/api/logistics/perjalanan/{pid}/surat-jalan", headers=d["h_log"])
+    r = await pk.terbit_truk(klien, d, pid, h=d["h_log"], status=None)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -203,12 +203,11 @@ async def test_perjalanan_surat_jalan_berangkat_dan_diterima(klien, db, d):
     await _terbit(klien, d, p["id"])
     kini = (await _kiriman(so["id"]))[3:]
     assert [x[0] for x in kini] == ["sj_batal", "sj_terbit"] and nomor in kini[0][1] and "Salah muat barang" in kini[0][1]
-    h = {"headers": d["h_sopir"]}
-    await klien.post(f"/api/logistics/perjalanan/{p['id']}/foto", **h, files={"file": ("muat.png", pk.PNG, "image/png")})
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", **h)
+    await klien.post(f"/api/logistics/perjalanan/{p['id']}/foto", headers=d["h_sopir"], files={"file": ("muat.png", pk.PNG, "image/png")})
+    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"])      # ALUR-KIRIM: petugas tempat muat, bukan sopirnya
     assert x.status_code == 200, x.text
     (event, note, oleh), = (await _kiriman(so["id"]))[5:]
-    assert (event, oleh) == ("berangkat", d["sopir"]["name"]) and p["vehicle_plate"] in note, note
+    assert (event, oleh) == ("berangkat", d["log"]["name"]) and p["vehicle_plate"] in note, note
     from services import logistics_service as lg
     await lg.transition(x.json()["pengiriman"][0]["id"], {"to": "failed", "reason": "Toko tutup"}, d["sopir"]["name"])
     (event, note, oleh), = (await _kiriman(so["id"]))[6:]
@@ -252,24 +251,27 @@ async def test_terbit_yang_terhenti_lalu_diteruskan_tetap_sekali(klien, db, d, m
     async def putus(*_a, **_k):
         raise RuntimeError("server mati")
     monkeypatch.setattr(niat, "tutup", putus)
-    kirim = {"headers": d["h_gdg"], "params": {"warehouse_id": d["wid"]}}
-    x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", **kirim)
+    x = await pk.kirim_muatan(klien, d, so["id"])
     assert x.status_code == 500, x.text
+    pj = (await db.shipments.find_one({"order_id": so["id"]}))["perjalanan_id"]
     monkeypatch.setattr(niat, "tutup", asli)
-    x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", **kirim)
+    await db.order_work_locks.delete_many({})
+    x = await pk.berangkatkan(klien, d, pj, terbit=True)      # ditekan lagi: yang terhenti dituntaskan, bukan diterbitkan dua kali
     assert x.status_code == 200, x.text
-    kini = await _kiriman(so["id"])
-    assert [(e, oleh) for e, _n, oleh in kini] == [("sj_terbit", d["gdg"]["name"])], kini
+    kini = [x for x in await _kiriman(so["id"]) if x[0] == "sj_terbit"]
+    assert [oleh for _e, _n, oleh in kini] == [d["log"]["name"]] and len(await sj(db, so["id"])) == 1, kini
 
 
-async def test_kirim_per_barang_juga_tercatat(klien, db, d):
+async def test_kirim_per_barang_ditutup_yang_lewat_truk_tercatat(klien, db, d):
     a = await barang(db, d, "Katun Satuan")
     so = await pesan(klien, db, d, [(a, 50)])
     await ambil_semua(klien, db, d, so["id"])
     t, = await tugas(db, so["id"])
     x = await klien.post(f"/api/outbound/tasks/{t['id']}/dispatch", headers=d["h_gdg"])
+    assert x.status_code in (404, 405, 410) and not await sj(db, so["id"]), x.text      # PP-03 (A08)
+    x = await pk.kirim_muatan(klien, d, so["id"])
     assert x.status_code == 200, x.text
-    (event, note, _oleh), = await _kiriman(so["id"])
+    (event, note, _oleh), = [x for x in await _kiriman(so["id"]) if x[0] == "sj_terbit"]
     assert event == "sj_terbit" and (await sj(db, so["id"]))[0]["shipment_no"] in note
 
 
@@ -364,6 +366,7 @@ async def test_diterima_sebagian_tercatat_diterima_semua_tampil_sebagai_status(k
         kirim.append(await pk.perjalanan(klien, d, armada(d, n, driver_user_id=d["sopir"]["id"] if not n else ""), [
             _muat(so, r, baris=[{"line_id": a, "qty": qty}])]))
     await ambil_semua(klien, db, d, so["id"])
+    await pk.muat_truk(klien, d, so["id"], {kirim[0]["id"]: [60], kirim[1]["id"]: [40]})
     for p in kirim:
         await _terbit(klien, d, p["id"])
     ids = [(await db.logistics_deliveries.find_one({"perjalanan_id": p["id"]}, {"_id": 0}))["id"] for p in kirim]

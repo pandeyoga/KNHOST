@@ -98,16 +98,13 @@ async def main():
         db.rfid_print_jobs.delete_one({"id": job_id})
         db.rfid_devices.delete_one({"id": "dev_probe13"})
 
-    # ── advance: tugas sintetis created → 2× bersamaan = [200, 409] ──
-    tb = db.wms_tasks.find_one({"flow_type": "inbound", "status": "created"}, {"_id": 0}) or db.wms_tasks.find_one({"flow_type": "inbound"}, {"_id": 0})
-    t = {**tb, "id": "wms_probe13_" + uuid.uuid4().hex[:6], "status": "created", "stages": ["created", "receiving", "qc_check", "put_away", "completed"], "entity_id": "ent_ksc", "lot": tag, "refs": []}
+    # ── maju satu tahap sudah ditutup: 410, statusnya tidak berubah ──
+    tb = db.wms_tasks.find_one({"flow_type": "inbound"}, {"_id": 0})
+    t = {**tb, "id": "wms_probe13_" + uuid.uuid4().hex[:6], "status": "created", "entity_id": "ent_ksc", "lot": tag, "refs": []}
     db.wms_tasks.insert_one(dict(t))
-    rs = await asyncio.gather(*[admin.post(f"/wms/tasks/{t['id']}/advance", params={"expected_status": "created"}) for _ in range(2)])
-    codes = sorted(x.status_code for x in rs)
+    r = await admin.post(f"/wms/tasks/{t['id']}/advance")
     st = db.wms_tasks.find_one({"id": t["id"]}, {"_id": 0, "status": 1})["status"]
-    check("advance 2× bersamaan (expected_status=created) → [200, 409]; status maju TEPAT satu tahap (receiving)", codes == [200, 409] and st == "receiving", f"{codes} {st}")
-    r = await admin.post(f"/wms/tasks/{t['id']}/advance", params={"expected_status": "created"})
-    check("advance ulang dgn expected_status basi → 409 STATE_CHANGED", r.status_code == 409 and "STATE_CHANGED" in r.text, f"{r.status_code}")
+    check("maju satu tahap → 410, status tetap", r.status_code == 410 and st == "created", f"{r.status_code} {st}")
 
     # bersih-bersih
     db.wms_tasks.delete_one({"id": t["id"]})

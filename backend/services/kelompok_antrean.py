@@ -54,7 +54,7 @@ ANTREAN: Dict[str, Dict[str, Tuple[str, str]]] = {
     },
     "warehouse_admin": {
         "outbound": (BARANG, "Siapkan barang keluar"),
-        "sj_belum_diangkut": (BARANG, "Surat jalan belum diangkut"),
+        "sj_belum_diangkut": (BARANG, "Barang siap dimuat"),
         "qc_pesanan": (BARANG, "Pesanan menunggu QC"),
         "spk": (BARANG, "SPK belum ditugaskan"),
         "inbound": (BARANG, "PO menunggu diterima"),

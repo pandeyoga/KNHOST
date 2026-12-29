@@ -45,13 +45,11 @@ def pesanan_berangkat():
         wajib(post("/ar-receipts", {"customer_id": isi["customer_id"], "entity_id": "ent_ksc", "amount": DP, "method": "transfer", "account_id": BANK["ent_ksc"],
                                     "reference_no": f"DP-{so[-8:]}", "allocations": [{"order_id": so, "amount": DP}]}), "uang muka")
     ambil(so)
-    lewati_cek_muat(so)
+    ke_tempat_muat(so)
     eks = mdb.ekspedisi.find_one({"aktif": {"$ne": False}}) or wajib(post("/logistics/ekspedisi", {"nama": "Ekspedisi Uji Mati"}, **LOG), "ekspedisi")
-    r = wajib(get(f"/sales-orders/{so}/rencana-kirim"), "rencana")["rencana"][0]
-    p = wajib(post("/logistics/perjalanan", {"mode": "expedition", "ekspedisi_id": eks["id"], "tracking_no": "RESI-T", "tanggal": hari(2), "alasan": "lewat ekspedisi",
-                                             "muatan": [{"order_id": so, "rencana_id": r["id"], "versi": r["versi"]}]}, **LOG), "perjalanan")["id"]
-    wajib(post(f"/logistics/perjalanan/{p}/surat-jalan", {}, **LOG), "surat jalan")
-    return so, p
+    p = izinkan(buat_pengiriman(siap_dimuat(so), mode="expedition", vehicle_plate="", driver_name="", ekspedisi_id=eks["id"], tracking_no="RESI-T", tanggal=hari(2), alasan="lewat ekspedisi"))
+    wajib(berangkatkan(p), "diserahkan ke kurir")
+    return so, p["id"]
 
 
 def tagih(c, **kw):
@@ -61,8 +59,6 @@ def tagih(c, **kw):
 def siap(ditagih=APA != "tagih"):
     so, p = pesanan_berangkat()
     if GAGAL:      # barangnya kembali ke gudang
-        mdb.perjalanan_kirim.update_one({"id": p}, {"$set": {"photos": [{"id": "ft_" + p, "kind": "load", "filename": "muat.png", "at": hari(0), "by": "uji", "path": "uji/muat.png"}]}})
-        wajib(post(f"/logistics/perjalanan/{p}/berangkat", {}, **LOG), "berangkat")
         wajib(post(f"/logistics/deliveries/{mdb.logistics_deliveries.find_one({'perjalanan_id': p})['id']}/transition", {"to": "failed", "reason": "Toko tutup"}, **LOG), "gagal")
         wajib(post(f"/logistics/surat-jalan/{mdb.shipments.find_one({'order_id': so})['id']}/batal", {"alasan": "Barang kembali ke gudang"}, **LOG), "batal surat jalan")
     else:

@@ -2,6 +2,7 @@
 import os
 import pytest
 import requests
+from tests.kirim_muatan import kirim_muatan  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from dotenv import dotenv_values
 from pymongo import MongoClient
 
@@ -37,8 +38,7 @@ def test_f01_dispatch_posts_revenue_and_cogs(hdr):
     assert so, "so_006 missing"
     print("initial status:", so.get("status"))
 
-    for path in [f"/sales-orders/{ORDER}/review-release",
-                 f"/wms/tasks/outbound-from-order/{ORDER}"]:
+    for path in [f"/sales-orders/{ORDER}/review-release"]:
         if so.get("status") in ("shipped", "delivered", "closed"):
             print("already dispatched (re-run) — skipping mutation, asserting JE only")
             break
@@ -57,8 +57,9 @@ def test_f01_dispatch_posts_revenue_and_cogs(hdr):
             r = requests.post(f"{BASE}/outbound/tasks/{t['id']}/scan-pick?actual_qty={qty}",
                               headers=hdr, json={}, timeout=120)
             assert r.status_code == 200, f"scan-pick {t['id']} -> {r.status_code}: {r.text[:400]}"
-            r = requests.post(f"{BASE}/outbound/tasks/{t['id']}/dispatch", headers=hdr, json={}, timeout=120)
-            assert r.status_code == 200, f"dispatch {t['id']} -> {r.status_code}: {r.text[:400]}"
+        for w in {t["warehouse_id"] for t in db.wms_tasks.find({"order_id": ORDER, "flow_type": "outbound"})}:      # satu muatan per gudang
+            r = kirim_muatan(BASE, hdr, ORDER, w)
+            assert r.status_code == 200, f"dispatch {w} -> {r.status_code}: {r.text[:400]}"
         print("all tasks dispatched")
 
     # No backend restart, no gl/sync: JE must already exist.

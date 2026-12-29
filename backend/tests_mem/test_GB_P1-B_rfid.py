@@ -61,7 +61,7 @@ async def test_gate_dan_alat_lain_ikut_lokasi_kerja(klien, db, dunia):
 
 #: Pintu baca RFID yang tidak menyaring gudang, dengan sebabnya. Yang lain wajib lewat pagar lokasi kerja.
 BUKAN_DAFTAR_GUDANG = {
-    "/rfid/lookup": "satu roll yang dipindai", "/rfid/rolls/{roll_id}/print-history": "satu roll", "/rfid/roll-scans/{roll_id}": "satu roll",
+    "/rfid/rolls/{roll_id}/print-history": "satu roll", "/rfid/roll-scans/{roll_id}": "satu roll",
     "/rfid/device-jobs/pending": "dibaca perangkatnya sendiri dengan kuncinya"}
 
 

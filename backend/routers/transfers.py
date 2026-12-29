@@ -6,7 +6,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc
-from schemas import (TransferCreate, TransferApprove, TransferReject, TransferStatusUpdate,
+from schemas import (TransferCreate, TransferApprove, TransferMuatIn, TransferReject, TransferStatusUpdate,
                      TransferReceiveIn, TransferExceptionIn, TransferExceptionResolveIn, LepasRollTertahan)
 from services import pindah_gudang   # PINDAH-1 — pembuatan, penjaga isinya, dan roll yang tertahan
 from services import transfer_receipt_service as trs   # P03 — transfer terkait SO + penerimaan aktual
@@ -15,9 +15,9 @@ from services import line_scope              # FASE L — pagar & penyaring lini
 from services.roll_service import (
     execute_ownership_transfer, release_transfer_rolls,
     resolve_stock_owner, dispatch_wh_transfer_rolls,
-    release_wh_transfer_rolls, transfer_held_rolls,
+    release_wh_transfer_rolls, tinggalkan_transfer, transfer_held_rolls,
 )
-from services import gl_service
+from services import bawa_transit, gl_service, muat_pindah
 from services.alokasi_pesanan import pindahan_berubah
 
 router = APIRouter(prefix="/api")
@@ -84,6 +84,8 @@ async def _guard_transfer(request: Request, transfer_id: str, side: str = "any")
         raise HTTPException(status_code=404, detail="Transfer tidak ditemukan")
     if not (_transfer_entities(transfer) & ids):
         raise HTTPException(status_code=404, detail="Transfer tidak ditemukan untuk entitas ini")
+    if side != "any" and bawa_transit.bawaan(transfer):   # ALUR-KIRIM — satu pintu: dari picking listnya dan dari Transit
+        raise HTTPException(status_code=409, detail=f"{transfer['code']} adalah barang pesanan yang dibawa ke Transit. Urus dari Picking list, atau dari Bawaan di Transit.")
     if transfer.get("transfer_kind") == "inter_entity" and side in ("source", "dest"):
         need = transfer.get("source_entity_id") if side == "source" else transfer.get("dest_entity_id")
         if need and need not in ids:
@@ -138,7 +140,7 @@ async def list_transfers(
     else:
         _ent_ids = list(ctx.allowed_entity_ids)
     query_filter = location_scope.narrow_view(
-        "warehouse_transfers", dict(_transfer_scope_clause(_ent_ids)), await location_scope.view_for(ctx))
+        "warehouse_transfers", {**_transfer_scope_clause(_ent_ids), **bawa_transit.BUKAN_BAWAAN}, await location_scope.view_for(ctx))
     if sales_order_id:
         query_filter["sales_order_id"] = sales_order_id
     if status:
@@ -589,8 +591,11 @@ async def _tuntaskan_pindahan(transfer: Dict[str, Any], n: Dict[str, Any]) -> Di
             await pindah_gudang.pastikan_berisi(transfer)   # pesanannya bisa batal sesudah tombolnya diperiksa
         except HTTPException as exc:
             raise _niat.belum_berubah(exc)
+        if n["set_akhir"].get("tertinggal"):   # PP-03 — yang tidak naik truk lepas dari dokumennya dulu
+            await tinggalkan_transfer(transfer_id, [x["roll_id"] for x in n["set_akhir"]["tertinggal"]], lanjut=lanjut)
         await dispatch_wh_transfer_rolls(transfer_id, source_document=f"transfer_{transfer['code']}", lanjut=lanjut)
-        n = {**n, "set_akhir": {**n["set_akhir"], **await pindah_gudang.isi_berangkat(transfer)}}
+        muatan = {**transfer, **({"items": n["set_akhir"]["items"]} if n["set_akhir"].get("items") else {})}      # tanpa yang sengaja ditinggal
+        n = {**n, "set_akhir": {**n["set_akhir"], **await pindah_gudang.isi_berangkat(muatan)}}
     updated = await db.warehouse_transfers.find_one_and_update(
         {"id": transfer_id}, _saga.finish_set({**n["set_akhir"], "updated_at": now_iso()}),
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
@@ -599,21 +604,18 @@ async def _tuntaskan_pindahan(transfer: Dict[str, Any], n: Dict[str, Any]) -> Di
     return safe_doc(updated)
 
 
+@router.post("/transfers/{transfer_id}/muat")
+async def muat_transfer(transfer_id: str, payload: TransferMuatIn, request: Request) -> Dict[str, Any]:
+    """PP-03 (PG-918) — roll yang naik truk pindah gudang; yang tidak tercatat tetap di gudang asal saat truknya berangkat."""
+    actor = await require_permission(request, "transfer", "update")
+    await _guard_transfer(request, transfer_id, side="source")
+    return await muat_pindah.ubah(transfer_id, actor, **payload.model_dump())
+
+
 @router.post("/transfers/{transfer_id}/status")
 async def update_transfer_status(transfer_id: str, payload: TransferStatusUpdate, request: Request) -> Dict[str, Any]:
-    """
-    Update transfer status (workflow progression).
-    
-    Valid transitions:
-    - approved → picking
-    - picking → staging
-    - staging → dispatched
-    - dispatched → completed
-    Batal/setujui/tolak TIDAK lewat sini (lihat _DEDICATED_STATUS_ROUTES).
-    
-    Inventory impact:
-    - dispatched: reduce source warehouse on_hand, increase in_transit
-    - completed: reduce source in_transit, increase dest on_hand
+    """Maju satu tahap: approved → picking → staging → dispatched → completed. Setujui, tolak, dan batal punya alamat sendiri
+    (`_DEDICATED_STATUS_ROUTES`). `dispatched` = roll yang dimuat keluar dari gudang asal; yang tidak dimuat tetap di sana (PP-03).
     """
     actor = await require_permission(request, "transfer", "update")
     if payload.status in _DEDICATED_STATUS_ROUTES:
@@ -652,10 +654,13 @@ async def update_transfer_status(transfer_id: str, payload: TransferStatusUpdate
     # BUKAN $inc balance. Balance selalu di-rebuild dari rolls oleh roll_service.
     from services.kunci_pesanan import kunci_pesanan
     kirim = new_status == "dispatched" and transfer.get("transfer_kind") != "inter_entity"
+    # PP-03 (PG-918) — hanya roll yang tercatat dimuat yang berangkat; daftarnya berubah selagi ditekan → 409 dari syaratnya.
+    isi = await muat_pindah.rancang(transfer, payload.roll_ids, payload.setuju_kurang) if kirim else {}
     async with kunci_pesanan([transfer["sales_order_id"]] if kirim and transfer.get("sales_order_id") else [], "mengirim roll pesanan"):   # PINDAH-1
         return await _kunci_pindahan(
-            transfer_id, f"transfer_status:{new_status}", {"status": current_status}, actor, set_akhir={"status": new_status}, roll="kirim" if kirim else "",
-            jejak=("transfer_status_changed", {"from": current_status, "to": new_status, "updated_by": payload.updated_by}))
+            transfer_id, f"transfer_status:{new_status}", {"status": current_status, **({"muat": transfer.get("muat")} if kirim else {})}, actor,
+            set_akhir={"status": new_status, **isi}, roll="kirim" if kirim else "",
+            jejak=("transfer_status_changed", {"from": current_status, "to": new_status, "updated_by": payload.updated_by, "tertinggal": [x.get("roll_no") for x in isi.get("tertinggal") or []]}))
 
 
 @router.delete("/transfers/{transfer_id}")

@@ -5,7 +5,7 @@
  * → baris tak diubah (navigasi lama, tombol bertanda ikon pindah layar).
  *
  * Jenis aksi Meja Gudang (Tugas 5): `approve_transfer`/`reject_transfer` (`transferDecision.js`, satu sumber dengan layar
- * Transfer) · `create_delivery` (`DeliveryCreateModal`) · `open_delivery` (`DeliveryDetailModal`) · `assign_inspection`
+ * Transfer) · `open_delivery` (`DeliveryDetailModal`) · `assign_inspection`
  * (`InspectionDetailPanel` di `DetailModal`). Tetap pindah layar: `outbound`, `tugas_wms`, `sampel_potong`, `inbound`,
  * `po_terima`, `retur_terima_qc` (kerja scan RFID/penerimaan), `kiriman` pengemudi (baris `shipment` tanpa id pengiriman).
  *
@@ -29,7 +29,7 @@ export const IN_PLACE_ROLE_DESK = [
   // Meja MD & desainer (Tugas 6)
   "work_design", "work_sample", "approve_pr", "reject_pr",
   // Meja Gudang (Tugas 5)
-  "approve_transfer", "reject_transfer", "create_delivery", "open_delivery", "assign_inspection",
+  "approve_transfer", "reject_transfer", "open_delivery", "assign_inspection",
 ];
 export const inPlaceRoleDesk = inPlaceOf(IN_PLACE_ROLE_DESK);
 
@@ -97,11 +97,8 @@ function barisGudang(row, queueId, perms) {
     }
     return tolak ? { ...row, action: "Tolak", action_kind: "reject_transfer" } : { ...row, _butuh: { izin: [["transfer", "approve"]], mati: true } };
   }
-  // `POST /logistics/deliveries` — `logistics.manage` (backend/routers/logistics.py:236-238). Tanpa izin → `open`
-  // (baris `shipment`: pindah ke Logistik dengan pencarian nomor SJ), bukan dialog yang berujung 403.
-  if (row.action_kind === "create_delivery") {
-    return can(perms, "logistics", "manage") ? row : { ...row, action_kind: "open", _butuh: { izin: [["logistics", "manage"]], mati: true } };
-  }
+  // Kiriman siap dimuat: dikerjakan di Pengiriman, tab Siap dimuat. Tombolnya hanya membuka layar itu.
+  if (queueId === "sj_belum_diangkut") return { ...row, action: "Buka", action_kind: "open" };
   // `GET /logistics/deliveries/{id}` — `logistics.view` (logistics.py:251). Aksi di dalam rincian dijaga server dan
   // diatur `canManage`/`canUpdate` (rumus `LogisticsView.jsx:41-44`) di RoleDesk.
   if (queueId === "logistik" && row.ref_type === "logistics_delivery") {
@@ -206,6 +203,7 @@ const NAMA_KERJA = {
   retur_terima_qc: { lihat: "Periksa barang" },
   logistik: { gagal: { nama: "Atur ulang", izin: ["logistics", "update"] }, lihat: "Lihat kiriman" },
   outbound: { lihat: "Siapkan barang" },
+  sj_belum_diangkut: { lihat: "Buka Siap dimuat" },
 };
 const POLOS = ["Buka", "Buka WMS"];
 

@@ -52,7 +52,7 @@ async def _truk(klien, db, d, so, sopir, i):
         muatan.append({"order_id": s["id"], "rencana_id": r["id"], "versi": r["versi"]})
         await ambil_semua(klien, db, d, s["id"])
     p = await pk.perjalanan(klien, d, armada(d, i, driver_user_id=sopir), muatan)
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h_log"])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)
     assert x.status_code == 200 and not x.json()["belum"], x.text
     kirim = {k["entity_id"]: k async for k in db.logistics_deliveries.find({"perjalanan_id": p["id"]}, {"_id": 0})}
     foto = {}

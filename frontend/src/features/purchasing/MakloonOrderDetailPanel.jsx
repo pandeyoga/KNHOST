@@ -60,6 +60,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
   const [warehouses, setWarehouses] = useState([]);
   const [busy, setBusy] = useState(false);
   const [issueStep, setIssueStep] = useState(null);
+  const [adaDaftar, setAdaDaftar] = useState({});      // {langkah: true} — PP-03 (A23): selama ada daftar kirim, bahan hanya keluar menurut daftar itu
   const [receiveStep, setReceiveStep] = useState(null);
   const { isGrn } = useReceivingMode();
   const [serviceStep, setServiceStep] = useState(null);   // FASE T — Catat Jasa
@@ -319,7 +320,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
           </div>
         ))}
         {s.forwarded_to && <p className="text-fs-14 text-kn-text-2" data-testid={`forwarded-note-${s.seq}`}>Diteruskan langsung ke {s.forwarded_to.partner || `langkah ${s.forwarded_to.seq}`}, {formatQty(s.forwarded_to.qty)} {s.output_unit || ""}, oleh {s.forwarded_to.by}</p>}
-        {orderLive && !ditahan && siap && !!s.makloon_id && <MkoDaftarKirimSlot mkoId={mkoId} step={s} warehouses={warehouses} defaultWh={data.from_warehouse_id} perms={currentUser?.permissions} onChanged={segar} />}
+        {orderLive && !ditahan && siap && !!s.makloon_id && <MkoDaftarKirimSlot mkoId={mkoId} step={s} warehouses={warehouses} defaultWh={data.from_warehouse_id} perms={currentUser?.permissions} onChanged={segar} onAktif={(seq, ada) => setAdaDaftar((x) => (Boolean(x[seq]) === ada ? x : { ...x, [seq]: ada }))} />}
         {s.status === "issued" && s.awaiting_return && (
           <MakloonReturnMaterial mkoId={data.id} step={s} canAct={can(currentUser?.permissions, "makloon_order", "cancel")}
             canLoss={can(currentUser?.permissions, "makloon_order", "record_loss")} canTol={can(currentUser?.permissions, "supplier_contract", "update")} onDone={segar} onError={onError} />
@@ -329,7 +330,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
         {s.status === "returned" && <MakloonReturnHistory step={s} />}
         {(canIssue || canReceive) && s.status === "pending" && !siap && <p className="text-fs-14 text-kn-text-2">Menunggu hasil langkah sebelumnya diterima.</p>}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
-          {canIssue && !ditahan && s.status === "pending" && siap && !jasaSaja && !!s.makloon_id && (
+          {canIssue && !ditahan && s.status === "pending" && siap && !jasaSaja && !!s.makloon_id && !adaDaftar[s.seq] && (
             <Button jenis="utama" kecil icon={Send} testId={`issue-step-${s.seq}`} onClick={() => setIssueStep(s)}>Kirim bahan ke mitra</Button>)}
           {canReceive && !ditahan && s.status === "pending" && siap && jasaSaja && <>
             <Button jenis="utama" kecil icon={Wrench} testId={`record-service-step-${s.seq}`} onClick={() => setServiceStep(s)}>Catat jasa</Button>

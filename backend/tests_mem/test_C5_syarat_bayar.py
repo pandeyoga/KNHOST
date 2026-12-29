@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 from core_utils import now_iso
-from pembantu_c5 import (JUTA, KSC, _barang, _bayar, _biasa, _crt3, _dipesan, _id, _izin, _lepas, _menunggak, _pesan, _pesanan_khusus,  # noqa: F401
+from pembantu_c5 import (_berangkat, JUTA, KSC, _barang, _bayar, _biasa, _crt3, _dipesan, _id, _izin, _lepas, _menunggak, _pesan, _pesanan_khusus,  # noqa: F401
                          _sebagian, _so, _toko, _tugas, siap)
 
 pytestmark = pytest.mark.anyio
@@ -222,14 +222,18 @@ async def test_sakelar_dimatikan_per_pt(klien, db, siap):
 
 
 # ── pintu tugas yang lain ────────────────────────────────────────────────────────────────────────────────────────────
-async def test_buat_tugas_dari_gudang_ditahan_tanpa_angka_uang(klien, db, siap):
+async def test_tugas_yang_belum_lahir_ditahan_tanpa_angka_uang(klien, db, siap):
+    """Dipanggil penyapu dan pesanan contoh; kalimatnya sampai ke orang gudang, jadi tanpa angka uang."""
+    from services.fulfillment_status import lahirkan_tugas
     cus, _, oid = await _biasa(klien, db, siap)
     await _lepas(klien, siap, oid)
     await db.wms_tasks.delete_many({"order_id": oid})     # tugasnya tidak pernah lahir (server lama mati di tengah)
     await _menunggak(db, cus)
     for _ in range(2):
-        r = await klien.post(f"/api/wms/tasks/outbound-from-order/{oid}", headers=siap["h"])
-        assert r.status_code == 409 and "Rp" not in r.text and "1.000.000" not in r.text and "telat 20 hari" in r.text, r.text
+        with pytest.raises(HTTPException) as e:
+            await lahirkan_tugas(oid, {"id": "u", "name": "Uji"})
+        teks = str(e.value.detail)
+        assert e.value.status_code == 409 and "Rp" not in teks and "1.000.000" not in teks and "telat 20 hari" in teks, teks
     assert not await _tugas(db, oid)
 
 
@@ -273,33 +277,32 @@ def muat_beres(monkeypatch):
     monkeypatch.setattr(lcs, "pastikan_muat", lolos)
 
 
-@pytest.mark.parametrize("cara", ["tugas", "muatan"])
-async def test_surat_jalan_ditahan_selama_menunggak(klien, db, siap, muat_beres, cara):
+async def test_surat_jalan_ditahan_selama_menunggak(klien, db, siap, muat_beres):
     cus, oid, tid = await _siap_kirim(klien, db, siap)
     lama = await _menunggak(db, cus)
-    jalur = f"/api/outbound/tasks/{tid}/dispatch" if cara == "tugas" else f"/api/outbound/so/{oid}/dispatch-batch?warehouse_id=wh_c5"
     for _ in range(2):
-        r = await klien.post(jalur, headers=siap["h"])
+        r = await _berangkat(klien, siap, oid)
         assert r.status_code == 409 and "ditahan kredit" in r.text and "1.000.000" not in r.text, r.text
     assert not await db.shipments.count_documents({"order_id": oid}) and len(await _tugas(db, oid)) == 1
     await _bayar(siap, cus, lama, 1 * JUTA)
-    r = await klien.post(jalur, headers=siap["h"])
+    r = await _berangkat(klien, siap, oid)
     assert r.status_code == 200, r.text
     assert await db.shipments.count_documents({"order_id": oid}) == 1
 
 
 async def test_bayar_dibatalkan_tepat_sebelum_surat_jalan(klien, db, siap, muat_beres, monkeypatch):
-    """Pemeriksaan pertama lolos, lalu kwitansinya dibatalkan sebelum kunci pesanan didapat: surat jalan tidak terbit."""
-    from services import loading_check_service as lcs
+    """Layarnya masih menulis boleh, lalu kwitansinya dibatalkan sebelum kunci pesanan didapat: surat jalan tidak terbit."""
+    from services import terbit_sj
     _, oid, tid = await _siap_kirim(klien, db, siap, "CBD")
-    asli = lcs.dispatch_guard
+    asli = terbit_sj.satu_truk
 
-    async def lolos_lalu_batal(*a, **k):
-        await asli(*a, **k)
-        await db.sales_orders.update_one({"id": oid}, {"$set": {"paid_total": 0, "payments": [], "payment_status": "pending"}})
-    monkeypatch.setattr(lcs, "dispatch_guard", lolos_lalu_batal)
-    r = await klien.post(f"/api/outbound/tasks/{tid}/dispatch", headers=siap["h"])
-    assert r.status_code == 409 and "Tertahan pembayaran" in r.text, r.text
+    async def lolos_lalu_batal(*a, **k):      # pembacaan terakhir sebelum semua pesanan di truk dikunci
+        if await db.perjalanan_kirim.count_documents({"muatan.order_id": oid, "photos.0": {"$exists": True}}):
+            await db.sales_orders.update_one({"id": oid}, {"$set": {"paid_total": 0, "payments": [], "payment_status": "pending"}})
+        return await asli(*a, **k)
+    monkeypatch.setattr(terbit_sj, "satu_truk", lolos_lalu_batal)
+    r = await _berangkat(klien, siap, oid)
+    assert r.status_code == 409 and "belum dibayar" in r.text and "Rp" not in r.text, r.text
     assert not await db.shipments.count_documents({"order_id": oid})
 
 

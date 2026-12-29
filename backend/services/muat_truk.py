@@ -25,7 +25,7 @@ async def _jatah_lain(m: Dict[str, Any], perjalanan_id: str, faktor: Dict[str, t
     async for p in db.perjalanan_kirim.find({"status": "disusun", "id": {"$ne": perjalanan_id}, "muatan.order_id": m["order_id"]},
                                             {"_id": 0, "id": 1, "muatan": 1}):
         for y in p["muatan"]:
-            if y["order_id"] == m["order_id"] and y["rencana_id"] == m["rencana_id"]:
+            if y["order_id"] == m["order_id"] and y["rencana_id"] == m["rencana_id"] and p["id"] not in per:      # yang sudah bersurat jalan: menurut surat jalannya
                 x, jatah = per.setdefault(p["id"], {}), {}
                 for b in y.get("baris") or []:
                     if b["line_id"] in faktor:
@@ -36,6 +36,20 @@ async def _jatah_lain(m: Dict[str, Any], perjalanan_id: str, faktor: Dict[str, t
     for x in per.values():
         for pid, q in x.items():
             out[pid] = out.get(pid, 0.0) + q
+    return out
+
+
+async def _truk_berikutnya(m: Dict[str, Any], perjalanan_id: str, faktor: Dict[str, tuple], sj: List[Dict[str, Any]]) -> Dict[str, float]:
+    """{barang: jumlah} yang sudah disusun ke truk lain dan surat jalannya belum terbit: bukan barang yang tertinggal. Truk yang membawa
+    semua sisanya = tak terbatas."""
+    out: Dict[str, float] = {}
+    keluar = {s.get("perjalanan_id") for s in sj}
+    async for p in db.perjalanan_kirim.find({"status": "disusun", "id": {"$ne": perjalanan_id}, "muatan.order_id": m["order_id"]}, {"_id": 0, "id": 1, "muatan": 1}):
+        for y in p["muatan"] if p["id"] not in keluar else ():
+            if y["order_id"] == m["order_id"] and y["rencana_id"] == m["rencana_id"]:
+                for pid, q in ([(faktor[b["line_id"]][0], float(b["qty"]) * faktor[b["line_id"]][1]) for b in y["baris"] if b["line_id"] in faktor]
+                               if y.get("baris") else [(pid, float("inf")) for pid, _ in faktor.values()]):
+                    out[pid] = out.get(pid, 0.0) + q
     return out
 
 
@@ -75,8 +89,9 @@ async def kurang(m: Dict[str, Any], perjalanan_id: str) -> List[Dict[str, Any]]:
     for b in order.get("backorders") or []:
         if b.get("status") != "fulfilled":
             sisa[b["product_id"]] = sisa.get(b["product_id"], 0.0) + float(b.get("backorder_qty") or 0)
-    tinggal = {pid: round(min(q, sisa.get(pid, 0.0)), 2) for pid, q in mau.items()}
-    tinggal = {pid: q for pid, q in tinggal.items() if q > EPS}
+    berikut = await _truk_berikutnya(m, perjalanan_id, faktor, sj)
+    tinggal = {pid: min(q, sisa.get(pid, 0.0) - berikut.get(pid, 0.0)) for pid, q in mau.items()}
+    tinggal = {pid: round(q, 2) for pid, q in tinggal.items() if q > EPS}
     if not tinggal:
         return []
     termuat = {x.get("roll_id") for s in sj for x in s.get("rolls") or []}

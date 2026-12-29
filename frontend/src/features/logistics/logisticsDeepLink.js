@@ -5,7 +5,7 @@
 export const LOGISTICS_EVENT = "kn-open-logistics";
 export const ORDER_EVENT = "kn-open-order";
 
-/** Buka modul Logistik, opsional langsung pada satu pengiriman. */
+/** Buka modul Logistik, opsional langsung pada satu pengiriman. `siap` = tab Siap dimuat, disaring nomor pesanan atau surat jalannya. */
 export function openLogistics(target = {}) {
   const d = typeof target === "string" ? { deliveryId: target } : (target || {});
   window.dispatchEvent(new CustomEvent(LOGISTICS_EVENT, { detail: d }));
