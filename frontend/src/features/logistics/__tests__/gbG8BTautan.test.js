@@ -9,7 +9,7 @@ import LogisticsView from "../LogisticsView";
 jest.mock("../logisticsApi", () => ({ __esModule: true, STATUS_LABEL: {}, logisticsSummary: () => Promise.resolve({ total: 0, counts: {} }),
   listDeliveriesPage: () => Promise.resolve({ rows: [], total: 0 }) }));
 jest.mock("../../../components/ExportMenu", () => () => null);
-jest.mock("../DispatchDashboard", () => () => <i data-testid="dasbor" />);
+jest.mock("../SiapDimuat", () => (p) => <i data-testid="panel-siap">{p.cariAwal}</i>);
 jest.mock("../DriverTodayPanel", () => () => null);
 jest.mock("../DeliveryDetailModal", () => (p) => <i data-testid={`kiriman-${p.id}`} />);
 jest.mock("../rencana/PerjalananPanel", () => () => <i data-testid="panel-perjalanan" />);
@@ -48,9 +48,14 @@ test("perjalanan dan ongkir dari tautan terbuka di tabnya", async () => {
   expect(q("panel-ongkir")).toBeTruthy(); expect(q("ongkir-bk1")).toBeTruthy();
 });
 
+test("kiriman siap dimuat dari meja dan picking list terbuka di tab Siap dimuat dengan nomornya", async () => {
+  await pasang("warehouse", { siap: "SO-77" });
+  expect(q("panel-siap").textContent).toBe("SO-77");
+});
+
 test("sopir mendapat layar perjalanannya sendiri, lalu kembali ke daftar", async () => {
   await pasang("driver", { perjalananId: "pj1" });
   expect(q("sopir-pj1")).toBeTruthy(); expect(q("logistics-view")).toBeNull();
   await act(async () => { q("sopir-pj1").click(); });
-  expect(q("logistics-view")).toBeTruthy(); expect(q("panel-perjalanan")).toBeNull();
+  expect(q("logistics-view")).toBeTruthy(); expect(q("panel-perjalanan")).toBeTruthy(); expect(q("panel-siap")).toBeNull();      // daftar pengirimannya, bukan Siap dimuat
 });

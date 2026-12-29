@@ -3,17 +3,15 @@
 // batal sesi (FLW-OUT-6) + reader gate OUT tidak sehat (RFID-12).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { OutboundActions } from "../mobile/MobileTaskActions";
+import { setAccessContext } from "../../config/roles";
+import Ambil from "../mobile/gudang/Ambil";
 import LoadingCheckPanel from "../wms/LoadingCheckPanel";
 
 jest.mock("../../services/apiClient", () => {
   const fn = { get: jest.fn(), post: jest.fn(), patch: jest.fn() };
   return { __esModule: true, default: fn, API: "/api" };
 });
-jest.mock("../../utils/offlineQueue", () => ({ offlinePost: jest.fn(() => Promise.resolve({ data: {} })) }));
-jest.mock("../wms/PickListPanel", () => ({ task, onPick }) => (
-  <button data-testid={`pl-${task.id}`} onClick={() => onPick("RL-0007")}>pick list</button>
-));
+jest.mock("../../utils/offlineQueue", () => ({ ...jest.requireActual("../../utils/offlineQueue"), offlinePost: jest.fn(() => Promise.resolve({ data: {} })) }));
 jest.mock("../../hooks/useReceivingMode", () => () => ({ isGrn: () => false, data: {} }));
 jest.mock("../../hooks/useDomainEnums", () => () => ({ options: () => [], labelOf: (_k, v) => v }));
 const axios = require("../../services/apiClient").default;
@@ -37,41 +35,38 @@ const typeInto = async (el, v) => {
   });
 };
 
-test("HP Ambil: wajib pindai roll — tanpa isian qty bawaan; kirim kode roll, bukan qty", async () => {
+const PL = { order_id: "so1", rencana_id: "rk1", warehouse_id: "w1", gudang: "Gudang Woven", order_number: "SO-1", customer_name: "Toko P", status: "belum_diambil", status_label: "Belum diambil", cara: "kirim", jalur: { cara: "transit", transit_nama: "Gudang Transit" },
+  roll: { total: 1, diambil: 0, dibawa: 0, tiba: 0 }, barang: [{ task_id: "t2", product_name: "Katun", unit: "yard", qty: 20, diambil: 0 }], bawaan: [], qc: {}, aksi: { bawa: { boleh: false, sebab: "Belum ada roll yang diambil.", roll: 0, roll_ids: [] } },
+  rolls: [{ roll_id: "r7", roll_no: "RL-0007", task_id: "t2", product_name: "Katun", panjang: 20, satuan: "yard", bin: "A-01", keadaan: "belum_diambil" }] };
+const ambilHp = async (d, izin = ["view", "update"]) => { const user = { role: "warehouse", permissions: { wms: izin } }; setAccessContext(user); axios.get.mockImplementation(() => Promise.resolve({ data: d })); return mount(<Ambil baris={d} user={user} onTutup={() => {}} onBerubah={() => {}} />); };
+
+test("HP Ambil: yang tercatat kode rollnya, bukan jumlah; tanpa roll terambil tidak ada tombol Bawa", async () => {
   offlinePost.mockClear();
-  const task = { id: "t1", status: "created", quantity: 20, picked_qty: 0, unit: "yard" };
-  const host = await mount(<OutboundActions task={task} onDone={() => {}} />);
-  expect(q(host, "mw-pick-qty-t1")).toBeNull();                  // qty tidak lagi jalur utama
-  expect(q(host, "mw-pick-btn-t1").disabled).toBe(true);
-  await act(async () => { q(host, "pl-t1").click(); });         // pilih dari daftar roll → kode terisi
-  expect(q(host, "mw-pick-code-t1").value).toBe("RL-0007");
-  await act(async () => { q(host, "mw-pick-btn-t1").click(); });
-  await flush();
-  const [, , opts] = offlinePost.mock.calls[0];
-  expect(opts.params).toEqual({ roll_id: "RL-0007" });
+  const host = await ambilHp(PL);
+  expect(q(host, "hp-ambil-darurat-buka")).toBeNull();           // jumlah tanpa pindai hanya untuk pemegang persetujuan
+  expect(q(host, "hp-ambil-bawa")).toBeNull();
+  await act(async () => { q(host, "hp-ambil-roll-RL-0007").click(); }); await flush();
+  expect(offlinePost.mock.calls[0]).toEqual(["/api/outbound/tasks/t2/scan-pick", null, { params: { roll_id: "RL-0007" }, label: "Ambil roll RL-0007" }]);
 });
 
-test("HP Ambil darurat: qty + alasan ≥ 5 huruf, terkirim sebagai jalur darurat", async () => {
-  offlinePost.mockClear();
-  const task = { id: "t2", status: "picking", quantity: 20, picked_qty: 5, unit: "yard" };
-  const host = await mount(<OutboundActions task={task} onDone={() => {}} />);
-  await act(async () => { q(host, "mw-pick-emergency-toggle-t2").click(); });
-  await typeInto(q(host, "mw-pick-qty-t2"), "5,5");
-  await typeInto(q(host, "mw-pick-reason-t2"), ".....");
-  expect(q(host, "mw-pick-emergency-btn-t2").disabled).toBe(true);   // tanda baca bukan alasan
-  await typeInto(q(host, "mw-pick-reason-t2"), "label rusak scanner mati");
-  expect(q(host, "mw-pick-emergency-btn-t2").disabled).toBe(false);
-  await act(async () => { q(host, "mw-pick-emergency-btn-t2").click(); });
+test("HP Ambil darurat: jumlah + alasan ≥ 5 huruf, terkirim sebagai jalur darurat, lalu isiannya ditutup", async () => {
+  axios.post.mockReset(); axios.post.mockResolvedValue({ data: {} });
+  const host = await ambilHp(PL, ["view", "update", "approve"]);
+  await act(async () => { q(host, "hp-ambil-darurat-buka").click(); });
+  await typeInto(q(host, "hp-ambil-darurat-qty"), "5,5");
+  expect(q(host, "hp-ambil-darurat-simpan").disabled).toBe(true);
+  await typeInto(q(host, "hp-ambil-darurat-alasan"), "label rusak scanner mati");
+  expect(q(host, "hp-ambil-darurat-simpan").disabled).toBe(false);
+  await act(async () => { q(host, "hp-ambil-darurat-simpan").click(); });
   await flush();
-  expect(offlinePost.mock.calls[0][2].params).toEqual({ actual_qty: 5.5, reason: "label rusak scanner mati" });
+  expect(axios.post.mock.calls[0]).toEqual(["/api/outbound/tasks/t2/scan-pick", null, { params: { actual_qty: 5.5, reason: "label rusak scanner mati" } }]);
+  expect(q(host, "hp-ambil-darurat")).toBeNull();                // tidak tercatat dua kali
 });
 
-test("HP: tugas dieskalasi tidak menawarkan Ambil/Berangkatkan", async () => {
-  const task = { id: "t3", status: "escalated", quantity: 20, picked_qty: 10, unit: "yard" };
-  const host = await mount(<OutboundActions task={task} onDone={() => {}} />);
-  expect(q(host, "mw-outbound-escalated-t3")).not.toBeNull();
-  expect(q(host, "mw-pick-btn-t3")).toBeNull();
-  expect(q(host, "mw-dispatch-btn-t3")).toBeNull();
+test("HP: barang yang menunggu keputusan tidak bisa diambil", async () => {
+  const host = await ambilHp({ ...PL, barang: [{ ...PL.barang[0], terhenti: true, escalation: { reason: "tidak ketemu" } }] });
+  expect(q(host, "pl-kendala-t2").textContent).toMatch(/menunggu keputusan Admin Gudang.*tidak ketemu/);
+  expect(q(host, "hp-ambil-roll-RL-0007").disabled).toBe(true); expect(q(host, "hp-ambil-berikut")).toBeNull();
 });
 
 test("cek muat: hasil EPC manual bukan bukti, reader gate tidak sehat tampil, sesi bisa dibatalkan", async () => {

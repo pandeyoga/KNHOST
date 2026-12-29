@@ -79,10 +79,10 @@ test("yang sedang di jalan bisa dipilih dan bentroknya disebut; yang dirawat tid
 });
 
 test("perjalanan memakai pilihan dan peringatan yang sama untuk kendaraan dan sopir", async () => {
-  await pasang(<PerjalananForm kiriman={[{ order_id: "so1", rencana_id: "rk1", customer_name: "Toko", versi: 1, tanggal: "2030-01-02", baris: [] }]} onClose={() => {}} />);
-  await ubah("perjalanan-kendaraan", "v2"); expect(q("perjalanan-bentrok").textContent).toContain("D 2 AB");
-  await ubah("perjalanan-kendaraan", "v1"); await ubah("perjalanan-sopir", "u2"); expect(q("perjalanan-bentrok").textContent).toContain("Pak Ujang");
-  await ubah("perjalanan-tanggal", "2030-01-03"); expect(q("perjalanan-bentrok")).toBeNull();
+  await pasang(<PerjalananForm kiriman={[{ order_id: "so1", rencana_id: "rk1", customer_name: "Toko", versi: 1, tanggal: "2030-01-02", keadaan: "gagal", baris: [] }]} onClose={() => {}} />);
+  await ubah("perjalanan-kendaraan", "v2"); expect(q("perjalanan-kendaraan-bentrok").textContent).toContain("D 2 AB");
+  await ubah("perjalanan-kendaraan", "v1"); await ubah("perjalanan-sopir", "u2"); expect(q("perjalanan-kendaraan-bentrok")).toBeNull(); expect(q("perjalanan-sopir-bentrok").textContent).toContain("Pak Ujang");
+  await ubah("perjalanan-tanggal", "2030-01-03"); expect(q("perjalanan-sopir-bentrok")).toBeNull();
 });
 
 test("kiriman yang ikut perjalanan: armadanya hanya dibaca; yang belum bersopir ditulis apa adanya", async () => {

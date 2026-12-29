@@ -9,7 +9,7 @@ import { dualLen } from "../../components/RollPicker";
 import ReturnSettleModal from "../sales/ReturnSettleModal";
 import ReturnCompensationPanel from "../sales/ReturnCompensationPanel";
 import MobileOrders from "../sales/mobile/MobileOrders";
-import { Badge } from "../wms/OutboundScanBadges";
+import StatusBadge from "../../components/StatusBadge";
 
 jest.mock("../../services/apiClient", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() }, API: "/api" }));
 jest.mock("../../config/roles", () => ({ ...jest.requireActual("../../config/roles"), canCurrent: () => true, roleIs: () => false }));
@@ -108,6 +108,6 @@ test("kartu HP: sample gratis tertulis Gratis tanpa tombol Catat bayar", async (
 });
 
 test("label status tugas Barang Keluar berbahasa Indonesia", async () => {
-  const { host } = await mount(<div><Badge status="created" /><Badge status="escalated" /></div>);
+  const { host } = await mount(<div><StatusBadge status="created" domain="task_out" /><StatusBadge status="escalated" domain="task_out" /></div>);
   expect(host.textContent).toBe("Siap diambilDieskalasi");
 });

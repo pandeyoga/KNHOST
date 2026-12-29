@@ -23,7 +23,12 @@ Fungsi di server:
 * `services/siap_dimuat.py`: yang sudah di tempat muatnya, beserta kelengkapan per gudang asal dan sebabnya bila ditahan.
 * `services/perjalanan_service.py`: `simpan` (Buat pengiriman, memberi nomor surat jalan), `berangkat`, `serahkan`, `keluarkan_muatan`.
 * `services/terbit_sj.py:berlakukan`: semua surat jalan satu truk berlaku bersama, dari beberapa pesanan dan PT. Hanya dipanggil langkah di atas.
-Layar yang mengisi formulirnya: Picking list dan Bawaan (gudang), Siap dimuat dan Pengiriman (Transit, logistik). Layarnya dibangun paket C1 bagian layar.
+Layar yang mengisi formulirnya:
+* Barang Keluar (`features/wms/outbound/BarangKeluar.jsx`, `PickingListRinci.jsx`) dan Keluar di HP (`mobile/gudang/Keluar.jsx`, `Ambil.jsx`): picking list dan Bawa
+  ke Transit. Isinya satu, `features/wms/alur/usePickingList.js`.
+* Pengiriman, tab Siap dimuat (`features/logistics/SiapDimuat.jsx`): barang tiba dan Buat pengiriman. Satu-satunya tempat pengiriman barang pesanan dibuat; isian yang sama
+  dipakai jendela Ubah (`rencana/isianPengiriman.jsx`).
+* Rincian pengiriman (`rencana/PerjalananRinci.jsx`) dan Muat di HP (`mobile/gudang/Muat.jsx`): satu tombol yang ditentukan server (`tombol`), lewat `rencana/berangkat.jsx`.
 
 ## 4. Siapa lagi yang memanggil
 * Komputer dan HP gudang: rute yang sama. Alat pindai C5: menerima bawaan lewat daftar terima pindah gudang; cek muat hanya di tempat muatnya.
@@ -73,6 +78,14 @@ Diputuskan sendiri dan bisa diubah pemilik:
 6. Transit tidak menilai aturan simpan (jenis kain, kapasitas) untuk barang yang hanya singgah.
 7. Yang menekan Berangkat adalah petugas gudang tempat muatnya atau admin logistik, bukan sopir.
 8. Akun gudang yang punya gudang tugas hanya melihat gudangnya, tanpa bergantung pengaturan. Yang belum punya gudang tugas masih melihat semua.
+
+Dari sisi layar, juga bisa diubah:
+9. Barang tiba dicatat di Pengiriman, tab Siap dimuat (komputer) dan Pengiriman, Barang tiba (HP). Barang Keluar hanya untuk gudang penyimpanan.
+10. Pengiriman dibuat di komputer. HP menampilkan yang siap dimuat dan yang masih ditunggu, lalu memuat dan memberangkatkan.
+11. Petugas yang semua gudang tugasnya Transit mendapat tab Pengiriman di HP sebagai ganti tab Keluar.
+12. Sopir melihat isi truk dan bisa memfoto muatan. Ia menekan Berangkat hanya untuk truk yang cuma menjemput retur.
+13. Pengiriman yang dibuat sebelum versi ini tampil di bawah tabel Pengiriman berjalan sampai selesai.
+14. Ambil alih ada di menu "…" picking list, hanya bagi pemegang `wms.approve`, dengan alasan.
 
 Belum dibuat: pengingat surat jalan yang sudah dicetak lebih dari sehari tetapi truknya belum berangkat, pilihan ongkir ketiga dan foto terima ekspedisi (C4), dan C6.
 Titik sambung untuk perubahan pesanan (PP-27): `bawa_transit.pesanan_batal`, `perjalanan_service.keluarkan_pesanan`, dan `bawa_transit.keadaan_roll`.

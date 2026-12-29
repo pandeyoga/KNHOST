@@ -1,7 +1,8 @@
 /**
  * TahanKirim (C5) — barang yang ditahan syarat bayar, di Barang Keluar komputer dan HP: sebab dan jalannya, tanpa angka uang.
- * `TahanKirimNote` = tugas yang sudah di gudang tetapi surat jalannya ditahan (`task.tahan_kirim`). `useBelumTurun` + `BarisBelumTurun` =
- * barang yang sudah dipesan tetapi tugas ambilnya belum turun (`GET /api/outbound/tertahan`); turun sendiri begitu dibayar atau diizinkan.
+ * Barang yang sudah di gudang tetapi berangkatnya ditahan disebut di picking listnya (`KabarPickingList`) dan di Siap dimuat. Di sini
+ * `useBelumTurun` + `BarisBelumTurun` = barang yang sudah dipesan tetapi tugas ambilnya belum turun (`GET /api/outbound/tertahan`); turun
+ * sendiri begitu dibayar atau diizinkan.
  */
 import { useState } from "react";
 import Button from "../../../components/Button";
@@ -11,16 +12,6 @@ import StatusBadge from "../../../components/StatusBadge";
 import { formatQty } from "../../../utils/formatters";
 import { KartuKerja, useMuat } from "../../mobile/bersama/bagian";
 import { LIVE_TOPICS_MOBILE_TASKS } from "../liveWmsTopics";
-
-export function TahanKirimNote({ task, testId = "tahan-kirim" }) {
-  const t = task?.tahan_kirim;
-  if (!t) return null;
-  return (
-    <p className="notice-bar warning" data-testid={testId}>
-      <span><b>{t.judul}.</b> {t.kalimat} Barangnya boleh disiapkan, surat jalannya menunggu.{t.sebagian ? " Sisa barang pesanan ini turun sesudah itu." : ""}</span>
-    </p>
-  );
-}
 
 export function useBelumTurun(params) {
   const d = useMuat("/outbound/tertahan", { params, topik: LIVE_TOPICS_MOBILE_TASKS.outbound });

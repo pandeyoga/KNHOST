@@ -174,6 +174,9 @@ export const VIEW_ALIASES = {
   documents: { to: "document-center", nav: "document-center", preset: { section: "label" }, label: "Cetak PDF & Label", since: "G7-L7" },
 
   // ── G8-B — Tugas Saya dilebur ke Kotak Kerja (satu daftar pekerjaan). Notifikasi & penanda lama tetap mendarat di sana.
+  // Alur kirim (29 Des 2026) — kabar "barang dibawa ke Transit" dan "kiriman siap dimuat" membuka tab Siap dimuat di Pengiriman.
+  bawaan: { to: "logistics", nav: "logistics", preset: { tab: "siap" }, legacy: true, since: "ALUR-KIRIM" },
+  "siap-dimuat": { to: "logistics", nav: "logistics", preset: { tab: "siap" }, legacy: true, since: "ALUR-KIRIM" },
   "todo-tasks": { to: "my-desk", nav: "my-desk", label: "Tugas Saya", since: "G8-B" },
 };
 

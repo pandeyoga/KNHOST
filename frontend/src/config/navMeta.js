@@ -152,7 +152,7 @@ export const PAGE_META = {
   "cs-stock-analytics":   { kicker: "Gudang",         title: "Analitik Stok (Cepat/Lambat/Mati)" },
   "export-center":        { kicker: "Laporan",        title: "Pusat Export" },
   "goods-receipts":       { kicker: "Operasi Gudang", title: "Barang Masuk · Surat Jalan, OCR & Hitung Fisik" },
-  "wms-outbound":         { kicker: "Operasi Gudang", title: "Barang Keluar · Ambil & Kirim Pesanan" },
+  "wms-outbound":         { kicker: "Operasi Gudang", title: "Barang Keluar · Ambil Pesanan" },
   "wms-cutting":          { kicker: "Operasi Gudang", title: "Cutting · Potong Sample & Potong Roll" },
   "settings-receiving-ocr": { kicker: "Pengaturan · Gudang, Pembelian & Produksi", title: "Penerimaan Barang" },
   "wms-locations":        { kicker: "Gudang",         title: "Lokasi Rak" },

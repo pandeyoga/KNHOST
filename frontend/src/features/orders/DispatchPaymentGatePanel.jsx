@@ -3,7 +3,7 @@
  * Menampilkan wajib-bayar sebelum kirim vs sudah dibayar, status Tertahan / Boleh kirim / Pengecualian, dan —
  * hanya untuk pemegang `order.release_unpaid` (bawaan Finance, Manager, Admin; diatur di Peran & Hak Akses) —
  * tombol beri / cabut pengecualian dengan alasan wajib. Server tetap penentu izin & aturannya.
- * Dipakai di detail SO dan di panel Ambil & Kirim (Barang Keluar).
+ * Dipakai di detail SO.
  *
  * Lapor Bayar CBD & DP (LB-T7) — bila detail SO mengirim `order`: judul "Bayar sebelum gudang" untuk pesanan yang ditahan
  * bayar sebelum gudang (`pay_hold` atau wajib bayar dulu & belum dilepas), batas bayar + sisa hari, tombol "Lapor bayar"

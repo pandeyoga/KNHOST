@@ -12,7 +12,6 @@ import TransferManagement from "../TransferManagement";
 import PutawayOrdersPanel from "../PutawayOrdersPanel";
 import OutboundView from "../OutboundView";
 import LoadingCheckPanel from "../LoadingCheckPanel";
-import PickListPanel from "../PickListPanel";
 import StokBertab from "../__bantuUji__/stokBertab";
 import CycleCount from "../../inventory/CycleCount";
 import MobileWarehouseApp from "../../mobile/MobileWarehouseApp";
@@ -139,22 +138,21 @@ describe("B2 — sinyal exact PT lain tetap memuat ulang layar gudang (tab di en
     await harusMuatUlang("/api/putaway-orders", ["putaway-orders"], [], 2);
   });
 
-  test("Barang Keluar, cek muat, roll yang harus diambil", async () => {
+  test("Barang Keluar, picking list yang dibuka, dan cek muat", async () => {
+    const PL = { order_id: "so1", rencana_id: "rk", warehouse_id: "wh1", order_number: "SO-1", customer_name: "Toko", status: "belum_diambil", status_label: "Belum diambil", roll: { total: 1, diambil: 0, dibawa: 0, tiba: 0 }, task_ids: ["t1"], menunggu_lain: [] };
     pasangRute({
-      "/api/outbound/tasks": () => ok([]), "/api/wms/my-location-scope": () => ok({}),
+      "/api/picking-list": () => ok({ gudang: [{ warehouse_id: "wh1", gudang: "Gudang A", jalur: {}, picking_list: [PL] }] }),
+      "/api/picking-list/wh1/so1/rk": () => ok({ ...PL, gudang: "Gudang A", jalur: { cara: "langsung" }, barang: [], rolls: [], bawaan: [], aksi: { bawa: null } }),
       "/api/outbound/so/so1/loading-check": () => ok({ open_session: null, last_result: null, last_scan_log: [], by_warehouse: [] }),
-      "/api/outbound/tasks/o1/pick-list": () => ok({ unit: "meter", pending_cuts: [], rolls: [] }),
     });
-    await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
+    const host = await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
+    await klik(q(host, "pl-wh1-so1"));
     await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" warehouseId="wh1" />);
-    await mount(<PickListPanel task={{ id: "o1", picked_qty: 0 }} onPick={() => {}} currentUser={{}} />);
-    const n0 = ["/api/outbound/tasks", "/api/outbound/so/so1/loading-check", "/api/outbound/tasks/o1/pick-list"]
-      .map((u) => panggilan(u).length);
+    const alamat = ["/api/picking-list", "/api/picking-list/wh1/so1/rk", "/api/outbound/so/so1/loading-check"];
+    const n0 = alamat.map((u) => panggilan(u).length);
     await kirim(["outbound", "wms", "inventory"]);
     await maju(600);
-    expect(panggilan("/api/outbound/tasks")).toHaveLength(n0[0] + 1);
-    expect(panggilan("/api/outbound/so/so1/loading-check")).toHaveLength(n0[1] + 1);
-    expect(panggilan("/api/outbound/tasks/o1/pick-list")).toHaveLength(n0[2] + 1);
+    expect(alamat.map((u) => panggilan(u).length)).toEqual(n0.map((n) => n + 1));
   });
 
   test("Stock opname", async () => {
@@ -198,9 +196,9 @@ describe("B2 — sinyal exact PT lain tetap memuat ulang layar gudang (tab di en
   });
 
   test("HP gudang: tugas keluar & roll belum bertag", async () => {
-    pasangRute({ "/api/wms/tasks": () => ok([]), "/api/rfid/untagged-rolls": () => ok([]) });
+    pasangRute({ "/api/picking-list": () => ok({ gudang: [] }), "/api/rfid/untagged-rolls": () => ok([]) });
     await mount(<MobileWarehouseApp user={{ id: "u1", name: "Gita", role: "warehouse" }} initialTab="outbound" />);
-    await harusMuatUlang("/api/wms/tasks", ["outbound", "wms"]);
+    await harusMuatUlang("/api/picking-list", ["outbound", "wms"]);
     const host = await mount(<MobileWarehouseApp user={{ id: "u1", name: "Gita", role: "warehouse" }} initialTab="scan" />);
     await klik(q(host, "mw-pindai-tabs-untagged"));
     expect(panggilan("/api/rfid/untagged-rolls")).toHaveLength(1);
@@ -286,16 +284,16 @@ describe("C1 — topik pembayaran untuk layar keluar (desktop & HP)", () => {
   });
 
   test("Barang Keluar desktop: terima bukti bayar & rekonsiliasi bank memuat ulang tugas keluar", async () => {
-    pasangRute({ "/api/outbound/tasks": () => ok([]), "/api/wms/my-location-scope": () => ok({}) });
+    pasangRute({ "/api/picking-list": () => ok({ gudang: [] }) });
     await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
-    await harusMuatUlang("/api/outbound/tasks", ["payment-reports"]);
-    await harusMuatUlang("/api/outbound/tasks", ["bank-reconciliation"]);
+    await harusMuatUlang("/api/picking-list", ["payment-reports"]);
+    await harusMuatUlang("/api/picking-list", ["bank-reconciliation"]);
   });
 
   test("HP gudang tab Keluar: terima bukti bayar & rekonsiliasi bank memuat ulang tugas", async () => {
-    pasangRute({ "/api/wms/tasks": () => ok([]) });
+    pasangRute({ "/api/picking-list": () => ok({ gudang: [] }) });
     await mount(<MobileWarehouseApp user={{ id: "u1", name: "Gita", role: "warehouse" }} initialTab="outbound" />);
-    await harusMuatUlang("/api/wms/tasks", ["payment-reports"]);
-    await harusMuatUlang("/api/wms/tasks", ["bank-reconciliation"]);
+    await harusMuatUlang("/api/picking-list", ["payment-reports"]);
+    await harusMuatUlang("/api/picking-list", ["bank-reconciliation"]);
   });
 });

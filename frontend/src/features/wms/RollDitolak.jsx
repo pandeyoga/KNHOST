@@ -29,8 +29,8 @@ export function kalimatGanti(h) {
   return [baru && `Gantinya ${baru}.`, pending, `Kembalikan ${h.roll_no} ke rak.`].filter(Boolean).join(" ");
 }
 
-/** Baris daftar ambil (`{id, roll_no, ditolak}`) → isi `rolls` di bawah. */
-export const dariDaftar = (rolls = []) => rolls.filter((r) => r.ditolak).map((r) => ({ ...r.ditolak, roll_id: r.id, roll_no: r.roll_no }));
+/** Roll picking list atau daftar ambil yang ditolak → isi `rolls` di bawah. */
+export const dariDaftar = (rolls = []) => rolls.filter((r) => r.ditolak).map((r) => ({ ...r.ditolak, roll_id: r.roll_id || r.id, roll_no: r.roll_no }));
 
 /** `rolls` = [{ roll_id, roll_no, label, alasan, izin }] dari server. */
 export default function RollDitolak({ rolls = [], orderId, onBerubah, hp = false, testId = "roll-ditolak" }) {

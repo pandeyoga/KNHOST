@@ -19,7 +19,7 @@ import { Judul, KartuKerja, Keadaan, useMuat } from "./bagian";
 
 /** Antrean meja → layar HP yang mengerjakannya (`lengkap` = layar bersama). `cari` = daftarnya disaring nomor dokumennya. */
 const ANTREAN = {
-  inbound: { layar: "inbound", cari: true }, outbound: { layar: "outbound", cari: true }, sj_belum_diangkut: { layar: "pengiriman", cari: true }, logistik: { layar: "pengiriman" },
+  inbound: { layar: "inbound", cari: true }, outbound: { layar: "outbound", cari: true }, sj_belum_diangkut: { layar: "pengiriman", cari: true, bagian: "siap" }, logistik: { layar: "pengiriman" },
   retur_terima_qc: { layar: "terima-retur" }, retur_qc2_menunggu_kiriman: { layar: "kiriman-retur" }, retur_qc2_kembalikan: { lengkap: "returns" },
   qc_pesanan: { lengkap: "inspections" }, spk: { lengkap: "inspections" },
 };
@@ -50,7 +50,7 @@ export default function MejaGudang({ user, buka, bukaLengkap }) {
   const bukaBaris = (row, queue) => {
     const t = ANTREAN[queue?.id] || {};
     if (row.ref_type === "warehouse_transfer" || row.ref_type === "cycle_count") buka(row.ref_type === "cycle_count" ? "opname" : "transfer", { ref: { id: row.ref_id } });
-    else if (t.layar) buka(t.layar, t.cari ? { cari: row.number || "" } : { ref: { id: row.ref_id } });
+    else if (t.layar) buka(t.layar, t.cari ? { cari: row.number || row.order_number || "", ...(t.bagian ? { bagian: t.bagian } : {}) } : { ref: { id: row.ref_id } });
     else bukaLengkap(t.lengkap || "warehouse-admin-desk");
   };
   const putusan = (

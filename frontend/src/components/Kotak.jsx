@@ -155,12 +155,12 @@ export function Pesan({ children, gagal = false, testId }) {
   return <p data-testid={testId} className={`py-4 text-center text-fs-13 ${gagal ? "text-kn-danger-text" : "text-kn-text-2"}`}>{children}</p>;
 }
 
-/** Bilah kemajuan 0–100%. */
-export function BilahMaju({ persen, baik = true, className = "h-2" }) {
+/** Bilah kemajuan 0–100%. `jalan` = pekerjaan yang sedang berlangsung: biru sampai penuh, lalu hijau. */
+export function BilahMaju({ persen, baik = true, jalan = false, className = "h-2" }) {
   const lebar = Math.min(Math.max(Number(persen) || 0, 0), 100);
   return (
     <div className={`w-full overflow-hidden rounded-full bg-kn-neutral-soft ${className}`}>
-      <div className={`h-full rounded-full ${baik ? "bg-kn-success-text" : "bg-kn-warning-text"}`} style={{ width: `${lebar}%` }} />
+      <div className={`h-full rounded-full ${jalan && lebar < 100 ? "bg-kn-action" : baik ? "bg-kn-success-text" : "bg-kn-warning-text"}`} style={{ width: `${lebar}%` }} />
     </div>
   );
 }

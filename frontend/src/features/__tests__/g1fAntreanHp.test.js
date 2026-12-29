@@ -5,7 +5,6 @@ import axios from "axios";
 import { setActiveEntity } from "../../services/apiClient";
 import OfflineBanner from "../mobile/OfflineBanner";
 import MobileLeads from "../sales/mobile/MobileLeads";
-import { OutboundActions } from "../mobile/MobileTaskActions";
 import { enqueue, kirimLagi, offlinePost, pending, results, syncQueue } from "../../utils/offlineQueue";
 
 jest.mock("../../services/confirmService", () => ({ ...jest.requireActual("../../services/confirmService"), askConfirm: () => Promise.resolve(true) }));
@@ -116,18 +115,4 @@ test("prospek yang sudah masuk antrean: form ditutup dengan kabar, membukanya la
   expect(el("lead-form-save")).toBeNull();
   await act(async () => { el("m-lead-new").click(); });
   expect(el("lead-form-name").value).toBe(""); expect(el("lead-form-save").disabled).toBe(true);
-});
-
-test("ambil darurat yang sudah masuk antrean: jumlah dikosongkan supaya tidak terambil dua kali", async () => {
-  jawab = (c) => { if (c.method === "post") throw Object.assign(new Error("putus"), { code: "ERR_NETWORK", config: c }); return []; };
-  const host = document.body.appendChild(document.createElement("div"));
-  const t = { id: "T9", status: "picking", quantity: 50, picked_qty: 0, shipped_qty: 0, unit: "yard", product_name: "Katun" };
-  await act(async () => { createRoot(host).render(<OutboundActions task={t} />); await maju(250); });
-  const el = (id) => host.querySelector(`[data-testid="${id}-T9"]`);
-  const isi = (id, v) => act(async () => { const e = el(id); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, v); e.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { el("mw-pick-emergency-toggle").click(); });
-  await isi("mw-pick-qty", "20"); await isi("mw-pick-reason", "label rusak");
-  await act(async () => { el("mw-pick-emergency-btn").click(); await maju(250); });
-  expect(pending()).toHaveLength(1);
-  expect(el("mw-pick-qty").value).toBe(""); expect(el("mw-pick-emergency-btn").disabled).toBe(true);
 });

@@ -110,7 +110,7 @@ WMS_LISTS = (
     "features/wms/TransferManagement.jsx", "features/inventory/CycleCount.jsx",
     "features/inventory/registration/InitialRegistration.jsx",
     "features/wms/InventoryStockView.jsx", "features/wms/repair/RepairOrdersView.jsx",
-    "features/inventory/lots/LotsView.jsx", "features/wms/OutboundScanInterface.jsx", "features/wms/CuttingOpsView.jsx",
+    "features/inventory/lots/LotsView.jsx", "features/wms/outbound/BarangKeluar.jsx", "features/wms/CuttingOpsView.jsx",
     "features/samples/CuttingDesk.jsx", "features/samples/SampleOrdersView.jsx", "features/logistics/LogisticsView.jsx",
     "features/logistics/HistoryPanel.jsx", "features/sales/SalesReturns.jsx", "features/purchasing/PurchaseReturns.jsx",
     "features/finance/interco/IntercoReturnsPanel.jsx", "features/purchasing/MakloonOrdersView.jsx",

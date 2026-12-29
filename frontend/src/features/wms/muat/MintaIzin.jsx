@@ -1,6 +1,6 @@
 /**
  * MintaIzin — roll belum bertag atau belum dicek muat dan pemakainya tidak berwenang mengizinkannya (PP-03): satu tombol yang mengabari
- * pemegang izin di gudang itu beserta daftar rollnya. Izinnya diberikan dari notifikasi mereka (`izinkanDariNotif`) atau dari layar Kirim.
+ * pemegang izin di gudang itu beserta daftar rollnya. Izinnya diberikan dari notifikasi mereka (`izinkanDariNotif`) atau dari cek muatnya.
  *
  *   <MintaIzin st={st} orderId={id} lingkup={lingkup} rolls={[{ id, roll_no }]} onBerubah={muatUlang} hp testId="lc-minta-izin" />
  */
@@ -35,7 +35,7 @@ export default function MintaIzin({ st, orderId, lingkup, rolls, onBerubah, hp =
     <div className="grid w-full gap-2" data-testid={testId}>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId={`${testId}-galat`} />
       {cukup && <p className={`notice-bar ${m.penerima ? "success" : "warning"}`} role="status" data-testid={`${testId}-terkirim`}><span>{m.penerima
-        ? <><b>Izin sudah diminta</b> {formatDateTime(m.pada)} untuk {m.rolls.length} roll: {sebut(m.rolls)}. Tombol Kirim menyala begitu diizinkan.</>
+        ? <><b>Izin sudah diminta</b> {formatDateTime(m.pada)} untuk {m.rolls.length} roll: {sebut(m.rolls)}. Tombol Berangkat menyala begitu diizinkan.</>
         : "Belum ada akun yang berwenang memberi izin di gudang ini. Minta Admin memberi izin menyetujui di Gudang."}</span></p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button jenis={cukup ? "teks" : "biasa"} icon={BellRing} sibuk={sibuk} className={hp ? "btn-touch w-full" : ""} onClick={minta} testId={`${testId}-tombol`}>{cukup ? "Ingatkan lagi" : "Minta izin kirim"}</Button>

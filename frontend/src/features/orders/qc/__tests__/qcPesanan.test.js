@@ -6,7 +6,8 @@ import { aturanSpk } from "../../../inspections/aturanSpk";
 import { alasanKurang, kalimatHasil, kirimHasilPesanan } from "../../../inspections/hasilPesanan";
 import InspectionLinesTable from "../../../inspections/InspectionLinesTable";
 import { kalimatQcGudang } from "../../../wms/outbound/KabarQc";
-import { sebabBelumBolehKirim } from "../../../wms/outbound/sebabKirim";
+import { KirimanDitahan } from "../../../logistics/SiapDimuat";
+import { KabarPickingList } from "../../../wms/outbound/PickingListRinci";
 import QcPesanan, { kalimatQc } from "../QcPesanan";
 
 const mockGet = jest.fn(); const mockPut = jest.fn(); const mockPost = jest.fn(); const mockYa = jest.fn();
@@ -89,12 +90,12 @@ test("kalimat untuk sales dan gudang: belum ada petugas, belum ada barang, sudah
   expect(q("qc-tugas-t1").textContent).toContain("Menunggu QC"); expect(q("qc-tugas-t2")).toBeNull();
 });
 
-test("tombol kirim: QC menahan seluruh muatan; per barang hanya bila rollnya sendiri belum lulus", () => {
-  const cek = (qc) => ({ rolls: [{ id: "r1", roll_no: "RL-1", task_id: "t1" }, { id: "r2", roll_no: "RL-2", task_id: "t2" }], ditolak: [], untagged_rolls: [], qc });
-  const qc = { sebab: "Roll RL-2 belum lulus QC yang diminta sales.", semua: true, per: { r1: "lulus", r2: "belum" } };
-  expect(sebabBelumBolehKirim({ task: { id: "t1" }, cekMuat: cek(qc) })).toBe(qc.sebab);
-  expect(sebabBelumBolehKirim({ task: { id: "t2" }, cekMuat: cek({ ...qc, semua: false }) })).toBe(qc.sebab);   // PP-03: satu barang belum boleh jalan → seluruh truknya menunggu
-  expect(sebabBelumBolehKirim({ task: { id: "t1" }, cekMuat: cek(null) })).toBe("");
+test("QC yang belum selesai: tertulis di picking list, dan kirimannya tidak bisa dicentang untuk dimuat", async () => {
+  const qc = { status: "required", sebab: "Roll RL-2 belum lulus QC yang diminta sales.", spk: [], ringkas: { wajib: 2, lulus: 1 } };
+  await pasang(<KabarPickingList d={{ barang: [], qc }} onSegar={() => {}} onGalat={() => {}} />);
+  expect(q("pl-qc").textContent).toMatch(/1 dari 2 roll lulus/);
+  await pasang(<KirimanDitahan k={{ order_id: "so1", rencana_id: "", tahan: { kode: "qc", kalimat: qc.sebab, minta_izin: "" } }} gudangId="w1" testId="tahan-qc" />);
+  expect(document.body.textContent).toContain(`Ditahan. ${qc.sebab}`); expect(q("tahan-qc-minta")).toBeNull();      // QC diselesaikan petugas QC, bukan dimintakan izin
 });
 
 const DOC = { id: "i1", number: "INS-9", kind: "sales_order", status: "in_progress", lines: [

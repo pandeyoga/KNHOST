@@ -262,7 +262,7 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
           onSaved={(_updated, msg) => { setModeFor(null); notifySuccess("Tersimpan", msg); load(); }} />
       )}
       {profileFor && (
-        <WarehouseProfileDrawer warehouse={profileFor} sites={sites} categories={categories} entities={entities} onClose={() => setProfileFor(null)}
+        <WarehouseProfileDrawer warehouse={profileFor} sites={sites} categories={categories} entities={entities} transit={rows.filter((w) => (w.roles || []).includes("transit") && w.active !== false)} onClose={() => setProfileFor(null)}
           onSaved={(msg) => { setProfileFor(null); notifySuccess("Tersimpan", msg); load(); }} />
       )}
     </div>

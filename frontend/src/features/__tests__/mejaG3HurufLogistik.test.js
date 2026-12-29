@@ -1,5 +1,5 @@
 /**
- * Meja gelombang 3 (perbaikan akhir I4): huruf & warna tiga dialog yang dipakai ulang di meja
+ * Meja gelombang 3 (perbaikan akhir I4): huruf & warna dua dialog yang dipakai ulang di meja
  * (DeliveryDetailModal juga dipakai aplikasi HP pengemudi). Skala huruf baku (text-fs-*), token kn-*.
  */
 const fs = require("fs");
@@ -9,7 +9,6 @@ const ROOT = path.resolve(__dirname, "..");
 // baseline hex per berkas sebelum konversi (diukur 28 Nov 2026 di cf18e43)
 const BERKAS = {
   "logistics/DeliveryDetailModal.jsx": 44,
-  "logistics/DeliveryCreateModal.jsx": 23,
   "approvals/MyApprovalDecisionModal.jsx": 5,
 };
 const baca = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");

@@ -3,12 +3,13 @@
  * layar HP-nya, dan pindah layar sambil membawa barangnya. Tiap aplikasi cukup memberi `rancangan`:
  *
  *   { layar: { id: Komponen }, pokok: [id], pindah?: { idLama: [id, muatan] }, kabar: { ref_type: { layar, nomor? } },
- *     kelompok: [[id, nama]], ringkasan: { url, izin: [[modul, aksi]], topik }, lencana: { idTab: kunciJumlah }, testId }
+ *     kelompok: [[id, nama]], ringkasan: { url, izin: [[modul, aksi]], topik }, lencana: { idTab: kunciJumlah },
+ *     tukarTab?: (ringkasan) => { dari, ke } | null, testId }
  *
  *  · `pokok` = layar yang selalu ada walau tidak punya baris menu; `lencana` = angka di tab dari jawaban `ringkasan`.
  *  · Komponen layar menerima `{ user, buka, bukaLengkap, pilihLokasi, muatan, selesaiMuatan, jumlah }`. `buka(idLayar, muatan)` pindah layar; layarnya
  *    mengambil `muatan` lalu memanggil `selesaiMuatan()`.
- *  · `kabar[..].nomor` = daftarnya disaring nomor dokumen notifikasi; tanpa itu rincian dokumennya langsung dibuka.
+ *  · `kabar[..].nomor` = daftarnya disaring nomor dokumen notifikasi; tanpa itu rincian dokumennya langsung dibuka (`kunci` = nama muatannya, bawaan `ref`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { can } from "../../../config/roles";
@@ -26,7 +27,7 @@ import { Judul, useMuat } from "./bagian";
 const TANPA_PINDAH = {};
 
 export default function AplikasiKerja({ rancangan, ...props }) {
-  const { layar: LAYAR, pokok, pindah = TANPA_PINDAH, kabar, kelompok, ringkasan, lencana, testId } = rancangan;
+  const { layar: LAYAR, pokok, pindah = TANPA_PINDAH, kabar, kelompok, ringkasan, lencana, tukarTab, testId } = rancangan;
   const { user, onOpenFull, onNavigate, onOpenDocument, onForceDesktop, onLogout } = props;
   const awal = pindah[props.initialTab];
   const [tab, setTab] = useState(awal ? awal[0] : props.initialTab);
@@ -54,7 +55,7 @@ export default function AplikasiKerja({ rancangan, ...props }) {
   // Notifikasi: dokumennya dibuka di layar HP-nya bila ada, selain itu di layar bersama.
   const openNotif = (n) => {
     const k = kabar[n?.doc?.ref_type];
-    if (k && tersedia.includes(k.layar)) { buka(k.layar, k.nomor ? { cari: n.doc.number || "" } : { ref: { id: n.doc.ref_id } }); return true; }
+    if (k && tersedia.includes(k.layar)) { buka(k.layar, k.nomor ? { cari: n.doc.number || "" } : { [k.kunci || "ref"]: k.kunci ? n.doc.ref_id : { id: n.doc.ref_id } }); return true; }
     if (bukaDokumenNotif(n, { role: user?.role, onOpenDocument })) return true;
     const view = linkView(n);
     if (!view) return false;
@@ -71,7 +72,7 @@ export default function AplikasiKerja({ rancangan, ...props }) {
       render: () => <Layar key={props.locationChoice || ""} user={user} buka={buka} bukaLengkap={bukaLengkap} pilihLokasi={props.onLocationChange} muatan={muatan?.layar === id ? muatan.isi : null} selesaiMuatan={() => setMuatan(null)} jumlah={jumlah} />,
     }];
   }));
-  const tabs = susunTab(user, isi);
+  const tabs = susunTab(user, isi, tukarTab?.(ringkas.data));
   const diBilah = tabs.filter((t) => !t.tersembunyi).map((t) => t.id);
   const menu = milik.filter((l) => !l.lewat && !diBilah.includes(l.id));
   const pintu = (l) => <Baris key={l.id} label={l.judul} jumlah={jumlah[l.hitung]} onClick={() => buka(l.id)} testId={`hp-menu-${l.id}`} />;

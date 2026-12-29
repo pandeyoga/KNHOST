@@ -25,9 +25,8 @@ import AmendmentDetailPanel from "../finance/amendments/AmendmentDetailPanel";
 // eslint-disable-next-line import/first
 import ApprovalDecisionModal from "../approvals/ApprovalDecisionModal";
 // eslint-disable-next-line import/first
-import { HeldMark, TahanUbahNote } from "../wms/OutboundScanBadges";
 // eslint-disable-next-line import/first
-import { sebabBelumBolehKirim } from "../wms/outbound/sebabKirim";
+import { KabarPickingList } from "../wms/outbound/PickingListRinci";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
@@ -148,10 +147,8 @@ test("pemutus pesanan membaca perubahan yang masih menunggu", async () => {
   expect(teks("decision-perubahan-menunggu")).toContain("Katun: Jumlah 240 menjadi 2.400");
 });
 
-test("gudang: barang yang diminta dikurangi bertanda dan sebabnya terbaca; yang sudah diambil tetap boleh dikirim", async () => {
-  const t = { id: "t1", held_reason: "Ditahan: menunggu persetujuan perubahan", tahan_ubah: "Toko minta barang ini diubah (KSC/AMD-1). Jangan diambil dulu." };
-  await mount(<><HeldMark task={t} /><TahanUbahNote task={t} /></>);
-  expect(teks("held-mark-t1")).toContain("menunggu persetujuan perubahan");
-  expect(teks("tahan-ubah-t1")).toContain("Jangan diambil dulu");
-  expect(sebabBelumBolehKirim({ task: t })).toBe("");
+test("gudang: picking list menyebut barang yang sedang diminta diubah dan apa yang boleh dikerjakan", async () => {
+  const tahan = { kode: "perubahan", kalimat: "Toko minta barang ini diubah (KSC/AMD-1). Jangan diambil dulu.", minta_izin: "" };
+  await mount(<KabarPickingList d={{ barang: [], tahan }} onSegar={() => {}} onGalat={() => {}} />);
+  expect(teks("pl-tahan")).toBe("Ditahan. Toko minta barang ini diubah (KSC/AMD-1). Jangan diambil dulu.");      // tanpa "boleh disiapkan"
 });

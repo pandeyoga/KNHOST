@@ -1,10 +1,11 @@
 // G3-A T7 — pemanggil bar dokumen lama meneruskan `currentUser`. Tanpa `currentUser`, `DocumentActionsBar` memakai mode
 // "pemanggil lama" (semua tombol cetak/WA tampil; server yang menolak). Tiga pemanggil ini dulu tidak meneruskannya:
-// Perjalanan Pesanan (Faktur Komersial), daftar ambil Barang Keluar (Surat Pengambilan Barang), rincian Retur Pembelian.
+// Perjalanan Pesanan (Faktur Komersial) dan rincian Retur Pembelian. Picking list Barang Keluar mencetak lewat tombolnya sendiri dengan izin yang sama.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import OrderJourneyPanel from "../orders/OrderJourneyPanel";
-import PickListPanel from "../wms/PickListPanel";
+import PickingListRinci from "../wms/outbound/PickingListRinci";
+import { setAccessContext } from "../../config/roles";
 import ReturnDetailPanel from "../purchasing/ReturnDetailPanel";
 
 const mockBar = jest.fn();
@@ -28,13 +29,15 @@ async function mount(el) {
 }
 const USER = { id: "u_g3a", role: "cr_gudang", permissions: { wms: ["view"], document: ["view"] } };
 
+const PL = { order_id: "so1", rencana_id: "rk1", warehouse_id: "w1", gudang: "Gudang Woven", order_number: "SO-1", customer_name: "Toko P", status: "belum_diambil", status_label: "Belum diambil", cara: "kirim", jalur: { cara: "langsung" },
+  roll: { total: 1, diambil: 0, dibawa: 0, tiba: 0 }, barang: [], bawaan: [], aksi: { bawa: null }, rolls: [{ roll_id: "r1", roll_no: "RL-1", product_name: "Katun", panjang: 50, satuan: "yard", keadaan: "belum_diambil" }] };
 beforeEach(() => {
   mockGet.mockImplementation((u) => {
     const url = String(u);
     if (url.includes("/journey")) {
       return Promise.resolve({ data: { steps: [], commercial_invoice: { available: true, number: "INV-1" }, progress: {} } });
     }
-    if (url.includes("/pick-list")) return Promise.resolve({ data: { rolls: [], pending_cuts: [], unit: "yard" } });
+    if (url.includes("/picking-list/")) return Promise.resolve({ data: PL });
     return Promise.resolve({ data: {} });
   });
 });
@@ -52,11 +55,15 @@ test("Perjalanan Pesanan meneruskan currentUser ke bar Faktur Komersial", async 
   expect(bar.every((p) => p.currentUser === USER)).toBe(true);
 });
 
-test("daftar ambil Barang Keluar meneruskan currentUser ke bar Surat Pengambilan Barang", async () => {
-  await mount(<PickListPanel task={{ id: "t1", order_id: "so1", order_number: "SO-1" }} onPick={() => {}} currentUser={USER} />);
-  const bar = barUntuk("picking_list");
-  expect(bar.length).toBeGreaterThan(0);
-  expect(bar.every((p) => p.currentUser === USER)).toBe(true);
+test("picking list Barang Keluar: tombol Cetak hanya untuk yang boleh mencetak dokumen", async () => {
+  setAccessContext({ role: "cr_gudang", permissions: { wms: ["view"], document: ["view"] } });
+  const tanpa = await mount(<PickingListRinci baris={PL} user={USER} />);
+  expect(tanpa.querySelector('[data-testid="pl-roll"]')).not.toBeNull();
+  expect(tanpa.querySelector('[data-testid="pl-cetak"]')).toBeNull();
+  setAccessContext({ role: "cr_gudang", permissions: { wms: ["view"], document: ["view", "print"] } });
+  const boleh = await mount(<PickingListRinci baris={PL} user={USER} />);
+  expect(boleh.querySelector('[data-testid="pl-cetak"]')).not.toBeNull();
+  setAccessContext(null);
 });
 
 test("rincian Retur Pembelian meneruskan currentUser ke bar dokumen retur", async () => {

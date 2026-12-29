@@ -66,7 +66,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
   const [showStats, setShowStats] = useState(false);
   const [showEscalateModal, setShowEscalateModal] = useState(false);
   const [escalationReason, setEscalationReason] = useState("");
-  // FASE P5 — galat eskalasi tampil DI DALAM pop-upnya (lihat OutboundScanInterface).
+  // FASE P5 — galat eskalasi tampil DI DALAM pop-upnya supaya terbaca.
   const [escalateError, setEscalateError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 

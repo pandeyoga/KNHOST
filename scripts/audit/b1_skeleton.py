@@ -16,7 +16,7 @@ SCREENS = {
     "qc-inspection (antrean QC)": "wms/QCInspection.jsx",
     "Kualitas (hub QC)": "inspections/QcHubView.jsx",
     "inspections (SPK)": "inspections/InspectionsView.jsx",
-    "wms-outbound": "wms/OutboundScanInterface.jsx",
+    "wms-outbound": "wms/outbound/BarangKeluar.jsx",
     "wms-cutting": "wms/CuttingOpsView.jsx",
     "repair-orders": "wms/repair/RepairOrdersView.jsx",
     "wms-locations (Lokasi Rak)": "wms/LocationPutawayView.jsx",
