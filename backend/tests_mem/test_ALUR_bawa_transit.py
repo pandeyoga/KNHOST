@@ -70,6 +70,14 @@ async def test_staf_gudang_tidak_membuka_pesanan_yang_barangnya_di_gudang_lain(k
     for url in ("/api/desks/so-tracker", "/api/sales-orders"):
         r = await klien.get(url, headers=d["h"]["woven"])
         assert r.status_code in (200, 403) and lain["id"] not in r.text, (url, r.text[:200])
+    # semua jalan membaca satu pesanan memakai aturan yang sama: obrolan, linimasa, jejak, dan pencarian nomornya
+    for url in (f"/api/kerja/obrolan/sales_order/{lain['id']}", f"/api/documents/kejadian/sales_order/{lain['id']}", f"/api/documents/trace/sales_order/{lain['id']}",
+                f"/api/documents/refs/sales_order/{lain['id']}", f"/api/documents/relations/sales_order/{lain['id']}"):
+        kode = [(await klien.get(url, headers=d["h"][g])).status_code for g in ("woven", "knitting")]
+        assert kode == [403, 200], (url, kode)
+    for url, isi in (("/api/documents/resolve", {"number": lain["number"]}), ("/api/documents/trace-search", {"q": lain["number"]})):
+        r = [(await klien.get(url, headers=d["h"][g], params=isi)).text for g in ("woven", "knitting")]
+        assert lain["id"] not in r[0] and lain["id"] in r[1], (url, r)
     assert (await klien.get(baca[0], headers=d["h"]["knitting"])).status_code == 200 and (await klien.get(baca[0], headers=d["h_log"])).status_code == 200
     so, x, y = await _dua_gudang(klien, db, d, "Dibaca Berdua")
     assert (await klien.get(f"/api/sales-orders/{so['id']}", headers=d["h"]["woven"])).status_code == 200
