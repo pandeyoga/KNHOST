@@ -326,18 +326,24 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-MUAT-02 — satu truk, satu daftar roll, satu surat jalan (PP-03, keputusan A08 dan A23).** Roll di surat jalan sama persis dengan
   daftar roll truk itu: yang dipilih atau dipindai gudang, atau semua yang sudah diambil bila truknya hanya satu dan jatahnya pas. Mulai memilih =
   mulai dari kosong. Pemanggil dari layar menyebut roll yang tampil; berbeda dari yang tersimpan = 409. Truk lain tidak ikut terbit, dan satu roll belum boleh jalan = tidak ada
-  roll yang keluar. Kirim per barang dan kirim sebagian sudah ditutup; kiriman yang diantar wajib punya perjalanan, yang diambil sendiri dan
-  yang dibawa kurir pelanggan tidak; tombol Kirim menyusunnya di niat yang sama dengan surat jalannya. Truk yang surat jalannya terbit hanya
-  mengunci yang dimuatnya, sisanya bebas disusun. Penerbitan yang servernya mati dituntaskan setiap kali pesanannya dikunci (`terbit_sj.bereskan`
-  lewat `pesanan_tuntas`), jadi tidak ada pembatal yang berjalan di atas roll tanpa surat jalan. Panjang dan harga roll yang dibaca ikut menjadi
+  roll yang keluar. Kirim per barang dan kirim sebagian sudah ditutup; sejak ALUR-KIRIM semua kiriman punya pengiriman (INV-KIRIM-01). Penerbitan yang servernya mati dituntaskan setiap kali pesanannya dikunci (`terbit_sj.bereskan`
+  lewat `pesanan_tuntas`, semua pesanan di truk itu ikut dikunci), jadi tidak ada pembatal yang berjalan di atas roll tanpa surat jalan. Panjang dan harga roll yang dibaca ikut menjadi
   syarat keluarnya (`harga_roll.masih_seperti`); isi roll yang berubah selagi penerbitannya terhenti → yang sudah keluar dikembalikan
-  (`terbit_sj._urungkan`, `roll_service.turunkan_roll`), jadi Lanjutkan dan batal tidak pernah buntu. Truk dan sopir yang sama, hari dan gudang
-  yang sama, dan belum berangkat = satu perjalanan: kirimannya ikut (`perjalanan_service.ikutkan`, di bawah `kendaraan_service.pegang_truk`).
+  (`terbit_sj._urungkan`, `roll_service.turunkan_roll`), jadi Lanjutkan dan batal tidak pernah buntu.
   Izin tanpa cek muat bisa diminta dari gudang dan diberikan dari lonceng (`services/izin_muat.py`); yang mengizinkan tetap
   `loading_check_service.override`. Bahan makloon yang punya daftar kirim hanya keluar menurut daftar itu, dan pindah gudang hanya
   memberangkatkan roll yang tercatat dimuat. Pintu: `services/daftar_muat.py` (isi truk), `services/terbit_sj.py` (surat jalan),
   `services/muat_pindah.py`, `services/makloon_daftar_kirim.py`. Pemeriksa: `scripts/guardrails/verify_cek_muat.py`. Uji:
-  `tests_mem/test_PP03_*.py`; `scripts/uji_mati/truk.py` (juga `pembatal`, `berubah`, `ikut`) dan `kirim_armada.py truk|tombol` di MongoDB asli.
+  `tests_mem/test_PP03_*.py`; di MongoDB asli `scripts/uji_mati/kirim_transit.py berangkat`.
+- **INV-KIRIM-01 — surat jalan hanya berlaku dari Berangkat, Diserahkan ke kurir, atau Serahkan (ALUR-KIRIM, pemilik 29 Des 2026).** Buat pengiriman
+  hanya memberi nomor; stok, jurnal, dan tagihan baru lahir saat tombol itu ditekan, untuk semua pesanan di truk (boleh beberapa PT) atau tidak satu pun.
+  Gudang bergerbang yang mengirim langsung memberlakukannya setahap lebih awal, di dalam gudang. Pintu: `perjalanan_service.berangkat`/`serahkan` →
+  `terbit_sj.berlakukan`. Pemeriksa: `scripts/guardrails/verify_alur_kirim.py`. Uji: `tests_mem/test_ALUR_berangkat.py`,
+  `scripts/uji_mati/kirim_transit.py berangkat|serahkan`.
+- **INV-KIRIM-02 — barang pesanan hanya sampai di Transit lewat picking list gudangnya (ALUR-KIRIM).** Satu picking list per gudang per kiriman; satu
+  dokumen bawaan per gudang asal (`warehouse_transfers.jenis = bawa_transit`), berlaku sebelum gerbang. Tugasnya pindah ke Transit saat tiba, jumlah per
+  PT tidak berubah, dan rollnya tetap milik pesanannya. Yang lewat Transit atau langsung ditentukan `jalur_kirim`. Pintu: `services/bawa_transit.py`.
+  Pemeriksa yang sama; uji `tests_mem/test_ALUR_bawa_transit.py`, `scripts/uji_mati/kirim_transit.py bawa|tiba`.
 - **INV-QC-PESANAN-01 — barang yang QC-nya diminta sales baru dimuat dan berangkat setelah rollnya lulus, dan hasilnya tidak bisa diundi ulang.**
   SPK lahir sendiri saat pesanannya dikerjakan gudang, satu per gudang, dan mengikuti roll yang dipegang pesanan. Petugas QC memutus per roll dan
   mengirim hasilnya sendiri; roll yang tidak lolos ditahan, diganti, dan gantinya diperiksa. Contoh yang tidak lolos membuat semua roll diperiksa.

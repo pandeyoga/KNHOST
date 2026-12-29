@@ -280,7 +280,7 @@ async def _batch_transfer(ctx: HandheldCtx, body: Dict[str, Any], reads: List[st
     results: List[Dict[str, Any]] = []
     status = t["status"]
     ids = list(picked)
-    bin_block = await _receive_bin_block(t, str(body.get("bin_id") or ""), len(ids)) if ids else ""
+    bin_block = await _receive_bin_block(t, str(body.get("bin_id") or ""), len(ids)) if ids and t.get("jenis") != "bawa_transit" else ""      # bawaan berdiri di Transit, tanpa rak
     if bin_block:   # rak wajib & tidak boleh melebihi kapasitas — tidak ada roll yang diterima
         for rid, ref in picked.items():
             items.append(_item(ref, "conflict", bin_block, True, roll_id=rid, reason="bin"))

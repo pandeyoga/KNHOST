@@ -191,13 +191,26 @@ async def lanjutkan(n: Dict[str, Any], actor: Dict[str, Any]) -> Any:
 
 
 async def bereskan(order_id: str, kecuali: str = "") -> None:
-    """Bawaan pesanan ini yang prosesnya mati dituntaskan. Dipanggil sambil memegang kunci pesanannya, jadi pemiliknya pasti sudah mati."""
-    from services import niat as _niat
-    for n in await db[_niat.COLL].find({"jenis": {"$in": [BAWA, KEMBALI]}, "isi.order_id": order_id, "gl_status": {"$in": ["pending", "failed"]}, "id": {"$ne": kecuali}}, {"_id": 0, "id": 1}).to_list(None):
+    """Bawaan pesanan ini yang prosesnya mati (dibawa, diterima, atau dikembalikan) dituntaskan. Dipanggil sambil memegang kunci pesanannya, jadi
+    pemiliknya pasti sudah mati."""
+    from services import niat as _niat, transfer_receipt_service as trs
+    dok = await db[COLL].distinct("id", {"sales_order_id": order_id, "jenis": BAWA})      # niat bawanya sendiri dicari lewat pesanannya: dokumennya mungkin belum sempat jadi
+    for n in await db[_niat.COLL].find({"gl_status": {"$in": ["pending", "failed"]}, "id": {"$ne": kecuali}, "$or": [
+            {"isi.order_id": order_id, "jenis": {"$in": [BAWA, KEMBALI]}}, *([{"doc_id": {"$in": dok}, "jenis": trs.JENIS_TERIMA}] if dok else [])]}, {"_id": 0, "id": 1}).sort("created_at", 1).to_list(None):
         await _niat.lanjutkan(n["id"], mati=True)
 
 
 # ── tiba di Transit ─────────────────────────────────────────────────────────────────────────────────────────────────
+async def menuju(roll: Dict[str, Any], actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Bawaan yang sedang mengantar roll ini, bila yang memindai bekerja di gudang tempat ia diterima (Transit; gudang asal bila sedang kembali)."""
+    from services import location_scope
+    if roll.get("status") != "in_transit_transfer":
+        return None
+    t = await db[COLL].find_one({"id": (roll.get("transfer_ref") or {}).get("id") or "", "jenis": BAWA}, {"_id": 0, "id": 1, "code": 1, "status": 1, "source_warehouse_id": 1, "dest_warehouse_id": 1})
+    ids = await location_scope.warehouse_ids_for(actor) if t else None
+    return t if t and (ids is None or t["source_warehouse_id" if t["status"] == "returning" else "dest_warehouse_id"] in ids) else None
+
+
 async def _di_jalan(t: Dict[str, Any]) -> List[Dict[str, Any]]:
     from services.roll_service import transfer_held_rolls
     return await transfer_held_rolls(t["id"], ["in_transit_transfer"])
@@ -226,6 +239,15 @@ async def _pilih(t: Dict[str, Any], jumlah: Optional[int], roll_ids: Iterable[st
 async def tiba(t: Dict[str, Any], actor: Dict[str, Any], *, jumlah: Optional[int] = None, roll_ids: Iterable[str] = (), kode: Iterable[str] = (), sisanya_tidak_ada: bool = False,
                catatan: str = "") -> Dict[str, Any]:
     """Roll yang sampai di Transit menjadi stok Transit, tetap untuk pesanannya. Ditekan lagi: tidak menambah apa pun."""
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(t.get("sales_order_id") or "", "menerima barang di Transit", tunggu=30.0):      # penerimaan sebelumnya yang servernya mati dituntaskan dulu
+        t = await _terima(await db[COLL].find_one({"id": t["id"]}, {"_id": 0}), actor, jumlah, roll_ids, kode, sisanya_tidak_ada, catatan)
+    if t["status"] == "completed":
+        await _kabari_lengkap(t)
+    return t
+
+
+async def _terima(t: Dict[str, Any], actor: Dict[str, Any], jumlah: Optional[int], roll_ids: Iterable[str], kode: Iterable[str], sisanya_tidak_ada: bool, catatan: str) -> Dict[str, Any]:
     from services import transfer_receipt_service as trs
     if t["status"] == "completed":
         return t
@@ -243,8 +265,6 @@ async def tiba(t: Dict[str, Any], actor: Dict[str, Any], *, jumlah: Optional[int
             if r["id"] not in dilapor:
                 await trs.report(t, SimpleNamespace(kind="missing", roll_id=r["id"], code="", evidence="", reason=alasan), actor)
         t = await db[COLL].find_one({"id": t["id"]}, {"_id": 0})
-    if t["status"] == "completed":
-        await _kabari_lengkap(t)
     return t
 
 
@@ -362,7 +382,13 @@ async def batal(t: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[s
     """Dokumennya berhenti berlaku sekarang juga (gerbang tidak lagi meluluskannya); rollnya ditunggu di gudang asal (`kembali`)."""
     from input_rules import require_reason
     from services import status_history as _sh
+    from services.pesanan_tuntas import kunci_pesanan
     alasan = require_reason(alasan, label="Alasan membatalkan")
+    async with kunci_pesanan(t.get("sales_order_id") or "", "membatalkan bawaan", tunggu=30.0):
+        return await _batalkan(await db[COLL].find_one({"id": t["id"]}, {"_id": 0}), alasan, actor, _sh)
+
+
+async def _batalkan(t: Dict[str, Any], alasan: str, actor: Dict[str, Any], _sh: Any) -> Dict[str, Any]:
     if t["status"] == "returning":
         return t
     if t["status"] == "partially_received":
@@ -382,14 +408,15 @@ async def kembali(t: Dict[str, Any], actor: Dict[str, Any], *, jumlah: Optional[
     bila pesanannya sudah batal."""
     from services import niat as _niat
     from services.pesanan_tuntas import kunci_pesanan
-    if t["status"] in ("cancelled", "returned"):
-        return t
-    if t["status"] not in (*JALAN, "returning"):
-        raise rk.galat("SUDAH_SELESAI", f"{t['code']} {LABEL[keadaan(t)].lower()}. Muat ulang daftarnya.", 409)
-    pilih = await _pilih(t, jumlah, roll_ids, kode)
-    if not pilih:
-        return t
     async with kunci_pesanan(t.get("sales_order_id") or "", "mengembalikan roll ke gudang asal", tunggu=30.0):
+        t = await db[COLL].find_one({"id": t["id"]}, {"_id": 0})
+        if t["status"] in ("cancelled", "returned"):
+            return t
+        if t["status"] not in (*JALAN, "returning"):
+            raise rk.galat("SUDAH_SELESAI", f"{t['code']} {LABEL[keadaan(t)].lower()}. Muat ulang daftarnya.", 409)
+        pilih = await _pilih(t, jumlah, roll_ids, kode)
+        if not pilih:
+            return t
         n = await _niat.mulai(KEMBALI, t["id"], entity_id=t.get("entity_id") or "", number=t["code"], actor=actor, isi={
             "order_id": t.get("sales_order_id") or "", "roll_ids": [r["id"] for r in pilih], "alasan": (t.get("return_requested") or {}).get("reason") or "Tidak jadi dibawa ke Transit"})
         try:
@@ -407,7 +434,7 @@ async def lanjutkan_kembali(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
 
 
 async def _pulangkan(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    from services import niat as _niat, transfer_receipt_service as trs
+    from services import location_service, niat as _niat, transfer_receipt_service as trs
     t = await db[COLL].find_one({"id": n["doc_id"]}, {"_id": 0})
     for rid in n["isi"]["roll_ids"]:
         r = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
@@ -415,8 +442,7 @@ async def _pulangkan(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
             continue
         await db[COLL].update_one({"id": t["id"], "exceptions": {"$elemMatch": {"roll_id": rid, "status": "open"}}}, {"$set": {
             "exceptions.$.status": "resolved", "exceptions.$.resolution": "return_to_source", "exceptions.$.resolved_by": actor.get("name", ""), "exceptions.$.resolved_at": now_iso()}})
-        await db.inventory_rolls.update_one({"id": rid, "status": "available", "return_to_rack": {"$exists": False}}, {"$set": {      # pesanannya sudah batal: ditaruh lagi di rak
-            "bin_id": None, "bin_code": "", "return_to_rack": {"from_bin_id": r.get("bin_id") or "", "order_id": t.get("sales_order_id"), "why": n["isi"]["alasan"], "at": now_iso()}}})
+        await location_service.menunggu_rak(r, t.get("sales_order_id") or "", n["isi"]["alasan"])      # hanya bila pesanannya sudah batal dan rollnya bebas
     await trs._refresh_status(t["id"], actor.get("name", ""))
     await _niat.tutup(n)
 

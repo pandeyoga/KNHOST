@@ -454,6 +454,10 @@ STATIK=(
   # keadaan barangnya berubah, atau terdaftar beralasan di `baselines/hak_roll.json` (alasan basi = MERAH).
   "guard:hak_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_hak_roll.py --self-test"
   "guard:hak_roll (INV-JANJI-01, roll bebas menghormati janji ke pesanan)|python scripts/guardrails/verify_hak_roll.py"
+  # ALUR-KIRIM (29 Des 2026) — INV-KIRIM-01/02. Surat jalan hanya berlaku dari Berangkat atau Serahkan, dan barang pesanan hanya sampai di Transit
+  # lewat picking list gudangnya.
+  "guard:alur_kirim SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_alur_kirim.py --self-test"
+  "guard:alur_kirim (INV-KIRIM-01/02, satu jalan dari rak sampai berangkat)|python scripts/guardrails/verify_alur_kirim.py"
   "guard:pemegang_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_pemegang_roll.py --self-test"
   "guard:pemegang_roll (INV-PEMEGANG-01, satu roll satu pemegang)|python scripts/guardrails/verify_pemegang_roll.py"
   # FASE P5 — baseline UX (loading/empty/chart) akhirnya jadi GATE. Sebelum ini

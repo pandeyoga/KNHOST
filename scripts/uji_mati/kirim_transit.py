@@ -45,7 +45,15 @@ def barang_baru(gudang, *panjang, ent=KSC):
     return rs
 
 
-TOKO = {KSC: "cust_c0209513ccff", CST: (mdb.customers.find_one({"entity_id": CST, "status": {"$in": ["active", None]}, "addresses.0": {"$exists": True}}) or {}).get("id")}
+def toko_baru(ent):
+    """Pelanggan PT ini tanpa tagihan lama: salinan pelanggan yang aktif, jadi batas kreditnya tidak menahan uji."""
+    c = mdb.customers.find_one({"entity_id": ent, "status": "active", "addresses.0": {"$exists": True}}, {"_id": 0})
+    n = uuid.uuid4().hex[:8]
+    mdb.customers.insert_one({**c, "id": f"cust_tr_{n}", "code": f"TR-{n}".upper(), "name": f"Toko Transit {n}", "credit_limit": 10 ** 12})
+    return f"cust_tr_{n}"
+
+
+TOKO = {KSC: "cust_c0209513ccff", CST: toko_baru(CST)}
 
 
 def pesanan(*barang, ent=KSC):
@@ -153,12 +161,12 @@ def bawa_mati(dari, sampai):
                 if t["status"] == "returning":
                     y = post(f"/bawaan/{t['id']}/kembali", {"jumlah": len([r for r in c["w"] if mdb.inventory_rolls.find_one({"id": r})["status"] == "in_transit_transfer"])})
             bebas = mdb.inventory_rolls.count_documents({"id": {"$in": c["rolls"]}, "status": "available", "reserved_ref": None})
-            cek(y[0] == 200 and bebas == 4 and not ganjil(c), f"bawa k={k:2} mati di {log[-1]:46} → {cara}", (y[1], bebas, ganjil(c)))
+            cek(y[0] == 200 and bebas == 4 and not ganjil(c), f"bawa k={k:2} mati di {log[-1]:46} → {cara}", (y[1] if y[0] != 200 else "", bebas, ganjil(c)))
             continue
         y = post(p, b, **kw)
         jalan = [mdb.inventory_rolls.find_one({"id": i})["status"] for i in c["w"]]
         hidup = [t for t in dok(c) if t["status"] == "dispatched"]
-        cek(y[0] == 200 and jalan == ["in_transit_transfer"] * 3 and len(hidup) == 1 and len(hidup[0]["items"][0]["rolls"]) == 3 and not ganjil(c), f"bawa k={k:2} mati di {log[-1]:46} → {cara} {y[0]}", (y[1], jalan, len(hidup), ganjil(c)))
+        cek(y[0] == 200 and jalan == ["in_transit_transfer"] * 3 and len(hidup) == 1 and len(hidup[0]["items"][0]["rolls"]) == 3 and not ganjil(c), f"bawa k={k:2} mati di {log[-1]:46} → {cara} {y[0]}", (y[1] if y[0] != 200 else "", jalan, len(hidup), ganjil(c)))
 
 
 def bawa_bersamaan(dari, sampai):
@@ -173,7 +181,8 @@ def bawa_bersamaan(dari, sampai):
             j = [k.result() for k in ks]
         isi = [x["roll_id"] for t in dok(c) for it in t["items"] for x in it["rolls"]]
         batal = mdb.sales_orders.find_one({"id": c["so"]})["status"] == "cancelled"
-        cek(len(isi) == len(set(isi)) and (batal or sorted(isi) == sorted(c["w"])) and not ganjil(c), f"bawa bersamaan [{i}] {[x[0] for x in j]}{' (dibatalkan)' if batal else ''}: tiap roll di satu dokumen", (isi, ganjil(c)))
+        jadi = [i for x, ids in zip(j, (c["w"], c["w"], c["w"][:1])) if x[0] == 200 for i in ids]      # yang kalah ditolak seluruhnya, bukan sebagian
+        cek(len(isi) == len(set(isi)) and (batal or isi and set(isi) <= set(jadi)) and not ganjil(c), f"bawa bersamaan [{i}] {[x[0] for x in j]}{' (dibatalkan)' if batal else ''}: tiap roll di satu dokumen", (isi, ganjil(c)))
 
 
 def siap_tiba():
@@ -201,7 +210,7 @@ def tiba_mati(dari, sampai):
         t = [t for t in tugas(c["so"]) if t["warehouse_id"] == G["RCM-TRANSIT"] and t["status"] != "cancelled"]
         k_ = siap_dimuat(c["so"])
         cek(y[0] == 200 and y[1]["status"] == "selesai" and len(t) == 1 and len(t[0]["scan_log"]) == 3 and len(k_) == 1 and k_[0]["siap"]["roll"] == 3 and not ganjil(c),
-            f"tiba k={k:2} mati di {log[-1]:46} → {'penyapu' if k % 2 else 'tekan lagi'} {y[0]}", (y[1], len(t), len(k_), ganjil(c)))
+            f"tiba k={k:2} mati di {log[-1]:46} → {'penyapu' if k % 2 else 'tekan lagi'} {y[0]}", (y[1] if y[0] != 200 else y[1]["status"], len(t), len(k_), ganjil(c)))
 
 
 def tiba_bersamaan(dari, sampai):
@@ -301,12 +310,12 @@ def berangkat_bersamaan(dari, sampai):
         c = siap_truk()
         m, p, b, kw = aksi_truk(c)
         with ThreadPoolExecutor(5) as ex:
-            ks = [ex.submit(srv[0], m, p, b, **kw), ex.submit(srv[1], m, p, b, "manager")]
+            ks = [ex.submit(srv[0], m, p, b, **kw), ex.submit(srv[1], m, p, b, "admin")]
             if i % 3 == 1:
                 ks.append(ex.submit(srv[1], "POST", f"/sales-orders/{c['cs'][1]['so']}/cancel", {"reason": "toko batal beli"}))
             if i % 3 == 2:
                 mu = mdb.perjalanan_kirim.find_one({"id": c["p"]})["muatan"][2]["id"]
-                ks.append(ex.submit(srv[0], "POST", f"/logistics/perjalanan/{c['p']}/muatan/{mu}/keluarkan", {"alasan": "tidak jadi ikut"}, "manager"))
+                ks.append(ex.submit(srv[0], "POST", f"/logistics/perjalanan/{c['p']}/muatan/{mu}/keluarkan", {"alasan": "tidak jadi ikut"}, "admin"))
             j = [k.result() for k in ks]
         if mdb.perjalanan_kirim.find_one({"id": c["p"]})["status"] == "disusun":
             j.append(post(p, b, **kw))
@@ -359,7 +368,7 @@ def serahkan_bersamaan(dari, sampai):
         c = siap_serah()
         m, p, b, kw = aksi_serah(c)
         with ThreadPoolExecutor(4) as ex:
-            ks = [ex.submit(srv[0], m, p, b, **kw), ex.submit(srv[1], m, p, b, "manager"), ex.submit(srv[0], m, p, {**b, "kode": "SALAH9"}, "manager")]
+            ks = [ex.submit(srv[0], m, p, b, **kw), ex.submit(srv[1], m, p, b, "admin"), ex.submit(srv[0], m, p, {**b, "kode": "SALAH9"}, "admin")]
             j = [k.result() for k in ks]
         cek(not serah_pas(c), f"serahkan bersamaan [{i}] {[x[0] for x in j]}", (serah_pas(c), [x[1] for x in j if x[0] != 200]))
 

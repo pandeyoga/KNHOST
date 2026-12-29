@@ -302,6 +302,7 @@ async def cari_tertahan(gudang: Optional[List[str]] = None, pt: Optional[List[st
     dok = {t["id"]: t async for t in db[COLL].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "code": 1, "status": 1})}
     jalan = {b["id"] async for n in db.niat_transaksi.find({"jenis": JENIS_BUAT, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "isi.bagian.id": 1})
              for b in n["isi"]["bagian"]}
+    jalan |= {n["doc_id"] async for n in db.niat_transaksi.find({"jenis": "bawa_transit", "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "doc_id": 1})}      # ALUR-KIRIM — sedang dibawa ke Transit
     out = []
     for r in rolls:
         t = dok.get(rujukan(r))

@@ -1,5 +1,5 @@
 """ALUR-KIRIM (C1, C3) — Buat pengiriman memberi nomor surat jalan yang belum mencatat apa pun; stok, penjualan, dan tagihan baru tercatat saat
-Berangkat, Diserahkan ke kurir, atau Serahkan dengan kode. Server mati dan dua orang bersamaan: `scripts/uji_mati/alur.py`."""
+Berangkat, Diserahkan ke kurir, atau Serahkan dengan kode. Server mati dan dua orang bersamaan: `scripts/uji_mati/kirim_transit.py`."""
 from __future__ import annotations
 
 import pytest
