@@ -311,6 +311,10 @@ async def create_label_roll(*, task: Dict[str, Any], decoded: Dict[str, Any], si
     new_received = round(float(task.get("received_qty") or 0) + task_qty, 2)
     over = expected > 0 and new_received > expected * (1 + tol_recv / 100)
     from services.pdf_resolvers import fmt_num
+    if over and block_over and enforce_over_po:      # jumlahnya bisa tertinggal bila server mati di tengah pembatalan: hitung ulang dulu sebelum menolak
+        task = await hitung_ulang_tugas(task["id"])
+        new_received = round(float(task.get("received_qty") or 0) + task_qty, 2)
+        over = new_received > expected * (1 + tol_recv / 100)
     if over and block_over and enforce_over_po:
         raise HTTPException(status_code=400, detail={
             "code": "OVER_PO", "message": (f"Roll ini membuat jumlah diterima {fmt_num(new_received)} {task_unit}, melebihi pesanan "
@@ -379,7 +383,6 @@ async def konfirmasi_ukuran(roll: Dict[str, Any], task: Dict[str, Any], actor: D
                             grade: str = "", cacat: Any = None, lot: str = "", jejak: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """Hasil ukur mengganti ukuran di label pada roll yang masih `receiving` (kosong = ukuran di label). Selisihnya disimpan di `label_variance`; lewat toleransi = periksa mutu.
     Dipakai Terima per PO dan Kedatangan. → (roll, tugas)."""
-    await terapkan_ukur(roll)      # ukuran sebelumnya yang belum masuk ke jumlah tugasnya (server mati) tidak boleh tertimpa
     base_unit = roll.get("unit") or "meter"
     task_unit = task.get("unit") or base_unit
     tol = await toleransi_label(roll.get("owner_entity_id") or "")
@@ -409,23 +412,18 @@ async def konfirmasi_ukuran(roll: Dict[str, Any], task: Dict[str, Any], actor: D
     product = await barang_tugas({**task, "product_id": roll.get("product_id")}) or {"base_unit": base_unit}   # PP-11 — isi satuan menurut PO
     new_task_qty = round(act_wt if task_unit.lower() == "kg"
                          else conv_qty(product, act_len, base_unit, task_unit, await uom_engine()), 2)  # IX-13
-    prev_task_qty = float(roll.get("actual_task_qty") if roll.get("actual_task_qty") is not None
-                          else roll.get("declared_task_qty") or 0)
     from services import grade_service
     from services.roll_service import tulis_hasil_ukur
     mutu, riwayat_mutu = grade_service.tulisan(roll, grade or roll.get("grade") or "A", "receiving_count", "Hasil hitung barang datang", actor)
     upd = {**mutu, "weight_kg": round(act_wt, 3), "secondary_measures": {"kg": round(act_wt, 3)} if act_wt > 0 else None, "defects": list(cacat or []),
            "measure_confirmed": True, "label_variance": variance, "needs_qc": flagged,
            "actual_task_qty": new_task_qty, "updated_at": now_iso(), **(jejak or {}),
-           **_lot_dari(roll, lot),
-           "ukur_tertunda": {"id": new_id("ukr"), "selisih": round(new_task_qty - prev_task_qty, 2), "ditandai": flagged}}
-    # INV-ATOMIC-01 — CAS di pintunya: roll wajib masih 'receiving' & ukuran aktual seperti yang dibaca; selisih ke tugas ditulis $inc
-    # (bukan $set hasil baca) supaya konfirmasi paralel tak saling timpa.
+           **_lot_dari(roll, lot)}
+    # INV-ATOMIC-01 — CAS di pintunya: roll wajib masih 'receiving' & ukuran aktual seperti yang dibaca; jumlah di tugasnya dihitung ulang dari rollnya.
     updated = await tulis_hasil_ukur(roll, act_len, upd, riwayat_mutu)
     if not updated:
         raise HTTPException(status_code=409, detail="Roll sudah dikonfirmasi/berubah oleh proses lain. Muat ulang.")
-    task_after = await terapkan_ukur(updated)
-    updated.pop("ukur_tertunda", None)
+    task_after = await hitung_ulang_tugas(updated["grn_task_id"])
     await audit(actor["name"], "inbound_confirm_measure", "inventory_roll", roll["id"], variance,
                 "FASE SL — konfirmasi ukuran aktual vs label supplier")
     return updated, task_after
@@ -454,34 +452,46 @@ async def satukan(label_id: str, ukur_id: str, milik: Dict[str, Any], actor: Dic
     return baru
 
 
-async def terapkan_ukur(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Selisih hasil ukur satu roll masuk ke jumlah di tugasnya, tepat sekali. Dipanggil lagi oleh yang datang berikutnya bila servernya mati sebelum ini jalan."""
-    tunda = roll.get("ukur_tertunda")
-    task = safe_doc(await db.wms_tasks.find_one({"id": roll.get("grn_task_id")}, {"_id": 0})) or {}
-    if not tunda:
-        return task
-    delta = float(tunda.get("selisih") or 0)
-    t_upd: Dict[str, Any] = {"updated_at": now_iso()}
-    ops: Dict[str, Any] = {"$set": t_upd, "$addToSet": {"ukur_masuk": tunda["id"]}}
-    if delta:
-        new_recv = round(float(task.get("received_qty") or 0) + delta, 2)
-        ops["$inc"] = {"received_qty": delta}
-        from services.config_service import get_effective_settings
-        _s = await get_effective_settings(roll.get("owner_entity_id") or None)
-        _tol_recv = float((_s.get("purchasing", {}) or {}).get("receive_tolerance_percent", 2.0) or 0)
-        _exp = float(task.get("expected_qty") or 0)
-        if _exp > 0 and new_recv >= _exp * (1 - _tol_recv / 100):
-            t_upd["status"], t_upd["quantity"] = "qc_check", new_recv
-        elif task.get("status") == "qc_check":
-            t_upd["status"] = "receiving"
-    if tunda.get("ditandai"):
-        t_upd["needs_review"] = True
-        t_upd["label_variance_flagged"] = int(task.get("label_variance_flagged") or 0) + 1
-    sesudah = await pintu_status.ambil(
-        "wms_tasks", {"id": task.get("id"), "status": {"$in": ["waiting_goods", "receiving", "qc_check"]}, "ukur_masuk": {"$ne": tunda["id"]}}, ops,
-        projection={"_id": 0})
-    await db.inventory_rolls.update_one({"id": roll["id"], "ukur_tertunda.id": tunda["id"]}, {"$unset": {"ukur_tertunda": ""}})
-    return safe_doc(sesudah or await db.wms_tasks.find_one({"id": task.get("id")}, {"_id": 0}))
+def _jumlah_roll(r: Dict[str, Any]) -> float:
+    return float(r["actual_task_qty"] if r.get("actual_task_qty") is not None else r.get("declared_task_qty") or 0)
+
+
+async def hitung_ulang_tugas(task_id: str) -> Dict[str, Any]:
+    """Jumlah diterima di satu tugas terima = jumlah roll yang sudah masuk ke tugasnya, ditambah yang diterima tanpa roll (pindai lama, jumlah saja). Dipanggil sesudah tiap
+    batal dan ukur ulang, saat Selesai hitung, dan saat penerimaan diselesaikan; yang tertinggal karena server mati ikut beres. Mencatat roll baru tidak perlu: roll dan
+    jumlahnya masuk ke tugas dalam satu tulisan (`attach_roll_to_task`). Tugas yang tidak pernah punya roll tidak disentuh. → tugas terbaru."""
+    from services.config_service import get_effective_settings
+    for _ in range(10):
+        t = safe_doc(await db.wms_tasks.find_one({"id": task_id}, {"_id": 0})) or {}
+        log = t.get("scan_log") or []
+        masuk = list({e["roll_id"] for e in log if e.get("scan_type") in ("label", "count") and e.get("roll_id")})
+        if not masuk or t.get("status") not in ("waiting_goods", "receiving", "qc_check"):
+            return t
+        rolls = await db.inventory_rolls.find({"id": {"$in": masuk}, "grn_task_id": task_id}, {"_id": 0}).to_list(None)
+        jumlah = round(sum(map(_jumlah_roll, rolls)) + sum(float(e.get("actual_qty") or 0) for e in log if e.get("scan_type") == "receive"), 2)
+        s = await get_effective_settings((rolls[0].get("owner_entity_id") if rolls else "") or t.get("entity_id") or None)
+        cukup = float(t.get("expected_qty") or 0) * (1 - float((s.get("purchasing", {}) or {}).get("receive_tolerance_percent", 2.0) or 0) / 100)
+        status = "waiting_goods" if jumlah <= 0.0001 and not rolls else "qc_check" if 0 < cukup <= jumlah else "receiving"      # KN-E09 — roll terakhir batal: menunggu barang lagi
+        ditandai = sum(bool((r.get("label_variance") or {}).get("flagged")) for r in rolls)
+        isi = {"received_qty": jumlah, "qty_rolls_scanned": len(rolls), "updated_at": now_iso(), **({"status": status} if status != t["status"] else {}), **({"quantity": jumlah} if status == "qc_check" else {}),
+               **({"needs_review": True, "label_variance_flagged": max(ditandai, int(t.get("label_variance_flagged") or 0))} if ditandai else {})}
+        # Hanya bila tugasnya belum berubah sejak dibaca: hitungan orang lain (`hitung_ke`) atau roll yang baru masuk (`received_qty`, isi `scan_log`).
+        sesudah = await pintu_status.ambil(
+            "wms_tasks", {"id": task_id, "status": t["status"], "hitung_ke": t.get("hitung_ke"), "received_qty": t.get("received_qty"), "scan_log": {"$size": len(log)}},
+            {"$set": isi, "$inc": {"hitung_ke": 1}}, projection={"_id": 0})
+        if sesudah:
+            hilang = set(masuk) - {r["id"] for r in rolls}      # rollnya sudah dibatalkan: tagnya tidak boleh tertinggal aktif
+            async for tag in db.rfid_tags.find({"roll_id": {"$in": list(hilang)}, "status": "active"}, {"_id": 0, "id": 1}):
+                await retire_roll_tag({"rfid_tag_id": tag["id"]}, "roll_dibatalkan")
+            return safe_doc(sesudah)
+    raise HTTPException(status_code=409, detail="Tugas terima ini sedang dikerjakan orang lain. Coba lagi sebentar.")
+
+
+async def tugas_roll_batal(roll_id: str) -> Optional[str]:
+    """Id tugas terima yang pernah mencatat roll ini padahal rollnya sudah tidak ada: batalnya terputus atau sudah dikerjakan orang lain."""
+    if await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "id": 1}):
+        return None
+    return (await db.wms_tasks.find_one({"scan_log": {"$elemMatch": {"roll_id": roll_id, "scan_type": {"$in": ["label", "count"]}}}}, {"_id": 0, "id": 1}) or {}).get("id")
 
 
 async def ukuran_hitung(task: Dict[str, Any], product: Dict[str, Any], length: float, length_unit: str, weight_kg: float) -> Tuple[float, float, float]:
@@ -615,30 +625,11 @@ async def retire_roll_tag(roll: Dict[str, Any], reason: str) -> None:
 
 
 async def undo_receiving_roll(roll: Dict[str, Any], task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Batalkan roll `receiving` (hapus + kurangi received_qty tugas). Return tugas terbaru."""
-    if roll.get("ukur_tertunda"):
-        task = await terapkan_ukur(roll) or task
-    qty = float(roll.get("actual_task_qty") if roll.get("actual_task_qty") is not None else roll.get("declared_task_qty") or 0)
-    # INV-ATOMIC-01 — hapus berprasyarat status (dua "batalkan" bersamaan → satu yang menang
-    # dan hanya satu yang mengurangi received_qty lewat $inc).
+    """Batalkan roll `receiving`: hapus rollnya, lalu hitung ulang jumlah di tugasnya. Return tugas terbaru."""
+    # INV-ATOMIC-01 — hapus berprasyarat status: dua "batalkan" bersamaan → satu yang menang.
     _del = await db.inventory_rolls.delete_one({"id": roll["id"], "status": "receiving"})
     if _del.deleted_count == 0:
         raise HTTPException(status_code=409, detail="Roll sudah dibatalkan/berubah oleh proses lain.")
     await retire_roll_tag(roll, "roll_dibatalkan")
     await _lepas_nomor_label(roll)
-    new_recv = max(0.0, round(float(task.get("received_qty") or 0) - qty, 2))
-    upd = {"updated_at": now_iso()}
-    if task.get("status") == "qc_check" and new_recv < float(task.get("expected_qty") or 0):
-        upd["status"] = "receiving"
-    if new_recv <= 0.0001 and task.get("status") in ("receiving", "qc_check") \
-            and not await db.inventory_rolls.count_documents({"grn_task_id": task["id"], "status": "receiving"}):
-        upd["status"] = "waiting_goods"   # KN-E09 — roll terakhir dibatalkan → kembali menunggu barang
-    t = await pintu_status.ambil(
-        "wms_tasks", {"status": {"$in": ["waiting_goods", "receiving", "qc_check"]}, "id": task["id"]},
-        {"$set": upd, "$inc": {"received_qty": -qty, "qty_rolls_scanned": -1}},
-        projection={"_id": 0})
-    if t and (float(t.get("received_qty") or 0) < 0 or int(t.get("qty_rolls_scanned") or 0) < 0):
-        await db.wms_tasks.update_one({"id": task["id"]}, {"$set": {
-            "received_qty": max(0.0, float(t.get("received_qty") or 0)),
-            "qty_rolls_scanned": max(0, int(t.get("qty_rolls_scanned") or 0))}})
-    return safe_doc(t)
+    return await hitung_ulang_tugas(roll.get("grn_task_id") or task.get("id") or "")

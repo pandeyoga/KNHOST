@@ -1037,17 +1037,17 @@ async def _roll_nomor(grn_id: str, line_no: int, seq: int) -> Optional[Dict[str,
 
 
 async def bereskan_tertinggal(milik: Dict[str, Any]) -> None:
-    """BM-1 — sebelum hitungan ditutup: roll yang tertinggal tidak ikut masuk stok. Yang baru saja ditulis bisa jadi masih dikerjakan orang lain: ditunggu.
+    """BM-1 — sebelum hitungan ditutup: roll yang tertinggal tidak ikut masuk stok, dan jumlah di tugasnya dihitung ulang dari rollnya. Yang baru saja ditulis bisa jadi masih dikerjakan orang lain: ditunggu.
     `milik` = saringan rollnya: satu kedatangan, atau satu tugas (Terima per PO)."""
-    from services.receiving_roll_service import buang_tertinggal, roll_di_tugasnya, sudah_lama, terapkan_ukur
-    ada, sisa = await roll_di_tugasnya(await db.inventory_rolls.find({**milik, "status": "receiving"}, {"_id": 0}).to_list(None))
-    for r in ada:
-        if r.get("ukur_tertunda"):      # server mati sesudah hasil ukurnya tercatat di roll, sebelum jumlah tugasnya ikut
-            await terapkan_ukur(r)
+    from services.receiving_roll_service import buang_tertinggal, hitung_ulang_tugas, roll_di_tugasnya, sudah_lama
+    _, sisa = await roll_di_tugasnya(await db.inventory_rolls.find({**milik, "status": "receiving"}, {"_id": 0}).to_list(None))
     if baru := next((r for r in sisa if not sudah_lama(r.get("created_at"))), None):
         raise HTTPException(status_code=409, detail=f"{baru.get('roll_no') or 'Satu roll'} masih sedang dicatat. Tunggu sebentar, lalu coba lagi.")
     for r in sisa:
         await buang_tertinggal(r)
+    tugas = {"grn_active_id": milik["grn_id"]} if "grn_id" in milik else {"id": milik["grn_task_id"]}
+    for t in await db.wms_tasks.find(tugas, {"_id": 0, "id": 1}).to_list(None):
+        await hitung_ulang_tugas(t["id"])
 
 
 def _sama_ukuran(label: Tuple[Optional[float], float], panjang: Optional[float], kg: Any, persen: float = 0.0) -> Optional[bool]:
@@ -1329,7 +1329,7 @@ async def _catat_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any
 
 
 async def delete_roll(grn_id: str, roll_id: str, actor: Dict[str, Any], ctx: EntityContext):
-    from services.receiving_roll_service import undo_receiving_roll
+    from services.receiving_roll_service import hitung_ulang_tugas, tugas_roll_batal, undo_receiving_roll
     grn = await load(grn_id, ctx)
     require_status(grn, ["counting"], "Batalkan roll")
     tolak_versi_lama(roll_id)
@@ -1339,6 +1339,9 @@ async def delete_roll(grn_id: str, roll_id: str, actor: Dict[str, Any], ctx: Ent
             raise HTTPException(status_code=400, detail="Roll sudah masuk stok — tidak bisa dibatalkan di sini.")
         task = await db.wms_tasks.find_one({"id": roll["grn_task_id"]}, {"_id": 0}) or {}
         await undo_receiving_roll(roll, task)
+        doc = await refresh_counted(grn, actor["name"])
+    elif (tid := await tugas_roll_batal(roll_id)) in {(ln.get("target") or {}).get("task_id") for ln in grn.get("lines") or []} - {None}:
+        await hitung_ulang_tugas(tid)      # ditekan lagi sesudah servernya mati di tengah: rollnya sudah terhapus, jumlahnya yang belum ikut
         doc = await refresh_counted(grn, actor["name"])
     else:
         hit = [ln for ln in grn.get("lines") or []

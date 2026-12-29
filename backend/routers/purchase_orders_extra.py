@@ -130,7 +130,7 @@ async def cancel_open_inbound_tasks(po_id: str, actor_name: str, reason: str) ->
     roll `receiving` hasil pindai label (sudah bernomor & berlabel) ikut dibatalkan seperti batal GRN (hapus roll,
     cabut tag, lepas klaim nomor roll supplier) — dulu tertinggal yatim selamanya. Mengembalikan jumlah roll dibatalkan."""
     from services import inbound_task_state as _its
-    from services.receiving_roll_service import undo_receiving_roll
+    from services.receiving_roll_service import hitung_ulang_tugas, undo_receiving_roll
     cancellable = list(_its.allowed_from("cancel"))
     undone = 0
     async for t in db.wms_tasks.find({"po_id": po_id, "status": {"$in": cancellable}}, {"_id": 0}):
@@ -142,6 +142,7 @@ async def cancel_open_inbound_tasks(po_id: str, actor_name: str, reason: str) ->
             except HTTPException as exc:   # roll sudah dibatalkan proses lain — lanjutkan sisanya
                 if exc.status_code != 409:
                     raise
+        await hitung_ulang_tugas(t["id"])
     await pintu_status.tulis_banyak("wms_tasks",
         {"po_id": po_id, "status": {"$in": cancellable}},
         {"$set": {"status": "cancelled", "updated_at": now_iso(), "cancel_reason": reason},

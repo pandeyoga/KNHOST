@@ -730,6 +730,9 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   (`services/hitung_lantai.periksa`). Yang dibandingkan hanya lot yang tertulis (`hitung_lantai.lot_tertulis`), bukan cadangan dari surat jalan. Hasil ukur mengganti ukuran label hanya lewat `receiving_roll_service.konfirmasi_ukuran`. Kode pemasok dikenali
   bersama warnanya (`dn_rules.desc_key`), dibandingkan utuh; yang ragu tidak pernah "exact" dan membawa `match.alasan` ke layar. Uji: `tests_mem/test_BM1_barang_masuk.py`,
   `scripts/uji_mati/terima.py sama`. Cek data (hanya membaca): `scripts/cek_data_2026_12_29_lot_pemasok.py`.
+- **INV-DATANG-TUGAS-01 — jumlah diterima di tugas terima sama dengan roll yang masuk ke tugasnya** (BATAL-ROLL, 29 Des 2026), ditambah yang diterima tanpa roll (pindai lama). Yang membatalkan,
+  mengukur ulang, atau menyelesaikan penerimaan memanggil `receiving_roll_service.hitung_ulang_tugas`; tidak ada yang mengurangi sendiri. Uji: `tests_mem/test_BM1_barang_masuk.py`,
+  `scripts/uji_mati/terima.py batal`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
   lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu

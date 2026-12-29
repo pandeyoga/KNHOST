@@ -172,7 +172,7 @@ async def reopen_count(grn_id: str, expected_version: int, actor: Dict[str, Any]
 
 
 async def _undo_line_rolls(grn: Dict[str, Any], line_no: int) -> None:
-    from services.receiving_roll_service import undo_receiving_roll
+    from services.receiving_roll_service import hitung_ulang_tugas, undo_receiving_roll
     for r in await db.inventory_rolls.find({"grn_id": grn["id"], "grn_line_no": line_no, "status": "receiving"},
                                            {"_id": 0}).to_list(2000):
         task = await db.wms_tasks.find_one({"id": r["grn_task_id"]}, {"_id": 0}) or {}
@@ -181,6 +181,8 @@ async def _undo_line_rolls(grn: Dict[str, Any], line_no: int) -> None:
         except HTTPException as exc:   # KN-E13 — roll sudah terhapus proses lain: lanjutkan sisanya
             if exc.status_code != 409:
                 raise
+    if tid := next((ln["target"].get("task_id") for ln in grn.get("lines") or [] if ln["line_no"] == line_no and ln.get("target")), None):
+        await hitung_ulang_tugas(tid)
 
 
 async def resolve(grn_id: str, key: str, body: Any, actor: Dict[str, Any], ctx: EntityContext):
@@ -240,7 +242,7 @@ _RESET = {"received_qty": 0.0, "quantity": 0.0, "qty_rolls": None, "qty_rolls_sc
 _DROP = ("lot_ids", "lot_numbers", "uom_trail", "conversion_variance", "needs_review", "qc_status", "quarantine_qty",
          "receipt_variance", "supplier_dn_number", "saga_lock", "grn_active_id", "grn_active_number",
          "legacy_in_flight", "over_receipt", "receive_within_tolerance", "receive_mode", "supplier_lot",
-         "lot_warnings", "label_variance_flagged", "qc_decision", "qc_result")
+         "lot_warnings", "label_variance_flagged", "hitung_lantai", "hitung_ke", "qc_decision", "qc_result")
 
 
 async def ensure_remainder_task(po_id: str, product_id: str, actor_name: str = "Sistem",
