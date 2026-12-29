@@ -260,6 +260,21 @@ async def test_gudang_melihat_gudang_lain_jumlahnya_saja(klien, d):
     assert {r["warehouse_name"] for r in rolls if r["keadaan"] != "di_jalan"} == {"Gudang Woven"}
 
 
+async def test_dua_versi_warna_satu_baris_bagi_sales(klien, d):
+    """V1 — sales melihat satu baris yang jumlahnya dua versi, dan rollnya dari keduanya; yang melihat pemasok melihat dua baris."""
+    nama, k = f"Ceruty Merah {uid('w')}", uid("kj")
+    a, b = [await d.barang(nama, kelompok_jual=k, versi_pemasok=n) for n in (1, 2)]
+    await d.roll(a, 3)
+    await d.roll(b, 2)
+    await d.saldo(a, b)
+    j = (await baca(klien, d.h["sales"], "/inventory/status-board", page=1, page_size=20, q=nama))["items"]
+    assert [(r["product_id"], r["versi"], isi(r["kartu"])["tersedia"], r["siap"]["qty"]) for r in j] == [(a, 2, (5, 250), 250)]
+    jendela = await baca(klien, d.h["sales"], f"/stock/figures/{a}", gabung=b)
+    assert isi(jendela["kartu"])["tersedia"] == (5, 250) and len(await semua_roll(klien, d.h["sales"], a, gabung=b)) == 5
+    j = (await baca(klien, d.h["manajer"], "/inventory/status-board", page=1, page_size=20, q=nama))["items"]
+    assert sorted((r["product_id"], isi(r["kartu"])["tersedia"][0]) for r in j) == sorted([(a, 3), (b, 2)])
+
+
 async def test_lokasi_rak_menggeser_yang_bukan_tersedia(klien, d):
     """Pohon rak memakai agregat Mongo (diuji di `tests/test_stok1_mongo.py`); di sini pergeserannya: yang di papan bukan Tersedia, di rak juga bukan."""
     from services.location_stock_tree import _bukan_tersedia

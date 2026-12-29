@@ -83,7 +83,7 @@ function NilaiStok({ nilai, onTanpaHarga }) {
     <p className="text-fs-13 text-kn-text-2" data-testid="stok-nilai">
       Nilai di gudang <b className="text-fs-20 tabular-nums text-kn-text" data-testid="stok-nilai-gudang">{formatCurrency(nilai.di_gudang)}</b>
       <span className="ml-4">Di jalan dan Transit <b className="tabular-nums text-kn-text">{formatCurrency(nilai.di_jalan)}</b></span>
-      <span className="ml-4">Belum ada harganya {onTanpaHarga && nilai.tanpa_harga > 0
+      <span className="ml-4">Harganya belum diisi {onTanpaHarga && nilai.tanpa_harga > 0
         ? <button type="button" className="font-semibold text-kn-action underline" onClick={onTanpaHarga} data-testid="stok-nilai-kosong">{formatQty(nilai.tanpa_harga)} roll</button>
         : <b className="text-kn-text" data-testid="stok-nilai-kosong">{formatQty(nilai.tanpa_harga)} roll</b>}</span>
     </p>

@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { ArrowLeftRight, ScanLine, ShoppingCart } from "lucide-react";
 import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import SearchInput from "../../components/SearchInput";
@@ -108,7 +109,7 @@ function Barang({ barang, entityId, janji, buka, onPesan, onMinta, onTutup }) {
           {data.gudang_lain?.rolls > 0 && <p className="kn-hp-support" data-testid="hp-stok-gudang-lain">Gudang lain {banyakRoll(data.gudang_lain)}, {banyakPanjang(data.gudang_lain, satuan)}.</p>}
         </>
       )}
-      {datang ? <div className="m-card p-3.5"><YangAkanDatang daftar={data?.akan_datang} satuan={satuan} testId="hp-stok-datang" judul="Belum berupa roll" />{data && !data.akan_datang.length && <p className="kn-hp-support">Belum ada yang akan datang.</p>}</div> : (
+      {datang && data && !data.akan_datang.length ? <EmptyState compact title="Belum ada yang akan datang." testId="hp-stok-datang-kosong" /> : datang ? <div className="m-card p-3.5"><YangAkanDatang daftar={data?.akan_datang} satuan={satuan} testId="hp-stok-datang" judul="Belum berupa roll" /></div> : (
         <Keadaan muat={rolls} apa="roll" jumlah={rolls.baris.length} kosong={pilih && rak ? "Tidak ada roll di kotak ini." : "Belum ada rollnya."} testId="hp-stok-roll">
           <div className="m-card px-3" data-testid="hp-stok-roll-daftar">{rolls.baris.map((r) => <BarisRoll key={r.id} r={r} rak={rak} onBuka={buka && rak ? () => buka("scan", { kode: r.roll_no }) : undefined} />)}</div>
           <MuatLagi muat={rolls} apa="roll" testId="hp-stok-roll-lagi" />

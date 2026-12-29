@@ -35,7 +35,7 @@ function kolomRoll({ rak, nilai }) {
     rak && { key: "lot", header: "Lot", priority: 3, lebar: 110, render: (r) => r.lot },
     { key: "panjang", header: "Panjang", align: "right", mobile: "amount", render: (r) => (
       <span>{formatQty(r.length_remaining)} {r.unit}{r.sebagian && <span className="block text-fs-12 text-kn-text-2">{r.sebagian}</span>}</span>) },
-    nilai && { key: "nilai", header: "Nilai", align: "right", priority: 5, render: (r) => (r.tanpa_harga ? <span className="text-kn-warning-text">Belum ada harga</span> : formatCurrency(nilaiRoll(r))) },
+    nilai && { key: "nilai", header: "Nilai", align: "right", priority: 5, render: (r) => (r.tanpa_harga ? <span className="text-kn-warning-text">Harga belum diisi</span> : formatCurrency(nilaiRoll(r))) },
     { key: "keadaan", header: "Keadaan", mobile: "badge", render: (r) => <LencanaKeadaan roll={r} testId={`jendela-stok-keadaan-${r.id}`} /> },
     { key: "untuk", header: "Untuk", priority: 1, wrap: true, lebar: 230, render: (r) => <span>{r.untuk || ""}</span> },
   ].filter(Boolean);
@@ -85,7 +85,7 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
         {data?.nilai && (
           <p className="text-fs-13 text-kn-text-2" data-testid={`${testId}-nilai`}>
             Nilai di gudang <b className="text-fs-16 text-kn-text">{formatCurrency(data.nilai.di_gudang)}</b>, di jalan dan Transit <b className="text-kn-text">{formatCurrency(data.nilai.di_jalan)}</b>
-            {data.nilai.tanpa_harga > 0 && <span className="text-kn-warning-text">, belum ada harganya {formatQty(data.nilai.tanpa_harga)} roll</span>}
+            {data.nilai.tanpa_harga > 0 && <span className="text-kn-warning-text">, {formatQty(data.nilai.tanpa_harga)} roll belum diisi harganya</span>}
           </p>
         )}
         {data && diPtLain > 0 && !berisi(data.kartu.tersedia) && (

@@ -104,13 +104,7 @@ async def _versi_sewarna(saring: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
     from services import versi_warna
     from services.field_visibility import hidden_for_user
     tutup = await hidden_for_user(actor)
-    if "supplier" not in tutup:
-        return {}
-    prods = await db.products.find({"$and": [saring or {}, {"kelompok_jual": {"$gt": ""}}]}, {**versi_warna.KOLOM_KUNCI, "name": 1}).to_list(None)
-    per: Dict[str, List[Dict[str, Any]]] = {}
-    for p in sorted(prods, key=lambda p: (versi_warna.nomor(p), p["id"])):
-        per.setdefault(versi_warna.kunci(p, "grade" not in tutup), []).append(p)
-    return {ps[0]["id"]: [p["id"] for p in ps] for ps in per.values() if len(ps) > 1}
+    return {} if "supplier" not in tutup else await versi_warna.sewarna(saring, "grade" not in tutup)
 
 
 def satukan(rows: List[Dict[str, Any]], gabung: Dict[str, List[str]]) -> List[Dict[str, Any]]:

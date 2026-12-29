@@ -116,6 +116,13 @@ async def versi_lain(ids: Iterable[str]) -> Dict[str, List[str]]:
     return {p["id"]: [x["id"] for n, ps in sorted(kel[kunci(p)].versi.items()) if n != nomor(p) for x in ps] for p in punya if kunci(p) in kel}
 
 
+async def sewarna(saring: Dict[str, Any], lihat_mutu: bool) -> Dict[str, List[str]]:
+    """{barang yang ditampilkan: semua barang sewarnanya, urut nomor versi} di antara barang yang cocok `saring`, hanya yang lebih dari satu. Untuk
+    layar yang menulis satu baris per warna (V1); `lihat_mutu` = pembacanya membedakan grade."""
+    prods = await db.products.find({"$and": [saring or {}, {"kelompok_jual": {"$gt": ""}}]}, KOLOM_KUNCI).to_list(None)
+    return {ids[0]: ids for g in _susun(prods, lihat_mutu, minimal=1).values() if len(ids := list(g.barang)) > 1}
+
+
 def nomor(prod: Dict[str, Any]) -> int:
     return int(prod.get("versi_pemasok") or 0)
 
