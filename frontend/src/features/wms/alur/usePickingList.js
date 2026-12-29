@@ -2,7 +2,7 @@
  * usePickingList — satu picking list yang sedang dikerjakan: rinciannya, pindai roll, dan Bawa ke Transit. Sama di komputer dan HP.
  *
  *   const pl = usePickingList(baris, { hp: true, onBerubah });
- *   pl.d (rinci), pl.rolls, pl.siap (roll yang bisa dibawa), pl.belum, pl.pindai (usePindai), pl.ambil(roll), pl.bawa(), pl.galat, pl.sibuk
+ *   pl.d (rinci), pl.rolls, pl.siap (roll yang bisa dibawa), pl.belum, pl.bisaAmbil(roll), pl.pindai (usePindai), pl.ambil(roll), pl.bawa(), pl.galat, pl.sibuk
  *
  * Di HP pindaian dan Bawa masuk antrean bila sinyal hilang. Dokumen bawa harus sampai di server sebelum barangnya lewat gerbang, jadi yang masih
  * di antrean dikabarkan dengan jelas.
@@ -32,6 +32,9 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
   const segar = async () => { await muat.muat({ quiet: true }); await onBerubah?.(); };
   const belum = rolls.filter((r) => r.keadaan === "belum_diambil");
   const bisa = d?.aksi?.bawa?.roll_ids;      // yang boleh dibawa menurut server; gudang yang mengirim langsung menilainya di Siap dimuat
+  // Barang yang belum boleh diambil: menunggu keputusan Admin Gudang, atau baru disiapkan mendekati tanggal kirimnya.
+  const terkunci = new Set((d?.barang || []).filter((b) => b.terhenti || b.status === "scheduled").map((b) => b.task_id));
+  const bisaAmbil = (r) => r.keadaan === "belum_diambil" && !r.potong && !terkunci.has(r.task_id) && !ditolakRoll(r);
   const siap = rolls.filter((r) => r.keadaan === "diambil" && (bisa ? bisa.includes(r.roll_id) : !ditolakRoll(r)));
   const pindai = usePindai({
     langsung: !hp,
@@ -61,5 +64,5 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
       return true;
     } catch (e) { setGalat(apiErrorText(e, "Belum tercatat. Coba lagi.")); await muat.muat({ quiet: true }); setSibuk(""); return false; }
   };
-  return { d, muat, rolls, belum, siap, pindai, ambil, dicatat, bawa, segar, galat, setGalat, sibuk, tujuan };
+  return { d, muat, rolls, belum, terkunci, bisaAmbil, siap, pindai, ambil, dicatat, bawa, segar, galat, setGalat, sibuk, tujuan };
 }

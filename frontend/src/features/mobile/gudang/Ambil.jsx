@@ -20,7 +20,7 @@ import { parseDecimal } from "../../../utils/decimalInput";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import { cetakDaftarAmbil } from "../../logistics/rencana/rencanaApi";
-import { ditolakRoll, nadaPl, sudahRoll } from "../../wms/alur/alurKirim";
+import { nadaPl, sudahRoll } from "../../wms/alur/alurKirim";
 import usePickingList from "../../wms/alur/usePickingList";
 import AksiRollAmbil, { laporTidakKetemu } from "../../wms/muat/AksiRollAmbil";
 import { KabarPickingList } from "../../wms/outbound/PickingListRinci";
@@ -41,11 +41,10 @@ export default function Ambil({ baris, user, kodeAwal, onTutup, onBerubah, onPot
   useEffect(() => { if (kodeAwal && d && !sudahAwal.current) { sudahAwal.current = true; pindai.terima(kodeAwal); } }, [kodeAwal, d]);   // eslint-disable-line react-hooks/exhaustive-deps
   const h = d || baris;
   const transit = h.jalur?.cara === "transit";
-  const terhentiDi = new Set((d?.barang || []).filter((b) => b.terhenti).map((b) => b.task_id));
   const boleh = can(user?.permissions, "wms", "update");
   const supervisor = can(user?.permissions, "wms", "approve");
   const tanda = (r) => (r.keadaan !== "belum_diambil" ? "sudah" : pindai.belumTerkirim(r.roll_no) ? "antre" : "belum");
-  const bisaAmbil = (r) => boleh && tanda(r) === "belum" && !r.potong && !terhentiDi.has(r.task_id) && !ditolakRoll(r);
+  const bisaAmbil = (r) => boleh && tanda(r) === "belum" && pl.bisaAmbil(r);
   const urut = [...rolls].sort(urutRak);
   const berikut = urut.find(bisaAmbil);
   const perluPotong = urut.filter((r) => r.potong && r.keadaan === "belum_diambil");
@@ -101,7 +100,7 @@ export default function Ambil({ baris, user, kodeAwal, onTutup, onBerubah, onPot
                   <TandaDitolak ditolak={r.ditolak} testId={`hp-ambil-tanda-${r.roll_no}`} />{!r.ditolak && <TandaQcRoll qc={r.qc} testId={`hp-ambil-qc-${r.roll_no}`} />}</span>
                 <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.panjang)} {r.satuan}</span>
               </button>
-              <AksiRollAmbil hp r={r} orderId={h.order_id} mati={terhentiDi.has(r.task_id)} onGalat={pl.setGalat} onBerubah={pl.segar} testId="hp-ambil-aksi" />
+              <AksiRollAmbil hp r={r} orderId={h.order_id} mati={pl.terkunci.has(r.task_id)} onGalat={pl.setGalat} onBerubah={pl.segar} testId="hp-ambil-aksi" />
             </div>); })}
         </div>
       </Keadaan>

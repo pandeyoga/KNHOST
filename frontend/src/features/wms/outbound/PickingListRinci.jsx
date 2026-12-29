@@ -44,7 +44,7 @@ export function KabarPickingList({ d, onSegar, onGalat, hp = false }) {
       {d.tahan && <p className="notice-bar danger" data-testid="pl-tahan"><span><b>Ditahan.</b> {d.tahan.kalimat}{d.tahan.bayar || d.tahan.kode === "bayar" ? " Barangnya boleh disiapkan, berangkatnya menunggu." : ""}</span></p>}
       {d.terjadwal && (
         <div className="notice-bar warning flex-wrap" data-testid="pl-terjadwal"><span className="min-w-0 flex-1">Barangnya disiapkan mulai {d.terjadwal.mulai ? formatDateId(d.terjadwal.mulai) : "tanggal kirimnya"}.</span>
-          {canCurrent("wms", "update") && <Button kecil={!hp} className={tombol} sibuk={sibuk} testId="pl-siapkan" onClick={() => jalan(async () => { for (const b of d.barang) await siapkanSekarang(b.task_id); notifySuccess("Boleh diambil sekarang"); }, "Belum bisa disiapkan. Coba lagi.")}>Siapkan sekarang</Button>}</div>)}
+          {canCurrent("wms", "update") && <Button kecil={!hp} className={tombol} sibuk={sibuk} testId="pl-siapkan" onClick={() => jalan(async () => { for (const b of d.barang) if (b.status === "scheduled") await siapkanSekarang(b.task_id); notifySuccess("Boleh diambil sekarang"); }, "Belum bisa disiapkan. Coba lagi.")}>Siapkan sekarang</Button>}</div>)}
       {kendala.map((b) => (
         <div key={b.task_id} className="notice-bar warning flex-wrap" data-testid={`pl-kendala-${b.task_id}`}>
           <span className="min-w-0 flex-1"><b>{b.product_name} menunggu keputusan Admin Gudang.</b> {b.escalation?.reason || ""}{b.escalation?.escalated_by ? ` Dilaporkan ${b.escalation.escalated_by}.` : ""}</span>
@@ -65,7 +65,6 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
   if (!d) return <div className="p-3.5"><EmptyState kind="loading" what="picking list" testId="pl-rinci-memuat" /></div>;
   const boleh = canCurrent("wms", "update");
   const transit = d.jalur?.cara === "transit";
-  const terhentiDi = new Set(d.barang.filter((b) => b.terhenti).map((b) => b.task_id));
   const cetak = async () => { setMencetak(true); try { await cetakDaftarAmbil([d]); } catch (e) { pl.setGalat(apiErrorText(e, "Belum bisa dicetak. Coba lagi.")); } setMencetak(false); };
   const n = d.aksi?.bawa ? siap.length : 0;
   return (
@@ -86,7 +85,7 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
         {d.aksi?.bawa?.boleh === false && d.aksi.bawa.sebab && d.roll.diambil > 0 && <p className="text-fs-13 text-kn-warning-text" data-testid="pl-bawa-sebab">{d.aksi.bawa.sebab}</p>}
         <KabarPickingList d={d} onSegar={pl.segar} onGalat={pl.setGalat} />
         <RollDitolak rolls={dariDaftar(rolls)} orderId={d.order_id} onBerubah={pl.segar} testId="pl-ditolak" />
-        {boleh && belum.length > 0 && <KotakPindai testId="pl-pindai" komputer terus lengket={false} placeholder="Pindai label atau ketik nomor roll, lalu Enter" onKode={pl.pindai.terima} sibuk={pl.pindai.sibuk} hasil={pl.pindai.hasil} />}
+        {boleh && belum.some((r) => !pl.terkunci.has(r.task_id)) && <KotakPindai testId="pl-pindai" komputer terus lengket={false} placeholder="Pindai label atau ketik nomor roll, lalu Enter" onKode={pl.pindai.terima} sibuk={pl.pindai.sibuk} hasil={pl.pindai.hasil} />}
         {!transit && !belum.length && siap.length > 0 && (
           <div className="notice-bar success flex-wrap" data-testid="pl-siap-muat"><span className="min-w-0 flex-1">Semua roll sudah diambil. Barangnya tampil di Pengiriman, Siap dimuat.</span>
             {canCurrent("logistics", "view") && <Button kecil icon={Truck} onClick={() => openLogistics({ siap: d.order_number })} testId="pl-ke-siap">Buka Siap dimuat</Button>}</div>)}
@@ -97,8 +96,8 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
       <ResponsiveTable testId="pl-roll" rows={[...rolls].sort(urutRak)} rowKey="roll_id" rowTestId={(r) => `pl-roll-${r.roll_no}`} empty="Belum ada roll yang disisihkan di gudang ini." kolomPemilik={false}
         actionsHeader="Ambil" actions={boleh && d.status !== "selesai" ? (r) => (
           <span className="inline-flex items-center gap-1.5">
-            {r.keadaan === "belum_diambil" && !r.potong && !terhentiDi.has(r.task_id) && !(r.ditolak && !r.ditolak.izin) && <Button kecil disabled={pl.dicatat.includes(r.roll_id)} testId={`pl-ambil-${r.roll_no}`} onClick={() => pl.ambil(r)}>Ambil</Button>}
-            <AksiRollAmbil r={r} orderId={d.order_id} mati={terhentiDi.has(r.task_id)} onGalat={pl.setGalat} onBerubah={pl.segar} testId="pl-aksi" />
+            {pl.bisaAmbil(r) && <Button kecil disabled={pl.dicatat.includes(r.roll_id)} testId={`pl-ambil-${r.roll_no}`} onClick={() => pl.ambil(r)}>Ambil</Button>}
+            <AksiRollAmbil r={r} orderId={d.order_id} mati={pl.terkunci.has(r.task_id)} onGalat={pl.setGalat} onBerubah={pl.segar} testId="pl-aksi" />
           </span>) : null}
         footer={<p className="px-3.5 py-2 text-right text-fs-13" data-testid="pl-jumlah">Diambil <b>{sudahRoll(d.roll)} dari {d.roll.total} roll</b>{siap.length ? `, ${ukuranRoll(siap)} siap ${transit ? "dibawa" : "dimuat"}` : ""}</p>}
         columns={[
