@@ -1,66 +1,96 @@
 /**
- * Pengiriman — surat jalan yang barangnya sudah keluar tetapi belum ada pengantarnya tampil lebih dulu; tiap barisnya punya
- * tombol "Buat pengiriman". Yang sudah dibuat ada di saringan sebelahnya.
+ * Pengiriman di HP — pekerjaan Transit dan gudang yang mengirim langsung: barang tiba dari gudang penyimpanan, yang siap dimuat, lalu memuat dan
+ * memberangkatkan. Pengirimannya sendiri dibuat logistik di layar Pengiriman komputer, tab Siap dimuat.
  */
 import { useEffect, useState } from "react";
-import { MapPin, Truck } from "lucide-react";
-import Button from "../../../components/Button";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
-import { notifySuccess } from "../../../utils/feedback";
 import { formatDate, formatQty } from "../../../utils/formatters";
-import DeliveryCreateModal from "../../logistics/DeliveryCreateModal";
 import DeliveryDetailModal from "../../logistics/DeliveryDetailModal";
+import { KirimanDitahan, kurirnya, lamaDiam } from "../../logistics/SiapDimuat";
 import { carrierText, statusLabelOf } from "../../logistics/logisticsApi";
-import { ChipSaring, KartuKerja, Keadaan, cocokCari, useMuat } from "./bagian";
+import { kunciMuatan } from "../../logistics/rencana/isianPengiriman";
+import { barangTeks, tanggal } from "../../logistics/rencana/rencanaApi";
+import DaftarBawaan, { useBawaan } from "../../wms/alur/Bawaan";
+import KelengkapanAsal from "../../wms/alur/KelengkapanAsal";
+import { TOPIK_JALAN, TOPIK_SIAP, ukuran } from "../../wms/alur/alurKirim";
+import { ChipSaring, Judul, KartuKerja, Keadaan, MuatLagi, cocokCari, useMuat, useTunda } from "./bagian";
+import Muat from "./Muat";
 
-const BAGIAN = { prepared: "siap", loaded: "siap", in_transit: "jalan", failed: "jalan" };
-const banyak = (s) => (s.products || []).map((p) => `${p.product_name} ${formatQty(p.qty)} ${p.unit}`).slice(0, 2).join(", ") + ((s.products || []).length > 2 ? `, dan ${s.products.length - 2} lagi` : "");
+const HALAMAN = 30;
 
 export default function Pengiriman({ user, muatan, selesaiMuatan }) {
-  const [bagian, setBagian] = useState("tunggu");
+  const [bagian, setBagian] = useState("");
   const [q, setQ] = useState("");
-  const [buat, setBuat] = useState("");
-  const [pilih, setPilih] = useState("");
-  const tunggu = useMuat("/logistics/shipments/unassigned", { topik: ["logistics", "wms"] });
-  const kiriman = useMuat("/logistics/deliveries", { topik: ["logistics"] });
+  const [pilih, setPilih] = useState("");          // pengiriman (truk atau ekspedisi) yang dibuka
+  const [kiriman, setKiriman] = useState("");      // satu kiriman yang sudah di jalan atau sampai
+  const cari = useTunda(q.trim());
+  const saring = cari ? { cari } : {};
+  const bawaan = useBawaan("masuk", { cari });
+  const siap = useMuat("/logistics/siap-dimuat", { params: saring, topik: TOPIK_SIAP });
+  const susun = useMuat("/logistics/perjalanan", { params: { status: "disusun", ...(cari ? { q: cari } : {}) }, bertahap: HALAMAN, cara: "halaman", topik: TOPIK_JALAN });
+  const antar = useMuat("/logistics/deliveries", { topik: ["logistics"] });
   const izin = (a) => can(user?.permissions, "logistics", a);
   useEffect(() => {
     if (!muatan) return;
-    if (muatan.shipment_id) setBuat(muatan.shipment_id);
-    if (muatan.ref?.id) { setBagian(""); setPilih(muatan.ref.id); }
+    if (muatan.bagian) setBagian(muatan.bagian);
+    if (muatan.cari) setQ(muatan.cari);
+    if (muatan.perjalanan) setPilih(muatan.perjalanan);
+    if (muatan.ref?.id) setKiriman(muatan.ref.id);
     selesaiMuatan?.();
   }, [muatan]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const segarkan = () => { tunggu.muat({ quiet: true }); kiriman.muat({ quiet: true }); };
-  const per = (k) => kiriman.baris.filter((d) => (BAGIAN[d.status] || "selesai") === k);
-  const sumber = bagian === "tunggu" ? tunggu : kiriman;
-  const isi = (bagian === "tunggu" ? tunggu.baris : per(bagian))
-    .filter((s) => cocokCari(q, s.shipment_no, ...(s.shipment_nos || []), s.order_number, s.customer_name, s.warehouse_name, s.number, s.courier_name, s.driver_name));
+  const segarkan = () => { bawaan.muat.muat({ quiet: true }); siap.muat({ quiet: true }); susun.muat({ quiet: true }); antar.muat({ quiet: true }); };
+  if (pilih) return <Muat id={pilih} user={user} onTutup={() => { setPilih(""); segarkan(); }} onBerubah={segarkan} />;
+
+  const tempat = siap.data?.tempat || [];
+  const nSiap = tempat.reduce((n, t) => n + t.kiriman.length, 0);
+  const per = (k) => antar.baris.filter((d) => ({ in_transit: "jalan", failed: "jalan" }[d.status] || (["prepared", "loaded"].includes(d.status) ? "lama" : "selesai")) === k);
+  const lama = per("lama").filter((d) => !d.perjalanan_id);      // dibuat sebelum satu truk bisa membawa beberapa surat jalan
+  const aktif = bagian || (bawaan.baris.length ? "tiba" : susun.total ? "muat" : "siap");
+  const isi = ["jalan", "selesai"].includes(aktif) ? per(aktif).filter((s) => cocokCari(q, ...(s.shipment_nos || []), s.order_number, s.customer_name, s.number, s.courier_name, s.driver_name)) : [];
+  const kartuKiriman = (s) => (
+    <KartuKerja key={s.id} testId={`hp-antar-${s.id}`} className={antar.segar(s.id)} judul={s.customer_name || s.number} pt={s.entity_id} onBuka={() => setKiriman(s.id)}
+      lencana={<StatusBadge status={s.status} domain="delivery" label={statusLabelOf(s)} />} keterangan={[carrierText(s), [...new Set(s.shipment_nos || [])].join(", "), s.eta && `Perkiraan sampai ${formatDate(s.eta)}`, s.number]} />);
   return (
     <div className="space-y-3" data-testid="hp-pengiriman">
-      <SearchInput value={q} onChange={setQ} placeholder="Cari pelanggan atau surat jalan" ariaLabel="Cari pengiriman" testId="hp-pengiriman-cari" className="kn-search-touch" />
-      <ChipSaring testId="hp-pengiriman-bagian" nilai={bagian} onPilih={setBagian} pilihan={[
-        { key: "tunggu", label: "Belum dikirim", n: tunggu.baris.length }, { key: "siap", label: "Disiapkan", n: per("siap").length },
+      <SearchInput value={q} onChange={setQ} placeholder="Cari pelanggan, pesanan, atau surat jalan" ariaLabel="Cari pengiriman" testId="hp-pengiriman-cari" className="kn-search-touch" />
+      <ChipSaring testId="hp-pengiriman-bagian" nilai={aktif} onPilih={setBagian} pilihan={[
+        { key: "tiba", label: "Barang tiba", n: bawaan.baris.length }, { key: "siap", label: "Siap dimuat", n: nSiap }, { key: "muat", label: "Muat", n: susun.total + lama.length },
         { key: "jalan", label: "Sedang diantar", n: per("jalan").length }, { key: "selesai", label: "Sudah sampai" }]} />
-      <Keadaan muat={sumber} apa={bagian === "tunggu" ? "surat jalan" : "pengiriman"} jumlah={isi.length} saring={Boolean(q.trim())} onReset={() => setQ("")}
-        kosong={{ tunggu: "Semua surat jalan sudah punya pengiriman.", siap: "Tidak ada yang sedang disiapkan.", jalan: "Tidak ada yang sedang diantar.", selesai: "Belum ada yang sampai." }[bagian]} testId="hp-pengiriman-daftar">
-        <div className="space-y-2">
-          {isi.map((s) => (bagian === "tunggu" ? (
-            <KartuKerja key={s.id} testId={`hp-kirim-${s.id}`} className={tunggu.segar(s.id)} judul={s.customer_name} pt={s.entity_id}
-              lencana={s.fulfillment_method === "ambil" ? <StatusBadge tone="info" label="Diambil sendiri" /> : null}
-              keterangan={[banyak(s) || s.qty_text, [s.shipment_no, s.order_number].filter(Boolean).join(" · "), s.warehouse_name,
-                s.shipping_address && <span key="a" className="flex items-start gap-1"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{s.shipping_address}</span>,
-                s.delivery_date && `Diminta tanggal ${formatDate(s.delivery_date)}`]}
-              aksi={izin("manage") ? <Button jenis="utama" className="btn-touch" icon={Truck} onClick={() => setBuat(s.id)} testId={`hp-kirim-buat-${s.id}`}>Buat pengiriman</Button> : null} />
-          ) : (
-            <KartuKerja key={s.id} testId={`hp-antar-${s.id}`} className={kiriman.segar(s.id)} judul={s.customer_name || s.number} pt={s.entity_id} onBuka={() => setPilih(s.id)}
-              lencana={<StatusBadge status={s.status} domain="delivery" label={statusLabelOf(s)} />} keterangan={[carrierText(s), [...new Set(s.shipment_nos || [])].join(", "), s.eta && `Perkiraan sampai ${formatDate(s.eta)}`, s.number]} />
-          )))}
-        </div>
-      </Keadaan>
-      {buat && <DeliveryCreateModal params={{}} preselectShipmentId={buat} onClose={() => setBuat("")} onCreated={() => { setBuat(""); notifySuccess("Pengiriman dibuat"); segarkan(); }} />}
-      {pilih && <DeliveryDetailModal id={pilih} canManage={izin("manage")} canUpdate={izin("update")} canOpenOrder={false} currentUser={user} onClose={() => setPilih("")} onChanged={segarkan} />}
+      {aktif === "tiba" && <DaftarBawaan hp bawaan={bawaan} onBerubah={() => siap.muat({ quiet: true })} saring={Boolean(cari)} onReset={() => setQ("")} testId="hp-tiba" />}
+      {aktif === "siap" && (
+        <Keadaan muat={siap} apa="kiriman siap dimuat" jumlah={nSiap} saring={Boolean(cari)} onReset={() => setQ("")} kosong="Belum ada barang yang siap dimuat." testId="hp-siap">
+          <p className="kn-hp-support">Menunggu logistik membuat pengirimannya.</p>
+          {tempat.filter((t) => t.kiriman.length).map((t) => (
+            <section key={t.warehouse_id} className="space-y-2" aria-label={t.gudang}>
+              {tempat.length > 1 && <Judul>{t.gudang}</Judul>}
+              {t.kiriman.map((k) => (
+                <KartuKerja key={kunciMuatan(k)} testId={`hp-siap-${kunciMuatan(k).replace(/:+$/, "")}`} judul={k.customer_name} pt={k.entity_id} lencana={k.lengkap && k.boleh ? <StatusBadge tone="success" icon="check" label="Lengkap" /> : null}
+                  keterangan={[[k.order_number, k.kiriman_ke ? `kiriman ${k.kiriman_ke}` : ""].filter(Boolean).join(", "), [kurirnya(k), k.tanggal && tanggal(k.tanggal)].filter(Boolean).join(", "), k.surat_lama && `Surat jalan ${k.surat_lama.shipment_no}`, lamaDiam(k) > 0 && `Sudah ${lamaDiam(k)} hari di sini`]}>
+                  <span className="kn-hp-title mb-2 block tabular-nums">{k.siap.roll} roll <span className="kn-hp-support font-normal">{ukuran(k.siap.jumlah)}</span></span>
+                  <KelengkapanAsal hp asal={k.asal} ditunggu={k.lengkap ? "" : k.ditunggu} testId={`hp-asal-${k.order_id}`} />
+                  <KirimanDitahan hp k={k} gudangId={t.warehouse_id} onBerubah={() => siap.muat({ quiet: true })} testId={`hp-tahan-${k.order_id}`} />
+                </KartuKerja>))}
+            </section>))}
+        </Keadaan>)}
+      {aktif === "muat" && (
+        <Keadaan muat={susun} apa="pengiriman" jumlah={susun.baris.length + lama.length} saring={Boolean(cari)} onReset={() => setQ("")} kosong="Tidak ada pengiriman yang menunggu dimuat." testId="hp-muat-daftar">
+          <div className="space-y-2">
+            {susun.baris.map((p) => (
+              <KartuKerja key={p.id} testId={`hp-jalan-${p.id}`} className={susun.segar(p.id)} judul={p.armada || p.mode_label || p.number} onBuka={() => setPilih(p.id)}
+                lencana={p.terhenti ? <StatusBadge tone="warning" icon="alert" label="Belum selesai diproses" /> : <StatusBadge domain="perjalanan" status={p.status} label={p.status_label} />}
+                keterangan={[[p.number, tanggal(p.tanggal), p.gudang_asal].filter(Boolean).join(", "), [`${p.jumlah_kiriman} surat jalan`, p.jumlah_roll && `${formatQty(p.jumlah_roll)} roll`, p.jumlah_jemput && `${p.jumlah_jemput} jemput retur`].filter(Boolean).join(", "),
+                  (p.muatan || []).map((m) => m.customer_name).filter(Boolean).slice(0, 3).join(", ") || barangTeks(p.barang)]} />))}
+            {lama.map(kartuKiriman)}
+          </div>
+          <MuatLagi muat={susun} apa="pengiriman" testId="hp-jalan-lagi" />
+        </Keadaan>)}
+      {["jalan", "selesai"].includes(aktif) && (
+        <Keadaan muat={antar} apa="pengiriman" jumlah={isi.length} saring={Boolean(q.trim())} onReset={() => setQ("")} kosong={aktif === "jalan" ? "Tidak ada yang sedang diantar." : "Belum ada yang sampai."} testId="hp-pengiriman-daftar">
+          <div className="space-y-2">{isi.map(kartuKiriman)}</div>
+        </Keadaan>)}
+      {kiriman && <DeliveryDetailModal id={kiriman} canManage={izin("manage")} canUpdate={izin("update")} canOpenOrder={false} currentUser={user} onClose={() => setKiriman("")} onChanged={segarkan} />}
     </div>
   );
 }

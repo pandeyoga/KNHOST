@@ -5,7 +5,7 @@ import KNSelect from "../../../components/KNSelect";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatQty } from "../../../utils/formatters";
-import { gateSummary, rulesSummary } from "./warehouseProfileUtils";
+import { gateSummary, jalurKirim, rulesSummary } from "./warehouseProfileUtils";
 
 /** Zona → jumlah lemari dan kode bin; rak lama menyimpan bin langsung di lemarinya. */
 const zonaRak = (w) => (w.zones || []).map((z) => ({ id: z.id, name: z.name, racks: (z.racks || []).length,
@@ -20,6 +20,7 @@ export default function WarehouseDetail({ warehouse: w, site, owners, entityName
     ["Barang yang boleh disimpan", besar(rulesSummary(w.storage_rules, entityNames).replace(/^aturan simpan: /, "")), `wh-profile-summary-${w.id}`],
     ["Bentuk simpan", w.storage_form === "floor" ? "Petak lantai" : "Rak bertingkat"],
     ["Cara catat gerak", gateSummary(w)],
+    ["Barang pesanan dikirim", jalurKirim(w), `wh-jalur-${w.id}`],
   ];
   return (
     <DetailPopup open onClose={onClose} testId="wh-detail" title={w.name} subtitle={w.code} badges={<StatusBadge status={w.active === false ? "inactive" : "active"} />}

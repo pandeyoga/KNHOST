@@ -10,6 +10,7 @@
  *  · `terus` = kamera tetap terbuka sesudah satu kode (memindai banyak roll). Tanpa itu kamera menutup sendiri.
  *  · `hasil` = `{ jenis: "cocok"|"ganda"|"antre"|"gagal", teks, rinci? }` → pita hasil di bawah kotak (`HasilPindai`).
  *  · `lengket` (bawaan) = menempel di atas saat daftar digulir.
+ *  · `komputer` = ukuran isian dan tombol layar komputer (Barang Keluar).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, CornerDownLeft, X } from "lucide-react";
@@ -48,7 +49,7 @@ function usePembacaSinar(terima, sebagian) {
 }
 
 export default function KotakPindai({
-  onKode, label = "Pindai atau ketik nomor roll", placeholder = "Nomor roll", sibuk = false, terus = false, hasil = null, lengket = true,
+  onKode, label = "Pindai atau ketik nomor roll", placeholder = "Nomor roll", sibuk = false, terus = false, hasil = null, lengket = true, komputer = false,
   testId = "kotak-pindai", children = null,
 }) {
   const [ketik, setKetik] = useState("");
@@ -85,15 +86,15 @@ export default function KotakPindai({
     <div className={`space-y-2 bg-white ${lengket ? "sticky top-0 z-20 -mx-[14px] px-[14px] py-2" : ""}`} data-testid={testId}>
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); kirim(ketik); }}>
         <div className="relative min-w-0 flex-1">
-          <input className="kn-input-touch !pr-12" aria-label={label} placeholder={placeholder} value={ketik} autoComplete="off" autoCapitalize="characters"
+          <input className={komputer ? "field w-full !pr-10" : "kn-input-touch !pr-12"} aria-label={label} placeholder={placeholder} value={ketik} autoComplete="off" autoCapitalize="characters"
             enterKeyHint="go" onChange={(e) => { setGalat(""); setKetik(e.target.value); }} data-testid={`${testId}-isian`} />
           {ketik.trim() && (
-            <button type="submit" className="icon-button btn-touch absolute right-0 top-0" disabled={sibuk} aria-label="Cari nomor ini"
+            <button type="submit" className={komputer ? "icon-button absolute right-0 top-0" : "icon-button btn-touch absolute right-0 top-0"} disabled={sibuk} aria-label="Cari nomor ini"
               data-testid={`${testId}-kirim`}><CornerDownLeft size={20} aria-hidden="true" /></button>
           )}
         </div>
         {bisaKamera() && (
-          <Button jenis="utama" className="btn-touch shrink-0" icon={kamera ? X : Camera} onClick={() => { setGalat(""); setKamera((k) => !k); }}
+          <Button jenis={komputer ? "biasa" : "utama"} className={komputer ? "shrink-0" : "btn-touch shrink-0"} icon={kamera ? X : Camera} onClick={() => { setGalat(""); setKamera((k) => !k); }}
             testId={`${testId}-kamera`}>{kamera ? "Tutup" : "Kamera"}</Button>
         )}
         {children}

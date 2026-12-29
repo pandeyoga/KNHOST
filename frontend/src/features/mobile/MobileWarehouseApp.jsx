@@ -5,7 +5,7 @@
  *  · Layar lain (`layarHp.js`: Tugas, Absen, Rak, Transfer, Opname, Retur, …) dibuka dari Lainnya, dari kartu roll, dari meja,
  *    atau dari notifikasi, dan digambar di kerangka yang sama (`bersama/AplikasiKerja`).
  *  · Pindah layar sambil membawa barangnya: `buka(idLayar, muatan)`; layarnya mengambil `muatan` lalu memanggil
- *    `selesaiMuatan()`. Isi `muatan`: `{ roll, rolls, ref: { id }, tindakan, kode, cari, bagian, foto, shipment_id, dari }`.
+ *    `selesaiMuatan()`. Isi `muatan`: `{ roll, rolls, ref: { id }, tindakan, kode, cari, bagian, foto, perjalanan, dari }`.
  *  · Menambah layar = satu berkas di `gudang/` + satu baris di `LAYAR` + satu baris di `layarHp.js`.
  */
 import AplikasiKerja from "./bersama/AplikasiKerja";
@@ -41,7 +41,7 @@ const PINDAH = { potong: ["outbound", { bagian: "potong" }], sample: ["outbound"
 const KABAR = {
   sales_order: { layar: "outbound", nomor: true }, purchase_order: { layar: "inbound", nomor: true }, picking_task: { layar: "outbound" }, grn: { layar: "inbound" },
   goods_receipt: { layar: "surat-jalan" }, warehouse_transfer: { layar: "transfer" }, cycle_count: { layar: "opname" }, sales_return: { layar: "terima-retur" },
-  repair_order: { layar: "perbaikan" }, logistics_delivery: { layar: "pengiriman" }, todo_task: { layar: "tugas" },
+  repair_order: { layar: "perbaikan" }, logistics_delivery: { layar: "pengiriman" }, perjalanan_kirim: { layar: "pengiriman", kunci: "perjalanan" }, todo_task: { layar: "tugas" },
 };
 const RANCANGAN = {
   layar: LAYAR, pokok: POKOK, pindah: PINDAH, kabar: KABAR, testId: "mobile-warehouse-app",

@@ -75,3 +75,11 @@ const LOC_KEYS = ["country", "country_code", "province", "province_code", "city"
 export const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
 
 export const toggleIn = (list, val) => ((list || []).includes(val) ? list.filter((x) => x !== val) : [...(list || []), val]);
+
+/** Barang pesanan dari gudang ini berangkat lewat mana, menurut server (`jalur_kirim_efektif`). */
+export function jalurKirim(w) {
+  const j = w.jalur_kirim_efektif;
+  if ((w.roles || []).includes("transit")) return "Dimuat ke truk di sini";
+  if (!j) return "Belum diketahui";
+  return j.cara === "transit" ? `Lewat ${j.transit_nama}` : j.lewat_gerbang ? "Langsung dari sini. Surat jalan terbit sebelum lewat gerbang" : "Langsung dari sini";
+}

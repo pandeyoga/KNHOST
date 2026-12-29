@@ -8,7 +8,7 @@
  *  · `pokok` = layar yang selalu ada walau tidak punya baris menu; `lencana` = angka di tab dari jawaban `ringkasan`.
  *  · Komponen layar menerima `{ user, buka, bukaLengkap, pilihLokasi, muatan, selesaiMuatan, jumlah }`. `buka(idLayar, muatan)` pindah layar; layarnya
  *    mengambil `muatan` lalu memanggil `selesaiMuatan()`.
- *  · `kabar[..].nomor` = daftarnya disaring nomor dokumen notifikasi; tanpa itu rincian dokumennya langsung dibuka.
+ *  · `kabar[..].nomor` = daftarnya disaring nomor dokumen notifikasi; tanpa itu rincian dokumennya langsung dibuka (`kunci` = nama muatannya, bawaan `ref`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { can } from "../../../config/roles";
@@ -54,7 +54,7 @@ export default function AplikasiKerja({ rancangan, ...props }) {
   // Notifikasi: dokumennya dibuka di layar HP-nya bila ada, selain itu di layar bersama.
   const openNotif = (n) => {
     const k = kabar[n?.doc?.ref_type];
-    if (k && tersedia.includes(k.layar)) { buka(k.layar, k.nomor ? { cari: n.doc.number || "" } : { ref: { id: n.doc.ref_id } }); return true; }
+    if (k && tersedia.includes(k.layar)) { buka(k.layar, k.nomor ? { cari: n.doc.number || "" } : { [k.kunci || "ref"]: k.kunci ? n.doc.ref_id : { id: n.doc.ref_id } }); return true; }
     if (bukaDokumenNotif(n, { role: user?.role, onOpenDocument })) return true;
     const view = linkView(n);
     if (!view) return false;

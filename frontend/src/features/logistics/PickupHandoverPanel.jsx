@@ -8,7 +8,9 @@ import { formatDateTime } from "../../utils/formatters";
 
 // Serah terima barang ke pelanggan yang AMBIL SENDIRI: petugas memasukkan kode pickup yang
 // disebut pengambil + nama & no. identitas. Kode salah → barang TIDAK boleh diserahkan.
-export default function PickupHandoverPanel({ d, canUpdate, canManage, onDone }) {
+// `kirim(f)` = penyimpannya (bawaan: pengambilan versi lama); `tombol`, `tanya` = nama tombol dan pertanyaannya; `mati` = belum bisa diserahkan.
+const TANYA = (f) => ({ title: "Serahkan barang ke pengambil?", description: `Diambil ${f.picker_name}${f.picker_id_no ? ` (identitas ${f.picker_id_no})` : ""}. Sesudah diserahkan tidak bisa dibatalkan.`, confirmLabel: "Serahkan" });
+export default function PickupHandoverPanel({ d, canUpdate, canManage, onDone, kirim = null, tombol = "Serahkan barang", tanya = TANYA, mati = false, kabar = "Barang diserahkan. Kodenya cocok." }) {
   const [f, setF] = useState({ pickup_code: "", picker_name: "", picker_id_no: "", note: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -17,9 +19,9 @@ export default function PickupHandoverPanel({ d, canUpdate, canManage, onDone })
 
   async function submit() {
     setErr("");
-    if (!(await askConfirm({ title: "Serahkan barang ke pengambil?", description: `Diambil ${f.picker_name}${f.picker_id_no ? ` (identitas ${f.picker_id_no})` : ""}. Sesudah diserahkan tidak bisa dibatalkan.`, confirmLabel: "Serahkan" }))) return;
+    if (!(await askConfirm(tanya(f)))) return;
     setBusy(true);
-    try { await pickupHandover(d.id, f); await onDone("Barang diserahkan. Kodenya cocok."); }
+    try { await (kirim ? kirim(f) : pickupHandover(d.id, f)); await onDone(kabar); }
     catch (e) { setErr(apiErrorText(e, "Belum bisa diserahkan. Coba lagi.")); }
     finally { setBusy(false); }
   }
@@ -54,7 +56,7 @@ export default function PickupHandoverPanel({ d, canUpdate, canManage, onDone })
               <label className="block"><span className="field-label">Catatan</span>
                 <input data-testid="pickup-input-note" className="field" value={f.note} onChange={set("note")} /></label>
               {err && <p className="text-fs-13 text-kn-danger-text" role="alert" data-testid="pickup-error">{err}</p>}
-              <Button jenis="utama" icon={ShieldCheck} sibuk={busy} testId="pickup-submit" disabled={f.pickup_code.trim().length < 4 || f.picker_name.trim().length < 2} onClick={submit}>Serahkan barang</Button>
+              <Button jenis="utama" icon={ShieldCheck} sibuk={busy} testId="pickup-submit" disabled={mati || f.pickup_code.trim().length < 4 || f.picker_name.trim().length < 2} onClick={submit}>{tombol}</Button>
             </>) : <p className="text-fs-13 text-kn-text-2">Serah terima dilakukan petugas gudang saat pelanggan datang.</p>}
           </div>
         </div>

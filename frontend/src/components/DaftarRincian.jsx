@@ -8,6 +8,7 @@
  *   <DaftarRincian testId="varian" buka={lihat} onTutup={() => setLihat(false)} judul="Warna 43" labelKembali="Semua varian"
  *     daftar={<><ListToolbar …/><ResponsiveTable …/></>} rincian={<RincianVarian …/>} />
  *
+ * `ramping` = daftarnya kartu pendek dan rinciannya yang butuh tempat (picking list): kolom kiri sempit, kanan lebar.
  * Keadaan daftarnya (cari, halaman, yang dipilih) milik pemanggil, jadi tidak hilang saat rinciannya dibuka di HP.
  */
 import { useEffect, useRef } from "react";
@@ -18,7 +19,7 @@ import { useEscapeClose } from "../utils/escapeLayers";
 
 export const LEBAR_DUA_KARTU = 1023;
 
-export default function DaftarRincian({ daftar, rincian, buka = false, onTutup, judul = "", labelKembali = "Kembali ke daftar", testId }) {
+export default function DaftarRincian({ daftar, rincian, buka = false, onTutup, judul = "", labelKembali = "Kembali ke daftar", ramping = false, testId }) {
   const sempit = useIsMobile(LEBAR_DUA_KARTU);
   const lapis = sempit && buka;
   const diKepala = useSubpageBack(onTutup, lapis, judul);
@@ -41,7 +42,7 @@ export default function DaftarRincian({ daftar, rincian, buka = false, onTutup, 
     );
   }
   return (
-    <div data-testid={testId} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-stretch gap-3">
+    <div data-testid={testId} className={`grid ${ramping ? "grid-cols-[minmax(270px,340px)_minmax(0,1fr)]" : "grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"} items-stretch gap-3`}>
       <div className="kn-kolom-daftar flex min-w-0 flex-col [&>.rt]:flex-1">{daftar}</div>
       <section className="section-card !overflow-clip"><div className="kn-rincian-lekat">{rincian}</div></section>
     </div>

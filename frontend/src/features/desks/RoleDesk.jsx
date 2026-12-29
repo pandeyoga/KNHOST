@@ -2,7 +2,7 @@
  * RoleDesk — Sesi #087 · MEJA MD & MEJA ADMIN GUDANG (pola Meja Finance/Admin Sales) + Kotak Kerja (U-2, G8-B).
  * Satu komponen untuk tiga meja: konfigurasi per `desk` (judul, pemuat, penjelasan).
  * Baris antrean melompat ke layar penanganannya lewat `onOpenDocument` (navigasi + auto-buka);
- * aksi `create_delivery` (Admin Gudang) membuka Logistik dengan SJ terpilih — jembatan WMS→Logistik.
+ * baris surat jalan yang belum diangkut dan kiriman siap dimuat membuka Pengiriman, tab Siap dimuat (pengiriman hanya dibuat di sana).
  *
  * Meja MD dan Meja Gudang memakai susunan Meja Peran (`meja/MejaKerja`, T-08/U12/U13): semua antrean, isinya, rincian dan tombolnya. Tab Pantau:
  * Pelacak SO bila berizin `order.view`; Meja Gudang + kartu retur internal. Kotak Kerja menggambar daftarnya sendiri (`gambar`).
@@ -31,7 +31,6 @@ import { sampleTypes } from "../rnd/rndApi";
 import InspectionFormModal from "../inspections/InspectionFormModal";
 import InspectionDetailPanel from "../inspections/InspectionDetailPanel";
 import { getInspection, inspectionsMeta } from "../inspections/inspectionsApi";
-import DeliveryCreateModal from "../logistics/DeliveryCreateModal";
 import DeliveryDetailModal from "../logistics/DeliveryDetailModal";
 import {
   JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, perluAlasanAturan, setujuiTransfer, tolakTransfer,
@@ -83,7 +82,7 @@ const DESKS = {
         { id: "stok", view: "inventory-board", ikon: Boxes, nama: "Status stok", ket: "Periksa stok per gudang" },
       ],
     },
-    intro: <>Memimpin operasi gudang: <b>SJ yang sudah diberangkatkan tetapi belum diangkut logistik</b>, tugas outbound, PO menunggu penerimaan, SPK belum ditugaskan, persetujuan opname/transfer, dan pengiriman gagal/belum ditutup.</>,
+    intro: <>Memimpin operasi gudang: <b>kiriman yang siap dimuat</b>, picking list, PO menunggu penerimaan, SPK belum ditugaskan, persetujuan opname/transfer, dan pengiriman gagal/belum ditutup.</>,
   },
   // U-2 (2026-09) — satu meja untuk 6 peran tersisa; G8-B — layarnya `features/kerja/KotakKerjaView` (prop `gambar`).
   me: {
@@ -118,7 +117,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   const [design, setDesign] = useState(null);     // { doc, meta }
   const [sample, setSample] = useState(null);     // { id, types }
   const [prDecide, setPrDecide] = useState(null); // { item, action: "approve" | "reject" }
-  // Meja Gudang (Tugas 5): dialog di tempat — { kind: "delivery_create", row } | { kind: "delivery_open", id } |
+  // Meja Gudang (Tugas 5): dialog di tempat — { kind: "delivery_open", id } |
   // { kind: "spk_assign", doc, meta }. Satu dialog sekali; pop-up baris sudah tertutup sebelum aksi jalan.
   const [gudang, setGudang] = useState(null);
   // Perbaikan akhir G3 (M2) — transfer yang sedang diputus (GET → konfirmasi → POST): klik kedua pada baris yang sama
@@ -241,13 +240,6 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     }
   }
 
-  /** Buat pengiriman: `DeliveryCreateModal` dengan SJ baris terpilih (PT dokumen lewat `entity_id`). */
-  function startBuatPengiriman(shown, queue) {
-    const row = shown?._raw || shown;
-    rememberRowEntity(row);
-    setGudang({ kind: "delivery_create", row, shown, queue });
-  }
-
   /** Rincian pengiriman; `canManage`/`canUpdate`/`canOpenOrder` dari izin, rumus sama dengan `LogisticsView`. */
   function startBukaPengiriman(shown) {
     const row = shown?._raw || shown;
@@ -282,7 +274,6 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       case "reject_pr": startPrDecide(shown, "reject", queue); break;
       case "approve_transfer": startTransfer(shown, false, queue); break;
       case "reject_transfer": startTransfer(shown, true, queue); break;
-      case "create_delivery": startBuatPengiriman(shown, queue); break;
       case "open_delivery": startBukaPengiriman(shown); break;
       case "assign_inspection": startTugaskanSpk(shown); break;
       default: navigate(shown, queue);
@@ -304,9 +295,8 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   function navigate(shown, queue, { full = false } = {}) {
     const row = shown?._raw || shown;   // aksi memakai baris ASLI dari server (nomor/id apa adanya), bukan teks tampilan
     if (bukaBaris) { markDeskReturn(deskKey); bukaBaris(row, queue); return; }
-    if (!full && row.action_kind === "create_delivery") {
-      // Jembatan Gudang → Logistik: buka Logistik dengan SJ ini terpilih untuk dibuat pengiriman.
-      openLogistics({ createFromShipmentId: row.ref_id });
+    if (queue?.id === "sj_belum_diangkut") {   // barang siap dimuat: dibuatkan pengiriman di layarnya
+      openLogistics({ siap: row.number || row.order_number || "" });
       open({ view: "logistics", nav_id: "logistics" });
       return;
     }
@@ -426,14 +416,6 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
         <MyApprovalDecisionModal modal={prDecide} testId={prDecide.action === "reject" ? "tolak-pr" : undefined} onClose={() => setPrDecide(null)}
           onDone={(msg) => { const d = prDecide; setPrDecide(null); beres(msg, d.shown, d.queue); }}
           onFailed={reloadQuiet} />
-      )}
-      {gudang?.kind === "delivery_create" && (
-        <DeliveryCreateModal params={{ entity_id: gudang.row.entity_id }} preselectShipmentId={gudang.row.ref_id}
-          onClose={() => setGudang(null)}
-          onCreated={(id) => {
-            beres(`Pengiriman ${gudang.row.number || ""} dibuat.`.replace("  ", " "), gudang.shown, gudang.queue);
-            setGudang({ kind: "delivery_open", id });   // seperti Logistik: sesudah dibuat, rinciannya dibuka (bergantian, tak bertumpuk)
-          }} />
       )}
       {gudang?.kind === "delivery_open" && (
         <DeliveryDetailModal id={gudang.id}

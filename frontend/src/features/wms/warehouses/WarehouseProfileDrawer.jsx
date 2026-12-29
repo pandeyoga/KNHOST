@@ -18,10 +18,11 @@ const RULE_MODES = [
   { value: "grade", label: "Menurut grade" },
   { value: "combined", label: "Gabungan kategori, grade, jenis kain, artikel, dan PT" },
 ];
+const JALUR = [{ value: "", label: "Ikut bawaan" }, { value: "transit", label: "Lewat Transit" }, { value: "langsung", label: "Langsung dari gudang ini" }];
 const FABRICS = ["woven", "knit"];
 const sama = (v) => ({ key: v, label: v });
 
-export default function WarehouseProfileDrawer({ warehouse, sites = [], categories = [], entities = [], onClose, onSaved }) {
+export default function WarehouseProfileDrawer({ warehouse, sites = [], categories = [], entities = [], transit = [], onClose, onSaved }) {
   const [siteId, setSiteId] = useState(warehouse.site_id || "");
   const [roles, setRoles] = useState(warehouse.roles || []);
   const { options: enumOptions } = useDomainEnums();
@@ -35,6 +36,8 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
   const [owners, setOwners] = useState(rules0.owner_entity_ids || []);
   const [stockMode, setStockMode] = useState(warehouse.stock_mode || "roll_tagged");
   const [storageForm, setStorageForm] = useState(warehouse.storage_form || "rack");
+  const [jalur, setJalur] = useState(warehouse.jalur_kirim || "");
+  const [transitId, setTransitId] = useState(warehouse.gudang_transit_id || "");
   const [gate, setGate] = useState(() => normalizeGate(warehouse.gate_config));
   const [devices, setDevices] = useState([]);
   const [templates, setTemplates] = useState([]);
@@ -49,6 +52,9 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
   const toggle = (list, setList) => (val) => setList(toggleIn(list, val));
   const combined = ruleMode === "combined";
 
+  const iniTransit = roles.includes("transit");
+  const kini = warehouse.jalur_kirim_efektif;
+
   const save = async () => {
     setSaving(true); setError("");
     try {
@@ -57,6 +63,8 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
         roles,
         stock_mode: stockMode,
         storage_form: storageForm,
+        jalur_kirim: iniTransit ? "" : jalur,
+        gudang_transit_id: !iniTransit && jalur === "transit" ? transitId : "",
         storage_rules: { mode: ruleMode, categories: cats, grades, fabric_types: combined ? fabrics : [],
           template_ids: combined ? tplIds : [], owner_entity_ids: combined ? owners : [] },
         gate_config: gatePayload(gate),
@@ -87,6 +95,17 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
         </div>
         <KelompokCentang judul="Fungsi gudang (boleh lebih dari satu)" items={WH_ROLES} nilai={roles} onToggle={toggle(roles, setRoles)} testIdOf={(k) => `wh-profile-role-${k}`}
           testId="wh-profile-roles" />
+        {roles.includes("staging") && (<p data-testid="wh-profile-staging" className="text-fs-13 text-kn-text-2">Fungsi Staging tidak dipakai lagi.{" "}
+          <Button jenis="teks" kecil className="!px-0" onClick={() => toggle(roles, setRoles)("staging")}>Hapus dari gudang ini</Button></p>)}
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="wh-profile-jalur">
+          {iniTransit ? <p className="text-fs-13 text-kn-text-2 sm:col-span-2">Barang pesanan dari gudang lain berkumpul di sini, lalu dimuat ke truk.</p> : (<>
+            {isian("Barang pesanan dikirim lewat", <KNSelect data-testid="wh-profile-jalur-kirim" value={jalur} onValueChange={setJalur} options={JALUR} className="field w-full" />)}
+            {jalur === "transit" && isian("Gedung Transit", <KNSelect data-testid="wh-profile-transit" value={transitId} onValueChange={setTransitId} placeholder="Pilih gedung Transit" className="field w-full"
+              options={[{ value: "", label: "Yang di lokasi yang sama" }, ...transit.filter((t) => t.id !== warehouse.id).map((t) => ({ value: t.id, label: t.name }))]} />)}
+            {jalur === "" && kini && <p className="text-fs-13 text-kn-text-2 sm:col-span-2" data-testid="wh-profile-jalur-kini">Sekarang {kini.cara === "transit" ? `lewat ${kini.transit_nama}` : "langsung dari gudang ini"}. {kini.sebab}.</p>}
+            {jalur === "langsung" && <p className="text-fs-13 text-kn-text-2 sm:col-span-2">Barang yang sudah diambil langsung tampil di Siap dimuat gudang ini.</p>}
+          </>)}
+        </section>
         {roles.includes("storage") && roles.some((r) => ["transit", "central_inbound"].includes(r)) && (
           <p data-testid="wh-profile-single-note" className="text-fs-13 text-kn-text-2">Roll baru langsung tercatat tersimpan di gudang ini, tinggal ditempatkan ke bin.</p>
         )}

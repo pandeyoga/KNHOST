@@ -1,0 +1,62 @@
+/**
+ * usePickingList — satu picking list yang sedang dikerjakan: rinciannya, pindai roll, dan Bawa ke Transit. Sama di komputer dan HP.
+ *
+ *   const pl = usePickingList(baris, { hp: true, onBerubah });
+ *   pl.d (rinci), pl.rolls, pl.siap (roll yang bisa dibawa), pl.belum, pl.pindai (usePindai), pl.bawa(), pl.galat, pl.sibuk
+ *
+ * Di HP pindaian dan Bawa masuk antrean bila sinyal hilang. Dokumen bawa harus sampai di server sebelum barangnya lewat gerbang, jadi yang masih
+ * di antrean dikabarkan dengan jelas.
+ */
+import { useState } from "react";
+import axios, { API } from "../../../services/apiClient";
+import { askConfirm } from "../../../services/confirmService";
+import { apiErrorText } from "../../../utils/apiError";
+import { notifySuccess } from "../../../utils/feedback";
+import { offlinePost } from "../../../utils/offlineQueue";
+import { useMuat } from "../../mobile/bersama/bagian";
+import usePindai, { samaKode } from "../../mobile/pindai/usePindai";
+import { TOPIK_PL, alamatPl, ditolakRoll, sebutRoll, ukuranRoll } from "./alurKirim";
+
+/** Barang picking list → tugas untuk jendela keputusan kendala (`JendelaKendala`). */
+export const tugasBarang = (d, b) => ({ id: b.task_id, task_type: "outbound", quantity: b.qty, picked_qty: b.picked_qty ?? b.diambil ?? 0, shipped_qty: b.shipped_qty || 0, unit: b.unit, status: b.status || "escalated",
+  product_name: b.product_name, sku: b.sku, order_number: d.order_number, customer_name: d.customer_name, escalation: b.escalation });
+/** Isi `RollDitolak` dari roll picking list. */
+export const rollDitolak = (rolls) => rolls.filter((r) => r.ditolak).map((r) => ({ ...r.ditolak, roll_id: r.roll_id, roll_no: r.roll_no }));
+
+export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
+  const jalur = baris ? alamatPl(baris) : "";
+  const muat = useMuat(jalur, { topik: TOPIK_PL });
+  const d = muat.data;
+  const rolls = d?.rolls || [];
+  const [galat, setGalat] = useState("");
+  const [sibuk, setSibuk] = useState("");
+  const segar = async () => { await muat.muat({ quiet: true }); await onBerubah?.(); };
+  const belum = rolls.filter((r) => r.keadaan === "belum_diambil");
+  const siap = rolls.filter((r) => r.keadaan === "diambil" && !ditolakRoll(r));
+  const pindai = usePindai({
+    langsung: !hp,
+    sudah: (kode) => { const r = rolls.find((x) => samaKode(x.roll_no, kode)); return r && r.keadaan !== "belum_diambil" ? `${r.roll_no} ${r.keadaan === "diambil" ? "sudah diambil" : "sudah dibawa ke Transit"}` : ""; },
+    cocokAntre: (it) => (String(it.url).endsWith(`${jalur}/pindai`) ? it.data?.kode : ""),
+    kirim: (kode) => ({ url: `${API}${jalur}/pindai`, data: { kode }, label: `Ambil roll ${kode}` }),
+    berhasil: async (h, kode) => {
+      await segar();
+      const sisa = belum.filter((x) => x.roll_id !== h?.roll_id).length;
+      return { teks: `${h?.roll_no || kode} diambil`, rinci: sisa ? `Sisa ${sisa} roll` : "Semua roll sudah diambil" };
+    },
+  });
+  const tujuan = d?.jalur?.transit_nama || "Transit";
+  const bawa = async () => {
+    const n = siap.length;
+    if (belum.length && !(await askConfirm({ title: `Bawa ${n} roll dulu?`, message: `${ukuranRoll(siap)} dibawa ke ${tujuan}. ${belum.length} roll belum diambil (${sebutRoll(belum)}) tetap di picking list ini dan bisa menyusul.`, confirmLabel: `Bawa ${n} roll` }))) return false;
+    setSibuk("bawa"); setGalat("");
+    try {
+      const isi = { roll_ids: siap.map((r) => r.roll_id) };
+      const r = hp ? await offlinePost(`${API}${jalur}/bawa`, isi, { label: `Bawa ${n} roll ${d.order_number} ke Transit` }) : await axios.post(`${API}${jalur}/bawa`, isi);
+      if (r.queued) notifySuccess("Belum terkirim", "Tersimpan di HP. Tunggu sinyal kembali sebelum barangnya lewat gerbang.");
+      else notifySuccess(`${n} roll dibawa ke ${tujuan}`, r.data?.bawaan?.kode ? `Dokumennya ${r.data.bawaan.kode}. Barangnya boleh lewat gerbang.` : "Barangnya boleh lewat gerbang.");
+      await segar(); setSibuk("");
+      return true;
+    } catch (e) { setGalat(apiErrorText(e, "Belum tercatat. Coba lagi.")); await muat.muat({ quiet: true }); setSibuk(""); return false; }
+  };
+  return { d, muat, rolls, belum, siap, pindai, bawa, segar, galat, setGalat, sibuk, tujuan };
+}

@@ -32,7 +32,7 @@ import WarehouseModeDrawer from "./WarehouseModeDrawer";
 import WarehouseProfileDrawer from "./WarehouseProfileDrawer";
 import WarehouseSites from "./WarehouseSites";
 
-const ROLE_LABELS = Object.fromEntries(WH_ROLES.map((r) => [r.key, r.label]));
+const ROLE_LABELS = { ...Object.fromEntries(WH_ROLES.map((r) => [r.key, r.label])), staging: "Staging, tidak dipakai lagi" };
 const CEK_MUAT = { optional: "Opsional", required: "Wajib sebelum kirim" };
 
 // PREP-C (K-GDG-07) — semua gedung dipakai bersama semua PT: bawaan form kini "bersama" (mode khusus tetap bisa dipilih).
@@ -260,7 +260,7 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
           onSaved={(_updated, msg) => { setModeFor(null); notifySuccess("Tersimpan", msg); load(); }} />
       )}
       {profileFor && (
-        <WarehouseProfileDrawer warehouse={profileFor} sites={sites} categories={categories} entities={entities} onClose={() => setProfileFor(null)}
+        <WarehouseProfileDrawer warehouse={profileFor} sites={sites} categories={categories} entities={entities} transit={rows.filter((w) => (w.roles || []).includes("transit") && w.active !== false)} onClose={() => setProfileFor(null)}
           onSaved={(msg) => { setProfileFor(null); notifySuccess("Tersimpan", msg); load(); }} />
       )}
     </div>
