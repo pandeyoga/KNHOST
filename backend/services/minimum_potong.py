@@ -7,14 +7,16 @@ from typing import Any, Dict, List
 from fastapi import HTTPException
 
 
+KUNCI = "inventory.min_cut_qty"
+
+
 async def periksa(items: List[Dict[str, Any]], entity_id: str) -> None:
+    from config_registry import default_of
     from services.config_resolver import value_of
     if not items:
         return
-    try:
-        batas = float(await value_of("inventory.min_cut_qty", {"entity_id": entity_id}) or 0)
-    except (TypeError, ValueError):
-        batas = 0.0
+    nilai = await value_of(KUNCI, {"entity_id": entity_id})
+    batas = float(default_of(KUNCI) if nilai in (None, "") else nilai)   # 0 = tidak dibatasi
     if batas <= 0:
         return
     for it in items:

@@ -96,6 +96,10 @@ test("barang per roll: centang dilepas, ditambah, atau ketik jumlah rollnya; yan
   await isi("ubah-jumlah-roll-p2", "1");       // terkunci tetap ikut, dua lainnya dilepas
   await tunggu();
   expect(terkirim().lines).toEqual([{ product_id: "p2", roll_lepas: ["r2", "r3"] }]);
+  await isi("ubah-jumlah-roll-p2", "");        // dikosongkan untuk mengetik ulang: bukan nol roll
+  expect(q("ubah-jumlah-roll-p2").value).toBe("");
+  await isi("ubah-jumlah-roll-p2", "9");       // lebih banyak daripada yang bebas
+  expect(teks("ubah-panjang-roll-p2")).toContain("5 roll, 248 meter, paling banyak 5 roll sekarang");
   await isi("ubah-jumlah-roll-p2", "4");
   await tunggu();
   expect(terkirim().lines).toEqual([{ product_id: "p2", roll_tambah: ["r4"] }]);

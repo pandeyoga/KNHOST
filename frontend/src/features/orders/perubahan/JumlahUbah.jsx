@@ -5,6 +5,7 @@
 import { useState } from "react";
 import Button from "../../../components/Button";
 import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 import { formatDate, formatQty } from "../../../utils/formatters";
 import { jumlahKiriman, jumlahRoll } from "./perubahanApi";
 
@@ -54,20 +55,25 @@ export function PerRoll({ pid, data, nilai = {}, onChange }) {
   const lepas = nilai.lepas || [], tambah = nilai.tambah || [];
   const { n, panjang } = jumlahRoll(data, nilai);
   const bebas = data.dipegang.filter((r) => !r.terkunci);
-  const ubah = (isi) => onChange({ ...nilai, ...isi });
+  const [teks, setTeks] = useState(null);   // yang sedang diketik; kosong tidak berarti nol roll
+  const ubah = (isi) => { setTeks(null); onChange({ ...nilai, ...isi }); };
   const balik = (daftar, id) => (daftar.includes(id) ? daftar.filter((x) => x !== id) : [...daftar, id]);
-  const ketik = (teks) => {   // jumlah roll → roll yang belum disentuh dilepas dari yang terakhir; tambahan dari yang paling lama di gudang
-    const mau = Math.round(Number(String(teks).replace(",", ".")));
-    if (!Number.isFinite(mau) || mau < 0) return;
-    const beda = mau - data.dipegang.length;
-    ubah(beda < 0 ? { lepas: bebas.slice(beda).map((r) => r.id), tambah: [] } : { lepas: [], tambah: data.tersedia.slice(0, beda).map((r) => r.id) });
+  const ketik = (isian) => {   // jumlah roll → roll yang belum disentuh dilepas dari yang terakhir; tambahan dari yang paling lama di gudang
+    const mau = Math.round(parseDecimal(isian) ?? NaN);
+    if (isian !== "" && Number.isFinite(mau) && mau >= 0) {
+      const beda = mau - data.dipegang.length;
+      ubah(beda < 0 ? { lepas: bebas.slice(beda).map((r) => r.id), tambah: [] } : { lepas: [], tambah: data.tersedia.slice(0, beda).map((r) => r.id) });
+    }
+    setTeks(isian);
   };
+  const diminta = teks === null || teks === "" ? null : Math.round(parseDecimal(teks));
   return (
     <div className="mt-2 space-y-2" data-testid={`ubah-per-roll-${pid}`}>
       <div className="flex flex-wrap items-end gap-3">
         <label className="block w-32"><span className="field-label">Jumlah roll</span>
-          <DecimalInput data-testid={`ubah-jumlah-roll-${pid}`} suffix="roll" value={n} onChange={ketik} /></label>
-        <p className="pb-2 text-fs-13 text-kn-text" data-testid={`ubah-panjang-roll-${pid}`}>{n} roll, <b className="tabular-nums">{formatQty(panjang)} {data.unit}</b></p>
+          <DecimalInput data-testid={`ubah-jumlah-roll-${pid}`} suffix="roll" value={teks ?? n} onChange={ketik} onBlur={() => setTeks(null)} /></label>
+        <p className="pb-2 text-fs-13 text-kn-text" data-testid={`ubah-panjang-roll-${pid}`}>{n} roll, <b className="tabular-nums">{formatQty(panjang)} {data.unit}</b>
+          {diminta !== null && diminta !== n && <span className="text-kn-warning-text">, paling {diminta > n ? "banyak" : "sedikit"} {n} roll sekarang</span>}</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <DaftarRoll judul="Roll pesanan ini (hilangkan centang untuk melepas)" rolls={data.dipegang} pilih={(id) => !lepas.includes(id)}
