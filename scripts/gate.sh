@@ -461,7 +461,7 @@ STATIK=(
   # ALUR-KIRIM (29 Des 2026) — INV-KIRIM-01/02. Surat jalan hanya berlaku dari Berangkat atau Serahkan, dan barang pesanan hanya sampai di Transit
   # lewat picking list gudangnya.
   "guard:alur_kirim SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_alur_kirim.py --self-test"
-  "guard:alur_kirim (INV-KIRIM-01/02/03, satu jalan dari rak sampai berangkat, resi dan ongkir ekspedisi)|python scripts/guardrails/verify_alur_kirim.py"
+  "guard:alur_kirim (INV-KIRIM-01..04, satu jalan dari rak sampai berangkat, satu hitungan terkirim, resi dan ongkir ekspedisi)|python scripts/guardrails/verify_alur_kirim.py"
   "guard:pemegang_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_pemegang_roll.py --self-test"
   "guard:pemegang_roll (INV-PEMEGANG-01, satu roll satu pemegang)|python scripts/guardrails/verify_pemegang_roll.py"
   "guard:aturan_gudang SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_aturan_gudang.py --self-test"

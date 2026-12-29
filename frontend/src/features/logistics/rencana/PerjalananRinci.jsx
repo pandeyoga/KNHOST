@@ -26,6 +26,7 @@ import { TOPIK_JALAN, perBarang, ukuran } from "../../wms/alur/alurKirim";
 import LoadingCheckPanel from "../../wms/LoadingCheckPanel";
 import DeliveryPhoto from "../DeliveryPhoto";
 import PickupHandoverPanel from "../PickupHandoverPanel";
+import { TandaKirim } from "../../orders/kiriman/PosisiPesanan";
 import OngkirForm from "./OngkirForm";
 import { namaPenanggung } from "../../../utils/rencanaKirim";
 import PerjalananForm, { kurirKini } from "./PerjalananForm";
@@ -75,6 +76,7 @@ function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, 
       </div>
       <p className="text-fs-12 text-kn-text-2">{[m.order_number, m.dari > 1 ? `kiriman ${m.ke} dari ${m.dari}` : "", m.entity_name, m.alamat_ringkas || m.tujuan].filter(Boolean).join(", ")}</p>
       {p.mode === "expedition" && <p className="text-fs-12 text-kn-text-2" data-testid={`rinci-layanan-${m.urut}`}>{[m.layanan ? `Layanan ${m.layanan}` : "Layanan belum dipilih", `ongkir ${namaPenanggung(m.ditanggung).toLowerCase()}`].join(", ")}</p>}
+      <TandaKirim selalu posisi={m.posisi} sebut="Pesanannya: " testId={`rinci-posisi-${m.urut}`} />
       {m.ada === false && <p className="text-fs-13 text-kn-warning-text">Kiriman ini sudah diubah sales. Keluarkan dari pengiriman ini.</p>}
       {m.tahan && <p className="notice-bar danger" data-testid={`rinci-tahan-${m.urut}`}><span><b>Ditahan.</b> {m.tahan.kalimat}</span></p>}
       {m.hasil?.keadaan === "gagal" && <p className="text-fs-13 text-kn-danger-text" data-testid={`rinci-gagal-${m.urut}`}>{[`Gagal kirim: ${m.hasil.alasan || "tanpa alasan"}`, m.hasil.lanjutan].filter(Boolean).join(". ").replace(/\.\.$/, ".")}</p>}

@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import rupiah, safe_doc, total_dokumen
+from services import posisi_kirim
 from services.book_date import tanggal_buku
 
 STATUS_BATAL = ("cancelled", "expired")
@@ -233,6 +234,7 @@ async def journey(order: Dict[str, Any]) -> Dict[str, Any]:
 
     tasks = await _outbound_tasks(oid)
     kirim = await _shipments(oid)
+    posisi = await posisi_kirim.rinci(order)      # C6 — satu perhitungan dipesan, terkirim, sisa
     faktur = await _tax_invoices(oid)
     kwitansi = await _receipts(oid)
     pemenuhan = await _fulfillment_block(order)
@@ -259,6 +261,8 @@ async def journey(order: Dict[str, Any]) -> Dict[str, Any]:
         _at, _by = await _audit_stamp(oid, ("order_confirmed", "sample_forwarded_to_warehouse"))
         conf_at, conf_by = _at, conf_by or _by
     terkirim = [s for s in kirim if s.get("status") in ("dispatched", "delivered", "shipped")]
+    masih = ", ".join(f"{posisi_kirim.sebut(b)} {kata}" for kunci, kata in (("gudang", "masih disiapkan"), ("belum", "belum dilepas ke gudang"), ("stok", "menunggu stok"))
+                      for b in (posisi or {}).get("bagian") or [] if b["kunci"] == kunci)
     bayar = await _bayar_dicek(order, status)
     faktur_aktif = [f for f in faktur if f.get("status") != "batal"]
 
@@ -291,11 +295,11 @@ async def journey(order: Dict[str, Any]) -> Dict[str, Any]:
         _step("disiapkan", "Disiapkan gudang",
               bool(tasks) and len(selesai_task) == len(tasks),
               (max((t.get("completed_at") or t.get("updated_at") or "") for t in selesai_task) if selesai_task else ""), "",
-              (f"{len(selesai_task)}/{len(tasks)} tugas gudang selesai" if tasks
-               else "Belum ada tugas gudang")),
+              # C6 — jumlah barangnya, bukan jumlah tugas gudangnya: satu barang bisa punya beberapa tugas, juga di Transit
+              ((masih or "Semua barangnya sudah disiapkan") if tasks else "Belum ada tugas gudang")),
         _step("dikirim", "Dikirim",
               bool(terkirim), (terkirim[-1].get("created_at", "") if terkirim else ""), "",
-              (" · ".join(s.get("shipment_no", "") for s in terkirim[:3])
+              (". ".join(x for x in (" · ".join(s.get("shipment_no", "") for s in terkirim[:3]), posisi_kirim.kalimat(posisi)) if x)
                if terkirim else "Belum ada surat jalan")),
         _step("diterima", "Diterima pelanggan", status == "done",
               order.get("delivered_at") or order.get("dispatched_at", ""), order.get("delivered_by", ""),
@@ -370,6 +374,7 @@ async def journey(order: Dict[str, Any]) -> Dict[str, Any]:
         "steps": steps,
         "fulfillment": pemenuhan,
         "warehouse_tasks": tasks,
+        "posisi": posisi,
         "shipments": kirim,
         "logistics": await _logistics(oid),   # FB-02 — pelacakan pengiriman
         "tax_invoices": faktur,

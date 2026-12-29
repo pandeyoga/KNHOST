@@ -190,6 +190,27 @@ async def test_ditandai_sampai_tanpa_foto_beberapa_sekaligus(klien, db, d):
     assert x == {"tersimpan": ids, "gagal": []} and (await antar(db, p["id"]))[0]["pod"]["received_at"][:10] == hari(-1)
 
 
+async def test_sampainya_ekspedisi_terbaca_di_posisi_pesanan(klien, db, d):
+    """Satu pesanan, dua serahan ke kurir. "Di jalan" dan "Sudah diterima" di rincian pesanan (C6) mengikuti tanda sampai, tanpa hitungan sendiri di sini."""
+    so, k = await _siap(klien, db, d, "Posisi Ekspedisi", (50, 51))
+    rolls = [r["roll_id"] for r in sorted(k["rolls"], key=lambda r: r["panjang"])]
+
+    async def posisi():
+        r = await klien.get(f"/api/sales-orders/{so['id']}/rencana-kirim", headers=d["h_log"])
+        return {b["kunci"]: (b["roll"], [j["qty"] for j in b["jumlah"]]) for b in r.json()["posisi"]["bagian"]}
+    p1 = await _diserahkan(klien, db, d, muat(k, rolls[:1]))
+    assert await posisi() == {"jalan": (1, [50]), "dimuat": (1, [51])}
+    p2 = await _diserahkan(klien, db, d, *(await siap(klien, d, so)))
+    a, b = (await antar(db, p1["id"]))[0], (await antar(db, p2["id"]))[0]
+    assert await posisi() == {"jalan": (2, [101])}
+    await kirim(klien, d, f"{KE}/sampai", {"ids": [a["id"]], "tanggal": hari(0)})
+    assert await posisi() == {"diterima": (1, [50]), "jalan": (1, [51])} and (await so_kini(db, so["id"]))["status"] == "shipped"
+    m, = (await klien.get(f"/api/logistics/perjalanan/{p2['id']}", headers=d["h_log"])).json()["muatan"]
+    assert {x["kunci"] for x in m["posisi"]["bagian"]} == {"diterima", "jalan"}, "rincian pengirimannya membaca angka yang sama"
+    await kirim(klien, d, f"{KE}/sampai", {"ids": [b["id"]], "tanggal": hari(0)})
+    assert await posisi() == {"diterima": (2, [101])} and (await so_kini(db, so["id"]))["status"] == "done"
+
+
 async def test_armada_sendiri_tetap_wajib_foto_dan_nama_penerima(klien, db, d):
     so, k = await _siap(klien, db, d, "Armada Tetap", jenis="armada")
     p = await tekan(klien, d, (await buat_pengiriman(klien, d, [muat(k)], alasan="", db=db))["id"])

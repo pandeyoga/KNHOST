@@ -34,6 +34,7 @@ from db import db
 from dependencies import has_permission
 from pagination import build_search, envelope, fetch_page, merge_query
 from services.cari_dokumen import saring_cari
+from services import posisi_kirim
 from services import shipment_load_service as sls
 from services.customer_service import DEAD_STATUSES, _order_grand_total, _order_paid
 
@@ -166,30 +167,15 @@ def _tim(o: Dict[str, Any]) -> List[Dict[str, Any]]:
              "split_pct": round(_num(m.get("split_pct")), 2)} for m in team]
 
 
-def _baris_barang(it: Dict[str, Any], terkirim: Dict[str, Tuple[float, str]]) -> Dict[str, Any]:
+def _baris_barang(it: Dict[str, Any], terkirim: Dict[str, float]) -> Dict[str, Any]:
     sub = it.get("subtotal", it.get("line_total"))
     if sub is None:
         sub = round(_num(it.get("price")) * _num(it.get("quantity")), 2)
-    sq = terkirim.get(it.get("product_id") or "")
     return {"product_id": it.get("product_id", ""), "product_name": it.get("product_name", ""), "sku": it.get("sku", ""),
             "quantity": it.get("quantity"), "unit": it.get("unit", ""), "price": it.get("price"),
             "discount_percent": it.get("discount_percent"), "discount_amount": it.get("discount_amount"),
-            "subtotal": sub, "shipped_qty": round(sq[0], 2) if sq else 0.0,
-            "shipped_unit": sq[1] if sq else (it.get("unit") or "")}
-
-
-async def _terkirim_per_barang(order_ids: List[str]) -> Dict[str, Dict[str, Tuple[float, str]]]:
-    """Σ qty surat jalan aktif per (pesanan, barang) — SATU agregasi untuk satu halaman."""
-    out: Dict[str, Dict[str, Tuple[float, str]]] = {}
-    if not order_ids:
-        return out
-    async for g in db.shipments.aggregate([
-            {"$match": {"order_id": {"$in": order_ids}, "status": {"$nin": list(sls.INACTIVE)}}},
-            {"$group": {"_id": {"o": "$order_id", "p": "$product_id"}, "qty": {"$sum": "$qty"},
-                        "unit": {"$first": "$unit"}}}]):
-        k = g.get("_id") or {}
-        out.setdefault(k.get("o") or "", {})[k.get("p") or ""] = (_num(g.get("qty")), g.get("unit") or "")
-    return out
+            "subtotal": sub, "shipped_qty": terkirim.get(it.get("product_id") or "", 0.0),
+            "shipped_unit": it.get("base_unit") or it.get("unit") or ""}
 
 
 async def daftar_pesanan(actor: Dict[str, Any], customer: Dict[str, Any], ctx: Any, *, entity_id: Optional[str],
@@ -198,7 +184,8 @@ async def daftar_pesanan(actor: Dict[str, Any], customer: Dict[str, Any], ctx: A
     if q:   # R8 — nomor, SKU, nama barang; tidak pernah kolom harga
         query = await saring_cari("sales_orders", query, q, ["number", "items.sku", "items.product_name"])
     docs, total = await fetch_page(db.sales_orders, query, page, page_size)
-    terkirim = await _terkirim_per_barang([o["id"] for o in docs if o.get("id")])
+    terkirim = {oid: {b["product_id"]: round(sum(j["qty"] for j in b["terkirim"]["jumlah"]), 2) for b in p["barang"]}      # C6 — perhitungan yang sama dengan rincian pesanan
+                for oid, p in (await posisi_kirim.banyak([o for o in docs if o.get("id")])).items()}
     peran = await lingkup.peran(docs) if lingkup is not None and docs else {}
     rows = []
     for o in docs:

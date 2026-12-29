@@ -25,6 +25,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { orderJourney } from "../sales_admin/workDeskApi";
 import { openLogistics } from "../logistics/logisticsDeepLink";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
+import PosisiPesanan, { Kirimannya } from "./kiriman/PosisiPesanan";
 
 const STATE_STYLE = {
   done: { icon: CheckCircle2, cls: "text-kn-success-text" },
@@ -53,8 +54,6 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
 
   const steps = Array.isArray(data?.steps) ? data.steps : [];
   const ful = data?.fulfillment || {};
-  const tasks = Array.isArray(data?.warehouse_tasks) ? data.warehouse_tasks : [];
-  const kirim = Array.isArray(data?.shipments) ? data.shipments : [];
   const logistik = Array.isArray(data?.logistics) ? data.logistics : [];   // FB-02
   const faktur = Array.isArray(data?.tax_invoices) ? data.tax_invoices : [];
   const kwitansi = Array.isArray(data?.receipts) ? data.receipts : [];
@@ -173,34 +172,12 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
             )}
           </div>
 
-          {/* Progres gudang — TANPA memberi akses layar gudang */}
-          <Block title="Progres gudang" icon={Truck} testId="journey-tasks"
-                 empty="Belum ada tugas gudang untuk pesanan ini." rows={tasks}
-                 render={(t) => (
-                   <>
-                     <span className="truncate text-fs-12 font-semibold">{t.product_name}</span>
-                     <span className="text-fs-12 text-kn-text-2">
-                       {t.warehouse_name || "—"} · diambil {formatQty(t.picked_qty)} dari{" "}
-                       {formatQty(t.quantity)} {t.unit}
-                     </span>
-                   </>
-                 )} />
-
-          <Block title="Surat Jalan" icon={Truck} testId="journey-shipments"
-                 empty="Belum ada surat jalan." rows={kirim}
-                 render={(s) => (
-                   <>
-                     {/* G1-E (SJ-2) — satu baris per nomor Surat Jalan (muatan) + "Pengiriman ke-n". */}
-                     <span className="truncate text-fs-12 font-semibold text-kn-action">
-                       {s.shipment_no}{s.seq ? ` · Pengiriman ke-${s.seq}` : ""}
-                     </span>
-                     <span className="text-fs-12 text-kn-text-2">
-                       {s.product_name || "—"} · {s.qty_text || `${formatQty(s.qty)} ${s.unit}`}
-                       {s.qty_rolls != null ? ` · ${formatQty(s.qty_rolls)} roll` : ""}
-                       {s.is_partial ? " · kiriman sebagian" : ""}
-                     </span>
-                   </>
-                 )} />
+          {/* C6 — dipesan, terkirim, sisa, dan surat jalannya; sama dengan rincian pesanan */}
+          {data.posisi && (
+            <div className="grid gap-3 border-t border-kn-divider px-3 py-3" data-testid="journey-posisi">
+              <PosisiPesanan posisi={data.posisi} testId="journey-posisi-isi" />
+              <Kirimannya posisi={data.posisi} testId="journey-shipments" />
+            </div>)}
 
           <Block title="Pelacakan pengiriman" icon={Truck} testId="journey-logistics"
                  empty="Belum ada pengiriman logistik. Surat Jalan belum diangkut." rows={logistik}

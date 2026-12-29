@@ -45,7 +45,6 @@ jest.mock("../documents/RelatedDocsPanel", () => ({ docs = [] }) => (
 jest.mock("../documents/ProcessTimeline", () => () => null);
 jest.mock("../documents/trace/DocRefsPanel", () => () => null);
 jest.mock("../finance/payments/SoPaymentPanel", () => () => null);
-jest.mock("../orders/PodProgressNote", () => () => null);
 jest.mock("../orders/SoApprovalsPanel", () => () => null);
 jest.mock("../orders/OrderFulfillmentBadges", () => () => null);
 jest.mock("../orders/OrderIntercoSupplyPanel", () => () => null);

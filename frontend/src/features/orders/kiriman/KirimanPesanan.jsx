@@ -1,5 +1,7 @@
 /**
  * KirimanPesanan (G4-A) — semua kiriman satu pesanan beserta keadaannya, untuk rincian pesanan di komputer dan HP sales.
+ * C6 — di atasnya barangnya sampai mana (dipesan, terkirim, sisa) dan surat jalannya: `suratJalan` = daftar yang bisa dicetak, untuk yang boleh membuka
+ * surat jalan gudang; yang lain membaca daftar ringkasnya.
  * Tombol Ubah membuka pembagian yang sama dengan checkout; yang barangnya sudah disiapkan gudang tidak bisa diubah dari sini.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -16,15 +18,19 @@ import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
 import { dariServer, isianServer, kurangKiriman } from "../../../utils/rencanaKirim";
+import { useLive } from "../../../hooks/useLive";
+import PosisiPesanan, { bertandaKirim, Kirimannya } from "./PosisiPesanan";
+
+const TOPIK = ["sales-orders", "wms", "deliveries"];
 
 const sebut = (baris) => (baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit}`).join(", ");
 
-/** Satu baris ringkas: ke mana, kapan, oleh siapa. */
-export function RingkasKiriman({ r, testId }) {
+/** Satu baris ringkas: ke mana, kapan, oleh siapa. `rinci` = bagian mana yang sudah sampai dan belum, bila tidak disebut `PosisiPesanan` di atasnya. */
+export function RingkasKiriman({ r, rinci = true, testId }) {
   const tujuan = r.cara === "ambil" ? "Diambil sendiri" : r.alamat_ringkas || "Alamat belum diisi";
   const belum = sebut(r.gagal ? r.gagal.lain : r.sisa?.baris);      // yang gagal kirim disebut sendiri, bukan "belum berangkat"
   const [sampai, jalan] = [sebut(r.sampai), sebut(r.jalan)];
-  const terbagi = [sampai, jalan, sebut(r.gagal?.baris), belum].filter(Boolean).length > 1;      // semua bagiannya disebut, jadi jumlahnya = pesanannya
+  const terbagi = rinci && [sampai, jalan, sebut(r.gagal?.baris), belum].filter(Boolean).length > 1;      // semua bagiannya disebut, jadi jumlahnya = pesanannya
   const gagal = (r.pengiriman || []).filter((k) => k.fail_reason && !k.digantikan);
   const kapan = r.tanggal ? formatDateId(r.tanggal) : "Tanggal belum ditentukan";
   const kurir = r.cara === "ambil" ? "" : [...new Set((r.perjalanan || []).map((p) => p.vehicle_plate || p.courier_name).filter(Boolean))].join(", ") || r.kurir_label;
@@ -33,13 +39,13 @@ export function RingkasKiriman({ r, testId }) {
       <p className="font-medium text-kn-text">{tujuan}</p>
       <p className="text-fs-12 text-kn-text-2">{[kapan, kurir].filter(Boolean).join(" · ")}</p>
       <p className="text-fs-12 text-kn-text-2">{sebut(r.baris)}</p>
-      {(r.surat_jalan || []).length > 0 && (
+      {rinci && (r.surat_jalan || []).length > 0 && (
         <p className="text-fs-12 text-kn-text">Surat jalan {r.surat_jalan.map((s) => s.shipment_no).join(", ")}</p>)}
       {terbagi && sampai && <p className="text-fs-12 text-kn-text" data-testid={testId ? `${testId}-sampai` : undefined}>Sudah diterima: {sampai}</p>}
       {terbagi && jalan && <p className="text-fs-12 text-kn-text" data-testid={testId ? `${testId}-jalan` : undefined}>Dalam perjalanan: {jalan}</p>}
       {gagal.length > 0 && <p className="text-fs-12 text-kn-danger-text" data-testid={testId ? `${testId}-gagal` : undefined}>
         Gagal kirim ({gagal.map((k) => k.fail_reason).join(", ")}){r.gagal?.baris?.length > 0 && `: ${sebut(r.gagal.baris)}`}</p>}
-      {belum && <p className="text-fs-12 text-kn-warning-text" data-testid={testId ? `${testId}-sisa` : undefined}>Belum berangkat: {belum}</p>}
+      {rinci && belum && <p className="text-fs-12 text-kn-warning-text" data-testid={testId ? `${testId}-sisa` : undefined}>Belum berangkat: {belum}</p>}
       {r.final?.semula && (
         <p className="text-fs-12 text-kn-warning-text">Diubah logistik{r.final.oleh ? ` (${r.final.oleh})` : ""}: {r.final.alasan}. Semula {r.final.semula}.</p>)}
     </div>
@@ -71,7 +77,7 @@ function UbahKiriman({ data, pelanggan, setPelanggan, onClose, onSaved }) {
   );
 }
 
-export default function KirimanPesanan({ order, onChanged, bolehUbah = false, testId = "kiriman-pesanan" }) {
+export default function KirimanPesanan({ order, onChanged, bolehUbah = false, suratJalan = null, testId = "kiriman-pesanan" }) {
   const [data, setData] = useState(null);
   const [galat, setGalat] = useState("");
   const [ubah, setUbah] = useState(null);      // null | {pelanggan}
@@ -80,6 +86,7 @@ export default function KirimanPesanan({ order, onChanged, bolehUbah = false, te
     catch (e) { setGalat(apiErrorText(e, "Kiriman pesanan ini belum bisa dimuat.")); }
   }, [order.id]);
   useEffect(() => { muat(); }, [muat, order.updated_at, order.status]);
+  useLive(TOPIK, muat, { ids: [order.id] });
   const buka = () => setUbah({ pelanggan: data.pelanggan });
   if (galat) return <ErrorNotice message={galat} onRetry={muat} testId={`${testId}-galat`} />;
   if (!data?.rencana || order.order_type === "sample") return null;
@@ -90,14 +97,19 @@ export default function KirimanPesanan({ order, onChanged, bolehUbah = false, te
           {data.dipecah ? `${data.rencana.length} kiriman` : "Kiriman"}</h3>
         {bolehUbah && data.boleh_diubah && <Button kecil testId={`${testId}-ubah`} onClick={buka}>{data.dipecah ? "Ubah kiriman" : "Atur kiriman"}</Button>}
       </div>
-      <ol className="mt-2 grid grid-cols-1 gap-2.5">
+      <div className="mt-2.5 grid grid-cols-1 gap-3 empty:hidden">
+        <PosisiPesanan posisi={data.posisi} testId={`${testId}-posisi`} />
+        {data.posisi?.kiriman?.length > 0 && (suratJalan || <Kirimannya posisi={data.posisi} testId={`${testId}-surat`} />)}
+      </div>
+      <ol className="mt-3 grid grid-cols-1 gap-2.5 border-t border-kn-divider pt-3">
         {data.rencana.map((r) => (
           <li key={r.id} className="grid grid-cols-1 gap-1 border-t border-kn-divider pt-2.5 first:border-t-0 first:pt-0" data-testid={`${testId}-${r.ke}`}>
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Satu kiriman yang baru sebagian berangkat: keadaannya sudah disebut per roll di atas, satu lencana untuk semuanya menyesatkan. */}
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
               {data.dipecah && <span className="text-fs-13 font-semibold text-kn-text">Kiriman {r.ke}</span>}
-              <StatusBadge status={r.keadaan} domain="kiriman" testId={`${testId}-${r.ke}-keadaan`} />
+              {(data.dipecah || !bertandaKirim(data.posisi)) && <StatusBadge status={r.keadaan} domain="kiriman" testId={`${testId}-${r.ke}-keadaan`} />}
             </div>
-            <RingkasKiriman r={r} testId={`${testId}-${r.ke}-isi`} />
+            <RingkasKiriman r={r} rinci={data.dipecah} testId={`${testId}-${r.ke}-isi`} />
           </li>))}
       </ol>
       {ubah && <UbahKiriman data={data} pelanggan={ubah.pelanggan} setPelanggan={(p) => setUbah({ pelanggan: p })} onClose={() => setUbah(null)}

@@ -47,8 +47,7 @@ def test_perjalanan_so_selesai_lengkap_dengan_waktu_pelaku_dan_disiapkan(u):
     for key in ("disetujui", "dikonfirmasi"):
         assert st[key]["done"] and st[key]["at"] and st[key]["by"], st[key]
     assert st["dikonfirmasi"]["by"] == "Rina Kartika" or st["dikonfirmasi"]["by"], st["dikonfirmasi"]
-    n = len(tasks)
-    assert st["disiapkan"]["done"] and st["disiapkan"]["detail"] == f"{n}/{n} tugas gudang selesai", st["disiapkan"]
+    assert st["disiapkan"]["done"] and st["disiapkan"]["detail"] == "Semua barangnya sudah disiapkan", st["disiapkan"]
     assert st["disiapkan"]["at"], st["disiapkan"]
     assert st["diterima"]["done"] and st["diterima"]["by"], st["diterima"]
 
