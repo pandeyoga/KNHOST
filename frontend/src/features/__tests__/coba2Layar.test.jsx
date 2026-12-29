@@ -48,9 +48,10 @@ test("HP: tombol Saring juga memilih gudang, sama dengan di kepala layar", async
     options: [{ value: "", kind: "home", label: "" }, { value: "wh:w1", label: "Gudang Woven" }, { value: "wh:w2", label: "Gudang Knitting" }] } });
   const pilih = jest.fn(), kosongkan = jest.fn();
   await pasang(<EntityScopeProvider selectedEntity="all" entities={[]} lokasiHp={{ nilai: "wh:w1", pilih }}>
-    <LipatSaringan kerja={{ arah: "keluar", jumlahSaringan: 0, pilihan: null, nilai: {}, ubah: () => {}, kosongkan }} testId="hp-keluar" /></EntityScopeProvider>);
+    <LipatSaringan kerja={{ arah: "keluar", jumlahSaringan: 0, pilihan: { kapan: [] }, nilai: {}, ubah: () => {}, kosongkan }} testId="hp-keluar" /></EntityScopeProvider>);
   expect(q("hp-keluar-saring").textContent).toBe("Saring (1)");
   await act(async () => q("hp-keluar-saring").click());
+  await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
   const s = q("hp-keluar-saring-gudang");
   expect([...s.options].map((o) => o.textContent)).toEqual(["Lokasi kerja saya · Rancamalang", "Gudang Woven", "Gudang Knitting"]);
   await act(async () => { s.value = "wh:w2"; s.dispatchEvent(new Event("change", { bubbles: true })); });

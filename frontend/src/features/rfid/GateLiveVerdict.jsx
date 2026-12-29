@@ -82,7 +82,7 @@ const LOOK = {
   yellow: ["#B25E00", "! KUNING, PERIKSA"],
   unknown: ["#5B5B66", "TIDAK TERHUBUNG, TAHAN"], device_offline: ["#8C4A00", "GERBANG MATI, TAHAN"],
   waiting: ["#101418", "Menunggu barang lewat…"],
-  no_gate: ["#8E8E93", "BELUM ADA GERBANG"], belum_dipasang: ["#5B5B66", "ALATNYA BELUM DIPASANG"],
+  no_gate: ["#8E8E93", "BELUM ADA GERBANG"], belum_dipasang: ["var(--kn-text-2)", "ALATNYA BELUM DIPASANG"],
 };
 
 export default function GateLiveVerdict({ gate, status, big = false, onAcked }) {

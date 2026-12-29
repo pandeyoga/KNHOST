@@ -199,8 +199,9 @@ export default function ResponsiveTable({
     const tid = kind === "loading" ? "loading" : kind === "empty" || kind === "filtered" ? "empty" : "error";
     const pesan = kind === "empty" || kind === "filtered" ? isiKosong(empty) : {};
     // Hasil saringan kosong bukan "belum ada …": kalimat keadaan kosong milik layar diganti kalimat saringan + tombol reset.
-    // Sedang mencari atau menyaring: kalimat "belum ada" atau "semua sudah" milik daftar yang benar-benar kosong, jadi tidak dipakai di sini.
-    const { compact: _rapat, ...isi } = kind === "filtered" ? { testId: pesan.testId } : pesan;
+    // Kalimat tentang seluruh daftar ("Belum ada …", "Semua … sudah …") salah saat sedang mencari, jadi tidak dipakai di sana.
+    const tentangSemua = (isValidElement(empty) && empty.type === EmptyState) || /^(Belum|Semua)\b/.test(typeof pesan.title === "string" ? pesan.title : "");
+    const { compact: _rapat, ...isi } = kind === "filtered" && tentangSemua ? { testId: pesan.testId } : pesan;
     state = (
       <div className="rt-state" data-testid={testId ? `${testId}-${tid}` : undefined}>
         <EmptyState kind={kind} what={what} error={error} onRetry={onRetry} onReset={onReset} testId={testId ? `${testId}-state` : undefined}

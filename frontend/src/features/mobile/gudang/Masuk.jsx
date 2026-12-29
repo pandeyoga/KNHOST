@@ -24,27 +24,30 @@ const urutDatang = (a, b) => (b.terlambat ? 1 : 0) - (a.terlambat ? 1 : 0) || St
 
 const KERJA = "kerja";      // lokasi kerja akun: di kepala layar nilainya kosong
 /** Gudang yang dilihat, pilihan yang sama dengan di kepala layar. */
-function useLihatGudang() {
-  const { lokasiHp, selectedEntity } = useEntityScope() || {};
-  const ringkasan = useLocationScopeSummary(lokasiHp?.nilai || "", selectedEntity, Boolean(lokasiHp));
-  const opsi = lokasiHp && ringkasan?.view ? locationOptions(ringkasan) : [];
-  return opsi.length > 1 ? { opsi: opsi.map((o) => ({ value: o.value || KERJA, label: o.label })), nilai: lokasiHp.nilai || KERJA, disaring: Boolean(lokasiHp.nilai), pilih: (v) => lokasiHp.pilih(v === KERJA ? "" : v) } : null;
+function LihatGudang({ lokasi, testId }) {
+  const { selectedEntity } = useEntityScope() || {};
+  const ringkasan = useLocationScopeSummary(lokasi.nilai, selectedEntity);
+  const opsi = ringkasan?.view ? locationOptions(ringkasan) : [];
+  return opsi.length > 1 ? (
+    <KNSelect className="kn-input-touch text-left" aria-label="Gudang" value={lokasi.nilai || KERJA} onValueChange={(v) => lokasi.pilih(v === KERJA ? "" : v)}
+      options={opsi.map((o) => ({ value: o.value || KERJA, label: o.label }))} data-testid={testId} />
+  ) : null;
 }
 
 /** Saringan gudang dan pekerjaan (kapan, kota, pengantar, pemasok) yang terlipat; sama dengan layar komputer. */
 export function LipatSaringan({ kerja, testId }) {
   const [buka, setBuka] = useState(false);
-  const gudang = useLihatGudang();
-  const jumlah = kerja.jumlahSaringan + (gudang?.disaring ? 1 : 0);
-  const hapus = () => { kerja.kosongkan(); if (gudang?.disaring) gudang.pilih(KERJA); };
-  if (!kerja.pilihan?.kapan && !gudang) return null;
+  const { lokasiHp } = useEntityScope() || {};
+  const jumlah = kerja.jumlahSaringan + (lokasiHp?.nilai ? 1 : 0);
+  const hapus = () => { kerja.kosongkan(); if (lokasiHp?.nilai) lokasiHp.pilih(""); };
+  if (!kerja.pilihan?.kapan) return null;
   return (
     <>
       <Button className="btn-touch w-full" icon={ListFilter} aria-expanded={buka} onClick={() => setBuka((v) => !v)} testId={`${testId}-saring`}>
         Saring{jumlah ? ` (${jumlah})` : ""}</Button>
       {buka && (
         <div className="m-card space-y-2 p-3" data-testid={`${testId}-saring-isi`}>
-          {gudang && <KNSelect className="kn-input-touch text-left" aria-label="Gudang" value={gudang.nilai} onValueChange={gudang.pilih} options={gudang.opsi} data-testid={`${testId}-saring-gudang`} />}
+          {lokasiHp && <LihatGudang lokasi={lokasiHp} testId={`${testId}-saring-gudang`} />}
           <SaringanKerja kerja={kerja} hp testId={`${testId}-kerja`} />
           {jumlah > 0 && <Button className="btn-touch w-full" onClick={hapus} testId={`${testId}-saring-kosong`}>Hapus saringan</Button>}
         </div>
