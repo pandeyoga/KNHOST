@@ -91,7 +91,7 @@ function Collection({ selectedEntity }) {
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-fs-16 font-bold">{r.customer_name}</p>
-              <p className="text-fs-14 text-kn-text-2">{r.order_number} · jatuh tempo {formatDate(r.due_date)}</p>
+              <p className="text-fs-14 text-kn-text-2">{r.order_number}{r.tunai ? " (tunai)" : ""} · jatuh tempo {formatDate(r.due_date)}</p>
               {r.via_own_order && <p className="text-fs-14 text-kn-text-2" data-testid={`m-collection-own-${r.order_id}`}>Pesanan Anda, pelanggan sales lain</p>}
               {r.peran_tagih === "co_sales" && <p className="text-fs-14 text-kn-text-2" data-testid={`m-collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</p>}
             </div>

@@ -61,8 +61,6 @@ FE_PENGECUALIAN: Dict[Tuple[str, str], str] = {
 BE_PENGECUALIAN: Dict[str, str] = {
     "services/customer_service.py":
         "kosakata termin: `NON_AR_METHODS` = profil bayar pesanan kontan/tunai (bukan cara bayar kwitansi)",
-    "services/cashflow_forecast_service.py":
-        "kosakata termin: `NON_AR_METHODS` = profil bayar pesanan tunai (bukan cara bayar kwitansi)",
 }
 
 RE_OPSI = re.compile(r"\{\s*value\s*:\s*[\"'](" + _K + r")[\"']")

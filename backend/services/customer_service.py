@@ -217,6 +217,8 @@ async def compute_customer_credit(customer: Dict[str, Any], entity_id: Optional[
         "ar_outstanding": ar,
         "ar_ledger": ledger,
         "exposure": from_cents(to_cents(ar) - to_cents(ledger)),
+        # Pesanan tunai yang sudah dikirim tetapi belum dibayar: disebut (sama dengan Umur Piutang), tidak dihitung ke batas kredit.
+        "tunai_belum_dibayar": from_cents(to_cents(tot["cash_term_amount"])),
         "overdue_amount": overdue,
         "max_overdue_days": max_overdue_days,
         "open_orders": open_orders,
@@ -560,6 +562,7 @@ async def collection_worklist(
             "due_date": sm["due_date"],
             "days_late": sm["max_days"],
             "overdue": sm["max_days"] > 0,
+            "tunai": rb.pesanan_tunai(o),
             "sales_name": o.get("sales_name", ""),
             "entity_id": o.get("entity_id", ""),
             # putaran 1 (b2-I3) — "pesanan Anda · pelanggan sales lain" hanya untuk baris yang ia tagih (bukan co-sales)

@@ -568,7 +568,7 @@ async def lines_for_orders(orders: List[Dict[str, Any]], customers: Optional[Dic
                 "billed_at": _tgl(r.get("billed_at")), "due_date": due,
                 "amount": from_cents(amt), "paid_amount": from_cents(paid), "outstanding": from_cents(amt - paid),
                 "days_late": rb.hari_antara(due, per_tgl) if due else 0,
-                "origin": origin, "stored": p is not None})
+                "origin": origin, "stored": p is not None, **({"tunai": True} if rb.pesanan_tunai(o) else {})})
         out[o["id"]] = {"rows": hasil, "uang_muka": from_cents(sisa), "stored": p is not None, "origin": origin}
     return out
 

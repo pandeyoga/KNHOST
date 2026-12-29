@@ -75,6 +75,7 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
       onClick={() => toggle(it.order_id)} />
     <DocLink docType="sales_order" docId={it.order_id} number={it.order_number} entityId={it.entity_id}
       perms={perms} testId={`ar-aging-order-${it.order_id}`} />
+    {it.tunai && <span className="ml-1 text-fs-12 text-kn-text-2" title="Pesanan tunai: jatuh tempo pada hari surat jalannya, tidak dihitung ke batas kredit" data-testid={`ar-detail-tunai-${it.order_id}`}>(tunai)</span>}
     {it.has_plan && (
       <span className="ml-1 text-fs-12 text-kn-text-2" title={`Rencana pembayaran ${it.plan_number}`}>(cicilan)</span>
     )}

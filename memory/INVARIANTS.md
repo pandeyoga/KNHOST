@@ -371,6 +371,9 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-USANG-01 — simpanan yang dibuat dari angka lama tidak menimpa yang baru.** Harga, rekening, dan termin membawa nilai yang dilihat
   (`dilihat`); berbeda dari yang tersimpan = 409 dengan angka terbaru. Pintu `services/simpan_usang.py`, layar `useSimpanUsang`. Pemeriksa:
   `scripts/guardrails/verify_simpan_usang.py` (daftar BELUM hanya boleh mengecil). Uji: `tests_mem/test_GB_P1-C_*.py`.
+- **INV-AR-03 — Umur Piutang sama dengan akun piutang.** Yang sudah terjurnal dan belum dibayar tampil semua, termasuk pesanan tunai yang sudah dikirim: sebesar jurnalnya,
+  jatuh tempo pada hari surat jalannya, bertanda `tunai` (`report_basis.baris_tagihan`). Baris tunai tidak ikut batas kredit, tahan kirim, dan denda. Selisih yang tersisa hanya jurnal
+  di luar pesanan (jurnal manual, nota denda). Pemeriksa: `scripts/verify_data_integrity.py` (GL-8, tiap PT). Uji: `tests_mem/test_PIUTANG_TUNAI.py`.
 - **INV-CASH-03 — uang yang batal mundur di semua tempat, tepat sekali.** Batal kas hanya lewat `services/kas_void_klaim.py`; kas yang sudah
   cocok dengan mutasi bank tidak bisa dibatalkan. Saldo (titipan, uang muka) berkurang dulu, baru kas atau pelunasannya ditulis. Kelebihan bayar pemasok yang
   sudah jadi uang muka ikut ditarik lewat `services/uang_muka_mundur.py`; sudah dipakai = 409. Batal retur menahan kas

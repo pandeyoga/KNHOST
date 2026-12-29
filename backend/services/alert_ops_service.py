@@ -404,7 +404,7 @@ async def job_ar_due_soon() -> Dict[str, Any]:
             when, sev = "jatuh tempo HARI INI", "warning"
         else:
             when, sev = f"LEWAT jatuh tempo {offset} hari", "critical"
-        body = (f"{r.get('customer_name', '')} · order {r.get('number', '')} · "
+        body = (f"{r.get('customer_name', '')} · order {r.get('number', '')}{' (tunai)' if r.get('tunai') else ''} · "
                 f"{_rp(outstanding)} · {when} (tanggal {due}). "
                 "Hubungi pelanggan / siapkan penagihan.")
         note = await create_notification(
