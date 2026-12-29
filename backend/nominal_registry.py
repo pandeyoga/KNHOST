@@ -487,7 +487,7 @@ ANGKA_BUKAN_UANG: Dict[str, frozenset] = {
         "grn_with_issue", "not_arrived", "over_remaining", "rolls_mismatch", "short_lines", "changes", "items", "bills",
         "bills_count", "same_product_lines", "reversal_jes"}),
     "urutan, halaman, dan versi": frozenset({
-        "page", "page_size", "version", "level", "depth", "order", "line", "line_no", "grn_line_no", "pr_line_no", "source_pr_line_nos", "approval_level_current",
+        "page", "page_size", "version", "hitung_ke", "level", "depth", "order", "line", "line_no", "grn_line_no", "pr_line_no", "source_pr_line_nos", "approval_level_current",
         "approval_levels_total", "levels", "sort", "seq", "bytes", "attachments.size", "weekdays.value", "step_seq"}),
     "aturan isian": frozenset({"aksi_tahan.minimal"}),   # PP-06 — berapa huruf alasan menahan atau melepas roll
 }
