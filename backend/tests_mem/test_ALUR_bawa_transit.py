@@ -202,3 +202,31 @@ async def test_laporan_akun_gudang_tanpa_tugas_tanpa_data_pribadi(db, d, akun):
     h = await m.kumpulkan()
     assert u["name"] in {x["nama"] for x in h["tanpa"]} and d["staf"]["woven"]["name"] not in {x["nama"] for x in h["tanpa"]} and h["punya"] >= 5
     assert u["name"] in m.kalimat(h) and "@" not in m.kalimat(h) and u["id"] not in m.kalimat(h)
+
+
+async def test_roll_yang_dibawa_tidak_dianggap_tertahan(klien, db, d):
+    """PINDAH-1: daftar "roll tertahan tanpa pindahan" tidak menyebut roll pesanan yang dibawa, sudah tiba, sudah kembali, atau yang dokumennya
+    belum sempat jadi karena servernya mati."""
+    from services import niat, pindah_gudang
+    so, a, _b = await _dua_gudang(klien, db, d, "Tertahan", woven=(50, 51, 52))
+    punya = {r["id"] for r in await rolls(db, a)}
+
+    async def tertahan():
+        return sorted({x["id"] for x in await pindah_gudang.cari_tertahan()} & punya)
+    ids = await ambil(klien, d, "woven", so)
+    y = await bawa(klien, d, "woven", so, ids[:1])
+    assert await tertahan() == [], "sedang dibawa"
+    await tiba(klien, d, y)
+    assert await tertahan() == [], "sudah tiba, dokumennya selesai"
+    y = await bawa(klien, d, "woven", so, ids[1:])
+    r = await klien.post(f"/api/bawaan/{y['id']}/batal", headers=d["h"]["woven"], json={"alasan": "Salah ambil barang"})
+    assert r.status_code == 200 and await tertahan() == [], "sedang kembali"
+    r = await klien.post(f"/api/bawaan/{y['id']}/kembali", headers=d["h"]["woven"], json={"jumlah": 2})
+    assert r.status_code == 200 and await tertahan() == [], "sudah kembali"
+    # server mati sesudah rollnya ditandai, sebelum dokumennya ada; tandanya sudah lama
+    n = await niat.mulai("bawa_transit", "trn_belum_jadi", entity_id="ent_ksc", number="TRF-X", isi={"order_id": so["id"]}, actor={"name": "uji"})
+    await db.inventory_rolls.update_one({"id": ids[1]}, {"$set": {"transfer_ref": {"type": "wh_transfer", "id": "trn_belum_jadi", "so_id": so["id"]}, "updated_at": "2026-01-01T00:00:00+00:00"}})
+    assert await tertahan() == [], "masih akan diteruskan penyapu"
+    await db.niat_transaksi.delete_one({"id": n["id"]})
+    assert await tertahan() == [ids[1]], "yang benar-benar yatim tetap terdaftar"
+    await db.inventory_rolls.update_one({"id": ids[1]}, {"$set": {"transfer_ref": None}})
