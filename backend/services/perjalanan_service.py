@@ -888,6 +888,8 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
                 if isi.get("kembali") and not jadi:
                     raise terbit_sj.dikembalikan(isi)      # yang dilihat penekannya bukan lagi keadaan sekarang
         p = await ambil(pid)
+        if p["status"] == "batal":      # dibatalkan, atau semua kirimannya keluar, selagi menunggu: truknya tidak jalan
+            raise rk.galat("STATE_CHANGED", f"Pengiriman {p['number']} sudah dibatalkan.", 409)
         if (p["vehicle_id"], p["driver_user_id"]) != armada:      # diganti selagi menunggu: yang dipegang bukan lagi armadanya
             raise rk.galat("STATE_CHANGED", f"Pengiriman {p['number']} baru saja diubah orang lain. Muat ulang lalu coba lagi.", 409)
         if p["status"] != "disusun":
