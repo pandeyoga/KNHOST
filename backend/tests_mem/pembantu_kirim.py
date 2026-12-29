@@ -234,7 +234,7 @@ async def isi_pengiriman(klien, d, pid: str, *, roll: Optional[Dict[str, List[st
                        **({"surat_lama": m["surat_lama"]["shipment_no"]} if m.get("surat_lama") else {})})
     n = next(_n)
     truk = {"mode": p["mode"], "vehicle_id": p.get("vehicle_id") or "", "vehicle_plate": p.get("vehicle_plate") or f"D {n + 1000} UJ", "driver_user_id": p.get("driver_user_id") or "",
-            "driver_name": p.get("driver_name") or f"Pak Uji {n}", "ekspedisi_id": p.get("ekspedisi_id") or "", "service_level": p.get("service_level") or "", "tracking_no": p.get("tracking_no") or ""}
+            "driver_name": p.get("driver_name") or f"Pak Uji {n}", "ekspedisi_id": p.get("ekspedisi_id") or "", "service_level": p.get("service_level") or ""}
     r = await klien.put(f"/api/logistics/perjalanan/{pid}", headers=h or d["h_log"], json={**truk, "versi": p["versi"], "tanggal": p["tanggal"], "alasan": "Ikut jadwal truk", "warehouse_id": tempat or d["wid"], "muatan": muatan})
     if r.status_code == 200 and not r.json()["photos"]:
         await db.perjalanan_kirim.update_one({"id": pid}, {"$set": {"photos": [{"id": "f1", "kind": "load", "filename": "muat.jpg", "at": now_iso(), "by": "uji", "path": "x"}]}})

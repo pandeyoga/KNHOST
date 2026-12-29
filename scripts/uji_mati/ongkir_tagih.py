@@ -47,7 +47,7 @@ def pesanan_berangkat():
     ambil(so)
     ke_tempat_muat(so)
     eks = mdb.ekspedisi.find_one({"aktif": {"$ne": False}}) or wajib(post("/logistics/ekspedisi", {"nama": "Ekspedisi Uji Mati"}, **LOG), "ekspedisi")
-    p = izinkan(buat_pengiriman(siap_dimuat(so), mode="expedition", vehicle_plate="", driver_name="", ekspedisi_id=eks["id"], tracking_no="RESI-T", tanggal=hari(2), alasan="lewat ekspedisi"))
+    p = izinkan(buat_pengiriman(siap_dimuat(so), mode="expedition", vehicle_plate="", driver_name="", ekspedisi_id=eks["id"], tanggal=hari(2), alasan="lewat ekspedisi"))
     wajib(berangkatkan(p), "diserahkan ke kurir")
     return so, p["id"]
 
