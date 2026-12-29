@@ -109,7 +109,7 @@ function KirimanOngkir({ d, x, boleh, onTagih, onBatal, onLanjut }) {
   return (
     <li className="grid gap-1 border-t border-kn-divider py-3 first:border-t-0 first:pt-0" data-testid={`ongkir-rinci-${x.order_number}`}>
       <p className="flex flex-wrap items-baseline justify-between gap-2 text-fs-14 text-kn-text"><b className="font-medium">{x.customer_name}</b><span className="tabular-nums">{formatCurrency(x.amount)}</span></p>
-      <p className="text-fs-12 text-kn-text-2">{[x.order_number, x.shipment_nos.join(", "), x.gagal && "Gagal kirim", x.ditanggung === "pelanggan" ? "Ditanggung pelanggan" : "Ditanggung kita"].filter(Boolean).join(" · ")}</p>
+      <p className="text-fs-12 text-kn-text-2">{[x.order_number, x.shipment_nos.join(", "), x.gagal && "Gagal kirim", x.ditanggung === "pelanggan" ? "Ditanggung pelanggan" : "Ditanggung perusahaan"].filter(Boolean).join(" · ")}</p>
       {x.nota && (
         <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-text">
           <span>{x.nota.di_faktur ? "Masuk faktur pesanan" : "Nota tersendiri"} · {x.nota.number} · {formatCurrency(x.nota.net + x.nota.ppn)}</span>

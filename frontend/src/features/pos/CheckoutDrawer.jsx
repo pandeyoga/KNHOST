@@ -39,7 +39,7 @@ import { alamatSiapKirim, alamatUtama } from "../../utils/alamatPelanggan";   //
 import { INTERNAL_REQUEST_REASON } from "../../components/FulfillmentInfo";
 import DecimalInput from "../../components/DecimalInput";
 import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
-import { barangKeranjang, isianServer, kurangKiriman, KURIR_KOSONG, mulaiPecah, ONGKIR_KOSONG } from "../../utils/rencanaKirim";   // G4-A
+import { barangKeranjang, isianServer, kurangKiriman, kurangKurir, KURIR_KOSONG, mulaiPecah, ONGKIR_KOSONG } from "../../utils/rencanaKirim";   // G4-A
 import { useEkspedisi } from "./kiriman/KurirOngkir";
 import { teksBaku } from "../../utils/decimalInput";
 
@@ -267,8 +267,9 @@ export default function CheckoutDrawer({
 
   // G4-A — satu kiriman tetap memakai isian pesanan (kurir & ongkir ikut bila diisi); dipecah = daftar kiriman.
   const barangKiriman = barangKeranjang(cart);
-  const kurangPecah = kiriman ? kurangKiriman(barangKiriman, kiriman, { customer: selectedCustomer, hariIni: todayWib() }) : [];
   const adaPermintaanKurir = !sampleMode && fulfillmentMethod === "kirim" && (kurir.jenis || ongkir.ditanggung !== "kn");
+  const kurirKurang = !kiriman && adaPermintaanKurir ? kurangKurir(kurir, ekspedisi) : "";
+  const kurangPecah = kiriman ? kurangKiriman(barangKiriman, kiriman, { customer: selectedCustomer, hariIni: todayWib(), ekspedisi }) : kurirKurang ? [`Kurir: ${kurirKurang}`] : [];
   const isianKiriman = kiriman ? isianServer(barangKiriman, kiriman) : adaPermintaanKurir
     ? isianServer(barangKiriman, [{ cara: "kirim", address_id: selectedAddress, tanggal: deliveryDate, kurir, ongkir,
       jumlah: Object.fromEntries(barangKiriman.map((b) => [b.line_id, teksBaku(b.jumlah)])) }]) : [];
@@ -343,7 +344,7 @@ export default function CheckoutDrawer({
   const todayLocal = todayWib();
   const deliveryInvalid = !kiriman && fulfillmentMethod === "kirim" && !!deliveryDate && deliveryDate < todayLocal;
 
-  const judulTombol = !canWrite ? "Pilih badan usaha dulu" : kurangPecah.length ? "Lengkapi kirimannya" : mixedCart ? "Pisahkan sample dan ecer"
+  const judulTombol = !canWrite ? "Pilih badan usaha dulu" : kurirKurang ? "Pilih ekspedisinya" : kurangPecah.length ? "Lengkapi kirimannya" : mixedCart ? "Pisahkan sample dan ecer"
     : hargaKosong.length ? "Harga belum ditetapkan" : billingInvalid ? "Pilih gratis atau berbayar"
       : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin tidak diizinkan" : "Kredit tertahan")
         : alamatKurang ? "Lengkapi alamat kirim" : pickupInvalid ? (tempatAmbil.siteId ? "Pilih tanggal ambil" : "Pilih tempat ambil")

@@ -367,6 +367,8 @@ def _status_label(doc: Dict[str, Any]) -> str:
     st = doc.get("status")
     if doc.get("mode") == "self_pickup":
         return PICKUP_STATUS_LABEL.get(st, STATUS_LABEL.get(st, st))
+    if doc.get("mode") == "expedition" and st == "in_transit":
+        return "Dibawa kurir"
     return STATUS_LABEL.get(st, st)
 
 
@@ -557,8 +559,12 @@ async def history(scope: Dict[str, Any], date_from: str = "", date_to: str = "",
         {"$project": {"_id": 0, "photos": 0, "timeline": 0, "positions": 0, "_kn_when": 0, "_kn_day": 0}}],
         allowDiskUse=True).to_list(size)
     rows = await db[COLL].aggregate(pipeline + [
-        {"$project": {"_id": 0, "status": 1, "mode": 1, "shipping_cost": 1, "created_at": 1, "delivered_at": 1,
+        {"$project": {"_id": 0, "id": 1, "status": 1, "mode": 1, "shipping_cost": 1, "created_at": 1, "delivered_at": 1,
                       "completed_at": 1}}], allowDiskUse=True).to_list(None)
+    from services.ongkir_service import per_pengiriman
+    ongkir = await per_pengiriman([r["id"] for r in (*rows, *page_rows)])
+    for r in (*rows, *page_rows):      # C4 — biaya dibaca dari catatan ongkirnya; pengiriman lama yang belum punya catatan memakai isian lamanya
+        r["shipping_cost"] = ongkir.get(r["id"], r.get("shipping_cost") or 0)
     total = len(rows)
     delivered = [r for r in rows if r.get("status") in ("delivered", "completed")]
     lead: List[float] = []
@@ -577,9 +583,12 @@ async def history(scope: Dict[str, Any], date_from: str = "", date_to: str = "",
             "total": total, "page": page, "size": size, "stats": stats}
 
 
-UPDATABLE = ("mode", "courier_name", "service_level", "tracking_no", "vehicle_plate",
+UPDATABLE = ("mode", "courier_name", "service_level", "vehicle_plate",
              "driver_name", "driver_user_id", "eta", "destination", "notes", "receiver_phone",
-             "shipping_cost", "vehicle_id")
+             "vehicle_id")
+#: C4 — isian yang punya pintunya sendiri; dari sini ditolak dengan menyebut pintunya
+PINDAH_PINTU = {"tracking_no": "Nomor resi diisi per surat jalan di daftar Kiriman lewat ekspedisi atau di rincian pengirimannya.",
+                "shipping_cost": "Biaya kirim dicatat lewat Catat ongkir, supaya pembagian dan pembayarannya ikut tercatat."}
 
 
 @kendaraan_service.sambil_pegang_armada
@@ -588,6 +597,9 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
     """`armada_bersama` = sama dengan `create_delivery`: petugas gudang memakai kendaraan dan sopir PT mana pun. `dilihat` = nilai isian
     saat layarnya dibuka (P1-C, D4)."""
     doc = await _get(delivery_id)
+    for k, jalan in PINDAH_PINTU.items():
+        if patch.get(k) is not None and str(patch[k]).strip() != str(doc.get(k) or ""):
+            raise ValueError(jalan)
     patch = await simpan_usang.periksa(doc, {k: v for k, v in patch.items() if k in UPDATABLE and v is not None}, dilihat)
     if doc.get("status") in ("delivered", "completed"):
         raise ValueError("Pengiriman yang sudah terkirim tidak bisa diubah datanya.")
@@ -596,20 +608,18 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
     if (doc.get("mode") == "self_pickup") != ((patch.get("mode") or doc.get("mode")) == "self_pickup"):
         raise ValueError("Ganti dikirim atau diambil sendiri lewat papan Rencana kirim: isi alasannya, sales ikut diberi tahu.")
     if doc.get("perjalanan_id") and any(patch.get(k) is not None and str(patch[k]).strip() != str(doc.get(k) or "") for k in (
-            "mode", "vehicle_id", "vehicle_plate", "driver_user_id", "driver_name", "courier_name")):
+            "mode", "vehicle_id", "vehicle_plate", "driver_user_id", "driver_name", "courier_name", "service_level")):
         raise ValueError("Armada kiriman ini mengikuti perjalanannya. Ganti lewat perjalanan itu supaya semua kirimannya ikut.")
     upd: Dict[str, Any] = {}
     for k, v in patch.items():
         if k not in UPDATABLE or v is None:
             continue
-        if k == "shipping_cost":
-            upd[k] = round(float(v or 0), 2)
-        elif k == "vehicle_plate":
+        if k == "vehicle_plate":
             upd[k] = str(v).strip().upper()
         else:
             upd[k] = str(v).strip()
     if doc.get("mode") == "self_pickup":
-        for k in ("destination", "vehicle_id", "vehicle_plate", "driver_name", "driver_user_id", "courier_name", "tracking_no"):
+        for k in ("destination", "vehicle_id", "vehicle_plate", "driver_name", "driver_user_id", "courier_name"):
             upd.pop(k, None)
     if not upd:
         raise ValueError("Tidak ada perubahan.")
@@ -748,12 +758,14 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str,
             await roll_ditolak_pesanan.periksa_berangkat(doc.get("shipment_ids") or [])
         upd["departed_at"] = now_iso()
     elif to == "delivered":
-        # L-4 — satu pesan lengkap: sebut SEMUA yang kurang.
+        # L-4 — satu pesan lengkap: sebut SEMUA yang kurang. C4 — yang dibawa ekspedisi ditandai admin logistik (`kirim_ekspedisi`), bukan orang
+        # kita yang bertemu penerimanya: foto dan namanya boleh ada, tidak wajib.
         missing = []
-        if not any(p.get("kind") == "pod" for p in photos):
+        kurir = doc.get("mode") == "expedition"
+        if not kurir and not any(p.get("kind") == "pod" for p in photos):
             missing.append("FOTO BUKTI TERIMA (POD)")
         receiver = (payload.get("receiver_name") or "").strip()
-        if not receiver:
+        if not kurir and not receiver:
             missing.append("NAMA PENERIMA")
         if missing:
             raise ValueError(f"Sebelum menandai Terkirim wajib: {' + '.join(missing)}.")
@@ -816,7 +828,7 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str,
         from services import so_delivery_service as _sod
         await _sod.on_pod(order_ids_of(doc), actor_name)
         if to == "delivered":
-            await _catat_di_pesanan(doc, to, upd["updated_at"], f"diterima {receiver}", actor_name)
+            await _catat_di_pesanan(doc, to, upd["updated_at"], f"diterima {receiver}" if receiver else f"sampai menurut {doc.get('courier_name') or 'ekspedisinya'}", actor_name)
         for oid in order_ids_of(doc):
             try:
                 from services import special_order_phase2 as _p2

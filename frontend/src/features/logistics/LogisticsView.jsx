@@ -22,6 +22,7 @@ import HistoryPanel from "./HistoryPanel";
 import SiapDimuat from "./SiapDimuat";
 import { STATUS_LABEL } from "./logisticsApi";
 import EkspedisiPanel from "./rencana/EkspedisiPanel";
+import EkspedisiMenunggu from "./rencana/KirimanEkspedisi";
 import OngkirPanel from "./rencana/OngkirPanel";
 import OngkirRinci from "./rencana/OngkirRinci";
 import PerjalananPanel from "./rencana/PerjalananPanel";
@@ -95,6 +96,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       {tab === "siap" && <SiapDimuat canManage={canManage} cariAwal={cari} onBuka={(id) => { segar(); setJalanId(id); }} onJumlah={(n) => setJumlah((x) => ({ ...x, siap: n }))} />}
       {tab === "berjalan" && (
         <div className="grid gap-4">
+          {canManage && <EkspedisiMenunggu onBuka={setJalanId} segarKunci={tick} onBerubah={segar} />}
           <PerjalananPanel cari={cari} onCari={setCari} canManage={canManage} onBuka={setJalanId} segarKunci={tick} onJumlah={(n) => setJumlah((x) => ({ ...x, berjalan: n }))} />
           <PengirimanLama params={params} cari={cari} segar={tick} onBuka={setOpenId} canOpenOrder={canOpenOrder} />
           {cari && <div><Button jenis="teks" kecil testId="logistics-cari-selesai" onClick={() => setTab("selesai")}>Cari juga di pengiriman yang sudah selesai</Button></div>}

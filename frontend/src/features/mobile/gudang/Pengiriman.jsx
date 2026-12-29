@@ -11,6 +11,7 @@ import DeliveryDetailModal from "../../logistics/DeliveryDetailModal";
 import { KirimanDitahan, kurirnya, lamaDiam } from "../../logistics/SiapDimuat";
 import { carrierText, statusLabelOf } from "../../logistics/logisticsApi";
 import { kunciMuatan } from "../../logistics/rencana/isianPengiriman";
+import EkspedisiMenunggu from "../../logistics/rencana/KirimanEkspedisi";
 import { barangTeks, suratDaftar, tanggal } from "../../logistics/rencana/rencanaApi";
 import DaftarBawaan, { useBawaan } from "../../wms/alur/Bawaan";
 import KelengkapanAsal from "../../wms/alur/KelengkapanAsal";
@@ -87,6 +88,7 @@ export default function Pengiriman({ user, muatan, selesaiMuatan }) {
           </div>
           <MuatLagi muat={susun} apa="pengiriman" testId="hp-jalan-lagi" />
         </Keadaan>)}
+      {aktif === "jalan" && izin("manage") && <EkspedisiMenunggu hp onBerubah={() => antar.muat({ quiet: true })} />}
       {["jalan", "selesai"].includes(aktif) && (
         <Keadaan muat={antar} apa="pengiriman" jumlah={isi.length} saring={Boolean(q.trim())} onReset={() => setQ("")} kosong={aktif === "jalan" ? "Tidak ada yang sedang diantar." : "Belum ada yang sampai."} testId="hp-pengiriman-daftar">
           <div className="space-y-2">{isi.map(kartuKiriman)}</div>

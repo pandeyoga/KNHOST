@@ -139,7 +139,7 @@ async def tagih(biaya_id: str, baris_id: str, actor: Dict[str, Any], *, amount: 
             raise rk.galat("TAGIH_MATI", "Penagihan ongkir ke pelanggan belum dinyalakan untuk PT ini (Pengaturan › Penjualan › Ongkos kirim ke "
                                          "pelanggan). Ongkirnya tetap tercatat sebagai biaya.", 409)
         if r["ditanggung"] != "pelanggan":
-            raise rk.galat("DITANGGUNG_KN", "Ongkir kiriman ini ditanggung kita, jadi tidak ditagihkan.", 409)
+            raise rk.galat("DITANGGUNG_KN", "Ongkir kiriman ini ditanggung perusahaan, jadi tidak ditagihkan.", 409)
         await _boleh_tagih(d, r)
         tanda = r.get("nota")
         if tanda:

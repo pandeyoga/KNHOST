@@ -1374,7 +1374,7 @@ async def _surat_siap(muatan_id: str):
 
 async def resolve_surat_siap(doc, db):
     """Lembar yang sama dengan Surat Jalan, dari roll yang sekarang dipilih untuk truknya. Sudah berlaku → lembar surat jalannya sendiri."""
-    from services.perjalanan_service import sebut
+    from services.perjalanan_service import layanan, sebut
     m = doc["muatan"][0]
     s = m["surat"]
     sj = await db.shipments.find_one({"$or": [{"batch_id": s["batch_id"] or "__none__"}, {"id": {"$in": (m.get("surat_lama") or {}).get("shipment_ids") or []}}],
@@ -1389,12 +1389,12 @@ async def resolve_surat_siap(doc, db):
     if not per:
         raise ValueError(f"{s['nomor']} belum berisi roll. Pilih dulu rollnya di pengirimannya.")
     nama = {p["id"]: p for p in await db.products.find({"id": {"$in": list(per)}}, {"_id": 0, "id": 1, "name": 1, "sku": 1}).to_list(len(per))}
-    docs = [{"id": f"{s['batch_id']}:{pid}", "shipment_no": s["nomor"], "batch_id": s["batch_id"], "entity_id": m["entity_id"], "order_id": m["order_id"], "order_number": m["order_number"],
+    docs = [{"id": f"{s['batch_id']}:{pid}", "shipment_no": s["nomor"], "batch_id": s["batch_id"], "entity_id": m["entity_id"], "order_id": m["order_id"], "order_number": m["order_number"], "rencana_id": m["rencana_id"],
              "customer_id": doc.get("customer_id"), "customer_name": doc.get("customer_name"), "warehouse_id": doc.get("warehouse_id"), "warehouse_name": wh.get("name", ""), "product_id": pid,
              "product_name": (nama.get(pid) or {}).get("name", ""), "sku": (nama.get(pid) or {}).get("sku", ""), "qty": round(sum(float(r["length_remaining"]) for r in rs), 2), "unit": rs[0].get("unit") or "",
              "qty_rolls": len(rs), "ship_to": doc.get("ship_to") or {}, "fulfillment_method": doc.get("cara"), "status": "disiapkan", "created_at": s.get("dibuat_pada") or doc.get("created_at"), "created_by": s.get("oleh") or "",
              "rolls": [{"roll_id": r["id"], "lot": r.get("lot") or "", "length": float(r["length_remaining"]), "unit": r.get("unit") or ""} for r in rs]} for pid, rs in per.items()]
-    return await _surat_jalan(docs, db, pengangkut={"number": doc.get("number"), "carrier": sebut(doc), "driver_name": doc.get("driver_name"), "courier_name": doc.get("courier_name")},
+    return await _surat_jalan(docs, db, pengangkut={"number": doc.get("number"), "mode": doc.get("mode"), "carrier": sebut({**doc, "service_level": layanan(doc, m)}), "driver_name": doc.get("driver_name"), "courier_name": doc.get("courier_name")},
                               cetakan=int(s.get("cetakan") or 1))
 
 
@@ -1409,7 +1409,7 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
     head = docs[0]
     # Kirim balik retur tidak punya pesanan sendiri (`order_id` ""), pesanannya ada di rujukan.
     so = await db.sales_orders.find_one({"id": head.get("order_id") or head.get("ref_order_id")}, {
-        "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1}) or {}
+        "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1, "rencana_kirim": 1}) or {}
     balik = _KIRIM_BALIK.get(head.get("kind") or "")
     so_no = so.get("number") or head.get("order_number") or head.get("ref_order_number") or "-"
     seq = None if balik else await sls.nomor_berikut(head["order_id"]) if pengangkut else await sls.seq_of(head)
@@ -1444,6 +1444,7 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
                  {"label": "Pengiriman", "value": pengiriman},
                  {"label": "Gudang Asal", "value": load["warehouse_name"] or "-"},
                  {"label": "Kendaraan / Pengangkut", "value": _carrier_text(lg)},
+                 *([{"label": "Ongkos kirim", "value": "Dibayar penerima ke ekspedisi"}] if not balik and _ongkir_langsung(so, head, lg) else []),
                  {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages
                                                  else "-")},
                  # G4-A — surat jalan batal dan penggantinya saling menyebut
@@ -1463,6 +1464,12 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
         "appendix": appendix, "_kemasan": {"number": number, "keterangan": keterangan},   # P1-E (N2) — dibagi ulang `pdf_lampiran`
         "_amount": 0,
     }
+
+
+def _ongkir_langsung(so, head, lg) -> bool:
+    """C4 — barangnya dibawa ekspedisi dan ongkirnya dibayar pelanggan ke kurirnya."""
+    from services.rencana_kirim import dibayar_langsung
+    return (lg or {}).get("mode") == "expedition" and dibayar_langsung(so, head.get("rencana_id") or "")
 
 
 def _tanda_sj_batal(docs) -> str:
