@@ -189,7 +189,7 @@ async def _cbd_kirim_40(klien, db, f, sales: Dict[str, Any], monkeypatch) -> Dic
               "commission_rule": _potret(f["pt"])}]
     pr = await config_service.compute_order_pricing(items, entity_id=KSC)
     a1, a2 = _id("alc"), _id("alc")
-    so = {"id": _id("so"), "number": f"SO-BTP5-{uuid.uuid4().hex[:5]}", "entity_id": KSC,
+    so = {"id": _id("so"), "number": f"SO-BTP5-{uuid.uuid4().hex[:12]}", "entity_id": KSC,
           "customer_id": sales["cus"], "customer_name": "Toko BTP5", "status": "confirmed", "payment_term_code": "CBD",
           "allocations": [{"id": a1, "product_id": f["pid"], "warehouse_id": f["wid"], "quantity": 40.0},
                           {"id": a2, "product_id": f["pid"], "warehouse_id": f["wid"], "quantity": 60.0}],
@@ -198,7 +198,7 @@ async def _cbd_kirim_40(klien, db, f, sales: Dict[str, Any], monkeypatch) -> Dic
     await db.sales_orders.insert_one(dict(so))
     assert round(so["grand_total"], 2) == 11_100_000, "hitung tangan: 100 m × 100.000 + PPN 11 %"
     await _bayar_api(klien, f, so, 11_100_000)
-    roll = {"id": _id("roll"), "roll_no": f"R-{uuid.uuid4().hex[:5]}", "product_id": f["pid"],
+    roll = {"id": _id("roll"), "roll_no": f"R-{uuid.uuid4().hex[:12]}", "product_id": f["pid"],
             "warehouse_id": f["wid"], "owner_entity_id": KSC, "status": "picked", "length": 40.0,
             "length_remaining": 40.0, "unit": "meter", "lot": "L1", "bin_id": "bin_a",
             "reserved_ref": {"type": "sales_order", "id": so["id"]}, "unit_cost": 60_000, "created_at": now_iso()}

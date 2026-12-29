@@ -210,6 +210,17 @@ def _lpj_sah(c, jawab, z):
     return not (jawab[0][0] == 200 and jawab[1][0] == 200) and n == (jawab[1][0] == 200)
 
 
+def _denda_sah(c, jawab, z):
+    """Lunas hanya bila terbayarnya cukup, dan putusan bebas yang berhasil tidak tertimpa pembatalan bayar."""
+    p = mdb.penalties.find_one({"id": c["id"]})
+    hidup = sum(x["amount"] for x in p["payments"] if not x.get("voided"))
+    if p["status"] == "waived":
+        return jawab[1][0] == 200 and p["amount"] == p["paid_amount"] == hidup
+    return p["paid_amount"] == hidup and (p["status"] == "paid") == (hidup >= p["amount"]) and not (p["status"] == "issued" and p.get("waived_amount"))
+
+
+BALAP["denda_bebas"] = lawan("bayar_denda", lambda c: ("POST", f"/penalties/{c['id']}/waive", {"reason_code": "penalty_waiver", "note": "langganan lama"}, {"u": "admin", "ent": KSC}), _denda_sah)
+BALAP["denda_lunas"] = lawan("bayar_denda", lambda c: ("POST", f"/penalties/{c['id']}/pay", {"amount": 40000, "account_id": REK}, {"u": "admin", "ent": KSC}), _denda_sah)
 BALAP["dana_kembali"] = (_dana_kembali, _dana_sah)
 BALAP["lpj_dibuat"] = (_lpj_baru(), _lpj_sah)
 BALAP["lpj_dibuat_utuh"] = (_lpj_baru(True), _lpj_sah)

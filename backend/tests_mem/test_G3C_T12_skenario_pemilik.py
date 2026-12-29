@@ -15,7 +15,7 @@ KSC = "ent_ksc"
 
 
 async def test_G3C_skenario_admin_sales_tanpa_harga(klien, db, kepala_admin, akun, sesi):
-    so = {"id": f"so_g3c_sk_{uuid.uuid4().hex[:6]}", "number": f"SO-SKN-{uuid.uuid4().hex[:4]}", "entity_id": KSC,
+    so = {"id": f"so_g3c_sk_{uuid.uuid4().hex[:6]}", "number": f"SO-SKN-{uuid.uuid4().hex[:12]}", "entity_id": KSC,
           "customer_id": "cus_skn", "customer_name": "Toko Skenario", "customer_city": "Solo", "status": "approved",
           "order_type": "regular", "payment_status": "pending", "grand_total": 7770000.0, "total_amount": 7000000.0,
           "dpp": 7000000.0, "ppn_rate": 11, "ppn_amount": 770000.0, "paid_total": 0.0,

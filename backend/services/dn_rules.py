@@ -182,12 +182,24 @@ def similarity(a: Optional[str], b: Optional[str]) -> float:
 
 
 def desc_key(read: Dict[str, Any]) -> str:
-    """Kunci pemetaan profil: kode barang, atau deskripsi+warna yang dinormalkan."""
-    code = re.sub(r"[.$]", "_", str(read.get("item_code") or "").strip().upper())
+    """Kunci pemetaan profil: kode barang + warna, atau deskripsi + warna yang dinormalkan. Warnanya ikut karena satu kode pemasok bisa dipakai
+    beberapa warna (BM-1); kunci lama yang hanya berisi kode tetap dibaca `_dari_kamus`."""
+    code = re.sub(r"[.$|]", "_", str(read.get("item_code") or "").strip().upper())
     if code:
-        return f"code:{code}"
-    text = " ".join(re.sub(r"[^a-z0-9 ]", " ", " ".join(str(read.get(k) or "") for k in ("description", "color")).lower()).split())
+        warna = re.sub(r"[^a-z0-9]", "", str(read.get("color") or "").lower())
+        return f"code:{code}|{warna}" if warna else f"code:{code}"
+    text = _kata(f"{read.get('description') or ''} {read.get('color') or ''}")
     return f"desc:{text}" if text else ""
+
+
+def _kata(s: Any) -> str:
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", str(s or "").lower()).split())
+
+
+def _kode_tertulis(kode: Any, color: Any) -> bool:
+    """Kode warna berdiri sendiri di teks warnanya: 12 ada di "NAVY 12", tidak di "RED 112"."""
+    kata, cari = _kata(color).split(), _kata(kode).replace(" ", "")
+    return bool(cari) and any("".join(kata[i:j]) == cari for i in range(len(kata)) for j in range(i + 1, len(kata) + 1))
 
 
 def infer_locale(qty_text: Optional[str]) -> str:
@@ -217,10 +229,9 @@ def _color_score(color: str, t: Dict[str, Any]) -> Tuple[Optional[float], str]:
     if not color or not cands:
         return None, ""
     for c, k in cands:
-        if k == "supplier_color_code" and _norm_code(c) and _norm_code(c) in _norm_code(color):
+        if k == "supplier_color_code" and _kode_tertulis(c, color):
             return 1.0, k
-    best = max(((similarity(color, c), k) for c, k in cands), key=lambda x: x[0])
-    return best
+    return max(((similarity(color, c), k) for c, k in cands if k != "supplier_color_code"), key=lambda x: x[0], default=(None, ""))
 
 
 def _line_score(read: Dict[str, Any], t: Dict[str, Any]) -> Tuple[float, Dict[str, Any]]:
@@ -234,27 +245,109 @@ def _line_score(read: Dict[str, Any], t: Dict[str, Any]) -> Tuple[float, Dict[st
     return score, {"name_via": name_best[1], "name": name_best[2], "color_via": ck, "color_score": cs}
 
 
+def _warna_sama(color: Any, t: Dict[str, Any], internal: bool = False) -> Optional[bool]:
+    """Warna di surat jalan = warna barang ini menurut pemasoknya, dibandingkan UTUH (nama, kode, atau nama beserta kodenya)? None = warnanya belum pernah
+    dicatat. BLUE bukan LIGHT BLUE, 12 bukan 112. `internal` = warna versi kita ikut membenarkan; tidak pernah menyalahkan, karena bahasanya sering beda."""
+    def rata(*x: Any) -> str:
+        return _kata(" ".join(str(y or "") for y in x)).replace(" ", "")
+    baca, tahu = rata(color), False
+    for v in t.get("supplier_colors") or []:
+        nama, kode = v.get("supplier_color_name"), v.get("supplier_color_code")
+        tahu = tahu or bool(rata(nama, kode))
+        if baca and baca in {x for x in (rata(nama), rata(kode), rata(nama, kode), rata(kode, nama)) if x}:
+            return True
+    if internal and baca and baca == rata(t.get("internal_color")):
+        return True
+    return False if tahu else None
+
+
+def _ada_warna_lain(t: Dict[str, Any], tasks: Sequence[Dict[str, Any]]) -> bool:
+    """PO ini juga berisi barang lain dari artikel yang sama, atau yang artikelnya belum tercatat: tanpa warnanya, keduanya tidak bisa dibedakan."""
+    return any(x.get("product_id") != t.get("product_id") and (not x.get("artikel") or not t.get("artikel") or x["artikel"] == t["artikel"]) for x in tasks)
+
+
+def _sekunci(kunci: str, isi: Dict[str, Any], polos: str) -> bool:
+    """Catatan kamus ini kode atau nama yang sama, apa pun warnanya."""
+    if kunci == polos:
+        return True
+    if polos.startswith("code:"):
+        return kunci.startswith(polos + "|")
+    nama = isi.get("nama") or isi.get("text")        # nama tanpa warnanya; catatan lama menulisnya di `text`
+    return kunci.startswith(polos + " ") and (not nama or f"desc:{_kata(nama)}" == polos)
+
+
+def _dari_kamus(read: Dict[str, Any], tasks: Sequence[Dict[str, Any]], item_map: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """BM-1 — barang menurut surat jalan yang sudah dicek → (hasil cocok | None, alasan ragu). "Pasti" hanya bila kode atau namanya pernah dipastikan BESERTA
+    warnanya, atau memang tidak ada warna lain yang mungkin. Alasan yang terisi tanpa hasil = tidak boleh dianggap pasti di langkah berikutnya juga."""
+    kode, warna = str(read.get("item_code") or "").strip(), str(read.get("color") or "").strip()
+    tepat, polos = item_map.get(desc_key(read)) or {}, desc_key({**read, "color": ""})
+    sekode = {k: v for k, v in item_map.items() if polos and v.get("product_id") and _sekunci(k, v, polos)}
+    barang = {v["product_id"] for v in sekode.values()}
+    sebutan = f"Kode {kode}" if kode else str(read.get("description") or "Barang ini").strip()
+    tengah = f"kode {kode}" if kode else sebutan
+
+    def hasil(pid: str, status: str, alasan: str = "") -> Optional[Dict[str, Any]]:
+        hits = [t for t in tasks if t.get("product_id") == pid]
+        if len(hits) == 1 and status == "exact" and not warna and _ada_warna_lain(hits[0], tasks):
+            status, alasan = "probable", f"Warna {tengah} tidak terbaca, padahal PO ini berisi beberapa warna. Cek barangnya."
+        return {"status": status, "method": "profile", "score": 1.0, "task_id": hits[0]["id"], "candidates": [hits[0]["id"]],
+                "via": {"name_via": "profile"}, "alasan": alasan} if len(hits) == 1 else None
+    if tepat.get("product_id") and not tepat.get("ragu") and (warna or len(barang) <= 1):
+        return hasil(tepat["product_id"], "exact"), ""
+    if tepat.get("ragu"):
+        alasan = f"{sebutan} pernah dicatat sebagai barang yang berbeda. Cek barangnya."
+        return hasil(tepat["product_id"], "probable", alasan), alasan
+    if not barang:
+        return None, ""
+    if not warna:
+        if len(barang) == 1:
+            alasan = f"Warna {tengah} tidak terbaca. Cek barangnya."
+            return hasil(next(iter(barang)), "probable", alasan), alasan
+        alasan = f"{sebutan} dipakai untuk beberapa warna, dan warnanya tidak terbaca. Pilih barangnya."
+        hits = [t for t in tasks if t.get("product_id") in barang]
+        if len(hits) == 1:
+            return hasil(hits[0]["product_id"], "probable", alasan), alasan
+        return ({"status": "ambiguous", "method": "", "score": 0.0, "task_id": "", "candidates": [t["id"] for t in hits], "via": {}, "alasan": alasan}
+                if hits else None), alasan
+    alasan = f"{sebutan} belum pernah dicatat dengan warna {warna}. Cek barangnya."
+    lama = (sekode.get(polos) or {}).get("product_id")          # diajari sebelum warnanya ikut diingat
+    cocok = next((t for t in tasks if t.get("product_id") == lama and _warna_sama(warna, t, internal=True)), None) if lama else None
+    return hasil(cocok["product_id"], "probable", alasan) if cocok else None, alasan
+
+
 def match_line(read: Dict[str, Any], tasks: Sequence[Dict[str, Any]], supplier_items: Sequence[Dict[str, Any]],
                item_map: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Baris SJ (nama & warna VERSI SUPPLIER) → tugas PO (produk KN). Urutan: pemetaan profil (riwayat SJ yang dicek)
     → kode supplier (`supplier_items.supplier_sku`) → kode warna supplier (unik) → kemiripan nama barang supplier
     (`supplier_item_name`) + warna supplier (`products.supplier_colors`), nama/warna internal hanya cadangan
-    → satu-satunya baris PO. Skor ≥ 0,85 & unggul ≥ 0,10 = probable; selain itu ambiguous (manusia memilih)."""
-    learned = (item_map or {}).get(desc_key(read)) or {}
-    if learned.get("product_id"):
-        hits = [t for t in tasks if t.get("product_id") == learned["product_id"]]
-        if len(hits) == 1:
-            return {"status": "exact", "method": "profile", "score": 1.0, "task_id": hits[0]["id"],
-                    "candidates": [hits[0]["id"]], "via": {"name_via": "profile"}}
+    → satu-satunya baris PO. Skor ≥ 0,85 & unggul ≥ 0,10 = probable; selain itu ambiguous (manusia memilih).
+    BM-1 — kode yang warnanya beda atau belum dikenal tidak pernah "exact"; `alasan` = yang perlu dicek orang."""
+    dikenal, alasan = _dari_kamus(read, tasks, item_map or {})
+    m = dikenal or _tanpa_kamus(read, tasks, supplier_items, alasan)
+    return {**m, "alasan": m.get("alasan") or ("" if m["status"] == "exact" else alasan)}
+
+
+def _tanpa_kamus(read: Dict[str, Any], tasks: Sequence[Dict[str, Any]], supplier_items: Sequence[Dict[str, Any]], ragu: str) -> Dict[str, Any]:
+    """Langkah sesudah kamus. `ragu` = kodenya dikenal dengan warna lain, jadi kodenya saja tidak cukup."""
+    alasan = ""
     code = _norm_code(read.get("item_code"))
     if code:
         prods = {s["product_id"] for s in supplier_items if _norm_code(s.get("supplier_sku")) == code}
         hits = [t for t in tasks if t["product_id"] in prods]
-        if len(hits) == 1:
-            sname = next((s.get("supplier_item_name") for s in supplier_items if _norm_code(s.get("supplier_sku")) == code
-                          and s["product_id"] == hits[0]["product_id"]), "")
-            return {"status": "exact", "method": "item_code", "score": 1.0, "task_id": hits[0]["id"],
-                    "candidates": [hits[0]["id"]], "via": {"name_via": "supplier_sku", "name": sname}}
+        if len(hits) == 1 and not ragu:
+            warna, sebutan, tengah = read.get("color"), f"Kode {read['item_code']}", f"kode {read['item_code']}"
+            sama = _warna_sama(warna, hits[0]) if warna else None
+            if sama is False:
+                alasan = f"{sebutan} di Barang Pemasok bukan warna {warna}. Cek barangnya."
+            elif sama is None and warna:
+                alasan = f"{sebutan} belum punya catatan warna di Barang Pemasok. Cek barangnya."
+            elif sama is None and _ada_warna_lain(hits[0], tasks):
+                alasan = f"Warna {tengah} tidak terbaca, padahal PO ini berisi beberapa warna. Cek barangnya."
+            if sama is not False:
+                sname = next((s.get("supplier_item_name") for s in supplier_items if _norm_code(s.get("supplier_sku")) == code
+                              and s["product_id"] == hits[0]["product_id"]), "")
+                return {"status": "probable" if alasan else "exact", "method": "item_code", "score": 1.0, "task_id": hits[0]["id"],
+                        "candidates": [hits[0]["id"]], "via": {"name_via": "supplier_sku", "name": sname}, "alasan": alasan}
         hits = [t for t in tasks if any(_norm_code(v.get("supplier_color_code")) == code
                                         for v in t.get("supplier_colors") or [] if v.get("supplier_color_code"))]
         if len(hits) == 1:
@@ -263,12 +356,12 @@ def match_line(read: Dict[str, Any], tasks: Sequence[Dict[str, Any]], supplier_i
     scored = sorted(((*_line_score(read, t), t) for t in tasks), key=lambda x: -x[0])
     if scored and scored[0][0] >= 0.85 and (len(scored) == 1 or scored[0][0] - scored[1][0] >= 0.10):
         return {"status": "probable", "method": "similarity", "score": round(scored[0][0], 3), "via": scored[0][1],
-                "task_id": scored[0][2]["id"], "candidates": [t["id"] for _, _, t in scored[:3]]}
+                "task_id": scored[0][2]["id"], "candidates": [t["id"] for _, _, t in scored[:3]], "alasan": alasan}
     if len(tasks) == 1:
         return {"status": "probable", "method": "single_line", "score": round(scored[0][0], 3) if scored else 0.0,
-                "task_id": tasks[0]["id"], "candidates": [tasks[0]["id"]], "via": scored[0][1] if scored else {}}
+                "task_id": tasks[0]["id"], "candidates": [tasks[0]["id"]], "via": scored[0][1] if scored else {}, "alasan": alasan}
     return {"status": "ambiguous" if tasks else "none", "method": "", "score": round(scored[0][0], 3) if scored else 0.0,
-            "task_id": "", "candidates": [t["id"] for _, _, t in scored[:3]], "via": {}}
+            "task_id": "", "candidates": [t["id"] for _, _, t in scored[:3]], "via": {}, "alasan": alasan}
 
 
 def assign_packing_groups(lines: Sequence[Dict[str, Any]], groups: Sequence[Dict[str, Any]]) -> Tuple[Dict[int, List[Dict[str, Any]]], List[int]]:

@@ -176,7 +176,7 @@ K_ALASAN = "payment.alasan_min_huruf"
 
 async def _setoran_diajukan(db, dep_id: str, ent: str = "ent_ksc") -> None:
     """FIXTURE: setoran titipan `diajukan` (tanpa alokasi — tolak tidak mengubah titipan)."""
-    await db.cash_deposits.insert_one({"id": dep_id, "number": f"STT-{dep_id[-4:]}", "entity_id": ent,
+    await db.cash_deposits.insert_one({"id": dep_id, "number": f"STT-{dep_id[-8:]}", "entity_id": ent,
                                        "holder_user_id": "usr_g1a6d_sales", "holder_name": "Sales G1A6d",
                                        "amount": 100_000.0, "allocations": [], "status": "diajukan",
                                        "created_at": now_iso(), "updated_at": now_iso()})

@@ -90,7 +90,7 @@ async def siap(db, kepala_admin):
 
 
 async def _pesanan(db, siap, status: str = "reserved") -> dict:
-    so = {"id": _id("so"), "number": f"KSC/SO-O1-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": siap["cid"],
+    so = {"id": _id("so"), "number": f"KSC/SO-O1-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": siap["cid"],
           "customer_name": "Latihan O1 · Toko Tukar Barang", "status": status, "grand_total": GRAND,
           "total_amount": GRAND, "subtotal": DPP, "ppn_amount": PPN, "payments": [], "paid_total": 0.0,
           "payment_status": "unpaid", "payment_term_code": "NET30", "payment_term_days": 30,
@@ -104,7 +104,7 @@ async def _kirim(db, so: dict, qty: float, status: str) -> None:
     """Surat jalan terbit → jalur jurnal yang sama dengan layar (`post_order_revenue_and_cogs`: pendapatan pro-rata per
     surat jalan + reklas uang muka)."""
     from services import gl_service as gl
-    await db.shipments.insert_one({"id": _id("shp"), "shipment_no": f"SJ-O1-{uuid.uuid4().hex[:4]}",
+    await db.shipments.insert_one({"id": _id("shp"), "shipment_no": f"SJ-O1-{uuid.uuid4().hex[:12]}",
                                    "order_id": so["id"], "entity_id": KSC, "product_id": "prd_o1", "qty": qty,
                                    "status": "dispatched", "created_at": "2026-11-05T03:00:00+00:00"})
     await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"status": status}})

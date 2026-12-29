@@ -45,7 +45,7 @@ def tanpa_qc(monkeypatch):
 async def _po(db, siap, qty: float, eta: str, status: str = "pending", **lain) -> str:
     po, n = uid("po"), round(qty * 1000, 2)
     await db.purchase_orders.insert_one({
-        "id": po, "po_number": f"PO-{po[-5:]}", "status": status, "version": 1, "entity_id": KSC, "warehouse_id": siap["wh"],
+        "id": po, "po_number": f"PO-{po[-8:]}", "status": status, "version": 1, "entity_id": KSC, "warehouse_id": siap["wh"],
         "warehouse_name": "Gudang Uji", "supplier_id": siap["sup"], "supplier_name": "Pemasok Uji", "tax_mode": "none",
         "expected_delivery_date": eta, "created_by": "Pembelian Uji", "created_by_id": "usr_pembelian_uji",
         "created_at": now_iso(), "updated_at": now_iso(), "timeline": [],
@@ -60,7 +60,7 @@ async def _tiba(klien, h, db, siap, po: str, qty: float) -> str:
     """Barang PO tiba sebanyak `qty` lewat pintu penerimaan yang sebenarnya."""
     tid = uid("tsk")
     await db.wms_tasks.insert_one({
-        "id": tid, "flow_type": "inbound", "status": "qc_check", "po_id": po, "po_number": f"PO-{po[-5:]}",
+        "id": tid, "flow_type": "inbound", "status": "qc_check", "po_id": po, "po_number": f"PO-{po[-8:]}",
         "product_id": siap["pid"], "warehouse_id": siap["wh"], "entity_id": KSC, "quantity": qty, "expected_qty": qty,
         "received_qty": qty, "unit": "yard", "legacy_in_flight": True, "qc_plan": {"mode": "none"},
         "supplier_dn_number": f"SJ-{tid[-6:]}", "created_at": now_iso()})

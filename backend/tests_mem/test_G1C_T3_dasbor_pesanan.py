@@ -17,7 +17,7 @@ KSC = "ent_ksc"
 
 
 async def _so(db, sales_id: str) -> dict:
-    so = {"id": f"so_g1c_t3_{uuid.uuid4().hex[:6]}", "number": f"SO-G1C3-{uuid.uuid4().hex[:4]}", "entity_id": KSC,
+    so = {"id": f"so_g1c_t3_{uuid.uuid4().hex[:6]}", "number": f"SO-G1C3-{uuid.uuid4().hex[:12]}", "entity_id": KSC,
           "customer_id": "cus_g1c_t3", "customer_name": "Toko Dasbor", "status": "approved", "order_type": "regular",
           "sales_id": sales_id, "created_by": sales_id, "grand_total": 1000000.0, "total_amount": 900000.0,
           "created_at": "2026-11-20T00:00:00+00:00", "updated_at": "2026-11-20T00:00:00+00:00",

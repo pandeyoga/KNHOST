@@ -64,7 +64,7 @@ async def _pelanggan(db, nama: str, *, ent: str = KSC, sales_id: str = "") -> st
 
 
 async def _pesanan(db, cid: str, nama: str, total: float, *, status: str = "confirmed") -> dict:
-    so = {"id": _id("so"), "number": f"SO-MNT3-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": cid,
+    so = {"id": _id("so"), "number": f"SO-MNT3-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cid,
           "customer_name": nama, "status": status, "grand_total": float(total), "total_amount": float(total),
           "payments": [], "paid_total": 0, "payment_status": "unpaid", "payment_term_code": "NET30",
           "created_at": now_iso(), "items": []}
@@ -121,10 +121,10 @@ async def data(klien, db, kepala_admin):
                            description="uji MN-T3 kwitansi C", date=now_iso(), source_type="cash_transaction",
                            source_id=tid, entity_id=KSC, created_by="system", source_label="KAS-KW-MNT3-1", ref={})
     for cus, nama in ((c, "Toko C MN-T3"), (d, "Toko D MN-T3")):
-        await db.penalties.insert_one({"id": _id("pen"), "number": f"DN-{cus[-5:]}", "entity_id": KSC,
+        await db.penalties.insert_one({"id": _id("pen"), "number": f"DN-{cus[-8:]}", "entity_id": KSC,
                                        "customer_id": cus, "customer_name": nama, "status": "draft",
                                        "amount": 50_000.0, "created_at": now_iso()})
-        await db.finance_cases.insert_one({"id": _id("fcs"), "number": f"KS-{cus[-5:]}", "entity_id": KSC,
+        await db.finance_cases.insert_one({"id": _id("fcs"), "number": f"KS-{cus[-8:]}", "entity_id": KSC,
                                            "customer_id": cus, "status": "open", "case_type": "lebih_bayar",
                                            "amount": 100_000.0, "created_at": now_iso()})
     # Pemasok S (U12–U14) dan S4 (U4).

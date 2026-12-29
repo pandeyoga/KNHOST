@@ -42,6 +42,9 @@ def test_match_line_uses_learned_profile_first():
     read = {"description": "ZX-99 KAIN ANEH", "color": None}
     assert R.match_line(read, tasks, [])["status"] == "ambiguous"
     m = R.match_line(read, tasks, [], {R.desc_key(read): {"product_id": "p2"}})
+    assert m["status"] == "probable" and m["method"] == "profile" and m["task_id"] == "t2"      # BM-1: warnanya tidak tertulis, PO berisi barang lain
+    beda = [{**t, "artikel": t["id"]} for t in tasks]                                               # artikelnya beda, jadi tidak ada warna lain
+    m = R.match_line(read, beda, [], {R.desc_key(read): {"product_id": "p2"}})
     assert m["status"] == "exact" and m["method"] == "profile" and m["task_id"] == "t2"
 
 

@@ -48,7 +48,7 @@ async def test_lewat_tempo_hanya_bagian_yang_lewat(db, akun):
                                    "payment_profile": {}, "deposit_balance": 0.0, "assigned_sales_id": sales["id"],
                                    "sales_team": [{"sales_id": sales["id"], "role": "pic", "split_pct": 100.0}]})
     buat = f"{hari - timedelta(days=60)}T03:00:00+00:00"
-    so = {"id": _id("so"), "number": f"SO-UT17-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": cid,
+    so = {"id": _id("so"), "number": f"SO-UT17-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cid,
           "customer_name": "Toko Dua Kiriman", "status": "shipped", "grand_total": 1_000_000.0,
           "total_amount": 1_000_000.0, "ppn_amount": 0.0, "payments": [], "paid_total": 0.0, "payment_status": "unpaid",
           "payment_term_code": "NET30", "payment_term_days": 30, "items": [], "sales_id": sales["id"],

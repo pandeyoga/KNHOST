@@ -284,6 +284,12 @@ async def lepas(roll_id: str, pemilik: Iterable[str], note: str, actor: Dict[str
     if MD in milik and MD not in aktif(roll):
         for anak in await db.inventory_rolls.distinct("id", {"inspection.hold.ikut": roll_id, "inspection.hold.held": True, "parent_roll_id": roll_id}):
             await lepas(anak, [MD], note, actor)
+    if lepas_:
+        try:
+            from services import roll_ditolak_pesanan
+            await roll_ditolak_pesanan.kabari_dilepas(roll_id)
+        except Exception:  # noqa: BLE001 — tahanannya sudah lepas; job "Barang Pending Siap" mengabarinya
+            logger.exception("[tahanan] yang menunggu roll %s belum dikabari", roll_id)
     return roll
 
 
@@ -423,8 +429,7 @@ async def tandai_aksi(rolls: Iterable[Dict[str, Any]]) -> None:
     for r in rolls:
         if r.get("id") in dihitung:
             r["opname"] = dihitung[r["id"]]
-        tertahan = r.get("status") == HOLD_STATUS or _hold_md(r).get("held") or cara_lama(r)
-        aksi = "release" if tertahan else "hold" if bisa_ditahan(r) else ""
+        aksi = "release" if tertahan(r) else "hold" if bisa_ditahan(r) else ""
         r["aksi_tahan"] = {"aksi": aksi, "minimal": lepas if aksi == "release" else MIN_REASON_LETTERS}
 
 
@@ -448,17 +453,30 @@ async def _lepas_cara_lama(roll: Dict[str, Any], note: str, actor: Dict[str, Any
     return safe_doc(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
 
 
-def yang_bisa_dilepas(roll: Dict[str, Any], boleh_mutu: bool) -> List[str]:
-    """Pemilik tahanan yang boleh dilepas dari kartu roll. `boleh_mutu` = pelakunya berhak melepas tahanan MD Quality."""
+def tertahan(roll: Dict[str, Any]) -> bool:
+    """Kartu roll (komputer dan HP) menawarkan Lepas, bukan Tahan. Roll pesanan yang ditahan gudang tidak berganti status, jadi dibaca dari tahanannya."""
+    return roll.get("status") == HOLD_STATUS or bool(_hold_md(roll).get("held")) or cara_lama(roll) or GUDANG in aktif(roll)
+
+
+def _dari_spk(roll: Dict[str, Any]) -> bool:
+    """Roll yang tidak berganti status saat ditahan (dipesan, sudah diambil, di truk): dari kartunya hanya lepas yang dipasang dari kartu itu; tahanan
+    QC dan periksa acaknya lepas dari SPK-nya."""
+    return roll.get("status") != HOLD_STATUS and not ((roll.get("hold") or {}).get("held") or _hold_md(roll).get("held"))
+
+
+def yang_bisa_dilepas(roll: Dict[str, Any], milik: Iterable[str]) -> List[str]:
+    """Pemilik tahanan yang lepas bila orang ini menekan Lepas di kartu roll. `milik` = tahanan yang izinnya ia punya (`izin_lepas`). Satu-satunya
+    tahanan di roll itu cukup dengan izin membuka pintu ini, kecuali tahanan MD Quality. Lebih dari satu: masing-masing menurut izinnya."""
     if cara_lama(roll):
         return [GUDANG]
-    if roll.get("status") != HOLD_STATUS and not ((roll.get("hold") or {}).get("held") or _hold_md(roll).get("held")):
-        return []
-    return [p for p in aktif(roll) if p != MD or boleh_mutu]
+    ada = aktif(roll)
+    if _dari_spk(roll):
+        return [GUDANG] if GUDANG in ada else []
+    return [p for p in ada if p in milik or (len(ada) == 1 and p != MD)]
 
 
-async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], boleh_mutu: bool = True) -> Dict[str, Any]:
-    """QC-06 — lepas tahanan roll dari kartu roll: semua tahanan yang memang boleh dilepas pelakunya. PP-06 — alasannya sepanjang alasan melepas di
+async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], milik: Iterable[str] = tuple(PEMILIK)) -> Dict[str, Any]:
+    """QC-06 — lepas tahanan roll dari kartu roll: hanya yang memang boleh dilepas pelakunya (`yang_bisa_dilepas`), sisanya tetap menahan. PP-06 — alasannya sepanjang alasan melepas di
     SPK (`qc.hold_reason_min_chars`), jadi pintu ini tidak lebih longgar."""
     from services.inspection_service import KIND_RANDOM_CHECK, OPEN_STATUSES, min_reason_len
     note, minimal = (note or "").strip(), await min_reason_len()
@@ -466,10 +484,10 @@ async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], b
         raise ValueError(f"Alasan melepas wajib diisi (min. {minimal} huruf).")
     if cara_lama(roll):
         return await _lepas_cara_lama(roll, note, actor)
-    bisa = yang_bisa_dilepas(roll, boleh_mutu)
+    bisa = yang_bisa_dilepas(roll, milik)
     if not bisa:
         await _segarkan_saldo(roll)
-        raise ValueError(PESAN_MILIK_MD if MD in aktif(roll) else "Roll tidak sedang ditahan.")
+        raise ValueError(pesan_belum_bisa(roll))
     if ACAK in bisa and (spk := await db.inspections.find_one({"kind": KIND_RANDOM_CHECK, "status": {"$in": list(OPEN_STATUSES)}, "lines.roll_id": roll["id"]},
                                                               {"_id": 0, "number": 1})):
         bisa = [p for p in bisa if p != ACAK]   # PG-316 — sama dengan di SPK: lepasnya bersama putusan SPK-nya
@@ -480,6 +498,27 @@ async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], b
 
 PESAN_MILIK_MD = ("Roll ini ditahan MD Quality karena warna atau handfeel-nya. Yang bisa melepas: MD Quality, atau orang dengan izin "
                   "melepas tahanan barang.")
+
+
+def pesan_belum_bisa(roll: Dict[str, Any]) -> str:
+    """Kenapa tidak ada yang lepas, beserta siapa yang bisa. Sama di komputer dan HP."""
+    ada = aktif(roll)
+    sebut = " dan ".join(PEMILIK[p] for p in ada)
+    if not ada:
+        return "Roll tidak sedang ditahan."
+    if list(ada) == [MD]:
+        return PESAN_MILIK_MD
+    if _dari_spk(roll):
+        return f"Roll ini ditahan {sebut}, bukan dari kartu rollnya. Lepaskan dari SPK inspeksinya."
+    return (f"Roll ini ditahan {sebut}. Tiap tahanan dilepas sendiri oleh yang berhak: orang dengan izin melepas tahanan barang"
+            + (", atau MD Quality untuk tahanannya sendiri." if MD in ada else "."))
+
+
+async def izin_lepas(actor: Dict[str, Any]) -> set:
+    """Tahanan yang izinnya dimiliki orang ini, sama dengan pintu asalnya: gudang dan aturan gudang tujuan = pintu kartu roll; QC dan periksa acak =
+    `inspection.release`, seperti di SPK; MD Quality = `boleh_lepas_mutu`."""
+    from services.inspection_service import _may_release
+    return {GUDANG, TRANSFER} | ({QC, ACAK} if await _may_release(actor) else set()) | ({MD} if await boleh_lepas_mutu(actor) else set())
 
 
 async def boleh_lepas_mutu(actor: Dict[str, Any]) -> bool:

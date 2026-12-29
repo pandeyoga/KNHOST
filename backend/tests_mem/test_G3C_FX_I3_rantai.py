@@ -42,7 +42,7 @@ def test_G3C_FX_I3_U2_kunci_bukan_uang_tetap(kunci, nilai):
 async def test_G3C_FX_I3_U3_harga_khusus_tanpa_turunan(klien, db, peran_tanpa_acuan, akun, sesi):
     pid = f"pa_fxi3_{uuid.uuid4().hex[:6]}"
     await db.price_approvals.insert_one({
-        "id": pid, "number": f"HK-FXI3-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": "c1",
+        "id": pid, "number": f"HK-FXI3-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": "c1",
         "customer_name": "Toko RT", "product_id": "p1", "product_name": "Kain RT", "normal_price": 120000.0,
         "requested_price": 96000.0, "unit": "yard", "status": "pending", "source": "sales", "scope": "standing",
         "created_at": "2026-11-29T05:00:00+00:00", "updated_at": "2026-11-29T05:00:00+00:00"})

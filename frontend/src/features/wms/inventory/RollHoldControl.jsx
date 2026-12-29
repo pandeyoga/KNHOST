@@ -9,6 +9,7 @@ import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import JanjiTerdampak from "../../../components/JanjiTerdampak";
 import { apiErrorText } from "../../../utils/apiError";
+import { notifySuccess } from "../../../utils/feedback";
 
 export function RollHoldControl({ roll, onChanged, size = "sm" }) {
   const [open, setOpen] = useState(false);
@@ -26,7 +27,8 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
     setBusy(true); setError("");
     try {
       const body = mode === "hold" ? { reason: text } : { note: text };
-      await axios.post(`${API}/inventory/rolls/${roll.id}/${mode}`, body);
+      const { data } = (await axios.post(`${API}/inventory/rolls/${roll.id}/${mode}`, body)) || {};
+      if (!isHold && data?.sisa_tahanan?.length) notifySuccess(`Tahanan dilepas. ${roll.roll_no || "Roll ini"} masih ditahan ${data.sisa_tahanan.join(" dan ")}.`);
       setOpen(false); setText("");
       onChanged?.();
     } catch (e) {
@@ -48,7 +50,8 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
         <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="roll-hold-dialog-info">
           {isHold
             ? `Roll ini tidak bisa dijual atau diambil sampai tahanannya dilepas.${roll.reserved_ref?.id ? " Rollnya sudah dipesan: pesanannya diganti roll lain dan salesnya dikabari." : ""}`
-            : `Alasan ditahan: ${roll.hold?.reason || roll.inspection?.hold?.reason || roll.bucket_ref?.reason || "tidak dicatat"}. Bila tidak ada yang lain menahannya, roll ini bisa dijual lagi.`}
+            : `Alasan ditahan: ${roll.hold?.reason || roll.inspection?.hold?.reason || roll.tahanan?.gudang?.reason || roll.bucket_ref?.reason || "tidak dicatat"}. Bila tidak ada yang lain menahannya, ${
+              roll.reserved_ref?.id ? "roll ini bisa dikirim lagi untuk pesanannya." : "roll ini bisa dijual lagi."}`}
         </p>
         {isHold && <div className="mb-2"><JanjiTerdampak alamat={`/inventory/rolls/${roll.id}/janji-terdampak`} testId="roll-hold-janji" /></div>}
         <textarea data-testid="roll-hold-reason-input" aria-label="Alasan" autoFocus className="field w-full text-fs-12" rows={3}

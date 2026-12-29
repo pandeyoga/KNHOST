@@ -14,7 +14,7 @@ def _id(p: str) -> str:
 
 
 async def _dunia(db, status: str = "confirmed") -> dict:
-    so = {"id": _id("so"), "number": f"SO-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": "", "customer_name": "Toko Uji",
+    so = {"id": _id("so"), "number": f"SO-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": "", "customer_name": "Toko Uji",
           "status": status, "grand_total": 100_000.0, "ppn_amount": 0.0, "payments": [], "paid_total": 0, "payment_status": "unpaid",
           "payment_term_code": "CBD", "items": [], "created_at": now_iso(), "qc_request": {"mode": "full", "status": "required"}}
     await db.sales_orders.insert_one(dict(so))

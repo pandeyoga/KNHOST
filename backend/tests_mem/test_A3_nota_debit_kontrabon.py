@@ -14,7 +14,7 @@ KSC = "ent_ksc"
 
 
 async def _nota_debit(db, rid: str, sup: str, dpp: float, ppn: float, *, tanpa_grand: bool = False) -> None:
-    doc = {"id": rid, "number": f"PRET-{rid[-4:]}", "debit_note_number": f"DN-{rid[-4:]}", "entity_id": KSC,
+    doc = {"id": rid, "number": f"PRET-{rid[-8:]}", "debit_note_number": f"DN-{rid[-8:]}", "entity_id": KSC,
            "status": "approved", "supplier_outcome": "ap_credit", "ap_basis": "hutang", "supplier_id": sup,
            "total_amount": dpp, "ppn_amount": ppn, "approved_at": now_iso(), "created_at": now_iso()}
     if not tanpa_grand:
@@ -26,7 +26,7 @@ async def test_A3_nota_debit_ditawarkan_dpp_plus_ppn(db):
     from services import contra_bon_service as cbs
     await _nota_debit(db, "pret_a3_0001", "sup_a3_1", 1_160_000, 127_600)
     (dn,) = (await cbs.available_credits("sup_a3_1", KSC))["purchase_returns"]
-    assert (dn["amount"], dn["total_amount"], dn["ref_number"]) == (1_287_600, 1_287_600, "DN-0001")
+    assert (dn["amount"], dn["total_amount"], dn["ref_number"]) == (1_287_600, 1_287_600, "DN-_a3_0001")
 
 
 async def test_A3_sisa_nota_debit_sesudah_dipotong_sebagian(db):

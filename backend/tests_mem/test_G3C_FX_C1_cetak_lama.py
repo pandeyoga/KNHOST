@@ -24,7 +24,7 @@ RP_ANGKA = re.compile(r"Rp\s?-?\d")
 
 async def _so(db) -> dict:
     cust = await db.customers.find_one({"entity_id": KSC}, {"_id": 0}) or {}
-    so = {"id": f"so_fxc1_{uuid.uuid4().hex[:6]}", "number": f"SO-FXC1-{uuid.uuid4().hex[:4]}", "entity_id": KSC,
+    so = {"id": f"so_fxc1_{uuid.uuid4().hex[:6]}", "number": f"SO-FXC1-{uuid.uuid4().hex[:12]}", "entity_id": KSC,
           "customer_id": cust.get("id", "cus_fxc1"), "customer_name": cust.get("name") or "Toko C1",
           "status": "confirmed", "order_type": "regular", "payment_status": "partial", "grand_total": 7773119.0,
           "total_amount": 7002809.0, "dpp": 7002809.0, "ppn_rate": 11, "ppn_amount": 770310.0, "paid_total": 0.0,

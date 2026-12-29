@@ -16,7 +16,7 @@ AKTOR = {"id": "user_admin_01", "name": "Admin Uji", "role": "admin"}
 async def _pr(db) -> str:
     pid = new_id("pr")
     await db.purchase_requisitions.insert_one({
-        "id": pid, "number": f"KSC/PR-{pid[-5:]}", "entity_id": "ent_ksc", "status": "pending_approval",
+        "id": pid, "number": f"KSC/PR-{pid[-8:]}", "entity_id": "ent_ksc", "status": "pending_approval",
         "approval_status": "pending", "items": [], "total_est_amount": 0, "created_at": now_iso(), "updated_at": now_iso()})
     return pid
 

@@ -43,7 +43,7 @@ async def _retur(db, status: str) -> dict:
     pid = prod.get("id", "p_fx2r")
     sid = f"so_fx2r_{uuid.uuid4().hex[:6]}"
     await db.sales_orders.insert_one({
-        "id": sid, "number": f"SO-FX2R-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": cust.get("id", "c"),
+        "id": sid, "number": f"SO-FX2R-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cust.get("id", "c"),
         "customer_name": "Toko R", "status": "shipped", "order_type": "regular", "grand_total": 7765237.0,
         "total_amount": 6995709.0, "ppn_amount": 769528.0, "created_at": "2026-11-01T00:00:00+00:00",
         "items": [{"product_id": pid, "product_name": "K", "quantity": 63, "unit": prod.get("base_unit") or "yard",
@@ -52,7 +52,7 @@ async def _retur(db, status: str) -> dict:
     await db.credit_notes.insert_one({"id": cn, "number": f"NK-FX2R-{cn[-6:]}", "gross_amount": 3331290.0,
                                       "entity_id": KSC})
     rid = f"sr_fx2r_{uuid.uuid4().hex[:6]}"
-    doc = {"id": rid, "number": f"RJ-FX2R-{uuid.uuid4().hex[:4]}", "order_id": sid, "order_number": "SO-FX2R",
+    doc = {"id": rid, "number": f"RJ-FX2R-{uuid.uuid4().hex[:12]}", "order_id": sid, "order_number": "SO-FX2R",
            "entity_id": KSC, "customer_id": cust.get("id", "c"), "customer_name": "Toko R", "status": status,
            "return_type": "penggantian", "total_refund": 3331290.0, "credit_note_amount": 3331290.0,
            "created_at": "2026-11-29T05:00:00+00:00", "created_by": "x",

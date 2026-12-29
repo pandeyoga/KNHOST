@@ -132,7 +132,7 @@ async def test_po_gabungan_dikurangi_membuka_permintaan_terakhir(klien, kepala_a
     """Satu PO untuk dua PR barang yang sama: jumlah yang tersisa dilayani berurutan."""
     from pembantu_g1h import KSC
     a = await _pr_biasa(db, d, 50)
-    b = {**a, "id": uid("pr"), "number": f"KSC/PR-{uid('n')[-5:]}"}
+    b = {**a, "id": uid("pr"), "number": f"KSC/PR-{uid('n')[-8:]}"}
     await db.purchase_requisitions.insert_one(dict(b))
     assert b["entity_id"] == KSC
     r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin,

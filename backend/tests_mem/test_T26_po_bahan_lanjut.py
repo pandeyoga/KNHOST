@@ -24,7 +24,7 @@ async def _baru(klien, h, db, d, **isi):  # noqa: F811
 
 
 async def _po_lama(db, d, harga, *, unit="yard", qty=100, base=None, status="pending", pt=KSC, hari="2026-12-01", sup=None, **lain):  # noqa: F811
-    p = {"id": uid("po"), "po_number": f"KSC/PO-{uid('n')[-4:]}", "entity_id": pt, "supplier_id": sup or d["sup"], "supplier_name": "Pemasok Bahan", "status": status,
+    p = {"id": uid("po"), "po_number": f"KSC/PO-{uid('n')[-8:]}", "entity_id": pt, "supplier_id": sup or d["sup"], "supplier_name": "Pemasok Bahan", "status": status,
          "created_at": f"{hari}T00:00:00+00:00", "items": [{"line_id": uid("l"), "product_id": d["m"], "sku": "X", "quantity": qty, "unit": unit, "quantity_base": base or qty, "price": harga}],
          "total_amount": harga * qty, **lain}
     await db.purchase_orders.insert_one(dict(p))

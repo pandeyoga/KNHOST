@@ -144,7 +144,7 @@ async def _lpj(db, sid, status, nilai=400_000):
     await db.cash_advances.insert_one({"id": ca, "number": f"PD-{sid}", "entity_id": KSC, "status": "disbursed",
                                        "total_amount": nilai, "created_at": HARI})
     await db.cash_advance_settlements.insert_one({
-        "id": sid, "number": f"STL-{sid[-4:]}", "entity_id": KSC, "cash_advance_id": ca, "cash_advance_number": f"PD-{sid}",
+        "id": sid, "number": f"STL-{sid[-8:]}", "entity_id": KSC, "cash_advance_id": ca, "cash_advance_number": f"PD-{sid}",
         "status": status, "category_totals": {KATEGORI: float(nilai)}, "total_pengeluaran": float(nilai),
         "total_pettycash": float(nilai), "expense_lines": [{"category": KATEGORI, "amount": float(nilai)}],
         "created_by": "Staf Uji", "created_by_id": "usr_staf_pk39", "created_at": f"{HARI}T02:00:00+00:00"})

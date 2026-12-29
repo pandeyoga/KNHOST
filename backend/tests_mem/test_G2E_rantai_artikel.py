@@ -503,7 +503,7 @@ async def test_G2E_T3_U10_realisasi_pr_membawa_izin_dan_alasan(klien, kepala_adm
     assert r.status_code == 200, r.text
     await atur(MODE, "block")
     pr = uid("pr")
-    await db.purchase_requisitions.insert_one({"id": pr, "number": f"KSC/PR-{pr[-4:]}", "entity_id": KSC,
+    await db.purchase_requisitions.insert_one({"id": pr, "number": f"KSC/PR-{pr[-8:]}", "entity_id": KSC,
                                                "warehouse_id": dunia["wh"], "status": "approved",
                                                "items": [{"line_no": 1, "product_id": v, "quantity": 95,
                                                           "unit": "yard", "fulfillment_mode": "makloon"},

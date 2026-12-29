@@ -52,7 +52,7 @@ async def _spk_klaim(db, *, ap_mode, bill_status, action="potong_bon", amount=1_
     """Fixture: SPK satu langkah diterima, dua roll hasil 100 yd @ Rp 30.000. Roll A masih di gudang, roll B sudah
     terkirim ke pelanggan. Tagihan jasa 2.000.000 (status sesuai mode). Klaim menunggu persetujuan."""
     mko, bill, ra, rb = uid("mko"), uid("vb"), uid("rollA"), uid("rollB")
-    await db.vendor_bills.insert_one({"id": bill, "bill_number": f"VBM-{bill[-4:]}", "bill_type": "makloon_service",
+    await db.vendor_bills.insert_one({"id": bill, "bill_number": f"VBM-{bill[-8:]}", "bill_type": "makloon_service",
                                       "entity_id": KSC, "status": bill_status, "ap_mode": ap_mode,
                                       "net_amount": 2_000_000.0, "grand_total": 2_000_000.0, "ppn_amount": 0.0,
                                       "amount_paid": 0.0, "makloon_order_id": mko, "step_seq": 1})

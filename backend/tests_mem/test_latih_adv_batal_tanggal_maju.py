@@ -42,7 +42,7 @@ async def dunia(db):
 
 async def _pesanan(db, cus, total) -> dict:
     from services import gl_service as gl
-    so = {"id": _id("so"), "number": f"SO-ADV-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": cus,
+    so = {"id": _id("so"), "number": f"SO-ADV-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cus,
           "customer_name": "Toko Uji Maju", "status": "shipped", "grand_total": float(total), "payments": [],
           "paid_total": 0.0, "payment_status": "unpaid", "payment_term_code": "NET30", "items": [],
           "created_at": now_iso()}

@@ -48,9 +48,9 @@ async def warna(db, d: Dict[str, Any], *, mitra: str = "", tarif: float = 9000, 
     mitra = mitra or d["a"]
     await db.products.insert_one({**_kain(v, "finished", d["tpl"]), "base_fabric_template_id": d["tplm"]})
     await db.supplier_contracts.insert_one({
-        "id": k, "contract_number": f"KSC/SCT-{k[-6:]}", "contract_type": "makloon", "partner_kind": "makloon",
+        "id": k, "contract_number": f"KSC/SCT-{k[-8:]}", "contract_type": "makloon", "partner_kind": "makloon",
         "partner_id": mitra, "process_type": "celup", "product_id": v, "tariff_basis": dasar, "tariff_rate": tarif,
-        "tariff_qty_source": "output", "sample_ref": f"KSC/SMP-{k[-6:]}", "status": "active", "entity_id": KSC,
+        "tariff_qty_source": "output", "sample_ref": f"KSC/SMP-{k[-8:]}", "status": "active", "entity_id": KSC,
         "created_at": now_iso()})
     await prs.ensure_rnd_makloon_route(v, mitra, k, "celup", KSC, "Uji", {"id": "smp", "number": "KSC/SMP-UJI"})
     return {"v": v, "k": k, "mitra": mitra, "tarif": tarif}
@@ -62,12 +62,12 @@ async def pesanan(db, d: Dict[str, Any], w: Dict[str, Any], *, qty: float = 100,
     """Pesanan khusus satu barang; sample-nya sudah diputus untuk warna `w`, harga sudah dikunci."""
     od, it, smp = uid("sord"), uid("soi"), uid("smp")
     await db.md_samples.insert_one({
-        "id": smp, "number": f"KSC/SMP-{smp[-6:]}", "special_order_id": od, "special_order_item_id": it,
+        "id": smp, "number": f"KSC/SMP-{smp[-8:]}", "special_order_id": od, "special_order_item_id": it,
         "status": "decided", "entity_id": KSC, "sample_types": ["labdip"], "unit": unit, "created_at": now_iso(),
         "decision": {"supplier_id": w["mitra"], "supplier_name": "Pencelup", "partner_kind": "makloon",
                      "process_type": "celup", "price": w["tarif"], "contract_id": w["k"], "contract_number": "SCT",
                      "product_id": w["v"], "product_sku": "SKU"}})
-    doc = {"id": od, "number": f"KSC/SORD-{od[-6:]}", "entity_id": KSC, "customer_id": d["cust"],
+    doc = {"id": od, "number": f"KSC/SORD-{od[-8:]}", "entity_id": KSC, "customer_id": d["cust"],
            "customer_name": "Toko Uji G1-H", "title": "Pesanan uji", "status": status, "request_types": ["labdip"],
            "sample_ids": [smp], "customer_decision": "acc", "procurement_warehouse_id": d["wh"],
            "expected_delivery": "2027-01-31", "linked_product_id": w["v"], "linked_sales_order_id": so,

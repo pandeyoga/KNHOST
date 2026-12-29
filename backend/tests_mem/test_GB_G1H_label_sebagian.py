@@ -20,7 +20,7 @@ async def pesanan(db):
     plg = uid("cust")
     isi = [("in_production", None), ("in_production", SEBAGIAN), ("ready", None), ("ready", SEBAGIAN), ("ready", SEBAGIAN),
            ("shipped", None), ("cancelled", SEBAGIAN), ("confirmed", None)]
-    ods = [{"id": uid("od"), "number": f"SORD-{uid('x')[-5:]}", "entity_id": KSC, "status": st, "customer_id": plg, "customer_name": "Toko Sebagian",
+    ods = [{"id": uid("od"), "number": f"SORD-{uid('x')[-8:]}", "entity_id": KSC, "status": st, "customer_id": plg, "customer_name": "Toko Sebagian",
             "title": "Uji", "items": [], "custom_item": {"description": "Kain", "quantity": 1, "unit": "yard"}, "total_amount": 1000.0,
             "status_history": [], "created_at": now_iso(), "origin": "redesign" if i == 0 else "special_order",
             **({"shipping_progress": sp} if sp else {})} for i, (st, sp) in enumerate(isi)]

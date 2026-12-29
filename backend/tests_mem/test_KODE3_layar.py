@@ -123,7 +123,7 @@ async def test_kunci_kode_pt_di_rincian_pt(klien, kepala_admin, db):
 
 async def _spec(db, **kw):
     sid = f"spec_k3_{uuid.uuid4().hex[:8]}"
-    doc = {"id": sid, "number": f"KSC/SPEC-K3-{sid[-4:]}", "entity_id": KSC, "title": "Kain R&D K3", "status": "review",
+    doc = {"id": sid, "number": f"KSC/SPEC-K3-{sid[-8:]}", "entity_id": KSC, "title": "Kain R&D K3", "status": "review",
            "lifecycle": "konsep", "category": "K3 RnD", "base_unit": "meter", "sku_hint": "", "line_code": "",
            "target": {"stage": "finished", "fabric_type": "woven", "gramasi": 120, "lebar": 150, "grade": ""},
            "product_id": "", "sample_ids": [], "template_id": "", "target_product_id": "", "variant_attrs": {},

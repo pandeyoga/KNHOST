@@ -48,7 +48,7 @@ def peserta(sup: str, nama: str = PEMASOK) -> Dict[str, Any]:
 
 async def tulis_sample(db, d, status: str = "in_progress", **isi) -> str:
     smp = uid("smp")
-    dok = {"id": smp, "number": f"KSC/SMP-{smp[-6:]}", "title": "Sample penanda", "entity_id": KSC, "status": status,
+    dok = {"id": smp, "number": f"KSC/SMP-{smp[-8:]}", "title": "Sample penanda", "entity_id": KSC, "status": status,
            "sample_types": ["labdip"], "spec_id": d["spec"], "spec_number": "KSC/SPEC-G6A", "unit": "yard", "design_id": d["desain"],
            "color_target": {"color_id": d["warna"], "name": "Biru", "hex": "#1F4E99"}, "customer_id": d["cus"]["id"],
            "special_order_id": d["od"], "target_date": hari(5), "purpose": "new_development", "cost_total": 913713,
@@ -74,7 +74,7 @@ async def _pesanan(db, d) -> Dict[str, Any]:
 
 async def _spesifikasi(db, d, **isi) -> str:
     sid = uid("spec")
-    await db.md_specs.insert_one({"id": sid, "number": f"KSC/SPEC-{sid[-6:]}", "status": "approved", "entity_id": KSC, "base_unit": "yard",
+    await db.md_specs.insert_one({"id": sid, "number": f"KSC/SPEC-{sid[-8:]}", "status": "approved", "entity_id": KSC, "base_unit": "yard",
                                   "title": "Spesifikasi penanda", "target": {"fabric_type": "woven", "gramasi": 150, "lebar": 1.5, "stage": "finished"},
                                   "timeline": [], "color_target": {"color_id": d["warna"], "name": "Biru"}, "design_id": d["desain"],
                                   "created_at": now_iso(), **isi})

@@ -30,7 +30,8 @@ KELAS BUG YANG DICEGAH (semuanya SENYAP — tidak ada layar merah)
 YANG DIPERIKSA
 --------------
 STATIK  (tanpa basis data)
-  S1. Keempat penulis `purchase_orders` men-spread `PO_BOARD_EMPTY`.
+  S1. Penulis `purchase_orders` memuat `PO_BOARD_EMPTY`: sendiri, atau lewat penyusun bersama (`po_susun.rakit`, PP-07), yang juga
+      diperiksa.
   S2. `po_board_service` masih MENOLAK tahap turunan (`DERIVED_STAGES` dipakai di
       `set_stage`, bukan cuma didefinisikan) & `inspect` masih terdaftar turunan.
   S3. Bagian tahap di jendela PO (`features/admin/po/POTahap.jsx`; dulu PoBoardView) ada dan **menonaktifkan**
@@ -52,6 +53,7 @@ Usage:
 """
 from __future__ import annotations
 
+import ast
 import asyncio
 import os
 import re
@@ -90,12 +92,33 @@ STATUSES = ("pending", "in_progress", "done")
 # ═══════════════════════════════════════════════════════════════════════════
 # STATIK
 # ═══════════════════════════════════════════════════════════════════════════
+PENYUSUN = "services/po_susun.py"
+
+
+def _memuat_papan(pohon: ast.AST) -> bool:
+    """`{**PO_BOARD_EMPTY, …}` di dalam sebuah dict (bukan hanya disebut atau diimpor)."""
+    return any(isinstance(n, ast.Dict) and any(k is None and "PO_BOARD_EMPTY" in (getattr(v, "id", ""), getattr(v, "attr", ""))
+                                               for k, v in zip(n.keys, n.values)) for n in ast.walk(pohon))
+
+
+def penyusun_berpapan(sumber: str) -> bool:
+    f = next((n for n in ast.walk(ast.parse(sumber)) if isinstance(n, ast.AsyncFunctionDef) and n.name == "rakit"), None)
+    return f is not None and _memuat_papan(f)
+
+
+def lewat_penyusun(sumber: str) -> bool:
+    return any(isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "rakit" for n in ast.walk(ast.parse(sumber)))
+
+
 def check_board_field(sources: Dict[str, str]) -> List[str]:
-    """S1 — penulis PO wajib men-spread `PO_BOARD_EMPTY`."""
+    """S1 — penulis PO memuat `PO_BOARD_EMPTY`, sendiri atau lewat `po_susun.rakit`."""
     out: List[str] = []
     writers = sorted(rel for rel, text in sources.items() if INSERT_RE.search(text))
+    bersama = penyusun_berpapan(sources.get(PENYUSUN) or "")
+    if not bersama and any(lewat_penyusun(sources[rel]) for rel in writers):
+        out.append(f"{PENYUSUN} `rakit` tidak memuat `PO_BOARD_EMPTY` → semua PO baru lahir tanpa field papan `stage_progress`.")
     for rel in writers:
-        if "PO_BOARD_EMPTY" not in sources[rel]:
+        if not _memuat_papan(ast.parse(sources[rel])) and not lewat_penyusun(sources[rel]):
             out.append(
                 f"{rel} menyisipkan dokumen `purchase_orders` TANPA "
                 "`po_board_service.PO_BOARD_EMPTY` → PO baru lahir tanpa field papan "
@@ -256,6 +279,13 @@ def self_test() -> int:  # noqa: C901 — daftar kasus memang panjang & linear
     bad["services/rfq_service.py"] = "await db.purchase_orders.insert_one({'id': 1})\n"
     case("S1 satu pintu lupa field papan → MERAH",
          len([v for v in check_board_field(bad) if "TANPA" in v]) == 1)
+    susun = "async def rakit(b):\n    return {**PO_BOARD_EMPTY, 'items': b}\n"
+    lewat = {**OK_SRC, "services/rfq_service.py": "po = po_susun.rakit([])\nawait db.purchase_orders.insert_one(dict(po))\n"}
+    case("S1 lewat penyusun yang memuat papan → bersih", check_board_field({**lewat, PENYUSUN: susun}) == [])
+    case("S1 penyusun berhenti memuat papan → MERAH",
+         len(check_board_field({**lewat, PENYUSUN: "async def rakit(b):\n    # PO_BOARD_EMPTY\n    return {'items': b}\n"})) == 1)
+    case("S1 papan hanya diimpor, tidak dimuat → MERAH", len(check_board_field(
+        {**OK_SRC, "services/rfq_service.py": "from services.po_board_service import PO_BOARD_EMPTY\nawait db.purchase_orders.insert_one({'id': 1})\n"})) == 1)
     case("S1 pintu yang HILANG dari kode → MERAH (gate kedaluwarsa berisik)",
          any("kedaluwarsa" in v for v in check_board_field(
              {k: v for k, v in list(OK_SRC.items())[:3]})))
@@ -355,7 +385,7 @@ def main() -> int:
                   "tanda tahap ber-jejak)")
 
     sources: Dict[str, str] = {}
-    for rel in PO_WRITERS + (SERVICE_REL,):
+    for rel in PO_WRITERS + (SERVICE_REL, PENYUSUN):
         path = BE / rel
         if path.exists():
             sources[rel] = path.read_text(encoding="utf-8")

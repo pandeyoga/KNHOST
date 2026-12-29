@@ -80,7 +80,7 @@ async def _induk(klien, hdr, kategori, *, axes=None, supplier_id=SUP_ABC, genera
 
 async def _spec(db, **kw):
     sid = f"spec_k2_{uuid.uuid4().hex[:8]}"
-    doc = {"id": sid, "number": f"KSC/SPEC-K2-{sid[-4:]}", "entity_id": KSC, "title": "Kain R&D K2", "status": "review",
+    doc = {"id": sid, "number": f"KSC/SPEC-K2-{sid[-8:]}", "entity_id": KSC, "title": "Kain R&D K2", "status": "review",
            "lifecycle": "konsep", "category": "K2 RnD", "base_unit": "meter", "sku_hint": "RND-HINT-K2",
            "sample_type_hint": "labdip", "line_code": "",
            "target": {"stage": "finished", "fabric_type": "woven", "gramasi": 120, "lebar": 150, "grade": ""},
@@ -270,7 +270,7 @@ async def _so_cetak(db, sales_id="", items=None):
                        "quantity": 10, "unit": "meter", "price": 1000, "line_total": 10000},
                       {"product_id": "prod_k2_pdf_lama", "sku": LAMA, "product_name": "Kain Cetak Lama K2",
                        "quantity": 5, "unit": "meter", "price": 1000, "line_total": 5000}]
-    await db.sales_orders.insert_one({"id": oid, "number": f"KSC/SO-K2-{oid[-4:]}", "entity_id": KSC,
+    await db.sales_orders.insert_one({"id": oid, "number": f"KSC/SO-K2-{oid[-8:]}", "entity_id": KSC,
                                       "customer_name": "Toko Cetak K2", "status": "approved", "sales_id": sales_id,
                                       "grand_total": 15000.0, "total_amount": 15000.0, "items": items,
                                       "created_at": now_iso()})

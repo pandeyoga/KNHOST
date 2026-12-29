@@ -56,7 +56,7 @@ async def _pesanan(klien, db, siap, total: float = 1_000_000, bayar: float = 0.0
     """Pesanan `confirmed` (sudah disetujui) + satu roll pesanannya berstatus `roll` — bawaan `committed`: semua jalur
     persetujuan pesanan meng-commit roll (`advance_so_if_all_approved`, `so_approvals`, `so_lifecycle_service`, dst.),
     jadi itulah keadaan pesanan disetujui biasa yang BELUM disiapkan gudang (C1 tinjauan akhir, R27)."""
-    so = {"id": _id("so"), "number": f"SO-BTP2-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": siap["P"],
+    so = {"id": _id("so"), "number": f"SO-BTP2-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": siap["P"],
           "customer_name": "Uji BTP2 · Toko Kain", "status": "confirmed", "grand_total": float(total),
           "ppn_amount": 0.0, "payments": [], "paid_total": 0, "payment_status": "unpaid", "payment_term_code": "CBD",
           "items": [], "sales_id": siap["sales"]["id"], "sales_name": siap["sales"]["name"],

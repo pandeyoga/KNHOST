@@ -19,7 +19,7 @@ def url(mko, akhir=""):
 
 
 async def ajukan(klien, h, mko, net=2_100_000, **lain):
-    return await klien.post(url(mko), headers=h, json={"supplier_invoice_no": f"INV-{mko[-5:]}", "net_amount": net,
+    return await klien.post(url(mko), headers=h, json={"supplier_invoice_no": f"INV-{mko[-8:]}", "net_amount": net,
                                                        "ppn_amount": 0, **lain})
 
 
@@ -283,7 +283,7 @@ async def test_G6B_T3_U15_baris_papan_menaut_ke_order_makloon(klien, orang, db):
     mko, bill, *_ = await spk(db)
     assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
     biasa = f"vb_g6bt3u15_{mko[-6:]}"
-    await db.vendor_bills.insert_one({"id": biasa, "bill_number": f"VB-U15-{mko[-4:]}", "status": "pending_approval",
+    await db.vendor_bills.insert_one({"id": biasa, "bill_number": f"VB-U15-{mko[-8:]}", "status": "pending_approval",
                                       "bill_type": "purchase", "entity_id": KSC, "supplier_name": "Pemasok U15",
                                       "grand_total": 1_000.0, "created_at": "2026-11-30T00:00:00+00:00"})
     nomor = (await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "mko_number": 1}))["mko_number"]

@@ -39,7 +39,7 @@ async def siap(klien, db, kepala_admin):
 
 
 async def _pesanan(db, siap, total: float) -> dict:
-    so = {"id": _id("so"), "number": f"SO-LATIH-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": siap["P"],
+    so = {"id": _id("so"), "number": f"SO-LATIH-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": siap["P"],
           "customer_name": "Latihan Uji · Toko Kain", "status": "confirmed", "grand_total": float(total), "payments": [],
           "paid_total": 0, "payment_status": "unpaid", "payment_term_code": "NET30", "created_at": now_iso()}
     await db.sales_orders.insert_one(dict(so))

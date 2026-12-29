@@ -58,7 +58,7 @@ async def orang(akun, sesi, db):
 
 # ── PO (U2, U4) ──────────────────────────────────────────────────────────────────────────────────────────────────
 async def _po(db, ent, pembuat, total=1000000):
-    po = {"id": _id("po"), "po_number": f"PO-KFT6-{uuid.uuid4().hex[:5]}", "entity_id": ent,
+    po = {"id": _id("po"), "po_number": f"PO-KFT6-{uuid.uuid4().hex[:12]}", "entity_id": ent,
           "status": "waiting_approval", "approval_status": "pending", "required_approval_role": "manager",
           "approval_chain": [{"level": 1, "label": "Manager", "required_role": "manager", "status": "pending",
                               "approved_by": "", "approved_by_id": "", "approved_at": ""}],
@@ -102,7 +102,7 @@ async def test_U04_admin_sendiri_dicatat_lalu_dimatikan(klien, db, orang):
 
 # ── Uang muka (U3) ─────────────────────────────────────────────────────────────────────────────────────────────
 async def _uang_muka(db, pemohon, total):
-    doc = {"id": _id("ca"), "number": f"PD-KFT6-{uuid.uuid4().hex[:5]}", "entity_id": "ent_ksc",
+    doc = {"id": _id("ca"), "number": f"PD-KFT6-{uuid.uuid4().hex[:12]}", "entity_id": "ent_ksc",
            "status": "pending_atasan", "lines": [], "total_amount": total, "approvals": [],
            "created_by": pemohon["name"], "created_by_id": pemohon["id"], "created_at": now_iso()}
     await db.cash_advances.insert_one(dict(doc))
@@ -129,7 +129,7 @@ async def _retur_dengan_pengecualian(db, pengaju):
     exc = {"id": _id("rex"), "kind": "window", "label": "Batas waktu", "reason": "uji", "attachment_ids": [],
            "status": "pending", "requested_by": pengaju["name"], "requested_by_id": pengaju["id"],
            "requested_at": now_iso()}
-    ret = {"id": _id("sr"), "number": f"RJ-KFT6-{uuid.uuid4().hex[:5]}", "entity_id": "ent_ksc",
+    ret = {"id": _id("sr"), "number": f"RJ-KFT6-{uuid.uuid4().hex[:12]}", "entity_id": "ent_ksc",
            "status": "pending_approval", "items": [], "exceptions": [exc], "created_at": now_iso()}
     await db.sales_returns.insert_one(dict(ret))
     return ret, exc

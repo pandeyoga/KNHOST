@@ -116,7 +116,7 @@ async def test_G3C_FX4_U4_kwitansi_variance_due_now_dan_takaran(klien, db, kepal
     h = await sesi(u, entitas=KSC)
     sid = f"so_fx4_{uuid.uuid4().hex[:6]}"
     await db.sales_orders.insert_one({
-        "id": sid, "number": f"SO-FX4-{sid[-4:]}", "entity_id": KSC, "customer_id": cid,
+        "id": sid, "number": f"SO-FX4-{sid[-8:]}", "entity_id": KSC, "customer_id": cid,
         "customer_name": cust.get("name") or "Toko FX4", "status": "approved", "order_type": "regular",
         "payment_status": "partial", "grand_total": 7773119.0, "paid_total": 3331117.0,
         "payments": [{"amount": 3331117.0}], "payment_term_code": "NET30", "created_at": "2026-09-20T05:00:00+00:00",
@@ -131,7 +131,7 @@ async def test_G3C_FX4_U4_kwitansi_variance_due_now_dan_takaran(klien, db, kepal
     assert mine[0]["due_now"] == MASK
     arid = f"ar_fx4_{uuid.uuid4().hex[:6]}"
     await db.ar_receipts.insert_one({
-        "id": arid, "number": f"KW-FX4-{arid[-4:]}", "entity_id": KSC, "customer_id": cid, "customer_name": "Toko FX4",
+        "id": arid, "number": f"KW-FX4-{arid[-8:]}", "entity_id": KSC, "customer_id": cid, "customer_name": "Toko FX4",
         "amount": 7773119.0, "status": "posted", "method": "transfer", "receipt_date": "2026-11-29",
         "allocations": [{"order_id": sid, "order_number": "SO-FX4", "amount": 4442002.0}],
         "variance": {"expected": 4442002.0, "funds": 7773119.0, "capacity": 4442002.0, "boundary": 4442002.0,

@@ -82,7 +82,7 @@ async def _kirim_sebagian(klien, db, siap, monkeypatch, *, qty: float = 100.0, k
     pr = await config_service.compute_order_pricing(items, entity_id=KSC, ppn_mode_override=ppn_mode)
     sisa = round(base - kirim - backorder, 2)
     a1, a2 = _id("alc"), _id("alc")
-    so = {"id": _id("so"), "number": f"SO-BTP4-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": cus,
+    so = {"id": _id("so"), "number": f"SO-BTP4-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cus,
           "customer_name": "Uji BTP4 · Toko Kain", "status": "confirmed", "payment_term_code": termin,
           "allocations": [{"id": a1, "product_id": siap["pid"], "warehouse_id": siap["wid"], "quantity": round(kirim + sisa, 2)}]
           if satu_tugas else [{"id": a1, "product_id": siap["pid"], "warehouse_id": siap["wid"], "quantity": kirim},
@@ -545,7 +545,7 @@ async def test_BTP4_tolak_status_bukan_terkirim_sebagian(klien, db, siap):
     pr = await config_service.compute_order_pricing(
         [{"product_id": siap["pid"], "product_name": "Kain Uji BTP4", "quantity": 10, "base_quantity": 10,
           "unit": "meter", "price": HARGA}], entity_id=KSC)
-    so = {"id": _id("so"), "number": f"SO-BTP4-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": _id("cus"),
+    so = {"id": _id("so"), "number": f"SO-BTP4-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": _id("cus"),
           "customer_name": "Uji BTP4", "status": "confirmed", "payment_term_code": "NET30", "payments": [],
           "paid_total": 0.0, "payment_status": "unpaid", "sales_id": siap["sales"]["id"], "created_at": now_iso(),
           **pr}

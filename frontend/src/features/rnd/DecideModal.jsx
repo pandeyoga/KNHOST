@@ -16,6 +16,9 @@ import { sampleRequiredTests } from "./rndApi";
 import KodeSkuAcc, { TEGAS_KOSONG, belumTegas, modeSkuAcc, perluSkuAcc, skuKirimAcc } from "./KodeSkuAcc";
 import DecimalInput from "../../components/DecimalInput";
 import { tampilAngka } from "../../utils/decimalInput";
+import useDomainEnums from "../../hooks/useDomainEnums";
+import useUomConversions from "../../hooks/useUomConversions";
+import { uomSelectOptions } from "../../utils/uomCatalog";
 
 export default function DecideModal({ sample, reasons, onClose, onConfirm, busy, error = "", canApproveSpec = true, specApprovers = "" }) {
   const accBySupplier = {};
@@ -33,6 +36,11 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
   const [price, setPrice] = useState("");
   const [supplierSku, setSupplierSku] = useState("");
   const [supplierUom, setSupplierUom] = useState(sample.unit || "");
+  // Satuan dari master satuan, sebatas yang diterima kontrak sebagai dasar harga (`tariff_basis`, aturan yang sama di server); satuan barangnya sendiri selalu ada.
+  useUomConversions();
+  const { items: enumDomain } = useDomainEnums();
+  const dasarHarga = new Set([sample.unit, ...enumDomain("tariff_basis").map((v) => v.value)].filter(Boolean).map((v) => v.toLowerCase()));
+  const satuanHarga = uomSelectOptions({ extra: [sample.unit] }).filter((o) => dasarHarga.has(o.value));
   const [moq, setMoq] = useState("");
   const [lead, setLead] = useState("");
   const [note, setNote] = useState("");
@@ -133,7 +141,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
                 <MoneyInput className="field" testId="decide-price" value={price} onChange={(v) => setPrice(v)} placeholder="0" />
               </Field>
               <Field label="Satuan pemasok"><KNSelect className="field" data-testid="decide-supplier-uom" value={supplierUom} onValueChange={setSupplierUom} placeholder="Satuan barangnya"
-                options={[...new Set([sample.unit, "yard", "meter", "kg", "roll"].filter(Boolean))].map((u) => ({ value: u, label: u }))} /></Field>
+                options={satuanHarga} /></Field>
               <Field label="Kode barang di pemasok">
                 <input className="field" data-testid="decide-supplier-sku" value={supplierSku} onChange={(e) => setSupplierSku(e.target.value)} placeholder="Boleh kosong" />
               </Field>

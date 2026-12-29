@@ -64,7 +64,7 @@ async def _kiriman(db, d, mko: str, rolls) -> dict:
     from services.goods_receipt_close_service import _post_mko
     gid = uid("grn")
     grn = {"id": gid, "number": f"GRN-{gid[-6:]}", "mko_partial": True, "warehouse_id": d["wh"],
-           "dn": {"number": f"SJ-{gid[-4:]}"}}
+           "dn": {"number": f"SJ-{gid[-8:]}"}}
     lines = [{"role": "output", "counted": {"qty": sum(pj for _, pj in rolls), "makloon_rolls": [
         {"lot": f"LOT-{gid[-6:]}-{i}", "length": pj, "grade": g} for i, (g, pj) in enumerate(rolls)]}}]
     with _filter_larik():

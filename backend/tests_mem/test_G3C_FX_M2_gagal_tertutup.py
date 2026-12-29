@@ -19,7 +19,7 @@ async def test_G3C_FX_M2_U1_galat_penyamaran_tidak_mengirim_badan_asli(klien, db
                                                                        monkeypatch):
     sid = f"so_fxm2_{uuid.uuid4().hex[:6]}"
     await db.sales_orders.insert_one({
-        "id": sid, "number": f"SO-FXM2-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": "c",
+        "id": sid, "number": f"SO-FXM2-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": "c",
         "customer_name": "Toko M2", "status": "approved", "order_type": "regular", "grand_total": 9876543.0,
         "created_at": "2026-11-29T05:00:00+00:00", "items": []})
     rid = await peran_tanpa_acuan({"order": ["view"]}, label="FX M2 tanpa nominal")
@@ -38,7 +38,7 @@ async def test_G3C_FX_M2_U1_galat_penyamaran_tidak_mengirim_badan_asli(klien, db
 async def test_G3C_FX_M2_U2_tanpa_galat_tetap_tersamar(klien, db, peran_tanpa_acuan, akun, sesi):
     sid = f"so_fxm2_{uuid.uuid4().hex[:6]}"
     await db.sales_orders.insert_one({
-        "id": sid, "number": f"SO-FXM2-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": "c",
+        "id": sid, "number": f"SO-FXM2-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": "c",
         "customer_name": "Toko M2", "status": "approved", "order_type": "regular", "grand_total": 9876543.0,
         "created_at": "2026-11-29T05:00:00+00:00", "items": []})
     rid = await peran_tanpa_acuan({"order": ["view"]}, label="FX M2 tanpa nominal b")

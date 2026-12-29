@@ -194,10 +194,10 @@ async def test_PK32_U13_status_lama_dibaca_kosakata_baru(klien, kepala_admin, db
     so = await pesanan(db, dunia, status="shipped")
     a, b = uid("cn"), uid("cn")
     await db.credit_notes.insert_many([
-        {"id": a, "number": f"CN-PK32-LAMA-{a[-4:]}", "kind": "credit_note", "source": "amendment", "status": "offset",
+        {"id": a, "number": f"CN-PK32-LAMA-{a[-8:]}", "kind": "credit_note", "source": "amendment", "status": "offset",
          "order_id": so["id"], "entity_id": KSC, "customer_id": dunia["cus"], "gross_amount": 50_000,
          "debit_note_offset": 50_000, "created_at": now_iso()},
-        {"id": b, "number": f"CN-PK32-LAMA-{b[-4:]}", "status": "posted", "return_id": uid("sr"),
+        {"id": b, "number": f"CN-PK32-LAMA-{b[-8:]}", "status": "posted", "return_id": uid("sr"),
          "order_id": so["id"], "entity_id": KSC, "customer_id": dunia["cus"], "gross_amount": 20_000,
          "settlement": "ar", "created_at": now_iso()}])
     r = await klien.get("/api/credit-notes", headers=kepala_admin, params={"customer_id": dunia["cus"]})
@@ -225,7 +225,7 @@ async def test_PK32_U14_skrip_migrasi_nota_debit_menunggu(db, dunia, capsys):
     await kirim(db, dunia, so, QTY, penutup=True)
     dn = uid("dn")
     await db.credit_notes.insert_one({
-        "id": dn, "number": f"DN-PK32-LAMA-{dn[-4:]}", "kind": "debit_note", "source": "amendment", "status": "issued",
+        "id": dn, "number": f"DN-PK32-LAMA-{dn[-8:]}", "kind": "debit_note", "source": "amendment", "status": "issued",
         "order_id": so["id"], "order_number": so["number"], "customer_id": dunia["cus"], "entity_id": KSC,
         "net_amount": 100_000, "ppn_amount": 0, "gross_amount": 100_000, "direction": "increase",
         "billing_status": "awaiting_billing_rule", "open_amount": 100_000, "reason_label": "Koreksi harga",
@@ -236,7 +236,7 @@ async def test_PK32_U14_skrip_migrasi_nota_debit_menunggu(db, dunia, capsys):
     keluar = capsys.readouterr().out
     with capsys.disabled():   # cetakan untuk laporan (pytest -s)
         print("\n=== CETAKAN SKRIP MIGRASI PK-32 (baca-saja) ===\n" + keluar)
-    assert re.search(rf"Nota debit DN-PK32-LAMA-{dn[-4:]} · pesanan {re.escape(so['number'])} · PT {KSC} · "
+    assert re.search(rf"Nota debit DN-PK32-LAMA-{dn[-8:]} · pesanan {re.escape(so['number'])} · PT {KSC} · "
                      r"open_amount 100\.000", keluar), keluar
     assert "Ringkasan: 1 nota debit menunggu ditagih · total 100.000" in keluar, keluar
     assert (await db.credit_notes.find_one({"id": dn}))["billing_status"] == "awaiting_billing_rule"   # baca-saja

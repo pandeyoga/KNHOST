@@ -60,7 +60,7 @@ async def test_salinan_lama_yang_dikirim_ulang_tidak_ditolak(klien, kepala_admin
 async def test_spesifikasi_memakai_aturan_yang_sama(klien, kepala_admin, db):
     c = await _warna_pustaka(db)
     sid = uid("spec")
-    await db.md_specs.insert_one({"id": sid, "number": f"KSC/SPEC-{sid[-4:]}", "title": "Uji", "status": "draft", "entity_id": KSC, "timeline": [],
+    await db.md_specs.insert_one({"id": sid, "number": f"KSC/SPEC-{sid[-8:]}", "title": "Uji", "status": "draft", "entity_id": KSC, "timeline": [],
                                   "target": {}, "color_target": {"color_id": c["id"], "code": c["code"]}, "created_at": now_iso()})
     r = await klien.patch(f"/api/rnd/specs/{sid}", headers=kepala_admin,
                           json={"color_target": {"color_id": c["id"], "pantone_code": "17-5641 TCX"}})

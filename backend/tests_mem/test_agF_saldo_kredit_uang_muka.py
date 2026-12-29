@@ -49,7 +49,7 @@ async def _pelanggan_dan_pesanan(db, nilai: float, status: str = "confirmed") ->
                                    "payment_profile": {}, "deposit_balance": 0.0, "assigned_sales_id": ""})
     await sc.issue(customer_id=cid, entity_id=KANDA, amount=500_000, ref_type="uji", ref_id=_id("ret"),
                    note="saldo kredit uji")
-    so = {"id": _id("so"), "number": f"SO-AGFSC-{uuid.uuid4().hex[:5]}", "entity_id": KANDA, "customer_id": cid,
+    so = {"id": _id("so"), "number": f"SO-AGFSC-{uuid.uuid4().hex[:12]}", "entity_id": KANDA, "customer_id": cid,
           "customer_name": "Toko Uji Saldo Kredit", "status": status, "grand_total": float(nilai),
           "total_amount": float(nilai), "ppn_amount": 0.0, "payments": [], "paid_total": 0.0,
           "payment_status": "unpaid", "payment_term_code": "NET30", "payment_term_days": 30, "items": [],

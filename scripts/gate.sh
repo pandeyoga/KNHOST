@@ -702,6 +702,7 @@ fi
 
 # numeric_bounds: statik + RUNTIME (login admin + probe POST). WAJIB berurutan &
 # SEBELUM seed — kalau berbarengan dgn seed, user admin sedang dihapus/ditulis.
+run_gate "guard:numeric_bounds SELF-TEST (bukti-merah tanda minus-sah)" "python scripts/guardrails/verify_numeric_bounds.py --self-test"
 run_gate "guard:numeric_bounds (INV-NUM-01, statik+runtime)" "python scripts/guardrails/verify_numeric_bounds.py"
 
 if [ "$MODE" = "quick" ]; then

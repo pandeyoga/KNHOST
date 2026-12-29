@@ -41,7 +41,7 @@ async def siap(klien, db, kepala_admin, akun, sesi):
 
 
 async def _pesanan(klien, db, siap, bayar: float = 0.0, **lain) -> dict:
-    so = {"id": _id("so"), "number": f"SO-BTP3-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": siap["P"],
+    so = {"id": _id("so"), "number": f"SO-BTP3-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": siap["P"],
           "customer_name": "Uji BTP3 · Toko Kain", "status": "confirmed", "grand_total": 1_000_000.0,
           "ppn_amount": 0.0, "payments": [], "paid_total": 0, "payment_status": "unpaid", "payment_term_code": "CBD",
           "items": [], "sales_id": siap["sales"]["id"], "sales_name": siap["sales"]["name"], "created_at": now_iso()}
@@ -56,7 +56,7 @@ async def _pesanan(klien, db, siap, bayar: float = 0.0, **lain) -> dict:
 
 
 async def _tugas(db, so, status: str = "created", **lain) -> dict:
-    t = {"id": _id("wt"), "number": f"WT-{uuid.uuid4().hex[:5]}", "flow_type": "outbound",
+    t = {"id": _id("wt"), "number": f"WT-{uuid.uuid4().hex[:12]}", "flow_type": "outbound",
          "source_type": "sales_order", "order_id": so["id"], "order_number": so["number"], "entity_id": KSC,
          "status": status, "quantity": 10.0, "picked_qty": 0.0, "shipped_qty": 0.0, "product_id": _id("prd"),
          "warehouse_id": _id("wh"), "stages": ["created", "picking", "packing", "staging", "dispatched"],

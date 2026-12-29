@@ -23,7 +23,7 @@ def _id(awal: str) -> str:
 
 
 async def _pesanan(db, entity_id: str) -> str:
-    so = {"id": _id("so"), "number": f"SO-MJG2-{uuid.uuid4().hex[:5]}", "entity_id": entity_id, "customer_id": _id("cus"),
+    so = {"id": _id("so"), "number": f"SO-MJG2-{uuid.uuid4().hex[:12]}", "entity_id": entity_id, "customer_id": _id("cus"),
           "customer_name": "Toko Pratinjau", "status": "confirmed", "grand_total": 277_500.0, "total_amount": 250_000.0,
           "ppn_amount": 27_500.0, "payments": [], "paid_total": 0.0, "payment_status": "unpaid",
           "items": [{"product_id": _id("p"), "product_name": "Katun A", "sku": "KA-01", "quantity": 10.0,

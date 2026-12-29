@@ -21,7 +21,7 @@ def uid(awalan: str) -> str:
 
 async def spk(db, *, step_status="received", claim=None):
     mko, bill = uid("mko"), uid("bill")
-    await db.vendor_bills.insert_one({"id": bill, "bill_number": f"KSC/SVB-{bill[-4:]}", "entity_id": KSC,
+    await db.vendor_bills.insert_one({"id": bill, "bill_number": f"KSC/SVB-{bill[-8:]}", "entity_id": KSC,
                                       "status": "posted", "grand_total": 500_000.0, "net_amount": 500_000.0,
                                       "amount_paid": 0.0, "created_at": now_iso()})
     step = {"seq": 1, "status": step_status, "process_type": "celup", "stage_label": "Celup", "makloon_id": "mk_x",

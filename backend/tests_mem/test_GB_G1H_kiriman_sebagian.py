@@ -11,7 +11,7 @@ pytestmark = pytest.mark.anyio
 
 
 async def _od(db, status="ready", so_id=None):
-    od = {"id": uid("od"), "number": f"SORD-{uid('x')[-5:]}", "entity_id": KSC, "status": status, "customer_name": "Uji",
+    od = {"id": uid("od"), "number": f"SORD-{uid('x')[-8:]}", "entity_id": KSC, "status": status, "customer_name": "Uji",
           "linked_sales_order_id": so_id or uid("so"), "items": [], "status_history": [], "created_at": now_iso()}
     await db.special_orders.insert_one(dict(od))
     return od

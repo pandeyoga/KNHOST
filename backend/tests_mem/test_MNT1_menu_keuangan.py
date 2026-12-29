@@ -104,7 +104,7 @@ async def test_MNT1_U13_finance_melihat_hutang_dan_mencairkan_uang_muka(klien, d
         r = await klien.get(ep, headers=h)
         assert r.status_code == 200, (ep, r.status_code, r.text)
     # Fixture: PD berstatus disetujui di PT akun itu (disisipkan langsung).
-    ca = {"id": f"ca_mnt1_{uuid.uuid4().hex[:6]}", "number": f"PD-MNT1-{uuid.uuid4().hex[:5]}", "entity_id": "ent_ksc",
+    ca = {"id": f"ca_mnt1_{uuid.uuid4().hex[:6]}", "number": f"PD-MNT1-{uuid.uuid4().hex[:12]}", "entity_id": "ent_ksc",
           "status": "approved", "lines": [{"description": "bensin", "amount": 150000}], "total_amount": 150000,
           "approvals": [], "kegiatan": "uji MN-T1", "created_by": keu["name"], "created_by_id": keu["id"],
           "created_at": now_iso()}

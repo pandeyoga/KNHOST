@@ -49,7 +49,7 @@ async def dok(db, aplikasi):
     for kas, rt, rid in ((d["kas_bill"], "vendor_bill", d["bill"]), (d["kas_adv"], "ap_advance", d["bill"]),
                          (d["kas_cb"], "contra_bon", d["cb"]), (d["kas_fc"], "finance_case", d["fc"]),
                          (d["kas_rc"], "ar_receipt", d["rc"])):
-        await db.cash_transactions.insert_one({"id": kas, "number": f"KAS-{kas[-4:]}", "ref_type": rt, "ref_id": rid,
+        await db.cash_transactions.insert_one({"id": kas, "number": f"KAS-{kas[-8:]}", "ref_type": rt, "ref_id": rid,
                                                "entity_id": "ent_ksc"})
     await db.sales_orders.insert_one({"id": d["so"], "number": "SO-G5A3-1", "customer_id": CUS, "entity_id": "ent_ksc"})
     await db.ar_receipts.insert_one({"id": d["rc"], "number": "AR-G5A3-1", "customer_id": CUS, "entity_id": "ent_ksc"})

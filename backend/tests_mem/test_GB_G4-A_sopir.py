@@ -24,7 +24,7 @@ async def d(db, akun, sesi, kepala_admin):
 
 async def _retur(db, d, so, *, status="approved", cara="dijemput", ent=KSC):
     rid = pk.uid("ret")
-    await db.sales_returns.insert_one({"id": rid, "number": f"RET-{rid[-5:]}", "entity_id": ent, "order_id": so["id"], "order_number": so["number"],
+    await db.sales_returns.insert_one({"id": rid, "number": f"RET-{rid[-8:]}", "entity_id": ent, "order_id": so["id"], "order_number": so["number"],
                                        "customer_name": so["customer_name"], "status": status, "items": [
                                            {"product_name": "Katun Retur", "quantity_returned": 25, "unit": "yard", "roll_ids": ["r1"]}],
                                        "return_plan": {"cara": cara, "date": pk.hari(1), "address": {

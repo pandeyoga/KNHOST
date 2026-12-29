@@ -21,7 +21,7 @@ ANGKA = ("125000", "1250000", "137500", "1387500", "400000", "1.387.500")
 
 async def _so(db, **extra) -> dict:
     sid = f"so_g3c_t3_{uuid.uuid4().hex[:6]}"
-    so = {"id": sid, "number": f"SO-G3C3-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": "cus_g3c_t3",
+    so = {"id": sid, "number": f"SO-G3C3-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": "cus_g3c_t3",
           "customer_name": "Toko Nominal", "status": "approved", "order_type": "regular", "payment_status": "partial",
           "total_amount": 1250000.0, "net_subtotal": 1250000.0, "dpp": 1250000.0, "ppn_rate": 11,
           "ppn_amount": 137500.0, "grand_total": 1387500.0, "paid_total": 400000.0, "approval_amount": 1387500.0,

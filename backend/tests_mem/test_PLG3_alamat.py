@@ -131,7 +131,7 @@ async def bahan_so(db):
                                   "base_unit": "meter", "status": "active", "lifecycle": "produksi", "category": "uji"})
     await db.warehouses.insert_one({"id": "wh_plg3", "name": "Gudang PLG3", "entity_id": KSC, "city": "Bandung"})
     await db.inventory_rolls.insert_one({
-        "id": f"roll_plg3_{uuid.uuid4().hex[:6]}", "roll_no": f"R-PLG3-{uuid.uuid4().hex[:4]}", "product_id": prd,
+        "id": f"roll_plg3_{uuid.uuid4().hex[:6]}", "roll_no": f"R-PLG3-{uuid.uuid4().hex[:12]}", "product_id": prd,
         "owner_entity_id": KSC, "warehouse_id": "wh_plg3", "status": "available", "active_movement": None,
         "length_remaining": 100.0, "lot": "L-PLG3", "created_at": now_iso()})
     return prd

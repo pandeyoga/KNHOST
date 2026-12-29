@@ -48,7 +48,7 @@ async def siap(klien, db, kepala_admin, akun):
 
 async def _pesanan(db, siap, *, status="approved", termin="CBD", total=1_000_000.0, **lain) -> dict:
     """FIXTURE: pesanan bertransfer ke rekening A."""
-    so = {"id": _id("so"), "number": f"SO-G2A1-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": siap["cus"],
+    so = {"id": _id("so"), "number": f"SO-G2A1-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": siap["cus"],
           "customer_name": "Toko G2A T1", "status": status, "payment_term_code": termin, "grand_total": total,
           "total_amount": total, "ppn_amount": 0.0, "items": [], "payments": [], "paid_total": 0.0,
           "payment_status": "unpaid", "payment_method_code": "transfer", "receiving_account_id": siap["A"],

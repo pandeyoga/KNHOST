@@ -33,7 +33,7 @@ async def h(sesi):
 async def _po(db, pid: str, qty: float, eta: str = "2027-01-10", **lain) -> str:
     po = uid("po")
     await db.purchase_orders.insert_one({
-        "id": po, "po_number": f"PO-{po[-4:]}", "status": "pending", "entity_id": KSC, "warehouse_id": "",
+        "id": po, "po_number": f"PO-{po[-8:]}", "status": "pending", "entity_id": KSC, "warehouse_id": "",
         "expected_delivery_date": eta, "created_at": now_iso(),
         "items": [{"product_id": pid, "quantity": qty, "received_qty": 0, "unit": "yard", "quantity_base": qty}], **lain})
     return po

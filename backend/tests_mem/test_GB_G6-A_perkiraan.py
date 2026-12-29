@@ -141,7 +141,7 @@ async def test_perkiraan_po_dan_tanggal_kirim_pesanan_penjualan(klien, db, kepal
     od = await pesanan(db, dunia, w, so="so_g6a_ada", extra={"created_by": d["sales"]["email"], "routed_at": now_iso(),
                                                            "expected_delivery": hari(60)})
     po = uid("po")
-    await db.purchase_orders.insert_one({"id": po, "po_number": f"KSC/PO-{po[-4:]}", "entity_id": KSC, "status": "pending", "items": [],
+    await db.purchase_orders.insert_one({"id": po, "po_number": f"KSC/PO-{po[-8:]}", "entity_id": KSC, "status": "pending", "items": [],
                                          "special_order_id": od["id"], "expected_delivery_date": hari(20), "created_at": now_iso()})
     await db.special_orders.update_one({"id": od["id"]}, {"$set": {
         "fulfillment": {od["items"][0]["id"]: {"docs": [{"type": "po", "id": po}]}}}})

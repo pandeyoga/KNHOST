@@ -65,7 +65,7 @@ async def test_G3C_FX3_U1_meja_kredit_gagal_tertutup(klien, db, kepala_admin, ak
     cid = cust.get("id") or "cus_fx3"
     u, h = await _sesi_tersamar(klien, kepala_admin, akun, sesi, "AS tanpa harga FX3 U1")
     sid = f"so_fx3_{uuid.uuid4().hex[:6]}"
-    await db[ps.COLL].insert_one({"id": f"pnl_fx3_{uuid.uuid4().hex[:6]}", "number": f"DN-FX3-{sid[-4:]}",
+    await db[ps.COLL].insert_one({"id": f"pnl_fx3_{uuid.uuid4().hex[:6]}", "number": f"DN-FX3-{sid[-8:]}",
                                   "entity_id": KSC, "doc_type": "sales_order", "doc_id": sid, "doc_number": "SO-FX3",
                                   "customer_id": cid, "customer_name": "Toko FX3", "base_amount": 4442002.0,
                                   "base": "outstanding", "amount": 88840.0, "status": "draft",
@@ -123,7 +123,7 @@ async def test_G3C_FX3_U4_hitungan_total_tetap_angka(klien, db, kepala_admin, ak
     r = await klien.get("/api/sales-returns", headers=h)
     assert r.status_code == 200 and isinstance(r.json()["total"], int), r.text
     sid = f"so_fx3j_{uuid.uuid4().hex[:6]}"
-    await db.sales_orders.insert_one({"id": sid, "number": f"SO-FX3J-{sid[-4:]}", "entity_id": KSC, "customer_id": "c",
+    await db.sales_orders.insert_one({"id": sid, "number": f"SO-FX3J-{sid[-8:]}", "entity_id": KSC, "customer_id": "c",
                                       "customer_name": "T", "status": "approved", "order_type": "regular",
                                       "payment_status": "partial", "grand_total": 7773119.0, "paid_total": 3331117.0,
                                       "created_at": "2026-11-29T05:00:00+00:00", "created_by_id": u["id"],
@@ -154,7 +154,7 @@ def test_G3C_FX3_U5_sumber_capaian_dan_kwitansi_terdaftar():
 async def test_G3C_FX3_U6_kwitansi_tersamar(klien, db, kepala_admin, akun, sesi):
     _u, h = await _sesi_tersamar(klien, kepala_admin, akun, sesi, "AS tanpa harga FX3 U6")
     rid = f"ar_fx3_{uuid.uuid4().hex[:6]}"
-    await db.ar_receipts.insert_one({"id": rid, "number": f"KW-FX3-{rid[-4:]}", "entity_id": KSC, "customer_id": "c",
+    await db.ar_receipts.insert_one({"id": rid, "number": f"KW-FX3-{rid[-8:]}", "entity_id": KSC, "customer_id": "c",
                                      "customer_name": "Toko FX3", "amount": 3331117.0, "status": "posted",
                                      "method": "transfer", "receipt_date": "2026-11-29",
                                      "allocations": [{"order_id": "so_x", "order_number": "SO-X", "amount": 3331117.0}],

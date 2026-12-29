@@ -22,7 +22,7 @@ from typing import Any, Dict, List
 from fastapi import HTTPException
 
 from db import db
-from services import pintu_status, simpan_usang
+from services import line_scope, pintu_status, simpan_usang
 from core_utils import now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry
 from services import doc_refs_service as _refs   # INV-REF-04 — sapu tautan sebelum hapus
 from services import po_persetujuan   # G1-H — penilai yang sama dengan PO baru
@@ -415,7 +415,7 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
         "supplier_contact": sup["supplier_contact"], "supplier_npwp": sup["supplier_npwp"],
         "warehouse_id": wh.get("id"), "warehouse_name": wh.get("name", ""), "warehouse_city": wh.get("city", ""),
         "ship_to_site_id": wh.get("site_id", ""), "ship_to_site_name": wh.get("site_name", ""),
-        "items": items, "total_amount": total_amount,
+        "items": items, "line_codes": line_scope.codes_from_items(items), "total_amount": total_amount,
         "items_discount_total": pricing["items_discount_total"], "order_discount_percent": pricing["order_discount_percent"],
         "order_discount_amount": pricing["order_discount_amount"], "discount_total": pricing["discount_total"],
         "net_subtotal": pricing["net_subtotal"], "dpp": pricing["dpp"], "ppn_rate": pricing["ppn_rate"],

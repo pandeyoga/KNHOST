@@ -687,10 +687,10 @@ def _pay_id(penalty_id: str, intent_key: str) -> str:
 
 async def mundurkan_bayar(p: Dict[str, Any], payment_id: str, jejak: Dict[str, Any]) -> None:
     """PP-41 (PG-467) — satu pembayaran nota denda dibatalkan: baris bayarnya ditandai, terbayarnya turun, dan notanya terhutang lagi. Bersyarat
-    baris yang belum dibatalkan, jadi aman diulang."""
+    baris yang belum dibatalkan, jadi aman diulang, dan nota yang belum dibebaskan."""
     b = next(x for x in p["payments"] if x["id"] == payment_id)
     status = "adjusted" if p.get("adjustments") else "issued"
-    await db[COLL].update_one({"id": p["id"], "payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}}, {
+    await db[COLL].update_one({"id": p["id"], "status": {"$in": ["issued", "adjusted", "paid"]}, "payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}}, {
         "$set": {"payments.$.voided": True, "payments.$.status": "void", "payments.$.batal": jejak, "status": status, "status_label": STATUS_LABEL[status], "paid_at": "",
                  "updated_at": now_iso()}, "$inc": {"paid_amount": -round(float(b["amount"]), 2)}})
     await _saldo(p)
@@ -811,7 +811,9 @@ async def _resume_payment(p: Dict[str, Any], item: Dict[str, Any], actor: Dict[s
     fresh = await get(p["id"]) or {}
     if fresh.get("status") in ("issued", "adjusted") and \
             float(fresh.get("paid_amount") or 0) >= round(float(fresh.get("amount") or 0), 2) - EPS:
-        await db[COLL].update_one({"id": p["id"], "status": {"$in": ["issued", "adjusted"]}}, {"$set": {
+        # Terbayarnya diperiksa lagi di tulisannya: pembayaran lain nota ini bisa dibatalkan di sela bacaan di atas.
+        await db[COLL].update_one({"id": p["id"], "status": {"$in": ["issued", "adjusted"]}, "$expr": {
+            "$gte": [{"$ifNull": ["$paid_amount", 0]}, {"$subtract": [{"$ifNull": ["$amount", 0]}, EPS]}]}}, {"$set": {
             "status": "paid", "status_label": STATUS_LABEL["paid"], "paid_at": now_iso(), "updated_at": now_iso()}})
     await _saldo(p)   # CR-T2 — saldo piutang tersimpan pasangan (pelanggan, PT)
     return await get(p["id"])

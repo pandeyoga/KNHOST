@@ -18,6 +18,7 @@ import RollHoldControl from "../wms/inventory/RollHoldControl";
 import PutuskanTahanan from "../mobile/gudang/PutuskanTahanan";
 import StockBucketsView from "../inventory/StockBucketsView";
 import InspectionLinesTable from "../inspections/InspectionLinesTable";
+import { notifySuccess } from "../../utils/feedback";
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,6 +79,20 @@ test("tombol tahan mengikuti kata server, juga untuk roll yang sudah dipesan", a
   expect(q("roll-release-submit").disabled).toBe(true);
   await isi("roll-hold-reason-input", "sudah dilihat ulang, bagus");
   expect(q("roll-release-submit").disabled).toBe(false);
+});
+
+test("roll pesanan yang ditahan gudang: Lepas menyebut alasannya, dan rollnya kembali ke pesanannya", async () => {
+  await mount(<RollHoldControl roll={{ id: "r1", roll_no: "RL-1", status: "committed", reserved_ref: { id: "so1" }, hold: null,
+    tahanan: { gudang: { reason: "kena air di rak" } }, aksi_tahan: { aksi: "release", minimal: 15 } }} />);
+  await klik("roll-release-btn-r1");
+  const info = q("roll-hold-dialog-info").textContent;
+  expect(info).toContain("kena air di rak");
+  expect(info).toContain("dikirim lagi untuk pesanannya");
+  expect(info).not.toContain("dijual lagi");
+  mockPost.mockResolvedValue({ data: { sisa_tahanan: ["MD Quality", "QC 4 poin"] } });
+  await isi("roll-hold-reason-input", "sudah dikeringkan dan bagus");
+  await klik("roll-release-submit");
+  expect(notifySuccess).toHaveBeenCalledWith("Tahanan dilepas. RL-1 masih ditahan MD Quality dan QC 4 poin.");
 });
 
 test("HP: hanya roll yang ditandai yang dilepas", async () => {

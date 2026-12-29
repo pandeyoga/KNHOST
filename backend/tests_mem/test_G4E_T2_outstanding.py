@@ -31,7 +31,7 @@ def _jam(tanggal: str) -> str:
 async def _pesanan(db, cid: str, sales: dict, team: list, nilai: float = 1_000_000.0) -> dict:
     from services import billing_schedule_service as bss
     from services import gl_service as gl
-    so = {"id": _id("so"), "number": f"SO-G4ET2-{uuid.uuid4().hex[:5]}", "entity_id": KSC, "customer_id": cid,
+    so = {"id": _id("so"), "number": f"SO-G4ET2-{uuid.uuid4().hex[:12]}", "entity_id": KSC, "customer_id": cid,
           "customer_name": "Toko X", "status": "shipped", "grand_total": nilai, "total_amount": nilai,
           "ppn_amount": 0.0, "payments": [], "paid_total": 0.0, "payment_status": "unpaid",
           "payment_term_code": "NET30", "payment_term_days": 30, "items": [], "sales_id": sales["id"],

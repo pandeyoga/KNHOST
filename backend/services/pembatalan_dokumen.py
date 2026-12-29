@@ -240,7 +240,7 @@ async def _tanpa_lpj(d: Dict[str, Any], _n: Dict[str, Any]) -> None:
 
 
 async def _tulis_cair_pd(d: Dict[str, Any], n: Dict[str, Any]) -> None:
-    await db.cash_advances.update_one({"id": d["id"], "disbursement.cash_txn_id": n["kas"][0]}, {
+    await db.cash_advances.update_one({"id": d["id"], "status": "disbursed", "disbursement.cash_txn_id": n["kas"][0]}, {
         "$set": {"status": "approved", "updated_at": now_iso()}, "$push": {"pencairan_batal": {**(d.get("disbursement") or {}), "batal": jejak(n)}},
         "$unset": {"disbursement": "", "disbursement_attempt": "", "disbursed_by_id": "", "lpj_jatuh_tempo": "", "lpj_tenggat_hari": ""}})
 
@@ -316,7 +316,7 @@ async def _siap_bayar_denda(p: Dict[str, Any], butir: str) -> Dict[str, Any]:
         raise Tolak("Pembayaran denda ini masih diproses.", "Tunggu sebentar, muat ulang, lalu coba lagi.")
     if p.get("status") == "waived":
         raise Tolak(f"Sisa nota denda {p.get('number') or ''} sudah dibebaskan sesudah pembayaran ini.", "Pembebasan harus dibuka dulu oleh yang membebaskannya.")
-    return {"kas": [b.get("cash_txn_id")], "nominal": b["amount"], "syarat": {"payments": {"$elemMatch": {"id": butir, "voided": {"$ne": True}}}, "payments.status": {"$ne": "pending"}},
+    return {"kas": [b.get("cash_txn_id")], "nominal": b["amount"], "syarat": {"status": p["status"], "payments": {"$elemMatch": {"id": butir, "voided": {"$ne": True}}}, "payments.status": {"$ne": "pending"}},
             "akibat": f"{uang(b['amount'])} keluar lagi dari rekening penerimanya di pembukuan, dan nota denda {p.get('number') or ''} kembali terhutang sebesar itu."}
 
 

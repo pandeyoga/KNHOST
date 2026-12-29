@@ -71,7 +71,7 @@ async def _pelanggan(db, eid: str, nama: str, **extra) -> str:
 
 async def _pesanan(db, cid: str, eid: str, total: float, *, nama: str = "Toko CR-T5", status: str = "partially_shipped",
                    **extra) -> dict:
-    so = {"id": _id("so"), "number": f"SO-CRT5-{uuid.uuid4().hex[:5]}", "entity_id": eid, "customer_id": cid,
+    so = {"id": _id("so"), "number": f"SO-CRT5-{uuid.uuid4().hex[:12]}", "entity_id": eid, "customer_id": cid,
           "customer_name": nama, "status": status, "grand_total": float(total), "total_amount": float(total),
           "ppn_amount": 0.0, "payments": [], "paid_total": 0.0, "payment_status": "unpaid", "payment_term_code": "NET30",
           "payment_term_days": 30, "items": [], "created_at": _jam("2026-09-25"), "confirmed_at": _jam("2026-09-25"),
@@ -421,7 +421,7 @@ async def test_CRT5_U13_sales_hanya_pelanggan_miliknya(r1, klien, akun, sesi, db
     o13 = await _pelanggan(db, KANDA, "Toko U13 lain CR-T5")
     for cid, nama in ((p13, "Toko U13 CR-T5"), (o13, "Toko U13 lain CR-T5")):
         await db.credit_profile_requests.insert_one({
-            "id": _id("cpr"), "number": f"PKR-{cid[-4:]}", "customer_id": cid, "customer_name": nama,
+            "id": _id("cpr"), "number": f"PKR-{cid[-8:]}", "customer_id": cid, "customer_name": nama,
             "entity_id": KANDA, "changes": [{"field": "credit_limit", "from": None, "to": 7_000_000}],
             "reason": "Omzet naik dua kali", "status": "diajukan", "requested_by": "Uji",
             "requested_by_id": "usr_y", "created_at": _jam("2026-11-16")})
