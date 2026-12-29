@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: e900f5f6 pada 2026-12-29 -->
+<!-- Dihasilkan dari commit: 3d20d1b2 pada 2026-12-29 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -199,7 +199,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `design_requests.py` | 19 | 397 | `/design-requests`, `/design-requests-for-so/{so_id}`, `/design-requests/meta`, `/design-requests/{req_id}`, `/design-requests/{req_id}/approve`, `/design-requests/{req_id}/assign` … |
 | `design_studio.py` | 22 | 303 | `/design-gallery/{gallery_id}/feedback`, `/design-gallery/{gallery_id}/files-kind/{kind}`, `/design-gallery/{gallery_id}/history`, `/design-gallery/{gallery_id}/lifecycle/activate`, `/design-gallery/{gallery_id}/lifecycle/approve`, `/design-gallery/{gallery_id}/lifecycle/archive` … |
 | `doc_numbering.py` | 3 | 103 | `/preview`, `/{kind}` |
-| `documents.py` | 12 | 432 | `/document-templates`, `/document-templates/{template_id}/preview`, `/documents/barcode`, `/documents/kejadian/{doc_type}/{doc_id}`, `/documents/ref-types`, `/documents/refs/backfill` … |
+| `documents.py` | 12 | 441 | `/document-templates`, `/document-templates/{template_id}/preview`, `/documents/barcode`, `/documents/kejadian/{doc_type}/{doc_id}`, `/documents/ref-types`, `/documents/refs/backfill` … |
 | `ekatalog.py` | 6 | 150 | `/barang`, `/pilihan`, `/{katalog_id}`, `/{katalog_id}/cabut`, `/{katalog_id}/pdf`, `/{katalog_id}/perbarui` |
 | `ekatalog_publik.py` | 3 | 86 | `/katalog/{token}`, `/katalog/{token}/foto/{kunci}`, `/katalog/{token}/jejak` |
 | `entities.py` | 14 | 342 | `/entities`, `/entities/count`, `/entities/{entity_id}`, `/entities/{entity_id}/archive`, `/entities/{entity_id}/audit`, `/entities/{entity_id}/deactivation-impact` … |
@@ -282,7 +282,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `payment_plans.py` | 15 | 349 | `/customers/{customer_id}/penalty-policy`, `/payment-plans`, `/payment-plans/by-doc/{doc_type}/{doc_id}`, `/payment-plans/meta`, `/payment-plans/preview`, `/payment-plans/{plan_id}` … |
 | `payment_reports.py` | 8 | 270 | `/customers/{customer_id}/payment-reports`, `/payment-reports/{report_id}/attachments`, `/payment-reports/{report_id}/attachments/{att_id}`, `/payment-reports/{report_id}/terima`, `/payment-reports/{report_id}/tolak`, `/sales-orders/{order_id}/payment-reports` |
 | `payment_variance.py` | 8 | 216 | `/payment-variances`, `/payment-variances/assess`, `/payment-variances/meta`, `/payment-variances/pending`, `/payment-variances/receipt/{receipt_id}`, `/payment-variances/receipt/{receipt_id}/decide` … |
-| `pdf.py` | 12 | 416 | `/branding/{entity_id}`, `/branding/{entity_id}/identity`, `/doc-types`, `/documents/{doc_type}`, `/preview`, `/render/{doc_type}/{source_id}` … |
+| `pdf.py` | 12 | 419 | `/branding/{entity_id}`, `/branding/{entity_id}/identity`, `/doc-types`, `/documents/{doc_type}`, `/preview`, `/render/{doc_type}/{source_id}` … |
 | `pegging.py` | 3 | 135 | `/inventory/rolls/{roll_id}/earmark`, `/pegging/rolls` |
 | `pembatalan.py` | 2 | 46 | `/{jenis}/{doc_id}` |
 | `penjualan_saya.py` | 5 | 121 | `/outstanding`, `/pesanan`, `/retur`, `/retur-belum-kembali`, `/ringkasan` |
@@ -557,7 +557,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `doc_print_inventory.py` | 315 | doc_print_inventory.py — INVENTARIS jenis dokumen bernomor × registri cetak × mesin cetak (G3-D, paket N3-a). |
 | `doc_refs_service.py` | 1318 | FASE G-4 — **RELASI DOKUMEN TERSIMPAN** (`refs[]` dua arah) + Jejak Dokumen. |
 | `document_relations_service.py` | 296 | EPIC 6 — Document Relations / Process Timeline service. |
-| `dokumen_kerja.py` | 266 | Pagar dokumen untuk Kotak Kerja (G8-B): bolehkah ORANG INI membuka dokumen ini? |
+| `dokumen_kerja.py` | 269 | Pagar dokumen untuk Kotak Kerja (G8-B): bolehkah ORANG INI membuka dokumen ini? |
 | `dual_control.py` | 408 | KF-T6 — satu pembantu untuk kontrol "harus dua orang" (`docs/blueprint/unit/KF-T6.md`, `02_STANDAR.md` §2.3). |
 | `dual_qty_service.py` | 318 | FASE U — DUA SATUAN (jumlah roll + ukuran) · satu pintu untuk semua dokumen. |
 | `ekatalog_barang.py` | 346 | G8-A — barang yang boleh ditawarkan lewat e-katalog dan penyusun POTRET UNTUK UMUM. |
@@ -734,7 +734,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `landed_cost_service.py` | 410 | Landed Cost service (Fase 5.4 — P0-5). |
 | `lepas_reservasi.py` | 458 | Lepas roll: satu pintu melepas roll pesanan, sebagian (AS-03 / G5-B) atau semuanya (PP-28, keputusan pemilik A |
 | `line_scope.py` | 434 | FASE L — PAGAR LINI PRODUK (woven · knit · printing · dan lini baru berikutnya). |
-| `lingkup_gudang.py` | 674 | LINGKUP GUDANG — orang gudang bekerja per GUDANG, bukan per PT (keputusan pemilik, unit G3-A). |
+| `lingkup_gudang.py` | 684 | LINGKUP GUDANG — orang gudang bekerja per GUDANG, bukan per PT (keputusan pemilik, unit G3-A). |
 | `live_bus.py` | 247 | Hub sinyal "data seketika" (DS) — dalam proses. |
 | `live_signal.py` | 110 | DS-T3 — penentuan PT pemilik sinyal (spec §5.4a) dan penerbitan sinyal tulis 2xx (§5.2-1). |
 | `live_stream.py` | 194 | Saluran SSE "data seketika" (DS-T4, spec §5.1, §5.4, §5.5) — format event, generator per koneksi, jawaban HTTP |

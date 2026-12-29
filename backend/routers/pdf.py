@@ -403,6 +403,9 @@ async def preview(payload: PreviewReq, request: Request):
         if not source:
             raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
         await pastikan_akses(source, reg["collection"], ctx)
+        if reg["collection"] == "sales_orders":
+            from services.lingkup_gudang import pagari_baca_pesanan
+            await pagari_baca_pesanan(ctx, source)
         if source.get("entity_id") not in (None, "", "all", entity_id):
             raise HTTPException(status_code=400, detail="Dokumen contoh milik PT lain. Pilih dokumen PT ini.")
     try:
