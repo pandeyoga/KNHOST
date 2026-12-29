@@ -341,6 +341,20 @@ async def test_dilepas_disebut_hanya_sebanyak_stok_yang_masih_bebas(klien, db, s
     assert await isi(oid) == (100, 0) and await isi(kedua) == (0, 60), "yang lebih lama menunggu didahulukan"
 
 
+async def test_roll_yang_dilepas_habis_dipakai_orang_lain_halamannya_tetap_terbuka(klien, db, siap):
+    """Tidak ada lagi roll bebas barang itu: halaman pesanan dan Keep & Pending menyebut semuanya belum ada pasokannya (dulu galat 500)."""
+    _cus, prd, oid = await _biasa(klien, db, siap)
+    await _lepas_semua(klien, siap["h"], oid)
+    kedua = (await _pesan(klien, siap, await _toko(db), prd, qty=100))["id"]
+    assert _dipesan(await _so(db, kedua)) == 100
+    r = await klien.get(f"/api/sales-orders/{oid}", headers=siap["h"])
+    assert r.status_code == 200, r.text
+    assert [(p["dilepas"], p["belum_ada_pasokan"]) for p in r.json()["pasokan"]] == [(0, 100)]
+    r = await klien.get("/api/sales/keep-pending", headers={**siap["h"], "X-Entity-Id": KSC})
+    assert r.status_code == 200, r.text
+    assert [(y["dilepas"], y["belum_ada_pasokan"]) for x in r.json()["pending_orders"] if x["order_id"] == oid for y in x["barang"]] == [(0, 100)]
+
+
 async def test_ditahan_sejak_barangnya_datang_untuk_pending_lama(db):
     from services import masa_tahan
     lama = {"status": "reserved", "created_at": "2026-11-01T00:00:00+00:00", "allocations": [{"quantity": 60}], "status_history": [
