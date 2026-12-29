@@ -331,6 +331,12 @@ def _final_status(ret: Dict[str, Any], outcomes: Dict[str, Dict[str, Any]]) -> T
     return st.SETTLED_MIXED, "mixed"
 
 
+async def _tanya_uang_keluar(ret: Dict[str, Any], actor: Dict[str, Any], tunai: float) -> None:
+    """PP-14 — sebelum tulisan pertama: aturan orang kedua retur ditanya lagi saat uangnya keluar."""
+    from services import uang_keluar
+    await uang_keluar.periksa_uang_retur(actor, ret, tunai)
+
+
 @uang_retur_terkunci
 async def execute(return_id: str, decisions: List[Dict[str, Any]], actor: Dict[str, Any], *, payout: str = "",
                   refund_account_code: str = "", decision_note: str = "", notes: str = "",
@@ -355,6 +361,7 @@ async def execute(return_id: str, decisions: List[Dict[str, Any]], actor: Dict[s
         plan["refund_account_id"] = (await _cl.periksa_rekening(
             ret.get("entity_id", ""), refund_account_id,
             _cl.cash_type_for(plan["refund_account_code"])))["account_id"]
+        await _tanya_uang_keluar(ret, actor, plan["cash_total"])
     seq = int(ret.get("settlement_seq") or 0) + 1
     event = {"id": new_id("rst"), "seq": seq, "status": "posting", "at": now_iso(), "by": actor.get("name", ""),
              "by_role": actor.get("role", ""), "decision_note": (decision_note or "").strip(), "notes": notes or "",
@@ -537,6 +544,8 @@ async def _nilai_ulang(return_id: str, settlement_id: str, actor: Dict[str, Any]
                 "message": f"Sisa tagihan {ret.get('order_number') or 'pesanan asal'} sudah berubah, jadi "
                            f"{rupiah(baru['cash_total'])} dari retur ini dikembalikan tunai. Pilih rekening kas/bank yang "
                            f"mengeluarkan uangnya, lalu tekan Lengkapi lagi. ({exc.detail})"}) from exc
+    if baru["cash_total"] > float(plan.get("cash_total") or 0) + 0.005:   # tunai yang baru muncul belum pernah ditanya
+        await _tanya_uang_keluar(ret, actor, baru["cash_total"])
     angka = ("gross_amount", "bill_total", "cash_total", "saldo_total", "ongkir_potong", "refund_account_id")
     if any((baru.get(k) or 0) != (plan.get(k) or 0) for k in angka) or baru["ar_rest"] != plan["ar_rest"]:
         await db.sales_returns.update_one({"id": return_id, "settlements.id": settlement_id}, {

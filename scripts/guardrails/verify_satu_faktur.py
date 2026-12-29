@@ -27,6 +27,8 @@ INV = "INV-SATU-FAKTUR-01"
 PINTU: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("services/isi_tagihan.py", "lahirkan"): ("_simpan_sekali",),
     ("services/isi_tagihan.py", "lahirkan_biaya_masuk"): ("_simpan_sekali",),
+    ("services/isi_tagihan.py", "_simpan_sekali"): ("kunci_pesanan", "tanya_tagihan", "_nomor_dipakai"),
+    ("services/bank_line_booking_service.py", "_catat_tagihan_biaya"): ("tanya_pembayaran",),
     ("services/isi_tagihan.py", "tolak_nomor_ganda"): ("_nomor_dipakai", "_pesan_di_tempat_lain"),
     ("services/expense_bill_service.py", "buat"): ("tanya_tagihan", "tanya_belum_dibayar", "pesan_untuk_tagihan", "tanya_aset"),
     ("services/expense_bill_service.py", "ajukan"): ("tanya_tagihan",),
@@ -98,6 +100,7 @@ def uji_diri() -> int:
     rusak: List[Tuple[str, str, str, str]] = [
         ("[1]", "services/expense_bill_service.py", "mungkin_kembar.tanya_tagihan(", "tidak_ditanya("),
         ("[1]", "services/makloon_order_service.py", "mungkin_kembar.tanya_surat_jalan(", "tidak_ditanya("),
+        ("[1]", "services/bank_line_booking_service.py", "mungkin_kembar.tanya_pembayaran(", "tidak_ditanya("),
         ("[1]", "services/ongkir_service.py", "await _tolak_bila_di_retur(rows)", "pass"),
         ("[2]", "services/foto_kedatangan.py", "", "async def simpan(x):\n    await db.kiriman.insert_one({'id': 1, 'supplier_dn_number': x})\n"),
         ("[3]", "services/isi_tagihan.py", '    "landed_cost_vouchers": (', '    "faktur_foto": ("a", "b", ("draft",)),\n    "landed_cost_vouchers": ('),

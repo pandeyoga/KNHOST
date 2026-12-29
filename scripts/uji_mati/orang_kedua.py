@@ -1,7 +1,7 @@
 """PP-14 — aturan orang kedua untuk uang keluar, di MongoDB asli: `kill -9` sebelum tiap tulisan, dan dua orang bersamaan.
 
     orang_kedua.py mati tagihan|kontrabon|setuju [k,k,…]
-    orang_kedua.py balap dua_tagihan|tagihan_kontrabon|cicil|dua_setuju [putaran]
+    orang_kedua.py balap dua_tagihan|tagihan_kontrabon|cicil|dua_setuju|sesudah_batal [putaran]
     orang_kedua.py acak dokumen|pemasok_hari [langkah]
 
 Satu orang ("manager") membuat dan mengesahkan dokumennya, "finance" orang keduanya. Batasnya Rp 1.000.000. Yang selalu diperiksa: uang yang
@@ -94,7 +94,15 @@ def dua_setuju():
     return c, (f"/contra-bons/{c['cb'][0]}/approve", {}), (f"/contra-bons/{c['cb'][1]}/approve", {})
 
 
-BALAP = {f.__name__: f for f in (dua_tagihan, tagihan_kontrabon, cicil, dua_setuju)}
+def sesudah_batal():
+    """Pembayaran pertama dibatalkan rekannya, lalu dua tagihan lain dibayar bersamaan tanpa menunggu: tepat satu yang lolos sendirian."""
+    c = dunia(3)
+    p = wajib(post(*bayar(c["vb"][2]), u=DIRI), "bayar")["payments"][0]["id"]
+    wajib(post(f"/vendor-bills/{c['vb'][2]}/payments/{p}/void", {"notes": "salah rekening"}, u=REKAN), "batal")
+    return c, bayar(c["vb"][0]), bayar(c["vb"][1])
+
+
+BALAP = {f.__name__: f for f in (dua_tagihan, tagihan_kontrabon, cicil, dua_setuju, sesudah_batal)}
 
 
 def balap(nama, n):

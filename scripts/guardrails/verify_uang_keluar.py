@@ -6,7 +6,7 @@ bayar tagihan langsung) mengeluarkan uang berapa pun oleh satu orang. Sekarang s
 `backend/services/uang_keluar.py:PINTU` beserta aksi kontrolnya dan fungsi yang bertanya.
 
 YANG MERAH (statik, `ast`, atas `backend/services` dan `backend/routers`):
-  [1] `create_cash` (arah selain "in") atau `twin_cash` dipanggil fungsi yang tidak terdaftar di `PINTU`;
+  [1] `create_cash`, `record_return_cash` (arah selain "in"), atau `twin_cash` dipanggil fungsi yang tidak terdaftar di `PINTU`;
   [2] baris `PINTU` yang fungsinya tidak lagi mengeluarkan kas (berpindah nama = daftar ini ikut diperbarui);
   [3] fungsi yang disebut bertanya tidak ada, atau tidak lagi memanggil pembantunya untuk aksi itu;
   [4] fungsi yang bertanya tidak dipanggil siapa pun.
@@ -26,12 +26,12 @@ sys.path.insert(0, os.path.dirname(__file__))
 from _common import G, Guard, R, ROOT, X  # noqa: E402
 
 INV, SUMBER = "INV-UANG-KELUAR-01", "services/uang_keluar.py"
-PEMBUAT = {"create_cash", "twin_cash"}
-#: Pembantu yang menilai orang kedua; yang dua terakhir membawa aksinya sendiri.
+PEMBUAT = {"create_cash", "twin_cash", "record_return_cash"}
+#: Pembantu yang menilai orang kedua; yang di `BERAKSI` membawa aksinya sendiri.
 PENANYA = {"periksa", "dinilai", "tolak_bila_pelaku_sama", "butuh_orang_kedua", "potret_keputusan"}
-BERAKSI = {"periksa_langsung": "uang_keluar_langsung", "periksa_antar_pt": "uang_antar_pt"}
-#: Yang meneruskan, bukan mengeluarkan: kas kembarnya sendiri (pemanggilnya yang terdaftar).
-PENERUS = {"services/interco_money_service.py:twin_cash"}
+BERAKSI = {"periksa_langsung": "uang_keluar_langsung", "periksa_antar_pt": "uang_antar_pt", "periksa_uang_retur": "retur_penjualan"}
+#: Yang meneruskan, bukan mengeluarkan: kas kembarnya sendiri, dan kas uang retur (pemanggilnya yang terdaftar).
+PENERUS = {"services/interco_money_service.py:twin_cash", "services/cash_ledger.py:record_return_cash"}
 
 
 def _nama(c: ast.Call) -> str:
@@ -122,6 +122,9 @@ def uji_diri() -> int:
         ("[1]", "services/hadiah.py", "", "async def beri(x):\n    await cash_ledger.create_cash(entity_id=x, direction='out', amount=1)\n"),
         ("[1]", "services/hadiah.py", "", "async def beri(x, arah):\n    await cash_ledger.create_cash(entity_id=x, direction=arah, amount=1)\n"),
         ("[1]", "services/hadiah.py", "", "async def pindah(x):\n    await money.twin_cash(out_entity=x, in_entity='b', amount=1)\n"),
+        ("[1]", "services/hadiah.py", "", "async def kembali(x):\n    await cash_ledger.record_return_cash(entity_id=x, direction='out', amount=1)\n"),
+        ("[3]", "services/return_service.py", "uang_keluar.periksa_uang_retur(", "tidak_diperiksa("),
+        ("[4]", "services/return_roll_settlement_service.py", "await _tanya_uang_keluar(", "await _dilewati("),
         ("[2]", "services/marketing_cost_service.py", "async def record_cost(", "async def catat_biaya("),
         ("[3]", "services/marketing_cost_service.py", "uang_keluar.periksa_langsung(", "tidak_diperiksa("),
         ("[3]", "services/ap_payment_service.py", 'uk.periksa("bayar_hutang"', 'uk.periksa("lain"'),

@@ -17,7 +17,9 @@ from core_utils import rupiah
 from db import db
 from services.isi_tagihan import kunci_nama, kunci_nomor, sen
 
-KODE = "MUNGKIN_KEMBAR"
+KODE, KODE_BAYAR = "MUNGKIN_KEMBAR", "MUNGKIN_PEMBAYARAN"
+#: Pertanyaan, bukan jawaban akhir: kunci kirim yang sama boleh dikirim lagi sesudah orangnya menjawab (`idempotency`).
+PERTANYAAN = (KODE, KODE_BAYAR)
 K_HARI = "tagihan_biaya.kembar_hari"
 #: Tempat uang ke pemasok atau vendor dicatat → (sebutan, kolom nomor, kolom id pihak, kolom nama pihak, kolom tanggal, kolom nilai, status mati).
 SUMBER = {
@@ -89,6 +91,33 @@ async def tanya_tagihan(*, nama: str, sebulan: bool = False, **cari: Any) -> Non
         siapa = nama or "pihak ini"
         raise tolak((f"{siapa} sudah punya {_sebut(mirip[0])} di bulan yang sama. Pastikan ini bukan tagihan yang sama." if sebulan else
                      f"{siapa} sudah punya {_sebut(mirip[0])}, nilainya sama. Pastikan ini bukan catatan yang sama."), mirip)
+
+
+def kunci_nilai(entity_id: str, nilai: Any) -> str:
+    """Kunci pendek (`kunci_pesanan`) untuk dua orang yang mencatat biaya bernilai sama bersamaan."""
+    return f"kembar:{entity_id or ''}:{sen(nilai or 0)}"
+
+
+async def tanya_pembayaran(*, entity_id: str, pihak_id: str, nama: str, nominal: float, tanggal: str) -> None:
+    """Uang keluar di mutasi bank akan dicatat sebagai tagihan BARU, padahal pemasok itu punya tagihan yang sisanya persis sebesar uangnya. Mutasi
+    membuktikan uangnya keluar, bukan bahwa tagihannya baru. Yang ditawarkan: tagihan yang belum lunas dan tanggalnya tidak sesudah mutasinya
+    (longgar `tagihan_biaya.kembar_hari`); yang belum disahkan dan biaya masuk hanya disebut, karena belum bisa dibayar dari mutasi."""
+    if dijawab_tetap() or not pihak_id:
+        return
+    from services.config_resolver import value_of
+    akhir = (date.fromisoformat(tanggal[:10]) + timedelta(days=int(await value_of(K_HARI, {"entity_id": entity_id or ""}) or 0))).isoformat() + "~"
+    mirip = []
+    for coll, terbuka, bisa in (("vendor_bills", ("draft", "pending_approval", "posted", "partial"), ("posted", "partial")), ("landed_cost_vouchers", ("applied",), ())):
+        sebut, kol_no, kol_id, _nm, kol_tgl, kol_nilai, _mati = SUMBER[coll]
+        async for x in db[coll].find({"entity_id": entity_id, kol_id: pihak_id, "status": {"$in": list(terbuka)}, kol_tgl: {"$lte": akhir}, "dari_mutasi.line_id": {"$exists": False}},
+                                     {"_id": 0, "id": 1, kol_no: 1, kol_tgl: 1, kol_nilai: 1, "amount_paid": 1, "status": 1}):
+            if sen(x.get(kol_nilai) or 0) - sen(x.get("amount_paid") or 0) == sen(nominal):
+                mirip.append({"jenis": sebut, "id": x["id"], "nomor": x.get(kol_no) or "", "tanggal": str(x.get(kol_tgl) or "")[:10], "nilai": round(float(nominal), 2),
+                              "bisa_dibayar": x["status"] in bisa, "status": x["status"]})
+    if mirip:
+        mirip.sort(key=lambda x: (x["bisa_dibayar"], x["tanggal"]), reverse=True)
+        raise HTTPException(status_code=409, detail={"code": KODE_BAYAR, "mirip": mirip[:5], "message": (
+            f"{nama or 'Pemasok ini'} punya {_sebut(mirip[0])} yang belum dibayar. Bila mutasi ini pembayarannya, bayar tagihan itu dan jangan catat tagihan baru.")})
 
 
 async def tanya_aset(*, entity_id: str, nama: str, nilai: float, tanggal: str) -> None:

@@ -330,7 +330,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
         updates["status_pkp"] = periksa_status_pkp(updates["status_pkp"])
     if "bank" in updates:
         updates["bank"] = _clean_bank(updates["bank"])
-        updates.update(rekening_diganti.tanda(sup.get("bank") or {}, updates["bank"], rekening_diganti.PEMASOK, actor))   # PP-14
+        updates.update(await rekening_diganti.tanda(rekening_diganti.PEMASOK, sup, {"bank": updates["bank"]}, actor))   # PP-14
     if "label_pattern" in updates:
         updates["label_pattern"] = _normalize_label_pattern(
             updates["label_pattern"] if isinstance(updates["label_pattern"], dict) else None)

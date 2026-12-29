@@ -19,6 +19,7 @@ from starlette.responses import JSONResponse
 
 from db import db
 from core_utils import now_iso
+from services.mungkin_kembar import PERTANYAAN
 
 logger = logging.getLogger(__name__)
 
@@ -305,7 +306,7 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             parsed = None
         retry = (response.headers.get(RETRY_HEADER) or "").lower() == "true" or _kode(parsed) in KODE_SEMENTARA
         # PP-15 — "mungkin sudah dicatat" adalah pertanyaan, bukan jawaban akhir: kunci yang sama dikirim lagi sesudah orangnya menjawab.
-        if parsed is not None and response.status_code < 500 and not retry and _kode(parsed) != "MUNGKIN_KEMBAR":
+        if parsed is not None and response.status_code < 500 and not retry and _kode(parsed) not in PERTANYAAN:
             await db.idempotency_keys.update_one(milik, {"$set": {
                 "status": "done", "code": response.status_code, "body": parsed, "done_at": now_iso()}})
         else:

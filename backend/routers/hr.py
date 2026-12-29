@@ -471,7 +471,7 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
             raise HTTPException(status_code=409, detail="Akun user ini sudah terhubung ke karyawan lain")
     _apply_separation(emp, updates)
     updates["updated_at"] = now_iso()
-    updates.update(rekening_diganti.tanda(emp, {**emp, **updates}, rekening_diganti.KARYAWAN, actor))   # PP-14 (C42)
+    updates.update(await rekening_diganti.tanda(rekening_diganti.KARYAWAN, emp, updates, actor))   # PP-14 (C42)
     updated = await simpan_usang.tulis_isian("hr_employees", emp, updates, tertutup=tertutup)
     await rekening_diganti.kabari_karyawan(updated, updates)
     await audit(actor["name"], "hr_employee_updated", "hr_employee", employee_id,

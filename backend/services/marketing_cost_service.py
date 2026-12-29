@@ -104,7 +104,10 @@ async def record_cost(campaign: Dict[str, Any], payload: Dict[str, Any], actor: 
         "status": "posting", "created_by": actor.get("name", ""), "created_at": now, "updated_at": now,
         "budget_check": budget_check,
     }
-    await db[COLL].insert_one(dict(cost))
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(mungkin_kembar.kunci_nilai(entity_id, amount), "mencatat biaya yang mirip", sebutan="Biaya ini"):   # dua orang, satu struk
+        await mungkin_kembar.tanya_tagihan(entity_id=entity_id, nama=cost["vendor_name"], tanggal=date, nilai=amount)
+        await db[COLL].insert_one(dict(cost))
     gl_error = ""
     try:
         txn = await cash_ledger.create_cash(
@@ -255,7 +258,7 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
                                     f"{campaign.get('name', '')} · Rp {grand:,.0f} · menunggu persetujuan Finance/Manager")],
         "created_at": now, "updated_at": now,
     }
-    await isi.lahirkan(bill)
+    await isi.lahirkan(bill, tanya=True)
     from services.notification_service import create_notification
     await create_notification(
         notif_type="campaign_bill_approval", ref=f"mkt_bill:{bill['id']}", severity="warning",

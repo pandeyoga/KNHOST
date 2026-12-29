@@ -165,7 +165,7 @@ async def ubah(vendor_id: str, data: Dict[str, Any], actor: Dict[str, Any], dili
     isi["updated_at"] = now_iso()
     from services import rekening_diganti
     if "bank" in isi:   # PP-14
-        isi.update(rekening_diganti.tanda(lama.get("bank") or {}, isi["bank"], rekening_diganti.PEMASOK, actor))
+        isi.update(await rekening_diganti.tanda(rekening_diganti.PEMASOK, lama, {"bank": isi["bank"]}, actor))
     baru = await simpan_usang.tulis_isian("suppliers", lama, isi)
     await rekening_diganti.kabari_pemasok(baru, isi)
     nama_pemasok.lupakan()

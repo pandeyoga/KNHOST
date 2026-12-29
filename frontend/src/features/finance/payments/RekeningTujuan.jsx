@@ -7,9 +7,9 @@ import { AlertTriangle } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatDate } from "../../../utils/formatters";
 
-/** Kalimat tandanya; dipakai juga untuk rekening gaji. */
+/** Kalimat tandanya; dipakai juga untuk rekening gaji. `kini` kosong = rekeningnya dikosongkan dan belum diisi lagi. */
 export const teksBaruDiganti = (t, siapa = "pemasoknya") => (!t ? ""
-  : `Baru diganti ${formatDate(t.at)}${t.oleh ? ` oleh ${t.oleh}` : ""}${t.dulu ? ` (dulu ${t.dulu})` : ""}. Pastikan ke ${siapa} lewat nomor telepon yang sudah Anda kenal.`);
+  : `Baru ${t.kini === "" ? "dikosongkan" : "diganti"} ${formatDate(t.at)}${t.oleh ? ` oleh ${t.oleh}` : ""}${t.dulu ? ` (dulu ${t.dulu})` : ""}. Pastikan ke ${siapa} lewat nomor telepon yang sudah Anda kenal.`);
 
 export default function RekeningTujuan({ supplierId, testId = "rekening-tujuan" }) {
   const [rek, setRek] = useState(null);

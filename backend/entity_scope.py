@@ -47,6 +47,7 @@ SCOPE_FIELD: Dict[str, Optional[str]] = {
     # G4-A — master ekspedisi dipakai semua PT; satu perjalanan (truk) boleh membawa kiriman beberapa PT sekaligus, jadi PT-nya
     # daftar (`entity_ids`), diperiksa di pintunya (`routers/logistik_rencana.py`).
     "ekspedisi": SHARED,
+    "rekening_terakhir": SHARED,   # PP-14 — rekening pemasok/karyawan yang terakhir berlaku; tidak dibuka lewat rute mana pun
     "perjalanan_kirim": SHARED,
     # FASE R6 — log keamanan lintas entitas (insiden gate & cycle count)
     "rfid_incidents": SHARED,

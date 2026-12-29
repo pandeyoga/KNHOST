@@ -57,7 +57,8 @@ PINTU: Dict[str, Tuple[str, str]] = {
     "services/interco_loan_service.py:_angsur": ("uang_antar_pt", "services/interco_loan_service.py:repay"),
     "services/fixed_asset_transfer_service.py:settle_transfer": ("uang_antar_pt", "services/fixed_asset_transfer_service.py:settle_transfer"),
     "services/finance_case_actions.py:_cash_txn": ("pengurang_piutang", "services/finance_case_service.py:resolve"),
-    "services/cash_ledger.py:record_return_cash": ("retur_penjualan", "routers/sales_returns.py:approve_return"),
+    "services/return_roll_settlement_service.py:_apply": ("retur_penjualan", "services/return_roll_settlement_service.py:_tanya_uang_keluar"),
+    "services/return_service.py:settle_return": ("retur_penjualan", "services/return_service.py:settle_return"),
 }
 
 
@@ -78,23 +79,31 @@ def _baru(butir: Dict[str, Any]) -> bool:
     return str(butir.get("at") or "") > batas
 
 
-async def _hidup(butir: Dict[str, Any]) -> bool:
-    for coll, saring in json.loads(butir.get("rujukan") or "[]"):
+async def _ada(butir: Dict[str, Any], kolom: str) -> bool:
+    for coll, saring in json.loads(butir.get(kolom) or "[]"):
         if await db[coll].find_one(saring, {"_id": 1}):
             return True
-    return _baru(butir)
+    return False
+
+
+async def _keadaan(butir: Dict[str, Any]) -> str:
+    """`sah` (uang atau putusannya tercatat), `mati` (dibatalkan, atau prosesnya mati), atau `proses` (belum tercatat dan masih baru)."""
+    if await _ada(butir, "rujukan"):
+        return "sah"
+    return "proses" if _baru(butir) and not await _ada(butir, "batal") else "mati"
 
 
 async def _jumlahkan(aksi: str, entity_id: str, pihak: str, kunci: str, nominal: float, aktor: Dict[str, Any],
-                     rujukan: List[Tuple[str, Dict[str, Any]]], batas: float) -> float:
-    """Pesan bagian dokumen ini di jumlah harinya, lalu jumlah harinya. Tulisannya tunggal: yang kedua selalu melihat yang pertama."""
+                     rujukan: List[Tuple[str, Dict[str, Any]]], batal: List[Tuple[str, Dict[str, Any]]], batas: float) -> Tuple[float, float]:
+    """Pesan bagian dokumen ini di jumlah harinya → (jumlah harinya, bagian yang masih diproses). Tulisannya tunggal: yang kedua selalu melihat
+    yang pertama. Dokumen lain yang sudah dibatalkan langsung tidak dihitung, tanpa menunggu."""
     from pymongo import ReturnDocument
     from pymongo.errors import DuplicateKeyError
 
     from services.book_date import tanggal_buku
     kepala = {"id": f"{aksi}|{entity_id}|{pihak}|{tanggal_buku()}"}
     butir = {"kunci": kunci, "nominal": round(float(nominal or 0), 2), "oleh": (aktor or {}).get("name") or "", "oleh_id": (aktor or {}).get("id") or "",
-             "at": now_iso(), "rujukan": json.dumps(rujukan)}
+             "at": now_iso(), "rujukan": json.dumps(rujukan), "batal": json.dumps(batal)}
     for ulang in (True, False):
         try:
             doc = await db[COLL].find_one_and_update(kepala, {
@@ -105,13 +114,15 @@ async def _jumlahkan(aksi: str, entity_id: str, pihak: str, kunci: str, nominal:
         except DuplicateKeyError:
             if not ulang:
                 raise
-    semua = doc.get("butir") or {}
+    semua, proses = doc.get("butir") or {}, 0.0
     if batas > 0 and sum(b["nominal"] for b in semua.values()) > batas:   # hanya diperiksa ke dokumennya bila jumlahnya memang lewat
-        mati = [k for k, b in semua.items() if k != kunci_butir(kunci) and not await _hidup(b)]
-        if mati:
-            await db[COLL].update_one(kepala, {"$unset": {f"butir.{k}": "" for k in mati}})
+        keadaan = {k: await _keadaan(b) for k, b in semua.items() if k != kunci_butir(kunci)}
+        if mati := [k for k, x in keadaan.items() if x == "mati"]:
+            # bersyarat `at` yang dibaca: butir yang sedang dipesan lagi oleh pembayaran baru tidak ikut terbuang
+            await db[COLL].update_one({**kepala, **{f"butir.{k}.at": semua[k]["at"] for k in mati}}, {"$unset": {f"butir.{k}": "" for k in mati}})
             semua = {k: b for k, b in semua.items() if k not in mati}
-    return round(sum(b["nominal"] for b in semua.values()), 2)
+        proses = sum(semua[k]["nominal"] for k, x in keadaan.items() if x == "proses")
+    return round(sum(b["nominal"] for b in semua.values()), 2), round(proses, 2)
 
 
 async def _lepas(aksi: str, entity_id: str, pihak: str, kunci: str) -> None:
@@ -120,26 +131,28 @@ async def _lepas(aksi: str, entity_id: str, pihak: str, kunci: str) -> None:
 
 
 async def dinilai(aksi: str, *, entity_id: str, nominal: float, aktor: Dict[str, Any], pihak: str = "", kunci: str = "",
-                  nominal_kini: Optional[float] = None, rujukan: Iterable[Tuple[str, Dict[str, Any]]] = ()) -> Dict[str, Any]:
-    """`{dua_orang, nominal, per_hari}` — apakah dokumen ini butuh orang kedua. `nominal` = nilai dokumennya sampai sekarang (cicilannya
-    dijumlah), `nominal_kini` = bagian yang baru, dijumlah dengan yang lain hari ini bila batasnya dihitung per pemasok per hari."""
+                  nominal_kini: Optional[float] = None, rujukan: Iterable[Tuple[str, Dict[str, Any]]] = (),
+                  batal: Iterable[Tuple[str, Dict[str, Any]]] = ()) -> Dict[str, Any]:
+    """`{dua_orang, nominal, per_hari, proses}` — apakah dokumen ini butuh orang kedua. `nominal` = nilai dokumennya sampai sekarang (cicilannya
+    dijumlah), `nominal_kini` = bagian yang baru, dijumlah dengan yang lain hari ini bila batasnya dihitung per pemasok per hari. `rujukan` =
+    kueri yang menemukan dokumennya selagi berlaku, `batal` = kueri yang menemukannya sesudah dibatalkan."""
     from services import dual_control as dc
-    hari = 0.0
+    hari, proses = 0.0, 0.0
     if pihak and kunci and await dihitung_per_hari(entity_id):
         batas = float((await dc.nilai_aksi(aksi, entity_id))["batas_nominal"] or 0)
         if batas > 0:
-            hari = await _jumlahkan(aksi, entity_id, pihak, kunci, nominal if nominal_kini is None else nominal_kini, aktor, list(rujukan), batas)
+            hari, proses = await _jumlahkan(aksi, entity_id, pihak, kunci, nominal if nominal_kini is None else nominal_kini, aktor, list(rujukan), list(batal), batas)
     dipakai = max(float(nominal or 0), hari)
-    return {"dua_orang": await dc.butuh_orang_kedua(aksi, entity_id, dipakai), "nominal": dipakai, "per_hari": hari > float(nominal or 0) + 0.005}
+    return {"dua_orang": await dc.butuh_orang_kedua(aksi, entity_id, dipakai), "nominal": dipakai, "per_hari": hari > float(nominal or 0) + 0.005, "proses": proses}
 
 
 async def periksa(aksi: str, dok: Dict[str, Any], aktor: Dict[str, Any], *, entity_id: str, nominal: float, pengaju: Iterable[Any],
                   pihak: str = "", kunci: str = "", nominal_kini: Optional[float] = None, rujukan: Iterable[Tuple[str, Dict[str, Any]]] = (),
-                  sebab: str = "", izin: Iterable[Tuple[str, str]] = ()) -> Dict[str, Any]:
+                  sebab: str = "", izin: Iterable[Tuple[str, str]] = (), batal: Iterable[Tuple[str, Dict[str, Any]]] = ()) -> Dict[str, Any]:
     """403 bila uang keluar ini butuh orang kedua dan pelakunya orang yang sama dengan `pengaju`. Dipanggil sesudah semua pemeriksaan lain
     lolos dan sebelum tulisan pertama. `sebab` = kenapa pelakunya dihitung orang yang sama; `izin` = izin pintu ini."""
     from services import dual_control as dc
-    n = await dinilai(aksi, entity_id=entity_id, nominal=nominal, aktor=aktor, pihak=pihak, kunci=kunci, nominal_kini=nominal_kini, rujukan=rujukan)
+    n = await dinilai(aksi, entity_id=entity_id, nominal=nominal, aktor=aktor, pihak=pihak, kunci=kunci, nominal_kini=nominal_kini, rujukan=rujukan, batal=batal)
     try:
         hasil = await dc.tolak_bila_pelaku_sama(aksi, dok, aktor, entity_id, nominal=n["nominal"], pengaju=[x for x in pengaju if x],
                                                 dua_orang=n["dua_orang"], sebab=sebab, izin=tuple(izin) or None)
@@ -149,7 +162,9 @@ async def periksa(aksi: str, dok: Dict[str, Any], aktor: Dict[str, Any], *, enti
         if pihak and kunci:
             await _lepas(aksi, entity_id, pihak, kunci)
         if n["per_hari"]:
-            raise HTTPException(status_code=403, detail=f"{exc.detail} Yang dihitung jumlah untuk pemasok ini hari ini: {rupiah(n['nominal'])}.") from exc
+            tunggu = (f" {rupiah(n['proses'])} di antaranya masih diproses. Bila itu tidak jadi, coba lagi sekitar {MENIT_PROSES} menit lagi."
+                      if n["proses"] else "")
+            raise HTTPException(status_code=403, detail=f"{exc.detail} Yang dihitung jumlah untuk pemasok ini hari ini: {rupiah(n['nominal'])}.{tunggu}") from exc
         raise
     return {**hasil, "nominal": n["nominal"]}
 
@@ -159,6 +174,17 @@ async def periksa_langsung(aktor: Dict[str, Any], *, entity_id: str, nominal: fl
     disetujui rekan. `ganti` = jalan penggantinya, ditulis di kalimat penolakannya."""
     await periksa("uang_keluar_langsung", dok or {}, aktor, entity_id=entity_id, nominal=nominal, pengaju=[aktor.get("id"), aktor.get("name")],
                   sebab=f"nilainya di atas batas satu orang. {ganti}")
+
+
+async def periksa_uang_retur(aktor: Dict[str, Any], ret: Dict[str, Any], nominal: float) -> None:
+    """Uang retur yang benar-benar keluar dari kas: aturan `retur_penjualan` ditanya LAGI di sini, karena yang menyelesaikannya bisa bukan yang
+    menyetujui dan nilainya baru pasti sekarang. Pembandingnya sama dengan persetujuannya: pembuat returnya."""
+    if round(float(nominal or 0), 2) <= 0:
+        return
+    from services.return_qc2_flow import is_qc2
+    await periksa("retur_penjualan", ret, aktor, entity_id=ret.get("entity_id") or "", nominal=float(nominal),
+                  pengaju=[ret.get("created_by_id"), ret.get("created_by")], sebab=f"Anda yang membuat returnya, dan {rupiah(nominal)} keluar dari kas",
+                  izin=(("sales_return", "post" if is_qc2(ret) else "approve"),))
 
 
 async def periksa_antar_pt(aktor: Dict[str, Any], *, pembayar: str, nominal: float, pembuat: Iterable[Any], dok: Dict[str, Any], sebab: str) -> None:

@@ -1811,6 +1811,10 @@ async def _catat_tagihan_biaya(ln: Dict[str, Any], isi: Dict[str, Any], actor: D
     cek = await _periksa_tagihan(ln, isi, ent) if not lama else None
     if lama:
         await _periksa_periode(ent, ln)
+    else:   # PP-15 — uangnya mungkin pembayaran tagihan yang sudah ada
+        from services import mungkin_kembar
+        await mungkin_kembar.tanya_pembayaran(entity_id=ent, pihak_id=cek["isian"]["supplier_id"], nama=cek["isian"].get("supplier_name") or "",
+                                              nominal=_r(ln.get("amount")), tanggal=str(ln.get("stmt_date") or cek["isian"]["bill_date"]))
     nama = _nama(actor)
     token = await _klaim(ln, nama)
     try:

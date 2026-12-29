@@ -33,6 +33,9 @@ import { downloadFile } from "../../../hooks/useBlobUrl";   // berkas terlindung
 import { confirmMoney } from "../../../utils/moneyConfirm";
 import { useTerbaru } from "../../../hooks/useSaatBuka";
 import { useEntityScope } from "../../../context/EntityScopeContext";
+import { kodeGalat } from "../../../utils/intentKeys";
+import { KEPALA_TETAP } from "../../../services/tanyaKembar";
+import TagihanMungkinDibayar from "./TagihanMungkinDibayar";
 import TagihanDariMutasiForm, { cekTagihan, kirimTagihan, perluOrangKedua, tagihanAwal } from "./TagihanDariMutasiForm";
 
 /** Masa bawaan = bulan sebelum tanggal mutasi (setoran pajak/gaji biasanya untuk masa lalu). */
@@ -57,6 +60,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   const [isi, setIsi] = useState({ account_code: "", rekening_lawan_id: "", pajak_jenis: "", gaji_jenis: "",
     masa: masaSebelum(line?.stmt_date), note: "", referensi: "" });
   const [tagihan, setTagihan] = useState(() => tagihanAwal(line));   // G6-C (RB-2)
+  const [mirip, setMirip] = useState(null);   // PP-15 — tagihan terbuka yang mungkin dibayar mutasi ini
   const { entities } = useEntityScope();
   const intent = useIntentKey("brcatat");
   const batalIntent = useIntentKey("brcatatbatal");
@@ -129,7 +133,8 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
     } catch (e) { setErr(apiErrorText(e)); }
   }
 
-  async function kirim() {
+  /** `tetap` = tagihan terbuka yang mirip sudah dilihat, dan jawabannya "Tetap catat baru". */
+  async function kirim(tetap = false) {
     if (kurang) return;
     if (arahan) { onBayarPemasok(data?.line || line, arahan.ledger || ""); return; }
     const body = { jenis: pilih.id, note: isi.note };
@@ -145,7 +150,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
       if (!ok) return;
     } else if (tb) {
       const lnx = data?.line || line;
-      const ok = await confirmMoney({
+      const ok = tetap || await confirmMoney({
         title: ajukanTb ? "Ajukan tagihan biaya dari mutasi ini?" : "Buat dan bayar tagihan biaya dari mutasi ini?",
         effect: ajukanTb ? "Tagihan biaya diajukan ke orang kedua; sesudah disetujui, tagihan dibayar dari mutasi ini."
           : "Tagihan biaya dicatat sebagai hutang lalu langsung dibayar dari mutasi ini; mutasi ini tertaut.",
@@ -154,12 +159,15 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
       if (!ok) return;
       body.tagihan = { ...kirimTagihan(tagihan, tarifTb), notes: isi.note, lampiran_ids: lampiran.map((a) => a.id) };
     }
-    setBusy(true); setErr("");
+    setBusy(true); setErr(""); setMirip(null);
     try {
       const r = await intent.send({ id: line.id, ...body },
-        (k) => moneyPost(`${API}/bank-reconciliation/lines/${line.id}/catat`, body, k));
+        (k) => moneyPost(`${API}/bank-reconciliation/lines/${line.id}/catat`, body, k, tetap ? { headers: { [KEPALA_TETAP]: "1" } } : undefined));
       onDone?.(r.data?.pesan || "Mutasi dicatat.");
-    } catch (e) { setErr(apiErrorText(e)); onError?.(e); }
+    } catch (e) {
+      if (kodeGalat(e) === "MUNGKIN_PEMBAYARAN") setMirip(e.response.data.detail);
+      else { setErr(apiErrorText(e)); onError?.(e); }
+    }
     finally { setBusy(false); }
   }
 
@@ -175,7 +183,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
     <FormModal open onClose={onClose} size="md" icon={FilePlus2} title="Catat dari mutasi" testId="recon-catat-modal"
       subtitle={`${formatDate(ln.stmt_date)} · ${ln.direction === "in" ? "dana masuk" : "dana keluar"} `
         + `${formatCurrency(ln.amount)} · ${ln.entity_name || ""} · ${ln.bank_account_name || ""}`}
-      onSubmit={kirim} busy={busy} submitDisabled={kurang} submitTestId="recon-catat-submit"
+      onSubmit={() => kirim()} busy={busy} submitDisabled={kurang} submitTestId="recon-catat-submit"
       submitLabel={labelKirim}>
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="recon-catat-error" />
       {data === null ? (
@@ -227,8 +235,10 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
               )}
               {tb && !lanjutTb && (
                 <>
-                  <TagihanDariMutasiForm pilih={pilih} line={ln} value={tagihan} onChange={setTagihan} />
+                  <TagihanDariMutasiForm pilih={pilih} line={ln} value={tagihan} onChange={(v) => { setMirip(null); setTagihan(v); }} />
                   {salahTb && <p className="text-fs-12 text-kn-warning-text" data-testid="recon-tb-salah">{salahTb}</p>}
+                  {mirip && <TagihanMungkinDibayar mirip={mirip} busy={busy} onTetap={() => kirim(true)}
+                    onBayar={onBayarPemasok && ((x) => onBayarPemasok(ln, "", { type: "vendor_bill", id: x.id }))} />}
                 </>
               )}
               {berakunPilihan && (

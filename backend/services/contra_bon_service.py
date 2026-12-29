@@ -1413,6 +1413,7 @@ async def approve(cb_id: str, actor: Dict[str, Any],
     penaik = [x for x in _penaik_nilai(cb, net) if x]
     await _uk.periksa("kontrabon", cb, actor, entity_id=cb.get("entity_id", ""), nominal=float(net or 0), pihak=cb.get("supplier_id") or "", kunci=cb["id"],
                       rujukan=[("contra_bons", {"id": cb["id"], "status": {"$in": ["approved", "scheduled_payment", "paid"]}})],
+                      batal=[("contra_bons", {"id": cb["id"], "status": {"$nin": ["verified", "approved", "scheduled_payment", "paid"]}})],
                       pengaju=[cb.get("created_by_id"), *penaik],
                       sebab=PESAN_PENAIK if actor.get("id") in penaik and actor.get("id") != cb.get("created_by_id") else "")
     cb["status"] = "approved"

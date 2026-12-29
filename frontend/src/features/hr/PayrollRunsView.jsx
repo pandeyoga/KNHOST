@@ -43,7 +43,7 @@ import useViewPreset from "../../hooks/useViewPreset";
 import { useAppNav } from "../../context/AppNavContext";
 import PayslipsView, { SlipPopup } from "./PayslipsView";
 import { PayDialog, TEKS_PILIH_PT } from "./PayrollPayPanel";
-import TransferListPanel from "./TransferListPanel";
+import TransferListPanel, { teksRekeningGaji } from "./TransferListPanel";
 import { moneyPost } from "../../utils/moneyRequest";
 import { canCurrent } from "../../config/roles";
 import { rp, pct, RUN_STATUS, CAN_CANCEL, CAN_RECALC, CAN_VOID, RUN_TYPE_OPTIONS, recentMonths, curMonth, runTypeLabel,
@@ -347,8 +347,8 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
             {st === "paid" && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="payroll-paid-hint">Gaji yang sudah dibayar tidak bisa dianulir; koreksinya lewat proses susulan.</p>}
             {(sel.rekening_diganti || []).length > 0 && !["cancelled", "void"].includes(st) && (   /* PP-14 (C42) — dilihat sebelum disahkan dan ditransfer */
               <div className="notice-bar warning !mb-3" data-testid="payroll-rekening-diganti">
-                <span><b>Rekening gaji baru diganti.</b> Pastikan ke orangnya sebelum disahkan atau ditransfer.
-                  {sel.rekening_diganti.map((x) => <span key={x.employee_id} className="block">{x.name}: diganti {formatDate(x.at)}{x.oleh ? ` oleh ${x.oleh}` : ""}, dari {x.dulu} menjadi {x.kini || "kosong"}</span>)}
+                <span><b>Rekening gaji baru diganti.</b>
+                  {sel.rekening_diganti.map((x) => <span key={x.employee_id} className="block">{x.name}: {teksRekeningGaji(x, st)}</span>)}
                 </span>
               </div>
             )}

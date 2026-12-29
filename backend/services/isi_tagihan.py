@@ -43,6 +43,7 @@ SUMBER_NOMOR: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
     "vendor_bills": ("supplier_name", "bill_number", ("draft", "pending_approval", "posted", "paid")),
     "landed_cost_vouchers": ("provider_name", "voucher_number", ("draft", "pending_approval", "applied", "paid")),
 }
+KOLOM_TANGGAL = {"vendor_bills": "bill_date", "landed_cost_vouchers": "voucher_date"}
 #: Jenis tagihan yang bebannya milik bulan tagihannya; barang dan jasa melunasi Barang Belum Ditagih pada hari dibukukan.
 BEBAN = ("expense", "campaign_expense")
 
@@ -120,7 +121,7 @@ def pesan_nomor_ganda(nomor: str, di: str = "", tertulis: str = "", draf: bool =
 
 
 async def tolak_nomor_ganda(entity_id: str, pihak_id: str, nomor: str, *, kecuali: str = "", koleksi: str = "vendor_bills",
-                            nama_pihak: str = "", saran: str = "") -> None:
+                            nama_pihak: str = "", saran: str = "", tanggal: str = "") -> None:
     """Satu nomor faktur satu tagihan aktif per pemasok per PT. Huruf besar, spasi, dan tanda baca tidak membedakan nomor. Dicari di
     dokumennya sendiri, jadi tagihan lama ikut terbaca; dua orang bersamaan ditahan indeks `uq_supplier_invoice_kunci`. `nama_pihak` diisi bila
     pemasoknya bisa tanpa id (penyedia biaya masuk yang hanya diketik, PO lama): namanya ikut dibandingkan, jadi yang diketik dan yang dipilih
@@ -129,7 +130,12 @@ async def tolak_nomor_ganda(entity_id: str, pihak_id: str, nomor: str, *, kecual
     if not k or not (pihak_id or nama):
         return
     if ada := await _nomor_dipakai(entity_id, pihak_id, k, {nama} - {""}, koleksi, kecuali):
-        kol_nomor = SUMBER_NOMOR[koleksi][1]
+        kol_nomor, tgl = SUMBER_NOMOR[koleksi][1], str(ada.get(KOLOM_TANGGAL[koleksi]) or "")[:10]
+        from services.book_date import tanggal_buku, tanggal_panjang
+        tahun = (str(tanggal or "")[:10] or tanggal_buku())[:4]
+        if not saran and tgl and tgl[:4] != tahun:   # pemasok yang mengulang nomornya tiap tahun: indeksnya tetap satu nomor satu tagihan
+            saran = (f"Faktur di sana bertanggal {tanggal_panjang(tgl)}. Bila ini faktur lain yang nomornya diulang, tambahkan akhiran di nomornya, "
+                     f"misalnya “-{tahun}”.")
         raise tolak(pesan_nomor_ganda(nomor, ada.get(kol_nomor) or "tagihan lain", ada.get("supplier_invoice_no") or "", ada.get("status") == "draft", saran), 409)
     # PP-15 (PG-514) — faktur yang sama dicatat di tempat lain (biaya masuk lawan tagihan biaya): namanya di data pemasok ikut dibandingkan,
     # karena penyedia biaya masuk bisa hanya diketik.
@@ -147,7 +153,7 @@ async def _nomor_dipakai(entity_id: str, pihak_id: str, kunci: str, nama: set, k
         q["supplier_id"] = pihak_id
     if kecuali:
         q["id"] = {"$ne": kecuali}
-    async for x in db[koleksi].find(q, {"_id": 0, "id": 1, kol_nomor: 1, kol_nama: 1, "supplier_id": 1, "supplier_invoice_no": 1, "status": 1, "created_at": 1}):
+    async for x in db[koleksi].find(q, {"_id": 0, "id": 1, kol_nomor: 1, kol_nama: 1, KOLOM_TANGGAL[koleksi]: 1, "supplier_id": 1, "supplier_invoice_no": 1, "status": 1, "created_at": 1}):
         if not nama or (pihak_id and x.get("supplier_id") == pihak_id) or kunci_nama(x.get(kol_nama)) in nama:
             return x
     return None
@@ -159,12 +165,18 @@ def _pesan_di_tempat_lain(nomor: str, koleksi: str, ada: Dict[str, Any]) -> str:
             "barang, tagihan biaya bila tidak. Bila fakturnya memang dibagi dua, tambahkan akhiran di nomornya, misalnya “-A”.")
 
 
-async def _simpan_sekali(koleksi: str, dok: Dict[str, Any]) -> None:
+async def _simpan_sekali(koleksi: str, dok: Dict[str, Any], tanya: bool = False) -> None:
     """Indeks unik hanya menjaga satu tempat. Faktur yang sama dicatat dua orang di dua tempat bersamaan → dinilai bergantian (kunci per PT dan
-    nomor), jadi yang kedua melihat yang pertama dan ditolak. Tagihan tanpa nomor langsung disimpan."""
+    nomor), jadi yang kedua melihat yang pertama dan ditolak. `tanya` = dicatat orang lewat formulirnya: yang mungkin sama ditanyakan lagi di dalam
+    kunci per nilai, jadi dari dua orang yang bersamaan yang kedua juga ditanya."""
+    from services import mungkin_kembar as mk
     from services.kunci_pesanan import kunci_pesanan
-    k = dok.get("nomor_kunci") or ""
-    async with kunci_pesanan([f"faktur:{dok.get('entity_id') or ''}:{k}"] if k else [], "mencatat faktur dengan nomor yang sama", sebutan="Faktur ini"):
+    k, ent, tanya = dok.get("nomor_kunci") or "", dok.get("entity_id") or "", tanya and not mk.dijawab_tetap()
+    kunci = ([f"faktur:{ent}:{k}"] if k else []) + ([mk.kunci_nilai(ent, dok.get("grand_total"))] if tanya else [])
+    async with kunci_pesanan(kunci, "mencatat tagihan yang mirip", sebutan="Faktur ini"):
+        if tanya:
+            await mk.tanya_tagihan(entity_id=ent, pihak_id=dok.get("supplier_id") or "", nama=dok.get(SUMBER_NOMOR[koleksi][0]) or "", nomor=dok.get("supplier_invoice_no") or "",
+                                   tanggal=str(dok.get(KOLOM_TANGGAL[koleksi]) or ""), nilai=float(dok.get("grand_total") or 0))
         nama = {kunci_nama(dok.get(SUMBER_NOMOR[koleksi][0])), kunci_nama((await pihak(dok.get("supplier_id") or "")).get("name"))} - {""}
         for lain in SUMBER_NOMOR if k and (dok.get("supplier_id") or nama) else ():
             if lain != koleksi and (ada := await _nomor_dipakai(dok.get("entity_id") or "", dok.get("supplier_id") or "", k, nama, lain)):
@@ -186,15 +198,15 @@ async def _simpan_baru(koleksi: Any, dok: Dict[str, Any], indeks: str) -> None:
         raise
 
 
-async def lahirkan(tagihan: Dict[str, Any]) -> None:
+async def lahirkan(tagihan: Dict[str, Any], *, tanya: bool = False) -> None:
     """Satu-satunya tempat tagihan pemasok baru disimpan (`tagihan_pemasok.lahir`), dari cara mencatat yang mana pun. Tagihan jasa yang masih
     menunggu faktur mitranya ikut lewat sini; nomor dan PPN-nya menyusul lewat pemeriksaan yang sama."""
-    await _simpan_sekali("vendor_bills", tagihan)
+    await _simpan_sekali("vendor_bills", tagihan, tanya)
 
 
 async def lahirkan_biaya_masuk(voucher: Dict[str, Any]) -> None:
     """Biaya masuk = tagihan ekspedisi/pelabuhan yang nilainya masuk harga pokok barang; disimpan di koleksinya sendiri."""
-    await _simpan_sekali("landed_cost_vouchers", voucher)
+    await _simpan_sekali("landed_cost_vouchers", voucher, tanya=True)
 
 
 # ── tanggal, jatuh tempo, bulan ditutup ────────────────────────────────────────────────────────────────────────────────
@@ -295,7 +307,7 @@ async def kepala(*, entity_id: str, pihak_id: str, nomor: Any, tanggal: Any, jat
         raise tolak("Potongan PPh belum dipakai di tagihan pemasok. Catat tagihannya tanpa potongan PPh dan tanyakan ke bagian pajak.")
     p = await pihak(pihak_id)
     nomor = str(nomor or "").strip()
-    await tolak_nomor_ganda(entity_id, pihak_id, nomor, kecuali=kecuali, koleksi=koleksi, nama_pihak=nama_pihak, saran=saran_ganda)
+    await tolak_nomor_ganda(entity_id, pihak_id, nomor, kecuali=kecuali, koleksi=koleksi, nama_pihak=nama_pihak, saran=saran_ganda, tanggal=str(tanggal or ""))
     tgl = await tanggal_faktur(tanggal, entity_id, jarak=jarak)
     return {"supplier_invoice_no": nomor, "nomor_kunci": kunci_nomor(nomor), "bill_date": tgl,
             "due_date": await jatuh_tempo(tgl, jatuh_tempo_isian, pihak_id=pihak_id, entity_id=entity_id, termin=termin),

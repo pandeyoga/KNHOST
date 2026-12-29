@@ -1,9 +1,10 @@
 """PP-15 — satu faktur dicatat sekali, di MongoDB asli: dua orang di dua menu bersamaan, dan `kill -9` sebelum tiap tulisan.
 
-    satu_faktur.py balap lintas|ongkir [putaran]
+    satu_faktur.py balap lintas|ongkir|kembar [putaran]
     satu_faktur.py mati ongkir|retur [k,k,…]
 
 `lintas`: faktur yang sama sebagai biaya masuk dan tagihan biaya. `ongkir`: dua tagihan untuk catatan ongkir yang sama.
+`kembar`: dua orang mencatat tagihan tanpa nomor yang nilainya sama: yang kedua ditanya, dan hanya satu yang tersimpan.
 Tanda "sedang dibuat" yang menunjuk tagihan yang tidak jadi lahir gugur sendiri sesudah 2 menit; ongkirnya tetap terbaca belum dibayar.
 `retur`: ongkir retur dari kas diubah 50.000 → 60.000; jurnal yang berlaku dan kasnya selalu sama."""
 import sys
@@ -40,6 +41,13 @@ def biaya(c, nomor=None, ongkir=True):
                               "ongkir_ids": [c["ongkir"]] if ongkir else [], "lines": [{"description": "Ongkir", "expense_account_code": "6-4500", "amount": NILAI}]}
 
 
+def polos(c):
+    """Tagihan tanpa nomor faktur, dari vendor yang tidak punya catatan ongkir."""
+    mdb.biaya_kirim.delete_one({"id": c["ongkir"]})
+    p, b = biaya(c, ongkir=False)
+    return p, {**b, "supplier_invoice_no": ""}
+
+
 def masuk(c):
     return "/landed-costs", {"po_ids": [c["po"]], "provider_name": c["nama"], "supplier_invoice_no": c["no"], "basis": "value", "entity_id": KSC, "submit_now": False,
                              "cost_lines": [{"category": "freight", "description": "Ongkos angkut", "amount": NILAI}]}
@@ -48,12 +56,13 @@ def masuk(c):
 def lihat(c):
     hidup = {"status": {"$nin": ["cancelled", "void"]}}
     tag = list(mdb.vendor_bills.find({"supplier_id": c["sup"], **hidup}))
-    o = mdb.biaya_kirim.find_one({"id": c["ongkir"]})
+    o = mdb.biaya_kirim.find_one({"id": c["ongkir"]}) or {"dokumen": []}
     return {"tagihan": len(tag), "biaya_masuk": mdb.landed_cost_vouchers.count_documents({"provider_name": c["nama"], **hidup}),
             "ongkir": [t["id"] for t in tag if any(x["id"] == t["id"] for x in o["dokumen"])] == [t["id"] for t in tag if t.get("ongkir_ids")]}
 
 
-BALAP = {"lintas": lambda c: (biaya(c), masuk(c)), "ongkir": lambda c: (biaya(c, c["no"] + "-1"), biaya(c, c["no"] + "-2"))}
+BALAP = {"lintas": lambda c: (biaya(c), masuk(c)), "ongkir": lambda c: (biaya(c, c["no"] + "-1"), biaya(c, c["no"] + "-2")),
+         "kembar": lambda c: (polos(c), polos(c))}
 
 
 def balap(nama, n):

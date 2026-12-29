@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import axios from "../../../../services/apiClient";
 import RekeningTujuan, { teksBaruDiganti } from "../RekeningTujuan";
 import { itemsPerubahan } from "../../../settings/kontrol/DualControlView";
+import { teksRekeningGaji } from "../../../hr/TransferListPanel";
 
 jest.mock("../../../../services/apiClient", () => ({ __esModule: true, default: { get: jest.fn() }, API: "/api" }));
 
@@ -35,4 +36,14 @@ test("cara batas dihitung ikut disimpan hanya bila berubah", () => {
   expect(itemsPerubahan(data, { rows: {}, batas_dihitung: "dokumen" }, "ent_ksc", "uji")).toEqual([]);
   expect(itemsPerubahan(data, { rows: {}, batas_dihitung: "pemasok_hari", pengubah_po_dihitung: true }, "ent_ksc", "uji").map((x) => [x.key, x.value, x.scope_id]))
     .toEqual([["kontrol.batas_dihitung", "pemasok_hari", "ent_ksc"], ["kontrol.pengubah_po_dihitung", true, "ent_ksc"]]);
+});
+
+test("slip yang masih memakai rekening lama disebut lama, beserta nomor sekarang dan jalannya", () => {
+  const t = { at: "2026-12-20T00:00:00+00:00", oleh: "Rina", dulu: "BCA ••••2233", kini: "BCA ••••8877", slip_lama: true };
+  expect(teksRekeningGaji(t, "posted")).toMatch(/^Slip ini masih memakai rekening lama\. Rekeningnya sekarang BCA ••••8877.*Anulir penggajian ini lalu buat lagi/);
+  expect(teksRekeningGaji(t, "draft")).toMatch(/Hitung ulang/);
+  expect(teksRekeningGaji(t, "paid")).not.toMatch(/buat lagi/);
+  expect(teksRekeningGaji({ ...t, slip_lama: false }, "posted")).toMatch(/^Baru diganti .*dulu BCA ••••2233/);
+  expect(teksRekeningGaji({ ...t, kini: "" }, "posted")).toMatch(/dikosongkan/);
+  expect(teksBaruDiganti({ ...t, kini: "" })).toMatch(/^Baru dikosongkan/);
 });

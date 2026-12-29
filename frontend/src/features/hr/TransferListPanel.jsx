@@ -22,6 +22,25 @@ import { formatCurrency, formatDate, formatPeriod } from "../../utils/formatters
 
 export const TEKS_TUNAI = "Tanpa rekening — bayar tunai";
 
+/** Supaya slipnya memakai rekening di data karyawan sekarang, menurut status penggajiannya. "" = sudah tidak bisa diubah. */
+const JALAN = {
+  draft: "Tekan Hitung ulang supaya slipnya memakai yang sekarang.",
+  pending_approval: "Kembalikan ke draf, lalu tekan Hitung ulang, supaya slipnya memakai yang sekarang.",
+  approved: "Batalkan penggajian ini lalu buat lagi supaya slipnya memakai yang sekarang.",
+  posted: "Anulir penggajian ini lalu buat lagi supaya slipnya memakai yang sekarang.",
+};
+/**
+ * Kalimat rekening gaji yang baru diganti (PP-14). `slip_lama` = nomor di slip itu MASIH yang lama, jadi disebut lama, dan nomor sekarang ditulis
+ * tersamar beserta jalan memperbaruinya. Selain itu nomor di slipnya sudah yang baru.
+ */
+export function teksRekeningGaji(t, status) {
+  if (!t) return "";
+  if (!t.slip_lama) return teksBaruDiganti(t, "orangnya");
+  const oleh = t.oleh ? ` oleh ${t.oleh}` : "";
+  const kini = t.kini ? `Rekeningnya sekarang ${t.kini}, diganti ${formatDate(t.at)}${oleh}.` : `Rekeningnya dikosongkan ${formatDate(t.at)}${oleh}.`;
+  return ["Slip ini masih memakai rekening lama.", kini, "Pastikan ke orangnya lewat nomor telepon yang sudah Anda kenal.", JALAN[status] || ""].filter(Boolean).join(" ");
+}
+
 /** "Total Rp … · {n} penerima" (kaki tabel). */
 export const kakiTransfer = (data) => `Total ${formatCurrency(data?.total || 0)} · ${data?.count || 0} penerima`;
 
@@ -83,7 +102,7 @@ export default function TransferListPanel({ runId, open = true, onClose }) {
             { key: "bank_name", header: "Bank", mobile: "field", render: (it) => (it.cash
               ? <StatusBadge tone="warning" icon="alert" label={TEKS_TUNAI} testId={`transfer-cash-${it.no}`} /> : it.bank_name || "—") },
             { key: "account_number", header: "Nomor rekening", mobile: "field", wrap: true, mobileWrap: true, render: (it) => (it.cash ? "—" : (
-              <>{it.account_number}{it.rekening_diganti && <span className="block text-fs-12 text-kn-warning-text" data-testid={`transfer-baru-${it.no}`}>{teksBaruDiganti(it.rekening_diganti, "orangnya")}</span>}</>)) },
+              <>{it.account_number}{it.rekening_diganti && <span className="block text-fs-12 text-kn-warning-text" data-testid={`transfer-baru-${it.no}`}>{teksRekeningGaji(it.rekening_diganti, run.status)}</span>}</>)) },
             { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (it) => <b>{formatCurrency(it.amount)}</b> },
             { key: "slip_number", header: "Slip", mobile: "subtitle", render: (it) => it.slip_number || "—" },
           ]}

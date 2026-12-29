@@ -192,7 +192,7 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, b
     if ongkir:
         bill["ongkir_ids"] = ongkir
     try:
-        await isi_t.lahirkan(bill)
+        await isi_t.lahirkan(bill, tanya=manual and not ongkir)
     except HTTPException:
         if ongkir:
             from services import ongkir_service
@@ -449,7 +449,8 @@ async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
                                            tanggal=bill.get("bill_date") or "", kecuali=bill["id"], sebulan=True, templat=bill.get("recurring_template_id") or "")
     from services import uang_keluar   # PP-14 (PG-1128) — tagihan yang dipecah dijumlah per pemasok per hari bila PT mengaturnya
     dinilai = await uang_keluar.dinilai(AKSI_KONTROL, entity_id=ent, nominal=grand, aktor=actor, pihak=bill.get("supplier_id") or "", kunci=bill["id"],
-                                        rujukan=[("vendor_bills", {"id": bill["id"], "status": {"$in": ["pending_approval", "posted", "partial", "paid"]}})])
+                                        rujukan=[("vendor_bills", {"id": bill["id"], "status": {"$in": ["pending_approval", "posted", "partial", "paid"]}})],
+                                        batal=[("vendor_bills", {"id": bill["id"], "status": "cancelled"})])
     potret = await dc.potret_keputusan(AKSI_KONTROL, ent, dinilai["nominal"], dua_orang=dinilai["dua_orang"], sebab="jumlah_hari" if dinilai["per_hari"] else "")
     langsung = not potret["dua_orang"]
     budget = await _periksa_posting(bill, actor, "bill_approve" if langsung else "bill_submit")

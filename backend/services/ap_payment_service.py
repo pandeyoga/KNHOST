@@ -680,7 +680,8 @@ async def _orang_kedua(kind: str, doc: Dict[str, Any], plan: Dict[str, Any], act
     await uk.periksa("bayar_hutang", doc, actor, entity_id=ent, nominal=_r(dibayar + kas), nominal_kini=kas, pengaju=pengaju, sebab=sebab, izin=izin,
                      pihak=doc.get("supplier_id") or "", kunci=iid,
                      rujukan=[("cash_transactions", {"payment_intent_id": iid, "status": {"$ne": "void"}}),
-                              ("ap_payment_intents", {"id": iid, "status": {"$nin": ["done", "cancelled"]}})])
+                              ("ap_payment_intents", {"id": iid, "status": {"$nin": ["done", "cancelled"]}})],
+                     batal=[("cash_transactions", {"payment_intent_id": iid, "status": "void"})])
 
 
 async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amount: Optional[float],
