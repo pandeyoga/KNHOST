@@ -5,13 +5,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Circle, Loader2 } from "lucide-react";
-import { formatCurrency, formatDate, formatDateTime } from "../../../utils/formatters";
+import { formatCurrency, formatKapan } from "../../../utils/formatters";
 import { orderJourney } from "../../sales_admin/workDeskApi";
 import { useLive } from "../../../hooks/useLive";
 import { apiErrorText } from "../../../utils/apiError";
 
 // tanggal bisnis (mis. tanggal bayar) tanpa jam → tanggal saja; stempel waktu → tanggal + jam WIB.
-const fmt = (s) => (!s ? "" : String(s).length <= 10 ? formatDate(`${s}T00:00:00+07:00`) : formatDateTime(s));
 // Langkah TAGIHAN berjalan sejajar dengan langkah proses (bisa lunas sebelum dikirim) → tidak dipakai menilai "dilewati".
 const MONEY_STEPS = ["ditagih", "dibayar"];
 // Lapor Bayar (LB-T7) — langkah "Bayar dicek Finance" yang TIDAK BERLAKU bagi pesanan ini (bukan CBD/DP) ditandai
@@ -76,7 +75,7 @@ export default function MobileOrderJourney({ orderId, versi = "" }) {
                 {skip && <span className="ml-1 rounded bg-kn-neutral-soft px-1 text-fs-12 font-semibold text-kn-text-2" data-testid={`m-journey-skipped-${orderId}-${s.key}`}>dilewati</span>}</p>
               {skip ? <p className="text-fs-12 m-muted">Tidak dilakukan sebelum langkah berikutnya selesai.</p>
                 : cancelled && !done ? null
-                  : (s.detail || s.at) && <p className="text-fs-12 m-muted">{[s.detail, fmt(s.at), s.by].filter(Boolean).join(" · ")}</p>}
+                  : (s.detail || s.at) && <p className="text-fs-12 m-muted">{[s.detail, formatKapan(s.at), s.by].filter(Boolean).join(" · ")}</p>}
             </div>
           </div>
         );

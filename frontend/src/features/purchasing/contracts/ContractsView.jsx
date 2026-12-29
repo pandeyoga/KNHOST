@@ -12,7 +12,7 @@ import useFocusDoc from "../../../hooks/useFocusDoc";
 import useProcessTypes from "../../../hooks/useProcessTypes";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import apiErrorText from "../../../utils/apiError";
-import { formatCurrency, formatDate, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
 import { domainLabels } from "../../../utils/statusVocab";
 import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
@@ -37,7 +37,6 @@ import ContractToleranceInline from "./ContractToleranceInline";
 
 const NYATA = "makloon,purchase";
 const JENIS = { makloon: "Makloon", purchase: "Pembelian", internal: "Harga antar-PT" };
-const hariIni = () => new Date().toISOString().slice(0, 10);
 
 export default function ContractsView({ currentUser, selectedEntity, focusDoc, onClearFocus }) {
   const { labelOf: namaProses } = useProcessTypes();
@@ -95,7 +94,7 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
 
   const untuk = (c) => (c.contract_type === "makloon" ? namaProses(c.process_type) || "Makloon" : JENIS[c.contract_type] || c.contract_type);
   const satuanTarif = (c) => { const t = FALLBACK_BASIS_LABELS[c.tariff_basis] || c.tariff_basis || ""; return t.charAt(0).toLowerCase() + t.slice(1); };
-  const lewat = (c) => c.status === "active" && c.valid_to && c.valid_to < hariIni();
+  const lewat = (c) => c.status === "active" && c.valid_to && c.valid_to < todayWib();
   const berlaku = (c) => (c.valid_to ? <>{formatDate(c.valid_to)}{lewat(c) && <Samping perlu>sudah lewat</Samping>}</> : "Tanpa batas");
   const kolom = [
     { key: "partner_name", header: "Mitra atau pemasok", mobile: "title", lebar: 230, render: (c) => <span className="font-semibold">{c.partner_name || "—"}</span> },

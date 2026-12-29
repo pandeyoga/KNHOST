@@ -30,6 +30,7 @@ import { can } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { sourceText } from "./penaltyRuleUi";
 import { teksBaku } from "../../../utils/decimalInput";
+import { formatDate } from "../../../utils/formatters";
 
 /** CR-T4 — nota per pelanggan, urut nama (nota tanpa nama pelanggan dikelompokkan terakhir). */
 function groupByCustomer(rows) {
@@ -153,7 +154,7 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                         style={{ background: meta.bg, color: meta.fg }}>{meta.label}</span>
                     </div>
                     <p className="truncate text-fs-12 text-kn-text-2">
-                      {p.line_label} · jatuh tempo {(p.due_date || "").slice(0, 10)} · telat {p.days_late} hari
+                      {p.line_label} · jatuh tempo {formatDate(p.due_date)} · telat {p.days_late} hari
                       {Number(p.days_prior || 0) > 0 ? ` (${p.billable_days} hari di nota ini)` : ""}
                       {p.reason_label ? ` · ${p.reason_label}` : ""}
                     </p>
@@ -204,7 +205,7 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                 </div>
                 {(p.payments || []).filter((b) => !b.voided && ["applied", "done"].includes(b.status)).map((b) => (   /* PP-41 — tiap pembayaran bisa dibatalkan */
                   <div key={b.id} className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-kn-divider pt-1.5 text-fs-13" data-testid={`penalty-payment-${b.id}`}>
-                    <span>Dibayar <b className="tabular-nums">{money(b.amount)}</b>{b.at ? ` · ${String(b.at).slice(0, 10)}` : ""}{b.by ? ` · ${b.by}` : ""}</span>
+                    <span>Dibayar <b className="tabular-nums">{money(b.amount)}</b>{b.at ? ` · ${formatDate(b.at)}` : ""}{b.by ? ` · ${b.by}` : ""}</span>
                     <BatalkanUang jenis="bayar_denda" docId={p.id} butir={b.id} label="Batalkan pembayaran" onDone={() => onChanged?.()} />
                   </div>
                 ))}
