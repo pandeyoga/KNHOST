@@ -15,6 +15,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { askReason, REASON_MIN_LENGTH } from "../../services/confirmService";
 import { formatDate, formatCurrency, formatQty } from "../../utils/formatters";
 import { Bagian, Isian } from "../purchasing/daftarBagian";
+import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import PelangganSelect from "../crm/picker/PelangganSelect";
 
@@ -39,13 +40,14 @@ export default function DesignOwnershipPanel({ d, currentUser, onChanged }) {
   const canDecide = can(perms, "design_ownership", "decide");
   const canLink = can(perms, "product", "update");
   const [usage, setUsage] = useState(null);
+  const [galatPakai, setGalatPakai] = useState("");
   const [templates, setTemplates] = useState([]);
   const [form, setForm] = useState(KOSONG);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   const loadUsage = useCallback(() => {
-    axios.get(`${API}/design-gallery/${d.id}/usage`).then((r) => setUsage(r.data)).catch(() => setUsage(null));
+    axios.get(`${API}/design-gallery/${d.id}/usage`).then((r) => { setUsage(r.data); setGalatPakai(""); }).catch((e) => setGalatPakai(apiErrorText(e, "Pemakaian desain ini belum bisa dimuat.")));
   }, [d.id]);
   useEffect(() => { loadUsage(); }, [loadUsage]);
   useEffect(() => {
@@ -120,7 +122,8 @@ export default function DesignOwnershipPanel({ d, currentUser, onChanged }) {
       </Bagian>
 
       <Bagian judul="Pemakaian" testId="design-usage">
-        {!u ? <p className="text-fs-14 text-kn-text-2">Memuat</p> : (
+        <ErrorNotice message={galatPakai} onRetry={loadUsage} testId="design-usage-galat" />
+        {!u ? !galatPakai && <p className="text-fs-14 text-kn-text-2">Memuat</p> : (
           <div className="grid gap-2">
             <p className="text-fs-14 text-kn-text-2" data-testid="design-usage-summary">
               {u.products.length === 0 ? "Belum ada barang yang memakai desain ini."

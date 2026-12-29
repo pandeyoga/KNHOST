@@ -2,10 +2,11 @@
  *  "Catat biaya kiriman {nomor} Rp {nominal} untuk PT {pt}?"; satu niat = satu kunci idempoten, klik ganda ditahan.
  *  Akun bayar dari endpoint logistik retur yang ada (`GET /sales-returns/{id}/logistics` → `pay_accounts`), memakai retur
  *  pertama di kiriman (PT-nya sama dengan kiriman). */
-import { useEffect, useRef, useState } from "react";
-import axios, { API } from "../../../services/apiClient";
+import { useRef, useState } from "react";
+import { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import useAcuan from "../../../hooks/useAcuan";
 import KNSelect from "../../../components/KNSelect";
 import MoneyInput from "../../../components/MoneyInput";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -26,20 +27,15 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
   const [vat, setVat] = useState(cost.vat_amount ? teksBaku(cost.vat_amount) : "");
   const [pay, setPay] = useState(cost.pay_account_code || "");
   const [rek, setRek] = useState(cost.pay_kas?.account_id || "");   // PP-15 — rekening yang membayar
-  const [ctx, setCtx] = useState({});
-  const accounts = ctx.pay_accounts || [];
-  const [entities, setEntities] = useState([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const lock = useRef(false);
   const intent = useIntentKey("krt-biaya");
   const firstReturn = (manifest.rolls || [])[0]?.return_id || "";
 
-  useEffect(() => {
-    axios.get(`${API}/entities`).then((r) => setEntities(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => setEntities([]));
-    if (!firstReturn) return;
-    axios.get(`${API}/sales-returns/${firstReturn}/logistics`).then((r) => setCtx(r.data || {})).catch(() => setCtx({}));
-  }, [firstReturn]);
+  const acuan = useAcuan({ entities: ["/entities", "Nama PT"], ctx: [firstReturn ? `/sales-returns/${firstReturn}/logistics` : "", "Daftar akun dan rekening pembayaran", (d) => [d || {}]] });
+  const { entities } = acuan.isi, ctx = acuan.isi.ctx[0];
+  const accounts = ctx?.pay_accounts || [];
 
   const nominal = Number(amount) || 0;
   async function simpan() {
@@ -66,10 +62,11 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
         <label className={f}>Akun pembayaran
           <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-fs-12" value={pay} onValueChange={(v) => { setPay(v || ""); setRek(""); }}
             options={[{ value: "", label: "Bawaan (Pemetaan Akun)" }, ...accounts.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} /></label>
-        <RekeningOngkir ctx={ctx} kode={pay} entityId={manifest.entity_id} value={rek} onChange={setRek} testId="krt-cost-rekening" />
+        <RekeningOngkir ctx={ctx || {}} kode={pay} entityId={manifest.entity_id} value={rek} onChange={setRek} testId="krt-cost-rekening" />
       </div>
-      {!accounts.length && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar. Biaya memakai akun bawaan di Pemetaan Akun.</p>}
+      {ctx && !accounts.length && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar. Biaya memakai akun bawaan di Pemetaan Akun.</p>}
       <div className="mt-3 space-y-2">
+        <ErrorNotice message={acuan.galat} onRetry={acuan.muat} testId="krt-cost-acuan-galat" />
         <ErrorNotice message={err} testId="krt-cost-error" />
         <Button sibuk={busy} testId="krt-cost-save" onClick={simpan}>{cost.amount ? "Ubah biaya" : "Catat biaya"}</Button>
       </div>

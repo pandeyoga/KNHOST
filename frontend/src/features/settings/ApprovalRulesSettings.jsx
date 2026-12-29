@@ -14,11 +14,13 @@
  * Ubah = membuat aturan khusus PT ini (judul isian menyebutnya). **Kembali ke aturan grup** (alasan wajib) ada di baris
  * yang dibuka. Dulu: tombol "Buat aturan khusus PT ini" di tiap kartu dan pop-up yang menutupi daftar.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Eye } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import ErrorNotice from "../../components/ErrorNotice";
 import OkNotice from "../../components/OkNotice";
 import { askReason } from "@/services/confirmService";
+import useAcuan from "../../hooks/useAcuan";
 import useViewPreset from "../../hooks/useViewPreset";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { can } from "../../config/roles";
@@ -37,18 +39,12 @@ export default function ApprovalRulesSettings({ currentUser, bagian: bagianAwal 
   useViewPreset("approval-rules", (p) => { if (p.bagian) setBagian(p.bagian); });
   const canEdit = can(currentUser?.permissions, "settings", "manage");
   const { entities } = useEntityScope();
-  const [roles, setRoles] = useState([]);
+  const acuan = useAcuan({ roles: [canEdit ? "/approval-policies/kinds" : "", "Daftar peran penyetuju", (d) => (Array.isArray(d?.roles) ? d.roles : [])] });
+  const { roles } = acuan.isi;
   const [editor, setEditor] = useState(null);   // {kind, entityId, mode}
   const [reloadKey, setReloadKey] = useState(0);
   const [ok, setOk] = useState("");
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!canEdit) return;
-    axios.get(`${API}/approval-policies/kinds`)
-      .then((r) => setRoles(Array.isArray(r.data?.roles) ? r.data.roles : []))
-      .catch(() => setRoles([]));
-  }, [canEdit]);
 
   const namaPT = useCallback((id) => {
     if (!id || id === "all") return "Semua PT (aturan grup)";
@@ -131,6 +127,7 @@ export default function ApprovalRulesSettings({ currentUser, bagian: bagianAwal 
         </p>
       )}
       <OkNotice message={ok} onDismiss={() => setOk("")} testId="appol-ok" />
+      <ErrorNotice message={acuan.galat} onRetry={acuan.muat} testId="appol-acuan-galat" />
       {error && <div className="notice-bar danger" data-testid="appol-action-error">{error}</div>}
       <ApprovalPoliciesView renderActions={renderActions} renderDetailActions={renderDetailActions}
         renderEditor={renderEditor} reloadKey={reloadKey} bagian={bagian} />

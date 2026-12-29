@@ -70,6 +70,8 @@ export const formatDateTime = (v) => {
   const d = _validDate(v);
   return d ? `${d.toLocaleString("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: WIB })} WIB` : "—";
 };
+/** Kejadian yang kadang berjam dan kadang hanya tanggal (riwayat pesanan: tanggal bayar tidak punya jam). Tanggal saja tidak diberi jam karangan. */
+export const formatKapan = (v) => (!v ? "" : String(v).length <= 10 ? formatDate(v) : formatDateTime(v));
 /** FIX-8 (B3b INP-15 · G-OUT-01) — jam saja "14.05 WIB" (jejak pindai, lintasan gate hari ini). Kosong → "—". */
 export const formatTime = (v) => {
   const d = _validDate(v);

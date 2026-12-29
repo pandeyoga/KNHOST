@@ -22,6 +22,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { askConfirm } from "../../../services/confirmService";
 import { usePaymentMethods } from "../../../config/paymentMethods";
 import { fmtDate } from "./intercoApi";
+import { entityShort } from "../../../utils/entityLabel";
 
 
 /** Sisa refund satu dokumen penjual — rumus server `refund_due − refund_paid` (dokumen lama tanpa `refund_due`:
@@ -55,9 +56,9 @@ export default function IntercoRefundModal({ entities = [], presetPayerEntityId 
 
   const nameOf = (id) => {
     const e = entities.find((x) => x.id === id) || {};
-    return e.short_name || e.legal_name || e.name || id || "";
+    return id ? entityShort(e, "PT tanpa nama") : "";
   };
-  const entOptions = entities.map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.name || e.id }));
+  const entOptions = entities.map((e) => ({ value: e.id, label: entityShort(e, "PT tanpa nama") }));
 
   useEffect(() => {
     let alive = true;
@@ -146,7 +147,7 @@ export default function IntercoRefundModal({ entities = [], presetPayerEntityId 
           <label className="block md:col-span-2">
             <span className="field-label">Rekening {nameOf(payer) || "PT penjual"} <span className="text-kn-danger-text">*</span></span>
             <KNSelect value={account} onValueChange={setAccount} data-testid="interco-refund-account"
-              options={accounts.map((a) => ({ value: a.id, label: a.name || a.account_name || a.id }))}
+              options={accounts.map((a) => ({ value: a.id, label: a.name || a.account_name || "Rekening tanpa nama" }))}
               placeholder={accounts.length ? "Pilih rekening" : "Belum ada rekening aktif"} />
           </label>
         </div>

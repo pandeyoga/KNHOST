@@ -273,6 +273,7 @@ async def ubah_jatuh_tempo(bill: Dict[str, Any], isian: str, alasan: str, actor:
     berubah: jatuh tempo hanya menentukan umur hutang, pengingat, dan urutan bayar. Yang sudah dijadwalkan kontrabon diganti di kontrabonnya."""
     from core_utils import now_iso, timeline_entry
     from dependencies import audit
+    from services.book_date import tanggal_buku
     from services.vendor_bill_service import bill_financials, pemegang_kontrabon
     nomor, alasan = bill.get("bill_number") or "ini", (alasan or "").strip()
     if len(alasan) < 5:
@@ -283,7 +284,7 @@ async def ubah_jatuh_tempo(bill: Dict[str, Any], isian: str, alasan: str, actor:
     if kb := (await pemegang_kontrabon([bill["id"]])).get(bill["id"]):
         if kb["jadwal"]:
             raise tolak(f"Tagihan {nomor} sudah dijadwalkan bayar {kb['jadwal']} di kontrabon {kb['number']}. Ganti jadwalnya di kontrabon itu.", 409)
-    baru = await jatuh_tempo(str(bill.get("bill_date") or bill.get("created_at") or "")[:10], isian, pihak_id=bill.get("supplier_id") or "", entity_id=bill.get("entity_id") or "")
+    baru = await jatuh_tempo(tanggal_buku(sejak) if (sejak := bill.get("bill_date") or bill.get("created_at")) else "", isian, pihak_id=bill.get("supplier_id") or "", entity_id=bill.get("entity_id") or "")
     lama = str(bill.get("due_date") or "")[:10]
     if baru == lama:
         return bill

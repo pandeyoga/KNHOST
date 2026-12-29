@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import rupiah, safe_doc, total_dokumen
+from services.book_date import tanggal_buku
 
 STATUS_BATAL = ("cancelled", "expired")
 
@@ -315,7 +316,7 @@ async def journey(order: Dict[str, Any]) -> Dict[str, Any]:
                   else (" · Faktur Pajak: belum (wewenang Finance)" if order.get("tax_mode") == "ppn" else "")))),
         _step("dibayar", "Dibayar", not dibatalkan and sisa <= 0.009 and grand > 0,
               # tanggal bayar = tanggal bisnis kwitansi (tanpa jam — dulu tampil "00:00")
-              (str(kwitansi[-1].get("receipt_date") or "")[:10] if kwitansi else ""), "",
+              (tanggal_buku(kwitansi[-1]["receipt_date"]) if kwitansi and kwitansi[-1].get("receipt_date") else ""), "",
               ("Pesanan dibatalkan — tidak ada tagihan" if dibatalkan
                else "Lunas" if (sisa <= 0.009 and grand > 0)
                # putaran susulan tinjauan G3 — "Rp" ditulis supaya redaktor teks menyamarkannya (M36 d); dulu angka tanpa

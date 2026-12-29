@@ -26,6 +26,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { askConfirm } from "../../../services/confirmService";
 import { usePaymentMethods } from "../../../config/paymentMethods";   // PM-T1 — daftar induk cara bayar
 import { fmtDate } from "./intercoApi";
+import { entityShort } from "../../../utils/entityLabel";
 
 export const SETTLE_EMPTY = "Tidak ada tagihan antar-PT yang terbuka untuk pasangan PT ini.";
 
@@ -60,7 +61,7 @@ export default function IntercoSettlementModal({
     const e = entities.find((x) => x.id === id) || {};
     return e.short_name || e.legal_name || e.name || "";
   };
-  const entOptions = entities.map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.name || e.id }));
+  const entOptions = entities.map((e) => ({ value: e.id, label: entityShort(e, "PT tanpa nama") }));
   const pairReady = Boolean(payer && payee && payer !== payee);
 
   const loadCandidates = useCallback(async () => {
@@ -175,7 +176,7 @@ export default function IntercoSettlementModal({
             <label className="block md:col-span-2">
               <span className="field-label">Rekening {nameOf(payer) || "PT pembayar"} <span className="text-kn-danger-text">*</span></span>
               <KNSelect value={account} onValueChange={setAccount} data-testid="interco-settle-account"
-                options={accounts.map((a) => ({ value: a.id, label: a.name || a.account_name || a.id }))}
+                options={accounts.map((a) => ({ value: a.id, label: a.name || a.account_name || "Rekening tanpa nama" }))}
                 placeholder={accounts.length ? "Pilih rekening" : "Belum ada rekening bank aktif"} />
             </label>
           )}
