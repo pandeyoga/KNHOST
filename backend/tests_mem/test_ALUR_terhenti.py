@@ -268,3 +268,57 @@ async def test_yang_gagal_dan_yang_baru_siap_satu_truk(klien, db, d):
     r, = await pk.kiriman(klien, d, so["id"])
     x = await pk.perjalanan(klien, d, {"mode": "diambil", "tanggal": hari(0), "warehouse_id": d["wid"], "alasan": "Mau diambil"}, [{"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"]}], status=409)
     assert x["detail"]["code"] == "GAGAL_LALU_DIAMBIL" and "ambil sendiri" in x["detail"]["message"], x
+
+
+# ── truk dari versi sebelumnya ──────────────────────────────────────────────────────────────────────────────────────
+async def _truk_lama(klien, db, d, nama):
+    """FIXTURE: bentuk versi sebelumnya. Dua rollnya sudah diambil dan dipilih untuk truk yang dimuat langsung di Woven → (pesanan, roll, id truknya)."""
+    from tests_mem import pembantu_alur as pa
+    a = await pa.barang(db, d, nama, "woven", rol=(50, 51))
+    so = await pesan(klien, db, d, [(a, 101)])
+    ids = await pa.ambil(klien, d, "woven", so)
+    r, = await pk.kiriman(klien, d, so["id"])
+    p = await pk.susun_truk(klien, d, so["id"], r, driver_name="Pak Umar", warehouse_id=d["w"]["transit"])
+    await db.perjalanan_kirim.update_one({"id": p["id"]}, {"$set": {"warehouse_id": d["w"]["woven"], "muatan.0.roll": {d["w"]["woven"]: [{"roll_id": i, "oleh": "Lama", "pada": "2026-12-20", "cara": "pilih"} for i in ids]},
+                                                                    "photos": [{"id": "f1", "kind": "load", "filename": "muat.jpg", "at": "2026-12-29", "by": "uji", "path": "x"}]}})
+    return so, ids, p["id"]
+
+
+@pytest.fixture(scope="module")
+async def tiga(db, akun, sesi, kepala_admin):
+    from tests_mem import pembantu_alur as pa
+    return await pa.buat_dunia(db, akun, sesi, kepala_admin)
+
+
+async def test_truk_lama_yang_dimuat_di_gudang_penyimpanan_boleh_jalan_dari_sana(klien, db, tiga):
+    from tests_mem import pembantu_alur as pa
+    d = tiga
+    so, ids, pid = await _truk_lama(klien, db, d, "Truk Lama Langsung")
+    kini = (await klien.get(f"/api/logistics/perjalanan/{pid}", headers=d["h_log"])).json()
+    assert kini["tombol"]["aksi"] == "surat_jalan" and kini["tombol"]["boleh"] and await pa.gerbang(db, d, "woven", ids[0]) != "hijau", kini["tombol"]
+    m = kini["muatan"][0]      # isinya dan sopirnya masih bisa diubah
+    kini = await pa.buat_pengiriman(klien, d, [{"id": m["id"], "order_id": m["order_id"], "rencana_id": m["rencana_id"], "versi": None, "roll_ids": ids}], pid=pid, versi=kini["versi"], tempat="woven",
+                                    vehicle_plate=kini["vehicle_plate"], driver_name="Pak Ganti")
+    assert kini["driver_name"] == "Pak Ganti" and len([x for x in kini["muatan"][0]["rolls"] if x["dimuat"]]) == 2
+    await pa.tekan(klien, d, pid, tahap="surat_jalan")
+    assert await pa.gerbang(db, d, "woven", ids[0]) == "hijau"
+    assert (await pa.tekan(klien, d, pid))["status"] == "berangkat" and [_roll(s) for s in await sj(db, so["id"])] == [set(ids)]
+
+
+@pytest.mark.parametrize("bertahap", [False, True])
+async def test_truk_lama_yang_rollnya_dipilih_di_gudang_penyimpanan_ikut_ke_transit(klien, db, tiga, bertahap):
+    """Rollnya sudah dipilih untuk truk di Woven sebelum pembaruan, lalu dibawa ke Transit: truk, sopir, dan pilihannya tetap dipakai, dimuat di Transit."""
+    from tests_mem import pembantu_alur as pa
+    d = tiga
+    so, ids, pid = await _truk_lama(klien, db, d, f"Truk Lama {bertahap}")
+    for bagian in ([ids[:1], ids[1:]] if bertahap else [ids]):
+        await pa.tiba(klien, d, await pa.bawa(klien, d, "woven", so, bagian))
+        if bertahap and bagian == ids[:1]:
+            kini = (await klien.get(f"/api/logistics/perjalanan/{pid}", headers=d["h_log"])).json()
+            assert [(x["roll_id"], x["dimuat"]) for x in kini["muatan"][0]["rolls"]] == [(ids[0], True), (ids[1], False)], "yang belum tiba disebut, tidak hilang"
+            assert (await pa.tekan(klien, d, pid, status=409))["code"] == "KURANG_MUAT"
+    kini = (await klien.get(f"/api/logistics/perjalanan/{pid}", headers=d["h_log"])).json()
+    assert kini["warehouse_id"] == d["w"]["transit"] and kini["driver_name"] == "Pak Umar" and {x["roll_id"] for x in kini["muatan"][0]["rolls"] if x["dimuat"]} == set(ids) and kini["tombol"]["boleh"], kini["tombol"]
+    kini = await pa.tekan(klien, d, pid)
+    s, = await sj(db, so["id"])
+    assert kini["status"] == "berangkat" and s["warehouse_id"] == d["w"]["transit"] and _roll(s) == set(ids)

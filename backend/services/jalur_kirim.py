@@ -40,13 +40,20 @@ def hitung(w: Dict[str, Any], semua: Iterable[Dict[str, Any]], lokasi: Optional[
     else:
         tujuan = sini[0] if sini else None
         sebab = f"Ada {tujuan['name']}" + (f" di {di}" if di else "") if tujuan else f"Tidak ada gedung Transit di {di or 'lokasinya'}"
-    if tujuan:
-        return {"cara": TRANSIT, "transit_id": tujuan["id"], "transit_nama": tujuan["name"], "lewat_gerbang": False, "sebab": sebab, "peringatan": ""}
     p = gate_policy_of(w)
     gerbang = p["effective_mode"] == "gate"
+    if tujuan:
+        return {"cara": TRANSIT, "transit_id": tujuan["id"], "transit_nama": tujuan["name"], "lewat_gerbang": False, "bergerbang": bool(gerbang and p["device_ids_out"]), "sebab": sebab, "peringatan": ""}
     # gudangnya dinyatakan bergerbang tetapi alat pintu keluarnya belum diisi: disebut, supaya tidak dikira gerbangnya ikut menjaga
     ingat = f"Gerbang {w.get('name') or 'gudang ini'} belum punya alat di pintu keluar, jadi surat jalan terbit saat Berangkat." if gerbang and not p["device_ids_out"] and not _transit(w) else ""
-    return {"cara": LANGSUNG, "transit_id": "", "transit_nama": "", "lewat_gerbang": bool(gerbang and p["device_ids_out"]), "sebab": sebab, "peringatan": ingat}
+    return {"cara": LANGSUNG, "transit_id": "", "transit_nama": "", "lewat_gerbang": bool(gerbang and p["device_ids_out"]), "bergerbang": bool(gerbang and p["device_ids_out"]), "sebab": sebab, "peringatan": ingat}
+
+
+def untuk_truk(j: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Jalur tempat muat sebuah pengiriman. Truk dari versi sebelumnya yang dimuat di gudang penyimpanan tetap boleh jalan dari sana, dan
+    gerbangnya meminta suratnya berlaku dulu."""
+    j = j or {}
+    return {**j, "lewat_gerbang": True} if j.get("cara") == TRANSIT and j["bergerbang"] else j
 
 
 async def semua(ids: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, Any]]:

@@ -546,10 +546,13 @@ async def periksa_tempat(tempat: str, lama: Optional[Dict[str, Any]]) -> None:
     from services import jalur_kirim
     if not tempat:
         raise rk.galat("TEMPAT_MUAT_KOSONG", "Pilih dulu tempat muatnya.")
+    berisi = any(isi for m in (lama or {}).get("muatan") or [] for isi in (m.get("roll") or {}).values())
+    if berisi and lama.get("warehouse_id") == tempat:
+        return      # termasuk truk dari versi sebelumnya yang sudah berisi di gudang penyimpanan: dipakai terus sampai berangkat atau barangnya dibawa
     j = await jalur_kirim.satu(tempat)
     if j["cara"] != jalur_kirim.LANGSUNG:
         raise rk.galat("ROLL_BUKAN_DI_SINI", f"Barang {j['gudang']} dimuat di {j['transit_nama']}. Bawa dulu ke sana.", 409)
-    if lama and lama.get("warehouse_id") and lama["warehouse_id"] != tempat and any(m.get("roll") for m in lama["muatan"]):
+    if berisi and lama.get("warehouse_id"):
         raise rk.galat("ROLL_BUKAN_DI_SINI", "Satu pengiriman dimuat di satu tempat. Buat pengiriman sendiri untuk barang di tempat lain.", 409)
 
 
@@ -735,7 +738,7 @@ async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = ""
     macet, jalur = await terbit_sj.truk_terhenti([p["id"] for p in rows]), await jalur_kirim.semua()
 
     def tombol(p: Dict[str, Any]) -> Dict[str, Any]:
-        langkah = "" if p["status"] != "disusun" else "surat_jalan" if (jalur.get(p.get("warehouse_id") or "") or {}).get("lewat_gerbang") and p["id"] not in terbit else "serahkan" if p["mode"] == DIAMBIL else "berangkat"
+        langkah = "" if p["status"] != "disusun" else "surat_jalan" if jalur_kirim.untuk_truk(jalur.get(p.get("warehouse_id") or "")).get("lewat_gerbang") and p["id"] not in terbit else "serahkan" if p["mode"] == DIAMBIL else "berangkat"
         return {"terhenti": p["id"] in macet, "tombol": {"label": "Lanjutkan" if p["id"] in macet else label_tombol(p["mode"], langkah)}}
     terbit = set(await db.shipments.distinct("perjalanan_id", {"perjalanan_id": {"$in": [p["id"] for p in rows if p["status"] == "disusun"]}, "status": {"$nin": ["cancelled", "void"]}}))
     return {**envelope([_ringkas(label({**tombol(p), **(p if p.get("driver_user_id") == aku["driver_user_id"] else muat_truk.saring(p, ctx.allowed_entity_ids, pesanan)), **asal[p["id"]]}))
@@ -998,7 +1001,7 @@ async def _boleh_melangkah(p: Dict[str, Any], tahap: str, baru: List[Dict[str, A
 
 async def _jalur_muat(p: Dict[str, Any]) -> Dict[str, Any]:
     from services import jalur_kirim
-    return (await jalur_kirim.semua([p["warehouse_id"]])).get(p["warehouse_id"]) or {} if p.get("warehouse_id") else {}
+    return jalur_kirim.untuk_truk((await jalur_kirim.semua([p["warehouse_id"]])).get(p["warehouse_id"]) if p.get("warehouse_id") else None)
 
 
 async def _lewat_gerbang(p: Dict[str, Any]) -> bool:

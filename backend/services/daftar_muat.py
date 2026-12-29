@@ -378,6 +378,24 @@ async def roll_keluar(order_id: str, roll_id: str) -> None:
                         **({f"muatan.{i}.surat.cetakan": int(surat.get("cetakan") or 1) + 1} if surat else {}), "updated_at": now_iso()}})  # noqa: B023
 
 
+async def ikut_dibawa(order_id: str, roll_ids: Iterable[str], tujuan: str) -> None:
+    """Truk dari versi sebelumnya yang rollnya sudah dipilih di gudang penyimpanan, lalu dibawa ke Transit: begitu tiba, daftarnya pindah ke Transit dan
+    truknya dimuat di sana. Yang belum tiba tetap tercatat dipilih untuk truk itu dan naik daftar saat tiba. Aman diulang."""
+    tiba = list(roll_ids)
+    async for p in db.perjalanan_kirim.find({"status": "disusun", "muatan.order_id": order_id, "muatan.roll": {"$exists": True}}, {"_id": 0, "id": 1, "muatan": 1}):
+        for m in p["muatan"]:
+            roll = m.get("roll") or {} if m["order_id"] == order_id else {}
+            di_sana = {x["roll_id"] for x in roll.get(tujuan) or []}
+            lama = {x["roll_id"]: x for g, isi_ in roll.items() if g != tujuan for x in isi_}
+            ikut = [lama.get(i) or {"roll_id": i, "oleh": "", "pada": now_iso(), "cara": "pilih"} for i in tiba if i not in di_sana and (i in lama or i in (m.get("dipilih") or []))]
+            if not ikut:
+                continue
+            surat = m.get("surat")
+            await _tulis_muatan(order_id, m["rencana_id"], p["id"], lambda i: {"$set": {  # noqa: B023 — dipakai langsung di putaran ini
+                f"muatan.{i}.roll": {tujuan: [*(roll.get(tujuan) or []), *ikut]}, f"muatan.{i}.dipilih": list(dict.fromkeys([*(m.get("dipilih") or []), *di_sana, *lama])),  # noqa: B023
+                **({f"muatan.{i}.surat.cetakan": int(surat.get("cetakan") or 1) + 1} if surat else {}), "warehouse_id": tujuan, "updated_at": now_iso()}, "$addToSet": {"gudang_ids": tujuan}})  # noqa: B023
+
+
 async def _buang(perjalanan_id: str, order_id: str, rencana_id: str, warehouse_id: str, roll_ids: List[str]) -> None:
     """Daftar satu muatan tanpa roll-roll ini. Daftarnya hanya ditulis di bawah kunci pesanannya, jadi cukup dibaca lalu ditulis."""
     p = await db.perjalanan_kirim.find_one({"id": perjalanan_id, "status": "disusun"}, {"_id": 0, "muatan": 1}) or {}

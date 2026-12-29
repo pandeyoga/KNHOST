@@ -257,6 +257,7 @@ async def _terima(t: Dict[str, Any], actor: Dict[str, Any], jumlah: Optional[int
     if pilih:
         await trs.receive(t, SimpleNamespace(bin_id="", note=catatan, rule_exception_reason="", lines=[
             SimpleNamespace(roll_id=r["id"], code="", outcome="received", note="", evidence="") for r in pilih]), actor)
+        await _simpan_lagi([t])      # yang tidak dipesan lagi sejak di jalan
     t = await db[COLL].find_one({"id": t["id"]}, {"_id": 0})
     if sisanya_tidak_ada:
         dilapor = {e.get("roll_id") for e in t.get("exceptions") or [] if e.get("status") == "open"}
@@ -311,6 +312,8 @@ async def pindah_alamat(so_id: str, rolls: List[Dict[str, Any]], dest: Dict[str,
         elif t.get("roll_id") in ids:      # satu tugas potong = satu hasil potong: tugasnya sendiri yang pindah
             await db.wms_tasks.update_one({"id": t["id"], "warehouse_id": t["warehouse_id"]}, {"$set": {
                 "warehouse_id": dest["id"], "warehouse_name": dest.get("name", ""), "warehouse_city": dest.get("city", ""), "asal_bawaan": [t["warehouse_id"]], "updated_at": now_iso()}})
+    from services import daftar_muat
+    await daftar_muat.ikut_dibawa(so_id, ids, dest["id"])
     await _fs.recompute_so_status(so_id)
 
 
@@ -381,26 +384,31 @@ async def _tugas_transit(asal: Dict[str, Any], allocation_id: str, entri: List[D
 async def batal(t: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Dokumennya berhenti berlaku sekarang juga (gerbang tidak lagi meluluskannya); rollnya ditunggu di gudang asal (`kembali`)."""
     from input_rules import require_reason
-    from services import status_history as _sh
     from services.pesanan_tuntas import kunci_pesanan
     alasan = require_reason(alasan, label="Alasan membatalkan")
     async with kunci_pesanan(t.get("sales_order_id") or "", "membatalkan bawaan", tunggu=30.0):
-        return await _batalkan(await db[COLL].find_one({"id": t["id"]}, {"_id": 0}), alasan, actor, _sh)
+        return await _batalkan(await db[COLL].find_one({"id": t["id"]}, {"_id": 0}), alasan, actor)
 
 
-async def _batalkan(t: Dict[str, Any], alasan: str, actor: Dict[str, Any], _sh: Any) -> Dict[str, Any]:
+async def _batalkan(t: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     if t["status"] == "returning":
         return t
     if t["status"] == "partially_received":
         raise rk.galat("SEBAGIAN_TIBA", "Sebagian rollnya sudah tiba di Transit. Sisanya dikembalikan lewat Sudah kembali di gudang asal.", 409)
     if t["status"] != "dispatched":
         raise rk.galat("SUDAH_SELESAI", f"{t['code']} {LABEL[keadaan(t)].lower()}. Muat ulang daftarnya.", 409)
-    res = await db[COLL].find_one_and_update({"id": t["id"], "status": "dispatched", "saga_lock": {"$exists": False}}, {
-        "$set": {"status": "returning", "return_requested": {"by": actor.get("name", ""), "at": now_iso(), "reason": alasan, "from_status": t["status"]}, "updated_at": now_iso()},
-        "$push": {"status_history": _sh.entry("returning", user=actor.get("name", ""), note=alasan, action="cancel_in_transit")}}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    res = await _berhenti(t, ("dispatched",), alasan, actor.get("name", ""))
     if not res:
         raise rk.galat("STATE_CHANGED", "Bawaan ini baru saja berubah. Muat ulang daftarnya.", 409)
     return res
+
+
+async def _berhenti(t: Dict[str, Any], dari: Iterable[str], alasan: str, oleh: str) -> Optional[Dict[str, Any]]:
+    """Dokumennya tidak berlaku lagi mulai sekarang; roll yang masih di jalan ditunggu di gudang asal. None = keburu berubah."""
+    from services import status_history as _sh
+    return await db[COLL].find_one_and_update({"id": t["id"], "status": {"$in": list(dari)}, "saga_lock": {"$exists": False}}, {
+        "$set": {"status": "returning", "return_requested": {"by": oleh, "at": now_iso(), "reason": alasan, "from_status": t["status"]}, "updated_at": now_iso()},
+        "$push": {"status_history": _sh.entry("returning", user=oleh, note=alasan, action="cancel_in_transit")}}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
 
 
 async def kembali(t: Dict[str, Any], actor: Dict[str, Any], *, jumlah: Optional[int] = None, roll_ids: Iterable[str] = (), kode: Iterable[str] = ()) -> Dict[str, Any]:
@@ -447,29 +455,36 @@ async def _pulangkan(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
     await _niat.tutup(n)
 
 
-async def pesanan_batal(order_id: str, alasan: str, actor: Dict[str, Any]) -> int:
-    """Pesanannya batal selagi barangnya dibawa: semua dokumen bawanya berhenti berlaku dan rollnya dipulangkan."""
-    n = 0
-    for t in await db[COLL].find({"jenis": BAWA, "sales_order_id": order_id, "status": "dispatched"}, {"_id": 0}).to_list(None):
-        try:
-            await batal(t, f"Pesanan dibatalkan: {alasan or '-'}", actor)
-            n += 1
-            await _kabari_asal(t)
-        except HTTPException as exc:      # baru saja tiba: rollnya bebas di Transit dan masuk draf Perintah simpan
-            logger.info("[bawa] %s tidak dipulangkan: %s", t["code"], exc.detail)
-    await _simpan_lagi(order_id, actor)
-    return n
+async def sesudah_lepas(order_id: str, alasan: str) -> None:
+    """Pesanannya baru melepas rollnya: batal, sisanya ditutup, atau satu barangnya dibatalkan. Dipanggil `roll_service` di ujung tiap pelepasan, jadi
+    tidak ada pintu yang bisa melewatkannya. Bawaan yang seluruh isinya di jalan tidak dipesan lagi berhenti berlaku dan pulang ke gudang asalnya;
+    yang sebagian masih dipesan jalan terus. Yang bebas dan sudah berdiri di Transit masuk draf Perintah simpan. Aman diulang."""
+    rows = await db[COLL].find({"jenis": BAWA, "sales_order_id": order_id, "status": {"$ne": "cancelled"}}, {"_id": 0}).to_list(None)
+    for t in rows:
+        if t["status"] not in (*JALAN, "returning"):
+            continue
+        jalan = await _di_jalan(t)
+        if not jalan or any((r.get("reserved_ref") or {}).get("id") == order_id for r in jalan):
+            continue
+        if t["status"] == "returning" or await _berhenti(t, JALAN, alasan or "Tidak dipesan lagi", "Sistem"):
+            await _kabari_asal(t, len(jalan))
+    await _simpan_lagi(rows)
 
 
-async def _simpan_lagi(order_id: str, actor: Dict[str, Any]) -> None:
-    """Roll pesanan batal yang sudah berdiri di Transit: bebas dijual, dan langsung masuk draf Perintah simpan supaya tidak menumpuk di sana."""
+async def _simpan_lagi(rows: List[Dict[str, Any]]) -> None:
+    """Roll dari bawaan ini yang bebas dan masih berdiri di Transit langsung masuk draf Perintah simpan, supaya tidak menumpuk di sana."""
+    from services import location_service
     from services.inbound_qc_common import auto_draft_after_release
-    from services.warehouse_profile_service import GEDUNG_TRANSIT
-    transit = await db.warehouses.distinct("id", GEDUNG_TRANSIT)
-    ids = await db.inventory_rolls.distinct("id", {"return_to_rack.order_id": order_id, "status": "available", "warehouse_id": {"$in": transit}, "journey.putaway_order_id": {"$in": [None, ""]}})
-    if ids:
+    for t in rows:
+        bebas = await db.inventory_rolls.find({"last_transfer.ref_id": t["id"], "warehouse_id": t["dest_warehouse_id"], "status": "available", "reserved_ref": None,
+                                               "journey.putaway_order_id": {"$in": [None, ""]}}, {"_id": 0, "id": 1, "bin_id": 1}).to_list(None)
+        if not bebas:
+            continue
+        for r in bebas:
+            await location_service.menunggu_rak(r, t["sales_order_id"], "Tidak dipesan lagi")
+        ids = [r["id"] for r in bebas]
         await db.inventory_rolls.update_many({"id": {"$in": ids}, "status": "available"}, {"$set": {"journey.stage": "received_transit", "journey.routing": "store", "updated_at": now_iso()}})
-        await auto_draft_after_release(ids, {"type": "sales_order_cancel", "id": order_id, "number": ""}, actor.get("name", ""))
+        await auto_draft_after_release(ids, {"type": "sales_order_cancel", "id": t["sales_order_id"], "number": t["sales_order_number"]}, "Sistem")
 
 
 # ── kabar ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -491,9 +506,9 @@ async def _kabari_transit(t: Dict[str, Any]) -> None:
                  f"Dari {await _nama(t['source_warehouse_id'])} untuk {t['sales_order_number']}, {t['sales_order_customer']}.", "bawaan", f"{t['id']}:dibawa", t)
 
 
-async def _kabari_asal(t: Dict[str, Any]) -> None:
-    await _kabar(t["source_warehouse_id"], "bawaan_kembali", f"{len(isi_roll(t))} roll {t['sales_order_number']} dibawa kembali",
-                 "Pesanannya batal. Terima lagi rollnya di gudang asal, lalu taruh di raknya.", "wms-outbound", f"{t['id']}:kembali", t)
+async def _kabari_asal(t: Dict[str, Any], banyak: int) -> None:
+    await _kabar(t["source_warehouse_id"], "bawaan_kembali", f"{banyak} roll {t['sales_order_number']} dibawa kembali",
+                 "Barangnya tidak dipesan lagi. Terima lagi rollnya di gudang asal, lalu taruh di raknya.", "wms-outbound", f"{t['id']}:kembali", t)
 
 
 async def _kabari_lengkap(t: Dict[str, Any]) -> None:

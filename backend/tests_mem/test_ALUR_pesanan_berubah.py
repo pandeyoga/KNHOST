@@ -7,7 +7,7 @@ import importlib
 import pytest
 
 from tests_mem import pembantu_alur as pa
-from tests_mem.pembantu_alur import ambil, barang, bawa, buka, ke_transit, siap, tiba
+from tests_mem.pembantu_alur import ambil, barang, bawa, buka, gerbang, ke_transit, siap, tiba
 from tests_mem.pembantu_kirim import KSC, pesan, so_kini, tugas
 
 g6b = importlib.import_module("tests_mem.test_GB_G6-B_permintaan")
@@ -167,3 +167,56 @@ async def test_roll_rusak_diganti_sesudah_dibawa(klien, db, d, tahap):
     assert lagi == [baru[0]["id"]]
     k = (await siap(klien, d, so))
     assert not k or "Gudang Woven" not in k[0]["ditunggu"]
+
+
+# ── pesanannya tidak lagi memegang barang yang sedang dibawa ────────────────────────────────────────────────────────
+async def _draf_simpan(db, ids) -> set:
+    return {x["roll_id"] async for p in db.putaway_orders.find({"status": {"$nin": ["cancelled"]}, "items.roll_id": {"$in": ids}}, {"_id": 0, "items": 1}) for x in p["items"] if x["roll_id"] in ids}
+
+
+@pytest.mark.parametrize("cara", ["batal", "tutup_sisa", "tutup_sisa_belum_tiba"])
+async def test_batal_atau_tutup_sisa_selagi_sebagian_dibawa(klien, db, d, cara):
+    """Yang masih di jalan pulang ke gudang asalnya (gerbang menolak, gudang asal dikabari); yang sudah berdiri di Transit langsung mendapat draf Perintah simpan."""
+    a = await barang(db, d, f"Lepas {cara}", "woven", rol=(50, 51, 52, 53))
+    so = await pesan(klien, db, d, [(a, 206)])
+    if cara != "batal":      # tutup sisa hanya untuk pesanan yang sebagian sudah dikirim
+        satu = (await ambil(klien, d, "woven", so))[0]
+        await tiba(klien, d, await bawa(klien, d, "woven", so, [satu]))
+        k, = await siap(klien, d, so)
+        await pa.tekan(klien, d, (await pa.buat_pengiriman(klien, d, [pa.muat(k)], db=db))["id"])
+    p = await buka(klien, d, "woven", so)
+    ids = [x["roll_id"] for x in p["rolls"] if x["keadaan"] == "diambil"] or await ambil(klien, d, "woven", so)
+    y = await bawa(klien, d, "woven", so, ids)
+    di_transit = ids[:1] if cara != "tutup_sisa_belum_tiba" else []
+    if di_transit:
+        y = await tiba(klien, d, y, roll_ids=di_transit)
+    jalan = [i for i in ids if i not in di_transit]
+    assert await gerbang(db, d, "woven", jalan[0]) == "hijau"
+    url, isi = (f"/api/sales-orders/{so['id']}/cancel", {"reason": "Toko tutup mendadak"}) if cara == "batal" else (f"/api/sales-orders/{so['id']}/close-remaining", {"reason": "Toko cukup segini saja"})
+    r = await klien.post(url, headers=d["adm"], json=isi, params=isi)
+    assert r.status_code == 200, r.text
+    y = (await klien.get(f"/api/bawaan/{y['id']}", headers=d["h"]["woven"])).json()
+    assert y["status"] == "kembali" and y["aksi"]["kembali"] and await gerbang(db, d, "woven", jalan[0]) != "hijau", y
+    assert await db.notifications.count_documents({"recipient_user": d["staf"]["woven"]["id"], "type": "bawaan_kembali", "title": {"$regex": so["number"]}}) == 1
+    assert await _draf_simpan(db, ids) == set(di_transit), "yang sudah di Transit"
+    r = await klien.post(f"/api/bawaan/{y['id']}/kembali", headers=d["h"]["woven"], json={"jumlah": len(jalan)})
+    assert r.status_code == 200 and r.json()["roll"]["di_jalan"] == 0, r.text
+    for x in [z async for z in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0})]:
+        assert (x["status"], bool(x.get("reserved_ref")), x["warehouse_id"]) == ("available", False, d["w"]["woven" if x["id"] in jalan else "transit"]) and x["return_to_rack"]["order_id"] == so["id"], x
+
+
+async def test_satu_barang_dilepas_selagi_dibawa_bersama_barang_lain(klien, db, d):
+    """Satu dokumen bawa berisi dua barang, satu barangnya dibatalkan: bawaannya jalan terus, dan yang tidak dipesan lagi masuk draf Perintah simpan begitu tiba."""
+    from services import roll_service
+    a, b = await barang(db, d, "Tetap Ikut", "woven", rol=(50, 51)), await barang(db, d, "Tidak Jadi", "woven", rol=(30, 31))
+    so = await pesan(klien, db, d, [(a, 101), (b, 61)])
+    ids = await ambil(klien, d, "woven", so)
+    y = await bawa(klien, d, "woven", so, ids)
+    lepas = [r["id"] async for r in db.inventory_rolls.find({"id": {"$in": ids}, "product_id": b}, {"_id": 0, "id": 1})]
+    await roll_service.release_order_rolls(so["id"], return_to_rack_ids=lepas, why="Barangnya tidak jadi", product_id=b)
+    kini = (await klien.get(f"/api/bawaan/{y['id']}", headers=d["h"]["woven"])).json()
+    assert kini["status"] == "dibawa" and await gerbang(db, d, "woven", ids[0]) == "hijau" and not await _draf_simpan(db, ids)
+    await tiba(klien, d, y)
+    assert await _draf_simpan(db, ids) == set(lepas) and await _dipegang(db, so, b) == 0 and await _dipegang(db, so, a) == 101
+    k, = await siap(klien, d, so)
+    assert {x["roll_id"] for x in k["rolls"]} == set(ids) - set(lepas)

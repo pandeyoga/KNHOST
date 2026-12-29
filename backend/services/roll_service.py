@@ -1908,7 +1908,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
             total += q
             segments.add((p["product_id"], p["warehouse_id"], p["owner_entity_id"]))
     if not held and not segments:
-        await _serahkan_yang_di_jalan(order_id, barang)
+        await _serahkan_yang_di_jalan(order_id, barang, why)
         return 0.0
     for r in held:
         st: Dict[str, Any] = {"status": "available", "reserved_ref": None, "updated_at": now_iso()}
@@ -1939,19 +1939,21 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
             continue
         total += float(r.get("length_remaining", 0) or 0)
         segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
-    await _serahkan_yang_di_jalan(order_id, barang)      # paling akhir: yang keburu dikirim selagi melepas ikut terlihat
+    await _serahkan_yang_di_jalan(order_id, barang, why)      # paling akhir: yang keburu dikirim selagi melepas ikut terlihat
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return round(total, 2)
 
 
-async def _serahkan_yang_di_jalan(order_id: str, barang: Dict[str, Any]) -> None:
+async def _serahkan_yang_di_jalan(order_id: str, barang: Dict[str, Any], why: str) -> None:
     """PINDAH-1 — roll pesanan yang sedang di jalan antar gudang tidak bisa kembali sekarang; yang memegangnya sejak ini pindahannya, bukan
     pesanannya. Tiba di mana pun, rollnya tersedia. Dulu ia tiba "dipesan" oleh pesanan yang sudah kembali ke draf, tanpa alokasi."""
     async for r in db.inventory_rolls.find({"reserved_ref.id": order_id, "status": "in_transit_transfer", "transfer_ref.id": {"$gt": ""}, **barang},
                                            {"_id": 0, "id": 1, "reserved_ref": 1, "transfer_ref": 1}):
         await db.inventory_rolls.update_one({"id": r["id"], "status": "in_transit_transfer", "reserved_ref": r["reserved_ref"], "transfer_ref": r["transfer_ref"]}, {
             "$set": {"reserved_ref": {"type": "wh_transfer", "id": r["transfer_ref"]["id"]}, "transfer_ref": None, "transfer_prior_status": None, "updated_at": now_iso()}})
+    from services import bawa_transit      # ALUR-KIRIM — yang sedang dibawa ke Transit pulang ke gudang asalnya, yang sudah di sana disimpan lagi
+    await bawa_transit.sesudah_lepas(order_id, why)
 
 
 async def dilepas_dari(order_id: str, kunci: str) -> float:
