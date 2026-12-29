@@ -6,25 +6,19 @@
  * menampilkan DUA angka "Tersedia":
  *   · LOKAL  — cakupan kerja pengguna (PT aktif × site kerja / lokasi jualan POS),
  *   · GLOBAL — benar-benar total semua PT & semua gudang aktif,
- * masing-masing ROLL dulu lalu panjang + satuan (`QtyDual`). Klik/ketuk → rincian (`DetailModal` baku): per lokasi
- * (site → gedung), per PT, per status, akan datang, dan ATP — angka dari SATU layanan server
- * (`GET /api/stock/figures/{product_id}`, `backend/services/stock_figures.py`). FE TIDAK menjumlah ulang stok;
+ * masing-masing ROLL dulu lalu panjang + satuan (`QtyDual`). Klik/ketuk → jendela stok barang itu (STOK-1, `features/stok/JendelaStok`), jendela
+ * yang sama dengan layar Stok — angka dari SATU layanan server (`backend/services/stock_figures.py`). FE TIDAK menjumlah ulang stok;
  * satu-satunya penjumlahan adalah varian satu keluarga (satuan sama) untuk kartu katalog (`sumFigures`).
  *
  * Istilah mengikuti KN_32 (Tersedia · Dipesan · Dialokasikan · Karantina · Dalam Perjalanan · Stok Fisik).
  * Ukuran: huruf ≥ 12 px di desktop; `size="lg"` (HP) ≥ 14 px dan target sentuh ≥ 48 px (B4).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { ChevronRight, Info, MapPin, Globe2 } from "lucide-react";
-import axios, { API } from "../services/apiClient";
-import DetailModal from "./DetailModal";
 import { KEADAAN_STOK } from "./LencanaStok";
-import ErrorNotice from "./ErrorNotice";
-import ResponsiveTable from "./ResponsiveTable";
 import PilihRoll, { gabungPilihRoll } from "./PilihRoll";
 import QtyDual from "./QtyDual";
-import StokSales from "./StokSales";
-import { formatQty } from "../utils/formatters";
+import JendelaStok from "../features/stok/JendelaStok";
 import { anggotaVarian, semuaVersi } from "../utils/variants";
 
 const STATE_TEXT = Object.fromEntries(Object.entries(KEADAAN_STOK).map(([k, v]) => [k, v.label]));
@@ -170,164 +164,9 @@ export default function StockFigures({
       {open && (
         // Klik di dalam pop-up tidak boleh merambat ke baris/kartu induk (mis. baris papan stok yang bisa dibuka-tutup).
         <span onClick={(e) => e.stopPropagation()} role="presentation">
-          <StockFiguresDetail productIds={ids} productLabels={productLabels} city={city} big={big}
-            onClose={() => setOpen(false)} testId={`${testId}-detail`} />
+          <JendelaStok barang={{ id: ids[0] }} pilihan={ids.map((id) => ({ id, label: productLabels[id] || id }))} city={city} onClose={() => setOpen(false)} testId={`${testId}-detail`} />
         </span>
       )}
     </>
-  );
-}
-
-const SOURCE_TEXT = { po: "PO terbuka", transfer: "Transfer dalam perjalanan", interco: "Antar-PT", makloon: "Makloon berjalan",
-  return: "Retur belum diterima" };
-
-function Section({ title, hint, children, testId }) {
-  return (
-    <section className="mt-3" data-testid={testId}>
-      <h3 className="mb-1 flex items-center gap-1 text-fs-13 font-bold text-kn-text">{title}
-        {hint && <span title={hint} aria-label={hint} className="inline-flex"><Info size={12} className="text-kn-text-2" /></span>}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Qty({ rolls, qty, unit }) {
-  return <QtyDual rolls={rolls ?? null} measure={qty ?? 0} unit={unit} />;
-}
-
-/** Panel rincian (pop-up baku DetailModal). Dipisah agar bisa dipakai layar yang membuka rincian sendiri. */
-export function StockFiguresDetail({ productIds = [], productLabels = {}, city = "", onClose, big = false,
-  testId = "stock-figures-detail" }) {
-  const [pid, setPid] = useState(productIds[0] || "");
-  const [data, setData] = useState(null);
-  const [err, setErr] = useState("");
-  useEffect(() => {
-    if (!pid) return undefined;
-    let alive = true;
-    setData(null); setErr("");
-    axios.get(`${API}/stock/figures/${pid}`, { params: city ? { city } : {} })
-      .then((r) => { if (alive) setData(r.data); })
-      .catch((e) => { if (alive) setErr(e?.response?.data?.detail || "Rincian stok tidak bisa dimuat. Coba lagi."); });
-    return () => { alive = false; };
-  }, [pid, city]);
-  const unit = data?.unit || "";
-  const txt = big ? "text-fs-14" : "text-fs-12";
-  const statusRows = useMemo(() => {
-    if (!data) return [];
-    const g = Object.fromEntries((data.global_status || []).map((r) => [r.key, r]));
-    return (data.local_status || []).map((r) => ({ ...r, g: g[r.key] || {} }))
-      .filter((r) => r.qty > 0.004 || (r.g.qty || 0) > 0.004 || r.key === "available");
-  }, [data]);
-  return (
-    <DetailModal open onClose={onClose} size="lg" label="Rincian stok" testId={testId} framed
-      judul={`Rincian stok${data ? ` ${data.product_name}` : ""}`} ket={data?.sku ? `${data.sku}${unit ? `, satuan ${unit}` : ""}` : null}>
-      <div className={txt}>
-        {productIds.length > 1 && (
-          <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`${testId}-variants`}>
-            {productIds.map((id) => (
-              <button key={id} type="button" onClick={() => setPid(id)}
-                className={`rounded-full border px-2.5 py-1 text-fs-12 ${big ? "min-h-[48px]" : ""} ${id === pid ? "border-kn-action bg-kn-action-soft font-semibold text-kn-action" : "border-kn-divider"}`}>
-                {productLabels[id] || id}
-              </button>
-            ))}
-          </div>
-        )}
-        <ErrorNotice message={err} />
-        {!data && !err && <p className="mt-3 text-kn-text-2">Memuat rincian…</p>}
-        {data && (
-          <>
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid={`${testId}-pair`}>
-              <div className="rounded-lg bg-kn-action-soft p-3" title={data.definitions?.local}>
-                <p className="flex items-center gap-1 font-semibold text-kn-action"><MapPin size={13} /> LOKAL · {data.scope?.label}</p>
-                <p className="mt-1 text-fs-16 font-bold"><Qty rolls={data.local.rolls} qty={data.local.qty} unit={unit} /></p>
-                <PilihRoll data={data.local.pilih_roll} satuan={unit} testId={`${testId}-pilih-roll`} />
-                <p className="text-fs-12 text-kn-text-2">Stok Fisik <Qty rolls={data.on_hand?.local?.rolls} qty={data.on_hand?.local?.qty} unit={unit} /></p>
-              </div>
-              <div className="rounded-lg bg-kn-neutral-soft p-3" title={data.definitions?.global}>
-                <p className="flex items-center gap-1 font-semibold"><Globe2 size={13} /> GLOBAL · semua PT & gudang aktif</p>
-                <p className="mt-1 text-fs-16 font-bold"><Qty rolls={data.global.rolls} qty={data.global.qty} unit={unit} /></p>
-                <PilihRoll data={data.global.pilih_roll} satuan={unit} testId={`${testId}-pilih-roll-global`} />
-                <p className="text-fs-12 text-kn-text-2">Stok Fisik <Qty rolls={data.on_hand?.global?.rolls} qty={data.on_hand?.global?.qty} unit={unit} /></p>
-              </div>
-            </div>
-
-            {/* G5-B (S11) — jawaban singkat untuk yang berjualan; rincian gudang di bawahnya tetap ada. */}
-            {data.sales && (
-              <Section title={`Untuk dijual ${(data.sales.pt || []).join(", ")}`.trim()} testId={`${testId}-sales`}>
-                <StokSales stok={{ sales: data.sales, unit }} rincian testId={`${testId}-stok`} />
-              </Section>
-            )}
-
-            <Section title="Per status" hint={data.definitions?.on_hand} testId={`${testId}-status`}>
-              <ResponsiveTable testId={`${testId}-status-tabel`} mode="table" rows={statusRows} rowKey="key" columns={[
-                { key: "label", header: "Status", render: (r) => <span title={r.hint}>{r.label}</span> },
-                { key: "lokal", header: "Lokal", align: "right", render: (r) => <Qty rolls={r.rolls} qty={r.qty} unit={unit} /> },
-                { key: "global", header: "Global", align: "right", render: (r) => <Qty rolls={r.g.rolls} qty={r.g.qty} unit={unit} /> },
-              ]} />
-            </Section>
-
-            <Section title="Per lokasi (site → gedung)" testId={`${testId}-sites`}>
-              {(data.by_site || []).length === 0 && <p className="text-kn-text-2">Belum ada stok di gudang aktif.</p>}
-              {(data.by_site || []).map((s) => (
-                <div key={s.site_id || "none"} className="mt-1 rounded-md border border-kn-divider p-2">
-                  <p className="flex justify-between gap-2 font-semibold">
-                    <span>{s.site_name}{s.local ? " · lokasi Anda" : ""}</span>
-                    <Qty rolls={s.available_rolls} qty={s.available_qty} unit={unit} />
-                  </p>
-                  {(s.warehouses || []).map((w) => (
-                    <div key={w.warehouse_id} className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-fs-12 text-kn-text">
-                      <span>{w.name}</span>
-                      <span>
-                        Tersedia <Qty rolls={w.available_rolls} qty={w.available_qty} unit={unit} />
-                        {w.reserved_qty + w.committed_qty > 0.004 && <> · Dipesan {formatQty(w.reserved_qty + w.committed_qty)}</>}
-                        {w.hold_qty > 0.004 && <> · Ditahan/QC {formatQty(w.hold_qty)}</>}
-                        {w.wip_qty > 0.004 && <> · Proses {formatQty(w.wip_qty)}</>}
-                        {w.pilih_roll_qty > 0.004 && <> · Di bawah grade kodenya {formatQty(w.pilih_roll_qty)}</>}
-                        {w.makloon_reserved_qty > 0.004 && <> · Cadangan makloon {formatQty(w.makloon_reserved_qty)}</>}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </Section>
-
-            <Section title="Per PT pemilik" testId={`${testId}-entities`}>
-              <ResponsiveTable testId={`${testId}-entities-tabel`} mode="table" rows={data.by_entity || []} rowKey="entity_id" columns={[
-                { key: "entity_name", header: "PT", wrap: true, render: (e) => `${e.entity_name}${e.own ? " · PT aktif" : ""}${!e.visible ? " · angka saja" : ""}` },
-                { key: "qty", header: "Tersedia", align: "right", render: (e) => <Qty rolls={e.available_rolls} qty={e.available_qty} unit={unit} /> },
-              ]} />
-            </Section>
-
-            <Section title="Akan datang" hint={data.definitions?.incoming} testId={`${testId}-incoming`}>
-              {(data.incoming || []).length === 0 && <p className="text-kn-text-2">Tidak ada barang yang sedang datang.</p>}
-              {(data.incoming || []).map((r, i) => (
-                <div key={`${r.source}-${r.doc_id}-${i}`} className="flex flex-wrap justify-between gap-x-3 border-t border-kn-divider py-1">
-                  <span>
-                    <b>{SOURCE_TEXT[r.source] || r.label}</b>{r.tentative ? " (draf)" : ""} {r.number || ""}
-                    <span className="text-kn-text-2"> · {r.owner_entity_name}{r.warehouse_name ? ` → ${r.warehouse_name}` : ""}
-                      {r.warehouse_id && !r.warehouse_active ? " (gudang non-aktif)" : ""}{r.eta ? ` · ETA ${r.eta}` : ""}</span>
-                  </span>
-                  <span>{r.rolls ? `${formatQty(r.rolls)} roll · ` : ""}{formatQty(r.qty)} {unit}
-                    <span className="ml-1 text-fs-12 text-kn-text-2">{r.in_atp ? "· masuk ATP" : "· info"}</span></span>
-                </div>
-              ))}
-            </Section>
-
-            <Section title={`ATP (horizon ${data.atp?.horizon_days ?? "—"} hari)`} hint={data.definitions?.atp} testId={`${testId}-atp`}>
-              {["local", "global"].map((k) => {
-                const a = data.atp?.[k] || {};
-                return (
-                  <p key={k} className="flex flex-wrap justify-between gap-x-3 border-t border-kn-divider py-1">
-                    <span className="font-semibold">{k === "local" ? "Lokal" : "Global"}</span>
-                    <span>{formatQty(a.available)} + datang {formatQty(a.incoming_in_horizon)} − menunggu {formatQty(a.pending_demand)} = <b>{formatQty(a.atp)} {unit}</b></span>
-                  </p>
-                );
-              })}
-            </Section>
-            <p className="mt-3 text-fs-12 text-kn-text-2">{data.definitions?.available}</p>
-          </>
-        )}
-      </div>
-    </DetailModal>
   );
 }

@@ -8,8 +8,8 @@
  * `/product-templates/{id}` SAMA dengan desktop, jadi isian harga = harga DASAR (dulu HP memakai `price` daftar
  * `/products` yang bisa berupa harga efektif PT → tersimpan sebagai harga dasar). Sesudah simpan daftar dimuat ulang.
  */
-import { useEffect, useState } from "react";
-import { Pencil } from "lucide-react";
+import { useState } from "react";
+import { Boxes, Pencil } from "lucide-react";
 import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
 import { ListToolbar, SearchInput } from "../../../components/ListPageParts";
@@ -25,7 +25,7 @@ import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { VariantEditor } from "../../catalog/VariantEditor";
 import { catalogApi, catalogError } from "../../catalog/catalogApi";
 import { MASTER_PRODUCT_CSV } from "../../admin/useMasterCustomers";
-import { DaftarNilai } from "../../purchasing/daftarBagian";
+import JendelaStok from "../../stok/JendelaStok";
 import { Back, Kotak, list, Notice } from "./mdMobileParts";
 
 /** Stok di daftar: PT aktif dulu, total grup ditulis terpisah (dulu "tersedia" ternyata stok semua PT). */
@@ -37,11 +37,10 @@ export function stokDuaAngka(p) {
 }
 
 function ProductDetail({ product, canEdit, bolehSorot, permissions, onBack, onSaved }) {
-  const [sb, setSb] = useState(null);
+  const [stok, setStok] = useState(false);
   const [edit, setEdit] = useState(null);   // { template, variant } — sama dengan desktop CatalogWorkspace
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { axios.get(`${API}/products/${product.id}/stock-breakdown`).then((r) => setSb(r.data)).catch(() => setSb({})); }, [product.id]);
   const openEdit = async () => {
     setBusy(true); setMsg(null);
     try {
@@ -54,7 +53,6 @@ function ProductDetail({ product, canEdit, bolehSorot, permissions, onBack, onSa
       });
     } catch (e) { setMsg({ ok: false, text: catalogError(e) }); } finally { setBusy(false); }
   };
-  const bal = sb?.balances || sb?.warehouses || [];
   return (
     <div className="space-y-3" data-testid="m-md-product-detail">
       <Back label="Produk" onClick={onBack} testId="m-md-product-back" judul="Produk" />
@@ -75,10 +73,9 @@ function ProductDetail({ product, canEdit, bolehSorot, permissions, onBack, onSa
       </Kotak>
       {edit && <VariantEditor permissions={permissions} bolehSorot={bolehSorot} template={edit.template} product={edit.variant} onClose={() => setEdit(null)}
         onSaved={async () => { setEdit(null); setMsg({ ok: true, text: "SKU tersimpan." }); await onSaved?.(); }} />}
-      <Kotak judul="Stok per gudang" testId="m-md-product-stock">
-        {sb === null ? <p className="text-kn-text-2">Memuat…</p> : bal.length === 0 ? <p className="text-kn-text-2">Belum ada stok.</p>
-          : <DaftarNilai kolom={1} isi={bal.map((b) => [b.warehouse_name || b.warehouse_id, `${formatQty(b.available_qty ?? b.quantity)} ${product.base_unit}`])} />}
-      </Kotak>
+      {/* STOK-1 — stok per gudang dan rollnya dilihat di satu jendela stok. */}
+      <Button className="btn-touch w-full" icon={Boxes} onClick={() => setStok(true)} testId="m-md-product-stock">Lihat stok dan rollnya</Button>
+      {stok && <JendelaStok barang={product} onClose={() => setStok(false)} />}
     </div>
   );
 }

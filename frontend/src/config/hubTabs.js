@@ -178,7 +178,7 @@ export const HUB_TABS = {
     // Fase 3 · P8 (D-09) — Galeri Desain (Showcase) = mode Galeri di Desain & Pattern (alias `cs-design-gallery`).
   ],
   "wms-operations": [
-    { view: "operations",        label: "Stok, Transfer & Opname", roles: ["admin", "warehouse", "manager", "sales"] },
+    { view: "operations",        label: "Pindah Gudang, Opname & Mutasi", roles: ["admin", "warehouse", "manager", "sales"] },
     // 2026-10 — Barang Masuk & Barang Keluar SATU LEVEL (dulu Barang Keluar tab di dalam Operasi WMS).
     { view: "goods-receipts",    label: "Barang Masuk",          roles: ["admin", "warehouse", "manager", "warehouse_admin", "finance"] },
     { view: "wms-outbound",      label: "Barang Keluar",         roles: ["admin", "warehouse", "manager", "sales"] },
@@ -201,8 +201,9 @@ export const HUB_TABS = {
   ],
   // T-37 (28 Des) — nama tab memakai kata sehari-hari (dulu Status Stok & ATP, Stok Multi-Bucket, Lot & Silsilah); alamatnya tetap.
   "stock-atp": [
-    { view: "inventory-board",   label: "Stok Tersedia",         roles: ["admin", "warehouse", "manager", "sales"] },
-    { view: "stock-buckets",     label: "Stok per Keadaan",      roles: ["admin", "warehouse", "manager"] },
+    // STOK-1 (W10, 29 Des) — satu layar Stok. "Stok per Keadaan" dan Operasi Gudang › Saldo Stok ditutup; daftar rollnya pindah dari Operasi Gudang.
+    { view: "inventory-board",   label: "Stok",                  roles: ["admin", "warehouse", "manager", "sales", "md"] },
+    { view: "stock-rolls",       label: "Roll",                  roles: ["admin", "warehouse", "manager"] },
     { view: "inventory-lots",    label: "Lot & Asal Barang",     roles: ["admin", "warehouse", "manager", "sales"] },
     // G2-F (tambahan pemilik 4, 29 Nov) — kain/benang yang sedang di mitra makloon: per mitra × SPK × tahap, umur,
     // tenggat, progres, nilai. Server `makloon_order.view` (nilai: `costing.view`); MD ikut (izin bawaan view + update).

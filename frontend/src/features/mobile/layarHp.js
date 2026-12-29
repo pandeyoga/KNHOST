@@ -10,7 +10,7 @@
  *   { id, app, view, tab?, judul, kelompok, hitung?, tersembunyi? }
  *     · `kelompok` = tempatnya di menu Lainnya; `hitung` = kunci jumlah dari server (`GET /wms/hp/ringkas` untuk gudang);
  *     · `id` tunggal di dalam satu aplikasi (dua aplikasi boleh memakai layar yang sama, mis. Tugas dan Absen);
- *     · `lewat: true` = pintu lain ke layar yang sama (tidak ditulis dua kali di menu).
+ *     · `lewat: true` = pintu lain ke layar yang sama (tidak ditulis dua kali di menu); `juga` = layar komputer lain yang isinya ada di layar HP ini.
  */
 import { resolveDeepLinkTarget } from "../../config/navigationConfig";
 import { mobileAppKind } from "./mobileLayout";
@@ -31,7 +31,8 @@ export const LAYAR_HP = [
   { id: "kiriman-retur", app: G, view: "return-manifests", judul: "Kiriman retur", kelompok: "mutu" },
   { id: "perbaikan", app: G, view: "repair-orders", judul: "Perbaikan", kelompok: "mutu", hitung: "perbaikan" },
   { id: "bs", app: G, view: "stock-bs", judul: "Barang BS", kelompok: "stok" },
-  { id: "stok", app: G, view: "operations", tab: "stok", judul: "Stok", kelompok: "stok" },
+  { id: "stok", app: G, view: "inventory-board", judul: "Stok", kelompok: "stok",
+    juga: [{ view: "stock-rolls" }, { view: "operations", tab: "stok" }, { view: "operations", tab: "roll" }] },   // STOK-1 — juga tautan lama ke Saldo Stok dan Roll
   { id: "outbound", app: G, view: "wms-outbound", judul: "Barang keluar", lewat: true },
   { id: "potong", app: G, view: "wms-cutting", judul: "Potong", kelompok: "gudang", hitung: "sample_cut" },
   { id: "inbound", app: G, view: "my-desk", judul: "Barang masuk", lewat: true },   // Meja Saya gudang = tab Masuk / Keluar
@@ -53,7 +54,7 @@ export function layarHpMilik(user) {
 /** Layar HP untuk satu layar komputer (`tab` dibandingkan bila barisnya menyebut tab), atau `null`. */
 export function layarHpUntuk(user, view, tab = "") {
   const app = mobileAppKind(user?.role);
-  const cocok = LAYAR_HP.filter((l) => l.app === app && l.view === view);
+  const cocok = LAYAR_HP.filter((l) => l.app === app).flatMap((l) => [l, ...(l.juga || []).map((j) => ({ ...l, tab: undefined, ...j }))]).filter((l) => l.view === view);
   if (!cocok.length || !resolveDeepLinkTarget(view, user?.role)) return null;
-  return cocok.find((l) => l.tab && l.tab === tab) || cocok.find((l) => !l.tab) || (tab ? null : cocok.find((l) => l.tab === "stok")) || null;
+  return cocok.find((l) => l.tab && l.tab === tab) || cocok.find((l) => !l.tab) || (tab ? null : cocok[0]) || null;
 }

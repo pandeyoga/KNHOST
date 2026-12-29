@@ -79,6 +79,10 @@ export const VIEW_ALIASES = {
     to: "purchasing", nav: "purchase-orders", preset: { status: "inbound" },
     label: "Papan PO per Lini", since: "G7-L2",
   },
+  // STOK-1 (W10) — "Stok per Keadaan" ditutup: isinya ada di layar Stok (kartunya) dan bagian Roll (keadaan tiap rollnya).
+  "stock-buckets": {
+    to: "inventory-board", nav: "stock-atp", label: "Stok per Keadaan", legacy: true, since: "STOK-1",
+  },
   // D-16 — Transfer Antar-Entitas = daftar Transfer (Operasi Gudang) dengan saringan Jenis "Antar PT".
   "interco-transfers": {
     to: "operations", nav: "wms-operations", preset: { tab: "transfer", kind: "inter_entity" },

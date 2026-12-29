@@ -9,16 +9,16 @@ import RollHoldControl from "./RollHoldControl";
 import Button from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import RollCheckChips from "../../../components/RollCheckChips";
+import LencanaKeadaan from "../../stok/LencanaKeadaan";
 import { freshClass } from "../../../hooks/useLiveList";   // DS-T9 — sorot roll baru
 
 /** Tersembunyi di tampilan standar supaya tabel muat satu layar; dinyalakan lewat "Tampilan", dan ada di Jejak Barang. */
-export const ROLL_KOLOM_TERSEMBUNYI = ["dye_lot", "pegging", "weight"];
+export const ROLL_KOLOM_TERSEMBUNYI = ["dye_lot", "weight", "owner"];
 
 /** Kolom yang boleh disembunyikan lewat "Tampilan" (FIX-8, K-B4-12) — kunci = `saved_view_service.LISTS`. */
 export const ROLL_OPTIONAL_COLUMNS = [
-  { key: "owner", label: "Pemilik" }, { key: "warehouse", label: "Gudang" }, { key: "lot", label: "Lot" },
-  { key: "dye_lot", label: "Dye lot" }, { key: "grade", label: "Grade" }, { key: "weight", label: "Berat" },
-  { key: "pegging", label: "Dipatok untuk" },
+  { key: "owner", label: "Pemilik" }, { key: "warehouse", label: "Gudang" }, { key: "rak", label: "Rak" }, { key: "lot", label: "Lot" },
+  { key: "dye_lot", label: "Dye lot" }, { key: "grade", label: "Grade" }, { key: "weight", label: "Berat" }, { key: "untuk", label: "Untuk" },
 ];
 
 const Abu = ({ children, ...sisa }) => <span className="ml-1.5 text-kn-text-2" {...sisa}>{children}</span>;
@@ -43,15 +43,19 @@ const KOLOM = [
   } },
   { key: "product", header: "Produk", mobile: "subtitle", wrap: true, lebar: 150, render: (r) => (
     <span title={[r.product_name, r.sku].filter(Boolean).join(" · ")}>{r.product_name}{r.sku && <span className="lg:hidden"><Abu>{r.sku}</Abu></span>}</span>) },
-  { key: "length", header: "Panjang", align: "right", mobile: "amount", render: (r) => <b>{formatQty(r.length_remaining)} {r.unit}</b> },
+  { key: "length", header: "Panjang", align: "right", mobile: "amount", render: (r) => <span title={r.sebagian || undefined}><b>{formatQty(r.length_remaining)} {r.unit}</b>{r.sebagian && <Abu data-testid={`roll-sebagian-${r.id}`}>sebagian dipesan</Abu>}</span> },
   { key: "weight", header: "Berat", align: "right", priority: 4, render: (r) => <span data-testid={`roll-weight-${r.id}`}>{beratRoll(r) || "—"}</span> },
-  { key: "status", header: "Status", mobile: "badge", render: (r) => (
+  // STOK-1 — keadaannya sama dengan kartu di layar Stok; roll yang sudah keluar tidak punya kartu, jadi statusnya yang ditulis.
+  { key: "status", header: "Keadaan", mobile: "badge", render: (r) => (
     <span className="inline-flex items-center gap-1.5">
-      <RollStatusBadge status={r.status} label={STATUS_PENDEK[r.status]} title={STATUS_PENDEK[r.status] && rollStatusLabel(r.status)} />
+      {r.keadaan ? <LencanaKeadaan roll={r} testId={`roll-keadaan-${r.id}`} />
+        : <RollStatusBadge status={r.status} label={STATUS_PENDEK[r.status]} title={STATUS_PENDEK[r.status] && rollStatusLabel(r.status)} />}
       <MakloonLockBadge roll={r} />{/* FIX-9 — panjang dikunci cadangan makloon (MKO/PR pemiliknya) */}
     </span>) },
+  { key: "untuk", header: "Untuk", priority: 1, wrap: true, lebar: 190, render: (r) => <span title={r.earmarked_for?.note ? `Catatan: ${r.earmarked_for.note}` : undefined} data-testid={`roll-untuk-${r.id}`}>{r.untuk || ""}</span> },
   { key: "check", header: "Pemeriksaan", mobileLabel: "Pemeriksaan", priority: 3, wrap: true, lebar: 100, render: (r) => <RollCheckChips roll={r} testId={`roll-check-${r.id}`} /> },
   { key: "warehouse", header: "Gudang", priority: 1, lebar: 115, render: (r) => <span title={r.warehouse_name}>{r.warehouse_name || "—"}</span> },
+  { key: "rak", header: "Rak", priority: 2, render: (r) => r.bin_code || "" },
   { key: "lot", header: "Lot", priority: 2, lebar: 130, render: (r) => (
     <span data-testid={`roll-lot-${r.id}`}>{r.lot}
       {/* Fase C — roll belum bertaut lot kelas satu (mode peringatan) */}
@@ -66,8 +70,6 @@ const KOLOM = [
       )}
     </span>) },
   { key: "owner", header: "Pemilik", priority: 7, render: (r) => r.owner_entity_name },
-  { key: "pegging", header: "Dipatok untuk", priority: 8, render: (r) => (r.earmarked_for
-    ? <span data-testid={`roll-earmark-badge-${r.id}`} title={r.earmarked_for.note ? `Catatan: ${r.earmarked_for.note}` : undefined}>{r.earmarked_for.name}</span> : "—") },
 ];
 
 export default function RollsTable({

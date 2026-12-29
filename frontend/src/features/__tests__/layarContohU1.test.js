@@ -5,7 +5,6 @@ import { createRoot } from "react-dom/client";
 import OrdersView from "../orders/OrdersView";
 import SalesReturns from "../sales/SalesReturns";
 import RollsTable from "../wms/inventory/RollsTable";
-import BalancesTable from "../wms/inventory/BalancesTable";
 
 const mockGet = jest.fn();
 jest.mock("../../services/apiClient", () => ({
@@ -76,14 +75,4 @@ test("Daftar roll: klik baris = Jejak Barang; tombol di baris tidak ikut membuka
   expect(q("isi-jejak")).toBeNull();
   await klik(q("roll-row-ro1"));
   expect(q("isi-jejak").textContent).toBe("ro1");
-});
-
-test("Saldo stok: kosong tetap berkepala tabel; klik baris memanggil kartu stok", async () => {
-  const buka = jest.fn();
-  await pasang(<BalancesTable rows={[]} />);
-  expect(document.querySelectorAll('[data-testid="balances-table"] thead th').length).toBeGreaterThan(5);
-  const baris = { id: "b1", sku: "KTN", product_name: "Katun", warehouse_name: "Woven", on_hand_qty: 100, available_qty: 60, base_unit: "yard" };
-  await pasang(<BalancesTable rows={[baris]} onRowClick={buka} />);
-  await klik(q("balance-row-b1"));
-  expect(buka).toHaveBeenCalledWith(baris);
 });

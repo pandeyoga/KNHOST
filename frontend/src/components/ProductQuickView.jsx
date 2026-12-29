@@ -16,7 +16,6 @@ import { blocksOrder, lifecycleLabel, notOrderableReason } from "../utils/lifecy
 import { pickPrice, sourceMeta } from "../hooks/useEffectivePrices";
 import { sampleLimit, clampSampleQty, canSample } from "../utils/sampleOrder";
 import SampleKindChooser from "./SampleKindChooser";
-import SalesStockSummary from "./SalesStockSummary";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "./StokSales";
 import { bagiPasokan } from "../utils/pasokan";
 import DecimalInput from "./DecimalInput";
@@ -175,7 +174,6 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
                 {selected && [selected.color, selected.motif, selected.grade && `Grade ${selected.grade}`].filter(Boolean).map((x) => `, ${x}`).join("")}
                 {selected?.base_fabric_name && <span data-testid="quickview-base-fabric" className="block">Kain dasar: {selected.base_fabric_name}</span>}
               </p>
-              {selected?.id && <SalesStockSummary productId={selected.id} entityId={entityId} hanyaBs />}
             </div>
           </div>
           {selected && <StokSales key={selected.id} stok={stok} testId="quickview-stok" qty={isSampleKind || blocked ? 0 : qty} onPesanDatang={dariDatang ? pesanDatang : undefined} />}

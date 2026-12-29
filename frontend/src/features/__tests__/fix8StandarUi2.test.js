@@ -378,7 +378,7 @@ describe("Tampilan tersimpan (K-B4-12)", () => {
     expect(tid(host, "sv-dirty")).not.toBeNull();
   });
   test("daftar utama gudang memasang tampilan tersimpan", () => {
-    expect(read("features/wms/InventoryStockView.jsx")).toContain('useSavedViews("wms.inventory_rolls"');
+    expect(read("features/stok/LayarRoll.jsx")).toContain('useSavedViews("wms.inventory_rolls"');
     expect(read("features/wms/TransferManagement.jsx")).toContain('useSavedViews("wms.transfers"');
     expect(read("features/wms/outbound/BarangKeluar.jsx")).toContain('useSavedViews("wms.outbound_tasks"');
   });

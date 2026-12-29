@@ -23,10 +23,9 @@ export default function useStokVarian(id, versi = 0) {
   return st.id === id ? st : { data: null, galat: "" };
 }
 
-/** Yang sudah dipegang pesanan pelanggan, semua PT: dikunci pesanan, dialokasikan, diambil, atau dikemas. */
+/** Yang sudah dipegang pesanan pelanggan, semua PT: Dipesan, Keep, dan yang sedang dibawa ke Transit. */
 export function dipesan(data) {
-  const isi = (data?.global_status || []).filter((x) => x.key === "reserved" || x.key === "committed");
-  return { roll: isi.reduce((n, x) => n + Number(x.rolls || 0), 0), jumlah: isi.reduce((n, x) => n + Number(x.qty || 0), 0) };
+  return { roll: Number(data?.dipesan_semua?.rolls || 0), jumlah: Number(data?.dipesan_semua?.qty || 0) };
 }
 
 /** Pemilik yang ditampilkan: yang barangnya ada (terbanyak dulu) dan PT yang sedang dilihat, walau kosong. */

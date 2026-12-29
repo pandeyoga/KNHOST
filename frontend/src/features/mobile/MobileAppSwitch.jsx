@@ -76,7 +76,6 @@ export default function MobileAppSwitch({
       loading={loading}
       cart={cart}
       setCart={setCart}
-      onInspect={actions.inspectProduct}
       onAdd={actions.addToCart}
       selectedCustomer={selectedCustomer}
       setSelectedCustomer={setSelectedCustomer}

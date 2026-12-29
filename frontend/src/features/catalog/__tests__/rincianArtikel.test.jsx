@@ -39,7 +39,7 @@ const jawab = (url) => {
   if (url === "/api/product-templates/t1") return induk;
   if (url === "/api/product-templates/t1/summary") return ringkas(induk);
   const stok = /\/stock\/figures\/(\w+)$/.exec(url);
-  if (stok) { const roll = WARNA[Number(stok[1].slice(1))]?.[1] ?? 0; return { unit: "yard", by_entity: roll ? [{ entity_id: "ent_cst", entity_name: "Cipta Sandang", own: false, available_rolls: roll, available_qty: roll * 50 }] : [], global_status: [{ key: "reserved", rolls: 2, qty: 100 }, { key: "committed", rolls: null, qty: 0 }] }; }
+  if (stok) { const roll = WARNA[Number(stok[1].slice(1))]?.[1] ?? 0; return { unit: "yard", by_entity: roll ? [{ entity_id: "ent_cst", entity_name: "Cipta Sandang", own: false, available_rolls: roll, available_qty: roll * 50 }] : [], dipesan_semua: { rolls: 2, qty: 100 } }; }
   if (/\/media$/.test(url)) return { items: [], cover_media_id: "" };
   if (/\/master\/usage\//.test(url)) return { name: "x", refs: [{ collection: "inventory_rolls", label: "Roll stok", count: 61 }], policy: "kebijakan", can_delete: false };
   if (/enums$/.test(url)) return { enums: {} };

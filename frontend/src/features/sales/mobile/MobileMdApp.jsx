@@ -7,7 +7,7 @@
  * lonceng, tab bar & tab "Lainnya" identik dengan aplikasi HP lain; bagian akun = `MobileAccountMenu` (SATU
  * "Tampilan desktop" — D-26; baris desktop kedua MD dicabut). Testid lama `m-md-tab-*`, `m-md-notif-btn`,
  * `m-md-tabbar`, `m-md-view-*` dipertahankan lewat `ids`.
- * D-28 HP — "Status Stok" kini `MobileStockAtp` (Stok Barang, definisi "Tersedia" K-04), bukan `/inventory/balances`.
+ * STOK-1 (W10) — Stok = layar Stok HP yang sama dengan gudang dan sales (`features/stok/StokHp`).
  */
 import { useState } from "react";
 import { ChevronRight, FileStack, ShoppingBag, Tags, BadgeCheck, Boxes } from "lucide-react";
@@ -20,7 +20,7 @@ import { notifLink, bukaDokumenNotif } from "../../mobile/notifText";
 import { MobileDesignRequests, MobileMdDesk, MobileMdProducts, MobilePoWatch, MobilePurchaseRequisitions, MobileRndSamples, mdRowTarget } from "./MobileMdViews";
 import { MobilePricelist } from "./MobileSalesNative";
 import { MobilePriceStatus } from "./MobileExtraViews";
-import MobileStockAtp from "./MobileStockAtp";
+import StokHp from "../../stok/StokHp";
 
 const SUBS = [
   { id: "pr", label: "Permintaan pembelian", desc: "Ajukan bahan untuk sample dan produksi", icon: FileStack },
@@ -28,7 +28,7 @@ const SUBS = [
   { id: "pricelist", label: "Daftar Harga", desc: "Harga efektif per pelanggan", icon: Tags },
   { id: "price-status", label: "Pengajuan Harga Khusus", desc: "Status harga khusus yang diajukan", icon: BadgeCheck },
   // D-28 — satu layar stok HP (sama dengan Sales): judul mengikuti menu utama "Stok Barang".
-  { id: "stock", label: "Stok Barang", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
+  { id: "stock", label: "Stok", desc: "Yang tersedia, di jalan, dan akan datang", icon: Boxes },
 ];
 // Layar komputer yang sudah punya layar HP di aplikasi ini (tab atau SUBS) → tidak diulang di menu lengkap.
 const HP_EQUIV = new Set(["md-desk", "design-requests", "purchase-requisitions", "cs-price-list", "price-approvals", "stock-atp"]);
@@ -53,7 +53,7 @@ function MdMore({ user, selectedEntity, sub, setSub, subParam, onOpenFull, onLog
         {sub === "po" && <MobilePoWatch selectedEntity={selectedEntity} user={user} />}
         {sub === "pricelist" && <MobilePricelist selectedEntity={selectedEntity} />}
         {sub === "price-status" && <MobilePriceStatus />}
-        {sub === "stock" && <MobileStockAtp user={user} selectedEntity={selectedEntity} />}
+        {sub === "stock" && <StokHp user={user} selectedEntity={selectedEntity} />}
       </div>
     );
   }

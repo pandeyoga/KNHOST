@@ -48,7 +48,7 @@ jest.mock("../../../../components/KNDatePicker", () => ({ value, onChange, "data
 ));
 jest.mock("../../../../components/BinSelect", () => ({ "data-testid": tid }) => <span data-testid={tid} />);
 jest.mock("../../../../components/ExportMenu", () => () => null);
-jest.mock("../../InventoryStockView", () => () => <div data-testid="stub-stok" />);
+jest.mock("../../MutasiStok", () => () => <div data-testid="stub-stok" />);
 jest.mock("../../TransferManagement", () => () => null);
 jest.mock("../../StockOpnameTab", () => () => null);
 jest.mock("../../WmsHealthDashboard", () => () => null);
@@ -128,7 +128,7 @@ test("mode adaptasi mati → tab Barang Masuk/Keluar Manual tidak tampil", async
   rute({ "/api/inventory/adaptasi/status": () => ok({ ...STATUS, aktif: false }) });
   await mount(<OperationsView data={{ warehouses: WH, products: PRODUCTS }} user={USER} selectedEntity="ent_ksc" />);
   expect(mockGet.mock.calls.some(([u]) => u === "/api/inventory/adaptasi/status")).toBe(true);
-  expect(q("wms-tab-stok")).not.toBeNull();
+  expect(q("wms-tab-transfer")).not.toBeNull();
   expect(q("wms-tab-bmm")).toBeNull();
   expect(q("wms-tab-bkl")).toBeNull();
 });
@@ -162,7 +162,7 @@ test("mode aktif: tab per izin masing-masing; tujuan tak terbaca (503) tampil se
   await mount(<OperationsView data={{ warehouses: WH, products: PRODUCTS }} user={LIHAT} selectedEntity="ent_ksc" />);
   expect(mockGet.mock.calls.filter(([u]) => u === "/api/inventory/adaptasi/status").length).toBeGreaterThan(0);
   expect(q("wms-adaptasi-error")).toBeNull();
-  expect(q("wms-tab-stok")).not.toBeNull();
+  expect(q("wms-tab-transfer")).not.toBeNull();
 });
 
 test("formulir: petunjuk B-1, input cepat N × L, kirim panjang per roll; galat objek tampil sebagai teks", async () => {

@@ -2,9 +2,8 @@
  * StockCardPanel — ADAPTASI P2 (spec §6.3): Kartu Stok satu produk (+ gudang/lot) per periode — saldo awal, baris
  * mutasi FISIK naik waktu dengan saldo berjalan, saldo akhir, dan pemeriksaan diri (selisih buku). Menggantikan panel
  * "Riwayat Pergerakan" lama (`ProductHistoryPanel`, 200 mutasi terbaru tanpa saldo) di tab Stok, dan dibuka dari
- * baris ringkasan Laporan Mutasi. Des 2026 — isi jendela rincian: layar pemanggil membungkusnya dengan `DetailModal`; dulu panel di
+ * jendela barang di layar Stok dan baris ringkasan Laporan Mutasi. Des 2026 — isi jendela rincian: layar pemanggil membungkusnya dengan `DetailModal`; dulu panel di
  * samping yang menutupi kolom angka tabelnya. Sumber: `GET /api/inventory/stock-card` (`movement_report_service.kartu_stok`).
- * `balance` (opsional) = baris saldo tab Stok → angka Stok Fisik / Dipesan / Tersedia segmen itu tetap tampil.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, X } from "lucide-react";
@@ -15,7 +14,6 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import QtyDual from "../../../components/QtyDual";
 import DocLink from "../../documents/preview/DocLink";
 import { formatQty, movTone, teksLot } from "./inventoryConstants";
-import { lainnya } from "./RincianLainnya";
 
 const awalBulan = () => `${todayWib().slice(0, 8)}01`;
 const signed = (v) => `${Number(v) > 0 ? "+" : ""}${formatQty(v)}`;
@@ -28,7 +26,7 @@ const Saldo = ({ label, testId, nilai, unit, ada }) => (
 
 export default function StockCardPanel({
   productId, sku = "", productName = "", warehouseId = "", warehouseName = "", lot = "", entityId = "",
-  dari: dariAwal = "", sampai: sampaiAwal = "", balance = null, perms = {}, onClose, testId = "stock-card",
+  dari: dariAwal = "", sampai: sampaiAwal = "", perms = {}, onClose, testId = "stock-card",
 }) {
   const [dari, setDari] = useState(dariAwal || awalBulan());
   const [sampai, setSampai] = useState(sampaiAwal || todayWib());
@@ -56,10 +54,10 @@ export default function StockCardPanel({
   }, [productId, warehouseId, lot, entityId, dari, sampai]);
   useEffect(() => { if (productId) load(); }, [productId, load]);
 
-  const unit = card?.unit || balance?.base_unit || balance?.unit || "";
+  const unit = card?.unit || "";
   const rows = card?.rows || [];
   // uji pakai T1 — lot staf (label/Excel) + kode ERP: "lot LOT 9 (KANDA/LOT-2612-0005)"
-  const scope = [warehouseName || balance?.warehouse_name, lot && `lot ${teksLot(lot, card?.lot_label)}`]
+  const scope = [warehouseName, lot && `lot ${teksLot(lot, card?.lot_label)}`]
     .filter(Boolean).join(" · ");
   return (
     <div className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white">
@@ -74,19 +72,6 @@ export default function StockCardPanel({
           data-testid={`${testId}-close`} onClick={onClose}><X size={16} aria-hidden="true" /></button>
       </div>
       <div className="mx-[18px] my-4 overflow-hidden rounded-xl border border-kn-divider bg-white" data-testid={`${testId}-panel`}>
-
-        {balance && (
-          <div className="grid auto-cols-fr grid-flow-col divide-x divide-kn-divider border-b border-kn-divider text-center">
-            {[["Stok fisik", balance.on_hand_qty, ""], ["Dipesan", balance.reserved_qty, "text-kn-warning-text"],
-              ...(lainnya(balance) > 0.005 ? [["Lainnya", lainnya(balance), ""]] : []),
-              ["Tersedia", balance.available_qty, Number(balance.available_qty) > 0 ? "text-kn-success-text" : ""]].map(([label, v, tone]) => (
-              <div key={label} className="p-2">
-                <p className="text-fs-12 text-kn-text-2">{label}</p>
-                <p className={`text-fs-14 font-semibold tabular-nums ${tone}`}>{formatQty(v)}</p>
-              </div>
-            ))}
-          </div>
-        )}
 
         <div className="px-3 pt-3">
           <DateRangeFilter start={dari} end={sampai} startTestId={`${testId}-dari`} endTestId={`${testId}-sampai`} clearable={false}

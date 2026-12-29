@@ -118,7 +118,7 @@ test("satu nama untuk menu, tab, dan judul", () => {
   }
   expect(namaLayar("vehicle-logs", "", "admin")).toBe("Kendaraan");
   expect(namaLayar("admin-home", "", "admin")).toBe("");      // di luar menu: PAGE_META
-  expect(originLabel("operations")).toBe("Operasi Gudang › Stok, Transfer & Opname");
+  expect(originLabel("operations")).toBe("Operasi Gudang › Pindah Gudang, Opname & Mutasi");
   expect(originLabel("vehicle-logs")).toBe("Kendaraan");
 });
 

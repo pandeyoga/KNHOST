@@ -113,6 +113,8 @@ const PLB12_PERGERAKAN = ["customers-movement"];
 // BSK-T9 — tab BARU Gudang › Stok & ATP › Barang BS (`bs.view`; nilai butuh `costing.view`): admin, manajer (Finance mewarisi),
 // gudang (+ Admin Gudang mewarisi), sales (+ Admin Sales mewarisi) — peran tab di hubTabs.
 const BSK9_BARANG_BS = ["stock-bs"];
+// STOK-1 (W10, 29 Des) — tab BARU Gudang › Stok Barang › Roll: daftar roll yang pindah dari Operasi Gudang, pembacanya sama (admin, manajer, gudang + Admin Gudang).
+const STOK1_ROLL = ["stock-rolls"];
 // RQC-T13 — tab BARU hub Retur: Kiriman ke Rancamalang (`wms.scan` / `sales_return.update`: admin, manajer, sales, Admin Sales,
 // gudang + Admin Gudang) dan Klaim Pemasok (`sales_return.view`: admin, manajer, sales, Admin Sales; Finance mewarisi manajer).
 const RQC13_KIRIMAN = ["return-manifests"];
@@ -128,12 +130,12 @@ const G7L1_CRM = ["crm-leads", "crm-interactions"];
 // GUDANG-1 (U08) — tab BARU Akuntansi › Buku Besar › Harga Pokok Stok (`costing.view`): admin, manajer (Finance mewarisi).
 const GUDANG1_HARGA_POKOK = ["stock-cost"];
 export const ROLE_REACH_ADDITIONS = {
-  admin: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
+  admin: [...STOK1_ROLL, ...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
     ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5B_ETALASE, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG, ...GUDANG1_HARGA_POKOK,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM, ...G7L6_TIM_RND, ...G7L5_PENCOCOKAN, ...G7L1_CRM],
-  manager: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
+  manager: [...STOK1_ROLL, ...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
     ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5B_ETALASE, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA, ...G6A_BERULANG, ...GUDANG1_HARGA_POKOK,
@@ -150,15 +152,16 @@ export const ROLE_REACH_ADDITIONS = {
   // mewarisi menu gudang (ROLE_NAV inherit "warehouse"), jadi ikut — bukan keputusan terpisah.
   // FIX-4 (K-B4-07 · K-B3b-04, 9 Nov) — petugas gudang boleh mengunduh daftar gudang; unduhan > 50.000 baris
   // menjadi job yang diambil di Pusat Export (dataset dibatasi daftar putih gudang di server).
-  warehouse: ["makloon-claim-recap", "export-center", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN],
-  warehouse_admin: ["makloon-claim-recap", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN],
+  warehouse: [...STOK1_ROLL, "makloon-claim-recap", "export-center", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN],
+  warehouse_admin: [...STOK1_ROLL, "makloon-claim-recap", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN],
   // MN-T1 (IA-06) — "Kasus Keuangan" mencantumkan sales (izin finance_case.view/create) tetapi grup induknya hanya admin &
   // manajer → sales tidak pernah melihatnya; kini grup Keuangan memuat sales. + Penagihan & Penerimaan dan Kinerja Sales
   // (dulu sub-tab CRM; Admin Sales mewarisi menu sales).
   // MP-T4a (K-66, pemilik 16 Nov) — MD mencatat kain diteruskan langsung mitra → mitra (`makloon_order.forward`) dan
   // MP-T5c (K-77) MD membeli bahan: tab Pembelian › Order Makloon untuk MD (layar sudah ada; izin baca sudah dipegang).
   // PP-08 (A13, pemilik 28 Des) — MD mendapat menu Harga per PT: satu-satunya tempat mengganti harga jual (`pricelist.manage` sudah dipegangnya).
-  md: ["pricelist", "makloon-orders", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...G5B_ETALASE],
+  // STOK-1 (W10) — MD melihat layar Stok (di komputer dulu hanya Stok di Mitra; di HP sudah ada).
+  md: ["inventory-board", "pricelist", "makloon-orders", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...G5B_ETALASE],
   sales: ["finance-cases", "collection-worklist", "sales-performance", ...G7L1_CRM, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5D_PERKIRAAN,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
   sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...G7L1_KUNJUNGAN, ...G7L1_CRM, ...KMT3_LEMBAR, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG,

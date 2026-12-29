@@ -122,7 +122,7 @@ export const kolomPesanan = (keadaan, tp, rows) => [
   { key: "barang", header: "Barang", priority: 1, wrap: true, mobileWrap: true, lebar: 240, render: (r) => <IsiBarang r={r} /> },
   keadaan === "keep"
     ? { key: "sampai", header: "Ditahan sampai", priority: 2, render: (r) => duaBaris(<Sisa r={r} testId={`${tp}-sisa-${r.order_id}`} />, teksTahan(r.tahan) || `sejak ${formatDateShort(r.sejak)}`) }
-    : { key: "eta", header: "Perkiraan datang", priority: 2, render: (r) => duaBaris(TEKS_TAHAP[r.tahap] || (r.eta ? teksPerkiraan(r.eta) : "Belum ada"), [`dipesan ${formatDateShort(r.created_at)}`, teksTahan(r.tahan)].filter(Boolean).join(", ")) },
+    : { key: "eta", header: "Perkiraan datang", priority: 2, render: (r) => duaBaris(TEKS_TAHAP[r.tahap] || (r.eta ? teksPerkiraan(r.eta) : "Belum ada"), [r.lengkap && r.lengkap !== r.eta && `lengkap ${formatDateShort(r.lengkap)}`, `dipesan ${formatDateShort(r.created_at)}`, teksTahan(r.tahan)].filter(Boolean).join(", ")) },
   STATUS,
 ];
 

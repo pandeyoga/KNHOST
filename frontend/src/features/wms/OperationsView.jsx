@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import InventoryStockView from "./InventoryStockView";
+import MutasiStok from "./MutasiStok";
 import TransferManagement from "./TransferManagement";
 import StockOpnameTab from "./StockOpnameTab";
 import WmsHealthDashboard from "./WmsHealthDashboard";
@@ -13,8 +13,8 @@ import { can } from "../../config/roles";
 import useViewPreset from "../../hooks/useViewPreset";
 import { useAppNav } from "../../context/AppNavContext";
 
-// Saldo, roll, dan mutasi = tiga isi dari layar stok yang sama (saringan gudang dan pencarian ikut saat berpindah).
-const ISI_STOK = { stok: "balances", roll: "rolls", mutasi: "ledger" };
+// STOK-1 (W10) — Saldo Stok dan Roll pindah ke Stok Barang: tautan lama ke dua bagian itu diteruskan ke sana.
+const PINDAH = { stok: "inventory-board", roll: "stock-rolls" };
 
 export default function OperationsView({
   data,
@@ -28,7 +28,7 @@ export default function OperationsView({
   focusDoc,
   onClearFocus,
 }) {
-  const [wmsTab, setWmsTab] = useState(defaultTab || "stok");
+  const [wmsTab, setWmsTab] = useState(PINDAH[defaultTab] ? "transfer" : defaultTab || "transfer");
   // Fase 3 · P5 — D-16: satu daftar transfer dengan saringan Jenis (dulu sub-tab "Antar gudang | Antar entitas (PT)"
   // yang menampilkan transfer antar-PT DUA kali). D-15: metode stock opname (hitung fisik | sapu RFID).
   const [transferKind, setTransferKind] = useState("all");
@@ -38,26 +38,26 @@ export default function OperationsView({
 
   // Sync tab when deep-link navigation from sidebar changes defaultTab
   useEffect(() => {
-    if (defaultTab && defaultTab !== wmsTab) setWmsTab(defaultTab);
+    if (PINDAH[defaultTab]) go(PINDAH[defaultTab]);
+    else if (defaultTab && defaultTab !== wmsTab) setWmsTab(defaultTab);
   }, [defaultTab]); // eslint-disable-line
   // Preset navigasi (alias `interco-transfers` → {tab:"transfer", kind:"inter_entity"}; tautan Lokasi RFID →
   // {tab:"cycle", method:"rfid", warehouse}). Diterapkan sekali per navigasi; pilihan manual tidak ditimpa.
   useViewPreset("operations", (p) => {
-    if (p.tab) setWmsTab(p.tab);
+    if (PINDAH[p.tab]) go(PINDAH[p.tab]);
+    else if (p.tab) setWmsTab(p.tab);
     if (p.kind) setTransferKind(p.kind);
     if (p.method) setOpnameMethod(p.method);
     if (p.warehouse !== undefined) setOpnameWarehouse(p.warehouse || "");
   });
   const WMS_TABS = [
     // 2026-10 — Barang Masuk (termasuk Scan Terima PO mode lama) & Barang Keluar kini tab hub sendiri.
-    { id: "stok",     label: "Saldo Stok", desc: "Stok per gudang" },
-    { id: "roll",     label: "Roll", desc: "Daftar roll fisik" },
-    { id: "mutasi",   label: "Mutasi", desc: "Barang masuk dan keluar per periode" },
+    { id: "transfer", label: "Pindah Gudang", desc: "Antar gudang dan antar PT" },
+    { id: "cycle",    label: "Opname", desc: "Hitung fisik stok atau sapu RFID" },
     // ADAPTASI P1c (spec 2026-12-20 §6.2) — barang masuk tanpa PO / keluar tanpa SO selama mode adaptasi PT aktif.
     { id: "bmm",      label: "Barang Masuk Manual", desc: "Barang datang tanpa PO selama masa adaptasi" },
     { id: "bkl",      label: "Barang Keluar Manual", desc: "Roll keluar tanpa pesanan selama masa adaptasi" },
-    { id: "transfer", label: "Pindah Gudang", desc: "Antar gudang dan antar PT" },
-    { id: "cycle",    label: "Opname", desc: "Hitung fisik stok atau sapu RFID" },
+    { id: "mutasi",   label: "Mutasi", desc: "Barang masuk dan keluar per periode" },
     { id: "health",   label: "Kesehatan", desc: "Kejadian, opname, dan antrean per gudang" },
   ];
   // AUDIT SALES vs ADMIN SALES (2026-08-15) — tab disaring per IZIN, bukan per peran.
@@ -80,7 +80,7 @@ export default function OperationsView({
   });
   const activeTab = visibleTabs.some((t) => t.id === wmsTab)
     ? wmsTab
-    : (visibleTabs[0]?.id || "stok");
+    : (visibleTabs[0]?.id || "transfer");
   return (
     <div data-testid="operations-view">
       {/* Daftar dan keputusannya di Persetujuan / rincian dokumen; di sini cukup jumlahnya. D-28: barang ditahan dibuka di Inspeksi. */}
@@ -99,17 +99,7 @@ export default function OperationsView({
       <PageTabs value={activeTab} onChange={setWmsTab} testId="wms-tab" ariaLabel="Bagian operasi gudang"
         tabs={visibleTabs.map((t) => ({ key: t.id, label: t.label, title: t.desc }))} />
 
-      {/* STOK TAB — inventory balances per warehouse + rolls (Roll-as-SSOT) */}
-      {ISI_STOK[activeTab] && (
-        <InventoryStockView
-          tab={ISI_STOK[activeTab]}
-          warehouses={data.warehouses || []}
-          entities={entities}
-          selectedEntity={selectedEntity}
-          user={user}
-          focusDoc={focusDoc} onClearFocus={onClearFocus}
-        />
-      )}
+      {activeTab === "mutasi" && <MutasiStok warehouses={data.warehouses || []} user={user} />}
 
       {/* ADAPTASI P1c — Barang Masuk Manual / Barang Keluar Manual (mode adaptasi). Tinjauan akhir I2: tautan dokumen
           (Laporan Mutasi, Info roll) membuka rinciannya lewat pembaca fokus daftar. */}

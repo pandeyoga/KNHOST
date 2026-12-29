@@ -5,6 +5,7 @@ import MobileCatalog from "./MobileCatalog";
 import MobileCart from "./MobileCart";
 import MobileOrders from "./MobileOrders";
 import MobileMore from "./MobileMore";
+import { can } from "../../../config/roles";
 import MobileShell from "../../mobile/MobileShell";
 import { notifLink, bukaDokumenNotif } from "../../mobile/notifText";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
@@ -29,7 +30,7 @@ const NOTIF_ORDERS = ["orders", "pending-so", "sales-orders", "sales"];
 export default function MobileSalesApp(props) {
   const {
     user, token, onLogout, data, loading, cart, setCart,
-    onInspect, onAdd, selectedCustomer, setSelectedCustomer,
+    onAdd, selectedCustomer, setSelectedCustomer,
     selectedAddress, setSelectedAddress, onSubmitOrder, paymentTerms,
     selectedEntity, entities, onForceDesktop, allowRollPick = true, initialSub = null, onOpenFull, onRefresh,
     settings, onCreateCustomer, notice = "",
@@ -96,7 +97,7 @@ export default function MobileSalesApp(props) {
         onCreateCustomer={async (c) => { await onCreateCustomer(c); setNewCustOpen(false); }} />
     </div>
   ) : (
-    <MobileCatalog key={cariAwal} cariAwal={cariAwal} sampel={sampel} onAkhiriSampel={() => setSampel(false)} data={data} loading={loading} onAdd={onAdd} onInspect={onInspect}
+    <MobileCatalog key={cariAwal} cariAwal={cariAwal} sampel={sampel} onAkhiriSampel={() => setSampel(false)} data={data} loading={loading} onAdd={onAdd}
       entityId={selectedEntity} cart={cart} onOpenCart={() => setTab("cart")}
       allowRollPick={allowRollPick}
       selectedCustomer={selectedCustomer} city={city} cityName={cityName} onChangeContext={() => setGateForce(true)}
@@ -123,6 +124,7 @@ export default function MobileSalesApp(props) {
     <MobileMore onOpenOrder={openOrder} user={user} selectedEntity={selectedEntity} entities={entities} orders={data?.orders || []} onRefresh={onRefresh}
       onLogout={onLogout} onForceDesktop={onForceDesktop} sub={moreSub} setSub={(s) => { setSubParam(null); setMoreSub(s); }} onOpenFull={onOpenFull}
       subParam={subParam} onCatalog={goCatalog} onSampel={goSampel}
+      onPesanBarang={can(user?.permissions || {}, "order", "create") ? (barang) => { setCariAwal(barang?.product_name || barang?.sku || ""); setTab("catalog"); } : undefined}
       onStartOrder={(c, barang) => {   // G5-C (S15) — "Pesan lagi" membawa barangnya ke pencarian katalog
         setSelectedCustomer?.(c); setSelectedAddress?.(alamatUtama(c)?.id || "");
         setCariAwal(barang?.product_name || barang?.sku || ""); setTab("catalog");

@@ -17,7 +17,7 @@ import LotsView from "../inventory/lots/LotsView";
 import RfidTagsView from "../rfid/RfidTagsView";
 import RepairOrdersView from "../wms/repair/RepairOrdersView";
 import EscalationManagement from "../manager/EscalationManagement";
-import InventoryStatusBoard from "../inventory/InventoryStatusBoard";
+import LayarStok from "../stok/LayarStok";
 
 jest.mock("../../services/apiClient", () => {
   const fn = { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() };
@@ -258,12 +258,13 @@ describe("L-02/L-07 — kepala, tab & tabel baku", () => {
 });
 
 describe("L-08 — KPI baku: nilai 0 netral, tanpa aksen ungu", () => {
-  test("Papan Status Persediaan: KPI = MetricRow (metric-card, nol netral)", async () => {
-    axios.get.mockResolvedValue({ data: [] });
-    await mount(<InventoryStatusBoard currentUser={{ permissions: {} }} />);
-    expect(q("status-board-metrics")).not.toBeNull();
-    expect(q("sb-metric-products").classList.contains("metric-card")).toBe(true);
-    expect(q("sb-metric-products").querySelector(".metric-zero")).not.toBeNull();
+  test("Stok: kartunya = MetricRow (metric-card, nol netral)", async () => {
+    const nol = { rolls: 0, per_satuan: {} };
+    axios.get.mockResolvedValue({ data: { items: [], total: 0, tab: {}, sisa: {}, di_gudang: nol, kartu: Object.fromEntries(["tersedia", "dipesan", "keep", "disisihkan", "di_jalan", "ke_transit", "akan_datang"].map((k) => [k, nol])) } });
+    await mount(<LayarStok currentUser={{ permissions: {} }} />);
+    expect(q("stok-kartu-gudang")).not.toBeNull();
+    expect(q("stok-kartu-tersedia").classList.contains("metric-card")).toBe(true);
+    expect(q("stok-kartu-tersedia").querySelector(".metric-zero")).not.toBeNull();
   });
 });
 

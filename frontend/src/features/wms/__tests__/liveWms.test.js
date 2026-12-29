@@ -8,7 +8,7 @@ import TransferManagement from "../TransferManagement";
 import PutawayOrdersPanel from "../PutawayOrdersPanel";
 import OutboundView from "../OutboundView";
 import LoadingCheckPanel from "../LoadingCheckPanel";
-import StokBertab from "../__bantuUji__/stokBertab";
+import LayarRoll from "../../stok/LayarRoll";
 import CycleCount from "../../inventory/CycleCount";
 import MobileWarehouseApp from "../../mobile/MobileWarehouseApp";
 import MobileOpsApp from "../../mobile/MobileOpsApp";
@@ -348,64 +348,23 @@ describe("Stock Opname (CycleCount)", () => {
   });
 });
 
-describe("Stok (InventoryStockView)", () => {
-  const bal = { id: "b1", product_id: "p1", warehouse_id: "wh1", sku: "K1", product_name: "Katun", on_hand_qty: 10,
-    available_qty: 10, reserved_qty: 0, base_unit: "meter" };
-  const roll = (id) => ({ id, roll_no: `R-${id}`, product_name: "Katun", sku: "K1", status: "available",
-    length_remaining: 30, unit: "meter" });
-  test("sinyal inventory → saldo dimuat ulang diam (tanpa pemuat); tab Roll: daftar roll (bukan saldo), roll baru disorot", async () => {
-    let tunda = null;
+describe("Roll di Stok Barang (LayarRoll)", () => {
+  const roll = (id) => ({ id, roll_no: `R-${id}`, product_name: "Katun", sku: "K1", status: "available", keadaan: "tersedia", length_remaining: 30, unit: "meter" });
+  test("pesanan yang dikonfirmasi → daftar roll dimuat ulang diam, roll baru disorot", async () => {
     let rolls = [roll("r1")];
     pasangRute({
-      "/api/inventory/balances": () => (tunda ? tunda.janji : ok([bal])),
-      "/api/pegging/rolls": () => ok([]),
-      "/api/inventory/low-stock-summary": () => ok({ count: 0, threshold: 100 }),
+      "/api/inventory/roll-filter-options": () => ok({}),
       "/api/inventory/rolls": () => ok({ items: rolls, total: rolls.length, page: 1, page_size: 100, has_more: false }),
     });
-    const host = await mount(<StokBertab warehouses={[]} products={[]} entities={[]} customers={[]}
-      selectedEntity="all" user={{ permissions: {} }} />);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(1);
-
-    tunda = ditunda();
-    await kirim(["inventory"]);
-    await maju(600);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(2);
-    expect(adaPemuat(host)).toBeNull();
-    await act(async () => { tunda.lepas({ data: [bal], headers: {} }); });
-    await flush();
-    tunda = null;
-
-    await klik(q(host, "inventory-tab-rolls"));
+    const host = await mount(<LayarRoll warehouses={[]} selectedEntity="all" user={{ permissions: {} }} />);
     expect(panggilan("/api/inventory/rolls")).toHaveLength(1);
     rolls = [roll("r2"), roll("r1")];
-    await kirim(["sales-orders", "approvals", "wms", "deliveries"]);   // SO dikonfirmasi → roll dipesan
+    await kirim(["sales-orders", "approvals", "wms", "deliveries"]);
     await maju(600);
     expect(panggilan("/api/inventory/rolls")).toHaveLength(2);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(2);   // ulasan akhir B3: saldo hanya saat tab Stok tampil
+    expect(adaPemuat(host)).toBeNull();
     expect(segar(q(host, "roll-row-r2"))).toBe(true);
     expect(segar(q(host, "roll-row-r1"))).toBe(false);
-  });
-
-  test("tinjauan: jawaban 'stok rendah' dari muat ulang yang sudah basi tidak menimpa hasil muat terbaru", async () => {
-    const antre = [];   // jawaban /low-stock-summary per panggilan (null = langsung count 1)
-    pasangRute({
-      "/api/inventory/balances": () => ok([bal]),
-      "/api/pegging/rolls": () => ok([]),
-      "/api/inventory/low-stock-summary": () => (antre.length ? antre.shift() : ok({ count: 1, threshold: 100 })),
-    });
-    const host = await mount(<StokBertab warehouses={[]} products={[]} entities={[]} customers={[]}
-      selectedEntity="all" user={{ permissions: {} }} />);
-    const basi = ditunda();
-    antre.push(basi.janji);
-    await kirim(["inventory"]);                     // muat ulang diam A: stok rendah tertahan
-    await maju(600);
-    antre.push(ok({ count: 9, threshold: 100 }));
-    await klik(q(host, "inventory-refresh"));       // muat B (lebih baru) selesai lebih dulu
-    expect(q(host, "summary-card-stok-rendah").textContent).toMatch(/9/);
-    await act(async () => { basi.lepas({ data: { count: 5, threshold: 100 } }); });
-    await flush();
-    expect(q(host, "summary-card-stok-rendah").textContent).toMatch(/9/);
-    expect(q(host, "summary-card-stok-rendah").textContent).not.toMatch(/5/);
   });
 });
 

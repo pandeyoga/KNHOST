@@ -9,6 +9,7 @@ import CaseCreateModal from "../finance/cases/CaseCreateModal";
 import IntercoCreateModal from "../finance/interco/IntercoCreateModal";
 import ClosingView from "../finance/ClosingView";
 import BankAccountsView from "../finance/BankAccountsView";
+import { AppNavProvider } from "../../context/AppNavContext";
 import AdminHome from "../home/AdminHome";
 import SalesHome from "../home/SalesHome";
 import { BalancesPanel } from "../finance/interco/IntercoPanels";
@@ -191,7 +192,7 @@ test("K-01: Control Tower — piutang semua pelanggan berlabel sumber, baris 'Ta
   // MN-T2 — kartu keuangan beranda (Belum Lunas, Piutang Lewat Tempo, Tertagih) = SATU kartu Keuangan dari endpoint tab
   // Posisi Beranda Keuangan (`/finance/tower`, sumber piutang sama dengan layar Piutang — K-01 tetap berlaku).
   setAccessContext({ role: "admin" });
-  const { host } = await mount(<AdminHome token="t" selectedEntity="ent_ksc" onNavigate={nav} />);
+  const { host } = await mount(<AppNavProvider role="admin" onNavigateTo={nav}><AdminHome token="t" selectedEntity="ent_ksc" onNavigate={nav} /></AppNavProvider>);
   expect(q(host, "kpi-belum-lunas")).toBeNull();
   expect(q(host, "admin-home-finance-ar-overdue").textContent).toContain("1.193.250");
   expect(q(host, "admin-home-finance-ar-overdue").textContent).toContain("Semua pelanggan · sama dengan layar Piutang");
@@ -202,7 +203,8 @@ test("K-01: Control Tower — piutang semua pelanggan berlabel sumber, baris 'Ta
   expect(low.textContent).toContain("7");
   expect(low.textContent).toContain("tersedia < 100");
   await click(low);
-  expect(nav).toHaveBeenCalledWith("operations");
+  expect(nav.mock.calls.pop()).toEqual(expect.arrayContaining(["inventory-board"]));   // STOK-1 — layar Stok, disaring yang menipis
+  expect(JSON.stringify(nav.mock.calls)).not.toContain("operations");
   expect(q(host, "admin-home-lowstock").textContent).toContain("Batik Parang");   // papan reorder tetap
 });
 

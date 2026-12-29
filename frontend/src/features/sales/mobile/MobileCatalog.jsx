@@ -15,7 +15,7 @@ import FilterSelect from "../../../components/FilterSelect";
 import SearchInput from "../../../components/SearchInput";
 import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
 
-export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
+export default function MobileCatalog({ data, loading, onAdd, entityId, cart, onOpenCart,
   selectedCustomer = null, allowRollPick = true, onSelectCustomer, city = "", cityName = "", onChangeContext, onShareCatalog, cariAwal = "", sampel = false, onAkhiriSampel }) {
   const [search, setSearch] = useState(cariAwal);
   const pt = entityId && entityId !== "all" ? entityId : (selectedCustomer?.entity_id || "");   // "Semua PT" = PT pelanggan (G5-B)
@@ -49,7 +49,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
 
   // P1-E (S-15) — katalog yang dibuka dari "Buat sample": tombol Tambah di kartu pun memasukkan sample, bukan barang ecer.
   const tambah = sampel ? (p) => onAdd(p, 0, p.base_unit, { is_sample: true }) : onAdd;
-  const handleOpen = (group) => { setActiveGroup(group); onInspect && onInspect(group.base); };
+  const handleOpen = (group) => { setActiveGroup(group); };
 
   return (
     <div data-testid="mobile-catalog">

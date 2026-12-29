@@ -18,7 +18,6 @@ import { sampleLimit, clampSampleQty, canSample } from "../../../utils/sampleOrd
 import SampleKindChooser from "../../../components/SampleKindChooser";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "../../../components/StokSales";
 import { bagiPasokan } from "../../../utils/pasokan";
-import SalesStockSummary from "../../../components/SalesStockSummary";
 import DecimalInput from "../../../components/DecimalInput";
 import PilihVersi, { useVersiWarna, versiKurang, versiTerpilih } from "../../../components/VersiWarna";   // VP-3
 
@@ -104,7 +103,6 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
             <p data-testid="mobile-quickview-price" className="text-fs-20 font-bold tabular-nums">{selected ? formatCurrency(unitPrice) : "—"}{selected && <span className="text-fs-12 font-medium text-kn-text-2">/{unit}</span>}</p>
           </div>
           {selected && <StokSales key={selected.id} stok={stok} className="mt-2" testId="mobile-quickview-stok" qty={isSample || blocked ? 0 : qtyDasar} onPesanDatang={dariDatang ? pesanDatang : undefined} />}
-          {selected && <div className="mt-2 empty:hidden"><SalesStockSummary productId={selected.id} entityId={entityId} hanyaBs /></div>}
           {isSpecial && <p className="mt-1 text-fs-13 text-kn-special-text">Harga khusus, harga normal {formatCurrency(special.normal_price)}</p>}
           {selected?.base_fabric_name && <p data-testid="mobile-quickview-base-fabric" className="mt-1 text-fs-13 text-kn-text-2">Kain dasar: {selected.base_fabric_name}</p>}
 
