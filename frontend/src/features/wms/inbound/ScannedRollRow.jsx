@@ -8,7 +8,7 @@ import { reprintRollLabel } from "../../../utils/rollLabels";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import KNSelect from "../../../components/KNSelect";
 import DecimalInput from "../../../components/DecimalInput";
-import { batalkanTerima } from "../../../services/hitungLantai";
+import { batalkanTerima, ukurRollTerima } from "../../../services/hitungLantai";
 
 const num = (v) => (v === "" || v === null || v === undefined ? "" : String(v));
 
@@ -38,7 +38,7 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
   const confirm = async () => {
     setBusy(true); setErr("");
     try {
-      const r = await axios.post(`${API}/inbound/rolls/${roll.id}/confirm-measure`, {
+      const r = await ukurRollTerima(roll.id, {
         actual_length: len === "" ? null : Number(len),
         actual_weight_kg: wt === "" ? null : Number(wt),
         grade,

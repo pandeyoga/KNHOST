@@ -16,7 +16,7 @@ Kejadian usahanya: satu truk pemasok membawa beberapa lot dan beberapa warna, da
 | Label pemasok yang dipindai selalu menambah roll di luar daftar surat jalan | Mengisi nomor di daftar yang ukuran dan lotnya cocok; yang tidak cocok tetap di luar daftar |
 | Roll diukur di komputer, lalu labelnya dipindai di HP: tercatat dua roll | Belum dicatat; layarnya bertanya "Ini roll yang tadi, atau roll lain?". "Roll yang tadi" melekatkan nomor labelnya ke roll itu, "Roll lain" mencatat seperti biasa |
 | Labelnya dipindai dulu, lalu roll itu diukur tanpa memilih nomornya (atau surat jalannya tidak punya daftar roll): tercatat dua roll | Pertanyaan yang sama. "Roll yang tadi" memakai hasil ukurnya untuk roll itu; selisih dari labelnya tersimpan. "Roll lain" mencatat seperti biasa |
-| Roll yang tercatat dua kali tanpa ditanya (memilih nomor berikutnya di daftar, ukurannya beda lebih dari 2%, atau sesudah dua kali "Roll lain") ikut ditutup sebagai barang datang | Bila sebagian roll dicatat dari labelnya dan sebagian dari ukurannya, Selesai hitung bertanya "Ada berapa roll di lantai?". Angkanya beda: belum bisa selesai, dan pasangan yang mungkin roll yang sama ditunjukkan dengan tombol batalkannya. Sama: selesai, angka dan namanya tersimpan. Berlaku di Kedatangan (komputer, HP) dan Terima per PO |
+| Roll yang tercatat dua kali tanpa ditanya (memilih nomor berikutnya di daftar, ukurannya beda lebih dari 2%, atau sesudah dua kali "Roll lain") ikut ditutup sebagai barang datang | Bila sebagian roll dicatat dari labelnya dan sebagian dari ukurannya, atau yang mencatat lebih dari satu orang, Selesai hitung bertanya "Ada berapa roll di lantai?". Angkanya beda: belum bisa selesai, dan pasangan yang mungkin roll yang sama ditunjukkan dengan pilihan Satukan (label tetap, ukuran dari hasil ukur) dan tombol batalkan. Sama: selesai, angka dan namanya tersimpan. Berlaku di Kedatangan (komputer, HP) dan Terima per PO |
 | Kain kilo: "Roll yang tadi" selalu ditolak; di Terima per PO stoknya memakai berat label, PO-nya memakai hasil timbang | Stok, tugas, dan PO memakai hasil timbang yang sama |
 | Label yang dipindai di HP saat sinyal mati ditolak dan harus dipindai lagi | Tersimpan di antrean HP. Bila perlu dijawab, pertanyaannya muncul sesudah terkirim: di layar hitungnya, atau di kartu antreannya. Selesai hitung menunggu antreannya kosong |
 | Nomor roll pemasok yang mulai dari 1 lagi di lot lain ditolak kembar | Lotnya ikut dibandingkan. Label tanpa lot tidak bisa dibedakan, jadi tetap ditolak |
@@ -62,6 +62,9 @@ Sudah diukur lalu labelnya dipindai: uji yang sama, `terima.py sama` (dua orang 
 Kebalikannya, label dan ukuran yang ditekan dua orang pada saat yang sama, dan server mati sesudah hasil ukurnya tercatat tetapi jumlah tugasnya belum: di uji yang sama. Yang tertunda diselesaikan
 tepat sekali oleh Selesai hitung. Memindai label dan mengukur tanpa nomor di satu baris bergantian; bila servernya mati, baris itu terkunci paling lama 60 detik.
 
+Satukan: ukurannya dipindah lebih dulu, lalu roll hasil ukurnya dibatalkan. Server mati di tiap titik (`terima.py satukan`): stok, kedatangan, dan PO benar di semua titik. Di dua titik di dalam
+"Batalkan roll" jumlah di tugas terimanya tertinggal; kelemahan tombol Batalkan yang sudah ada sebelumnya, belum dibetulkan di sini.
+
 Berapa kali orangnya ditanya, 20 roll 50 yard dikerjakan satu orang (`test_dua_puluh_roll_sama_satu_orang`, dengan dan tanpa daftar roll sama hasilnya):
 
 | Urutan | Ditanya | Tanpa aturan nomor 8 di bawah |
@@ -86,7 +89,9 @@ Keputusan yang diambil dan bisa diubah pemilik:
    baris itu. Keduanya batal begitu yang tercatat melebihi jumlah roll atau jumlah kain di surat jalan. Surat jalan tanpa jumlah tidak punya pengaman itu, jadi pertanyaannya tetap muncul.
    Yang lolos dari pertanyaan ini tertangkap di hitungan lantai (nomor 10).
 9. Dua orang yang memakai satu akun dianggap satu orang.
-10. Hitungan lantai diminta hanya bila di satu kedatangan ada roll berlabel dan ada roll tanpa label. Jumlah yang tercatat baru disebut sesudah orangnya menjawab. Roll di lantai lebih sedikit:
+10. Hitungan lantai diminta bila di satu kedatangan ada roll berlabel dan ada roll tanpa label, atau rollnya dicatat lebih dari satu orang. Satu orang dengan satu cara tidak ditanya. Jumlah yang tercatat baru disebut sesudah orangnya menjawab. Roll di lantai lebih sedikit:
     paling sedikit tiga pasangan ditunjukkan, urut dari yang ukurannya paling dekat, lalu yang dicatat paling berdekatan. Roll di lantai lebih banyak: ada roll yang belum dicatat.
 11. Yang dibandingkan hanya lot yang tertulis di label atau diketik. Lot yang diisi dari surat jalan tidak membedakan roll, dan diganti begitu lot yang tertulis diketahui.
 12. Yang tidak tertangkap: roll tercatat dua kali dan pada saat yang sama satu roll lain terlewat, sehingga jumlahnya kebetulan sama dan orangnya tidak menghitung ukurannya.
+13. Dua roll yang sama-sama diketik dua orang tidak bisa disatukan, hanya dibatalkan salah satu: keduanya hasil ukur, jadi orangnya yang memilih ukuran yang benar.
+14. Aplikasi HP yang masih versi lama hanya menampilkan kalimatnya, dan kalimat itu menyuruh menutup lalu membuka lagi aplikasinya. Aplikasi yang baru tidak menampilkan kalimat itu.

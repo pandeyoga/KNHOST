@@ -151,7 +151,11 @@ async def confirm_measure(roll_id: str, payload: ConfirmMeasureIn, request: Requ
     await guard_legacy_receiving(task)
     if payload.grade:
         payload.grade = _grade_or_400(payload.grade)
-    from services.receiving_roll_service import konfirmasi_ukuran
+    from services.receiving_roll_service import konfirmasi_ukuran, satukan
+    if payload.satukan_dari:
+        updated = await satukan(roll_id, payload.satukan_dari, {"grn_task_id": roll["grn_task_id"]}, actor)
+        await _attach_epc([updated])
+        return {"roll": _roll_view(updated), "task": await _load_task(roll["grn_task_id"], request)}
     updated, task_after = await konfirmasi_ukuran(roll, task, actor, panjang=payload.actual_length, berat=payload.actual_weight_kg, grade=payload.grade, cacat=payload.defects)
     await _attach_epc([updated])
     return {"roll": _roll_view(updated), "task": safe_doc(task_after)}
@@ -218,6 +222,8 @@ async def tag_scanned_roll(roll_id: str, payload: TagRfidIn, request: Request) -
 async def undo_scan(roll_id: str, request: Request) -> Dict[str, Any]:
     """Batalkan scan yang salah (hanya roll `receiving`, sebelum GR ditutup)."""
     actor = await require_permission(request, "wms", "update")
+    from services.hitung_lantai import tolak_versi_lama
+    tolak_versi_lama(roll_id)
     roll = safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
     if not roll or roll.get("status") != "receiving":
         raise HTTPException(status_code=400, detail="Hanya roll yang masih 'receiving' yang bisa dibatalkan.")

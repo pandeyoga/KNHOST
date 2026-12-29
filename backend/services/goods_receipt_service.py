@@ -20,7 +20,7 @@ from services import pintu_status
 from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_active_entity_access
 from services.config_resolver import value_of
-from services.hitung_lantai import lot_beda, lot_tertulis
+from services.hitung_lantai import lot_beda, lot_tertulis, tolak, tolak_versi_lama
 from services.uom_service import METER_PER_YARD
 
 log = logging.getLogger(__name__)
@@ -1151,15 +1151,14 @@ def _tanya_roll_tadi(ada: List[Dict[str, Any]], satuan: str, actor: Dict[str, An
     sebut = f"{r.get('roll_no')}{f' (roll nomor {nomor})' if nomor else ''}, {fmt_num(qty or 0)} {satuan}{f', lot {lot}' if lot else ''}"
     oleh = f" oleh {r['created_by_name']}" if r.get("created_by") != actor.get("id") and r.get("created_by_name") else ""
     cara = f"dicatat dari labelnya{oleh}" if diukur else f"diukur tanpa label{oleh}"
-    raise HTTPException(status_code=409, detail={
-        "code": "ROLL_TADI", "roll": {"id": r["id"], "roll_no": r.get("roll_no") or "", "nomor": nomor, "lot": lot},
-        "title": "Ukuran ini cocok dengan roll yang sudah dicatat" if diukur else "Label ini cocok dengan roll yang sudah diukur",
-        "message": (f"{sebut}, sudah {cara}." if len(ada) == 1 else f"Sudah ada {len(ada)} roll seperti ini yang {cara if not oleh else cara[:-len(oleh)]}. Yang pertama {sebut}{oleh}.")
-        + " Ini roll yang tadi, atau roll lain?",
-        "options": [{"key": "roll_tadi", "label": "Roll yang tadi",
-                     "description": f"{'Hasil ukurnya dipakai untuk' if diukur else 'Labelnya dilekatkan ke'} {r.get('roll_no')}. Tidak ada roll baru.",
-                     "isi": {"roll_tadi": r["id"], "roll_lain": ""}},
-                    {"key": "roll_lain", "label": "Roll lain", "description": "Dicatat sebagai roll baru.", "isi": {"roll_tadi": "", "roll_lain": r["id"]}}]})
+    tanya = f"{sebut}, sudah {cara}." if len(ada) == 1 else f"Sudah ada {len(ada)} roll seperti ini yang {cara if not oleh else cara[:-len(oleh)]}. Yang pertama {sebut}{oleh}."
+    raise tolak(
+        "ROLL_TADI", f"{tanya} Ini roll yang tadi, atau roll lain?", roll={"id": r["id"], "roll_no": r.get("roll_no") or "", "nomor": nomor, "lot": lot},
+        title="Ukuran ini cocok dengan roll yang sudah dicatat" if diukur else "Label ini cocok dengan roll yang sudah diukur",
+        options=[{"key": "roll_tadi", "label": "Roll yang tadi",
+                  "description": f"{'Hasil ukurnya dipakai untuk' if diukur else 'Labelnya dilekatkan ke'} {r.get('roll_no')}. Tidak ada roll baru.",
+                  "isi": {"roll_tadi": r["id"], "roll_lain": ""}},
+                 {"key": "roll_lain", "label": "Roll lain", "description": "Dicatat sebagai roll baru.", "isi": {"roll_tadi": "", "roll_lain": r["id"]}}])
 
 
 def _jejak_lain(rolls: List[Dict[str, Any]], roll_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -1256,10 +1255,13 @@ async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str
 
 async def _catat_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
     from services.inbound_complete_service import grade_or_400
-    from services.receiving_roll_service import create_counted_roll, konfirmasi_ukuran, ukuran_hitung, undo_receiving_roll
+    from services.receiving_roll_service import create_counted_roll, konfirmasi_ukuran, satukan, ukuran_hitung, undo_receiving_roll
     grn = await load(grn_id, ctx)
     ln = _count_target(grn, line_no)
     _check_version(grn, body.expected_version)
+    if body.roll_tadi and body.satukan_dari:
+        baru = await satukan(body.roll_tadi, body.satukan_dari, {"grn_id": grn_id}, actor)
+        return {"roll": safe_doc(baru), "grn": await hitung_ulang(grn, actor["name"])}
     grade = grade_or_400(body.grade or "A", "A")
     if body.length <= 0 and body.weight_kg <= 0:
         raise HTTPException(status_code=400, detail="Isi panjang atau berat roll yang dihitung.")
@@ -1316,7 +1318,8 @@ async def _catat_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any
         length=body.length, length_unit=length_unit,
         weight_kg=body.weight_kg, lot=body.lot.strip() or _lot_baris(ln, body.expected_seq), grade=grade,
         supplier_id=po.get("supplier_id", ""), supplier_name=po.get("supplier_name", ""),
-        extra={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": body.expected_seq, "lot_tertulis": body.lot.strip(), **_jejak_lain(rolls, body.roll_lain, actor)})
+        extra={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": body.expected_seq, "lot_tertulis": body.lot.strip(), "diukur": {"panjang": body.length > 0, "berat": body.weight_kg > 0},
+               **_jejak_lain(rolls, body.roll_lain, actor)})
     try:
         doc = await refresh_counted(grn, actor["name"])
     except HTTPException:
@@ -1329,6 +1332,7 @@ async def delete_roll(grn_id: str, roll_id: str, actor: Dict[str, Any], ctx: Ent
     from services.receiving_roll_service import undo_receiving_roll
     grn = await load(grn_id, ctx)
     require_status(grn, ["counting"], "Batalkan roll")
+    tolak_versi_lama(roll_id)
     roll = await db.inventory_rolls.find_one({"id": roll_id, "grn_id": grn_id}, {"_id": 0})
     if roll:
         if roll.get("status") != "receiving":

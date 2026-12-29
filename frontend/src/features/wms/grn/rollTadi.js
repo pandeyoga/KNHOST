@@ -1,4 +1,5 @@
 import { askChoice } from "../../../services/confirmService";
+import { tanpaPesanLama } from "../../../services/hitungLantai";
 
 export const KODE_ROLL_TADI = "ROLL_TADI";
 
@@ -11,7 +12,7 @@ export async function pilihRoll(message, choices, title = "Label ini cocok denga
 
 /** Sama, dari galat jawaban server. null = bukan pertanyaan ini, atau ditutup. */
 export async function tanyaRollTadi(e) {
-  const d = e?.response?.data?.detail;
+  const d = tanpaPesanLama(e)?.response?.data?.detail;
   return d?.code === KODE_ROLL_TADI ? pilihRoll(d.message, d.options, d.title) : null;
 }
 

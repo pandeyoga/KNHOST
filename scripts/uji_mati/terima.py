@@ -3,7 +3,8 @@
     terima.py catat [k,k,…]     server mati saat kedatangan baru dicatat (PP-07, PP-12): kedatangan yang terlanjur tersimpan terlihat dan bisa
                                 dibatalkan, PO-nya tidak ikut terkunci, dan sesudah dibatalkan pemasoknya bisa diganti lagi
     terima.py sama [n]          BM-1: dua petugas mencatat roll surat jalan yang sama bersamaan dari dua proses server (bawaan 9 jeda, -60..+60 ms), keduanya
-                                mengukur atau yang kedua memindai label; dan server mati di tiap titik lalu ditekan lagi, juga sesudah roll lain dicatat"""
+                                mengukur atau yang kedua memindai label; dan server mati di tiap titik lalu ditekan lagi, juga sesudah roll lain dicatat
+    terima.py satukan           BM-1: satu roll yang tercatat dua (label dan ukuran) disatukan, server mati di tiap titik, lalu kedatangannya ditutup"""
 import sys
 import threading
 import time
@@ -216,10 +217,49 @@ def sama():
     return buruk
 
 
+def satukan():
+    """Satu roll tercatat dua (label 60, diukur 58) disatukan; server mati di tiap titik, lalu ditekan lagi atau dibereskan lewat Selesai hitung."""
+    def siap():
+        i = kedatangan(buat_po(), hitung=False)
+        a = wajib(post(f"/goods-receipts/{i}/lines/1/scan-label", {"raw": "", "manual": {"supplier_roll_no": f"S{i[-8:]}", "declared_length": 60, "length_unit": "yard", "lot": ""}}), "label")["roll"]["id"]
+        b = wajib(post(f"/goods-receipts/{i}/lines/1/rolls", {"length": 58, "length_unit": "yard", "lot": "", "grade": "A"}), "ukur")["roll"]["id"]
+        return i, ("POST", f"/goods-receipts/{i}/lines/1/rolls", {"roll_tadi": a, "satukan_dari": b})
+    i, minta = siap()
+    _, r, log = bunuh(0, *minta)
+    wajib(r, "satukan")
+    buruk = sisa = 0
+    for k in range(1, len(log) + 2):
+        i, minta = siap()
+        t0 = kini()
+        mati, _, _ = bunuh(k, *minta, key=f"satu-{i}")
+        mundurkan(t0)
+        nyalakan_lagi()
+        lagi = sehat()(*minta, key=f"lagi-{i}")
+        tutup = post(f"/goods-receipts/{i}/finish-count", {"expected_version": mdb.goods_receipts.find_one({"id": i})["version"], "roll_di_lantai": 1})
+        g, rolls = mdb.goods_receipts.find_one({"id": i}), list(mdb.inventory_rolls.find({"grn_id": i}))
+        tugas = mdb.wms_tasks.find_one({"id": g["lines"][0]["target"]["task_id"]})
+        isi = [(x["length_remaining"], x.get("supplier_roll_no")) for x in rolls], g["lines"][0]["counted"]["qty"], round(tugas["received_qty"], 2)
+        po, sebelum = mdb.purchase_orders.find_one({"id": tugas["po_id"]}), isi[2]
+        for d in g.get("discrepancies") or []:
+            if d.get("blocking"):
+                post(f"/goods-receipts/{i}/discrepancies/{d['key']}/resolve", {"expected_version": mdb.goods_receipts.find_one({"id": i})["version"], "action": "accept_note", "reason": "Kiriman kurang, diterima"})
+        beres = post(f"/goods-receipts/{i}/close", {"expected_version": mdb.goods_receipts.find_one({"id": i})["version"]})
+        rolls, tugas, po = list(mdb.inventory_rolls.find({"grn_id": i})), mdb.wms_tasks.find_one({"id": tugas["id"]}), mdb.purchase_orders.find_one({"id": po["id"]})
+        isi = ([(x["length_remaining"], x.get("supplier_roll_no")) for x in rolls], isi[1], round(tugas["received_qty"], 2), round(po["items"][0]["received_qty"], 2))
+        baik = (isi[0], isi[1], isi[3]) == ([(58.0, f"S{i[-8:]}")], 58.0, 58.0) and mati and lagi[0] in (200, 409) and tutup[0] == 200 and beres[0] == 200
+        sisa += isi[2] != 58.0      # stok, kedatangan, dan PO benar; jumlah di tugasnya tertinggal bila server mati di dalam "Batalkan roll" (sudah begitu sebelum Satukan ada)
+        buruk += not baik
+        print(f"{'OK ' if baik else 'BURUK'} k={k} satukan, ditekan lagi {lagi[0]}, selesai hitung {tutup[0]}, ditutup {beres[0]}, jumlah di tugas {sebelum} {'' if baik else (isi, str(lagi)[:160], str(beres)[:300])}", flush=True)
+    print(f"== satukan: {len(log)} tulisan, {'LULUS' if not buruk else str(buruk) + ' BURUK'}; jumlah di tugas tertinggal di {sisa} titik", flush=True)
+    return buruk
+
+
 if sys.argv[1] == "catat":
     b = catat()
 elif sys.argv[1] == "sama":
     b = sama()
+elif sys.argv[1] == "satukan":
+    b = satukan()
 elif sys.argv[1] == "langsung":
     b = tiap_titik("terima langsung", siap_langsung, lambda c: ("POST", f"/inbound/tasks/{c['t']}/complete", {"dye_lot": "UM", "grade": "A"}, {}), lihat, ks)
 elif sys.argv[1] == "rinci":

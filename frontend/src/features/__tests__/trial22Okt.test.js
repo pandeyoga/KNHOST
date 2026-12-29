@@ -34,6 +34,7 @@ jest.mock("../wms/grn/grnApi", () => ({
     rolls: () => Promise.resolve([{ id: "r1", roll_no: "RL-1", grn_line_no: 1, length_initial: 109.36, unit: "yard",
       actual_task_qty: 100, lot: "L1", grade: "A", status: "receiving", scan_source: "count" }]),
     post: (...a) => { posted.push(a); return Promise.resolve({ grn: null }); },
+    catatRoll: (id, n, isi, k) => { posted.push([id, `lines/${n}/rolls`, isi, k]); return Promise.resolve({ grn: null }); },
     del: () => Promise.resolve({}),
     targets: () => Promise.resolve(global.__grnTargets || []),
     fileBlob: () => Promise.reject(new Error("tanpa foto")),

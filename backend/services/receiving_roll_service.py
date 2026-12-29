@@ -16,7 +16,7 @@ import domain_registry as _dr
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
 from db import db
 from services import pintu_status
-from services.hitung_lantai import lot_tertulis
+from services.hitung_lantai import bisa_disatukan, lot_tertulis
 from services.uom_service import METER_PER_YARD
 from dependencies import audit
 
@@ -379,6 +379,7 @@ async def konfirmasi_ukuran(roll: Dict[str, Any], task: Dict[str, Any], actor: D
                             grade: str = "", cacat: Any = None, lot: str = "", jejak: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """Hasil ukur mengganti ukuran di label pada roll yang masih `receiving` (kosong = ukuran di label). Selisihnya disimpan di `label_variance`; lewat toleransi = periksa mutu.
     Dipakai Terima per PO dan Kedatangan. → (roll, tugas)."""
+    await terapkan_ukur(roll)      # ukuran sebelumnya yang belum masuk ke jumlah tugasnya (server mati) tidak boleh tertimpa
     base_unit = roll.get("unit") or "meter"
     task_unit = task.get("unit") or base_unit
     tol = await toleransi_label(roll.get("owner_entity_id") or "")
@@ -428,6 +429,29 @@ async def konfirmasi_ukuran(roll: Dict[str, Any], task: Dict[str, Any], actor: D
     await audit(actor["name"], "inbound_confirm_measure", "inventory_roll", roll["id"], variance,
                 "FASE SL — konfirmasi ukuran aktual vs label supplier")
     return updated, task_after
+
+
+async def satukan(label_id: str, ukur_id: str, milik: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """BM-1 — satu roll yang tercatat dua (dari label dan dari ukuran) menjadi satu: nomor labelnya tetap, ukuran dan mutunya dari hasil ukur, lalu roll hasil ukurnya
+    dibatalkan. Ukurannya dipindah lebih dulu, jadi bila servernya mati di antaranya rollnya masih tercatat dua dan bisa disatukan lagi. `milik` = saringan rollnya."""
+    ada = {r["id"]: r for r in await db.inventory_rolls.find({**milik, "id": {"$in": [label_id, ukur_id]}, "status": "receiving"}, {"_id": 0}).to_list(None)}
+    a, b = ada.get(label_id), ada.get(ukur_id)
+    if not a or not b or not bisa_disatukan(a, b):
+        raise HTTPException(status_code=409, detail="Kedua roll itu sudah berubah atau tidak bisa disatukan. Muat ulang, lalu periksa daftar rollnya.")
+    task = safe_doc(await db.wms_tasks.find_one({"id": a["grn_task_id"]}, {"_id": 0})) or {}
+    diukur = b.get("diukur") or {"panjang": b.get("declared_length_label") or not b.get("declared_weight_label"), "berat": b.get("declared_weight_label")}
+    kilo = (a.get("unit") or "").lower() == "kg"      # yang tercetak di label dan tidak diukur orangnya tetap dipakai
+    baru, _ = await konfirmasi_ukuran(
+        a, task, actor, panjang=b["length_initial"] if kilo or diukur["panjang"] or not a.get("declared_length_label") else None,
+        berat=b.get("weight_kg") if kilo or diukur["berat"] or not a.get("declared_weight_label") else a["declared_weight_label"], grade=b.get("grade") or "", lot=lot_tertulis(b),
+        jejak={"ukur_dilekatkan": {"by_id": actor.get("id") or "", "by": actor["name"], "at": now_iso()}, "disatukan_dari": {"id": b["id"], "roll_no": b.get("roll_no") or ""},
+               **({"grn_expected_seq": b["grn_expected_seq"]} if b.get("grn_expected_seq") and not a.get("grn_expected_seq") else {})})
+    try:
+        await undo_receiving_roll(b, safe_doc(await db.wms_tasks.find_one({"id": b["grn_task_id"]}, {"_id": 0})) or {})
+    except HTTPException as exc:      # keburu dibatalkan orang lain: tinggal satu roll juga
+        if exc.status_code != 409:
+            raise
+    return baru
 
 
 async def terapkan_ukur(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
