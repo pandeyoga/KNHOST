@@ -352,8 +352,21 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   angka uang. Pesanan yang berakhir (batal, kedaluwarsa, sisanya ditutup) kehilangan semua tanda tahannya di tulisan yang sama
   (`alokasi_pesanan.simpan_pesanan`) dan tidak pernah melahirkan tugas lagi. Jumlah yang bertambah lewat tugas yang sudah ada dinilai seperti
   tugas baru. Izin hanya untuk alasan dan sampai nilai yang dilihat pemberinya (`credit_gate.menutup`, `shortfall_at_release`). Pesanan contoh
-  memakai gerbang bayar Meja Sample; surat jalan pengembalian barang retur tidak dinilai. Pemeriksa:
+  memakai gerbang bayar Meja Sample; surat jalan pengembalian barang retur tidak dinilai. PP-28 — di gerbang yang sama, untuk semua pemicu:
+  persetujuan yang belum diputus atau ditolak, permintaan batal yang menunggu, dan pesanan yang belum menahan barang sama sekali; giro yang
+  belum cair belum dihitung sebagai uang pesanan bayar di muka (C19, sakelar `ar.eksposur_giro_belum_cair`), kecuali barangnya sudah berangkat
+  semua. Izin kirim tanpa lunas yang diberikan dengan melihat giro itu gugur bersama gironya (`dispatch_payment_gate._izin_berlaku`). Tunggakan yang ditutup giro belum cair punya sakelar sendiri (`ar.giro_belum_cair_tetap_telat`, bawaan mati). Pemeriksa:
   `scripts/guardrails/verify_syarat_kirim.py`. Uji: `tests_mem/test_C5_*.py`, `tests/test_bp_C5_syarat_kirim_mongo.py` (MongoDB asli).
+- **INV-JALAN-PESANAN-01 — tiap keadaan pesanan punya jalan maju dan jalan batal; melepas roll tidak mematikan pesanan (PP-28, A15, C32).**
+  Daftarnya `services/so_status.py: JALAN`; status baru di `doc_status_registry` tanpa jalan = merah. Melepas roll, satu atau semua, lewat
+  `services/lepas_reservasi.py`: pesanannya Pending (yang sudah disetujui tetap disetujui), tidak pernah `draft`. Barangnya ditahan lagi lewat
+  `pesan_ulang` tanpa pesanan baru, juga untuk draf lama. Selama menunggu manajer barangnya ditahan paling lama
+  `sales.tahan_tunggu_putusan_hari` (`services/masa_tahan.py`); lewat itu rollnya lepas dan pesanannya tetap ada. Batasnya satu kolom,
+  `reservation_expires_at`, ditulis bersama perubahan yang menyebabkannya (`syarat_kirim._batas_ikut`, `so_approvals._persist_pending`). Batas bayar
+  dan lepas otomatis ditentukan hasil akhirnya (pesanannya memegang roll atau tidak), bukan pintu atau bentuk tulisannya. Batasnya boleh
+  disambung terus, tetapi dihitung (`tahan_ke`, `tahan_sejak`) dan ditampilkan. Pemeriksa:
+  `scripts/guardrails/verify_jalan_pesanan.py`. Uji: `tests_mem/test_PP28_*.py`, `tests/test_bp_PP28_lepas_roll_mongo.py` (MongoDB asli),
+  `scripts/uji_mati/lepas_roll.py`.
 - **INV-ROLL-02 — status roll hanya berpindah lewat `services/roll_state.py`, dan roll yang dipegang retur ke pemasok hanya dipindah retur itu.**
   Retur lewat pemasok yang disetujui menahan rollnya (`services/retur_beli_roll.py`, tanda `supplier_return_ref`); pintu lain ditolak di
   `roll_state.transition`. Lepasnya lewat retur itu sendiri: dibatalkan, ditolak pemasok lalu barang kembali, atau sisa roll yang diretur
@@ -440,7 +453,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   orang yang sandinya cocok; salah sandi lima kali mengunci apa pun hurufnya. Uji: `tests_mem/test_masuk_huruf_email.py`.
 - **INV-UI-20 — jendela yang dibuka terakhir selalu tampil paling atas, dan Esc menutup yang teratas saja.** Satu pintu lapisan
   `utils/lapisan.useZLapis` dan satu pintu Esc `utils/escapeLayers.useEscapeClose`, juga untuk jendela bawaan pustaka
-  (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
+  (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri, dan semuanya digambar di luar isi halaman (`components/JendelaPortal.jsx`), jadi
+  tidak tertutup kepala tabel atau kolom Aksi yang menempel. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
   pilihan. Pemeriksa: `scripts/guardrails/verify_satu_lapisan.py`; bukti titik tengahnya terlihat di komputer dan HP: `scripts/ui/uji_lapisan.js`.
   Uji: `components/__tests__/lapisanSatuPengatur.test.js`.
 - **INV-PRODUK-01 — catatan kerja pendaftaran bukan keterangan produk.** Nama berkas, batch, pemasok, dan "PERKIRAAN" ada di `catatan_kerja` (hanya
@@ -511,6 +525,22 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   persetujuan tidak menilai barang datang, dan tidak bisa disetujui sesudah barangnya datang.
   Pemeriksa: `scripts/guardrails/verify_hutang_terbuka.py`. Uji: `tests_mem/test_GB_PP22_satu_hutang.py`, `tests_mem/test_GB_PP13_potongan_ditawarkan.py`,
   `tests_mem/test_GB_PP13_tinjauan.py`, `tests_mem/test_GB_PP11_nilai_terima.py`, `scripts/uji_mati/potongan_bayar.py` (MongoDB asli: mati di tiap tulisan, dua orang bersamaan).
+- **INV-UANG-KELUAR-01 — setiap kas keluar bertanya dulu ke aturan orang kedua** (PP-14, 28 Des 2026). Semua fungsi yang melahirkan kas keluar
+  terdaftar di `services/uang_keluar.py:PINTU` beserta aksi kontrolnya dan fungsi yang bertanya; penilainya tetap `dual_control`. Satu arti: yang mengeluarkan
+  uang bukan yang membuat atau mengesahkan dokumennya. Uang tanpa dokumen (biaya kampanye, beli aset) di atas batas diarahkan ke tagihan; jurnal manual yang
+  mengurangi kas menjadi usulan. Cicilan satu dokumen dijumlah; dengan `kontrol.batas_dihitung = pemasok_hari` semua dokumen ke pemasok itu hari itu dijumlah
+  (`uang_keluar_hari`, tulisan tunggal; yang dibatalkan langsung tidak dihitung). Uang retur pelanggan ditanya lagi saat keluar (`periksa_uang_retur`). Kelebihan bayar tagihan menjadi uang muka hanya lewat aturan uang muka pemasok. Rekening pemasok atau gaji yang diganti
+  menulis tandanya di tulisan yang sama (`services/rekening_diganti.py`; pembandingnya rekening yang terakhir pernah berlaku), dikabarkan, dan ditandai di form bayar dan daftar transfer gaji.
+  Pemeriksa: `scripts/guardrails/verify_uang_keluar.py`. Uji: `tests_mem/test_GB_PP14_uang_keluar.py`, `finance/payments/__tests__/pp14Rekening.test.js`,
+  `scripts/uji_mati/orang_kedua.py` (MongoDB asli: dua orang bersamaan, mati di tiap tulisan, nominal dan orang acak).
+- **INV-SATU-FAKTUR-01 — satu faktur, satu surat jalan, satu perjalanan dicatat dan dibayar sekali** (PP-15, 29 Des 2026). Nomor faktur yang sama dari satu
+  pihak DITOLAK di tagihan maupun biaya masuk (`isi_tagihan.tolak_nomor_ganda`; dua orang bersamaan di dua tempat dinilai bergantian, `_simpan_sekali`).
+  Yang hanya MUNGKIN sama DITANYA (`services/mungkin_kembar.py`, 409 `MUNGKIN_KEMBAR`): tagihan tanpa nomor dengan nilai sama, draf bulanan yang bulannya sudah
+  bertagihan, aset bernama dan bernilai sama, ongkir yang sudah dicatat, dan surat jalan pemasok atau mitra dari pintu mana pun. Layarnya bertanya di satu tempat
+  (`frontend/src/services/tanyaKembar.js`), lalu permintaan yang sama dikirim lagi dengan kepala `X-Tetap-Catat`. Dua orang bersamaan dinilai bergantian per nilai,
+  jadi yang kedua juga ditanya. Mutasi bank yang dicatat sebagai tagihan baru menyebut dulu tagihan terbuka pemasok itu yang sisanya sama (409 `MUNGKIN_PEMBAYARAN`). Satu faktur ekspedisi boleh menagih beberapa
+  catatan ongkir (`ongkir_ids`), nilainya selalu sama dengan jumlahnya. Ongkir retur yang dibayar dari kas punya satu kas per jurnal (`kas_ongkir_retur`).
+  Pemeriksa: `scripts/guardrails/verify_satu_faktur.py`. Uji: `tests_mem/test_GB_PP15_satu_faktur.py`, `test_GB_PP14_tinjau.py`, `purchasing/__tests__/pp15SatuFaktur.test.js`.
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.
@@ -575,6 +605,16 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   nol. Unduhan memuat semua PT hanya untuk daftar yang disebut di `lingkup_gudang.UNDUHAN_GUDANG`; daftar lain dan daftar baru tetap menurut
   PT orangnya, dan hak berkas latarnya dinilai dengan aturan yang sama saat diunduh. Pemeriksa:
   `scripts/guardrails/verify_menu_gudang.py`. Uji: `tests_mem/test_GUDANG1_menu_gudang.py`, `features/__tests__/gudang1MenuGudang.test.js`.
+- **INV-RAK-01 — susunan gudang dan letak roll tidak saling menimpa (GUDANG-2, T-40).** Susunan (`warehouses.zones`) hanya ditulis lewat
+  `location_service.save_warehouse_structure` dengan nomor yang dilihat pengirimnya (`zones_rev`); berbeda = 409 dan layar memasang perubahannya di
+  susunan terbaru, kecuali bagian yang sama sudah diubah orang lain sejak jendelanya dibuka (`awal`, dibandingkan di setiap simpan). Denah: yang
+  dikirim hanya rak dan tanda yang digeser sendiri. Mengganti kode rak ikut mengganti kode di rollnya lewat `selaraskan_kode_rak` (diteruskan saat
+  server menyala, di latar, dan oleh tugas `kode_rak_selaras` bila terhenti): jejaknya ditulis dulu (`location_migrations`, `jenis` "kode_rak"; dikembalikan
+  dengan `kembalikan_kode_rak`), bedanya dihitung ulang sesudah menulis, dan rak yang susunannya tanpa kode tidak menghapus kode di rollnya. Rak yang dihapus atau diganti kodenya dikunci dengan kunci yang sama dengan menaruh roll, jadi tidak
+  ada roll di alamat yang sudah tidak ada. Menaruh roll lewat `putaway_roll`: roll yang sedang dipindah gudang ditolak. Lokasi Rak paling banyak empat
+  tab dan gudangnya dipilih di bilah atas saja. Alamat rak = baris dan nomor rak (A-01); tingkat dan kotak hanya tampil di rak yang memang dibagi.
+  Letak rak di denah (`racks[].pos`) disimpan lewat pintu yang sama; yang belum digeser diatur otomatis. Pemeriksa: `scripts/guardrails/verify_susunan_gudang.py`.
+  Uji: `tests_mem/test_GUDANG2_rak.py`, `tests/test_bp_GUDANG2_mongo.py` (MongoDB asli), `features/__tests__/gudang2SusunanGudang.test.js`.
 - **INV-HPP-ROLL-01 — harga pokok roll yang masih kosong diisi Keuangan lewat satu pintu (U08).** `services/harga_pokok_roll.isi`, izin
   `costing.set`: per PT, per artikel, warna, dan mutu roll (BS terpisah), ditulis hanya ke roll yang harga barangnya masih kosong
   (`tanpa_harga`, satu saringan untuk layar, pengingat, dan Tutup Buku). Yang diisi harga barangnya; ongkos perbaikan yang sudah tercatat

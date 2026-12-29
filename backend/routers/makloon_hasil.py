@@ -106,6 +106,32 @@ async def perkiraan_dari_bahan(request: Request, product_id: str, qty: Optional[
     return await mp.dari_bahan(product_id, entity_id=_pt_tunggal(ctx), qty=qty)
 
 
+@router.get("/makloon-perkiraan/kebutuhan")
+async def kebutuhan_bahan(request: Request, product_id: str, qty: float, bahan_id: str = "") -> Dict[str, Any]:
+    """GUDANG-2 (T-37) — bahan yang dibutuhkan untuk `qty` barang ini, dari barang jadi sampai bahan pertamanya, dalam satuan master masing-masing."""
+    await require_permission(request, "makloon_estimate", "view")
+    ctx = await entity_ctx(request)
+    from services import makloon_perkiraan_service as mp
+    if not 0 < qty <= 100_000_000:
+        raise HTTPException(status_code=400, detail="Isi jumlah yang diinginkan, lebih dari 0.")
+    return await mp.kebutuhan(product_id, qty, entity_id=_pt_tunggal(ctx), bahan_id=bahan_id.strip())
+
+
+@router.get("/makloon-perkiraan/berjalan")
+async def order_berjalan(request: Request, entity_id: Optional[str] = None, q: str = "", saring: str = "", page: int = 1,
+                         page_size: int = 25) -> Dict[str, Any]:
+    """GUDANG-2 (T-37) — order makloon yang sedang berjalan: bahan dikirim, perkiraan hasil, yang sudah kembali, sisa atau selisihnya. Tanpa angka uang.
+    Izin: perkiraan (`makloon_estimate.view`) DAN order makloon (`makloon_order.view`), karena menyebut mitra dan nomor ordernya."""
+    actor = await require_permission(request, "makloon_estimate", "view")
+    await require_permission(request, "makloon_order", "view")
+    ctx = await entity_ctx(request)
+    from entity_scope import cakupan_daftar
+    from services import line_scope as _lines
+    from services import makloon_perkiraan_service as mp
+    query = _lines.narrow(await cakupan_daftar("makloon_orders", {}, ctx, entity_id), actor, None)
+    return await mp.berjalan(query, q=q, saring=saring, page=page, page_size=page_size)
+
+
 @router.post("/makloon-hasil/aturan")
 async def simpan_aturan(payload: AturanIn, request: Request) -> Dict[str, Any]:
     """Versi baru aturan hasil di PT aktif. Berlaku sejak tanggal mulai (paling cepat hari ini)."""

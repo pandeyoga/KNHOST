@@ -138,8 +138,9 @@ def pelaku_sama(dokumen: Dict[str, Any], aktor: Dict[str, Any],
     return bool(mine and theirs and (mine & theirs))
 
 
-def pesan_tolak(aksi: str) -> str:
-    return (f"{_aksi(aksi)['label']} harus diputuskan orang lain: Anda yang mengajukannya. Minta rekan yang "
+def pesan_tolak(aksi: str, sebab: str = "") -> str:
+    """`sebab` — kenapa orang ini tidak boleh memutus, bila bukan karena ia yang mengajukan (mis. ia yang menaikkan nilainya)."""
+    return (f"{_aksi(aksi)['label']} harus diputuskan orang lain: {sebab or 'Anda yang mengajukannya'}. Minta rekan yang "
             f"berwenang. Admin dapat mengubah aturan ini di {LETAK_PENGATURAN}.")
 
 
@@ -161,15 +162,15 @@ async def selalu_dua_orang(aksi: str, entity_id: str) -> bool:
     return aksi in {str(x).strip() for x in (tetap if isinstance(tetap, list) else [])}
 
 
-async def pemegang_lain(aksi: str, entity_id: str, aktor: Dict[str, Any]) -> int:
+async def pemegang_lain(aksi: str, entity_id: str, aktor: Dict[str, Any], izin: Optional[Iterable[Any]] = None) -> int:
     """G2-C1 (O0-1) — jumlah orang SELAIN aktor yang berwenang memutus `aksi` di PT `entity_id`: akun aktif yang
     perannya memegang salah satu izin `izin_putus(aksi)` (matriks izin yang berlaku) dan PT itu termasuk PT yang boleh
     ia operasikan (`entity_scope.allowed_entities_for`; peran lintas PT terhitung di semua PT). `entity_id` kosong =
-    semua PT."""
+    semua PT. `izin` (PP-14) = izin pintu yang sedang dipakai, bila aksinya punya beberapa pintu berizin lain (bayar hutang)."""
     from db import db
     from dependencies import permission_matrix
     from entity_scope import allowed_entities_for
-    pairs = izin_putus(aksi)
+    pairs = tuple(izin) if izin else izin_putus(aksi)
     roles = []
     for rid, perms in ((await permission_matrix()) or {}).items():
         for res, act in pairs:
@@ -192,7 +193,7 @@ async def pemegang_lain(aksi: str, entity_id: str, aktor: Dict[str, Any]) -> int
     return n
 
 
-async def alasan_putus_sendiri(aksi: str, entity_id: str, aktor: Dict[str, Any]) -> str:
+async def alasan_putus_sendiri(aksi: str, entity_id: str, aktor: Dict[str, Any], izin: Optional[Iterable[Any]] = None) -> str:
     """G2-C1 — jalan yang membolehkan aktor memutus dokumen yang ia ajukan sendiri walau aksi butuh orang kedua:
     `"izin_putus_sendiri"` (izin `putus_sendiri.<aksi>` + `kontrol.admin_boleh_sendiri` ya), `"satu_pemegang"`
     (`kontrol.satu_pemegang_boleh_sendiri` ya + `pemegang_lain` = 0), atau `""` (tidak boleh). Aksi di
@@ -201,7 +202,7 @@ async def alasan_putus_sendiri(aksi: str, entity_id: str, aktor: Dict[str, Any])
         return ""
     if await punya_izin_putus_sendiri(aktor, aksi) and bool(await _nilai(K_ADMIN_BOLEH, entity_id)):
         return ALASAN_IZIN
-    if bool(await _nilai(K_SATU_PEMEGANG, entity_id)) and await pemegang_lain(aksi, entity_id, aktor) == 0:
+    if bool(await _nilai(K_SATU_PEMEGANG, entity_id)) and await pemegang_lain(aksi, entity_id, aktor, izin) == 0:
         return ALASAN_SATU
     return ""
 
@@ -209,12 +210,12 @@ async def alasan_putus_sendiri(aksi: str, entity_id: str, aktor: Dict[str, Any])
 async def periksa(aksi: str, dokumen: Dict[str, Any], aktor: Dict[str, Any], entity_id: str = "", *,
                   nominal: float = 0.0, pengaju: Optional[Iterable[str]] = None,
                   kecualikan_admin: bool = True, batas: Optional[float] = None,
-                  dua_orang: Optional[bool] = None) -> Dict[str, Any]:
+                  dua_orang: Optional[bool] = None, sebab: str = "", izin: Optional[Iterable[Any]] = None) -> Dict[str, Any]:
     """Penilaian tanpa efek samping (dipakai layar antrean untuk menonaktifkan tombol dengan alasan jujur).
 
     Kas & Bank 2 (C6) — `dua_orang` (opsional) = penilaian "butuh orang kedua" yang sudah DIBEKUKAN pemanggil (pengajuan
     kas keluar manual dinilai saat diajukan; batas tidak dinilai ulang saat disetujui — spesifikasi §7.8.3). None =
-    dinilai sekarang dari pengaturan."""
+    dinilai sekarang dari pengaturan. `sebab` / `izin` (PP-14) = lihat `pesan_tolak` / `pemegang_lain`."""
     eid = entity_id or (dokumen or {}).get("entity_id") or ""
     dua = (bool(dua_orang) if dua_orang is not None
            else await butuh_orang_kedua(aksi, eid, nominal, batas=batas))   # PK-38 — `batas` dari pemanggil
@@ -225,11 +226,11 @@ async def periksa(aksi: str, dokumen: Dict[str, Any], aktor: Dict[str, Any], ent
            "pesan": ""}
     if not dua or not sendiri:
         return out
-    alasan = await alasan_putus_sendiri(aksi, eid, aktor or {}) if kecualikan_admin else ""
+    alasan = await alasan_putus_sendiri(aksi, eid, aktor or {}, izin) if kecualikan_admin else ""
     if alasan:
         out.update({"admin_sendiri": True, "alasan_sendiri": alasan})
         return out
-    out.update({"ditolak": True, "pesan": pesan_tolak(aksi)})
+    out.update({"ditolak": True, "pesan": pesan_tolak(aksi, sebab)})
     return out
 
 
@@ -243,7 +244,8 @@ async def tolak_bila_pelaku_sama(aksi: str, dokumen: Dict[str, Any], aktor: Dict
                                  kecualikan_admin: bool = True,
                                  batas: Optional[float] = None,
                                  dua_orang: Optional[bool] = None,
-                                 tindakan: str = "approve") -> Dict[str, Any]:
+                                 tindakan: str = "approve", sebab: str = "",
+                                 izin: Optional[Iterable[Any]] = None) -> Dict[str, Any]:
     """(1) tidak butuh orang kedua, atau pelaku berbeda → lolos. (2) pelaku sama dan boleh memutus sendiri
     (`alasan_putus_sendiri`: izin `putus_sendiri.<aksi>` dengan `kontrol.admin_boleh_sendiri` ya, atau satu-satunya
     pemegang izin dengan `kontrol.satu_pemegang_boleh_sendiri` ya; aksi tidak di `kontrol.admin_tetap_dua_orang`) →
@@ -256,7 +258,7 @@ async def tolak_bila_pelaku_sama(aksi: str, dokumen: Dict[str, Any], aktor: Dict
     Jawaban: `{"dua_orang", "sendiri", "admin_sendiri"}` (`admin_sendiri` = boleh memutus sendiri, nama lama)."""
     eid = entity_id or (dokumen or {}).get("entity_id") or ""
     res = await periksa(aksi, dokumen, aktor, eid, nominal=nominal, pengaju=pengaju,
-                        kecualikan_admin=kecualikan_admin, batas=batas, dua_orang=dua_orang)
+                        kecualikan_admin=kecualikan_admin, batas=batas, dua_orang=dua_orang, sebab=sebab, izin=izin)
     if res["ditolak"]:
         raise HTTPException(status_code=403, detail=res["pesan"])
     if res["admin_sendiri"]:
@@ -299,7 +301,7 @@ async def aturan(entity_id: str = "") -> Dict[str, Any]:
         keys.append(kunci_min_orang(a["aksi"]))
         if a["punya_nominal"]:
             keys.append(kunci_batas(a["aksi"]))
-    keys += [K_ADMIN_BOLEH, K_SATU_PEMEGANG, K_ADMIN_TETAP]
+    keys += [K_ADMIN_BOLEH, K_SATU_PEMEGANG, K_ADMIN_TETAP, "kontrol.batas_dihitung", "kontrol.pengubah_po_dihitung"]
     # Satu kali baca penyimpanan untuk semua kunci (pola `config_resolver.resolve_group`).
     pre: Dict[str, Any] = {"rows": await resolver._stored_rows(keys, ctx),
                            "legacy:global": await resolver._legacy_doc("global")}
@@ -329,6 +331,7 @@ async def aturan(entity_id: str = "") -> Dict[str, Any]:
     return {"rows": rows, "bagian": list(BAGIAN), "entity_id": eid,
             "admin_boleh_sendiri": bool(res[K_ADMIN_BOLEH]["value"]),
             "satu_pemegang_boleh_sendiri": bool(res[K_SATU_PEMEGANG]["value"]),   # G2-C1 (O0-1)
+            "batas_dihitung": str(res["kontrol.batas_dihitung"]["value"]), "pengubah_po_dihitung": bool(res["kontrol.pengubah_po_dihitung"]["value"]),   # PP-14
             "admin_tetap_dua_orang": [str(x) for x in (tetap if isinstance(tetap, list) else [])],
             "sumber_admin": {"admin_boleh_sendiri": _SUMBER.get(res[K_ADMIN_BOLEH]["source_layer"], "default"),
                              "satu_pemegang_boleh_sendiri": _SUMBER.get(res[K_SATU_PEMEGANG]["source_layer"],

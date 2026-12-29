@@ -1819,7 +1819,17 @@ async def lanjutkan_titipan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
         if aksi == "cancel_holding":
             return await cancel_holding(ln["id"], oleh)
         return await _bagi_titipan(ln, n, oleh)
-    return await niat.teruskan("bank_statement_lines", doc, aksi, kerja)
+    hasil = await niat.teruskan("bank_statement_lines", doc, aksi, kerja)
+    if aksi == "allocate_holding":
+        await _titipan_melepas([b["order_id"] for b in doc[_saga.LOCK]["niat"]["butir"]], doc[_saga.LOCK]["niat"]["pelaku"]["name"])
+    return hasil
+
+
+async def _titipan_melepas(order_ids: List[str], actor: str) -> None:
+    """PP-28 (PG-026) — uang dari titipan bank sudah menempel: pesanan yang ditahan bayar dinilai ulang sekarang, sama dengan kwitansi. Dulu
+    pesanan yang sudah lunas tetap menunggu sampai penyapu lewat atau batas bayarnya habis."""
+    from services import ar_receipt_service as _ars
+    await _ars.buka_tahan_bayar(order_ids, {"id": "", "name": actor or "system", "role": ""}, "titipan bank")
 
 
 async def allocate_holding(line_id: str, allocations: List[Dict[str, Any]], customer_id: str,
@@ -1901,6 +1911,7 @@ async def allocate_holding(line_id: str, allocations: List[Dict[str, Any]], cust
         await _saga.release("bank_statement_lines", line_id, token)
         raise
     await _saga.release("bank_statement_lines", line_id, token)
+    await _titipan_melepas([oid for oid, _amt, _so in orders], actor)
     out = safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
     return {**out, "allocated_now": total, "holding_remaining": out.get("holding_remaining"), "butir_ini": ids}
 

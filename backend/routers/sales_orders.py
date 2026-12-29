@@ -893,6 +893,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     }
     # F4 — derive stage + sub_status (SSOT 2-level) dari status awal + konteks backorder/approval.
     order.update(stage_fields(order))
+    from services import masa_tahan
+    order.update(await masa_tahan.ubahan({}, order))   # PP-28 (C32) — yang lahir menunggu keputusan manajer ditahan lebih lama
     # KN-E01 — nama sales diisi SERVER (PIC tim → user login), bukan dari payload.
     _pic = next((m for m in (order.get("sales_team") or []) if m.get("role") == "pic"), None)
     order["sales_name"] = ((_pic or {}).get("name") or actor.get("name") or "").strip()
@@ -969,6 +971,8 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
             "E9.2 janji pasokan antar-PT gagal dimuat utk order %s: %s", order_id, exc)
         doc["interco_supply"] = []
     from services.pasokan_bebas import pasokan_pesanan
+    from services.masa_tahan import tercatat
+    doc["tahan"] = tercatat(order)   # PP-28 — sudah berapa kali dan sejak kapan stoknya ditahan pesanan ini
     doc["pasokan"] = await pasokan_pesanan(order)   # G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
     return doc
 

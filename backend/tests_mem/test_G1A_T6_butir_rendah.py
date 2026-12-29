@@ -89,6 +89,8 @@ def test_G1A_T6a_semua_pemutus_dua_arah_meneruskan_tindakan():
         tolak = any(k in nama.lower() for k in _KATA_TOLAK)
         if berkas.endswith("routers/payment_variance.py"):
             var = set()   # `decide` di sini memilih jenis keputusan selisih, bukan setuju/tolak
+        if berkas.endswith("services/finance_case_service.py") and nama == "resolve":
+            var = set()   # PP-14 — `action` di sini jenis penyelesaian kasus (mis. kembalikan uang), bukan setuju/tolak
         if not var and not tolak:
             continue
         kw = {k.arg: k.value for k in call.keywords}

@@ -1245,7 +1245,13 @@ async def get_account(from_entity_id: str, to_entity_id: str,
 # ═══════════════════════════════════════════════════════════════════════════
 # SETTLEMENT / NETTING (US6, pola kontrabon G-7)
 # ═══════════════════════════════════════════════════════════════════════════
-async def create_settlement(payload: Dict[str, Any], actor: str = "", idempotency_key: str = "") -> Dict[str, Any]:
+async def _pembuat_transaksi(rows: List[Dict[str, Any]]) -> List[str]:
+    """PP-14 — pembuat dan penyetuju transaksi yang dilunasi (kedua sisinya)."""
+    return [str(x) async for d in db[COLL_ICT].find({"pair_id": {"$in": [r.get("pair_id") for r in rows]}}, {"_id": 0, "created_by": 1, "approved_by": 1})
+            for x in (d.get("created_by"), d.get("approved_by")) if x]
+
+
+async def create_settlement(payload: Dict[str, Any], actor: str = "", idempotency_key: str = "", pelaku: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """PK-06 (IC-08) — pelunasan antar-PT: PERIKSA (validasi, rekening kedua PT, jurnal kedua buku) → NIAT (settlement
     `pending`, id tetap dari kunci) → EFEK 1 (sisa tiap dokumen, CAS + `settlement_ids`) → EFEK 2 (kas kembar) →
     JURNAL per sisi (tahan-gagal) → SELESAI. Kunci sama → hasil yang sama; diulang dari langkah yang belum tuntas."""
@@ -1410,6 +1416,10 @@ async def create_settlement(payload: Dict[str, Any], actor: str = "", idempotenc
     from services import twin_journal as _twin
     await _twin.preflight_twin(source_type="interco_settlement", base_id=settle_id, date=settle_date,
                                sides=await _settlement_sides(doc))
+    from services import uang_keluar   # PP-14 (PG-1160)
+    if method != "netting":
+        await uang_keluar.periksa_antar_pt(pelaku or {"name": actor}, pembayar=payer, nominal=total_applied, pembuat=await _pembuat_transaksi(applied_rows),
+                                           dok=doc, sebab="Anda yang membuat atau menyetujui transaksi yang dilunasi")
     doc["number"] = await next_doc_number(COLL_ICS, "number", "ICS-", entity_id=payer)
     await db[COLL_ICS].insert_one(dict(doc))
     return await _run_settlement(doc, actor)
@@ -1564,7 +1574,7 @@ def assert_refund_parties(payer: str, payee: str) -> None:
         raise IntercoError(PESAN_REFUND_PT)
 
 
-async def create_refund(payload: Dict[str, Any], actor: str = "", idempotency_key: str = "") -> Dict[str, Any]:
+async def create_refund(payload: Dict[str, Any], actor: str = "", idempotency_key: str = "", pelaku: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """PK-31 (IC-07) — refund antar-PT dengan mesin settlement PK-06: PERIKSA (pasangan, sisa refund, rekening kedua PT,
     jurnal kedua buku) → NIAT (`interco_settlements` `kind="refund"` `pending`, id tetap dari kunci) → EFEK 1
     (`refund_paid` dinaikkan CAS pada kedua dokumen kembar) → EFEK 2 (kas kembar: keluar di PT penjual, masuk di PT
@@ -1639,6 +1649,9 @@ async def create_refund(payload: Dict[str, Any], actor: str = "", idempotency_ke
     from services import twin_journal as _twin
     await _twin.preflight_twin(source_type="interco_settlement", base_id=sid, date=settle_date,
                                sides=await _settlement_sides(doc))
+    from services import uang_keluar   # PP-14 (PG-1160)
+    await uang_keluar.periksa_antar_pt(pelaku or {"name": actor}, pembayar=payer, nominal=total, pembuat=await _pembuat_transaksi(rows), dok=doc,
+                                       sebab="Anda yang membuat atau menyetujui transaksinya")
     doc["number"] = await next_doc_number(COLL_ICS, "number", "ICS-", entity_id=payer)
     await db[COLL_ICS].insert_one(dict(doc))
     return await _run_refund(doc, actor)

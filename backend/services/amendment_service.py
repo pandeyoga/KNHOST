@@ -382,7 +382,7 @@ def _apply_changes(items: List[Dict[str, Any]], changes: List[Dict[str, Any]],
             if nb + 0.0001 < reserved:
                 raise AmendmentError(
                     f"Jumlah baru {qty_num_id(new)} di bawah qty yang sudah direservasi/dikirim untuk "
-                    f"'{item.get('product_name') or pid}'. Lepas reservasi atau short-pick dulu.")
+                    f"'{item.get('product_name') or pid}'. Lepas rollnya dulu di rincian pesanan.")
             item["base_quantity"] = nb
             if "backorder_qty" in item:
                 bo = round(nb - reserved, 2)

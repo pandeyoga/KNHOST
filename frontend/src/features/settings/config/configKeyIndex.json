@@ -313,6 +313,11 @@
      "advanced": false
     },
     {
+     "id": "dua-orang-uang-keluar",
+     "label": "Dua orang: uang keluar",
+     "advanced": false
+    },
+    {
      "id": "dua-orang-kas-kecil",
      "label": "Dua orang: kas kecil & reimbursement",
      "advanced": false
@@ -2816,6 +2821,30 @@
    "persetujuan",
    "dua-orang-gudang"
   ],
+  "kontrol.uang_keluar_langsung.min_orang": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
+  "kontrol.uang_keluar_langsung.batas_nominal": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
+  "kontrol.setor_pajak.min_orang": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
+  "kontrol.setor_pajak.batas_nominal": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
+  "kontrol.uang_antar_pt.min_orang": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
+  "kontrol.uang_antar_pt.batas_nominal": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
    "dua-orang-kas"
@@ -2832,6 +2861,18 @@
    "persetujuan",
    "dua-orang-admin"
   ],
+  "kontrol.batas_dihitung": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
+  "kontrol.pengubah_po_dihitung": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
+  "kontrol.rekening_baru_hari": [
+   "persetujuan",
+   "dua-orang-uang-keluar"
+  ],
   "ar.overdue_block_days": [
    "pembayaran-pelanggan",
    "kredit"
@@ -2845,6 +2886,10 @@
    "kredit"
   ],
   "sales.reservation_days": [
+   "penjualan",
+   "alur-pesanan"
+  ],
+  "sales.tahan_tunggu_putusan_hari": [
    "penjualan",
    "alur-pesanan"
   ],
@@ -3100,6 +3145,10 @@
    "pembayaran-pelanggan",
    "kredit"
   ],
+  "ar.giro_belum_cair_tetap_telat": [
+   "pembayaran-pelanggan",
+   "kredit"
+  ],
   "ar.eksposur_titipan_mengurangi": [
    "pembayaran-pelanggan",
    "kredit"
@@ -3173,6 +3222,10 @@
    "tagihan-biaya"
   ],
   "tagihan_biaya.pengingat_akhir_templat_hari": [
+   "pembelian",
+   "tagihan-biaya"
+  ],
+  "tagihan_biaya.kembar_hari": [
    "pembelian",
    "tagihan-biaya"
   ],

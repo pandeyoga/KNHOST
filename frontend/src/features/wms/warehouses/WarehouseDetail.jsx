@@ -52,10 +52,10 @@ export default function WarehouseDetail({ warehouse: w, site, owners, entityName
         </section>
         <section data-testid="wh-detail-rak">
           <h4 className="mb-1 font-bold">Rak</h4>
-          <ResponsiveTable testId="wh-detail-zona" rows={zones} what="zona" empty="Belum ada rak. Susun di Lokasi Rak, tab Susunan gudang." columns={[
+          <ResponsiveTable testId="wh-detail-zona" rows={zones} what="zona" empty="Belum ada rak. Susun di Lokasi Rak, tab Denah gudang." columns={[
             { key: "name", header: "Zona" },
             { key: "racks", header: "Lemari", align: "right", render: (z) => formatQty(z.racks) },
-            { key: "count", header: "Bin", align: "right", mobile: "amount", render: (z) => `${formatQty(z.bins.length)} bin` },
+            { key: "count", header: "Alamat rak", align: "right", mobile: "amount", render: (z) => `${formatQty(z.bins.length)} rak` },
             { key: "bins", header: "Kode bin", wrap: true, mobileWrap: true, lebar: 420, render: (z) => z.bins.join(", ") },
           ]} />
         </section>

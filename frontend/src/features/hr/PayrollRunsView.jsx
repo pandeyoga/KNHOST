@@ -43,7 +43,7 @@ import useViewPreset from "../../hooks/useViewPreset";
 import { useAppNav } from "../../context/AppNavContext";
 import PayslipsView, { SlipPopup } from "./PayslipsView";
 import { PayDialog, TEKS_PILIH_PT } from "./PayrollPayPanel";
-import TransferListPanel from "./TransferListPanel";
+import TransferListPanel, { teksRekeningGaji } from "./TransferListPanel";
 import { moneyPost } from "../../utils/moneyRequest";
 import { canCurrent } from "../../config/roles";
 import { rp, pct, RUN_STATUS, CAN_CANCEL, CAN_RECALC, CAN_VOID, RUN_TYPE_OPTIONS, recentMonths, curMonth, runTypeLabel,
@@ -345,6 +345,13 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
             {st === "draft" && sel.inputs_stale_at && <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="payroll-stale-hint">{TEKS_PERLU_HITUNG_ULANG}</p>}
             {galatKomisi(sel).length > 0 && <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="payroll-commission-error" title={galatKomisi(sel).map((e) => e.message).join(" ")}>{teksGalatKomisi(sel)}</p>}
             {st === "paid" && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="payroll-paid-hint">Gaji yang sudah dibayar tidak bisa dianulir; koreksinya lewat proses susulan.</p>}
+            {(sel.rekening_diganti || []).length > 0 && !["cancelled", "void"].includes(st) && (   /* PP-14 (C42) — dilihat sebelum disahkan dan ditransfer */
+              <div className="notice-bar warning !mb-3" data-testid="payroll-rekening-diganti">
+                <span><b>Rekening gaji baru diganti.</b>
+                  {sel.rekening_diganti.map((x) => <span key={x.employee_id} className="block">{x.name}: {teksRekeningGaji(x, st)}</span>)}
+                </span>
+              </div>
+            )}
             {sel.status === "approved" && <JournalStatusBar doc={sel} testId="payroll-gl-status" />}
             {sel.reject_reason && st === "draft" && (
               <div className="notice-bar warning !mb-3" data-testid="payroll-reject-reason">

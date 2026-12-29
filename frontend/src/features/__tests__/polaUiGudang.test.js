@@ -1,7 +1,7 @@
 // Pola UI gelombang Gudang (pemilik 16 Nov — docs/blueprint/masukan-pemilik/2026-11-16_UI_MEJA_DAN_MENU.md):
 // M26 Operasi Gudang › Barang Masuk / Barang Keluar / Cutting = SATU pola (bilah Cari → Status ▾ → Jenis ▾ → Gudang ▾ →
 //     jumlah → aksi; daftar berbaris; rincian di panel kanan hanya saat dibuka; keadaan daftar = EmptyState).
-// M29 Lokasi Rak — kepala satu baris + ?, kartu angka bisa diklik (membuka tab-nya), antrean = tabel berkolom.
+// M29 Lokasi Rak — kepala satu baris + ?, paling banyak empat tab tanpa kartu yang mengulang isinya (GUDANG-2), roll yang belum punya rak = tabel berkolom.
 // M24 SPK Inspeksi — 9 chip jenis + 7 chip status → dropdown; kartu angka = saringan cepat.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -52,8 +52,6 @@ jest.mock("../wms/SampleCutPanel", () => () => <div data-testid="sample-cut-stub
 jest.mock("../wms/PickListPanel", () => () => null);
 jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);
 jest.mock("../wms/PutawayOrdersPanel", () => () => <div data-testid="pa-stub" />);
-jest.mock("../wms/location/StructureEditor", () => () => <div data-testid="structure-stub" />);
-jest.mock("../wms/location/BinOccupancyGrid", () => () => <div data-testid="bins-stub" />);
 jest.mock("../wms/location/OrphanPanel", () => () => <div data-testid="orphans-stub" />);
 jest.mock("../wms/location/StockTreePanel", () => () => <div data-testid="stock-stub" />);
 jest.mock("../inspections/InspectionFormModal", () => () => null);
@@ -266,38 +264,42 @@ describe("G7-L3 — Cutting: satu daftar, satu bilah, isi dibuka di jendela", ()
 });
 
 // ── M29 · Lokasi Rak ─────────────────────────────────────────────────────────────────────────────────────────────
-describe("M29 — Lokasi Rak: kepala satu baris, kartu angka bisa diklik, antrean berbentuk tabel", () => {
+// GUDANG-2 (pemilik, 28 Des): empat kartu angka dan tujuh tab yang isinya sama diganti empat tab; angkanya sekali saja, di daftar zona.
+describe("M29 — Lokasi Rak: kepala satu baris, empat tab, roll yang belum punya rak berbentuk tabel", () => {
   beforeEach(() => {
     mockGet.mockImplementation(async (url) => {
       if (url === "/api/wms/my-location-scope") return { data: {} };
-      if (url === "/api/warehouses") return { data: [{ id: "wh1", name: "Gudang Utama", status: "active" }] };
-      if (url === "/api/warehouses/wh1/locations") return { data: { warehouse: { name: "Gudang Utama" }, zones: [], bins: [],
-        bin_count: 1, bins_without_capacity: 1, binned_rolls: 0, unassigned: { rolls: 2 }, orphan: { rolls: 0 } } };
-      if (url === "/api/inventory/putaway/queue") return { data: { rolls: [
-        { id: "r1", roll_no: "RL-1", sku: "KNT-1", product_name: "Chikita", length_remaining: 26, unit: "kg", ready: true },
-        { id: "r2", roll_no: "RL-2", sku: "KNT-1", product_name: "Chikita", length_remaining: 25, unit: "kg", ready: false,
-          blocked_reason: "Ada reservasi potong" }], total: 2, skip: 0, limit: 100, truncated: false } };
+      if (url === "/api/warehouses/isi-rak") return { data: { items: [{ id: "wh1", nama: "Gudang Utama", kota: "Bandung", rak_terisi: 0, rak_total: 1, roll_total: 2, roll_belum_dirak: 2, roll_tak_terdaftar: 0 }] } };
+      if (url === "/api/warehouses/wh1/locations") return { data: { warehouse: { name: "Gudang Utama" }, rev: 0, total_rolls: 2,
+        zones: [{ id: "z1", name: "Zona A", racks: [{ id: "k1", name: "Lemari A1", levels: [{ id: "l1", name: "Tingkat 1", bins: [{ id: "b1", code: "A1-01" }] }] }] }],
+        bins: [{ bin_id: "b1", code: "A1-01", path: "Zona A, Lemari A1, Tingkat 1", roll_count: 0 }],
+        bin_count: 1, bins_without_capacity: 1, binned_rolls: 0, unassigned: { rolls: 2, by_unit: { kg: 51 } }, orphan: { rolls: 0 } } };
+      if (url === "/api/inventory/putaway/arrivals") return { data: { items: [] } };
+      if (url === "/api/inventory/rolls") return { data: { items: [
+        { id: "r1", roll_no: "RL-1", sku: "KNT-1", product_name: "Chikita", length_remaining: 26, unit: "kg", status: "available" },
+        { id: "r2", roll_no: "RL-2", sku: "KNT-1", product_name: "Chikita", length_remaining: 25, unit: "kg", status: "available", length_reserved: 5 }], total: 2, page: 1, page_size: 25 } };
       return { data: [] };
     });
   });
 
-  test("tanpa baris hierarki & paragraf; empat kartu angka = pintasan tab; antrean = tabel berkolom", async () => {
-    await mount(<LocationPutawayView currentUser={{ permissions: {} }} selectedEntity="all" />);
+  test("tanpa baris hierarki, paragraf, dan kartu angka; empat tab; roll yang belum punya rak = tabel berkolom", async () => {
+    await mount(<LocationPutawayView currentUser={{ permissions: { warehouse: ["update"] } }} selectedEntity="all" />);
+    await act(async () => { q("lp-gudang-wh1").click(); });
+    await tick(); await tick();
     expect(q("lp-hierarchy")).toBeNull();
     expect(document.body.textContent).not.toMatch(/Saran bin hanya menampilkan bin/);   // pindah ke ?
-    const cards = all('[data-testid="lp-kpis"] > button');
-    expect(cards).toHaveLength(4);
-    expect(q("lp-unassigned").getAttribute("aria-pressed")).toBe("true");   // tab Penempatan aktif
-    expect(q("lp-queue-table").textContent).toMatch(/Roll.*Barang.*Lot.*Pemeriksaan.*Aksi/);
-    expect(q("lp-queue-table").contains(q("lp-queue-r1"))).toBe(true);
-    expect(q("lp-queue-blocked-r2").textContent).toMatch(/Terhambat: Ada reservasi potong/);
-    expect(q("lp-queue-count").textContent).toMatch(/Roll 1–2 dari 2 belum ditempatkan/);
-    await act(async () => { q("lp-kpi-bins").click(); });
-    expect(q("bins-stub")).not.toBeNull();
-    expect(q("lp-kpi-bins").getAttribute("aria-pressed")).toBe("true");
-    expect(q("lp-kpi-bins").textContent).toMatch(/1 tanpa kapasitas/);   // Kapasitas digabung ke kartu Bin
-    await act(async () => { q("lp-kpi-orphan").click(); });
-    expect(q("orphans-stub")).not.toBeNull();
+    expect(q("lp-kpis")).toBeNull();
+    expect(all('[role="tab"]').map((t) => t.textContent)).toEqual(["Denah gudang", "Stok per rak", "Simpan antar gedung", "Antrean potong"]);
+    expect(q("lp-pilih-belum").textContent).toMatch(/Belum punya rak51 kg2 roll/);
+    expect(q("lp-pilih-yatim")).toBeNull();   // hanya muncul bila ada
+    await act(async () => { q("lp-pilih-belum").click(); });
+    await tick(); await tick();
+    expect(q("lp-isi-tabel").textContent).toMatch(/Roll.*Barang.*Jumlah.*Pemeriksaan/);
+    expect(q("lp-isi-r1")).not.toBeNull();
+    expect(q("lp-isi-r2").textContent).toMatch(/Ada potongan yang belum dikonfirmasi/);
+    expect(q("lp-isi-pilih-r2").disabled).toBe(true);
+    await act(async () => { all('[role="tab"]')[1].click(); });
+    expect(q("stock-stub")).not.toBeNull();
   });
 });
 

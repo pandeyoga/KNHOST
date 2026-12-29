@@ -31,15 +31,35 @@ async def batas_penyimpangan(entity_id: str) -> float:
     return float(isi.get("price_deviation_approval_percent") or default_of("purchasing.price_deviation_approval_percent"))
 
 
+async def _po_lain_hari_ini(entity_id: str, supplier_id: str, kecuali: str = "") -> float:
+    """PP-14 (PG-836) — nilai PO lain ke pemasok ini yang dibuat hari ini, bila PT menghitung batasnya per pemasok per hari; selain itu 0."""
+    from datetime import datetime, timedelta, timezone
+
+    from db import db
+    from services.book_date import tanggal_buku
+    from services.uang_keluar import dihitung_per_hari
+    if not supplier_id or not await dihitung_per_hari(entity_id):
+        return 0.0
+    sejak = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()   # `created_at` jam UTC, tanggal bukunya WIB
+    return sum([float(p.get("total_amount") or 0) async for p in db.purchase_orders.find(
+        {"entity_id": entity_id, "supplier_id": supplier_id, "id": {"$ne": kecuali}, "status": {"$nin": ["draft", "cancelled", "rejected"]},
+         "created_at": {"$gte": sejak}}, {"_id": 0, "total_amount": 1, "created_at": 1}) if tanggal_buku(p.get("created_at")) == tanggal_buku()])
+
+
 async def nilai(entity_id: str, total_amount: float, supplier_id: str, items: List[Dict[str, Any]], *,
-                periksa_harga: bool = True, paksa: str = "", termasuk_ppn: Optional[bool] = None) -> Dict[str, Any]:
+                periksa_harga: bool = True, paksa: str = "", termasuk_ppn: Optional[bool] = None, jumlah_hari: bool = True, kecuali: str = "") -> Dict[str, Any]:
     """`{approval_chain, needs_approval, required_role, approval_reason, price_deviation}`. `periksa_harga=False`: harganya hasil
     penawaran yang dimenangkan, jadi tidak dibandingkan dengan daftar harga. `paksa` = sebab persetujuan yang berlaku berapa pun
     nilainya (mis. tarikan yang melewati sisa kontraknya). `termasuk_ppn` = dasar PPN harga di `items`."""
     from services.supplier_service import assess_price_deviation
 
+    lain = await _po_lain_hari_ini(entity_id, supplier_id, kecuali) if jumlah_hari else 0.0
     appr = await build_approval_chain("purchase_order", total_amount, entity_id)
-    chain, perlu, alasan = appr["approval_chain"], appr["requires_approval"], "amount_threshold" if appr["requires_approval"] else ""
+    alasan = "amount_threshold" if appr["requires_approval"] else ""
+    if lain and not alasan:
+        appr = await build_approval_chain("purchase_order", total_amount + lain, entity_id)
+        alasan = "jumlah_hari" if appr["requires_approval"] else ""
+    chain, perlu = appr["approval_chain"], appr["requires_approval"]
     batas = await batas_penyimpangan(entity_id)
     deviasi = await assess_price_deviation(supplier_id, items, batas, entity_id=entity_id, termasuk_ppn=termasuk_ppn) if supplier_id and periksa_harga else \
         {"flagged": False, "threshold_pct": batas, "max_deviation_pct": 0.0, "items": []}
@@ -163,7 +183,10 @@ async def nilai_perubahan(po: Dict[str, Any], baru: Dict[str, Any], entity_id: s
     * Call-off yang dinaikkan melewati sisa kontraknya selalu butuh persetujuan (`lebih_kontrak` = uraiannya).
     * PO yang masih menunggu persetujuan tetap menunggu apa pun perubahan susulannya, kecuali isinya dikembalikan ke yang berlaku.
       Dulu pembandingnya versi terakhir, jadi mengubah catatan saja menghapus persetujuan yang belum diberikan."""
-    appr = await nilai(entity_id, baru["total_amount"], baru["supplier_id"], baru["items"], termasuk_ppn=baru.get("price_includes_ppn"))
+    from services.book_date import tanggal_buku
+    naik_hari_ini = float(baru["total_amount"] or 0) > float(po.get("total_amount") or 0) + 0.005 and tanggal_buku(po.get("created_at")) == tanggal_buku()
+    appr = await nilai(entity_id, baru["total_amount"], baru["supplier_id"], baru["items"], termasuk_ppn=baru.get("price_includes_ppn"),
+                       jumlah_hari=naik_hari_ini, kecuali=po.get("id") or "")
     alasan = [x for x in appr["approval_reason"].split("+") if x]
     dulu = jumlah_berlaku(po)
     for i in baru["items"]:

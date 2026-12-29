@@ -25,7 +25,7 @@ from core_utils import new_id, now_iso, safe_doc, strip_cost_fields, DEFAULT_ENT
 from entity_scope import entity_ctx, resolve_scope_ids
 from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision, LotApprovalIn
-from services import baris_pesanan, pintu_status, so_approvals, storage_service as storage
+from services import baris_pesanan, masa_tahan, pintu_status, so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
 from services.doc_events import catat_tingkat
 from services.pesanan_tuntas import kunci_pesanan
@@ -64,9 +64,10 @@ async def _persist_pending(order_id: str, pa: List[Dict[str, Any]], kunci: str,
     orang lain bisa tertimpa isi lama."""
     from services import atomic_claim as _saga
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
+    batas = await masa_tahan.ubahan(order, {**order, "pending_approvals": pa})   # PP-28 (C32) — mulai atau selesai menunggu keputusan
     order["pending_approvals"] = pa
     afields = so_approvals.approval_fields(order, require_validation=False)
-    sset = {"pending_approvals": pa, "updated_at": now_iso(), **afields, **(ikut or {})}
+    sset = {"pending_approvals": pa, "updated_at": now_iso(), **afields, **batas, **(ikut or {})}
     sset.update(stage_fields(order))
     updated = await pintu_status.ambil("sales_orders", {"id": order_id, f"{_saga.LOCK}.token": kunci}, {"$set": sset})
     if not updated:
@@ -437,6 +438,11 @@ async def _putuskan(order: Dict[str, Any], approval_id: str, payload: SoApproval
             pengaju=[entry.get("requested_by_id") or pra_doc.get("requested_by_id") or "",
                      pra_doc.get("requested_by") or ""],
             tindakan="approve" if decision == "approve" else "reject")   # G1-A (09-CC-04)
+    if entry.get("type") not in ("kredit", "special_price"):   # PP-14 (PG-027) — persetujuan nilai: aturan yang sama dengan tombol Setujui di pesanan
+        from services import dual_control
+        await dual_control.tolak_bila_pelaku_sama(
+            "nilai_pesanan", order, actor, order.get("entity_id", ""), nominal=float(order.get("grand_total") or 0),
+            pengaju=[order.get("created_by_id"), order.get("created_by")], tindakan="approve" if decision == "approve" else "reject")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO atas entri approval INI: dua penyetuju yang
     # menekan bersamaan tidak boleh sama-sama menulis harga/kredit + memutuskan entri.
     from services import atomic_claim as _saga
@@ -476,6 +482,7 @@ async def _periksa_harga_khusus(order: Dict[str, Any], idx: int, harga: float, e
 
 async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, payload, actor, kunci) -> Dict[str, Any]:
     target_idx = None
+    semula = {**order, "pending_approvals": [dict(p) for p in order.get("pending_approvals") or []]}
     if entry.get("type") == "special_price" and new_status == "approved":
         target_idx = await _special_price_target(order_id, order.get("items", []), entry)
         await _periksa_harga_khusus(order, target_idx, float(entry.get("requested_price") or
@@ -503,7 +510,8 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
             from services.customer_service import _order_grand_total, _order_paid
             # G6-B — harga, nilai pesanan, dan putusannya tersimpan dalam satu tulisan
             ikut = {"pending_approvals": pa,
-                    **so_approvals.approval_fields({**order, "pending_approvals": pa}, require_validation=False)}
+                    **so_approvals.approval_fields({**order, "pending_approvals": pa}, require_validation=False),
+                    **await masa_tahan.ubahan(semula, {**order, "pending_approvals": pa})}
             if _ubah._uang_masuk(order):   # baris uang muka jadwal tagihan ikut nilai baru, seperti koreksi pesanan
                 ikut["dp_ikut_nilai"] = True
             await _recompute_so_totals(order, actor, ikut, kunci)
@@ -551,8 +559,9 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
             await _phs.start(result, actor)
     await audit(actor["name"], f"so_approval_{new_status}", "sales_order", order_id,
                 {"type": atype, "approval_id": approval_id, "notes": (payload.notes or "").strip()})
-    if new_status == "approved" and not order.get("source_special_order_id"):
-        # UAT 24 Okt (P2.3) — SO pesanan khusus TIDAK dilepas otomatis: barangnya belum ada (menunggu PO).
+    if new_status == "approved":
+        # UAT 24 Okt (P2.3) — SO pesanan khusus yang barangnya belum ada tidak dilepas (`menunggu_produksi`); yang barangnya sudah
+        # datang dan hanya menunggu keputusan ini langsung turun (PP-28).
         # Trial 22 Okt (E8) — pesanan yang sudah diperiksa Admin Sales dilepas ke gudang otomatis sesudah ACC terakhir.
         # Dipanggil SESUDAH klaim keputusan dilepas pemanggil? Tidak — klaim milik entri approval ini; konfirmasi
         # memakai CAS status sendiri, jadi aman dijalankan di sini.

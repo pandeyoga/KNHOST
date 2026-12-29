@@ -1,5 +1,5 @@
 /**
- * Fungsi area dan aturan isi satu zona, lemari, rak, atau bin. Aturan anak digabung dengan aturan induknya (anak tidak bisa
+ * Fungsi area dan aturan isi satu baris, rak, tingkat, atau kotak. Aturan anak digabung dengan aturan induknya (anak tidak bisa
  * membuka larangan induk). PREP-C: zona punya bentuk simpan; semua tingkat punya batas artikel dan PT pemilik.
  */
 import { useState } from "react";
@@ -33,17 +33,17 @@ export default function NodeRulesEditor({ node, onChange, testId, kind = "", jud
   const tunggal = (g) => ({ key: g, label: g });
   return (
     <>
-      <Button kecil jenis="teks" icon={SlidersHorizontal} testId={`${testId}-rules-toggle`} onClick={() => setOpen(true)}>{teks || "Aturan isi"}</Button>
+      <Button kecil jenis="teks" icon={SlidersHorizontal} testId={`${testId}-rules-toggle`} onClick={() => setOpen(true)}>{teks || (canEdit ? "Aturan isi" : "Tanpa aturan isi")}</Button>
       <DetailPopup open={open} onClose={() => setOpen(false)} testId={`${testId}-rules-panel`} maxWidth="max-w-lg" title={`Aturan isi ${judul}`.trim()}
-        subtitle="Berlaku untuk semua isi di bawahnya, digabung dengan aturan induknya. Tersimpan setelah Anda menekan Simpan susunan."
-        footer={<Button jenis="utama" onClick={() => setOpen(false)} testId={`${testId}-rules-done`}>Selesai</Button>}>
+        subtitle={`Berlaku untuk semua isi di bawahnya, digabung dengan aturan induknya. ${canEdit ? "Tersimpan setelah Anda menekan Simpan di jendela sebelumnya." : "Untuk mengubahnya, minta Admin Gudang."}`}
+        footer={<Button jenis={canEdit ? "utama" : "biasa"} onClick={() => setOpen(false)} testId={`${testId}-rules-done`}>{canEdit ? "Selesai" : "Tutup"}</Button>}>
         <div className="space-y-4 text-fs-13">
           <label className="block"><span className="field-label">Fungsi area</span>
             <KNSelect data-testid={`${testId}-function`} value={node.function || ""} options={FUNCTION_OPTIONS} disabled={!canEdit}
               onValueChange={(v) => onChange({ ...node, function: v })} className="field w-full" />
           </label>
           {kind === "zone" && (
-            <label className="block"><span className="field-label">Bentuk simpan zona</span>
+            <label className="block"><span className="field-label">Bentuk simpan baris ini</span>
               <KNSelect data-testid={`${testId}-storage-form`} value={node.storage_form || ""} options={ZONE_FORM_OPTIONS} disabled={!canEdit}
                 onValueChange={(v) => onChange({ ...node, storage_form: v })} className="field w-full" />
             </label>
@@ -67,7 +67,7 @@ export default function NodeRulesEditor({ node, onChange, testId, kind = "", jud
           </div>
           {pilihBanyak("PT pemilik yang boleh", refs.owners.map((o) => ({ key: o.value, label: o.label })), "owner_entity_ids", `${testId}-owner`)}
           <div>
-            <span className="field-label">Isi satu bin</span>
+            <span className="field-label">Isi satu rak</span>
             <div className="flex flex-wrap gap-x-5 gap-y-1">
               <Centang label="Hanya satu barang" checked={!!r.single_sku} disabled={!canEdit} onChange={(e) => set({ single_sku: e.target.checked })} testId={`${testId}-single-sku`} />
               <Centang label="Hanya satu lot" checked={!!r.single_lot} disabled={!canEdit} onChange={(e) => set({ single_lot: e.target.checked })} testId={`${testId}-single-lot`} />

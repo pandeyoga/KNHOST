@@ -357,6 +357,10 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("dokumen_id", A)],
     ],
     # PP-13 — nota debit retur yang memotong tagihan saat dibayar: dibaca per nota (`nota_debit_service.pakaian`).
+    # PP-14 — jumlah uang keluar per aksi, pemasok, dan hari (`uang_keluar._jumlahkan`); satu dokumen per id = `uq_id` wajib di bawah.
+    "uang_keluar_hari": [
+        [("pihak", A), ("tanggal", A)],
+    ],
     "nota_debit_pemakaian": [
         [("sumber.id", A), ("status", A)],
         [("dokumen_id", A)],
@@ -1555,6 +1559,7 @@ REQUIRED_UNIQUE_INDEXES += [
      "finder": _finder_dup(c, '{id:{$gt:""}}', '"$id"', "$_id")}
     for c, lbl in (("uang_muka_kunci", "satu kunci kolam uang muka per PT, pihak, dan jenis hutang"),
                    ("uang_muka_pemakaian", "satu pemakaian uang muka per niat"),
+                   ("uang_keluar_hari", "satu jumlah harian per pemasok"),   # PP-14
                    ("nota_debit_pemakaian", "satu pemakaian nota debit per niat"))   # PP-13
 ]
 

@@ -592,7 +592,10 @@
     "uang_muka_pemasok_langsung",
     "customer_verify",
     "hapus_bs",
-    "barang_keluar_manual"
+    "barang_keluar_manual",
+    "uang_keluar_langsung",
+    "setor_pajak",
+    "uang_antar_pt"
    ],
    "qc": [
     "view",

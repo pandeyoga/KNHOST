@@ -128,7 +128,7 @@ function ApReconciliationBiaya({ rec }) {
 
 /** Pesan halaman sesudah aksi dari rincian tagihan. S4 (pelatihan 18 Nov) — `payment_void` dulu tampil mentah:
  *  "VB-00012: payment_void." */
-export const PESAN_AKSI_TAGIHAN = { jatuh_tempo: "jatuh tempo diganti", submit: "dikirim", approve: "disetujui & terposting", reject: "ditolak", cancel: "dibatalkan",
+export const PESAN_AKSI_TAGIHAN = { jatuh_tempo: "jatuh tempo diganti", ubah: "draf diperbarui", submit: "dikirim", approve: "disetujui & terposting", reject: "ditolak", cancel: "dibatalkan",
   attachment: "lampiran diunggah",
   pay: "pembayaran dicatat", payment_void: "pembayaran dibatalkan, jurnalnya dibalik — hutang terbuka kembali" };
 

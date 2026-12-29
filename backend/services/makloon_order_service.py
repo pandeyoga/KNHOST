@@ -1616,6 +1616,7 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
 
     if not can_set_service_value:   # PK-38 (IA-08) — sebelum tarif dihitung & tagihan lahir
         data = _nilai_jasa_dari_kontrak(data, step)
+    await _periksa_nomor_mitra(order, step, {**data, "supplier_dn": ""})   # PP-15 (PG-1033)
 
     entity_id = order["entity_id"]
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum tagihan jasa & jurnalnya dicatat.
@@ -1752,6 +1753,17 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
 
 # ─── Receive ─────────────────────────────────────────────────────────────────
 
+async def _periksa_nomor_mitra(order: Dict[str, Any], step: Dict[str, Any], data: Dict[str, Any]) -> None:
+    """PP-15 (PG-877, 1033) — nomor surat jalan mitra yang sudah dicatat ditanyakan, nomor faktur yang sudah dipakai ditolak; keduanya sebelum apa pun
+    berubah. Yang datang dari Kedatangan sudah diperiksa di sana."""
+    from services import isi_tagihan, mungkin_kembar
+    pihak, nama = step.get("makloon_id") or "", step.get("makloon_name") or "Mitra"
+    if not data.get("grn_id"):
+        await mungkin_kembar.tanya_surat_jalan(order.get("entity_id") or "", pihak, data.get("supplier_dn") or "", nama=nama, kecuali=[f"{order['id']}:{step.get('seq')}"])
+    await isi_tagihan.tolak_nomor_ganda(order.get("entity_id") or "", pihak, data.get("supplier_invoice_no") or "", kecuali=step.get("service_bill_id") or "",
+                                        saran="Bila satu faktur menagih beberapa pekerjaan, tambahkan -1, -2 di belakang nomornya.")
+
+
 async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                        actor_name: str = "system", can_set_service_value: bool = True,
                        _lanjut: bool = False) -> Dict[str, Any]:
@@ -1784,6 +1796,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await tolak_bila_kiriman_tertunda(step)
     if not can_set_service_value:   # PK-38 (IA-08) — sebelum klaim & konsumsi roll input
         data = _nilai_jasa_dari_kontrak(data, step)
+    if not _lanjut:   # PP-15 — sebelum bahan di mitra berkurang
+        await _periksa_nomor_mitra(order, step, data)
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum roll hasil lahir (jurnal WIP → persediaan).
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="dokumen makloon")

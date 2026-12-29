@@ -39,7 +39,7 @@ NAME = "ui_baku"
 SHELLS = {f"components/{n}.jsx" for n in (
     "Button", "ResponsiveTable", "FormModal", "DetailModal", "DetailPopup", "ConfirmModal", "KNSelect", "KNDatePicker",
     "KNMonthPicker", "KNTimePicker", "KNDateTimePicker", "SearchInput", "MoneyInput", "MetricRow", "StatusBadge",
-    "HubTabs", "PageTabs")}   # dua terakhir: `createPortal` mengirim tab ke bilah atas, bukan pop-up
+    "HubTabs", "PageTabs", "JendelaPortal")}   # tiga terakhir: `createPortal` mengirim tab ke bilah atas, dan tempat menggambar semua jendela
 SARAN = {
     "tabel": "pakai components/ResponsiveTable.jsx",
     "pilihan": "pakai KNSelect / FilterSelect / KNDatePicker (bukan isian bawaan peramban)",

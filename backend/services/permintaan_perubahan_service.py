@@ -101,6 +101,8 @@ async def hambatan(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return sebab("sample", "Pesanan sample diurus Admin Sample. Ubah lewat layar Order Sample.")
     if status in MATI:
         return sebab("tidak_berjalan", "Pesanan ini sudah batal, jadi tidak bisa diubah. Buat pesanan baru.")
+    if status == "draft":   # PP-28 (PG-718) — dulu mengubahnya mengunci roll untuk pesanan yang tidak jalan
+        return sebab("belum_dipesan_ulang", "Barang pesanan ini sudah dilepas. Tekan Pesan ulang barangnya di rincian pesanan, lalu ubah pesanannya.")
     if status in SUDAH_KELUAR or await mesin.gudang_mulai(order["id"]):
         return sebab("sudah_disiapkan", PESAN_DISIAPKAN, SARAN, True)
     if status not in mesin.EDITABLE_STATUSES:

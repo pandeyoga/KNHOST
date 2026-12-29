@@ -43,7 +43,8 @@ BEBAN = {"description": "Biaya balik nama", "expense_account_code": "6-4100", "a
 
 
 async def _tagihan_posting(klien, h, vid, lines):
-    r = await klien.post("/api/expense-bills", headers=h, json=_isi(vid, lines))
+    # PP-15 — mobil yang sama dicatat di beberapa uji: pertanyaan "mungkin sudah dicatat" dijawab tetap.
+    r = await klien.post("/api/expense-bills", headers={**h, "X-Tetap-Catat": "1"}, json=_isi(vid, lines))
     assert r.status_code == 200, r.text
     bid = r.json()["id"]
     r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=h)

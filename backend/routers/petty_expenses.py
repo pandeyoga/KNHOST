@@ -95,6 +95,8 @@ async def create_petty_expense(payload: PengeluaranIn, request: Request) -> Dict
     actor = await require_permission(request, "petty_expense", "create")
     eid = resolve_write_entity(await entity_ctx(request), None)
     kunci = (request.headers.get("Idempotency-Key") or "").strip()
+    from services import ongkir_service   # PP-15 (PG-366)
+    await ongkir_service.tanya_kas_kecil(eid, payload.pihak, payload.amount)
     res = await pes.buat(payload.model_dump(), actor, eid, kunci)
     await audit(actor["name"], "petty_expense_created", "petty_expense", res["id"], _jejak_audit(res),
                 scope_entity_id=eid)

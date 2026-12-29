@@ -1920,7 +1920,7 @@ AKSI_UANG = ("sales_return_roll_settle", "sales_return_roll_settle_complete", "s
 async def settle_return(return_id: str, actor: str, outcome: str,
                         item_decisions: List[Dict] = None, notes: str = "",
                         return_warehouse_id: str = "", refund_account_code: str = "",
-                        nego_payout: str = "", refund_account_id: str = "") -> Dict[str, Any]:
+                        nego_payout: str = "", refund_account_id: str = "", pelaku: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Selesaikan retur dengan salah satu outcome finansial (R1):
       refund       → Credit Note + refund (tunai/AR) + barang masuk stok → refund_settled
       store_credit → Credit Note (potong bon) + barang masuk stok → credit_settled (ledger saldo di R5)
@@ -1994,6 +1994,9 @@ async def settle_return(return_id: str, actor: str, outcome: str,
         from services import cash_ledger as _cl
         refund_account_id = (await _cl.periksa_rekening(
             ret.get("entity_id", ""), refund_account_id, _cl.cash_type_for(refund_account_code)))["account_id"]
+        if pelaku:   # PP-14 — kosong = penerus proses yang terputus, sudah ditanya saat dimulai
+            from services import uang_keluar
+            await uang_keluar.periksa_uang_retur(pelaku, ret, tunai)
     # KN-B02 — klaim ATOMIK berprasyarat status: dua "selesaikan" bersamaan tidak boleh
     # restock dua kali, menerbitkan dua nota kredit, atau refund dua kali.
     # G6-C — isian orangnya ikut disimpan sebagai niat: server mati di tengah → `lanjutkan_selesai`.

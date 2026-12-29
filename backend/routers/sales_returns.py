@@ -674,7 +674,7 @@ async def settle_return(
             return_warehouse_id=payload.return_warehouse_id,
             refund_account_code=payload.refund_account_code,
             nego_payout=(payload.payout or "").strip(),
-            refund_account_id=getattr(payload, "refund_account_id", "") or "")
+            refund_account_id=getattr(payload, "refund_account_id", "") or "", pelaku=user)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     decision = {"by": user.get("name", user.get("email", "")), "role": user.get("role", ""),

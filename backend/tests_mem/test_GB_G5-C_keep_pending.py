@@ -216,7 +216,7 @@ async def test_belum_diverifikasi_status_tersendiri(klien, kepala_admin, dunia):
     belum = {k["order_id"] for k in d["belum_verifikasi"]}
     assert belum == {"so_g5c_k1", "so_g5c_k2", "so_g5c_w1", "so_g5c_l1"}      # contoh & yang sudah diperiksa tidak
     assert d["counts"]["belum_verifikasi"] == 4
-    assert d["batas"] == {"hari_tahan": 3, "hari_umur": 0, "jam_ingat": 24}
+    assert d["batas"] == {"hari_tahan": 3, "hari_tunggu": 7, "hari_umur": 0, "jam_ingat": 24}
 
 
 async def test_sales_hanya_melihat_miliknya(klien, sesi, dunia):

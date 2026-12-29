@@ -35,6 +35,7 @@ VALID_STAGES = set(STAGE_FLOW) | {STAGE_CANCELLED}
 # G5-C — keduanya berlabel "Pending" (barangnya belum ada); kodenya tetap supaya data lama terbaca.
 SUB_BACKORDER = "menunggu_stok"
 SUB_PARTIAL_STOCK = "sebagian_menunggu_stok"
+SUB_DILEPAS = "barang_dilepas"   # PP-28 — pesanan draf lama yang barangnya sudah dilepas
 
 
 def sudah_diverifikasi(order: Dict[str, Any]) -> bool:
@@ -86,6 +87,11 @@ def derive_stage_substatus(order: Dict[str, Any]) -> Tuple[str, List[str]]:
     return stage, subs
 
 
+def _tanpa_barang(o: Dict[str, Any]) -> bool:
+    """Tidak ada satu roll pun yang ditahan. Bacaan yang tidak memuat pembagiannya (`allocations`) tidak menyimpulkan apa pun."""
+    return "allocations" in o and not any(float(a.get("quantity") or 0) > 0.001 for a in o.get("allocations") or [])
+
+
 def _derive_dasar(order: Dict[str, Any]) -> Tuple[str, List[str]]:
     o = order or {}
     status = o.get("status") or "reserved"
@@ -119,6 +125,8 @@ def _derive_dasar(order: Dict[str, Any]) -> Tuple[str, List[str]]:
         return STAGE_PICKED, ["sebagian_dipick", *bo_sub]
     if status == "confirmed":
         return STAGE_CONFIRMED, ["siap_pick", *bo_sub]
+    if status == "approved" and has_bo and _tanpa_barang(o):
+        return STAGE_APPROVED, [SUB_BACKORDER]   # PP-28 — tidak ada satu roll pun yang ditahan: Pending seluruhnya, bukan sebagian
     if status == "approved":
         # SO yang sudah di-approve tetapi kurang stok BERHENTI di Approved (R8: sebagian menunggu stok).
         return (STAGE_APPROVED, [SUB_PARTIAL_STOCK]) if has_bo else (STAGE_APPROVED, ["siap_confirm"])
@@ -127,7 +135,9 @@ def _derive_dasar(order: Dict[str, Any]) -> Tuple[str, List[str]]:
     if status == "waiting_stock":
         # Pure backorder pra-approval — masih di Reserved. SATU-SATUNYA "Menunggu stok (backorder)".
         return STAGE_RESERVED, [SUB_BACKORDER]
-    if status in ("reserved", "draft"):
+    if status == "draft":   # PP-28 — pesanan lama dari "Lepas reservasi": dulu tertulis "Siap disahkan" padahal barangnya sudah dilepas
+        return STAGE_RESERVED, [SUB_DILEPAS]
+    if status == "reserved":
         # F5 — bila ada pending_approvals (harga/kredit/nilai) → tampilkan alasannya.
         if any(p.get("status") == "pending" for p in (o.get("pending_approvals") or [])):
             return STAGE_RESERVED, _approval_subs(o)
@@ -146,9 +156,11 @@ def read_sub_status(order: Dict[str, Any]) -> List[str]:
     if not isinstance(subs, list):
         return derive_stage_substatus(o)[1]
     status = o.get("status")
-    if status in ("reserved", "draft") and "menunggu_validasi" in subs and sudah_diverifikasi(o):
+    if status == "reserved" and "menunggu_validasi" in subs and sudah_diverifikasi(o):
         subs = ["siap_disahkan" if k == "menunggu_validasi" else k for k in subs]   # G5-C — tersimpan sebelum diperiksa
-    if not status or status == "waiting_stock":
+    if status == "draft":
+        return [SUB_DILEPAS]
+    if not status or status == "waiting_stock" or (status == "approved" and _tanpa_barang(o)):
         return list(subs)
     out: List[str] = []
     for k in subs:
@@ -180,8 +192,9 @@ SUBSTATUS_LABELS: Dict[str, str] = {
     "menunggu_approval_makloon": "Menunggu approval stok cadangan makloon",
     "menunggu_persetujuan_bayar_sample": "Menunggu persetujuan bayar sample (Finance/Admin Sample)",
     "siap_disahkan": "Siap disahkan",
-    "menunggu_stok": "Pending (menunggu barang)",          # hanya status `waiting_stock` (R8)
+    "menunggu_stok": "Pending (menunggu barang)",          # status `waiting_stock` (R8), atau disetujui tanpa satu roll pun (PP-28)
     "sebagian_menunggu_stok": "Sebagian Pending",          # SO tahap lain yang masih bersisa kurang stok (R8)
+    "barang_dilepas": "Barangnya sudah dilepas",           # draf lama; Pesan ulang barangnya di rincian pesanan (PP-28)
     "siap_confirm": "Stok siap — bisa di-confirm",
     "siap_pick": "Siap pick (gudang)",
     "sedang_pick": "Sedang dipick",
@@ -201,7 +214,7 @@ async def backfill_so_status(database) -> Dict[str, int]:
     orders = await database.sales_orders.find(
         {}, {"_id": 0, "id": 1, "status": 1, "has_backorder": 1, "backorders": 1, "credit_hold": 1, "pay_hold": 1, "tugas_tertahan": 1,
              "approval_required": 1, "required_approval_role": 1, "pending_approvals": 1, "verification.status": 1,
-             "admin_verified": 1}
+             "admin_verified": 1, "allocations.quantity": 1}
     ).to_list(None)
     updated = 0
     invalid = 0
@@ -215,20 +228,46 @@ async def backfill_so_status(database) -> Dict[str, int]:
     return {"updated": updated, "total": len(orders), "invalid": invalid}
 
 
+#: PP-28 — jalan maju dan jalan batal tiap keadaan pesanan. Tiap jalan = (nama tombol atau kejadiannya, pintunya "berkas:fungsi atau konstanta",
+#: keadaan berikutnya). Pesanan tidak boleh berada di keadaan tanpa salah satunya: dulu "Lepas reservasi" membuat draf yang tidak bisa dijalankan
+#: dari mana pun. Diperiksa `scripts/guardrails/verify_jalan_pesanan.py` (INV-JALAN-PESANAN-01): keadaannya sama dengan kamus status, pintunya
+#: ada dan benar-benar menerima keadaan itu, dan dari mana pun bisa sampai ke selesai. `petunjuk` = kalimat di pesan penolakan.
+_BATAL = ("Batal", "services/so_cancel_service.py:CANCEL_BLOCKED", "cancelled")
+_TUTUP = ("Tutup sisa", "services/so_close_remaining_service.py:STATUS_BOLEH", "shipped")
+_ULANG = ("Pesan ulang barangnya", "services/lepas_reservasi.py:bisa_dipesan_ulang", "reserved")
+_PERIKSA = ("Periksa & lepas ke gudang", "services/so_release_service.py:OPEN_FOR_REVIEW", "confirmed")
+_GUDANG = "services/fulfillment_status.py:_recompute_so_status"
+JALAN: Dict[str, Dict[str, Any]] = {
+    "draft": {"maju": (_ULANG,), "batal": (_BATAL,),
+              "petunjuk": "Barangnya sudah dilepas. Tekan Pesan ulang barangnya di rincian pesanan, atau batalkan pesanannya."},
+    "reserved": {"maju": (_PERIKSA,), "batal": (_BATAL,),
+                 "petunjuk": "Ajukan untuk disetujui, lepas rollnya, atau batalkan pesanannya."},
+    "waiting_approval": {"maju": (("Setujui", "routers/so_approvals.py:_apply_decision", "approved"), _PERIKSA), "batal": (_BATAL,),
+                         "petunjuk": "Menunggu persetujuan admin/manager — setujui atau tolak dari Pusat Persetujuan."},
+    "waiting_stock": {"maju": (("Barangnya datang", "services/backorder_service.py:ACTIVE", "reserved"), _ULANG), "batal": (_BATAL,),
+                      "petunjuk": "Pesanan ini Pending: menunggu barang datang. Akan otomatis lanjut saat barang masuk."},
+    "approved": {"maju": (_PERIKSA,), "batal": (_BATAL,),
+                 "petunjuk": "Lepas pesanannya ke gudang saat barangnya sudah ditahan."},
+    "confirmed": {"maju": (("Ambil di gudang", _GUDANG, "picked"),), "batal": (_BATAL,),
+                  "petunjuk": "Proses pengambilan barang (pick) di gudang."},
+    "partially_picked": {"maju": (("Ambil di gudang", _GUDANG, "picked"),), "batal": (_BATAL,),
+                         "petunjuk": "Lanjutkan pick sisa barang, lalu kirim."},
+    "picked": {"maju": (("Berangkatkan", _GUDANG, "shipped"),), "batal": (_BATAL,),
+               "petunjuk": "Kirim barang (dispatch) untuk membuat Surat Jalan."},
+    "partially_shipped": {"maju": (("Berangkatkan", _GUDANG, "shipped"),), "batal": (_TUTUP,),
+                          "petunjuk": "Lanjutkan pengiriman sisa barang."},
+    "shipped": {"maju": (("Bukti terima", "services/so_delivery_service.py:complete_if_all_pod", "done"),),
+                "batal": (("Batalkan surat jalan", "services/batal_sj.py:batalkan", ""),),
+                "petunjuk": "Tandai diterima customer untuk menyelesaikan pesanan."},
+}
+_PETUNJUK_AKHIR = {
+    "done": "Pesanan sudah selesai (terkirim & diterima).", "delivered": "Pesanan sudah selesai (terkirim & diterima).",
+    "cancelled": "Pesanan sudah dibatalkan.",
+    "expired": "Masa tahannya sudah lewat dan barangnya sudah dilepas. Buat pesanan baru bila masih diperlukan.",
+}
+
+
 def allowed_action_hint(status: str) -> str:
     """Bug poin 14 — petunjuk aksi relevan per status (dipakai pesan 409 yang memandu)."""
-    return {
-        "draft": "Pesan ulang / reservasi stok terlebih dulu sebelum diajukan.",
-        "reserved": "Ajukan untuk disetujui, lepas barangnya, atau batalkan pesanannya.",
-        "waiting_approval": "Menunggu persetujuan admin/manager — setujui atau tolak dari Pusat Persetujuan.",
-        "waiting_stock": "Pesanan ini Pending: menunggu barang datang. Akan otomatis lanjut saat barang masuk.",
-        "approved": "Confirm pesanan saat stok siap untuk membuat tugas gudang (outbound).",
-        "confirmed": "Proses pengambilan barang (pick) di gudang.",
-        "partially_picked": "Lanjutkan pick sisa barang, lalu kirim.",
-        "picked": "Kirim barang (dispatch) untuk membuat Surat Jalan.",
-        "partially_shipped": "Lanjutkan pengiriman sisa barang.",
-        "shipped": "Tandai diterima customer untuk menyelesaikan pesanan.",
-        "done": "Pesanan sudah selesai (terkirim & diterima).",
-        "cancelled": "Pesanan sudah dibatalkan.",
-        "expired": "Reservasi pesanan kedaluwarsa — buat pesanan baru bila masih diperlukan.",
-    }.get(status, "Periksa kembali tahap pesanan sebelum menjalankan aksi ini.")
+    return (JALAN.get(status) or {}).get("petunjuk") or _PETUNJUK_AKHIR.get(
+        status, "Periksa kembali tahap pesanan sebelum menjalankan aksi ini.")

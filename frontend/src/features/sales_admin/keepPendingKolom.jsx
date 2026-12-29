@@ -1,6 +1,6 @@
 import { formatCurrency, formatDate, formatDateShort, formatDateTime, formatQty } from "../../utils/formatters";
 import { docStatusLabel } from "../../utils/docStatus";
-import { sisaWaktu, teksBatas } from "../../utils/keepPending";
+import { sisaWaktu, teksBatas, teksTahan } from "../../utils/keepPending";
 import StatusBadge from "../../components/StatusBadge";
 import { teksKapan, teksPerkiraan } from "../../components/StokSales";
 import { TEKS_TAHAP } from "../../utils/pasokan";
@@ -17,6 +17,7 @@ const jumlah = (n, unit) => `${formatQty(n)} ${unit || ""}`.trim();
 const DARI = { po: "PO", interco: "Antar-PT", transfer: "Pindah gudang", makloon: "Makloon" };
 const LOT_LAIN = "di lot lain, menunggu persetujuan toko";
 const TANPA_PASOKAN = "belum ada pasokannya";
+const DILEPAS = "rollnya dilepas, belum dipesan ulang";   // PP-28 — stoknya bisa jadi masih ada, jadi bukan "perlu dibeli"
 /** Dari mana barang yang ditunggu satu pesanan: terikat ke kedatangan, perkiraan menurut antrean, lot lain, atau belum ada. */
 const asalBarang = (o, unit) => [
   ...(o.kedatangan || []).flatMap((a) => {
@@ -24,6 +25,7 @@ const asalBarang = (o, unit) => [
     return [a.terikat > 0 && { teks: `${jumlah(a.terikat, unit)} terikat ke ${dok}, ${kapan}` }, kira > 0 && { teks: `${jumlah(kira, unit)} perkiraan dari ${dok}, ${kapan}` }];
   }),
   o.ditahan_lot > 0 && { teks: `${jumlah(o.ditahan_lot, unit)} ${LOT_LAIN}` },
+  o.dilepas > 0 && { teks: `${jumlah(o.dilepas, unit)} ${DILEPAS}` },
   o.belum_ada_pasokan > 0 && { teks: `${jumlah(o.belum_ada_pasokan, unit)} ${TANPA_PASOKAN}`, kosong: true },
 ].filter(Boolean);
 export const teksKedatangan = (o, unit) => asalBarang(o, unit).map((a) => a.teks).join("; ");
@@ -31,7 +33,7 @@ const AsalBarang = ({ o, unit, tp }) => asalBarang(o, unit).map((a, i) => (
   <span key={i} data-testid={a.kosong ? `${tp}-tanpa-pasokan-${o.order_id}` : undefined} className={`block tabular-nums ${a.kosong ? "text-kn-danger-text" : ""}`}>{a.teks}</span>
 ));
 /** "50 yard terikat, 20 yard perkiraan, 35 yard belum ada pasokannya" — jumlahnya sama dengan yang ditunggu. */
-export const ringkasAsal = (b) => [[b.terikat, "terikat"], [b.perkiraan, "perkiraan"], [b.ditahan_lot, "di lot lain"], [b.belum_ada_pasokan, TANPA_PASOKAN]]
+export const ringkasAsal = (b) => [[b.terikat, "terikat"], [b.perkiraan, "perkiraan"], [b.ditahan_lot, "di lot lain"], [b.dilepas, DILEPAS], [b.belum_ada_pasokan, TANPA_PASOKAN]]
   .filter(([n]) => n > 0).map(([n, kata]) => `${jumlah(n, b.unit)} ${kata}`).join(", ");
 
 const JALUR = { interco: "Dari PT lain", reorder: "Permintaan beli", makloon: "Produksi makloon", wait: "Tunggu barang datang" };
@@ -93,18 +95,20 @@ export const kolomPendingBarang = () => [
   { key: "terikat", header: "Dari kedatangan", priority: 1, mobileWrap: true, render: dariKedatangan },
   { key: "belum_ada_pasokan", header: "Belum ada pasokan", align: "right", priority: 2, mobileWrap: true, render: (b) => duaBaris(
     b.belum_ada_pasokan > 0 ? <span className="font-semibold text-kn-danger-text">{jumlah(b.belum_ada_pasokan, b.unit)}</span> : "—",
-    b.ditahan_lot > 0 && `${jumlah(b.ditahan_lot, b.unit)} di lot lain`) },
+    [b.dilepas > 0 && `${jumlah(b.dilepas, b.unit)} ${DILEPAS}`, b.ditahan_lot > 0 && `${jumlah(b.ditahan_lot, b.unit)} di lot lain`].filter(Boolean).join(", ")) },
 ];
 
 const jumlahBarang = (b) => [b.ditahan > 0 && `${jumlah(b.ditahan, b.unit)} ditahan`, b.kurang > 0 && `${jumlah(b.kurang, b.unit)} ditunggu`].filter(Boolean).join(", ");
 const tanpaPasokan = (b) => b.belum_ada_pasokan > 0 && `${jumlah(b.belum_ada_pasokan, b.unit)} ${TANPA_PASOKAN}`;
-const isiBarang = (r) => (r.barang || []).map((b) => `${b.product_name}: ${[jumlahBarang(b), tanpaPasokan(b)].filter(Boolean).join(", ")}`).join("; ");
+const lepasan = (b) => b.dilepas > 0 && `${jumlah(b.dilepas, b.unit)} ${DILEPAS}`;
+const isiBarang = (r) => (r.barang || []).map((b) => `${b.product_name}: ${[jumlahBarang(b), lepasan(b), tanpaPasokan(b)].filter(Boolean).join(", ")}`).join("; ");
 const TAMPIL = 2;   // lebih dari ini diringkas; lengkapnya di rincian pesanan dan unduhan
 const IsiBarang = ({ r }) => (
   <span className="block min-w-0">
     {(r.barang || []).slice(0, TAMPIL).map((b) => (
       <span key={b.product_id} className="block"><span className="block truncate">{b.product_name}</span>
         <span className="block text-fs-12 text-kn-text-2">{jumlahBarang(b)}</span>
+        {lepasan(b) && <span className="block text-fs-12 text-kn-text-2">{lepasan(b)}</span>}
         {tanpaPasokan(b) && <span className="block text-fs-12 text-kn-danger-text">{tanpaPasokan(b)}</span>}</span>
     ))}
     {(r.barang || []).length > TAMPIL && <span className="block text-fs-12 text-kn-text-2">dan {r.barang.length - TAMPIL} barang lain</span>}
@@ -117,8 +121,8 @@ export const kolomPesanan = (keadaan, tp, rows) => [
   { key: "number", header: "Pesanan", mobile: "title", lebar: 220, render: pesanan(tp, rows) },
   { key: "barang", header: "Barang", priority: 1, wrap: true, mobileWrap: true, lebar: 240, render: (r) => <IsiBarang r={r} /> },
   keadaan === "keep"
-    ? { key: "sampai", header: "Ditahan sampai", priority: 2, render: (r) => duaBaris(<Sisa r={r} testId={`${tp}-sisa-${r.order_id}`} />, `sejak ${formatDateShort(r.sejak)}`) }
-    : { key: "eta", header: "Perkiraan datang", priority: 2, render: (r) => duaBaris(TEKS_TAHAP[r.tahap] || (r.eta ? teksPerkiraan(r.eta) : "Belum ada"), `dipesan ${formatDateShort(r.created_at)}`) },
+    ? { key: "sampai", header: "Ditahan sampai", priority: 2, render: (r) => duaBaris(<Sisa r={r} testId={`${tp}-sisa-${r.order_id}`} />, teksTahan(r.tahan) || `sejak ${formatDateShort(r.sejak)}`) }
+    : { key: "eta", header: "Perkiraan datang", priority: 2, render: (r) => duaBaris(TEKS_TAHAP[r.tahap] || (r.eta ? teksPerkiraan(r.eta) : "Belum ada"), [`dipesan ${formatDateShort(r.created_at)}`, teksTahan(r.tahan)].filter(Boolean).join(", ")) },
   STATUS,
 ];
 
@@ -137,7 +141,7 @@ export const kolomPemegang = (keadaan, unit, tp, rows) => [
     render: (r) => jumlah(keadaan === "keep" ? r.qty : r.short_qty, unit) },
   ...(keadaan === "keep" ? [
     { key: "sejak", header: "Sejak", priority: 2, render: (r) => formatDateShort(r.sejak) },
-    { key: "sampai", header: "Ditahan sampai", priority: 1, render: (r) => <Sisa r={r} /> },
+    { key: "sampai", header: "Ditahan sampai", priority: 1, render: (r) => duaBaris(<Sisa r={r} />, teksTahan(r.tahan)) },
     ...bilaAda(rows, (r) => r.di_jalan > 0, { key: "di_jalan", header: "Masih di jalan", align: "right", priority: 5,
       render: (r) => (r.di_jalan > 0 ? jumlah(r.di_jalan, unit) : "—") }),
   ] : [
@@ -151,18 +155,19 @@ export const unduhBarang = (keadaan) => [
   { key: "barang", header: "Barang" }, { key: "sku", header: "Kode" }, { key: "warna", header: "Warna" }, { key: "nomor", header: "Pesanan" },
   { key: "pelanggan", header: "Pelanggan" }, { key: "sales", header: "Sales" }, { key: "jumlah", header: "Jumlah" }, { key: "satuan", header: "Satuan" },
   ...(keadaan === "pending" ? [{ key: "terikat", header: "Terikat ke kedatangan" }, { key: "perkiraan", header: "Perkiraan dari antrean" },
-    { key: "lot_lain", header: "Di lot lain" }, { key: "belum_ada", header: "Belum ada pasokan" }] : []),
+    { key: "lot_lain", header: "Di lot lain" }, { key: "dilepas", header: "Rollnya dilepas" }, { key: "belum_ada", header: "Belum ada pasokan" }] : []),
   { key: "sejak", header: "Sejak" }, { key: "ket", header: keadaan === "pending" ? "Menunggu" : "Ditahan sampai" },
 ];
+const batasLengkap = (r) => [teksBatas(r), teksTahan(r.tahan)].filter(Boolean).join(", ");
 export const barisUnduhBarang = (rows, keadaan) => rows.flatMap((b) => b.orders.map((o) => ({
   barang: b.product_name, sku: b.sku, warna: b.color, nomor: o.number, pelanggan: o.customer_name, sales: o.sales_name,
   jumlah: keadaan === "keep" ? o.qty : o.short_qty, satuan: b.unit, sejak: formatDateTime(o.sejak),
-  terikat: o.terikat, perkiraan: o.perkiraan, lot_lain: o.ditahan_lot, belum_ada: o.belum_ada_pasokan,
-  ket: keadaan === "keep" ? teksBatas(o) : teksKedatangan(o, b.unit) })));
+  terikat: o.terikat, perkiraan: o.perkiraan, lot_lain: o.ditahan_lot, dilepas: o.dilepas, belum_ada: o.belum_ada_pasokan,
+  ket: keadaan === "keep" ? batasLengkap(o) : teksKedatangan(o, b.unit) })));
 export const UNDUH_PESANAN = [
   { key: "nomor", header: "Pesanan" }, { key: "pelanggan", header: "Pelanggan" }, { key: "sales", header: "Sales" }, { key: "status", header: "Status" },
   { key: "isi", header: "Barang" }, { key: "umur", header: "Umur (hari)" }, { key: "ket", header: "Sampai / perkiraan datang" }, { key: "nilai", header: "Nilai" },
 ];
 export const barisUnduhPesanan = (rows, keadaan) => rows.map((r) => ({
   nomor: r.number, pelanggan: r.customer_name, sales: r.sales_name, status: docStatusLabel(r.status), isi: isiBarang(r), umur: r.age_days,
-  ket: keadaan === "pending" ? (TEKS_TAHAP[r.tahap] || (r.eta ? formatDate(r.eta) : "Belum ada kedatangan")) : teksBatas(r), nilai: r.grand_total }));
+  ket: keadaan === "pending" ? (TEKS_TAHAP[r.tahap] || (r.eta ? formatDate(r.eta) : "Belum ada kedatangan")) : batasLengkap(r), nilai: r.grand_total }));

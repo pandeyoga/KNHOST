@@ -13,7 +13,7 @@ from dependencies import audit
 from services import atomic_claim as _saga
 from services import pay_hold_service as _phs
 from services import syarat_kirim as _syarat
-from services import pegangan, so_approvals
+from services import masa_tahan, pegangan, so_approvals
 from services.config_service import evaluate_approval, get_effective_settings
 from services.fulfillment_status import create_outbound_tasks_for_order, recompute_so_status
 from services.roll_service import set_order_rolls_status
@@ -59,6 +59,7 @@ async def submit_core(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str,
             "approval_required": needs,
             "required_approval_role": req_role,
             "approval_amount": amount, "updated_at": now_iso(),
+            **await masa_tahan.ubahan(order, {**order, "pending_approvals": pa}),   # PP-28 (C32) — mulai menunggu keputusan
         }})
         if needs:
             return strip_cost_fields(
@@ -122,7 +123,8 @@ async def lepas_ke_gudang(order_id: str, actor: Dict[str, Any], *, dari: List[st
     niatnya; server yang mati di tengah tugas-tugasnya diteruskan penyapu (`lanjutkan_lepas`). Dulu sisanya tidak pernah lahir:
     pesanan 3 barang dengan 1 tugas dianggap terkirim penuh dan ditagih penuh.
 
-    C5 — satu-satunya pintu masuk gudang, jadi syarat bayarnya dinilai di sini, sesudah kuncinya didapat (`syarat_kirim`)."""
+    C5 — satu-satunya pintu masuk gudang, jadi syarat bayarnya dinilai di sini, sesudah kuncinya didapat (`syarat_kirim`). PP-28 —
+    begitu juga persetujuan yang belum diputus dan permintaan batal, untuk SEMUA pemicunya (tombol, uang masuk, stok tiba, pesanan khusus)."""
     from services import niat
     from services.pesanan_tuntas import kunci_pesanan
     kunci = _saga.kunci_baru(AKSI_LEPAS, actor["name"], {"pelaku": niat.pelaku(actor), "catatan": catatan, "rincian": rincian or {}})

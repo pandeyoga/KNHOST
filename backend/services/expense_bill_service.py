@@ -167,15 +167,38 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, b
         lama = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
         if lama:
             return safe_doc(lama)
+    manual = isi is None and not bill_id
     isi = isi or await _isi(data, entity_id)
-    bill = await _draf_baru(isi, entity_id, bill_id=bill_id or new_id("vbill"), pembuat=actor,
+    ongkir, bid = [x for x in data.get("ongkir_ids") or [] if x] if manual else [], bill_id or new_id("vbill")
+    if manual:   # PP-15 — yang mungkin sudah dicatat ditanyakan dulu; catatan ongkir yang dipilih dipesan untuk tagihan ini
+        from services import mungkin_kembar, ongkir_service
+        if ongkir:
+            await ongkir_service.pesan_untuk_tagihan(ongkir, bid, isi, entity_id, actor)
+        else:
+            await ongkir_service.tanya_belum_dibayar(entity_id, isi["supplier_id"], isi["supplier_name"])
+            await mungkin_kembar.tanya_tagihan(entity_id=entity_id, pihak_id=isi["supplier_id"], nama=isi["supplier_name"], nomor=isi["supplier_invoice_no"],
+                                               tanggal=isi["bill_date"], nilai=isi["grand_total"])
+        for it in isi["items"]:
+            if it.get("jenis_baris") == "aset":   # PG-1110 — mesin yang sama mungkin sudah dicatat lewat Tambah aset
+                await mungkin_kembar.tanya_aset(entity_id=entity_id, nama=(it.get("aset") or {}).get("name") or it.get("description") or "",
+                                                nilai=float(it.get("line_total") or it.get("subtotal") or 0), tanggal=isi["bill_date"],
+                                                seri=(it.get("aset") or {}).get("serial_number") or "")
+    bill = await _draf_baru(isi, entity_id, bill_id=bid, pembuat=actor,
                             editors=[actor.get("id", "")],
                             jejak=timeline_entry("created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
                                                  f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}"))
     bill["attachments"] = list(lampiran or [])
     if dari_mutasi:
         bill["dari_mutasi"] = dict(dari_mutasi)
-    await isi_t.lahirkan(bill)
+    if ongkir:
+        bill["ongkir_ids"] = ongkir
+    try:
+        await isi_t.lahirkan(bill, tanya=manual and not ongkir)
+    except HTTPException:
+        if ongkir:
+            from services import ongkir_service
+            await ongkir_service.lepas_tagihan(bid, actor)
+        raise
     await audit(actor.get("name", ""), "expense_bill_created", "vendor_bill", bill["id"],
                 {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "supplier_id": bill["supplier_id"]})
     return safe_doc(bill)
@@ -338,6 +361,8 @@ async def ubah(bill: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     _harus_draf(bill)
     isi = await _isi(data, bill["entity_id"], kecuali=bill["id"])
     await _periksa_dari_mutasi(bill, isi)
+    from services import ongkir_service
+    await ongkir_service.periksa_nilai_tagihan(bill["id"], isi)   # PP-15 (PG-1002) — nilainya tetap sama dengan catatan ongkirnya
     sebelum = {k: bill.get(k) for k in ("grand_total", "ppn_amount", "bill_date", "supplier_id")}
     try:
         baru = await db.vendor_bills.find_one_and_update(
@@ -419,7 +444,15 @@ async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     await isi_t.tolak_nomor_ganda(ent, bill.get("supplier_id") or "", bill.get("supplier_invoice_no") or "", kecuali=bill["id"])
     await isi_t.periksa_lampiran(bill)
     grand = _r(bill.get("grand_total"))
-    potret = await dc.potret_keputusan(AKSI_KONTROL, ent, grand)
+    if bill.get("recurring_key"):   # PP-15 (PG-1106) — draf bulanan: tagihan bulan itu mungkin sudah dicatat sendiri
+        from services import mungkin_kembar
+        await mungkin_kembar.tanya_tagihan(entity_id=ent, pihak_id=bill.get("supplier_id") or "", nama=bill.get("supplier_name") or "",
+                                           tanggal=bill.get("bill_date") or "", kecuali=bill["id"], sebulan=True, templat=bill.get("recurring_template_id") or "")
+    from services import uang_keluar   # PP-14 (PG-1128) — tagihan yang dipecah dijumlah per pemasok per hari bila PT mengaturnya
+    dinilai = await uang_keluar.dinilai(AKSI_KONTROL, entity_id=ent, nominal=grand, aktor=actor, pihak=bill.get("supplier_id") or "", kunci=bill["id"],
+                                        rujukan=[("vendor_bills", {"id": bill["id"], "status": {"$in": ["pending_approval", "posted", "partial", "paid"]}})],
+                                        batal=[("vendor_bills", {"id": bill["id"], "status": "cancelled"})])
+    potret = await dc.potret_keputusan(AKSI_KONTROL, ent, dinilai["nominal"], dua_orang=dinilai["dua_orang"], sebab="jumlah_hari" if dinilai["per_hari"] else "")
     langsung = not potret["dua_orang"]
     budget = await _periksa_posting(bill, actor, "bill_approve" if langsung else "bill_submit")
     sets = {"kontrol_potret": potret, "submitted_by": actor.get("name", ""), "submitted_by_id": actor.get("id", ""),

@@ -3354,6 +3354,15 @@ Pengaturan: `finance.potong_uang_muka_pemasok` (bawaan ya; per PT) · `kontrol.u
   ("2") / `.batas_nominal` · F8 `kas.batas_biaya_tanpa_tagihan` (kas keluar manual berakun beban di PT bertagihan biaya).
 ```
 
+rekening_terakhir  [PP-14] (id `<suppliers|hr_employees>:<id dokumen>`; SHARED; uq_id)
+  bank · nomor · pemilik · at: rekening yang terakhir berlaku, ditulis sebelum rekeningnya berubah (`rekening_diganti.tanda`), pembanding saat
+  rekeningnya diisi lagi. Nomornya utuh, jadi koleksi ini TIDAK dibuka lewat layar, unduhan, atau laporan.
+
+uang_keluar_hari  [PP-14] (id `<aksi>|<PT>|<pemasok>|<tanggal>`; SCOPED; uq_id · (pihak, tanggal))
+  Jumlah nilai dokumen ke satu pemasok hari itu, hanya ditulis bila `kontrol.batas_dihitung = pemasok_hari`. aksi · entity_id · pihak · tanggal ·
+  butir{} {kunci, nominal, oleh, at, rujukan, batal}: satu butir per dokumen atau niat bayar, ditulis sebelum uangnya keluar dalam satu tulisan. Butir yang
+  dokumennya batal langsung tidak dihitung; yang prosesnya mati dibuang sesudah 2 menit. Tidak pernah dibaca laporan.
+
 nota_debit_pemakaian  [PP-13] (id tetap per niat bayar `ndp_<hash niat>`; SCOPED; uq_id · (sumber.id, status) · dokumen_id)
   Nota debit retur beli yang memotong tagihan saat dibayar LANGSUNG. entity_id · supplier_id · dokumen_id · dokumen_nomor · nominal ·
   sumber[] {id retur, nomor, nominal} · tanggal · status dipesan → diterapkan | batal · payment_intent_id · alasan. Tanpa jurnal: returnya sudah
@@ -6805,7 +6814,7 @@ Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan
 |-----------|-----------|---------------|---------|
 | perjalanan_kirim | pjl_ (nomor `JLN-`) | services/perjalanan_service.py, services/terbit_sj.py, services/batal_sj.py | Satu armada sekali jalan. Bersama antar-PT (`entity_ids[]`, `gudang_ids[]`); `warehouse_id` = gudang asal, dipilih petugas atau terisi dari surat jalan pertamanya (`gudang_otomatis`); `muatan[]` = {pesanan, kiriman, barang (kosong = seluruh kiriman)}. Dibuka bila salah satu PT terjangkau, diubah bila semuanya. Status `disusun` → `berangkat` → `selesai`, atau `batal`. |
 | ekspedisi | eks_ | services/ekspedisi_service.py | Master ekspedisi: nama, `layanan[]`, kontak, `supplier_id` (pemasok penagih ongkir). Bersama semua PT. |
-| biaya_kirim | okr_ | services/ongkir_service.py, services/ongkir_nota.py | Ongkos kirim nyata satu perjalanan/pengiriman untuk satu PT: `rincian[]` per pesanan {ongkir, `ditanggung` kn/pelanggan, `nota`}, `bukti[]`, `dokumen[]` (draf tagihan ekspedisi `vendor_bills` atau `petty_expenses`). Tidak menjurnal; uangnya lewat dokumen itu dan nota debit `credit_notes.source: "ongkir_kirim"`. |
+| biaya_kirim | okr_ | services/ongkir_service.py, services/ongkir_nota.py | Ongkos kirim nyata satu perjalanan/pengiriman untuk satu PT: `rincian[]` per pesanan {ongkir, `ditanggung` kn/pelanggan, `nota`}, `bukti[]`, `dokumen[]` (draf tagihan ekspedisi `vendor_bills` atau `petty_expenses`; satu tagihan boleh menagih beberapa catatan, `vendor_bills.ongkir_ids`, PP-15). Tidak menjurnal; uangnya lewat dokumen itu dan nota debit `credit_notes.source: "ongkir_kirim"`. |
 
 ```
 Pesanan:     `sales_orders.rencana_kirim[]` = {id, baris:[{line_id, qty}], cara, address_id|alamat_ringkas, lokasi_ambil, tanggal,

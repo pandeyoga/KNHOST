@@ -13,10 +13,10 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import ReturnDocument
 from db import db
-from dependencies import require_permission, audit
+from dependencies import require_any_permission, require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
-from services import master_status, nama_pemasok, simpan_usang
+from services import master_status, nama_pemasok, rekening_diganti, simpan_usang
 from services.isi_tagihan import periksa_status_pkp
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
@@ -238,6 +238,19 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
     return safe_doc(doc)
 
 
+@router.get("/suppliers/{supplier_id}/rekening-tujuan")
+async def rekening_tujuan(supplier_id: str, request: Request) -> Dict[str, Any]:
+    """PP-14 (PG-806) — rekening yang akan ditransfer, untuk form bayar: `{bank_name, account_no, account_holder, baru_diganti}`."""
+    await require_any_permission(request, [("vendor_bill", "pay"), ("contra_bon", "pay"), ("expense_bill", "pay"), ("landed_cost", "pay"), ("supplier_prepayment", "pay")])
+    ctx = await entity_ctx(request)
+    sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}) or {}
+    if not sup:
+        raise HTTPException(status_code=404, detail="Pemasok tidak ditemukan")
+    assert_entity_access(sup, "suppliers", ctx)
+    return {**{k: (sup.get("bank") or {}).get(k) or "" for k in ("bank_name", "account_no", "account_holder")},
+            "baru_diganti": await rekening_diganti.masih_baru(sup, ctx.active_entity_id or "")}
+
+
 @router.get("/suppliers/{supplier_id}")
 async def get_supplier(supplier_id: str, request: Request) -> Dict[str, Any]:
     """Detail supplier + ringkasan PO terkait."""
@@ -317,6 +330,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
         updates["status_pkp"] = periksa_status_pkp(updates["status_pkp"])
     if "bank" in updates:
         updates["bank"] = _clean_bank(updates["bank"])
+        updates.update(await rekening_diganti.tanda(rekening_diganti.PEMASOK, sup, {"bank": updates["bank"]}, actor))   # PP-14
     if "label_pattern" in updates:
         updates["label_pattern"] = _normalize_label_pattern(
             updates["label_pattern"] if isinstance(updates["label_pattern"], dict) else None)
@@ -371,6 +385,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
         await _kode.batalkan_kode_pemasok(prep, kode_baru or "")
         raise
     nama_pemasok.lupakan()
+    await rekening_diganti.kabari_pemasok(updated, updates)
     ikut = await _kode.rampungkan_kode_pemasok(prep, kode_baru or "") if prep else []
     await audit(actor["name"], "supplier_updated", "supplier", supplier_id,
                 {**updates, **({"kode_singkat_salinan_ikut": ikut} if ikut else {})},

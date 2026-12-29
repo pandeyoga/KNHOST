@@ -549,16 +549,6 @@ export function useAppActions(state) {
     }
   };
 
-  const releaseReservation = async (orderId) => {
-    try {
-      const response = await axios.post(`${API}/sales-orders/${orderId}/release-reservation`);
-      setNotice(`Reserved qty untuk order ${response.data.number} berhasil di-release. Status order → Draft.`);
-      await loadAll();
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Gagal release reservation.");
-    }
-  };
-
   const markDelivered = async (orderId) => {
     try {
       const response = await axios.post(`${API}/sales-orders/${orderId}/mark-delivered`);
@@ -844,7 +834,7 @@ export function useAppActions(state) {
   return {
     login, logout, showMetricDetail, loadAll,
     inspectProduct, addToCart, createCustomer, submitOrder, mutateOrder,
-    releaseReservation, markDelivered, generateDocument, generateLabel,
+    markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder,
     adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
     seedDemo, previewTemplate,

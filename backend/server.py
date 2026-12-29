@@ -151,8 +151,11 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001
         import logging
         logging.getLogger("server").warning("[scheduler] start dilewati: %s", exc)
+    from services.location_service import sapu_kode_rak_saat_menyala
+    _rak_task = _asyncio.create_task(sapu_kode_rak_saat_menyala())   # GUDANG-2 — di latar: data lama puluhan ribu roll tidak menahan server
     yield
     _grade_task.cancel()
+    _rak_task.cancel()
     try:
         from services.scheduler_service import shutdown as sched_shutdown
         sched_shutdown()
@@ -165,6 +168,8 @@ app = FastAPI(title="Kain Nusantara API", lifespan=lifespan)
 
 from services.pegangan import LingkupMiddleware  # noqa: E402 — G7-T: paling dalam, satu permintaan = satu lingkup kunci
 app.add_middleware(LingkupMiddleware)
+from services.mungkin_kembar import TetapCatatMiddleware  # noqa: E402 — PP-15: jawaban "tetap catat" untuk catatan yang mungkin kembar
+app.add_middleware(TetapCatatMiddleware)
 # FASE E-3/E-4 (user story 7) — pagar tulis mode "Semua Entitas".
 # Dipasang SEBELUM CORS di daftar (Starlette menjalankan middleware terakhir-
 # ditambahkan paling luar), sehingga respons 409-nya tetap membawa header CORS

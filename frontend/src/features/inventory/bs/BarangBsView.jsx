@@ -76,17 +76,17 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
     if (onBukaPesanan) onBukaPesanan(o);
     else nav.go("orders", { focus: { type: "sales_order", id: o?.id, number: o?.number } });
   };
-  // Satu bilah untuk seluruh layar (T-38): tombolnya di ujung kanan bilah daftar, sama untuk kedua tab.
+  // T-38 — tombolnya berlaku untuk kedua tab, jadi letaknya di ujung kanan bilah tabnya; bilah di bawahnya hanya mencari dan menyaring.
   const aksi = (
     <>
       <IconButton icon={RefreshCw} label="Muat ulang" testId="bs-refresh" onClick={muatUlang} />
       {bolehBuat && (
         <>
           <EntityGatedButton selectedEntity={selectedEntity} what="menurunkan roll ke BS" hint={false} aria-describedby="bs-buat-catatan"
-            data-testid="bs-turunkan" className="secondary-button whitespace-nowrap" onClick={() => setModal("turun")}>
+            data-testid="bs-turunkan" className="secondary-button whitespace-nowrap max-sm:[&>svg]:hidden" onClick={() => setModal("turun")}>
             <ArrowDownWideNarrow size={14} aria-hidden="true" /> Turunkan ke BS</EntityGatedButton>
           <EntityGatedButton selectedEntity={selectedEntity} what="menerima karung BS" hint={false} aria-describedby="bs-buat-catatan"
-            data-testid="bs-terima-karung" className="primary-button whitespace-nowrap" onClick={() => setModal("karung")}>
+            data-testid="bs-terima-karung" className="primary-button whitespace-nowrap max-sm:[&>svg]:hidden" onClick={() => setModal("karung")}>
             <PackagePlus size={14} aria-hidden="true" /> Terima karung</EntityGatedButton>
         </>)}
     </>
@@ -98,12 +98,12 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
       {catatan && <div className="notice-bar" role="status" data-testid="bs-focus-catatan"><span>{catatan}</span></div>}
       <EntityScopeBanner testId="bs-scope" className="" />
       {bolehBuat && <EntityGateNote selectedEntity={selectedEntity} what="menerima karung atau menurunkan roll ke BS" testId="bs-buat-catatan" />}
-      <PageTabs testId="bs-bagian" ariaLabel="Bagian barang BS" value={bagian} onChange={setBagian} tabs={BAGIAN} />
+      <PageTabs testId="bs-bagian" ariaLabel="Bagian barang BS" value={bagian} onChange={setBagian} tabs={BAGIAN} aksi={aksi} />
       {bagian === "stok" && (
-        <BsStokList aksi={aksi} entityId={selectedEntity} perms={perms} refreshKey={segar} awalQ={awalQ}
+        <BsStokList entityId={selectedEntity} perms={perms} refreshKey={segar} awalQ={awalQ}
           onJual={bolehJual ? bukaModal("jual") : undefined} onAjukanHapus={bolehBuat ? bukaModal("hapus") : undefined} />)}
       {bagian === "penghapusan" && (
-        <BsPenghapusanView aksi={aksi} entityId={selectedEntity} perms={perms} refreshKey={segar} awal={awalHapus} fokus={fokusHapus} />)}
+        <BsPenghapusanView entityId={selectedEntity} perms={perms} refreshKey={segar} awal={awalHapus} fokus={fokusHapus} />)}
       <BsTerimaKarungModal open={modal === "karung"} onClose={() => setModal("")} entityId={selectedEntity} onDone={muatUlang} />
       <BsTurunkanModal open={modal === "turun"} onClose={() => setModal("")} entityId={selectedEntity} perms={perms} onDone={muatUlang} />
       <BsJualModal open={modal === "jual"} onClose={() => setModal("")} entityId={selectedEntity} items={barang} perms={perms} onDone={pesananJadi} />

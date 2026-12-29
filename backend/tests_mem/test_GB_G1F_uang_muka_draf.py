@@ -1,6 +1,7 @@
-"""G1-F (AC-01) — reservasi dilepas: uang muka pesanan tetap tampil dan cek buku pembantu tetap cocok.
+"""G1-F (AC-01) — semua roll dilepas: uang muka pesanan tetap tampil dan cek buku pembantu tetap cocok.
 
-Hitung tangan: pesanan 1.000.000, uang muka 400.000 (Dr Bank / Cr Uang Muka Pelanggan). Reservasi dilepas → pesanan draf.
+Hitung tangan: pesanan 1.000.000, uang muka 400.000 (Dr Bank / Cr Uang Muka Pelanggan). Rollnya dilepas → pesanan Pending (PP-28, A15; dulu
+kembali ke draf). Pesanan draf lama tetap dihitung sama.
 Akun uang muka 400.000 = Laporan Uang Muka 400.000 = posisi kartu pelanggan 400.000 (dulu laporan 0, selisih 400.000).
 Pesanan dibatalkan sesudahnya: uangnya pindah ke titipan, tidak dihitung dua kali.
 """
@@ -15,6 +16,7 @@ from core_utils import now_iso
 pytestmark = pytest.mark.anyio
 
 KSC = "ent_ksc"
+LEPAS = {"roll_ids": [], "reason": "toko menunda pesanannya"}
 
 
 def _id(a):
@@ -33,7 +35,8 @@ async def dp(klien, db, kepala_admin):
     await db.customers.insert_one({"id": c, "name": "Toko AC01", "entity_id": KSC, "status": "active"})
     await db.sales_orders.insert_one({
         "id": so, "number": f"SO-{so[-6:]}", "entity_id": KSC, "customer_id": c, "customer_name": "Toko AC01",
-        "status": "reserved", "items": [], "allocations": [], "grand_total": 1_000_000.0, "total_amount": 1_000_000.0,
+        "status": "reserved", "items": [{"product_id": "p_g1fa", "quantity": 10, "base_quantity": 10, "unit": "meter"}],
+        "allocations": [{"id": _id("al"), "product_id": "p_g1fa", "quantity": 10, "warehouse_id": "wh_g1fa"}], "grand_total": 1_000_000.0, "total_amount": 1_000_000.0,
         "ppn_amount": 0.0, "paid_total": 0.0, "payments": [], "payment_status": "pending", "created_at": now_iso()})
     r = await klien.post("/api/ar-receipts", headers=h, json={
         "customer_id": c, "amount": 400_000, "method": "transfer", "entity_id": KSC, "reference_no": _id("TRF"),
@@ -53,16 +56,18 @@ async def _angka(dp):
 
 async def test_AC01_uang_muka_tetap_tampil_sesudah_reservasi_dilepas(klien, db, dp):
     assert (await _angka(dp))[0] == (400_000, 400_000, 400_000)
-    r = await klien.post(f"/api/sales-orders/{dp['so']}/release-reservation", headers=dp["h"])
-    assert r.status_code == 200 and r.json()["status"] == "draft", r.text
-    angka, lap = await _angka(dp)
-    assert angka == (400_000, 400_000, 400_000)
-    assert lap[0]["orders"][0]["status"] == "draft"
+    r = await klien.post(f"/api/sales-orders/{dp['so']}/items/semua/release-rolls", headers=dp["h"], json=LEPAS)
+    assert r.status_code == 200 and r.json()["status"] == "waiting_stock", r.text
+    for status in ("waiting_stock", "draft"):   # sekarang, dan pesanan yang dilepas sebelum PP-28
+        await db.sales_orders.update_one({"id": dp["so"]}, {"$set": {"status": status}})
+        angka, lap = await _angka(dp)
+        assert angka == (400_000, 400_000, 400_000)
+        assert lap[0]["orders"][0]["status"] == status
 
 
 async def test_AC01_batal_sesudah_dilepas_tidak_dihitung_dua_kali(klien, db, dp):
     h = dp["h"]
-    assert (await klien.post(f"/api/sales-orders/{dp['so']}/release-reservation", headers=h)).status_code == 200
+    assert (await klien.post(f"/api/sales-orders/{dp['so']}/items/semua/release-rolls", headers=h, json=LEPAS)).status_code == 200
     r = await klien.post(f"/api/sales-orders/{dp['so']}/cancel", headers=h,
                          json={"reason": "Pelanggan membatalkan pesanan ini"})
     assert r.status_code == 200, r.text

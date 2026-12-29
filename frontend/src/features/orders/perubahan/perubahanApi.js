@@ -77,7 +77,7 @@ const cukupHuruf = (v) => (String(v || "").match(/\p{L}/gu) || []).length >= 3;
 
 /** Tombol "Ubah pesanan" = izin rutenya (`routers/order_changes.py`); boleh atau tidaknya isi tiap bagian dijawab server. */
 export const bolehAjukanPerubahan = (perms, order) => Boolean(order?.id) && order.order_type !== "sample"
-  && !["cancelled", "expired", "rejected"].includes(order.status)
+  && !["cancelled", "expired", "rejected", "draft"].includes(order.status)   // draf lama: Pesan ulang barangnya dulu (PP-28)
   && (can(perms, "finance_amendment", "propose") || can(perms, "order", "override"));
 
 export const LABEL_AKSI = { tambah: "Tambah", hapus: "Hapus", ganti: "Ganti", ganti_nilai: "Ganti", ubah: "Ubah", pindah_versi: "Pindah versi" };

@@ -60,7 +60,6 @@ export default function OrdersView({
   onApprove,
   onCancel,
   onGenerateDocument,
-  onReleaseReservation,
   onSubmitForApproval,
   onMarkDelivered,
   user,
@@ -207,7 +206,7 @@ export default function OrdersView({
       {sel && (
         <OrderWindow key={sel.id} order={sel} user={user} onClose={() => setSelectedOrder(null)} onRefresh={refreshBoth}
           onApprove={withRefresh(onApprove)} onCancel={withRefresh(onCancel)}
-          onGenerateDocument={onGenerateDocument} onReleaseReservation={withRefresh(onReleaseReservation)}
+          onGenerateDocument={onGenerateDocument}
           onSubmitForApproval={withRefresh(onSubmitForApproval)} onMarkDelivered={withRefresh(onMarkDelivered)}
           onOpenDocument={onOpenDocument} />
       )}

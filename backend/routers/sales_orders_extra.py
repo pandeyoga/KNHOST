@@ -480,8 +480,10 @@ async def submit_for_approval(order_id: str, request: Request) -> Dict[str, Any]
         raise HTTPException(status_code=409, detail={
             "code": "ALREADY_WAITING_APPROVAL", "message": msg,
             "pending_types": s0["pending_types"], "rejected_count": s0["rejected_count"]})
+    from services.pesanan_tuntas import kunci_pesanan
     from services.so_lifecycle_service import submit_core
-    return await submit_core(order, actor)
+    async with kunci_pesanan(order_id, "mengajukan pesanan"):   # pembagian stok di latar ditunggu sebentar, bukan ditolak
+        return await submit_core(safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or order, actor)
 
 
 async def advance_so_if_all_approved(order_id: str, actor_name: str) -> Optional[Dict[str, Any]]:
@@ -662,6 +664,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
 
 
 async def _ganti_roll(order_id: str, product_id: str, payload: SoReallocateIn, request: Request, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import lepas_reservasi
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
@@ -671,7 +674,8 @@ async def _ganti_roll(order_id: str, product_id: str, payload: SoReallocateIn, r
     if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:
         raise HTTPException(status_code=409, detail=(
             "Roll hanya bisa diganti sebelum pesanan dikonfirmasi/dipicking."
-            + (" Pesanan draf tidak memegang roll — ajukan ulang pesanan dulu." if order["status"] == "draft" else "")))
+            + (" Barang pesanan ini sudah dilepas. Tekan Pesan ulang barangnya dulu." if order["status"] == "draft" else
+               " Sisa yang rollnya dilepas bisa ditahan lagi dengan Pesan ulang barangnya." if lepas_reservasi.bisa_dipesan_ulang(order) else "")))
     item = next((i for i in order.get("items", []) if i.get("product_id") == product_id), None)
     if not item:
         raise HTTPException(status_code=404, detail="Baris produk tidak ada di pesanan ini.")
@@ -835,44 +839,38 @@ async def release_rolls_targets(order_id: str, product_id: str, request: Request
 @router.post("/sales-orders/{order_id}/items/{product_id}/release-rolls")
 async def release_line_rolls(order_id: str, product_id: str, payload: SoReleaseRollsIn,
                              request: Request) -> Dict[str, Any]:
-    """AS-03 — Admin Sales MELEPAS SEBAGIAN roll ter-reserve pada satu baris SO pendingan.
-    Status SO TETAP (tidak jadi draft); kekurangan tercatat sebagai backorder; jejak
-    siapa/kapan/alasan disimpan di `reservation_releases`. Izin `inventory.pegging`.
-    G5-B — `untuk_pesanan` = pesanan Pending yang menerimanya langsung; kosong = yang menunggu paling lama."""
+    """Lepas roll, satu pintu (A15). AS-03 — sebagian: roll satu baris pesanan; kekurangannya tercatat sebagai backorder; jejak
+    siapa/kapan/alasan disimpan di `reservation_releases`. Izin `inventory.pegging`, alasan wajib.
+    G5-B — `untuk_pesanan` = pesanan Pending yang menerimanya langsung; kosong = yang menunggu paling lama.
+    PP-28 — `product_id` = "semua": semua roll pesanan itu. Pesanannya tetap hidup sebagai Pending, tidak lagi menjadi draf."""
     from services import lepas_reservasi
     actor = await require_permission(request, "inventory", "pegging")
     order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, ubah=True, tidak_ada="Order tidak ditemukan")
     penerima = await owner_scope.ambil_dokumen(request, "sales_orders", payload.untuk_pesanan, aktor=actor, ubah=True,
                                                tidak_ada="Pesanan penerimanya tidak ditemukan") if payload.untuk_pesanan else None
-    saved = await lepas_reservasi.lepas(order, product_id, payload.roll_ids, payload.reason.strip(), actor, penerima)
+    if product_id == lepas_reservasi.SEMUA:
+        saved = await lepas_reservasi.lepas_semua(order, payload.reason.strip(), actor)
+    else:
+        saved = await lepas_reservasi.lepas(order, product_id, payload.roll_ids, payload.reason.strip(), actor, penerima)
     return strip_cost_fields(_norm_backorder(saved), actor.get("role"))
-
-
-@router.post("/sales-orders/{order_id}/release-reservation")
-async def release_reservation(order_id: str, request: Request) -> Dict[str, Any]:
-    """Manually release reservation without cancelling order (set to draft)."""
-    actor = await require_permission(request, "order", "update")
-    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    if not order:
-        raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)  # S#074 IDOR
-    if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:
-        raise HTTPException(status_code=409, detail="Order tidak dalam status yang di-reserve")
-    from services import lepas_reservasi
-    return strip_cost_fields(await lepas_reservasi.lepas_semua(order, actor), actor.get("role"))
 
 
 class _PerpanjangIn(BaseModel):
     batas_lama: str = ""   # batas yang sedang dilihat penekan; berbeda dengan yang tersimpan = sudah diubah orang lain
+    pesan_ulang: bool = False   # PP-28 — barangnya sudah dilepas: tahan lagi dari stok yang ada, tanpa membuat pesanan baru
 
 
 @router.post("/sales-orders/{order_id}/extend-reservation")
 async def extend_reservation(order_id: str, request: Request, payload: Optional[_PerpanjangIn] = None) -> Dict[str, Any]:
-    """G5-C — perpanjang batas tahan barang (Keep) sebuah pesanan sebanyak `sales.reservation_days` dari sekarang."""
+    """G5-C — perpanjang batas tahan barang (Keep) sebuah pesanan sebanyak `sales.reservation_days` dari sekarang. PP-28 —
+    `pesan_ulang`: barang yang sudah dilepas ditahan lagi sebanyak itu juga; yang belum ada tetap ditunggu."""
     from services import keep_pending as kp
     actor = await require_permission(request, "order", "update")
     order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, ubah=True,
                                             tidak_ada="Pesanan tidak ditemukan")
+    if payload and payload.pesan_ulang:
+        from services import lepas_reservasi
+        return strip_cost_fields(await lepas_reservasi.pesan_ulang(order, actor), actor.get("role"))
     return await kp.perpanjang(order, actor, batas_lama=payload.batas_lama if payload else "",
                                lewat_umur=await has_permission(actor, "order", "verify"))
 

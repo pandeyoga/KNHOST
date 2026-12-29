@@ -350,3 +350,26 @@ describe("Opname di HP (PP-18)", () => {
       ["roll-missing-recount", { roll_ids: ["r2", "r3"], note: "sudah dicek" }], ["reject", { reason: "sudah dicek" }]]);
   });
 });
+
+test("Rak: gudang yang belum berisi roll tidak disebut semua sudah punya rak (GUDANG-2)", async () => {
+  jawab["/api/warehouses"] = [{ id: "w1", name: "Woven" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w1"] };
+  jawab["/api/inventory/putaway/queue"] = { items: [], total: 0 };
+  jawab["/api/warehouses/w1/locations"] = { bins: [{ bin_id: "b1", code: "A-01" }], total_rolls: 0 };
+  await pasang(staf, { initialTab: "rak" });
+  expect(document.body.textContent).toContain("Gudang ini belum berisi roll."); expect(document.body.textContent).not.toContain("sudah punya rak");
+});
+
+test("Rak: selama gudangnya masih dicari tidak menyebut semua roll sudah punya rak (GUDANG-2)", async () => {
+  jawab["/api/warehouses"] = []; jawab["/api/location-scope"] = { warehouse_ids: [] };
+  await pasang(staf, { initialTab: "rak" });
+  expect(document.body.textContent).not.toContain("sudah punya rak"); expect(document.body.textContent).toContain("Belum ada gudang tugas untuk akun ini.");
+});
+
+test("Rak: Lihat denah gudang membuka gudang yang dipilih di layar ini, bukan pilihan lama di kepala layar (GUDANG-2)", async () => {
+  jawab["/api/warehouses"] = [{ id: "w1", name: "Woven" }, { id: "w2", name: "Knitting" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w1", "w2"] };
+  jawab["/api/inventory/putaway/queue"] = { items: [], total: 0 }; jawab["/api/warehouses/w2/locations"] = { bins: [], total_rolls: 3 };
+  localStorage.setItem("kn_hp_gudang", "w2");
+  const pilih = jest.fn(), buka = jest.fn();
+  await pasang(staf, { initialTab: "rak", onLocationChange: pilih, onOpenFull: buka }); await klik("hp-rak-denah");
+  expect(pilih).toHaveBeenCalledWith("wh:w2"); expect(buka.mock.calls[0][1]).toBe("wms-locations");
+});

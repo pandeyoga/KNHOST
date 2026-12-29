@@ -197,12 +197,13 @@ export const Rinci = ({ isi }) => (
 /** Nama gudang (bukan id) + daftar gudangnya. */
 export function useGudang() {
   const [daftar, setDaftar] = useState([]);
+  const [siap, setSiap] = useState(false);          // sudah dijawab server; sebelum itu kosong bukan berarti tidak ada gudang
   useEffect(() => {
     let hidup = true;
-    axios.get(`${API}/warehouses`).then((r) => { if (hidup) setDaftar(barisDari(r.data)); }).catch(() => {});
+    axios.get(`${API}/warehouses`).then((r) => { if (hidup) setDaftar(barisDari(r.data)); }).catch(() => {}).finally(() => { if (hidup) setSiap(true); });
     return () => { hidup = false; };
   }, []);
-  return { gudang: daftar, nama: (id, cadangan = "") => daftar.find((g) => g.id === id)?.name || cadangan || "Gudang" };
+  return { gudang: daftar, siap, nama: (id, cadangan = "") => daftar.find((g) => g.id === id)?.name || cadangan || "Gudang" };
 }
 
 export const cocokCari = (q, ...isi) => { const k = q.trim().toLowerCase(); return !k || isi.some((v) => String(v || "").toLowerCase().includes(k)); };

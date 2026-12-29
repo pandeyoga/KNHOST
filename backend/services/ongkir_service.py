@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
-from core_utils import from_cents, new_id, now_iso, to_cents
+from core_utils import from_cents, new_id, now_iso, rupiah, to_cents
 from db import db
 from services import rencana_kirim as rk
 from services.doc_events import catat_di_pesanan
@@ -206,6 +206,26 @@ async def rancang(jenis: str, sumber_id: str, amount: float = 0) -> Dict[str, An
     return {"sumber": {k: v for k, v in s.items() if k != "kiriman"}, "amount": total, "baris": rows, "tercatat": await lengkapi(ada)}
 
 
+# ── PP-15 (PG-368) — barang pengganti retur dikirim lewat pesanan biasa: satu perjalanan satu catatan ongkir ──────────────
+async def tolak_bila_pengganti_tercatat(ret: Dict[str, Any]) -> None:
+    """Dari rincian retur: ongkir pesanan penggantinya sudah dicatat di pengirimannya → `ValueError`."""
+    oid = ret.get("replacement_order_id") or ""
+    d = await db[COLL].find_one({"rincian.order_id": oid, "status": "dicatat"}, {"_id": 0}) if oid else None
+    if d:
+        nilai = sum(r["amount"] for r in d["rincian"] if r["order_id"] == oid)
+        raise ValueError(f"Ongkir barang pengganti ini sudah dicatat di {d['sumber']['number']} ({rupiah(nilai)}, {d.get('pengangkut') or 'pengangkut belum diisi'}). Kosongkan "
+                         "ongkir pengganti di retur ini; bila yang di sana keliru, batalkan dulu di Logistik › Ongkir.")
+
+
+async def _tolak_bila_di_retur(rows: List[Dict[str, Any]]) -> None:
+    """Dari pengiriman: ongkir pesanan pengganti ini sudah dicatat di rincian returnya → 409."""
+    async for ret in db.sales_returns.find({"replacement_order_id": {"$in": [r["order_id"] for r in rows if r["amount"] > EPS]}}, {"_id": 0, "number": 1, "logistics_costs": 1}):
+        c = next((c for c in (ret.get("logistics_costs") or {}).get("costs") or [] if c.get("type") == "replacement_shipping" and float(c.get("amount") or 0) > EPS), None)
+        if c:
+            raise rk.galat("SUDAH_DICATAT", f"Ongkir barang pengganti retur {ret.get('number') or ''} sudah dicatat di rincian returnya ({rupiah(c['amount'])}). Pakai salah satu saja: "
+                           "kosongkan yang di retur, atau jangan catat lagi di sini.", 409)
+
+
 # ── mencatat ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _id(s: Dict[str, Any], entity_id: str, urut: int) -> str:
     return "okr_" + hashlib.sha1(f"{s['jenis']}:{s['id']}:{entity_id}:{urut}".encode()).hexdigest()[:12]
@@ -253,6 +273,7 @@ async def catat(isi: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, An
         r["nota"] = None
     if to_cents(sum(r["amount"] for r in rows)) != to_cents(total):
         raise rk.galat("PEMBAGIAN_SALAH", "Jumlah ongkir tiap kiriman belum sama dengan total yang dibayar.")
+    await _tolak_bila_di_retur(rows)
     kepala = {"sumber": {k: s[k] for k in ("jenis", "id", "number")}, "mode": s["mode"], "warehouse_id": s["warehouse_id"],
               "ekspedisi_id": s["ekspedisi_id"], "pengangkut": s["pengangkut"], "supplier_id": s["supplier_id"], "tanggal": tanggal,
               "nomor_tagihan": _teks(isi.get("nomor_tagihan"), 60), "catatan": _teks(isi.get("catatan"), 300)}
@@ -336,7 +357,7 @@ async def _nyata(dok: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return x and {**dok, "number": x.get(nomor) or "", "status": x.get("status") or "", "berlaku": x.get("status") not in mati}
 
 
-async def _pesan_tempat(d: Dict[str, Any], jenis: str, actor: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+async def _pesan_tempat(d: Dict[str, Any], jenis: str, actor: Dict[str, Any], dok_id: str = "") -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Tandai catatan ini sedang dibuatkan dokumen bayar `jenis` → (catatan, tanda). Tagihan dan kas tidak bisa lahir berdua."""
     if d["status"] != "dicatat":
         raise rk.galat("SUDAH_BATAL", "Catatan ongkir ini sudah dibatalkan.", 409)
@@ -345,7 +366,7 @@ async def _pesan_tempat(d: Dict[str, Any], jenis: str, actor: Dict[str, Any]) ->
         x = await _nyata(dok[-1])
         if x and x["berlaku"]:
             raise rk.galat("SUDAH_ADA", f"{LABEL_DOKUMEN[x['jenis']]} {x['number']} sudah dibuat untuk ongkir ini.", 409)
-        if not x and dok[-1]["jenis"] == jenis:
+        if not x and dok[-1]["jenis"] == jenis and dok_id in ("", dok[-1]["id"]):
             return d, dok[-1]                      # percobaan sebelumnya terputus: teruskan dengan id yang sama
         if not x:
             batas = (datetime.now(timezone.utc) - timedelta(seconds=UMUR_PROSES)).isoformat()
@@ -358,7 +379,7 @@ async def _pesan_tempat(d: Dict[str, Any], jenis: str, actor: Dict[str, Any]) ->
         from services import petty_expense_service as pes
         did = pes._id_dari_kunci(d["entity_id"], kunci)   # noqa: SLF001 — id yang akan dipakai `pes.buat` untuk kunci ini
     else:
-        did = "vbill_" + hashlib.sha1(kunci.encode()).hexdigest()[:12]
+        did = dok_id or "vbill_" + hashlib.sha1(kunci.encode()).hexdigest()[:12]
     tanda = {"jenis": jenis, "id": did, "kunci": kunci, "pada": now_iso()}
     return await ubah(d, {"dokumen": [*dok, tanda]}, actor, f"dokumen_{jenis}"), tanda
 
@@ -367,6 +388,83 @@ async def _lepas_tempat(d: Dict[str, Any], tanda: Dict[str, Any], actor: Dict[st
     """Pembuatan ditolak (isian salah, sakelar mati): tandanya dilepas supaya bisa memilih cara lain."""
     if not await _nyata(tanda):
         await ubah(await ambil(d["id"]), {"dokumen": [x for x in d["dokumen"] if x["id"] != tanda["id"]]}, actor, "lepas")
+
+
+# ── PP-15 (PG-366, 1001, 1002) — satu faktur ekspedisi untuk satu atau beberapa catatan ongkir ─────────────────────────────
+async def belum_dibayar(entity_id: str, supplier_id: str) -> List[Dict[str, Any]]:
+    """Catatan ongkir ekspedisi ini yang belum punya tagihan atau kas, terbaru dulu: `[{id, number, tanggal, amount, pengangkut}]`."""
+    if not supplier_id:
+        return []
+    eks = [e["id"] async for e in db.ekspedisi.find({"supplier_id": supplier_id}, {"_id": 0, "id": 1})]
+    rows = await db[COLL].find({"entity_id": entity_id, "status": "dicatat", "$or": [{"supplier_id": supplier_id}, {"ekspedisi_id": {"$in": eks}}]},
+                               {"_id": 0}).sort("tanggal", -1).to_list(500)
+    out = []
+    for d in rows:
+        dok = [await _nyata(x) for x in d.get("dokumen") or []]
+        if not any(x and x["berlaku"] for x in dok):
+            out.append({"id": d["id"], "number": d["sumber"]["number"], "tanggal": d["tanggal"], "amount": d["amount"], "pengangkut": d.get("pengangkut") or ""})
+    return out
+
+
+async def tanya_belum_dibayar(entity_id: str, supplier_id: str, nama: str) -> None:
+    """Tagihan ke ekspedisi diketik tanpa menyebut perjalanannya, padahal ada ongkirnya yang belum dibayar → ditanya dulu."""
+    from services import mungkin_kembar as mk
+    if mk.dijawab_tetap():
+        return
+    if ada := await belum_dibayar(entity_id, supplier_id):
+        raise mk.tolak(f"{nama} punya {len(ada)} catatan ongkir yang belum dibayar, terakhir {ada[0]['number']} ({rupiah(ada[0]['amount'])}). Centang ongkir yang ditagih faktur "
+                       "ini, supaya tidak dibayar dua kali.", [{"jenis": "ongkir", "id": x["id"], "nomor": x["number"], "tanggal": x["tanggal"], "nilai": x["amount"]} for x in ada[:5]])
+
+
+async def tanya_kas_kecil(entity_id: str, pihak: str, nominal: float) -> None:
+    """Kas kecil diketik langsung untuk kurir yang ongkirnya sudah dicatat dan belum dibayar, nilainya sama → ditanya dulu."""
+    from services import mungkin_kembar as mk
+    from services.isi_tagihan import kunci_nama
+    k = kunci_nama(pihak)
+    if not k or mk.dijawab_tetap():
+        return
+    async for d in db[COLL].find({"entity_id": entity_id, "status": "dicatat"}, {"_id": 0}).sort("tanggal", -1):
+        if kunci_nama(d.get("pengangkut")) == k and to_cents(d["amount"]) == to_cents(nominal) and not any(x and x["berlaku"] for x in [await _nyata(y) for y in d.get("dokumen") or []]):
+            raise mk.tolak(f"Ongkir {d['sumber']['number']} ke {d['pengangkut']} ({rupiah(d['amount'])}) sudah dicatat dan belum dibayar. Bayar dari Logistik › Ongkir, supaya catatannya ikut "
+                           "terbayar.", [{"jenis": "ongkir", "id": d["id"], "nomor": d["sumber"]["number"], "tanggal": d["tanggal"], "nilai": d["amount"]}])
+
+
+def _pesan_beda(jumlah: float, neto: float) -> str:
+    return (f"Nilai tagihannya {rupiah(neto)} (sebelum PPN), sedangkan ongkir yang ditagihnya {rupiah(jumlah)}. Samakan nilainya, atau betulkan catatan ongkirnya dulu di "
+            "Logistik › Ongkir.")
+
+
+def _neto(isi: Dict[str, Any]) -> int:
+    return to_cents(isi.get("grand_total") or 0) - to_cents(isi.get("ppn_amount") or 0)
+
+
+async def pesan_untuk_tagihan(ids: List[str], bill_id: str, isi: Dict[str, Any], entity_id: str, actor: Dict[str, Any]) -> None:
+    """Pesan semua catatan ongkir untuk satu tagihan, semua atau tidak sama sekali. Prosesnya mati sebelum tagihannya lahir → tandanya gugur
+    sendiri (`UMUR_PROSES`), sama dengan tagihan yang dibuat dari satu catatan."""
+    rows = [await ambil(i) for i in dict.fromkeys(ids)]
+    if any(d["entity_id"] != entity_id for d in rows):
+        raise rk.galat("ONGKIR_SALAH", "Catatan ongkir yang dipilih milik PT lain.")
+    if sum(to_cents(d["amount"]) for d in rows) != _neto(isi):
+        raise rk.galat("ONGKIR_SALAH", _pesan_beda(sum(d["amount"] for d in rows), from_cents(_neto(isi))))
+    try:
+        for d in rows:
+            await _pesan_tempat(d, "tagihan", actor, bill_id)
+    except HTTPException:
+        await lepas_tagihan(bill_id, actor)
+        raise
+
+
+async def lepas_tagihan(bill_id: str, actor: Dict[str, Any]) -> None:
+    """Tagihannya tidak jadi lahir → catatan ongkirnya bebas lagi."""
+    async for d in db[COLL].find({"dokumen.id": bill_id}, {"_id": 0}):
+        await _lepas_tempat(d, next(x for x in d["dokumen"] if x["id"] == bill_id), actor)
+
+
+async def periksa_nilai_tagihan(bill_id: str, isi: Dict[str, Any]) -> None:
+    """Tagihan yang menagih ongkir dibetulkan: nomor, tanggal, dan PPN bebas; nilainya tetap sama dengan catatan ongkirnya."""
+    rows = await db[COLL].find({"status": "dicatat", "dokumen.id": bill_id}, {"_id": 0, "amount": 1}).to_list(200)
+    if rows and sum(to_cents(d["amount"]) for d in rows) != _neto(isi):
+        raise rk.galat("ONGKIR_SALAH", _pesan_beda(sum(d["amount"] for d in rows), from_cents(_neto(isi))), 409)
 
 
 def _uraian(d: Dict[str, Any]) -> str:

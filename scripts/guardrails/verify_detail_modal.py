@@ -137,7 +137,7 @@ def _resolve(path_str: str, from_file: Path):
 
 
 #: Penanda pop-up dalam KODE (dinilai dari sumber terstrip).
-OVERLAY_CODE = re.compile(r"<(FormModal|ConfirmModal|DetailModal|Dialog|Drawer|Sheet)\b")
+OVERLAY_CODE = re.compile(r"<(FormModal|ConfirmModal|DetailModal|Dialog|Drawer|Sheet|JendelaPortal)\b")   # JendelaPortal = akar semua jendela (INV-UI-20)
 #: Penanda pop-up dalam TEKS: nama kelas CSS hanya hidup di dalam string, jadi harus
 #: dicari di sumber MENTAH. Dipersempit ke `className=…` supaya komentar yang sekadar
 #: MENYEBUT "modal-overlay" tidak membuat panel dianggap pop-up (itu akan menutupi
@@ -299,6 +299,7 @@ def self_test() -> int:
             "    {detail && <VendorBillDetailPanel bill={detail} />}\n  </div>);\n}")) == 1)
 
     # ── Lapis 2 — TIDAK boleh menuduh palsu ───────────────────────────────────
+    cek("berakar <JendelaPortal> → dikenali sebagai pop-up", _akar_popup("export default function FooDetailPanel() {\n  return <JendelaPortal><p/></JendelaPortal>;\n}", "FooDetailPanel"))
     cek("dibungkus <DetailModal> → hijau",
         analyze_text(wrap("{selected && (<DetailModal onClose={x}>"
                           "<FooDetailPanel /></DetailModal>)}")) == [])

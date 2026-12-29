@@ -115,13 +115,46 @@ async def _bagian_pesanan(order: Dict[str, Any], hari: str) -> Dict[str, Any]:
     return {"sisa": sisa, "kirim": kirim, "belum": sisa - kirim, "tunai": not rb.pesanan_piutang(order)}
 
 
-async def _lewat_batas(customer_id: str, entity_id: str, hari: str, batas_hari: int, tunai_ikut: bool) -> int:
+#: PP-28 (PG-1090) — tagihan yang dibayar giro belum cair: dihitung lunas (bawaan, kelakuan selama ini) atau tetap telat sampai cair.
+KUNCI_GIRO_TELAT = "ar.giro_belum_cair_tetap_telat"
+
+
+async def _pesanan_ditagih(customer_id: str, entity_id: str, tunai_ikut: bool, giro_telat: bool) -> List[Dict[str, Any]]:
+    """Pesanan yang tagihannya dinilai telat atau tidak. `giro_telat`: pembayaran dari giro yang belum cair tidak dihitung, jadi pesanan yang
+    hanya lunas karena giro itu ikut dinilai."""
+    from services import report_basis as rb
+    from services.customer_balance_service import _TAK_DIPAKAI, GIRO, _orders
+    from services.customer_service import DEAD_STATUSES
+    orders = await _orders(customer_id, entity_id)
+    if giro_telat:
+        ids = [x["id"] async for x in db.ar_receipts.find(
+            {"customer_id": customer_id, "entity_id": entity_id, "status": {"$ne": "void"}, "bank_verified": {"$ne": True}},
+            {"_id": 0, "id": 1, "method": 1, "payment_method_code": 1}) if str(x.get("payment_method_code") or x.get("method") or "").lower() in GIRO]
+        orders += [o async for o in db.sales_orders.find(
+            {"customer_id": customer_id, "entity_id": entity_id, "status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": "paid",
+             "payments.receipt_id": {"$in": ids}}, {"_id": 0, **{k: 0 for k in _TAK_DIPAKAI}})]
+        orders = [{**o, "payments": [p for p in o.get("payments") or [] if p.get("receipt_id") not in ids]} for o in orders]
+    return [o for o in orders if tunai_ikut or rb.pesanan_piutang(o)]
+
+
+async def _telat_tanpa_giro(customer_id: str, entity_id: str, hari: str, tunai_ikut: bool) -> Tuple[int, int]:
+    """(sen lewat tempo, hari telat tertua) bila giro yang belum cair belum dianggap bayaran."""
+    from services import billing_schedule_service as bss
+    from services import report_basis as rb
+    orders = await _pesanan_ditagih(customer_id, entity_id, tunai_ikut, True)
+    cust = await db.customers.find_one({"id": customer_id}, {"_id": 0}) or {"id": customer_id}
+    jadwal = await bss.lines_for_orders(orders, {customer_id: cust}, per=hari)
+    telat = [r for o in orders for r in (jadwal.get(o["id"]) or {}).get("rows") or []
+             if r["outstanding"] > rb.EPS and r.get("due_date") and r["due_date"] < hari]
+    return sum(to_cents(r["outstanding"]) for r in telat), max([rb.hari_antara(r["due_date"], hari) for r in telat] + [0])
+
+
+async def _lewat_batas(customer_id: str, entity_id: str, hari: str, batas_hari: int, tunai_ikut: bool, giro_telat: bool = False) -> int:
     """C5 — sen tagihan yang telatnya sudah MELEWATI batas harinya: itu yang menahan pesanan, dan itu yang dibandingkan dengan izinnya.
     Tagihan lain yang baru telat sebentar dan ongkir yang ditagihkan tidak ikut. Barisnya sama dengan `customer_balance_service.compute`."""
     from services import billing_schedule_service as bss
     from services import report_basis as rb
-    from services.customer_balance_service import _orders
-    orders = [o for o in await _orders(customer_id, entity_id) if tunai_ikut or rb.pesanan_piutang(o)]
+    orders = await _pesanan_ditagih(customer_id, entity_id, tunai_ikut, giro_telat)
     cust = await db.customers.find_one({"id": customer_id}, {"_id": 0}) or {"id": customer_id}
     jadwal = await bss.lines_for_orders(orders, {customer_id: cust}, per=hari)
     ongkir = {x.get("debit_note_number") for o in orders for x in o.get("extra_billing_lines") or [] if isinstance(x, dict) and x.get("jenis") == "ongkir"} - {None, ""}
@@ -294,12 +327,13 @@ def _kosong(checkpoint: str, customer_id: str, entity_id: str, term_code: str) -
 async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_id: str = "",
                    order_amount: float = 0.0, term_code: str = "", actor: Optional[Dict[str, Any]] = None,
                    order: Optional[Dict[str, Any]] = None, today: Any = None,
-                   saldo: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   saldo: Optional[Dict[str, Any]] = None, giro_telat: Optional[bool] = None) -> Dict[str, Any]:
     """Hasil gerbang kredit `{result: lolos|peringatan|tahan|tolak, checked, reasons[{code, message, data}], exposure,
     limit, overdue, override, pay_before_ship}` (spesifikasi "Urutan dan aturan `evaluate`").
 
     `order_id`/`order` kosong = pesanan BARU senilai `order_amount`; terisi = pesanan yang sudah ada (bagiannya di saldo
-    dipakai sebagai `this_order`). `checkpoint = "periksa_ulang"` mengabaikan sakelar titik, kecuali titik gudang yang menahan pesanannya."""
+    dipakai sebagai `this_order`). `checkpoint = "periksa_ulang"` mengabaikan sakelar titik, kecuali titik gudang yang menahan pesanannya.
+    `giro_telat` = andai-andai `KUNCI_GIRO_TELAT` untuk skrip pembanding; kosong = menurut pengaturan PT."""
     from services import credit_profile_service as cps
     from services import customer_balance_service as cbs
     from services.book_date import tanggal_buku
@@ -352,6 +386,11 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
             from services import report_basis as rb
             lewat_c += t_c
             hari_telat = max(hari_telat, max(0, rb.hari_antara(t_tua, hari)) if t_tua and t_tua < hari else 0)
+    giro_telat = giro_c > 0 and (await _flag(KUNCI_GIRO_TELAT, eid) if giro_telat is None else giro_telat)
+    ikut_giro = ""
+    if giro_telat:
+        dulu, (lewat_c, hari_telat) = (lewat_c, hari_telat), await _telat_tanpa_giro(customer_id, eid, hari, tunai_ikut)
+        ikut_giro = ", termasuk yang dibayar giro belum cair" if (lewat_c, hari_telat) != dulu else ""
     limit = float(eff.get("credit_limit") or 0)
     limit_c = to_cents(limit)
     ratio = float(eff.get("warning_ratio") or 0)
@@ -376,14 +415,14 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
                                exposure=from_cents(total_c), credit_limit=limit))
     if hari_telat > block_days:
         reasons.append(_alasan(TELAT, TAHAN, f"Ada tagihan telat {hari_telat} hari (batas {block_days} hari) senilai "
-                                             f"{rupiah(from_cents(lewat_c))}.",
+                                             f"{rupiah(from_cents(lewat_c))}{ikut_giro}.",
                                days=hari_telat, block_days=block_days, amount=from_cents(lewat_c)))
     if dinilai and not lewat_plafon and total_c + 0.5 >= ratio * limit_c:
         pct = round(total_c * 100.0 / limit_c)
         reasons.append(_alasan(MENDEKATI_PLAFON, PERINGATAN, f"Eksposur sudah {qty_num_id(pct)} % dari plafon.", pct=pct))
     if 1 <= hari_telat <= block_days:
         reasons.append(_alasan(TELAT_RINGAN, PERINGATAN, f"Ada tagihan telat {hari_telat} hari senilai "
-                                                         f"{rupiah(from_cents(lewat_c))}.",
+                                                         f"{rupiah(from_cents(lewat_c))}{ikut_giro}.",
                                days=hari_telat, amount=from_cents(lewat_c)))
     if eff.get("limit_source") == "kedaluwarsa":
         reasons.append(_alasan(PLAFON_KEDALUWARSA, INFO, f"Plafon khusus berakhir {_tgl(eff.get('limit_valid_until'))}; "
@@ -391,7 +430,7 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
                                valid_until=eff.get("limit_valid_until")))
     from services.customer_service import ongkir_ditagih
     nilai_c = max(0, perlu_c - to_cents(ongkir_ditagih(order or {})))
-    menahan_c = await _lewat_batas(customer_id, eid, hari, block_days, tunai_ikut) if any(r["code"] == TELAT for r in reasons) else 0
+    menahan_c = await _lewat_batas(customer_id, eid, hari, block_days, tunai_ikut, giro_telat) if any(r["code"] == TELAT for r in reasons) else 0
     hasil = LOLOS
     for r in reasons:
         if r["result"] in _BOBOT and _BOBOT[r["result"]] > _BOBOT[hasil]:

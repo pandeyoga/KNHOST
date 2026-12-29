@@ -98,7 +98,7 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
 
   const jalankan = async (nama, kerja, gagal) => {
     setBusy(nama); setErr("");
-    try { await kerja(); } catch (e) { setErr(apiText(e, gagal)); onGagal?.(e); } finally { setBusy(""); }
+    try { await kerja(); setDiubah(false); } catch (e) { setErr(apiText(e, gagal)); onGagal?.(e); } finally { setBusy(""); }
   };
   const doConvert = () => jalankan("convert", async () => {
     const res = await convertInternalRequest(req.id, { source_entity_id: pickedEntity, submit_now: submitNow });

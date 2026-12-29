@@ -85,11 +85,39 @@ async def _ringkas(rows: List[Dict[str, Any]], entity_id: Optional[str] = None) 
 #: pernah diberitahukan): begitu ia menyembunyikan dokumen tertua, judulnya akan
 #: berbunyi "tertua 6 hari" padahal kenyataannya 9 — angka beranda vs pengingat
 #: berselisih, kelas cacat yang justru diperangi INV-HOME-01.
+async def _barang_menunggu(entity_id: str) -> List[Dict[str, Any]]:
+    """PP-28 (C32) — pesanan yang menahan barang selama menunggu keputusan, sejak kemarin atau lebih lama: disebut tiap hari beserta saat
+    barangnya lepas, tanpa menunggu `approval.reminder_min_days`."""
+    from datetime import datetime, timedelta, timezone
+    from services import masa_tahan
+    kemarin = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    return [o for o in await masa_tahan.menunggu_di(entity_id)
+            if any(p.get("status") == "pending" and str(p.get("requested_at") or "") <= kemarin for p in o["pending_approvals"])]
+
+
+async def _sebut_barang(pesanan: List[Dict[str, Any]], entity_id: str) -> str:
+    from services.notification_service import _jam_wib
+    from services.reminder_policy import threshold
+    maks = int(await threshold("approval.reminder_max_listed", entity_id))
+    baris = [f"• {o['number']} ({(o.get('customer_name') or '')[:38]}): barangnya lepas {_jam_wib(o.get('reservation_expires_at')) or 'segera'}"
+             for o in pesanan[:maks]]
+    return "\n".join(["Barangnya ditahan sambil menunggu keputusan Anda:", *baris,
+                      *([f"• +{len(pesanan) - maks} pesanan lain"] if len(pesanan) > maks else [])])
+
+
 async def remind_entity(entity_id: str) -> Dict[str, Any]:
     """Hitung & kirim pengingat untuk SATU badan usaha. Dipisah supaya bisa diuji."""
     min_days = await _min_days(entity_id)
     data = await abl.backlog(entity_id, with_oldest=True, oldest_limit=25)
     tua = [r for r in (data.get("oldest") or []) if r["days_waiting"] >= min_days]
+    barang = await _barang_menunggu(entity_id)
+    if barang and not tua:
+        note = await create_notification(
+            notif_type="approval_backlog", ref=f"approval_backlog:{entity_id}", title=f"{len(barang)} pesanan menunggu keputusan, barangnya ditahan",
+            body=await _sebut_barang(barang, entity_id) + "\n\nBuka Pusat Persetujuan untuk memutuskan.", severity="warning",
+            link="approval-inbox", entity_id=entity_id, recipient_role="manager", dedupe_scope="day")
+        return {"entity_id": entity_id, "total": data.get("total", 0), "min_days": min_days, "matched": 0, "barang": len(barang),
+                "created": 1 if note else 0, "escalated": 0}
     if not tua:
         return {"entity_id": entity_id, "total": data.get("total", 0),
                 "min_days": min_days, "matched": 0, "created": 0, "escalated": 0}
@@ -97,7 +125,8 @@ async def remind_entity(entity_id: str) -> Dict[str, Any]:
     tertua = tua[0]
     title = (f"{len(tua)} dokumen menunggu keputusan — tertua "
              f"{tertua['days_waiting']} hari")
-    body = (await _ringkas(tua, entity_id) + f"\n\nBuka Pusat Persetujuan untuk memutuskan "
+    sebut = f"\n\n{await _sebut_barang(barang, entity_id)}" if barang else ""
+    body = (await _ringkas(tua, entity_id) + sebut + f"\n\nBuka Pusat Persetujuan untuk memutuskan "
             f"({data.get('total', 0)} dokumen menunggu di badan usaha ini).")
     # `critical` bila sudah 2× ambang: antrean bukan lagi "menumpuk", tapi mandek.
     escalate = tertua["days_waiting"] >= max(1, min_days) * 2
@@ -120,7 +149,7 @@ async def remind_entity(entity_id: str) -> Dict[str, Any]:
         )
         escalated = 1 if note2 else 0
     return {"entity_id": entity_id, "total": data.get("total", 0), "min_days": min_days,
-            "matched": len(tua), "created": created, "escalated": escalated,
+            "matched": len(tua), "barang": len(barang), "created": created, "escalated": escalated,
             "oldest_days": tertua["days_waiting"], "oldest_number": tertua["number"]}
 
 

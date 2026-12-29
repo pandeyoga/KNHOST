@@ -73,6 +73,7 @@ class CostIn(BaseModel):
     amount: float
     vat_amount: float = 0
     pay_account_code: str = Field("", max_length=40)
+    pay_account_id: str = Field("", max_length=80)   # PP-15 — rekening yang membayar; kosong = satu-satunya rekening PT untuk akun itu
 
 
 class ReasonIn(BaseModel):
@@ -216,7 +217,7 @@ async def set_manifest_cost(manifest_id: str, payload: CostIn, request: Request)
     user = await require_permission(request, "sales_return", "post_logistics")
     m = await rms.get(manifest_id)
     await pastikan_akses(m, rms.COLL, await entity_ctx(request))
-    m = await rms.set_cost(manifest_id, payload.amount, payload.vat_amount, payload.pay_account_code, user)
+    m = await rms.set_cost(manifest_id, payload.amount, payload.vat_amount, payload.pay_account_code, user, pay_account_id=payload.pay_account_id)
     await _jejak(user, "cost_set", m, {"amount": m["cost"]["amount"], "rev": m["cost"]["rev"],
                                        "gl_status": m.get("gl_status", "")})
     return m

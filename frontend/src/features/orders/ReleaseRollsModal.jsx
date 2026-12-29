@@ -6,6 +6,7 @@ import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatDate, formatQty } from "../../utils/formatters";
+import { kirimLepas } from "./lepasRoll";
 
 /**
  * ReleaseRollsModal (AS-03) — melepas SEBAGIAN roll satu baris pesanan. Status pesanan tetap; kekurangannya jadi Pending;
@@ -71,7 +72,7 @@ export default function ReleaseRollsModal({ order, item, onClose, onDone }) {
   const submit = async () => {
     setSaving(true); setError("");
     try {
-      const res = await axios.post(alamat, { roll_ids: sel, reason: reason.trim(), untuk_pesanan: untuk?.so_id || "" });
+      const res = await kirimLepas(order.id, item.product_id, { roll_ids: sel, reason: reason.trim(), untuk_pesanan: untuk?.so_id || "" });
       const d = res?.data?.dialihkan;
       if (d) {
         notifySuccess(`${sel.length} roll dilepas untuk ${d.number}`, d.qty > 0
@@ -85,8 +86,8 @@ export default function ReleaseRollsModal({ order, item, onClose, onDone }) {
   };
 
   return (
-    <FormModal open onClose={onClose} title="Lepas reservasi sebagian" icon={Unlock} size="md"
-      subtitle={`${item.product_name} · ${order.number}. Status pesanan tetap, kekurangannya menjadi Pending.`}
+    <FormModal open onClose={onClose} title="Lepas roll" icon={Unlock} size="md"
+      subtitle={`${item.product_name} · ${order.number}. Pesanannya tetap ada, kekurangannya menjadi Pending.`}
       testId="release-rolls-modal" onSubmit={submit} busy={saving} error={error}
       submitLabel={saving ? "Memproses…" : `Lepas ${sel.length} roll`}
       submitTestId="release-rolls-confirm" cancelTestId="release-rolls-cancel"

@@ -223,6 +223,23 @@ async def _satu_per_satu(orders: list, proses: Callable[[Dict[str, Any]], Awaita
     return n
 
 
+async def _lepas_menunggu(order: Dict[str, Any]) -> bool:
+    """PP-28 (C32) — batas menunggu manajer lewat: rollnya lepas, pesanannya hidup sebagai Pending, sales dan penyetujunya dikabari. Manajer
+    yang memutus lebih dulu (atau orang yang sedang membuka pesanannya) menang: tidak ada yang dilepas. → True bila dilepas."""
+    from services import lepas_reservasi
+    from services.atomic_claim import sedang_dikunci
+    batas = order.get("reservation_expires_at") or ""
+    try:
+        await lepas_reservasi.lepas_semua(order, "Batas menunggu keputusan manajer lewat", lepas_reservasi.SISTEM, batas_tunggu=batas, tunggu=1.0,
+                                          syarat={"reservation_expires_at": batas, "pending_approvals.status": "pending"})
+        return True
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        logger.info("[C32] %s belum dilepas (%s), dicoba putaran berikutnya", order.get("number"), "sedang dikerjakan" if sedang_dikunci(exc) else "sudah berubah")
+        return False
+
+
 async def expire_old_reservations() -> int:
     """Penyapu kedaluwarsa pesanan (job `reservation_expiry`, tiap 30 menit). → jumlah pesanan yang dikedaluwarsakan.
 
@@ -232,6 +249,8 @@ async def expire_old_reservations() -> int:
 
     1. **Masa reservasi lewat** — `EXPIRABLE_SO_STATUSES` dengan `reservation_expires_at` lewat (release di level ROLL,
        KN_15).
+       PP-28 (C32) — yang masih menunggu keputusan manajer ditahan paling lama `sales.tahan_tunggu_putusan_hari`; lewat itu rollnya
+       dilepas dan pesanannya tetap hidup sebagai Pending (tidak kedaluwarsa).
     2. **Batas bayar lewat** (LB-T5, §5.3) — `approved` ber-`pay_hold.due_at` lewat; nasib dari
        `pay_hold_service.nasib_lewat_batas`: masih wajib bayar → rantai yang SAMA (`_kedaluwarsakan`); tidak lagi
        menahan → tahan basi dibuka (`clear_if_paid`); uang tercatat cukup menunggu cocok mutasi bank atau menunggu
@@ -244,6 +263,7 @@ async def expire_old_reservations() -> int:
 
     R13 (Minor-3) — tiap pesanan diproses terpisah: galat satu pesanan dicatat (id + nomor) lalu pesanan berikutnya
     tetap diproses."""
+    from services import masa_tahan
     from services import pay_hold_service as _phs
     from services import payment_report_service as _prs
     cutoff = datetime.now(timezone.utc)
@@ -267,6 +287,10 @@ async def expire_old_reservations() -> int:
         if order["id"] in dilapor:
             await _beri_tahu_lewat_batas(order, "laporan", order.get("reservation_expires_at") or "",
                                          dilapor[order["id"]])
+            return False
+        if masa_tahan.menunggu(order):   # PP-28 (C32) — menunggu keputusan manajer: batasnya sendiri, dan pesanannya tidak gugur
+            if not await masa_tahan.geser_bila_menunggu(order):
+                await _lepas_menunggu(order)
             return False
         # R18-c — prasyarat juga memuat masa reservasi yang dibaca: bila Finance baru saja memutus laporan bayarnya dan
         # masa itu digeser (`pay_hold_service.perpanjang_sesudah_putusan`), klaim gagal dan pesanan dilewati.
@@ -296,7 +320,7 @@ async def expire_old_reservations() -> int:
         if nasib == _phs.NASIB_BUKA:
             await _phs.clear_if_paid(order["id"], why="batas bayar lewat: tidak lagi wajib bayar dulu")
             return False
-        if nasib in (_phs.NASIB_CEK_BANK, _phs.NASIB_TUNGGU_SETOR):   # G1-A — tunggu setoran tunai sales juga hidup
+        if nasib in _phs.NASIB_TETAP_HIDUP:
             await _beri_tahu_lewat_batas(order, nasib, batas)
             return False
         return await _kedaluwarsakan(order, precondition={"status": "approved", "pay_hold.due_at": batas},

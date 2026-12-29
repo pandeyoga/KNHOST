@@ -165,7 +165,8 @@ async def test_pintu_ber_id_toko(klien, uji, jalur):
 
 #: Aksi yang mengubah dokumen: sales lain ditolak SEBELUM aturan bisnis, dan dokumennya tidak berubah.
 AKSI = [
-    ("POST", "/api/sales-orders/{so}/release-reservation", {}, "sales_orders", "so"),
+    ("POST", "/api/sales-orders/{so}/items/semua/release-rolls", {"roll_ids": [], "reason": "uji pagar"}, "sales_orders", "so"),   # PP-28 (A15)
+    ("POST", "/api/sales-orders/{so}/extend-reservation", {"pesan_ulang": True}, "sales_orders", "so"),
     ("POST", "/api/sales-orders/{so}/submit-for-approval", {}, "sales_orders", "so"),
     ("POST", "/api/sales-orders/{so}/repeat-restock", {"items": [{"product_id": "p_g1e", "quantity": 1}]}, "sales_orders", "so"),
     ("PATCH", "/api/customer-feedback/{umpan}", {"status": "closed", "data": {"status": "closed"}}, "customer_feedbacks", "umpan"),

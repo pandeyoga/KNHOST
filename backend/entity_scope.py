@@ -47,6 +47,7 @@ SCOPE_FIELD: Dict[str, Optional[str]] = {
     # G4-A — master ekspedisi dipakai semua PT; satu perjalanan (truk) boleh membawa kiriman beberapa PT sekaligus, jadi PT-nya
     # daftar (`entity_ids`), diperiksa di pintunya (`routers/logistik_rencana.py`).
     "ekspedisi": SHARED,
+    "rekening_terakhir": SHARED,   # PP-14 — rekening pemasok/karyawan yang terakhir berlaku; tidak dibuka lewat rute mana pun
     "perjalanan_kirim": SHARED,
     # FASE R6 — log keamanan lintas entitas (insiden gate & cycle count)
     "rfid_incidents": SHARED,
@@ -325,6 +326,7 @@ SCOPED_COLLECTIONS = {
     "cash_vouchers",
     # G5-B (E7 + VB-4) — uang muka pemasok (UMP) dan pemakaiannya (potongan tagihan, kembali, hangus): uang satu PT.
     "supplier_prepayments", "uang_muka_pemakaian",
+    "uang_keluar_hari",   # PP-14 — jumlah uang keluar per aksi, pemasok, dan hari (batas orang kedua "per pemasok per hari")
     "nota_debit_pemakaian",   # PP-13 — nota debit retur yang memotong tagihan saat dibayar
 }
 # BSK (Barang BS, spec §6.4) — penurunan nilai roll BS: dokumen satu PT (`entity_id` = PT pemilik roll).

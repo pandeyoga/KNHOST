@@ -829,6 +829,9 @@ async def start_count(grn_id: str, expected_version: int, actor: Dict[str, Any],
     if errors:
         raise HTTPException(status_code=400, detail={"code": "NOT_READY", "message": " ".join(errors),
                                                      "errors": errors})
+    from services import mungkin_kembar   # PP-15 (PG-299, 877) — dicatat lewat terima per PO, Barang Masuk Manual, atau order makloon
+    await mungkin_kembar.tanya_surat_jalan(grn["entity_id"], grn.get("partner_id") or "", (grn.get("dn") or {}).get("number") or "", nama=grn.get("partner_name") or "",
+                                           kecuali=[grn_id, *task_ids], di_luar_kedatangan=True)
     key = active_key_of(grn)
     try:
         doc = await cas(grn, ["review"], expected_version,

@@ -29,6 +29,7 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
               "retur_pembelian", "proses_gaji", "uang_muka", "lpj_uang_muka", "pengurang_piutang",
               "lewat_batas_kredit", "klaim_makloon", "nilai_pesanan", "jurnal_manual",
               "bayar_hutang",   # PK-38 (K-17)
+              "uang_keluar_langsung", "setor_pajak", "uang_antar_pt",   # PP-14 — nominal = uang yang keluar
               "ubah_profil_kredit",   # CR-T1 (K-28) — nominal = plafon baru
               "cairkan_uang_muka",   # PK-24 (K-17) — nominal = nilai PD
               "asisten_uang_keluar",   # AG-T5 (K-44) — nominal = nominal kartu (total debit untuk jurnal)
@@ -77,11 +78,13 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
 # bernominal, +2 kunci `kontrol.hapus_bs.min_orang`/`batas_nominal` → 93 kunci `kontrol.*`/pendamping.
 # ADAPTASI P0 — aksi ke-55 `barang_keluar_manual` (posting Barang Keluar Manual; kelompok C, bawaan SATU orang, TANPA
 # nominal; titik pasangnya dibangun tugas posting BKM — sementara `_BELUM_DIPASANG`) → 55 aksi, +1 kunci → 94.
-N_AKSI = 55   # Kas & Bank 4 — ke-46 `pindah_uang_muka_pemasok`; G3-E1, G4-B T2, G4-C, G5-C × 2, G5-B, PLB-T9, BSK-T10, ADP0
+N_AKSI = 58   # Kas & Bank 4 — ke-46 `pindah_uang_muka_pemasok`; G3-E1, G4-B T2, G4-C, G5-C × 2, G5-B, PLB-T9, BSK-T10, ADP0
 # G2-C1 (M7 c) — `selisih_kas` bernominal → kunci ke-77 `kontrol.selisih_kas.batas_nominal` (toleransi Rp 5.000).
-N_KUNCI = 94   # G2-C1 + 2; G2-D batas harian; G3-E1 + 2; G4-B T2 + 2; G4-C + 2 (`kontrol.tagihan_biaya.*`);
+N_KUNCI = 103   # G2-C1 + 2; G2-D batas harian; G3-E1 + 2; G4-B T2 + 2; G4-C + 2 (`kontrol.tagihan_biaya.*`);
 #                G5-C + 4 (`kontrol.pengeluaran_kas_kecil.*`, `kontrol.reimbursement.*`); G5-B + 2
 #                (`kontrol.uang_muka_pemasok_langsung.*`); PLB-T9 + 1; BSK-T10 + 2 (`kontrol.hapus_bs.*`); ADP0 + 1
+# PP-14 — aksi ke-56 s.d. 58 `uang_keluar_langsung`, `setor_pajak`, `uang_antar_pt` (kelompok C, bawaan SATU orang, bernominal, batas 0) → +6 kunci;
+# `kontrol.batas_dihitung`, `kontrol.pengubah_po_dihitung`, dan `kontrol.rekening_baru_hari` → +3 kunci.
 BATAS_KHUSUS = {"pengurang_piutang": (1000000, 1000000000),
                 "kas_keluar_manual": (1000000, 1000000000000),   # Kas & Bank 2 (C6) — batas bawaan Rp 1.000.000
                 "selisih_kas": (5000, 1000000000),   # G2-C1 (M7 c) — toleransi selisih opname Rp 5.000
@@ -273,9 +276,11 @@ async def test_U16b_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_ac
 
 def _lain(e, v):
     if e["type"] == "enum":
-        return "1" if str(v) == "2" else "2"
+        return next(o["value"] for o in e["options"] if o["value"] != str(v))   # PP-14 — pilihan apa pun, tidak hanya "1"/"2"
     if e["type"] == "money":
         return float(v or 0) + 1000000
+    if e["type"] == "int":
+        return int(v or 0) + 5
     if e["type"] == "bool":
         return not bool(v)
     if e["type"] == "list":
@@ -283,7 +288,7 @@ def _lain(e, v):
     raise AssertionError(e["type"])
 
 
-_TAK_SAH = {"enum": "3", "money": -1, "bool": "bukan-bool", "list": "bukan-daftar"}
+_TAK_SAH = {"enum": "3", "int": -1, "money": -1, "bool": "bukan-bool", "list": "bukan-daftar"}
 
 
 async def test_U17_putaran_semua_kunci_kontrol(klien, kepala_admin):

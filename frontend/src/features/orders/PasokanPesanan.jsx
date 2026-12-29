@@ -39,6 +39,9 @@ export default function PasokanPesanan({ order, testId = "order-pasokan" }) {
           {p.ditahan_lot > 0 && (
             <p className="tabular-nums text-kn-text-2">{formatQty(p.ditahan_lot)} {p.unit} ditahan dari lot lain, menunggu persetujuan toko</p>
           )}
+          {p.dilepas > 0 && (   // PP-28 — rollnya baru dilepas orang: stoknya bisa jadi masih ada, jadi tidak disebut "perlu dibeli"
+            <p data-testid={`${testId}-dilepas-${p.product_id}`} className="tabular-nums text-kn-text-2">{formatQty(p.dilepas)} {p.unit} belum ditahan lagi sejak rollnya dilepas</p>
+          )}
           {p.belum_ada_pasokan > 0 && (
             <p data-testid={`${testId}-kosong-${p.product_id}`} className="tabular-nums text-kn-danger-text">
               {formatQty(p.belum_ada_pasokan)} {p.unit} belum ada pasokannya (perlu dibeli, atau dipindah dari PT atau kota lain)

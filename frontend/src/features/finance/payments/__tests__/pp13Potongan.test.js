@@ -135,7 +135,9 @@ test("riwayat pembayaran dan kontrabon menawarkan Tarik potongan", async () => {
   expect(q("vb-payment-p1").textContent).toContain("Dipotong nota debit DN-1");
   const onTarik = jest.fn();
   await mount(<DeductionsSection cb={{ deductions: [{ id: "d1", label: "Nota debit", amount: 400000, applied_at: "x" }, { id: "d2", label: "Denda", amount: 1, applied_at: "" }],
-    deductions_ditarik: [{ id: "d0", label: "Uang muka", amount: 5, ditarik_by: "Ani", ditarik_alasan: "salah" }] }} canTarik onTarik={onTarik} />);
+    deductions_ditarik: [{ id: "d0", label: "Uang muka", amount: 5, ditarik_by: "Ani", ditarik_alasan: "salah" }] }} canTarik onTarik={onTarik}
+    akibatTarik={{ d1: "Bila ditarik, sisanya baru bisa dibayar sesudah kontrabon ini disetujui lagi oleh Manajer." }} />);
+  expect(q("cb-akibat-tarik-d1").textContent).toMatch(/disetujui lagi oleh Manajer/);
   expect(q("cb-tarik-deduction-d2")).toBeNull();
   await click(q("cb-tarik-deduction-d1"));
   expect(onTarik).toHaveBeenCalledWith(expect.objectContaining({ id: "d1" }));

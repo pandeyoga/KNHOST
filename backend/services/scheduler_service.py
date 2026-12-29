@@ -153,6 +153,12 @@ async def _grade_varian_sweep_job():
     return await sapu_ganti_varian_macet()
 
 
+async def _kode_rak_selaras_job():
+    """GUDANG-2 — kode rak di roll yang belum mengikuti susunannya (server mati sesudah kodenya diganti)."""
+    from services.location_service import sapu_kode_rak
+    return await sapu_kode_rak()
+
+
 async def _perkiraan_pesanan_khusus_job() -> Dict[str, Any]:
     """G6-A — tahap pesanan khusus yang lewat tanggalnya."""
     from services.special_order_perkiraan import job_harian
@@ -198,10 +204,11 @@ JOBS: List[Dict[str, Any]] = [
      "link": "operations"},
     # ── FIX-3b (B3a STK-11, B2b ANOM-06 / K-B2b-12) ─────────────────────────
     {"id": "reservation_expiry", "label": "Kedaluwarsa Reservasi Pesanan",
-     "description": "Pesanan yang BELUM disetujui (Dipesan / Menunggu persetujuan) dan masa reservasinya "
-                    "(menurut pengaturan masa reservasi) "
-                    "lewat dibuat Kedaluwarsa; roll yang dicadangkan dilepas kembali ke stok. Pesanan yang sudah "
-                    "disetujui atau menunggu barang (Pending) tidak kedaluwarsa karena masa reservasi; pesanan "
+     "description": "Pesanan yang BELUM diajukan (Dipesan) dan masa reservasinya (menurut pengaturan masa reservasi) "
+                    "lewat dibuat Kedaluwarsa; roll yang dicadangkan dilepas kembali ke stok. Yang masih menunggu "
+                    "keputusan manajer tidak gugur: lewat batas menunggunya hanya rollnya yang dilepas, pesanannya tetap "
+                    "ada sebagai Pending. Pesanan yang sudah disetujui atau menunggu barang (Pending) tidak kedaluwarsa "
+                    "karena masa reservasi; pesanan "
                     "yang wajib bayar dulu kedaluwarsa bila batas bayarnya lewat (uang yang sudah masuk menjadi "
                     "titipan pelanggan). Pesanan dengan laporan bayar yang masih menunggu dicek Finance tidak "
                     "dikedaluwarsakan — Finance diberi tahu; laporan bayar yang tertinggal di pesanan batal/"
@@ -375,6 +382,10 @@ JOBS: List[Dict[str, Any]] = [
                     "belum diperbarui sampai roll itu dibuka lagi. Job ini meneruskan penanda yang lebih tua dari 2 menit "
                     "(sekali jalan, tanpa mencatat dua kali). Job ini TIDAK mengubah grade atau memindah roll lain.",
      "kind": "interval", "interval_minutes": 10, "fn": _grade_varian_sweep_job, "link": "operations"},
+    {"id": "kode_rak_selaras", "label": "Samakan Kode Rak di Roll",
+     "description": "Mengganti kode rak yang berisi ikut mengganti kode yang tercatat di rollnya. Bila server mati di tengahnya, tugas ini meneruskannya, "
+                    "supaya HP, daftar kirim, dan opname menyebut kode yang sama dengan label raknya. Tidak memindah roll dan tidak mengubah stok.",
+     "kind": "interval", "interval_minutes": 10, "fn": _kode_rak_selaras_job, "link": "wms-locations"},
     # ── Sesi 15 — label tertahan ─────────────────────────────────────────
     {"id": "printer_stuck_watch", "label": "Label Tertahan di Printer",
      "description": "Antrean label (QR/RFID) yang menunggu melewati batas menit yang diatur (bawaan 30) di gudang tanpa printer "  # KP-T7
