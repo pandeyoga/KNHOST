@@ -21,6 +21,7 @@ import DetailModal from "./DetailModal";
 import { KEADAAN_STOK } from "./LencanaStok";
 import ErrorNotice from "./ErrorNotice";
 import ResponsiveTable from "./ResponsiveTable";
+import PilihRoll, { gabungPilihRoll } from "./PilihRoll";
 import QtyDual from "./QtyDual";
 import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
@@ -29,11 +30,11 @@ import { anggotaVarian, semuaVersi } from "../utils/variants";
 const STATE_TEXT = Object.fromEntries(Object.entries(KEADAAN_STOK).map(([k, v]) => [k, v.label]));
 /* Angka 0 tidak merah (T-14): kosong di PT atau lokasi ini bukan kesalahan, dan barangnya sering ada di PT lain (angka grup di bawahnya).
    Kata "Habis" baru merah bila seluruh grup memang kosong. */
-const STATE_CLS = { habis: "text-kn-text-2", rendah: "text-kn-warning-text", ada: "text-kn-success-text" };
+const STATE_CLS = { habis: "text-kn-text-2", pilih_roll: "text-kn-text-2", rendah: "text-kn-warning-text", ada: "text-kn-success-text" };
 export const FIGURE_HINTS = {
   local: "Tersedia di cakupan kerja Anda: PT aktif × lokasi kerja (POS: lokasi jualan; gudang: lokasi tugas).",
   global: "Tersedia benar-benar total: semua PT dan semua gudang aktif.",
-  available: "Tersedia = roll siap jual dikurangi panjang dipesan potong, reservasi, tahan QC/karantina, dan cadangan makloon.",
+  available: "Tersedia = roll siap jual dikurangi panjang dipesan potong, reservasi, tahan QC/karantina, dan cadangan makloon. Bisa dipesan tanpa memilih roll; yang mutunya di bawah grade kodenya disebut terpisah.",
 };
 
 /** Satu aturan status angka (dipakai bila server tidak mengirim `state`, mis. hasil penjumlahan varian).
@@ -43,6 +44,9 @@ export function stateOf(qty, lowQty = 100) {
   if (q <= 0.001) return "habis";
   return q < Number(lowQty || 100) ? "rendah" : "ada";
 }
+
+/** `stateOf` bila yang tersisa hanya kain yang dipesan dengan memilih rollnya (PP-17): bukan "Habis". */
+const keadaan = (qty, low, lain) => { const s = stateOf(qty, low); return s === "habis" && lain?.qty > 0 ? "pilih_roll" : s; };
 
 /** Status angka LOKAL/GLOBAL satu baris papan stok (`/inventory/status-board` → `stock_figures`) — satu aturan untuk
  *  chip "Habis di cakupan saya" / "Habis di grup" di desktop & HP (B1 UI-40). `fallbackQty` hanya bila server lama. */
@@ -67,7 +71,9 @@ export function sumFigures(variants = []) {
   }
   for (const k of ["local", "global"]) {
     acc[k].qty = Math.round(acc[k].qty * 100) / 100;
-    acc[k].state = stateOf(acc[k].qty, low);
+    const lain = gabungPilihRoll(withFig.map((m) => m.stock_figures[k]?.pilih_roll));
+    if (lain) acc[k].pilih_roll = lain;
+    acc[k].state = keadaan(acc[k].qty, low, lain);
   }
   return acc;
 }
@@ -88,7 +94,8 @@ export function figuresForGroup(group, { siteStock = null, siteName = "", entity
   if (siteStock) {
     const qty = Math.round(variants.reduce((t, v) => t + Number(siteStock[v.id]?.own_qty || 0), 0) * 100) / 100;
     const rolls = variants.reduce((t, v) => t + Number(siteStock[v.id]?.rolls || 0), 0);
-    local = { qty, rolls, state: stateOf(qty, low) };
+    const lain = gabungPilihRoll(variants.map((v) => siteStock[v.id]?.pilih_roll));
+    local = { qty, rolls, state: keadaan(qty, low, lain), ...(lain ? { pilih_roll: lain } : {}) };
     localLabel = [siteName || "Lokasi ini", entityName].filter(Boolean).join(" · ");
   }
   const global = sum?.global || { qty: Number(group?.totalAvailable || 0), rolls: Number(group?.totalRolls || 0),
@@ -96,6 +103,7 @@ export function figuresForGroup(group, { siteStock = null, siteName = "", entity
   // Lencana kartu: tombol jual hanya mati bila GLOBAL habis (stok PT/lokasi lain tetap bisa dipenuhi Admin Sales).
   let badge = { key: "ada", text: "Tersedia", tone: "success" };
   if (global.state === "habis") badge = { key: "habis", text: "Habis", tone: "danger" };
+  else if ((local || global).state === "pilih_roll") badge = { key: "pilih_roll", text: "Pilih rollnya", tone: "warning" };
   else if (local && local.state === "habis") badge = { key: "lokal_habis", text: "Habis di lokasi ini", tone: "warning" };
   else if (local && local.state === "rendah") badge = { key: "rendah", text: "Stok rendah", tone: "warning" };
   return { local, global, unit, localLabel, badge };
@@ -144,6 +152,8 @@ export default function StockFigures({
       </div>
       <FigureLine kind="local" fig={local} unit={unit} label={localLabel || "Cakupan saya"} big={big} testId={`${testId}-local`} />
       <FigureLine kind="global" fig={global} unit={unit} label={globalLabel} big={big} testId={`${testId}-global`} />
+      {local?.pilih_roll ? <PilihRoll data={local.pilih_roll} satuan={unit} className={big ? "text-fs-14" : "text-fs-12"} testId={`${testId}-pilih-roll`} />
+        : <PilihRoll data={global?.pilih_roll} satuan={unit} awalan="Di grup: " className={big ? "text-fs-14" : "text-fs-12"} testId={`${testId}-pilih-roll`} />}
     </>
   );
   return (
@@ -230,11 +240,13 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
               <div className="rounded-lg bg-kn-action-soft p-3" title={data.definitions?.local}>
                 <p className="flex items-center gap-1 font-semibold text-kn-action"><MapPin size={13} /> LOKAL · {data.scope?.label}</p>
                 <p className="mt-1 text-fs-16 font-bold"><Qty rolls={data.local.rolls} qty={data.local.qty} unit={unit} /></p>
+                <PilihRoll data={data.local.pilih_roll} satuan={unit} testId={`${testId}-pilih-roll`} />
                 <p className="text-fs-12 text-kn-text-2">Stok Fisik <Qty rolls={data.on_hand?.local?.rolls} qty={data.on_hand?.local?.qty} unit={unit} /></p>
               </div>
               <div className="rounded-lg bg-kn-neutral-soft p-3" title={data.definitions?.global}>
                 <p className="flex items-center gap-1 font-semibold"><Globe2 size={13} /> GLOBAL · semua PT & gudang aktif</p>
                 <p className="mt-1 text-fs-16 font-bold"><Qty rolls={data.global.rolls} qty={data.global.qty} unit={unit} /></p>
+                <PilihRoll data={data.global.pilih_roll} satuan={unit} testId={`${testId}-pilih-roll-global`} />
                 <p className="text-fs-12 text-kn-text-2">Stok Fisik <Qty rolls={data.on_hand?.global?.rolls} qty={data.on_hand?.global?.qty} unit={unit} /></p>
               </div>
             </div>
@@ -270,6 +282,7 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
                         {w.reserved_qty + w.committed_qty > 0.004 && <> · Dipesan {formatQty(w.reserved_qty + w.committed_qty)}</>}
                         {w.hold_qty > 0.004 && <> · Ditahan/QC {formatQty(w.hold_qty)}</>}
                         {w.wip_qty > 0.004 && <> · Proses {formatQty(w.wip_qty)}</>}
+                        {w.pilih_roll_qty > 0.004 && <> · Di bawah grade kodenya {formatQty(w.pilih_roll_qty)}</>}
                         {w.makloon_reserved_qty > 0.004 && <> · Cadangan makloon {formatQty(w.makloon_reserved_qty)}</>}
                       </span>
                     </div>

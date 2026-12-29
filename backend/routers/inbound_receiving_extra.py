@@ -123,6 +123,7 @@ async def qc_inspection_queue(request: Request) -> List[Dict[str, Any]]:
         # FE-10 — satuan sumber eksplisit (yard/kg) + rincian per satuan; layar tidak lagi menebak "m".
         qb = await quarantine_breakdown(t["id"], t.get("unit") or "")
         t["quarantine_unit"], t["quarantine_by_unit"], t["quarantine_unit_mixed"] = qb["unit"], qb["by_unit"], qb["mixed"]
+        t["grades"] = qb["grades"]   # PP-17
         t["inspection"] = tahap(spk.get(t["id"]), "md_checked")   # F-14 — SPK terbuka = tempat keputusan
         t["qc_spk"] = tahap(qc4.get(t["id"]), "qc_checked")
         out.append(safe_doc(t))

@@ -176,14 +176,14 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
 
 
 async def jurnal_selisih(source_id: str, entity_id: str, amount_signed: float, label: str, *,
-                         tanpa: bool) -> Dict[str, Any]:
+                         tanpa: bool, tanggal: str = "") -> Dict[str, Any]:
     """Jurnal selisih opname satu baris → `{journal_id, tanpa_jurnal?}` (idempoten per `source_id`: jurnal percobaan
     sebelumnya dikembalikan). `tanpa` = hasil `adaptasi_service.penyesuaian_tanpa_jurnal(PT)`."""
     from services import gl_service as gl
     if tanpa:
         return {"journal_id": None, "tanpa_jurnal": True}
     je = await gl.post_cycle_count_variance(source_id=source_id, entity_id=entity_id, amount_signed=amount_signed,
-                                            label=label)
+                                            label=label, tanggal=tanggal)
     if not je:   # sudah diposting pada percobaan sebelumnya (atau nilainya nol)
         je = await db.journal_entries.find_one({"source_type": "cycle_count_variance", "source_id": source_id,
                                                 "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
@@ -231,7 +231,8 @@ async def apply_line(session: Dict[str, Any], item: Dict[str, Any], diff: float,
     await rebuild_balance(item["product_id"], wh, owner)
     await hak_roll.sesudah_fakta([{"product_id": item["product_id"], "owner_entity_id": owner}])
     adj["unresolved"] = round(adj["requested"] - adj["applied"], 2)
-    adj.update(await jurnal_selisih(ref, owner, adj["value"], label, tanpa=tanpa))
+    from services.opname_aturan import tanggal_hitung
+    adj.update(await jurnal_selisih(ref, owner, adj["value"], label, tanpa=tanpa, tanggal=await tanggal_hitung(item.get("counted_at"), owner)))
     adj["status"] = "applied" if abs(adj["unresolved"]) <= EPS else "exception"
     return adj
 

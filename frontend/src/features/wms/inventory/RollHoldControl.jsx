@@ -1,6 +1,6 @@
 /** RollHoldControl — QC-06: tombol Tahan / Lepas Tahan satu roll + dialog alasan.
  *  PP-06 — dialognya DetailPopup, yang digambar di atas semuanya: tombolnya ada di kolom tabel yang menempel, dan jendela yang digambar di dalam
- *  kolom itu tertutup kepala tabel. Alasan yang sudah diketik tidak hilang tanpa ditanya. Testid `roll-hold-dialog`, `roll-hold-dialog-close`,
+ *  kolom itu tertutup kepala tabel. Alasan yang sudah diketik tidak hilang tanpa ditanya: `dirty`, ditanya jendelanya sekali. Testid `roll-hold-dialog`, `roll-hold-dialog-close`,
  *  `roll-hold-reason-input`, `roll-{mode}-submit` tetap. */
 import { useState } from "react";
 import { PauseCircle, PlayCircle } from "lucide-react";
@@ -9,7 +9,6 @@ import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import JanjiTerdampak from "../../../components/JanjiTerdampak";
 import { apiErrorText } from "../../../utils/apiError";
-import { tanyaBuang } from "../../../utils/penjagaIsian";
 
 export function RollHoldControl({ roll, onChanged, size = "sm" }) {
   const [open, setOpen] = useState(false);
@@ -21,10 +20,7 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
   const isHold = mode === "hold";
   if (!mode) return null;
 
-  const tutup = async () => {
-    if (busy || (text.trim() && !(await tanyaBuang()))) return;
-    setOpen(false); setText("");
-  };
+  const tutup = () => { setOpen(false); setText(""); };
 
   async function submit() {
     setBusy(true); setError("");
@@ -45,8 +41,8 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
       </Button>
       <DetailPopup open={open} onClose={tutup} maxWidth="max-w-md" busy={busy} dirty={Boolean(text.trim())} error={error} onDismissError={() => setError("")}
         testId="roll-hold-dialog" title={`${isHold ? "Tahan roll" : "Lepas tahanan roll"} ${roll.roll_no || ""}`.trim()}
-        footer={<>
-          <Button onClick={tutup} disabled={busy} testId="roll-hold-dialog-cancel">Batal</Button>
+        footer={({ tutup: batal }) => <>
+          <Button onClick={batal} disabled={busy} testId="roll-hold-dialog-cancel">Batal</Button>
           <Button jenis="utama" sibuk={busy} disabled={text.trim().length < minimal} onClick={submit} testId={`roll-${mode}-submit`}>{isHold ? "Tahan roll" : "Lepas tahanan"}</Button>
         </>}>
         <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="roll-hold-dialog-info">

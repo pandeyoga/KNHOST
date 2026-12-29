@@ -78,6 +78,7 @@ export default function RepairOrderDetail({ ro, currentUser, onChanged }) {
       <dl className="grid grid-cols-2 gap-3 text-fs-14 sm:grid-cols-4">
         {angka.map(([l, v, k]) => <div key={l}><dt className="text-fs-13 text-kn-text-2">{l}</dt><dd className="font-semibold">{v}</dd>{k && <dd className="text-fs-13 text-kn-text-2">{k}</dd>}</div>)}
       </dl>
+      {(ro.peringatan_mutu || []).map((p) => <p key={p} className="notice-bar warning" data-testid="repair-peringatan-mutu"><span>{p}</span></p>)}
       <ResponsiveTable testId="repair-lines" rows={ro.lines} rowKey="roll_id" rowTestId={(ln) => `repair-line-${ln.roll_id}`} cardFields={8} columns={[
         { key: "roll_no", header: "Roll", mobile: "subtitle", render: (ln) => <b>{ln.roll_no}</b> },
         { key: "product_name", header: "Barang", mobile: "title", lebar: 200, render: (ln) => <span title={ln.sku}>{ln.product_name || ln.sku}</span> },

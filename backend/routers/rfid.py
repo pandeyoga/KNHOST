@@ -765,7 +765,7 @@ async def post_verify_scan(session_id: str, payload: VerifyScanPayload, request:
     if payload.source == "device":
         raise HTTPException(status_code=400, detail="Scan berlabel device hanya lewat /rfid/ingest (X-Device-Key)")
     await _assert_doc_wh(ctx, "rfid_verify_sessions", session_id, "memindai sesi verifikasi gudang ini")   # FIX-1
-    return await rps.scan_session(session_id, payload.epcs, resolve_scope_ids(ctx, None),
+    return await rps.scan_session(session_id, payload.epcs, resolve_scope_ids(ctx, "all"),   # PP-18 — PT penugasan: sesinya memuat semua PT di gudang itu
                                   ["print_verify", "cycle_count"], payload.source, actor["name"])
 
 
@@ -943,7 +943,10 @@ async def post_cc_start(payload: CycleCountStartPayload, request: Request) -> Di
                                 action="melakukan stock opname RFID di sini")
     from services import location_scope   # FIX-1 (STM-IN-02) — opname RFID hanya di gudang lokasi tugas
     await location_scope.assert_warehouse(actor, payload.warehouse_id, "melakukan stock opname RFID di gudang ini")
-    return await cc.start(payload.warehouse_id, resolve_scope_ids(ctx, None), actor["name"])
+    # PP-18 (PG-324) — satu gudang dihitung sekali, lingkupnya sama dengan alat pindai (`handheld_tasks.cycle_entities`): semua PT penugasan yang memakai
+    # gudang itu, bukan PT yang sedang dipilih di layar
+    wh = await db.warehouses.find_one({"id": payload.warehouse_id}, {"_id": 0}) or {}
+    return await cc.start(payload.warehouse_id, sorted(e for e in resolve_scope_ids(ctx, "all") if whscope.is_usable(wh, e)), actor["name"])
 
 
 @router.post("/rfid/cycle-count/{session_id}/complete")
@@ -952,7 +955,7 @@ async def post_cc_complete(session_id: str, request: Request) -> Dict[str, Any]:
     from services import cycle_count_service as cc
     _ctx = await entity_ctx(request)
     await _assert_doc_wh(_ctx, "rfid_verify_sessions", session_id, "menyelesaikan opname RFID gudang ini")   # FIX-1
-    res = await cc.complete(session_id, actor["name"], resolve_scope_ids(_ctx, None))
+    res = await cc.complete(session_id, actor["name"], resolve_scope_ids(_ctx, "all"))
     await audit(actor["name"], "rfid_cycle_count_completed", "rfid_cycle_count", res["id"],
                 {"cc_number": res["cc_number"], "accuracy": res["accuracy_pct"]})
     return res
@@ -967,7 +970,7 @@ async def get_cc_list(request: Request, warehouse_id: Optional[str] = None, limi
     ctx = await entity_ctx(request)
     from pagination import clamp_limit, window_meta
     lim, sk = clamp_limit(limit, 30, 200), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    wh, scope = await _wh_filter(ctx, warehouse_id), resolve_scope_ids(ctx, None)
+    wh, scope = await _wh_filter(ctx, warehouse_id), resolve_scope_ids(ctx, "all")
     rows = await cc.list_counts(wh, scope, limit=lim, skip=sk)
     return {"count": len(rows), "counts": rows, **window_meta(await cc.count_counts(wh, scope), len(rows), sk, lim)}
 
@@ -978,7 +981,7 @@ async def get_cc_detail(cc_id: str, request: Request) -> Dict[str, Any]:
     from services import cycle_count_service as cc
     _ctx = await entity_ctx(request)
     await _assert_doc_wh(_ctx, "rfid_cycle_counts", cc_id, "membuka hasil opname RFID gudang ini")   # FIX-1
-    return await cc.get_count(cc_id, resolve_scope_ids(_ctx, None))
+    return await cc.get_count(cc_id, resolve_scope_ids(_ctx, "all"))
 
 
 # ─── PREP-F — printer label CP30EN (protokol connector + antrean/tinjauan/ganti tag) ─────────

@@ -83,12 +83,13 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
   const description = selected ? (selected.description || group.description || "").trim() : "";
   // FIX-2 (B3a STK-10) — status stok dari server (ambang K-04 `stock_availability.LOW_STOCK_QTY`), dulu ≤ 40 di sini.
   const srvState = selected?.stock_figures?.global?.state;
-  const availState = srvState ? ({ habis: "habis", rendah: "low", ada: "ready" }[srvState] || "ready")
+  const availState = srvState ? ({ habis: "habis", rendah: "low", ada: "ready", pilih_roll: "pilih" }[srvState] || "ready")
     : (avail <= 0 ? "habis" : "ready");
   // Grup masih punya stok tetapi PT penjual tidak: jangan tulis "Tersedia" di atas angka 0.
-  const diPtLain = availState !== "habis" && stok.sales && stok.sales.tersedia.qty <= 0;
-  const availTone = diPtLain ? "warning" : { habis: "danger", low: "warning", ready: "success" }[availState];
-  const availLabel = diPtLain ? "Ada di PT lain" : { habis: "Habis", low: "Stok rendah", ready: "Tersedia" }[availState];
+  const pilihRoll = Number(stok.sales?.pilih_roll?.rolls) > 0;   // PP-17 — ada kain di bawah grade kodenya milik PT penjual
+  const diPtLain = availState !== "habis" && availState !== "pilih" && stok.sales && stok.sales.tersedia.qty <= 0 && !pilihRoll;
+  const availTone = diPtLain ? "warning" : { habis: "danger", low: "warning", ready: "success", pilih: "warning" }[availState];
+  const availLabel = diPtLain ? "Ada di PT lain" : { habis: "Habis", low: "Stok rendah", ready: "Tersedia", pilih: "Pilih rollnya" }[availState];
   const lineTotal = special ? unitPrice * (Number(qty) || 0) : mergedLineTotal(selected, qty, unitPrice);
   const isSampleKind = orderKind === "sample";
   const sampleable = canSample(selected);
@@ -142,7 +143,9 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               {!sampleable ? "Benang tidak bisa disampel" : avail <= 0 ? "Stok habis" : `Tambah sample (${formatQty(qty)} ${baseUnit})`}
             </Button>
           ) : (
-            <Button jenis="utama" testId="quickview-add-button" disabled={(avail <= 0 && !dariDatang) || blocked} onClick={tambah}>
+            avail <= 0 && !dariDatang && !blocked && pilihRoll && allowRollPick ? (
+              <Button jenis="utama" testId="quickview-pilih-roll" onClick={() => setMode("roll")}>Pilih rollnya</Button>
+            ) : <Button jenis="utama" testId="quickview-add-button" disabled={(avail <= 0 && !dariDatang) || blocked} onClick={tambah}>
               {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual" : avail > 0 ? "Tambah ke keranjang" : !dariDatang ? "Stok habis" : adaSisa ? `Pesan ${formatQty(qty)} ${baseUnit}, sisanya Pending` : "Pesan dari yang akan datang"}
             </Button>
           )}
@@ -226,7 +229,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               <p className="field-label">Cara beli</p>
               <FilterChips className="chips-isian" ariaLabel="Cara beli" value={mode} onChange={setMode} options={[
                 { key: "qty", label: `Per ${baseUnit}`, testId: "quickview-mode-qty" },
-                { key: "roll", label: "Per roll", testId: "quickview-mode-roll", disabled: rollCount <= 0 || blocked },
+                { key: "roll", label: "Per roll", testId: "quickview-mode-roll", disabled: (rollCount <= 0 && !pilihRoll) || blocked },
               ]} />
             </div>
           )}

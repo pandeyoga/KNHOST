@@ -3,7 +3,8 @@
  *   Tersedia            = yang benar-benar bisa dipesan sekarang (aturan yang sama dengan pencadangan pesanan)
  *   Dipesan             = sudah untuk pesanan pelanggan
  *   Akan datang (bebas) = barang datang yang belum terikat pesanan mana pun, dengan perkiraan tanggal
- * Yang ada di gudang = Tersedia + Dipesan + ditahan untuk makloon + belum bisa dipesan; dua yang terakhir ditulis di bawahnya.
+ * Yang ada di gudang = Tersedia + Dipesan + yang mutunya di bawah grade kodenya (dipesan dengan memilih rollnya, PP-17) + ditahan untuk makloon +
+ * belum bisa dipesan; tiga yang terakhir ditulis di bawahnya.
  * Rinciannya per kota dan per kedatangan (nomor dokumen, tanggal). Angka dari `GET /api/stock/figures/{id}` bagian `sales`
  * (`backend/services/stok_sales.py`); layar tidak menghitung stok sendiri. Komputer dan HP memakai komponen ini.
  */
@@ -12,6 +13,7 @@ import { CalendarClock } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import Button from "./Button";
 import ErrorNotice from "./ErrorNotice";
+import PilihRoll from "./PilihRoll";
 import ResponsiveTable from "./ResponsiveTable";
 import { formatDateShort, formatQty, todayWib } from "../utils/formatters";
 import { bagiPasokan, kalimatPasokan, TEKS_TAHAP } from "../utils/pasokan";
@@ -85,7 +87,7 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
   const bagi = bagiPasokan(sales, qty);
   const bisa = Math.round((bagi.stok + bagi.datang) * 100) / 100;
   const lebih = bagi.ptLain + bagi.kurang > 0;
-  const { untuk_makloon: makloon = 0, tidak_bisa_dipesan: tertahan = 0, di_gudang: diGudang = 0 } = sales;
+  const { untuk_makloon: makloon = 0, tidak_bisa_dipesan: tertahan = 0, di_gudang: diGudang = 0, pilih_roll: pilih } = sales;
   return (
     <section data-testid={testId} className={`rounded-lg border border-kn-divider p-3 ${className}`.trim()}>
       <div className="grid grid-cols-3 divide-x divide-kn-divider">
@@ -96,9 +98,11 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
           ket={datang.qty > 0 ? `bebas, ${teksKapan(datang)}` : "yang masih bebas"}
           warna={datang.qty > 0 ? "text-kn-action" : "text-kn-text"} />
       </div>
+      <PilihRoll data={pilih} satuan={unit} className="mt-2 text-fs-13" testId={`${testId}-pilih-roll`} />
       {makloon + tertahan > 0 && (
         <p data-testid={`${testId}-tertahan`} className="mt-2 text-fs-12 text-kn-text-2">
           Di gudang {q(diGudang)}: {[tersedia.qty > 0 && `${q(tersedia.qty)} tersedia`, dipesan.qty > 0 && `${q(dipesan.qty)} dipesan`,
+            pilih?.qty > 0 && `${q(pilih.qty)} dengan memilih rollnya`,
             makloon > 0 && `${q(makloon)} ditahan untuk makloon`,
             tertahan > 0 && `${q(tertahan)} belum bisa dipesan (barang BS, sedang diperiksa, dipindah, atau disisihkan)`].filter(Boolean).join(", ")}.
         </p>
@@ -131,6 +135,7 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
             { key: "nama", header: "Kota", mobile: "title", render: (r) => (r.dipilih ? <b>{r.nama}</b> : r.nama) },
             { key: "tersedia", header: "Tersedia", align: "right", mobile: "amount", render: (r) => q(r.tersedia) },
             { key: "dipesan", header: "Dipesan", align: "right", render: (r) => q(r.dipesan) },
+            ...(pilih?.qty > 0 ? [{ key: "pilih_roll", header: "Pilih rollnya", align: "right", render: (r) => q(r.pilih_roll) }] : []),
             ...(makloon + tertahan > 0 ? [{ key: "tertahan", header: "Tertahan", align: "right", render: (r) => (
               <DuaBaris atas={q((r.untuk_makloon || 0) + (r.tidak_bisa_dipesan || 0))} bawah={r.untuk_makloon > 0 ? `${q(r.untuk_makloon)} untuk makloon` : ""} />) }] : []),
             { key: "akan_datang", header: "Akan datang", align: "right", mobileWrap: true, render: (r) => (

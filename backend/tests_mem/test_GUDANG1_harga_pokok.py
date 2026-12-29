@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import uuid
 from typing import Any, Dict, List
 
 import pytest
@@ -51,7 +52,7 @@ async def _kosong(db, ent: str, pid: str, n: int = 1, *, sisa: float = 50, awal:
     """`n` roll stok awal tanpa harga pokok."""
     ids = [uid("roll") for _ in range(n)]
     await db.inventory_rolls.insert_many([{
-        "id": i, "roll_no": f"R-{i[-6:]}", "product_id": pid, "owner_entity_id": ent, "ownership_type": "internal", "warehouse_id": "wh_uji",
+        "id": i, "roll_no": f"R-{uuid.uuid4().hex[:12]}", "product_id": pid, "owner_entity_id": ent, "ownership_type": "internal", "warehouse_id": "wh_uji",
         "status": "available", "length_initial": awal or sisa, "length_remaining": sisa, "unit": "yard", "grade": "A", "unit_cost": None,
         "base_unit_cost": 0, "cost_missing": True, "acquired": {"via": "initial", "ref_id": "manual"}, "created_at": "2026-01-02T00:00:00+00:00",
         **isi} for i in ids])

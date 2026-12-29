@@ -18,6 +18,7 @@ export default function QcPlanPanel({ taskId, onCoverage, onOpenRolls }) {
   const [min, setMin] = useState("1");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [tanpaHak, setTanpaHak] = useState(false);
 
   const apply = (c) => { setCov(c); onCoverage?.(c); };
   useEffect(() => {
@@ -25,7 +26,11 @@ export default function QcPlanPanel({ taskId, onCoverage, onOpenRolls }) {
       apply(r.data); setMode(r.data.mode || "all");
       if (r.data.sample_pct) setPct(teksBaku(r.data.sample_pct));
       if (r.data.sample_min) setMin(String(r.data.sample_min));
-    }).catch((e) => setErr(apiErrorText(e, "Cara periksa belum bisa dimuat.")));
+    }).catch((e) => {
+      // Yang memutus QC belum tentu boleh membaca cara periksanya. Keputusannya tidak ditahan di layar: server memeriksa sendiri cukup atau belum.
+      if (e?.response?.status === 403) { setTanpaHak(true); onCoverage?.({ met: true }); return; }
+      setErr(apiErrorText(e, "Cara periksa belum bisa dimuat."));
+    });
   }, [taskId]); // eslint-disable-line
 
   const save = async () => {
@@ -39,6 +44,7 @@ export default function QcPlanPanel({ taskId, onCoverage, onOpenRolls }) {
 
   const dirty = cov && (mode !== cov.mode || (mode === "sampling"
     && (Number(pct) !== Number(cov.sample_pct) || Number(min) !== Number(cov.sample_min))));
+  if (tanpaHak) return <p className="text-fs-13 text-kn-text-2" data-testid="qc-plan-tanpa-hak">Cara periksa diatur Admin Gudang. Bila masih ada roll yang wajib diperiksa, keputusan belum tersimpan dan jumlahnya disebutkan.</p>;
   return (
     <Bagian judul="Yang diperiksa" testId="qc-plan-panel" kanan={cov && (
       <span data-testid="qc-plan-met"><StatusBadge tone={cov.met ? "success" : "warning"} label={cov.met ? "Sudah cukup" : "Belum cukup"} /></span>)}>

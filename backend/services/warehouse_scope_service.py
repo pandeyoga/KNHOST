@@ -160,7 +160,7 @@ def _deny_message(warehouse: Dict[str, Any], entity_name: str,
     owners = ", ".join(names.get(i, i) for i in dedicated_ids(warehouse)) or "badan usaha lain"
     return (f"{wh_label(warehouse)} khusus untuk "
             f"{owners}, jadi {entity_name} tidak bisa {action}. Pilih gudang lain, "
-            "atau ubah mode gudang di menu Gudang (Master) bila memang mau dipakai bersama.")
+            "atau ubah mode gudang di menu Data Gudang bila memang mau dipakai bersama.")
 
 
 async def assert_usable(warehouse_id: str, entity_id: Any, *,

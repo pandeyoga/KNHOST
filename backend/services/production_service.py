@@ -268,7 +268,7 @@ async def _available_qty(product_id: str, warehouse_id: str, owner_entity_id: st
     bebas = float(agg[0]["total"]) if agg else 0.0
     if bebas <= 0:
         return 0.0
-    bersama = (await available_by_owner([product_id], [warehouse_id])).get((product_id, owner_entity_id))
+    bersama = (await available_by_owner([product_id], [warehouse_id], semua_mutu=True)).get((product_id, owner_entity_id))
     return _r(min(bebas, bersama["qty"])) if bersama else 0.0   # tidak ada di pintu bersama (mis. gudang nonaktif) = tidak tersedia
 
 

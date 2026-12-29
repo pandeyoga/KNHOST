@@ -151,8 +151,11 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001
         import logging
         logging.getLogger("server").warning("[scheduler] start dilewati: %s", exc)
+    from services.location_service import sapu_kode_rak_saat_menyala
+    _rak_task = _asyncio.create_task(sapu_kode_rak_saat_menyala())   # GUDANG-2 — di latar: data lama puluhan ribu roll tidak menahan server
     yield
     _grade_task.cancel()
+    _rak_task.cancel()
     try:
         from services.scheduler_service import shutdown as sched_shutdown
         sched_shutdown()

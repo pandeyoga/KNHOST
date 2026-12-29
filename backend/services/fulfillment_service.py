@@ -67,11 +67,11 @@ async def build_supply_index(
         prod = supply.setdefault(pid, {})
         ent = prod.setdefault(eid, {
             "available": 0.0, "reserved": 0.0, "on_hand": 0.0, "incoming": 0.0, "atp": 0.0,
-            "makloon_reserved": 0.0, "committed": 0.0, "available_rolls": 0, "warehouses": {},
+            "makloon_reserved": 0.0, "pilih_roll": 0.0, "committed": 0.0, "available_rolls": 0, "warehouses": {},
         })
         wh = ent["warehouses"].setdefault(wid, {
             "available": 0.0, "reserved": 0.0, "on_hand": 0.0, "incoming": 0.0, "atp": 0.0,
-            "committed": 0.0, "available_rolls": 0, "makloon_reserved": 0.0,
+            "committed": 0.0, "available_rolls": 0, "makloon_reserved": 0.0, "pilih_roll": 0.0,
         })
         return ent, wh
 
@@ -92,6 +92,7 @@ async def build_supply_index(
         ent["incoming"] += in_inbound; wh["incoming"] += in_inbound
         ent["makloon_reserved"] = round(ent["makloon_reserved"] + float(b.get("makloon_reserved_qty") or 0), 2)
         wh["makloon_reserved"] = round(wh["makloon_reserved"] + float(b.get("makloon_reserved_qty") or 0), 2)
+        ent["pilih_roll"] += float(b.get("pilih_roll_qty") or 0); wh["pilih_roll"] += float(b.get("pilih_roll_qty") or 0)   # PP-17
         # FIX-2 (STK-9) — dialokasikan/diambil/dikemas dipisah dari "tertahan"; jumlah roll tersedia ikut (roll dulu).
         com = sum(float(b.get(k) or 0) for k in ("committed_qty", "picked_qty", "packed_qty"))
         ent["committed"] += com; wh["committed"] += com
@@ -320,7 +321,7 @@ def _di_gudang(ent: Dict[str, Any], gudang: Set[str]) -> Optional[Dict[str, Any]
     if not whs:
         return None
     jumlah = {k: round(sum(float(w.get(k) or 0) for w in whs.values()), 2)
-              for k in ("available", "reserved", "on_hand", "incoming", "atp", "committed", "makloon_reserved", "pending_demand")}
+              for k in ("available", "reserved", "on_hand", "incoming", "atp", "committed", "makloon_reserved", "pilih_roll", "pending_demand")}
     return {**jumlah, "available_rolls": sum(int(w.get("available_rolls") or 0) for w in whs.values()), "warehouses": whs}
 
 
@@ -382,7 +383,7 @@ async def status_board(
             continue
         by_entity: List[Dict[str, Any]] = []
         totals = {"on_hand": 0.0, "available": 0.0, "reserved": 0.0, "incoming": 0.0, "atp": 0.0,
-                  "committed": 0.0, "makloon_reserved": 0.0, "available_rolls": 0}
+                  "committed": 0.0, "makloon_reserved": 0.0, "pilih_roll": 0.0, "available_rolls": 0}
         pend_total = 0.0
         entities_with_stock = 0
         # Agregat GRUP dihitung SEBELUM penyaringan supaya isyarat lintas-PT tetap ada.
@@ -426,7 +427,7 @@ async def status_board(
                 "on_hand": ent["on_hand"], "available": ent["available"],
                 "reserved": ent["reserved"], "incoming": ent["incoming"], "atp": ent["atp"],
                 "committed": ent.get("committed", 0.0), "makloon_reserved": ent.get("makloon_reserved", 0.0),
-                "available_rolls": ent.get("available_rolls", 0),
+                "available_rolls": ent.get("available_rolls", 0), "pilih_roll": round(ent.get("pilih_roll", 0.0), 2),
                 "pending_demand": round(float(ent.get("pending_demand") or 0), 2),
                 "by_warehouse": by_wh,
             })
@@ -457,8 +458,9 @@ async def status_board(
             "total_pending_demand": round(pend_total, 2),
             "total_committed": round(totals["committed"], 2),
             "total_makloon_reserved": round(totals["makloon_reserved"], 2),
-            "total_hold": round(max(totals["on_hand"] - totals["available"] - totals["reserved"]
-                                    - totals["committed"] - totals["makloon_reserved"], 0.0), 2),
+            "total_pilih_roll": round(totals["pilih_roll"], 2),   # PP-17 — mutunya di bawah grade kodenya
+            "total_hold": round(max(totals["on_hand"] - totals["available"] - totals["reserved"] - totals["committed"]
+                                    - totals["makloon_reserved"] - totals["pilih_roll"], 0.0), 2),
             "entities_with_stock": (entities_with_stock if cross_entity_detail
                                     else group_entities_with_stock),
             # Isyarat "tersedia di entitas lain" TANPA membocorkan angka per gudang: menyala bila di luar PT yang dibuka ada stok yang

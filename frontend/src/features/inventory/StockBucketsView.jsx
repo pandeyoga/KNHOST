@@ -33,6 +33,7 @@ const HOLD_TYPES = [
 // Kantong stok satu barang. `kolom` = tampil di daftar; semuanya tampil di jendela rincian.
 const KANTONG = [
   { key: "available_qty", label: "Tersedia", kolom: true },
+  { key: "pilih_roll_qty", label: "Di bawah grade", kolom: true },   // PP-17 — dipesan dengan memilih rollnya
   { key: "reserved_qty", label: "Dipesan", kolom: true },
   { key: "committed_qty", label: "Dialokasikan", kolom: true },
   { key: "ditahan_qty", label: "Ditahan", kolom: true },
@@ -42,7 +43,7 @@ const KANTONG = [
   { key: "quarantine_qty", label: "Karantina", kolom: true },
   { key: "damaged_qty", label: "Rusak" },
 ];
-const RUMUS = "Siap dijanjikan = tersedia + barang akan datang (sampai 14 hari) dikurangi pesanan yang menunggu stok, dihitung per barang dan "
+const RUMUS = "Tersedia = bisa dipesan tanpa memilih roll. Di bawah grade = mutunya di bawah grade kode barangnya, dipesan dengan memilih rollnya. Siap dijanjikan = tersedia + barang akan datang (sampai 14 hari) dikurangi pesanan yang menunggu stok, dihitung per barang dan "
   + "per PT, sama dengan layar Stok dan ketersediaan. Ditahan = tidak boleh dijual sampai tahanannya dilepas dari kartu rollnya. Diproses = sedang diperbaiki atau dikerjakan.";
 // PP-06 — satu kata "Ditahan" untuk semua roll yang ditahan: dari kartu roll, QC, atau MD Quality, dan yang ditahan dokumen.
 const denganDitahan = (r) => ({ ...r, ditahan_qty: (Number(r?.hold_qty) || 0) + (Number(r?.blocked_qty) || 0) });
@@ -218,6 +219,7 @@ function RincianBarang({ p, entities }) {
           { key: "warehouse_name", header: "Gudang", mobile: "title" },
           { key: "owner_entity_id", header: "Pemilik", mobile: "badge", render: (w) => <EntityBadge entityId={w.owner_entity_id} entities={entities} /> },
           { key: "available_qty", header: "Tersedia", align: "right", render: (w) => <Angka v={w.available_qty} /> },
+          ...(Number(p.totals?.pilih_roll_qty) > 0 ? [{ key: "pilih_roll_qty", header: "Di bawah grade", align: "right", render: (w) => <Angka v={w.pilih_roll_qty} /> }] : []),
           { key: "ditahan_qty", header: "Ditahan", align: "right", render: (w) => <Angka v={w.ditahan_qty} /> },
           { key: "wip_qty", header: "Diproses", align: "right", render: (w) => <Angka v={w.wip_qty} /> },
           { key: "on_hand_qty", header: "Stok fisik", align: "right", render: (w) => <Angka v={w.on_hand_qty} /> },

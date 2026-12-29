@@ -327,6 +327,8 @@ async def reverse(ret: Dict[str, Any], source_roll_ids: Optional[List[str]], act
             hist = list(r.get("acquired_history") or [])
             back_to = snap.pop("status", None) or "delivered"
             snap.pop("updated_at", None)
+            from services.return_identity_service import mutu_dipulihkan
+            riwayat = mutu_dipulihkan(r, snap, actor)
             n = await _rs.transition(
                 r["id"], back_to, from_="quarantine", actor=actor, action="return_receive_reverse",
                 reason=f"karantina retur {ret.get('number', '')} dibalik: {why}",
@@ -334,6 +336,7 @@ async def reverse(ret: Dict[str, Any], source_roll_ids: Optional[List[str]], act
                 extra_filter={f"{KEY}.state": "received"},
                 extra_set={**snap, "acquired_history": hist[:-1] if hist else [], f"{KEY}.state": "reversed",
                            f"{KEY}.reversed_at": now, f"{KEY}.reversed_by": actor, f"{KEY}.reverse_reason": why},
+                push={"grade_history": riwayat} if riwayat else None,
                 unset=["return_restore", "returned_identity", "return_id"], rebuild=False)   # saldo: segs
         else:
             n = (await db.inventory_rolls.delete_one({"id": r["id"], "status": "quarantine",
@@ -388,7 +391,7 @@ async def lanjutkan_tolak(n: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
 
 
 async def finalize(ret: Dict[str, Any], intake: Dict[str, Any], live: Dict[str, Any], template: Dict[str, Any],
-                   hist: Dict[str, Any], actual: float, now: str) -> Optional[Tuple[Dict[str, Any], float, float]]:
+                   hist: Dict[str, Any], actual: float, now: str, riwayat_mutu: Optional[Dict[str, Any]] = None) -> Optional[Tuple[Dict[str, Any], float, float]]:
     """Settle MENILAI roll karantina retur: qty = hasil QC, grade/cacat QC, biaya WAC (template settle), riwayat retur.
     → (dokumen roll, qty, qty saat pindai) atau None bila roll berubah bersamaan (pemanggil memakai jalur lama)."""
     _assert("value", state_of(intake))
@@ -406,7 +409,7 @@ async def finalize(ret: Dict[str, Any], intake: Dict[str, Any], live: Dict[str, 
         upd["inspection"] = {**(upd["inspection"] or {}), "hold": tahanan_mutu}
     res = await db.inventory_rolls.find_one_and_update(
         {"id": intake["id"], "status": {"$in": STATUS_KARANTINA}, **DI_KARANTINA, f"{KEY}.state": "received"},
-        {"$set": upd, "$push": {"return_history": hist}}, projection={"_id": 0}, return_document=True)
+        {"$set": upd, "$push": {"return_history": hist, **({"grade_history": riwayat_mutu} if riwayat_mutu else {})}}, projection={"_id": 0}, return_document=True)
     if not res:
         return None
     return res, actual, float(intake.get("length_remaining") or info.get("qty") or 0)

@@ -130,7 +130,10 @@ async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: 
                                          "origin_ref", "return_id", "journey") if k in template}
         if rr:
             live.update({"defects": rr.get("defects") or [], "inspection": {**(template.get("inspection") or {}), **rr}})
-        live.update({"grade": grade_roll, "length": actual, "length_remaining": actual,
+        from services import grade_service      # PP-17 (PG-970) — mutu hasil QC retur masuk riwayat mutu rollnya, beserta pemeriksanya
+        kolom_mutu, riwayat_mutu = grade_service.tulisan(orig, grade_roll, "qc_inspection", f"QC retur {ret.get('number', '')}",
+                                                         {"name": insp.get("inspected_by") or insp.get("by") or ""})
+        live.update({**kolom_mutu, "length": actual, "length_remaining": actual,
                      "landed_cost_total": round(max(float(template.get("unit_cost") or 0)
                                                     - float(template.get("base_unit_cost") or 0), 0) * actual, 2),
                      "reserved_ref": None, "earmarked_for": None, "committed_to": None,
@@ -140,13 +143,13 @@ async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: 
         live["warehouse_id"] = physical_warehouse(ret, rid) or live.get("warehouse_id")   # LN-081 lokasi scan
         intake = await _intake.find_open(ret["id"], rid)
         if only_intake:   # RQC-T4 — nilai HANYA karantina retur ini (CAS `finalize`); kalah/berubah → tanpa roll cadangan
-            done = (await _intake.finalize(ret, intake, live, template, hist, actual, now)
+            done = (await _intake.finalize(ret, intake, live, template, hist, actual, now, riwayat_mutu)
                     if intake and intake["id"] == only_intake else None)
             if done:
                 out.append(done)
             continue
         if intake:
-            done = await _intake.finalize(ret, intake, live, template, hist, actual, now)
+            done = await _intake.finalize(ret, intake, live, template, hist, actual, now, riwayat_mutu)
             if done:
                 out.append(done)
                 continue
@@ -163,7 +166,7 @@ async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: 
                 extra_set={**{k: v for k, v in live.items() if k not in ("status", "updated_at")},
                            "returned_identity": True, "return_restore": snap,
                            "acquired": {"via": "return", "ref_id": ret["id"], "date": now}},
-                push={"return_history": hist, "acquired_history": orig.get("acquired") or {}},
+                push={"return_history": hist, "acquired_history": orig.get("acquired") or {}, **({"grade_history": riwayat_mutu} if riwayat_mutu else {})},
                 rebuild=False, return_doc=True)
             if upd:
                 out.append((upd, actual, None))
@@ -171,7 +174,8 @@ async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: 
         child = {**template, **live, "id": _new_roll_id(), "unit": orig.get("unit") or template.get("unit"),
                  "length_initial": actual, "parent_roll_id": rid,
                  "root_roll_id": orig.get("root_roll_id") or rid, "rfid_tag_id": None,
-                 "return_history": list(orig.get("return_history") or []) + [hist]}
+                 "return_history": list(orig.get("return_history") or []) + [hist],
+                 "grade_history": [*(orig.get("grade_history") or []), *([riwayat_mutu] if riwayat_mutu else [])]}
         out.append((await _insert_return_child(child, orig.get("roll_no") or ""), actual, None))
     return out
 
@@ -179,6 +183,16 @@ async def restock_identity(ret: Dict[str, Any], item: Dict[str, Any], template: 
 def _new_roll_id() -> str:
     from core_utils import new_id
     return new_id("roll")
+
+
+def mutu_dipulihkan(roll: Dict[str, Any], snap: Dict[str, Any], actor: str = "") -> Optional[Dict[str, Any]]:
+    """PP-17 (PG-970) — retur dibalik: mutu semula ditulis ke `snap` lewat pintu mutu. → baris riwayatnya, None bila mutunya tidak berubah."""
+    if not snap.get("grade"):
+        return None
+    from services import grade_service
+    kolom, riwayat = grade_service.tulisan(roll, snap["grade"], "return_reversed", "Retur dibalik, roll kembali di pelanggan", {"name": actor or "Sistem"})
+    snap.update(kolom)
+    return riwayat
 
 
 async def restore_identity_roll(roll: Dict[str, Any], now: str) -> None:
@@ -193,11 +207,13 @@ async def restore_identity_roll(roll: Dict[str, Any], now: str) -> None:
     from services import roll_state as _rs
     back_to = snap.pop("status", None) or "delivered"
     snap.pop("updated_at", None)
+    riwayat = mutu_dipulihkan(roll, snap)
     await _rs.transition(roll["id"], back_to, from_=roll.get("status") or "quarantine", action="return_restock_reverse",
                          reason="penyelesaian retur dibalik — roll kembali di pelanggan",
                          ref={"type": "sales_return", "id": roll.get("return_id") or ""},
                          extra_filter={"returned_identity": True},
                          extra_set={**snap, "return_history": hist, "returned_from_customer_ids": customers},
+                         push={"grade_history": riwayat} if riwayat else None,
                          unset=["return_restore", "returned_identity", "return_id"], rebuild=False)
     # FIX-6 (D5) — jejak karantina retur ditutup (riwayat tetap ada; roll kembali "di pelanggan").
     await db.inventory_rolls.update_one({"id": roll["id"], "return_intake.state": {"$in": ["received", "valued"]}},

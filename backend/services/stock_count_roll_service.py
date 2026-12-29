@@ -20,6 +20,7 @@ from db import db
 from services import harga_roll
 from services import adaptasi_service
 from services import cycle_count_state as _ccs   # FIX-10 — riwayat status sesi turunan
+from services import opname_aturan as aturan   # PP-18
 from services import isi_opname as isi_op   # PP-05 — tempat menyimpan isinya (sesi besar: satu dokumen per roll)
 from services import roll_adjust_service as _adj   # ADAPTASI P4 — fungsi inti penyesuaian qty roll (satu rumus)
 from services.location_service import flatten_bins
@@ -34,15 +35,15 @@ KIND_LABEL = {
     "matched": "Cocok", "missing": "Tidak ditemukan (hilang)", "wrong_address": "Salah alamat/rak",
     "qty_diff": "Qty fisik berbeda", "tag_damaged": "Tag rusak", "unreadable": "Tag tidak terbaca (input manual)",
     "foreign": "Roll asing (bukan scope)", "unknown": "Kode tidak dikenal", "moved_after_cutoff": "Bergerak setelah snapshot",
-    "delta_in": "Masuk scope setelah snapshot",
+    "delta_in": "Masuk scope setelah snapshot", "tercatat_keluar": "Tercatat sudah keluar dari gudang",
 }
 # OPS-01 (keputusan owner 2026-10-18): hilang → wajib hitung ulang lalu dihapus saat ACC; roll asing gudang
 # yang sama → alamat dipindah ke tempat ditemukan; kode tak dikenal → roll baru saat ACC; penyetuju =
 # inventory.approve_count; belum ada batas nilai kerugian tambahan.
-APPLY_KINDS = {"wrong_address", "qty_diff", "foreign"}
+APPLY_KINDS = {"wrong_address", "qty_diff", "foreign", "tercatat_keluar"}
 ROLL_FIELDS = {"_id": 0, "id": 1, "roll_no": 1, "rfid_epc": 1, "product_id": 1, "owner_entity_id": 1, "warehouse_id": 1,
                "bin_id": 1, "bin_code": 1, "length_remaining": 1, "unit": 1, "status": 1, "unit_cost": 1,
-               "base_unit_cost": 1, "lot": 1, "lot_id": 1}
+               "base_unit_cost": 1, "lot": 1, "lot_id": 1, "repair_open": 1}
 
 
 def scope_bins(wh: Dict[str, Any], node_id: str) -> List[Dict[str, Any]]:
@@ -91,7 +92,7 @@ async def make_snapshot(session: Dict[str, Any], node_id: str, owners: Optional[
     bins = scope_bins(wh, node_id)
     bin_ids = [b["bin_id"] for b in bins]
     q: Dict[str, Any] = {"warehouse_id": session["warehouse_id"], "status": {"$in": PHYSICAL_ROLL_STATUSES},
-                         "length_remaining": {"$gt": 0}}
+                         "length_remaining": {"$gt": 0}, **aturan.TIDAK_DI_BENGKEL}
     if node_id:
         q["bin_id"] = {"$in": bin_ids}
     else:
@@ -112,6 +113,7 @@ async def make_snapshot(session: Dict[str, Any], node_id: str, owners: Optional[
         "node_id": node_id, "node_label": _node_label(bins[0], node_id) if node_id else "Seluruh gudang",
         "bin_ids": bin_ids, "snapshot_at": now_iso(), "owners": owners,
         "unbinned_expected": unbinned, "unbinned_outside_scope": outside,
+        "di_bengkel": await db.inventory_rolls.count_documents({**q, "repair_open": {"$nin": [None, ""]}}),      # PP-18 (PG-313) — tidak dihitung, disebut di layar
         "expected": [{"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "product_id": r.get("product_id"),
                       "owner_entity_id": r.get("owner_entity_id", ""), "bin_id": r.get("bin_id"),
                       "qty": float(r.get("length_remaining") or 0), "unit": r.get("unit", ""), "status": r.get("status")}
@@ -136,13 +138,13 @@ def classify_scan(rc: Dict[str, Any], scan: Dict[str, Any], warehouse_id: str, d
         kinds.append("unreadable")
     if not scan.get("roll_id"):
         return kinds + ["unknown"]
+    if scan.get("live_status") and (scan.get("live_repair") or scan["live_status"] not in PHYSICAL_ROLL_STATUSES):
+        return kinds + ["tercatat_keluar"]      # PP-18 (PG-932) — ketemu di rak, catatannya bilang sudah pergi: dulu tampil seperti roll biasa
     if scan["roll_id"] not in ({e["roll_id"] for e in rc["expected"]} if diharapkan is None else diharapkan):
-        same_place = scan.get("live_warehouse_id") == warehouse_id and scan.get("live_bin_id") == scan.get("bin_id") \
-            and scan.get("live_bin_id") in rc["bin_ids"]
-        if same_place:
-            return kinds + ["delta_in"]
-        kinds.append("foreign")
-    elif scan.get("bin_id") != scan.get("live_bin_id"):
+        same_place = scan.get("live_warehouse_id") == warehouse_id and (
+            not scan.get("bin_id") or (scan.get("live_bin_id") == scan["bin_id"] and scan["live_bin_id"] in rc["bin_ids"]))
+        kinds.append("delta_in" if same_place else "foreign")      # PP-18 (PG-932) — ukuran roll yang baru masuk ikut dibandingkan
+    elif scan.get("bin_id") and scan["bin_id"] != scan.get("live_bin_id"):      # ketemu di luar rak: alamatnya tidak diubah, tidak ada rak tujuannya
         kinds.append("wrong_address")
     if scan.get("measured_qty") is not None and abs(float(scan["measured_qty"]) - float(scan.get("live_qty") or 0)) > EPS:
         kinds.append("qty_diff")
@@ -189,7 +191,7 @@ def _susun(session: Dict[str, Any], rc: Dict[str, Any], scanned: Set[str], left:
         for k in ln["kinds"]:
             counts[k] += 1
     counts["missing"], counts["moved_after_cutoff"] = len(missing), len(moved)
-    return {"enabled": True, "node_id": rc["node_id"], "node_label": rc.get("node_label"), "snapshot_at": rc["snapshot_at"],
+    return {"enabled": True, "node_id": rc["node_id"], "node_label": rc.get("node_label"), "snapshot_at": rc["snapshot_at"], "di_bengkel": rc.get("di_bengkel") or 0,
             "expected_rolls": len(rc["expected"]), "scanned_rolls": len(scanned), "duplicates": rc.get("duplicates", 0),
             "lines": lines, "missing": missing, "moved_after_cutoff": moved, "counts": counts, "labels": KIND_LABEL,
             "policy": ("SOP opname (OPS-01): roll hilang wajib dihitung ulang dulu, baru dihapus dari stok saat disetujui; "
@@ -207,6 +209,11 @@ async def _lengkapi_temuan_lama(lines: List[Dict[str, Any]]) -> None:
     for ln in lama:
         r = rolls.get(ln["adjustment"]["new_roll_id"]) or {}
         ln["adjustment"] = {**ln["adjustment"], "owner_entity_id": r.get("owner_entity_id", ""), "product_id": r.get("product_id")}
+
+
+async def _tanggal(baris: Dict[str, Any], entity_id: str) -> Dict[str, str]:
+    """C17 — `book_date` mutasi dan jurnal selisih satu baris: hari barangnya dihitung."""
+    return {"book_date": await aturan.tanggal_hitung(baris.get("dibuat_at") or baris.get("at"), entity_id)}
 
 
 async def _movement(roll: Dict[str, Any], qty: float, mtype: str, ref: str, extra: Dict[str, Any]) -> None:
@@ -288,12 +295,20 @@ async def _adaptasi(roll: Dict[str, Any]) -> Dict[str, Any]:
     return {"adaptasi": True} if tanpa else {}
 
 
+async def tanggal_jurnal(mutasi: Dict[str, Any], tanggal: Any, entity_id: str) -> str:
+    """Tanggal jurnal selisih yang mutasinya `mutasi` (saringannya). Bulannya keburu ditutup di antara rencana dan jurnalnya → hari ini, dan mutasinya ikut supaya keduanya sama."""
+    kini = await aturan.tanggal_hitung(tanggal, entity_id)
+    if tanggal and kini != tanggal:
+        await db.inventory_movements.update_many({**mutasi, "book_date": tanggal}, {"$set": {"book_date": kini}})
+    return kini
+
+
 async def _journal_op(op: Dict[str, Any]) -> Optional[str]:
     """Jurnal selisih operasi (idempoten per source_id = ref) → id jurnal (yang baru atau yang sudah ada)."""
     from services import gl_service as gl
     ref, roll, jr = op["ref"], op["roll"], op["journal"]
-    je = await gl.post_cycle_count_variance(source_id=ref, entity_id=roll.get("owner_entity_id", ""),
-                                            amount_signed=float(jr["amount_signed"]), label=jr.get("label") or ref)
+    je = await gl.post_cycle_count_variance(source_id=ref, entity_id=roll.get("owner_entity_id", ""), amount_signed=float(jr["amount_signed"]),
+                                            label=jr.get("label") or ref, tanggal=await tanggal_jurnal({"source_document": ref}, jr.get("tanggal"), roll.get("owner_entity_id", "")))
     if not je:   # sudah diposting pada percobaan sebelumnya (atau nilainya nol)
         je = await db.journal_entries.find_one({"source_type": "cycle_count_variance", "source_id": ref,
                                                 "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
@@ -421,6 +436,11 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
         return resumed
     if "foreign" in kinds and not scan.get("live_warehouse_id"):
         return {"status": "exception", "message": "Roll milik badan usaha di luar akses Anda — serahkan ke penyetuju yang berwenang.", "at": now_iso()}
+    utuh = await db.inventory_rolls.find_one({"id": scan["roll_id"]}, {"_id": 0}) or {}
+    if "tercatat_keluar" in kinds and not aturan.di_sini(utuh, session["warehouse_id"]):
+        return {"status": "exception", "message": await aturan.sebab_tercatat_keluar(utuh), "at": now_iso()}
+    if sebab := await aturan.keluar_sesudah_dihitung(utuh, session["warehouse_id"]) if scan.get("live_warehouse_id") == session["warehouse_id"] else "":
+        return {"status": "dilewati", "message": sebab, "at": now_iso(), "by": actor}      # PP-18 (PG-916) — dulu minta dihitung lagi, tanpa akhir
     cas = {"id": scan["roll_id"], "length_remaining": scan["live_qty"], "bin_id": scan["live_bin_id"],
            "status": {"$in": PHYSICAL_ROLL_STATUSES}}
     roll = await db.inventory_rolls.find_one(cas, {**ROLL_FIELDS, "active_movement": 1, "length_reserved": 1,
@@ -434,11 +454,14 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
         block = await _relocation_block(roll, scan["bin_id"])
         if block:
             return {"status": "exception", "message": block, "at": now_iso()}
-    if "qty_diff" in kinds and _adj.rencana(roll, scan["measured_qty"], scan["live_qty"])["upd"].get("status"):   # PP-06 — terhitung habis
-        if sebab := await _dipegang(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}) or roll):
+    if "qty_diff" in kinds:
+        habis = bool(_adj.rencana(roll, scan["measured_qty"], scan["live_qty"])["upd"].get("status"))   # PP-06 — terhitung habis
+        if sebab := (await _dipegang(utuh) if habis else "") or await aturan.sebab_ukuran_tertahan(utuh, float(scan["measured_qty"])):
+            await aturan.kabari_sales(utuh, float(scan["measured_qty"]), session)      # PP-18 (PG-312, 915)
             return {"status": "exception", "message": sebab, "at": now_iso()}
     roll = {k: v for k, v in roll.items() if k in ROLL_FIELDS}
     upd: Dict[str, Any] = {"updated_at": now_iso()}
+    tgl = await _tanggal(scan, roll.get("owner_entity_id") or "")
     out: Dict[str, Any] = {"status": "applied", "at": now_iso(), "by": actor}
     movements: List[Dict[str, Any]] = []
     if "wrong_address" in kinds:
@@ -447,7 +470,7 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
         upd.update({"bin_id": scan["bin_id"], "bin_code": (b or {}).get("code", "")})
         out["relocated"] = {"from": roll.get("bin_id"), "to": scan["bin_id"]}
         movements.append({"qty": 0.0, "type": "cycle_count_relocation",
-                          "extra": {"from_bin_id": roll.get("bin_id"), "to_bin_id": scan["bin_id"]}})
+                          "extra": {"from_bin_id": roll.get("bin_id"), "to_bin_id": scan["bin_id"], **tgl}})
     diff, qty = 0.0, None
     if "qty_diff" in kinds:
         # ADAPTASI P4 — rumus satu sumber (`roll_adjust_service.rencana`): selisih bertanda, qty baru, habis → consumed
@@ -459,10 +482,10 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
     journal = None
     if abs(diff) > EPS:
         cost = float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
-        out.update({"qty_diff": diff, "value": round(diff * cost, 2), "journal_id": None})
+        out.update({"qty_diff": diff, "value": round(diff * cost, 2), "journal_id": None, "tanggal": tgl["book_date"]})
         tanpa = await _adaptasi(roll)
-        movements.append({"qty": diff, "type": "cycle_count_adjustment", "extra": tanpa})
-        journal = None if tanpa else {"amount_signed": round(diff * cost, 2),
+        movements.append({"qty": diff, "type": "cycle_count_adjustment", "extra": {**tanpa, **tgl}})
+        journal = None if tanpa else {"amount_signed": round(diff * cost, 2), "tanggal": tgl["book_date"],
                                       "label": f"Opname {session.get('name', session['id'])} · {roll.get('roll_no')}"}
         out.update({"tanpa_jurnal": True} if tanpa else {})
     hasil = await _apply_op(session, key, {"length_remaining": scan["live_qty"], "bin_id": scan["live_bin_id"]}, upd,
@@ -509,9 +532,14 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
            "length_remaining": e["qty"], "status": {"$in": PHYSICAL_ROLL_STATUSES}}
     roll = await db.inventory_rolls.find_one(cas, {"_id": 0})
     if not roll:
+        kini = await db.inventory_rolls.find_one({"id": e["roll_id"]}, {"_id": 0}) or {}
+        if sebab := await aturan.keluar_sesudah_dihitung(kini, session["warehouse_id"]):      # PP-18 — sudah dikirim, atau dihapus opname lain: tidak ada yang perlu dicari
+            return {"status": "dilewati", "message": sebab, "at": now_iso()}
         return {"status": "recount", "message": "Roll berubah sejak snapshot — tidak dihapus, hitung ulang.", "at": now_iso()}
     if sebab := await _dipegang(roll):
+        await aturan.kabari_sales(roll, None, session)      # PP-18 — salesnya tahu rollnya tidak ketemu
         return {"status": "exception", "message": sebab, "at": now_iso()}
+    tgl = await _tanggal(e.get("recount") or {}, roll.get("owner_entity_id") or "")
     status_roll = roll["status"]
     roll = {k: v for k, v in roll.items() if k in ROLL_FIELDS}
     plan = _adj.rencana(roll, 0.0, e["qty"])   # ADAPTASI P4 — rumus satu sumber: qty → 0 = consumed, nilai × HPP
@@ -522,11 +550,11 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
     op = {"ref": ref, "roll": roll, "rebuild": True, "status_roll": status_roll,
           "qty": {"new": 0.0, "expected": float(e["qty"]), "type": "cycle_count_write_off"} if plan["changed"] else None,
           "movements": [{"qty": -float(e["qty"]), "type": "cycle_count_write_off",
-                         "extra": {"qty_rolls": -1, **tanpa}}],
-          "journal": {"amount_signed": value,
+                         "extra": {"qty_rolls": -1, **tanpa, **tgl}}],
+          "journal": {"amount_signed": value, "tanggal": tgl["book_date"],
                       "label": f"Opname {session.get('name', session['id'])} · {label} {roll.get('roll_no')}"}
           if post_journal and not tanpa else None,
-          "result": {"status": "applied", "written_off": e["qty"], "value": value, "journal_id": None,
+          "result": {"status": "applied", "written_off": e["qty"], "value": value, "journal_id": None, "tanggal": tgl["book_date"],
                      **({"tanpa_jurnal": True} if tanpa else {}), "at": now_iso(), "by": actor}}
     hasil = await _apply_op(session, key, {"warehouse_id": session["warehouse_id"], "bin_id": e["bin_id"],
                                            "length_remaining": e["qty"]}, upd, op, "Roll berubah bersamaan — tidak dihapus.")
@@ -549,29 +577,32 @@ async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec:
     # mengembalikan roll yang SAMA, bukan membuat roll kedua; jurnal idempoten per source_id.
     rid = id_roll_temuan(session, scan)
     lama = scan.get("adjustment") or {}   # G3-A — percobaan sebelumnya terhenti: pakai rencana yang sama
+    mutasi = await db.inventory_movements.find_one({"roll_id": rid}, {"_id": 0, "adaptasi": 1, "book_date": 1})
     if lama.get("status") == PROSES and await db.inventory_rolls.find_one({"id": rid}, {"_id": 1}):
         spec, cost, basis, tanpa = lama["spec"], float(lama["unit_cost"]), lama["cost_basis"], bool(lama["tanpa_jurnal"])
     else:
         cost, basis = await scs.surplus_unit_cost(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"])
         # G1-I — mutasi roll itu sudah ada (percobaan sebelumnya) → keputusan berjurnalnya dibaca dari tandanya
-        mutasi = await db.inventory_movements.find_one({"roll_id": rid}, {"_id": 0, "adaptasi": 1})
         tanpa = bool(mutasi.get("adaptasi")) if mutasi is not None else \
             await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
     qty = float(spec.get("qty") or scan.get("measured_qty") or 0)
     if cost <= 0 and not zero_cost_reason:
         return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
+    from services.book_date import tanggal_buku
+    # Percobaan yang terhenti meninggalkan mutasinya: tanggalnya dipakai lagi, jadi mutasi dan jurnalnya pindah bersama bila bulannya keburu ditutup
+    tgl = (mutasi or {}).get("book_date") or (await _tanggal(scan, spec["owner_entity_id"]))["book_date"]
     await isi_op.sesuaikan_pindai(session, scan, {"status": PROSES, "spec": spec, "unit_cost": cost, "cost_basis": basis,
                                                   "tanpa_jurnal": tanpa, "at": now_iso(), "by": actor})
     roll = await create_inbound_roll(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"], round(qty, 2),
-                                     roll_id=rid, bin_id=scan["bin_id"], acquired_via="cycle_count_found", ref_id=session["id"],
+                                     roll_id=rid, bin_id=scan["bin_id"] or None, acquired_via="cycle_count_found", ref_id=session["id"],
                                      created_by=actor, unit_cost=cost, lot=f"OPN-{session['id'][-8:].upper()}",
-                                     movement_meta={"adaptasi": True} if tanpa else None,
+                                     movement_meta={**({"adaptasi": True} if tanpa else {}), **({"tanggal": tgl} if tgl != tanggal_buku() else {})} or None,
                                      lot_source="adjustment", lot_source_ref={"type": "cycle_count_found", "session_id": session["id"], "code": scan["code"]})
     await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"opname_found_code": scan["code"]}})
     src = f"{session['id']}:found:{scan['id']}"
     jurnal = await scs.jurnal_selisih(src, spec["owner_entity_id"], round(qty * cost, 2),
                                       f"Opname {session.get('name', session['id'])} · ditemukan {scan['code']}",
-                                      tanpa=tanpa)
+                                      tanpa=tanpa, tanggal=await tanggal_jurnal({"roll_id": roll["id"]}, tgl, spec["owner_entity_id"]))
     return {"status": "applied", "new_roll_id": roll["id"], "new_roll_no": roll.get("roll_no"), "qty": qty, "unit_cost": cost,
             "product_id": spec["product_id"], "owner_entity_id": spec["owner_entity_id"],
             "cost_basis": basis, "value": round(qty * cost, 2), **jurnal, "at": now_iso(), "by": actor}

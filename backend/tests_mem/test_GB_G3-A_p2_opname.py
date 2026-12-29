@@ -6,9 +6,10 @@ from __future__ import annotations
 import pytest
 
 from core_utils import now_iso
+from pembantu_opname_lama import persetujuan_lama, sesi_barang  # noqa: F401 — fixture
 from pembantu import pt_uji
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("persetujuan_lama")]
 
 KSC, KANDA, CST = "ent_ksc", "ent_kanda", "ent_uji_gop2"
 PTS = (KSC, KANDA, CST)
@@ -65,13 +66,8 @@ async def _ok(r):
 
 
 async def _sesi_barang(klien, h, prod: str, fisik: dict) -> str:
-    sid = (await _ok(await klien.post("/api/cycle-count/sessions", headers=h, json={"warehouse_id": WH, "name": "Opname dua"})))["id"]
-    baris = (await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/items", headers=h, json={"product_id": prod})))["items_added"]
-    for b in baris:
-        await _ok(await klien.patch(f"/api/cycle-count/sessions/{sid}/items/{b['id']}", headers=h,
-                                    json={"actual_qty": fisik[b["owner_entity_id"]]}))
-    await _ok(await klien.post(f"/api/cycle-count/sessions/{sid}/submit", headers=h, json={}))
-    return sid
+    """Opname per barang dari sebelum cara itu ditutup (PP-18, A03): yang diuji di sini penerusannya."""
+    return await sesi_barang(klien, h, WH, prod, fisik)
 
 
 async def _sesi_roll(klien, h, barang: dict, ukur: dict, hilang=(), kirim: bool = True, rak: dict | None = None) -> str:

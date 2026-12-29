@@ -105,7 +105,7 @@ TEXT_BIG = {"text-[16px]", "text-[17px]", "text-[18px]", "text-[20px]", "text-ba
 #: G-UI-07 keras — layar daftar WMS-RFID (matriks B3b lampiran B) yang wajib punya tombol Unduh baku.
 WMS_LISTS = (
     "features/wms/grn/GoodsReceiptsView.jsx", "features/wms/InboundScanInterface.jsx", "features/wms/QCInspection.jsx",
-    "features/inspections/InspectionsView.jsx", "features/wms/LocationPutawayView.jsx",
+    "features/inspections/InspectionsView.jsx", "features/wms/location/IsiBin.jsx",
     "features/wms/PutawayOrdersPanel.jsx", "features/wms/warehouses/WarehouseMasterView.jsx",
     "features/wms/TransferManagement.jsx", "features/inventory/CycleCount.jsx",
     "features/inventory/registration/InitialRegistration.jsx",

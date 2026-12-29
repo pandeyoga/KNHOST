@@ -11,6 +11,7 @@ import uuid
 
 import pytest
 
+from pembantu_opname_lama import persetujuan_lama  # noqa: F401 — fixture
 from core_utils import now_iso
 from services import config_resolver as resolver
 
@@ -60,7 +61,7 @@ async def test_transfer_gudang(klien, db, orang):
                      orang, {"approved_by": "x"})
 
 
-async def test_stok_opname(klien, db, orang):
+async def test_stok_opname(klien, db, orang, persetujuan_lama):  # noqa: F811 — PP-18 (A03): penerusan opname lama per barang tetap wajib dua orang
     s = {"id": _id("ccs"), "number": "CC-KFT6", "entity_id": "ent_ksc", "status": "submitted", "warehouse_id": "",
          "items": [], "discrepancies": [], "submitted_by": orang["mgr"]["name"],
          "submitted_by_id": orang["mgr"]["id"], "created_at": now_iso()}

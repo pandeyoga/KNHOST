@@ -13,7 +13,7 @@ di-rebuild dari rolls sehingga invarian `on_hand == Σ bucket` & `balance == Σ 
 tetap utuh. TIDAK pernah $inc balance langsung.
 """
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from db import db
 from services import harga_roll
 from services import pintu_status
@@ -40,22 +40,28 @@ async def quarantine_qty_for_task(task_id: str) -> float:
 
 async def quarantine_breakdown(task_id: str, task_unit: str = "") -> Dict[str, Any]:
     """FE-10 — qty karantina per SATUAN SUMBER roll (yard/kg). Tidak ada konversi: kg dan yard tidak
-    pernah dijumlahkan. `unit` = satuan tunggal tugas; kosong bila roll karantina bersatuan campuran."""
+    pernah dijumlahkan. `unit` = satuan tunggal tugas; kosong bila roll karantina bersatuan campuran.
+    `grades` (PP-17) = [{grade, rolls}] hasil hitungan petugas, yang diikuti bila keputusan QC tidak memilih grade."""
     by_unit: Dict[str, float] = {}
+    grades: Dict[str, int] = {}
     for r in await get_quarantine_rolls(task_id):
+        g = r.get("grade") or "A"
+        grades[g] = grades.get(g, 0) + 1
         u = (r.get("unit") or task_unit or "").strip()
         by_unit[u] = round(by_unit.get(u, 0.0) + float(r.get("length_remaining", 0) or 0), 2)
     units = [u for u in by_unit if u]
     single = units[0] if len(by_unit) == 1 and units else ""
-    return {"by_unit": by_unit, "unit": single or ("" if by_unit else task_unit), "mixed": len(by_unit) > 1}
+    return {"by_unit": by_unit, "unit": single or ("" if by_unit else task_unit), "mixed": len(by_unit) > 1,
+            "grades": [{"grade": g, "rolls": n} for g, n in sorted(grades.items())]}
 
 
 async def _consume_quarantine(
     qrolls: List[Dict[str, Any]], qty: float, target_status: str,
     owner: str, ref: Dict[str, Any], mov_type: str, extra_set: Optional[Dict[str, Any]] = None, op: str = "",
-    grades: Optional[Dict[str, str]] = None,
+    mutu: Optional[Callable[[Dict[str, Any]], Tuple[Dict[str, Any], Optional[Dict[str, Any]]]]] = None,
 ) -> Dict[str, Any]:
-    """Pindahkan `qty` dari roll quarantine (in-place list) → `target_status`.
+    """Pindahkan `qty` dari roll quarantine (in-place list) → `target_status`. `mutu(roll)` (PP-17) = kolom dan riwayat mutunya
+    (`grade_service.tulisan`), ditulis bersama statusnya.
     Split roll bila parsial. Catat movement. Return {moved_qty, rolls:[...]}.
 
     G7-T (KB-12) — `op` = id tetap keputusan ini: roll yang sudah dipindahkannya (proses mati di tengah) bertanda `qc_op`,
@@ -101,8 +107,8 @@ async def _consume_quarantine(
         set_doc = {"status": target_status, "updated_at": now_iso()}
         if extra_set:
             set_doc.update(extra_set)
-        if (grades or {}).get(roll["id"]):
-            set_doc.update({"grade": grades[roll["id"]], "qc_grade": grades[roll["id"]]})
+        kolom_mutu, riwayat_mutu = mutu(roll) if mutu else ({}, None)
+        set_doc.update({**kolom_mutu, **({"qc_grade": kolom_mutu["grade"]} if kolom_mutu else {})})
 
         def tanda(rid: str, panjang: float) -> Dict[str, Any]:
             return {"qc_op": {"id": op, "roll": rid, "len": panjang, "product_id": roll["product_id"]}} if op else {}
@@ -112,7 +118,7 @@ async def _consume_quarantine(
                 roll["id"], target_status, from_="quarantine", reason=f"keputusan QC ({mov_type})",
                 action=mov_type, ref={"type": ref.get("type"), "id": ref.get("id"), "no": ref.get("doc", "")},
                 extra_set={**{k: v for k, v in set_doc.items() if k not in ("status", "updated_at")}, **tanda(roll["id"], rlen)},
-                rebuild=False)
+                push={"grade_history": riwayat_mutu} if riwayat_mutu else None, rebuild=False)
             if not ok:
                 raise ValueError(f"Roll {roll.get('roll_no') or roll['id']} tidak lagi berstatus karantina "
                                  "(berubah bersamaan) — muat ulang lalu ulangi keputusan QC.")
@@ -128,7 +134,7 @@ async def _consume_quarantine(
                 "length_remaining": round(take, 2),
                 "is_remnant": False,
                 "created_at": now_iso(), "updated_at": now_iso(),
-                **set_doc,
+                **set_doc, **({"grade_history": [*(roll.get("grade_history") or []), riwayat_mutu]} if riwayat_mutu else {}),
             })
             child.update(tanda(child["id"], take))
 
@@ -307,7 +313,7 @@ async def set_qc_plan(task: Dict[str, Any], mode: str, sample_pct: float, sample
 async def process_qc_decision(
     task: Dict[str, Any], accept_qty: float, reject_qty: float,
     reject_disposition: str, reason: str, actor: Dict[str, Any],
-    accept_grade: str = "A", defects: Optional[List[str]] = None,
+    accept_grade: str = "", defects: Optional[List[str]] = None,
     roll_order: Optional[List[str]] = None, roll_grades: Optional[Dict[str, str]] = None,
     reject_held_roll_ids: Optional[List[str]] = None,
     return_remedy: str = "", return_remedy_reason: str = "",
@@ -315,7 +321,8 @@ async def process_qc_decision(
     """Proses keputusan QC untuk 1 inbound task. Lihat docstring modul.
 
     P0-4 — `accept_grade` & `defects` ditanam ke roll yang lolos (available)
-    sebagai grade aktual hasil inspeksi tekstil.
+    sebagai grade aktual hasil inspeksi tekstil. PP-17 (PG-1023) — kosong = tiap roll tetap memakai grade yang dihitung saat datang (dulu dianggap A,
+    jadi roll yang dihitung B diam-diam menjadi A).
     F-14 (keputusan SPK) — `roll_order`: roll yang diterima didahulukan sehingga terima/tolak mengenai roll
     yang tepat (konsumsi karantina berurutan); `roll_grades`: grade per roll hasil 4-point menggantikan
     `accept_grade` untuk roll itu.
@@ -344,7 +351,7 @@ async def process_qc_decision(
 
     # Fase A · PS-09/D-01 — grade hasil inspeksi WAJIB nilai enum resmi (A|A1|A2|B|BS).
     from services import grade_service
-    accept_grade = grade_service.normalize_or_raise(accept_grade or "A", "Grade diterima")
+    accept_grade = grade_service.normalize_or_raise(accept_grade, "Grade diterima") if (accept_grade or "").strip() else ""
 
     # QC-06 + FIX-3a (D3) — roll yang DITAHAN tidak ikut keputusan (tetap ditahan), kecuali yang sengaja ditolak.
     from services.roll_hold_service import held_rolls_for_task
@@ -412,14 +419,19 @@ async def process_qc_decision(
         "purchase_return": None,
     }
 
-    # Snapshot grade sebelum konsumsi (untuk riwayat before → after, PS-09).
-    _grade_before = {r["id"]: (r.get("grade") or "") for r in qrolls if r.get("id")}
-
     # BSK-T5 (spec §7.3) — tugas ber-PO yang menerima grade BS (grade terima / per roll): bawaan diklaim ke pemasok;
     # terima sebagai BS butuh `bs.approve` + alasan (403 `BS_PO_PERLU_PERSETUJUAN` / 400), sebelum tulisan apa pun.
     from services import bs_po
+    diterima = []
+    mutu_terima, sisa = {}, accept_qty      # PP-17 — grade akhir roll yang diterima, urutannya sama dengan `_consume_quarantine`
+    for r in qrolls:
+        if sisa <= 0.01:
+            break
+        mutu_terima[r["id"]] = (roll_grades or {}).get(r["id"]) or accept_grade or r.get("grade") or "A"
+        diterima.append(r)
+        sisa -= float(r.get("length_remaining") or 0)
     bs_po_terima = await bs_po.gerbang_qc(task, accept_qty=accept_qty, accept_grade=accept_grade,
-                                          roll_grades=roll_grades, alasan=reason, actor=actor)
+                                          roll_grades=mutu_terima, alasan=reason, actor=actor, rolls=diterima)
     # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll karantina dikonsumsi/retur/balance. G7-T (KB-12) — kunci
     # menyimpan seluruh keputusannya supaya yang mati di tengah diteruskan, bukan diulang dari nol.
     lk = await _saga.claim("wms_tasks", task_id, "qc_decision", actor=actor.get("name", ""),
@@ -429,7 +441,7 @@ async def process_qc_decision(
                                "reason": reason, "accept_grade": accept_grade, "defects": list(defects or []),
                                "urutan": [r["id"] for r in qrolls], "roll_grades": roll_grades or {}, "remedy": remedy,
                                "coverage": coverage, "tahan_ditolak": [r["id"] for r in held_reject_docs],
-                               "tahan_tetap": [h.get("roll_no") or h["id"] for h in held_keep], "grade_awal": _grade_before,
+                               "tahan_tetap": [h.get("roll_no") or h["id"] for h in held_keep],
                                "doc_ref": doc_ref, "owner": owner, "hasil": result, "bs_po_terima": bool(bs_po_terima),
                                "pelaku": {k: actor.get(k) for k in ("id", "name", "role")}})
     return await _jalankan_qc(lk)
@@ -476,7 +488,7 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
         await lanjutkan_belah(f"pret_{n['op']}")
         urutan = {rid: i for i, rid in enumerate(n["urutan"])}
         qrolls = sorted(await get_quarantine_rolls(task_id), key=lambda r: urutan.get(r["id"], len(urutan)))
-        result, set_fields = await _apply_qc_decision(task, po, owner, qrolls, n["grade_awal"], n["accept_qty"], n["reject_qty"],
+        result, set_fields = await _apply_qc_decision(task, po, owner, qrolls, n["accept_qty"], n["reject_qty"],
                                                       n["reject_disposition"], reason, actor, n["accept_grade"], n["defects"], result,
                                                       doc_ref, roll_grades=n["roll_grades"], remedy=n["remedy"], op=n["op"])
     except Exception as e:
@@ -563,7 +575,7 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
-async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty, reject_qty,
+async def _apply_qc_decision(task, po, owner, qrolls, accept_qty, reject_qty,
                              reject_disposition, reason, actor, accept_grade, defects, result, doc_ref,
                              roll_grades=None, remedy=None, op=""):
     from services import grade_service
@@ -573,38 +585,21 @@ async def _apply_qc_decision(task, po, owner, qrolls, _grade_before, accept_qty,
 
     # 1) ACCEPT → available
     if accept_qty > 0.01:
+        def mutu(r: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+            """F-14 — grade per roll dari SPK (4-point) bila ada; PS-09 — riwayatnya ditulis bersama statusnya."""
+            return grade_service.tulisan(r, (roll_grades or {}).get(r["id"]) or accept_grade or r.get("grade") or "A", "qc_inspection",
+                                         f"Keputusan QC {doc_ref}: diterima {accept_qty:g}", actor, {"lot": r.get("lot", "")})
         acc = await _consume_quarantine(
             qrolls, accept_qty, "available", owner,
             {"type": "qc_inspection", "id": task_id, "doc": doc_ref},
             mov_type="qc_accept",
             extra_set={"qc_task_id": None, "qc_passed_at": now_iso(),
-                       "grade": accept_grade, "qc_grade": accept_grade,
                        "grade_source": "qc_inspection", "grade_updated_at": now_iso(),
                        "defects": list(defects or [])},
-            op=f"{op}_terima" if op else "", grades=roll_grades)
+            op=f"{op}_terima" if op else "", mutu=mutu)
         result["accepted_qty"] = acc["moved_qty"]
         result["accept_grade"] = accept_grade
         result.setdefault("roll_ids", []).extend(r["roll_id"] for r in acc.get("rolls", []) if r.get("roll_id"))
-        # PS-09 — jejak perubahan grade per roll yang lolos QC (before → after).
-        for _r in acc.get("rolls", []) or []:
-            _rid = _r.get("roll_id") or ""
-            # F-14 — grade per roll dari SPK (4-point) bila ada; roll anak hasil belah mewarisi grade induknya.
-            _g = (roll_grades or {}).get(_rid) or (roll_grades or {}).get(_r.get("parent_roll_id") or "") or accept_grade
-            kini = await db.inventory_rolls.find_one({"id": _rid}, {"_id": 0, "grade_history": {"$slice": -1}}) or {}
-            if op and any(h.get("grade_after") == _g and h.get("source") == "qc_inspection" and doc_ref in str(h.get("reason") or "")
-                          for h in kini.get("grade_history") or []):
-                continue   # G7-T — riwayatnya sudah tercatat sebelum prosesnya mati
-            if _rid and _g != accept_grade:
-                await db.inventory_rolls.update_one({"id": _rid}, {"$set": {"grade": _g, "qc_grade": _g}})
-            _before = _grade_before.get(_rid, "")
-            if not _rid or _before == _g:
-                continue
-            await db.inventory_rolls.update_one(
-                {"id": _rid},
-                {"$push": {"grade_history": grade_service.history_entry(
-                    _before, _g, "qc_inspection",
-                    f"Keputusan QC {doc_ref}: diterima {acc['moved_qty']}",
-                    actor, {"lot": _r.get("lot", "")})}})
         # BSK (spec §7.2/§7.3) — roll yang diterima dengan grade akhir BS → nilai diturunkan (mode kait, sesudah grade
         # terima tersimpan; tidak pernah menggagalkan keputusan QC). Gerbang izin BS dari PO: Task BSK-T5.
         from services import bs_regrade

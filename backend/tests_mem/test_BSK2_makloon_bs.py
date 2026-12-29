@@ -155,7 +155,7 @@ async def test_BSK2_U4_grade_bs_dihormati(klien, kepala_admin, db, rantai):
     mko = await _spk(klien, kepala_admin, d, output=pid)
     s = await _terima(db, mko, [("B", 4_000), ("BS", 1_000)])
     b, bs = await _rolls(db, s["lots"])
-    assert (b["grade"], b["unit_cost"]) == ("A", 11_250.0)   # baris B tertimpa master (perilaku lama, R14)
+    assert (b["grade"], b["unit_cost"]) == ("B", 11_250.0)   # PP-17 (PG-1023) — dulu baris B diam-diam tersimpan A
     assert _nol_makloon(bs, mko), bs                          # baris BS tersimpan BS walau master A
     assert s["bs_nilai_nol"] == {"roll_ids": [bs["id"]], "panjang": 1_000.0}
 

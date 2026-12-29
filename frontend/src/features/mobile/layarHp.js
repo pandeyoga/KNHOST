@@ -22,7 +22,7 @@ export const LAYAR_HP = [
   { id: "tugas", app: G, view: "todo-tasks", judul: "Tugas saya", kelompok: "kerja", hitung: "tugas" },
   { id: "absen", app: G, view: "hr-my-profile", judul: "Absen dan profil", kelompok: "kerja" },
   { id: "surat-jalan", app: G, view: "goods-receipts", judul: "Kedatangan barang", kelompok: "gudang", hitung: "kedatangan" },
-  { id: "rak", app: G, view: "wms-locations", judul: "Penempatan rak", kelompok: "gudang", hitung: "rak" },
+  { id: "rak", app: G, view: "wms-locations", judul: "Lokasi Rak", kelompok: "gudang", hitung: "rak" },
   { id: "transfer", app: G, view: "operations", tab: "transfer", judul: "Transfer gudang", kelompok: "gudang", hitung: "transfer" },
   { id: "opname", app: G, view: "operations", tab: "opname", judul: "Stock opname", kelompok: "gudang", hitung: "opname" },
   { id: "pengiriman", app: G, view: "logistics", judul: "Pengiriman", kelompok: "gudang", hitung: "pengiriman" },

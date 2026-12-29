@@ -195,10 +195,12 @@ async def order_preview(order: Dict[str, Any]) -> Dict[str, Any]:
     if pids:
         # FIX-2 (B3a SSOT-4) — Tersedia PT pesanan menurut definisi tunggal (`stock_figures`, makloon dikurangi).
         from services.stock_figures import available_by_owner
-        ent = order.get("entity_id") or ""
-        for (pid, owner), v in (await available_by_owner(pids, untuk_pesanan=True)).items():
-            if owner == ent:
-                stok[pid] = round(stok.get(pid, 0.0) + float(v["qty"]), 4)
+        from services.fulfillment_decision_service import produk_bs
+        ent, bs = order.get("entity_id") or "", produk_bs(order, pids)
+        for ids, semua in (([p for p in pids if p not in bs], False), (sorted(bs), True)):   # baris BS justru memakai roll BS
+            for (pid, owner), v in (await available_by_owner(ids, untuk_pesanan=True, semua_mutu=semua) if ids else {}).items():
+                if owner == ent:
+                    stok[pid] = round(stok.get(pid, 0.0) + float(v["qty"]), 4)
 
     rows = []
     for it in items:

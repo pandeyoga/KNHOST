@@ -55,6 +55,14 @@ const PERKIRAAN = {
   total: { stok: 470.4, di_mitra: 192, po: 0, semua: 662.4 }, hpp: { semua: { hpp_rata: "••••" } },
 };
 
+const KEBUTUHAN = {
+  ready: true, produk: { product_id: "prd_v", name: "Jadi Lurik", satuan: "yard" }, asal: { jenis: "rute", nama: "Benang sampai jadi" },
+  bahan: { product_id: "prd_g", name: "Greige Lurik", satuan: "yard", butuh: 1062.92, ada: 500, kurang: 562.92 },
+  rantai: [{ jenis: "barang", product_id: "prd_v", name: "Jadi Lurik", tahap: "Jadi", butuh: 1000, ada: 0, satuan: "yard" },
+    { jenis: "proses", tahap: "Celup", mitra: "Pencelup Jaya", susut_pct: 4, sumber_susut: "kontrak KSC/SCT-1" },
+    { jenis: "barang", product_id: "prd_g", name: "Greige Lurik", tahap: "Greige", butuh: 1062.92, ada: 500, satuan: "yard" }],
+};
+
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 async function flush(n = 10) { for (let i = 0; i < n; i += 1) await act(async () => {}); }
 let roots = [];
@@ -70,7 +78,7 @@ const pengguna = (perms) => ({ id: "u1", role: "manager", permissions: perms });
 
 beforeEach(() => {
   mockGet.mockImplementation((url) => Promise.resolve({
-    data: url.includes("/makloon-hasil/aturan") ? ATURAN : (url.includes("/makloon-perkiraan") ? PERKIRAAN : []) }));
+    data: url.includes("/makloon-hasil/aturan") ? ATURAN : url.includes("/makloon-perkiraan/kebutuhan") ? KEBUTUHAN : (url.includes("/makloon-perkiraan") ? PERKIRAAN : []) }));
   mockPost.mockImplementation(() => Promise.resolve({ data: {} }));
   mockAskReason.mockImplementation(() => Promise.resolve("salah ketik angka"));
 });
@@ -113,9 +121,12 @@ test("Aturan Hasil: Semua PT → tombol + Aturan mati", async () => {
   expect(q("yield-rules-add").disabled).toBe(true);
 });
 
+// GUDANG-2 (T-37): rinciannya dibuka dari alat hitung; isinya sama dengan layar lama.
 test("Perkiraan Hasil Jadi: tiga sumber terpisah, ringkasan, HPP tersamar tampil Rp ••••", async () => {
   await mount(<MakloonEstimateView currentUser={pengguna({ makloon_estimate: ["view"] })} selectedEntity="ent_ksc" />);
   await act(async () => { q("estimate-product").click(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+  await act(async () => { q("hitung-rinci").click(); });
   await flush();
   expect(mockGet).toHaveBeenCalledWith("/api/makloon-perkiraan", { params: { product_id: "prd_v" } });
   expect(q("estimate-stok-jadi-0").textContent).toBe("470,4 yard");

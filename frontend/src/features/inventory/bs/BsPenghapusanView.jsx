@@ -13,6 +13,7 @@ import { Check, Trash2, X } from "lucide-react";
 import usePagedList from "../../../hooks/usePagedList";
 import FilterSelect from "../../../components/FilterSelect";
 import ListToolbar from "../../../components/ListToolbar";
+import StatusBadge from "../../../components/StatusBadge";
 import FormModal from "../../../components/FormModal";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -41,7 +42,7 @@ export const hapusCsvKolom = (lihatNilai) => [
   { header: "Alasan", key: "alasan" },
 ];
 
-export default function BsPenghapusanView({ aksi, entityId = "", perms = {}, refreshKey = 0, awal = null, fokus = null }) {
+export default function BsPenghapusanView({ entityId = "", perms = {}, refreshKey = 0, awal = null, fokus = null }) {
   const lihatNilai = can(perms, "costing", "view");
   const bolehSetuju = can(perms, "bs", "approve");
   const [status, setStatus] = useState(awal?.status || "");
@@ -103,11 +104,11 @@ export default function BsPenghapusanView({ aksi, entityId = "", perms = {}, ref
   const kolom = [
     { key: "number", header: "Nomor", mobile: "title", render: (r) => (
       <button type="button" className="link-button font-bold" onClick={() => buka(r.id)} data-testid={`bs-hapus-buka-${r.id}`}>{r.number}</button>) },
-    { key: "tanggal", header: "Tanggal", render: tanggalDok },
+    { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: tanggalDok },
     { key: "pt", header: "PT", render: (r) => r.pt || "—" },
     { key: "jumlah", header: "Barang (jumlah)", align: "right", priority: 1, render: (r) => r.jumlah_barang ?? 0 },
     ...(lihatNilai ? [{ key: "nilai", header: "Total nilai", align: "right", priority: 1, render: (r) => formatCurrency(r.total_nilai) }] : []),
-    { key: "status", header: "Status", render: (r) => HAPUS_STATUS_LABEL[r.status] || r.status },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge tone={{ menunggu: "warning", disetujui: "success", ditolak: "danger" }[r.status] || "neutral"} label={HAPUS_STATUS_LABEL[r.status] || r.status} /> },
     { key: "oleh", header: "Diajukan oleh", render: (r) => r.diajukan_oleh?.name || "—" },
     { key: "putus", header: "Diputus oleh", render: (r) => r.diputus_oleh?.name || "—" },
     { key: "alasan", header: "Alasan", render: (r) => <span className="line-clamp-2">{r.alasan || "—"}</span> },
@@ -118,7 +119,7 @@ export default function BsPenghapusanView({ aksi, entityId = "", perms = {}, ref
     <section className="grid gap-3" data-testid="bs-hapus-list">
       {fokusGalat && <ErrorNotice message={fokusGalat} onDismiss={() => setFokusGalat("")} testId="bs-hapus-fokus-galat" />}
       {galat && !detail && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="bs-hapus-galat" />}
-      <ListToolbar testId="bs-hapus-bilah" actions={aksi} count={paged.loading && !paged.items.length ? "" : `${formatQty(paged.total ?? paged.items.length)} pengajuan`}>
+      <ListToolbar testId="bs-hapus-bilah" count={paged.loading && !paged.items.length ? "" : `${formatQty(paged.total ?? paged.items.length)} pengajuan`}>
         <FilterSelect testId="bs-hapus-status" ariaLabel="Status pengajuan hapus" value={status} onChange={(k) => setStatus(k || "")}
           options={[{ key: "", label: "Semua status" }, ...HAPUS_STATUS_OPSI.filter((o) => o.key)]} />
         <SaringanPt />

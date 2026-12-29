@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
+import JendelaPortal from "@/components/JendelaPortal";
 import { hasilAksi } from "@/utils/tutupBilaBerhasil";
 
 /**
@@ -137,6 +138,7 @@ export default function ConfirmModal({
   }
 
   return (
+    <JendelaPortal>
     <div className="modal-overlay kn-sheet-overlay" style={{ zIndex: z }} data-testid={testId} data-konfirmasi="" {...overlayDismiss(busy ? undefined : onCancel)}>
       <div className="kn-modal-card kn-sheet flex max-h-[calc(100dvh-2rem)] w-full max-w-[440px] flex-col" role="dialog" aria-modal="true" aria-label={title}>
         <div className="kn-modal-head shrink-0"><p className="kn-modal-title">{title}</p></div>
@@ -240,5 +242,6 @@ export default function ConfirmModal({
         </div></div>
       </div>
     </div>
+    </JendelaPortal>
   );
 }

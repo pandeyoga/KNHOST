@@ -449,6 +449,7 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
     # izin pengguna hanya angka + identitas (tanpa supplier/PO/faktur/reservasi/HPP).
     from services import stock_figures as _sf
     from services.roll_service import PHYSICAL_ROLL_STATUSES
+    from services.stok_pilih_roll import terpisah
     _segs = await _sf.segments([product_id])
     _idx = _sf.segment_index(_segs)
     balances_raw = await db.inventory_balances.find({"product_id": product_id}, {"_id": 0}).to_list(None)
@@ -488,7 +489,7 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
     async for g in db.inventory_rolls.aggregate([
             {"$match": {"product_id": product_id, "length_remaining": {"$gt": 0}}},
             {"$group": {"_id": {"o": "$owner_entity_id", "w": "$warehouse_id", "l": "$lot", "s": "$status",
-                                "am": {"$gt": ["$active_movement.id", None]},
+                                "am": {"$gt": ["$active_movement.id", None]}, "g": "$grade",
                                 "ih": {"$eq": ["$inspection.hold.held", True]}},
                         "len": {"$sum": "$length_remaining"},
                         "lres": {"$sum": {"$min": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}},
@@ -497,7 +498,7 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
                             "input": {"$filter": {"input": {"$ifNull": ["$length_reservations", []]}, "as": "x",
                                                   "cond": {"$eq": ["$$x.ref.type", "makloon"]}}},
                             "as": "x", "in": "$$x.qty"}}}},
-                        "n": {"$sum": 1}, "grade": {"$first": "$grade"}}}]):
+                        "n": {"$sum": 1}}}]):
         k = g["_id"]
         if k.get("w") not in counted:
             continue
@@ -505,9 +506,9 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
         cell = matrix.setdefault((k.get("o"), k.get("w"), k.get("l")), {
             "owner_entity_id": k.get("o"), "owner_entity_name": _ent_name(k.get("o")),
             "warehouse_id": k.get("w"), "warehouse_name": wh.get("name", ""),
-            "warehouse_city": wh.get("city", ""), "lot": k.get("l"), "grade": g.get("grade"),
+            "warehouse_city": wh.get("city", ""), "lot": k.get("l"), "grade": k.get("g"),
             "available_qty": 0.0, "available_rolls": 0, "reserved_qty": 0.0, "committed_qty": 0.0,
-            "hold_qty": 0.0, "makloon_reserved_qty": 0.0, "on_hand_qty": 0.0, "roll_count": 0,
+            "hold_qty": 0.0, "makloon_reserved_qty": 0.0, "pilih_roll_qty": 0.0, "on_hand_qty": 0.0, "roll_count": 0,
         })
         length, status = float(g["len"] or 0), k.get("s")
         if status == "available":
@@ -516,10 +517,11 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
             else:
                 free = length - float(g.get("lres") or 0)
                 lmk = min(float(g.get("lmk") or 0), float(g.get("lres") or 0))
-                cell["available_qty"] += free
+                lain = terpisah(product.get("grade"), k.get("g"))   # PP-17 — mutunya di bawah grade kodenya: disebut terpisah
+                cell["pilih_roll_qty" if lain else "available_qty"] += free
                 cell["reserved_qty"] += float(g.get("lres") or 0) - lmk   # panjang dipesan potong
                 cell["makloon_reserved_qty"] += lmk                         # FIX-9 — terkunci makloon di roll
-                cell["available_rolls"] += int(g["n"] or 0) if free > 0.001 else 0
+                cell["available_rolls"] += int(g["n"] or 0) if free > 0.001 and not lain else 0
         elif status == "reserved":
             cell["reserved_qty"] += length
         elif status in ("committed", "picked", "packed"):
@@ -540,18 +542,17 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
     # FIX-9 — hanya sisa BELUM terkunci (bagian terkunci sudah di sel lot rollnya lewat `lmk`).
     for s_ in _segs:
         left = float(s_.get("makloon_reserved_qty") or 0) - float(s_.get("makloon_locked_qty") or 0)
-        cells = sorted([c for (o, w, _l), c in matrix.items() if o == s_["owner_entity_id"] and w == s_["warehouse_id"]],
-                       key=lambda c: -c["available_qty"])
-        for c in cells:
-            cut = min(left, max(c["available_qty"], 0.0))
-            c["available_qty"] -= cut
+        sel = [c for (o, w, _l), c in matrix.items() if o == s_["owner_entity_id"] and w == s_["warehouse_id"]]
+        for c, dari in [(c, k) for k in ("available_qty", "pilih_roll_qty") for c in sorted(sel, key=lambda c: -c[k])]:
+            cut = min(left, max(c[dari], 0.0))
+            c[dari] -= cut
             c["makloon_reserved_qty"] += cut
             left -= cut
             if left <= 0.001:
                 break
     matrix_list = []
     for cell in matrix.values():
-        for k in ("available_qty", "reserved_qty", "committed_qty", "hold_qty", "makloon_reserved_qty", "on_hand_qty"):
+        for k in ("available_qty", "reserved_qty", "committed_qty", "hold_qty", "makloon_reserved_qty", "pilih_roll_qty", "on_hand_qty"):
             cell[k] = round(max(cell[k], 0.0), 2)
         matrix_list.append(cell)
     matrix_list.sort(key=lambda c: (c["owner_entity_name"], c["warehouse_name"], c["lot"] or ""))

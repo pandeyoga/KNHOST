@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { ChevronRight, ScanLine } from "lucide-react";
 import Button from "../../../components/Button";
 import EntityBadge from "../../../components/EntityBadge";
+import { gabungPilihRoll, kalimatPilihRoll } from "../../../components/PilihRoll";
 import SearchInput from "../../../components/SearchInput";
 import { formatQty } from "../../../utils/formatters";
 import { rollStatusLabel } from "../../wms/inventory/inventoryConstants";
@@ -17,8 +18,8 @@ function Barang({ barang, buka, onTutup }) {
   const per = useMemo(() => {
     const peta = new Map();
     saldo.baris.filter((b) => Number(b.on_hand_qty) > 0).forEach((b) => {
-      const g = peta.get(b.warehouse_id) || { id: b.warehouse_id, nama: b.warehouse_name || "Gudang", ada: 0, bisa: 0, roll: 0, pt: [] };
-      g.ada += Number(b.on_hand_qty) || 0; g.bisa += Number(b.available_qty) || 0; g.roll += Number(b.on_hand_roll_count ?? b.roll_count) || 0; g.pt.push(b);
+      const g = peta.get(b.warehouse_id) || { id: b.warehouse_id, nama: b.warehouse_name || "Gudang", ada: 0, bisa: 0, roll: 0, lain: [], pt: [] };
+      g.ada += Number(b.on_hand_qty) || 0; g.bisa += Number(b.available_qty) || 0; g.lain.push(b.pilih_roll); g.roll += Number(b.on_hand_roll_count ?? b.roll_count) || 0; g.pt.push(b);
       peta.set(b.warehouse_id, g);
     });
     return [...peta.values()].sort((a, b) => b.ada - a.ada);
@@ -46,7 +47,7 @@ function Barang({ barang, buka, onTutup }) {
         <div className="space-y-2">
           {per.map((g) => (
             <KartuKerja key={g.id} testId={`hp-stok-gudang-${g.id}`} judul={g.nama} onBuka={() => setGudang(g)} lencana={<b className="tabular-nums kn-hp-info">{formatQty(g.ada)} {satuan}</b>}
-              keterangan={[`${g.roll} roll. Bisa dijual ${formatQty(g.bisa)} ${satuan}`]}>
+              keterangan={[`${g.roll} roll. Bisa dijual ${formatQty(g.bisa)} ${satuan}`, kalimatPilihRoll(gabungPilihRoll(g.lain), satuan)].filter(Boolean)}>
               {g.pt.length > 1 ? g.pt.map((b) => <span key={b.id} className="mt-1 flex items-center justify-between gap-2"><EntityBadge entityId={b.owner_entity_id} /><span className="tabular-nums kn-hp-support">{formatQty(b.on_hand_qty)} {satuan}</span></span>)
                 : <EntityBadge entityId={g.pt[0].owner_entity_id} />}
             </KartuKerja>))}
