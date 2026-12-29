@@ -88,6 +88,8 @@ lama yang lebih kecil: `docker compose -f docker-compose.dev.yml exec backend py
 > (`can't open file '/app/backend/C:/Program Files/Git/app/...'`). Jalankan
 > `export MSYS_NO_PATHCONV=1` sekali per terminal, atau pakai PowerShell.
 
+**Mencoba alur kirim** (sales sampai barang diterima toko): satu perintah persiapan dan panduannya ada di `docs/panduan/COBA_ALUR_KIRIM.md`.
+
 ## Perintah harian
 
 | Tujuan | Perintah |
