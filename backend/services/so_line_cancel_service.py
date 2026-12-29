@@ -55,12 +55,13 @@ async def check(order: Dict[str, Any], od_item_id: str) -> Dict[str, Any]:
     line = line_of(order, od_item_id)
     if not line:
         raise SoLineError(f"Baris SO {number} untuk item ini tidak ditemukan.")
-    pid = line.get("product_id")
-    if sum(1 for i in order.get("items") or [] if i.get("product_id") == pid) > 1:
-        raise SoLineError("Produk yang sama ada di lebih dari satu baris SO — reservasinya tidak bisa dipisah "
-                          "otomatis. Minta Admin Sales menyesuaikan SO.")
+    pid, milik = line.get("product_id"), _alokasi_baris(order, line)
+    if milik is None:
+        raise SoLineError(f"Barang ini ada di dua baris pesanan {number}, dan pembagian rollnya belum tercatat per baris (pesanan lama). "
+                          f"Kirim dulu yang jadi, lalu hentikan sisanya lewat Tutup sisa di pesanan penjualan {number}.")
     # G1-H — sudah terkirim sebagian → Tutup sisa di pesanan penjualan (dulu disuruh retur, sementara Tutup sisa menunjuk ke sini).
-    tugas = await db.wms_tasks.find({"order_id": order["id"], "product_id": pid, "flow_type": "outbound", "status": {"$ne": "cancelled"}},
+    satu = {} if milik is SEMUA else {"allocation_id": {"$in": [a["id"] for a in milik]}}   # PP-27 — barang kembar: tugas barisnya saja
+    tugas = await db.wms_tasks.find({"order_id": order["id"], "product_id": pid, "flow_type": "outbound", "status": {"$ne": "cancelled"}, **satu},
                                     {"_id": 0, "shipped_qty": 1, "saga_lock.action": 1}).to_list(200)
     dikirim = round(sum(float(t.get("shipped_qty") or 0) for t in tugas), 2)
     dipesan = round(float(line.get("base_quantity", line.get("quantity", 0)) or 0), 2)
@@ -70,10 +71,28 @@ async def check(order: Dict[str, Any], od_item_id: str) -> Dict[str, Any]:
             raise SoLineError("Barang ini sudah terkirim semua, jadi tidak bisa dibatalkan. Barang yang dikembalikan pelanggan dicatat lewat retur.")
         raise SoLineError(f"Barang ini sudah terkirim {angka(dikirim)} dari {angka(dipesan)} {satuan}. Hentikan sisanya lewat tombol Tutup sisa "
                           f"di pesanan penjualan {number}, bukan batal item.")
+    roll = {} if milik is SEMUA else {"id": {"$in": [e.get("roll_id") for a in milik for e in a.get("rolls") or []]}}
     if any(t.get("saga_lock") for t in tugas) or await db.inventory_rolls.find_one(
-            {"reserved_ref.id": order["id"], "product_id": pid, "status": {"$nin": [*RELEASABLE_HELD_STATUSES, "available"]}}, {"_id": 1}):
+            {**roll, "reserved_ref.id": order["id"], "product_id": pid, "status": {"$nin": [*RELEASABLE_HELD_STATUSES, "available"]}}, {"_id": 1}):
         raise SoLineError("Barang ini sedang dikirim dari gudang. Tunggu sampai pengirimannya selesai, lalu muat ulang.")
     return line
+
+
+#: `_alokasi_baris` untuk barang yang hanya ada di satu baris: seluruh barang itu milik barisnya
+SEMUA: List[Dict[str, Any]] = []
+
+
+def _alokasi_baris(order: Dict[str, Any], line: Dict[str, Any]) -> Any:
+    """PP-27 (PG-007) — `SEMUA`, atau alokasi milik baris ini bila barangnya ada di beberapa baris (None = belum tercatat per baris)."""
+    from services import baris_pesanan
+    if not baris_pesanan.kembar(order, line.get("product_id")):
+        return SEMUA
+    return baris_pesanan.dibatalkan(order, _id_baris(order, line))
+
+
+def _id_baris(order: Dict[str, Any], line: Dict[str, Any]) -> str:
+    from services.rencana_kirim import kunci_baris
+    return next(lid for lid, it in kunci_baris(order.get("items") or []) if it is line)
 
 
 async def _dipegang(order_id: str, pid: str) -> List[List[Any]]:
@@ -103,7 +122,9 @@ async def _batalkan_baris(order: Dict[str, Any], od_item_id: str, reason: str, a
         return {**entry, **({"credit_note": _ringkas(cn)} if cn else {})}
     issued, issued_why = await is_issued(order)   # dibaca SEBELUM baris keluar (dasar nota kredit)
     from services.shipment_service import picked_roll_ids
-    rolls = await _dipegang(order["id"], line["product_id"])
+    rolls, milik = await _dipegang(order["id"], line["product_id"]), _alokasi_baris(order, line)
+    if milik is not SEMUA:   # PP-27 — barang yang sama di dua baris: hanya roll barisnya
+        rolls = [[e.get("roll_id"), round(float(e.get("length") or 0), 2), a.get("warehouse_id"), order.get("entity_id")] for a in milik for e in a.get("rolls") or []]
     diambil = {rid for t in await db.wms_tasks.find({"order_id": order["id"], "product_id": line["product_id"], "flow_type": "outbound"},
                                                     {"_id": 0, "scan_log": 1}).to_list(200) for rid in picked_roll_ids(t)}
     # G7-T — semua yang tidak bisa dibaca lagi sesudah barisnya keluar ditulis sebagai niat bersama klaimnya.
@@ -114,6 +135,8 @@ async def _batalkan_baris(order: Dict[str, Any], od_item_id: str, reason: str, a
             "baris": {k: line.get(k) for k in ("product_id", "sku", "product_name", "quantity", "unit", "price", "line_total",
                                                "subtotal")},
             "dari": {k: order.get(k) for k in ("status", "grand_total", "ppn_amount")},
+            **({} if milik is SEMUA else {"baris_id": _id_baris(order, line), "alokasi": [a["id"] for a in milik],
+                                          "hanya": [e.get("reservation_id") if e.get("pending_cut") else e.get("roll_id") for a in milik for e in a.get("rolls") or []]}),
             "roll": rolls, "diambil": sorted(diambil & {r[0] for r in rolls})})
     try:
         return await _jalankan(kunci, actor)
@@ -175,10 +198,12 @@ async def _keluarkan(order: Dict[str, Any], n: Dict[str, Any], who: str) -> None
     from services import outbound_task_state as ots
     pid, reason, stamp, oid = n["baris"]["product_id"], n["reason"], n["waktu"], order["id"]
     sebab = "Baris SO dibatalkan (item Pesanan Khusus batal)"
-    await ots.cancel_for_order(oid, who, sebab, pid)
-    ditutup = await db.wms_tasks.count_documents({"order_id": oid, "product_id": pid, "status": "cancelled", "cancel_reason": sebab})
+    lid, alokasi = n.get("baris_id") or "", n.get("alokasi")   # PP-27 — terisi hanya untuk barang yang ada di beberapa baris
+    await ots.cancel_for_order(oid, who, sebab, pid, alokasi)
+    ditutup = await db.wms_tasks.count_documents({"order_id": oid, "product_id": pid, "status": "cancelled", "cancel_reason": sebab,
+                                                  **({"allocation_id": {"$in": alokasi}} if lid else {})})
     await release_order_rolls(oid, return_to_rack_ids=n.get("diambil") or [], why=f"{sebab} oleh {who}: {reason}", product_id=pid,
-                              kunci=stamp)
+                              kunci=stamp, hanya=n["hanya"] if lid else None)
     await dilepas_dari(oid, stamp)   # diteruskan: rollnya mungkin sudah lepas sebelum saldonya sempat dihitung
     rest = [i for i in order.get("items") or [] if i.get("special_order_item_id") != n["item"]]
     priced = await config_service.compute_order_pricing(
@@ -187,14 +212,18 @@ async def _keluarkan(order: Dict[str, Any], n: Dict[str, Any], who: str) -> None
         tax_override=(order.get("tax_override") or None),
         snapshot=potret_dokumen(order))   # TX-T1 — aturan pajak saat pesanan dibuat
     patch: Dict[str, Any] = {k: v for k, v in priced.items() if k != "settings"}
-    patch["allocations"] = [a for a in order.get("allocations") or [] if a.get("product_id") != pid]
-    patch["backorders"] = [b for b in order.get("backorders") or [] if b.get("product_id") != pid]
+    if lid:
+        from services import baris_pesanan
+        patch.update(baris_pesanan.tanpa_baris(order, [lid]))
+    else:
+        patch["allocations"] = [a for a in order.get("allocations") or [] if a.get("product_id") != pid]
+        patch["backorders"] = [b for b in order.get("backorders") or [] if b.get("product_id") != pid]
     patch["has_backorder"] = any(float(b.get("backorder_qty", 0) or 0) > 0.01 for b in patch["backorders"])
     patch["is_split_warehouse"] = len({a.get("warehouse_id") for a in patch["allocations"]}) > 1
     patch["updated_at"] = stamp
     # Keputusan owner 2026-10-21 — entri harga khusus produk baris ini (menunggu/ditolak) ikut dibatalkan.
     pa = [dict(p) for p in order.get("pending_approvals") or []]
-    if so_approvals.cancel_for_removed_products(pa, [pid], f"Item Pesanan Khusus dibatalkan: {reason}", who):
+    if so_approvals.cancel_for_removed_products(pa, [] if lid else [pid], f"Item Pesanan Khusus dibatalkan: {reason}", who):
         patch["pending_approvals"] = pa
         patch.update(so_approvals.approval_fields({**order, **patch}, require_validation=False))
     patch.update(stage_fields({**order, **patch}))

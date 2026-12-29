@@ -19,6 +19,7 @@ import { KeteranganKerja, kirimanTugas, rincianKirim } from "../SaringanKerja";
 import { TaskTakeoverButton } from "../TaskTakeoverButton";
 import { sebabBelumBolehKirim } from "./sebabKirim";
 import { TahanKirimNote } from "./TahanKirim";
+import { TahanUbahNote } from "../OutboundScanBadges";
 
 const DIAM = ["dispatched", "escalated", "scheduled"];
 const Judul = ({ children }) => <h4 className="text-fs-14 font-bold">{children}</h4>;
@@ -53,6 +54,7 @@ export default function PanelAmbilKirim({ task, user, locScope, submitting, sibl
         { label: "Sudah diambil", value: `${formatQty(picked)} ${satuan}`, ...(picked > diminta + 0.001 ? { tone: "var(--kn-warning-text)", hint: `Lebih ${formatQty(picked - diminta)} ${satuan} dari pesanan` } : {}) },
         { label: "Sudah dikirim", value: `${formatQty(shipped)} ${satuan}` },
       ]} />
+      <TahanUbahNote task={task} />
       {!DIAM.includes(task.status) && <TahanKirimNote task={task} testId={`outbound-tahan-${task.id}`} />}
       {!["dispatched", "cancelled", "completed"].includes(task.status) && <TaskTakeoverButton task={task} scope={locScope} onDone={onReload} />}
 

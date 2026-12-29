@@ -11,9 +11,15 @@ tengahnya meninggalkan tugas "resolving" yang selalu menolak dan nota yang tidak
 
 Mati sebelum langkah 3 = belum terjadi apa-apa (stok pun belum disentuh): putusannya diperiksa dan dijalankan ulang, atau, bila
 keadaannya sudah berubah (pesanan dibayar), tugasnya kembali menunggu keputusan. Mati sesudahnya = tinggal menuntaskan.
+PP-27 — mengurangi pesanan di sini mengikuti aturan yang sama dengan Tutup sisa: alasannya wajib, jumlah semula tersimpan di barisnya, sales
+dikabari, dan pesanan yang sudah dibayar boleh (kelebihannya menjadi titipan pelanggan). Siapa yang memutus: Aturan Persetujuan
+"wms_escalation" (`routers/outbound_picking.py`).
+
 Yang meneruskan: penyapu, tombol Lanjutkan di Kunci Saga, orang yang menekan Putuskan lagi, atau tombol Buka lagi.
 """
 from __future__ import annotations
+
+import logging
 
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -22,7 +28,7 @@ from pymongo import ReturnDocument
 
 from core_utils import new_id, now_iso, safe_doc
 from db import db
-from input_rules import optional_reason, require_qty
+from input_rules import optional_reason, require_qty, require_reason
 from services import atomic_claim as saga
 from services import baris_pesanan
 from services import koreksi_sesudah_retur as ksr
@@ -31,6 +37,7 @@ from services import pegangan, pintu_status
 from services.kunci_pesanan import kunci_pesanan
 from services.pesanan_tuntas import ambil_yang_mati, kunci_pesanan as kunci_tuntas
 
+logger = logging.getLogger(__name__)
 AKSI, COLL, KERJA = "outbound_escalation_resolve", "wms_tasks", "putusan kendala ambil"
 EPS = 0.01
 TUTUP = ("resolved", "resolving", "cancelled")
@@ -154,9 +161,7 @@ async def _susun(task: Dict[str, Any], minta: Dict[str, Any], actor: Dict[str, A
 
 
 async def _susun_pesanan(task: Dict[str, Any], order: Dict[str, Any], niat: Dict[str, Any], dikirim: float) -> tuple:
-    from services.ar_allocation_service import uang_masuk
-    if uang_masuk(order) > EPS:
-        raise HTTPException(status_code=400, detail="Pesanan sudah dibayar — tutup sisanya lewat tombol Tutup sisa di rincian pesanan.")
+    niat["minta"]["catatan"] = require_reason(niat["minta"]["catatan"], label="Alasan mengurangi pesanan")
     pid, kurang, jumlah = task.get("product_id"), niat["kurang"], niat["minta"]["jumlah"]
     # G1-H — "tutup sisa" barang pesanan khusus: aturan yang sama dengan Tutup sisa di pesanan penjualan.
     from services import special_order_tutup_sisa as odk
@@ -177,6 +182,8 @@ async def _susun_pesanan(task: Dict[str, Any], order: Dict[str, Any], niat: Dict
         lama = float(it.get("base_quantity", it.get("quantity", 0)) or 0)
         if lama > 0:
             baru = max(round(lama - kena, 2), 0.0)
+            it.setdefault("quantity_ordered_original", it.get("quantity"))   # sekali, tidak pernah ditimpa (sama dengan Tutup sisa)
+            it.setdefault("base_quantity_ordered_original", lama)
             it["quantity"], it["base_quantity"] = round(baru * float(it.get("quantity") or 0) / lama, 2), baru
             if "reserved_qty" in it:   # invarian L4-BO: base_qty == reserved+backorder+interco
                 it["reserved_qty"] = max(round(float(it.get("reserved_qty") or 0) - kena, 2), 0.0)
@@ -283,12 +290,36 @@ async def _tuntaskan(task: Dict[str, Any]) -> Dict[str, Any]:
     if n.get("khusus") and (status in ("shipped", "done") or await db[COLL].find_one(
             {"order_id": oid, "product_id": task["product_id"], "flow_type": "outbound", "shipped_qty": {"$gt": EPS}}, {"_id": 1})):
         from services.special_order_tutup_sisa import catat_ditutup
-        await catat_ditutup(await db.sales_orders.find_one({"id": oid}, {"_id": 0}), {task["product_id"]: n["kurang"]}, n["pelaku"]["name"],
+        order = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
+        lid = next((a.get("line_id") for a in order.get("allocations") or [] if a.get("id") == task.get("allocation_id")), "") or task["product_id"]
+        await catat_ditutup(order, {lid: n["kurang"]}, n["pelaku"]["name"],
                             n["minta"]["catatan"], rujukan=n["putusan_id"])
     await audit(n["pelaku"]["name"], "outbound_escalation_resolved", "wms_task", task["id"], {
         "adjusted_qty": n["minta"]["jumlah"], "resolution_notes": n["minta"]["catatan"], "status": n["status"]})
+    if n["kurang"]:
+        await _kabari_sales(task, n)
+        if status == "shipped":
+            from services.so_delivery_service import complete_if_all_pod
+            await complete_if_all_pod(oid, n["pelaku"]["name"])
     await saga.release(COLL, task["id"], task[saga.LOCK]["token"])
     return await _tugas(task["id"])
+
+
+async def _kabari_sales(task: Dict[str, Any], n: Dict[str, Any]) -> None:
+    """PP-27 (PG-031) — sales memberi tahu tokonya: apa yang kurang, berapa jadinya, dan alasannya. Sekali per putusan."""
+    from core_utils import rupiah
+    from services import so_override_service as mesin
+    order = await db.sales_orders.find_one({"id": task["order_id"]}, {"_id": 0}) or {}
+    judul = f"{order.get('number') or ''}: {task.get('product_name') or 'barang'} kurang di gudang"
+    if await db.notifications.find_one({"title": judul, "ref": n["putusan_id"]}, {"_id": 1}):
+        return
+    satuan = task.get("unit") or ""
+    try:
+        await mesin.notify_sales(order, n["pelaku"], judul, (
+            f"{n['asal']:g} menjadi {n['minta']['jumlah']:g} {satuan}, nilai pesanan {rupiah(n['dari']['grand_total'])} menjadi {rupiah(n['jadi']['grand_total'])}. "
+            f"Alasan: {n['minta']['catatan']}. Beri tahu tokonya."), ref=n["putusan_id"])
+    except Exception as exc:  # noqa: BLE001 — kabar tidak membatalkan putusannya
+        logger.warning("[PP-27] kabar barang kurang %s gagal: %s", order.get("number"), exc)
 
 
 async def _lepas_roll(task: Dict[str, Any], n: Dict[str, Any]) -> None:

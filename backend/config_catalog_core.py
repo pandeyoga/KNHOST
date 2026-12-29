@@ -944,7 +944,7 @@ E("inventory.min_cut_qty", sensitif_baca=False,  # KF-T1 — dibaca layar semua 
        "tidak terjual. Isi 0 = tanpa batas terkecil.",
   impact="Pesanan/pengambilan dengan jumlah di bawah angka ini ditolak dengan pesan jelas.",
   example="Minimum 0,5 m → permintaan potong 0,3 m ditolak",
-  consumers=("routers/sales_orders.py:_validate_min_cut",), risk="medium")
+  consumers=("services/minimum_potong.py:periksa",), risk="medium")
 
 E("inventory.intercompany_transfer_required", group="stok", section="memilih-stok", type="bool", default=True,
   scopes=("global", "entity"), simulate="interco",

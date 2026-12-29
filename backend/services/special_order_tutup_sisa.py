@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterable, List
 
 from core_utils import now_iso
 from db import db
+from services.rencana_kirim import kunci_baris
 from services.special_order_status import angka
 
 EPS = 0.01
@@ -99,16 +100,17 @@ async def penghalang(order: Dict[str, Any], kurang: List[Dict[str, Any]], terkir
 
 async def catat_ditutup(order: Dict[str, Any], kurang: Dict[str, float], actor_name: str, alasan: str, rujukan: str = "") -> None:
     """Tulis "ditutup, kurang x" di pesanan khusus asal, lalu samakan statusnya dengan pesanan penjualan (Dikirim, atau
-    Selesai bila semua kirimannya sudah diterima pelanggan). `kurang` = {produk: jumlah satuan dasar yang tidak dikirim}.
+    Selesai bila semua kirimannya sudah diterima pelanggan). `kurang` = {id baris: jumlah satuan dasar yang tidak
+    dikirim}; id baris = barangnya bila hanya ada di satu baris (`rencana_kirim.kunci_baris`).
     `rujukan` (G6-B) = id putusan yang mencatat: putusan yang diteruskan sesudah servernya mati tidak mencatat dua kali."""
     from services import special_order_phase2 as p2
     od = await pesanan_khusus_dari(order)
     if not od:
         return
     baris = [{"item_id": it.get("special_order_item_id") or "", "product_id": it["product_id"], "product_name": it.get("product_name") or "",
-              "qty": round(kurang[it["product_id"]], 2), "unit": it.get("base_unit") or it.get("unit") or "",
+              "qty": round(kurang[lid], 2), "unit": it.get("base_unit") or it.get("unit") or "",
               **({"rujukan": rujukan} if rujukan else {})}
-             for it in order.get("items") or [] if baris_pesanan_khusus(it) and kurang.get(it.get("product_id") or "", 0.0) > EPS]
+             for lid, it in kunci_baris(order.get("items") or []) if baris_pesanan_khusus(it) and kurang.get(lid, 0.0) > EPS]
     if baris and not (rujukan and any(x.get("rujukan") == rujukan for x in (od.get("closed_short") or {}).get("lines") or [])):
         semua = [*((od.get("closed_short") or {}).get("lines") or []), *baris]
         satuan = {b["unit"] for b in semua}

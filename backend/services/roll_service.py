@@ -11,7 +11,7 @@ Catatan: alokasi penuh (configurable policy + mixed-lot confirmation UI +
 inter-company transfer) adalah Fase 1. Di sini fondasi: owner-scoped + FEFO +
 single-warehouse preference + split roll saat reservasi parsial.
 """
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 import asyncio
 import random
 import re
@@ -1855,7 +1855,7 @@ async def lepas_tahanan_lot(order_id: str, roll_ids: Optional[List[str]] = None)
 
 
 async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[str]] = None,
-                              why: str = "", product_id: str = "", kunci: str = "") -> float:
+                              why: str = "", product_id: str = "", kunci: str = "", hanya: Optional[Iterable[str]] = None) -> float:
     """Lepas semua roll yang ter-reserve untuk order tertentu → kembali available.
     Mengembalikan total qty yang dilepas. Rebuild balance segmen terdampak.
 
@@ -1863,21 +1863,25 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
     `return_to_rack_ids` = roll yang SUDAH diambil dari rak (pindai-ambil): bin dikosongkan + penanda
     `return_to_rack{}` sehingga roll masuk antrean Penempatan Rak ("kembalikan ke rak", bin dipindai saat ditaruh) —
     bukan lagi menunjuk bin asal yang kosong.
-    `product_id` (G7-T2) = satu barang saja (batal satu barang pesanan khusus).
+    `product_id` (G7-T2) = satu barang saja (batal satu barang pesanan khusus). `hanya` (PP-27) = roll atau reservasi potong ini saja
+    (barang yang sama ada di dua baris pesanan, satu barisnya dibatalkan).
     `kunci` (G7-T2) = tanda perbuatannya (saat niatnya ditulis): mutasinya ber-id dari tanda itu, jadi diteruskan sesudah server mati
     tidak menulis baris kedua, apa pun yang berubah di rollnya di sela itu; dibaca lagi oleh `dilepas_dari`."""
     barang = {"product_id": product_id} if product_id else {}
+    pilih = None if hanya is None else {str(x) for x in hanya}
     if not product_id:
         await lepas_tahanan_lot(order_id)
-    held = await db.inventory_rolls.find(
+    held = [r for r in await db.inventory_rolls.find(
         {"reserved_ref.id": order_id, "status": {"$in": RELEASABLE_HELD_STATUSES}, **barang}, {"_id": 0},
-    ).to_list(10000)
+    ).to_list(10000) if pilih is None or r["id"] in pilih]
     back = set(return_to_rack_ids or [])
     segments = set()
     total = 0.0
     # WM-02 — reservasi panjang (belum dipotong) cukup ditarik dari induk; tidak ada roll anak.
     async for p in db.inventory_rolls.find({"length_reservations.ref.id": order_id, **barang}, {"_id": 0}):
-        mine = [x for x in p["length_reservations"] if x["ref"]["id"] == order_id]
+        mine = [x for x in p["length_reservations"] if x["ref"]["id"] == order_id and (pilih is None or x["id"] in pilih)]
+        if not mine:
+            continue
         q = round(sum(float(x["qty"]) for x in mine), 2)
         # G7-T2 — mutasinya ditulis dulu ber-id cadangannya, seperti roll utuh di bawah: mati di antaranya tidak menghilangkannya.
         mov = f"lps_{order_id}_{p['id']}_{'_'.join(sorted(str(x['id']) for x in mine))}"
@@ -1890,7 +1894,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         res = await db.inventory_rolls.update_one(
             {"id": p["id"]},
             [{"$set": {"length_reservations": {"$filter": {"input": "$length_reservations", "as": "r",
-                                                           "cond": {"$ne": ["$$r.ref.id", order_id]}}},
+                                                           "cond": {"$not": [{"$in": ["$$r.id", [x["id"] for x in mine]]}]}}},
                        "updated_at": now_iso()}}, _recompute_reserved_stage()])
         if res.modified_count:
             total += q
@@ -2002,7 +2006,7 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
     Mengembalikan total qty yang benar-benar dilepas.
 
     FIX-3b (STM-OUT-1) — hanya roll yang BELUM berangkat (`RELEASABLE_HELD_STATUSES`) dan bukan
-    `exclude_roll_ids` (roll yang sudah dipindai/terkirim di tugas itu). Sisa selisih yang lebih pendek dari satu roll
+    `exclude_roll_ids` (roll yang sudah dipindai/terkirim di tugas itu, atau id reservasi potongnya). Sisa selisih yang lebih pendek dari satu roll
     TIDAK lagi memecah roll fisik diam-diam (fragmen tanpa tag): roll dilepas utuh lalu bagian yang masih dibutuhkan
     pesanan dicadangkan sebagai RESERVASI POTONG di roll itu (WM-02) — roll anak lahir saat potong fisik dikonfirmasi."""
     qty = round(float(qty), 2)
@@ -2020,7 +2024,7 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
     async for p in db.inventory_rolls.find(
             {"length_reservations.ref.id": order_id, "product_id": product_id, "warehouse_id": warehouse_id},
             {"_id": 0}):
-        for x in sorted([x for x in p["length_reservations"] if x["ref"]["id"] == order_id], key=lambda x: x["qty"]):
+        for x in sorted([x for x in p["length_reservations"] if x["ref"]["id"] == order_id and x["id"] not in skip], key=lambda x: x["qty"]):
             if remaining <= 0.01:
                 break
             take = round(min(float(x["qty"]), remaining), 2)

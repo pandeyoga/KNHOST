@@ -669,6 +669,8 @@ async def _ganti_roll(order_id: str, product_id: str, payload: SoReallocateIn, r
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
     await owner_scope.pagari(order, "sales_orders", await entity_ctx(request), ubah=True)
+    from services import so_cancel_service   # PP-27 (PG-034)
+    await so_cancel_service.assert_not_pending(order_id)
     # FIX-3b (STM-OUT-4) — `draft` (reservasi sudah dilepas) TIDAK boleh memegang roll lewat Ganti Roll: pesanan draf
     # yang lalu dibatalkan/ditinggal mengunci stok tanpa terlihat sebagai alokasi.
     if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:

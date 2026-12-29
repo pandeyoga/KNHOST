@@ -84,6 +84,14 @@ QC2_MAP_KEY = {"sales_returns": "sales_returns_qc2"}
 ISI_HARGA: Dict[str, Any] = {"roles": ("manager",), "permission": ("purchase_return", "update"), "title": "Isi harga beli retur", "link": "purchase-returns"}
 
 
+#: PP-27 (PG-1260) — batal atau tutup sisanya sedang diputus: gudang tidak disuruh melanjutkan pekerjaan yang pasti ditolak. Tandanya
+#: dibedakan, jadi begitu diputus dan pesanannya tetap jalan, giliran aslinya dikabarkan lagi.
+TUNGGU_BATAL: Dict[str, Any] = {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Tahan dulu, tunggu keputusan batal atau tutup sisa", "link": "operations"}
+DI_GUDANG = ("confirmed", "picked", "partially_shipped")
+#: aturan yang tandanya dibedakan dari statusnya: (aturan, akhiran tanda, tahap yang ditulis di kabarnya)
+_BERTANDA = ((ISI_HARGA, "isi_harga", "harga belum diisi"), (TUNGGU_BATAL, "diajukan_batal", "menunggu keputusan"))
+
+
 def _menunggu_harga(coll: str, doc: Dict[str, Any]) -> bool:
     from services.retur_tanpa_harga import belum
     return coll == "purchase_returns" and doc.get("status") == "pending_approval" and belum(doc)
@@ -96,6 +104,8 @@ def rule_for(coll: str, doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return TURN_MAP_QC2[QC2_MAP_KEY[coll]].get(status)
     if _menunggu_harga(coll, doc or {}):
         return ISI_HARGA
+    if coll == "sales_orders" and status in DI_GUDANG and ((doc or {}).get("cancel_request") or {}).get("status") == "pending":
+        return TUNGGU_BATAL
     return TURN_MAP.get(coll, {}).get(status)
 
 
@@ -285,18 +295,19 @@ async def notify_turn(coll: str, doc: Dict[str, Any], *, stale_days: int = 0) ->
             await resolve_action("turn", f"{coll}:{doc['id']}", outcome=f"tahap → {status}", actor="sistem")
         return 0
     # PP-07 — tandanya dibedakan, jadi begitu harganya terisi penyetujunya dikabari walau statusnya tetap.
-    if not await _mark(coll, doc["id"], f"{status}:isi_harga" if rule is ISI_HARGA else status):
+    tanda = next((t for t in _BERTANDA if t[0] is rule), None)
+    if not await _mark(coll, doc["id"], f"{status}:{tanda[1]}" if tanda else status):
         return 0
     ref = f"turn:{coll}:{doc['id']}:{status}"
     # Tutup pemberitahuan giliran tahap sebelumnya untuk dokumen ini — SEBELUM lompatan dokumen lama (dulu sesudahnya,
     # sehingga dokumen lama yang berpindah tahap meninggalkan giliran lama terbuka).
     await resolve_action("turn", f"{coll}:{doc['id']}", outcome=f"tahap → {status}", actor="sistem",
-                         kecuali_ref="" if coll == "purchase_returns" else ref)   # PP-07 — kabar "isi harga" memakai ref yang sama
+                         kecuali_ref="" if coll == "purchase_returns" or status in DI_GUDANG else ref)   # PP-07, PP-27 — aturan bertanda memakai ref yang sama
     if stale_days and _is_stale(doc, stale_days):
         return 0   # dokumen lama saat sapuan pertama: ditandai diam-diam, tidak membanjiri lonceng
     owner = await _owner_user_id(doc) if rule.get("owner") else ""
     total = total_dokumen(doc)
-    tahap = "harga belum diisi" if rule is ISI_HARGA else f"tahap: {stage_text(status)}"
+    tahap = tanda[2] if tanda else f"tahap: {stage_text(status)}"
     body = " · ".join(x for x in [_party(doc), rupiah(float(total)) if total else "", tahap] if x)
     # G3-A — giliran yang dikerjakan di gudang dikirim ke petugas gudangnya (PT mana pun), per gudang tempat barangnya;
     # `ref` per orang mencegah kabar ganda. Nominalnya disamarkan per penerima, sama dengan layar.

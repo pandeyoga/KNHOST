@@ -37,7 +37,7 @@ export function pilihanPutusan(t) {
   const cukup = Math.max(ada, dikirim);
   return [
     cukup > 0 && { key: "cukup", jumlah: cukup, judul: masuk(t) ? `Terima yang datang saja, ${formatQty(cukup)} ${s}` : `Cukup yang sudah diambil, ${formatQty(cukup)} ${s}`,
-      ket: masuk(t) ? "Sisanya tidak ditunggu di penerimaan ini." : "Sisa pesanannya ditutup." },
+      ket: masuk(t) ? "Sisanya tidak ditunggu di penerimaan ini." : "Sisa pesanannya ditutup. Sales dikabari, dan kelebihan bayarnya menjadi titipan pelanggan." },
     !(dikirim > 0) && { key: "lanjut", jumlah: null, judul: masuk(t) ? "Sisanya masih akan datang" : "Ambil lagi sesuai permintaan",
       ket: masuk(t) ? "Petugas melanjutkan penerimaannya." : "Petugas melanjutkan pengambilannya." },
     !(dikirim > 0) && { key: "lain", judul: "Jumlah lain", ket: "" },
