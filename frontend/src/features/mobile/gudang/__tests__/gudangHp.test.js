@@ -67,12 +67,12 @@ test("Masuk: yang harus diterima lebih dulu, urut tanggal datang; yang menunggu 
 });
 
 test("Keluar: satu ketukan mencatat roll dan barisnya langsung bertanda; ketukan kedua tidak mengirim lagi", async () => {
-  const kirim = []; http.defaults.adapter = async (c) => { kirim.push([c.url, typeof c.data === "string" ? JSON.parse(c.data) : c.data]); jawab["/api/picking-list/w1/so1/rk1"] = rinci(["r2"]); return { data: { roll_id: "r2", roll_no: "RL-2", task_id: "k1", picking_list: rinci(["r2"]) }, status: 200, statusText: "OK", headers: {}, config: c }; };
+  const kirim = []; http.defaults.adapter = async (c) => { kirim.push([c.url, c.params]); jawab["/api/picking-list/w1/so1/rk1"] = rinci(["r2"]); return { data: {}, status: 200, statusText: "OK", headers: {}, config: c }; };
   await pasang(staf, { initialTab: "outbound" }); await klik("hp-pl-w1-so1-buka");
   const baris = () => [...document.querySelectorAll('[data-testid^="hp-ambil-roll-RL"]')].map((b) => `${b.dataset.testid.slice(14)}:${b.dataset.tanda}`);
   expect(baris()).toEqual(["RL-2:belum", "RL-1:belum"]);   // urut rak
   await klik("hp-ambil-roll-RL-2");
-  expect(kirim).toEqual([["/api/picking-list/w1/so1/rk1/pindai", { kode: "RL-2" }]]);
+  expect(kirim).toEqual([["/api/outbound/tasks/k1/scan-pick", { roll_id: "RL-2" }]]);
   expect(baris()).toEqual(["RL-2:sudah", "RL-1:belum"]); expect(q("hp-ambil-roll-RL-2").disabled).toBe(true);
   expect(teks("hp-ambil-bawa")).toBe("Bawa 1 roll ke Transit");
 });

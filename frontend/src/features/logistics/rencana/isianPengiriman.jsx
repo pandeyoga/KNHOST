@@ -131,11 +131,9 @@ export function IsianPengiriman({ s, rapat = false }) {
           <KNSelect className="field" value={f.mode} options={MODE_PERJALANAN} onValueChange={ubah("mode")} data-testid="perjalanan-mode" /></label>
         <label className="block"><span className="field-label">Tanggal berangkat</span>
           <KNDatePicker value={f.tanggal} min={p?.tanggal && p.tanggal < todayWib() ? p.tanggal : todayWib()} clearable={false} onChange={ubah("tanggal")} data-testid="perjalanan-tanggal" /></label>
-        {f.mode === "own_fleet" ? (<>
+        {f.mode === "own_fleet" ? (
           <ArmadaIsian nilai={f} ubah={(x) => setF((y) => ({ ...y, ...x }))} armada={s.armada} tanggal={f.tanggal} semula={p && p.tanggal === f.tanggal ? p : {}}
             namaTes={{ kendaraan: "perjalanan-kendaraan", plat: "perjalanan-plat", sopir: "perjalanan-sopir", nama: "perjalanan-nama-sopir" }} />
-          {f.driver_name && !f.driver_user_id && <p className={`text-fs-12 text-kn-text-2 ${lebar}`} data-testid="perjalanan-tanpa-akun">Sopir tanpa akun: pengiriman ini tidak muncul di HP sopirnya.</p>}
-        </>
         ) : (<>
           <label className="block"><span className="field-label">Ekspedisi *</span>
             <KNSelect className="field" value={f.ekspedisi_id} placeholder="Pilih ekspedisi" onValueChange={(v) => setF((x) => ({ ...x, ekspedisi_id: v, service_level: "" }))} data-testid="perjalanan-ekspedisi"

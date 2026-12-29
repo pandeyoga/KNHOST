@@ -3,17 +3,19 @@
  * langsung (Soreang, Jakarta) barang yang sudah diambil tampil sendiri di Pengiriman, Siap dimuat. Tidak ada surat jalan di sini.
  */
 import { useState } from "react";
-import { ArrowRight, Printer, Truck } from "lucide-react";
+import { ArrowRight, Printer, Truck, UserCheck } from "lucide-react";
 import Button from "../../../components/Button";
 import EmptyState from "../../../components/EmptyState";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { formatDateId } from "../../../components/KNDatePicker";
 import { Pasangan } from "../../../components/Kotak";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import RowMenu from "../../../components/RowMenu";
 import StatusBadge from "../../../components/StatusBadge";
 import { TandaQcRoll } from "../../../components/QcStatusBadge";
 import { canCurrent } from "../../../config/roles";
 import { gudangDekat } from "../../../hooks/useKolomMenuGudang";
+import { askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDateTime, formatQty } from "../../../utils/formatters";
@@ -21,7 +23,7 @@ import { openLogistics } from "../../logistics/logisticsDeepLink";
 import { cetakDaftarAmbil } from "../../logistics/rencana/rencanaApi";
 import JendelaKendala, { terhenti, teruskanTerhenti } from "../../manager/JendelaKendala";
 import KotakPindai from "../../mobile/pindai/KotakPindai";
-import { nadaPl, siapkanSekarang, sudahRoll, ukuranRoll } from "../alur/alurKirim";
+import { ambilAlih, nadaPl, siapkanSekarang, sudahRoll, ukuranRoll } from "../alur/alurKirim";
 import usePickingList, { tugasBarang } from "../alur/usePickingList";
 import AksiRollAmbil from "../muat/AksiRollAmbil";
 import RollDitolak, { TandaDitolak, dariDaftar } from "../RollDitolak";
@@ -66,6 +68,12 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
   const boleh = canCurrent("wms", "update");
   const transit = d.jalur?.cara === "transit";
   const cetak = async () => { setMencetak(true); try { await cetakDaftarAmbil([d]); } catch (e) { pl.setGalat(apiErrorText(e, "Belum bisa dicetak. Coba lagi.")); } setMencetak(false); };
+  const alih = async () => {
+    const alasan = await askReason({ title: "Ambil alih picking list ini?", message: `Anda tercatat sebagai yang mengerjakan ${d.barang.length} barang di ${d.gudang}. Alasannya masuk riwayat tugasnya.`, reasonLabel: "Kenapa diambil alih?", confirmLabel: "Ambil alih" });
+    if (!alasan) return;
+    pl.setGalat("");
+    try { await ambilAlih(d.barang.filter((b) => b.status !== "dispatched").map((b) => b.task_id), alasan); notifySuccess("Picking list ini Anda yang mengerjakan"); await pl.segar(); } catch (e) { pl.setGalat(apiErrorText(e, "Belum diambil alih. Coba lagi.")); }
+  };
   const n = d.aksi?.bawa ? siap.length : 0;
   return (
     <div data-testid="pl-rinci">
@@ -73,8 +81,9 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
         <div className="min-w-0 flex-1"><h2 className="flex flex-wrap items-center gap-2 text-fs-16 font-bold text-kn-text">{d.customer_name || d.order_number}<StatusBadge tone={nadaPl(d)} label={d.status_label} testId="pl-rinci-status" /></h2>
           <p className="text-fs-13 text-kn-text-2">{[d.order_number, d.kiriman_ke ? `kiriman ${d.kiriman_ke}` : "", d.entity_name].filter(Boolean).join(", ")}</p></div>
         <div className="flex flex-wrap items-center gap-2">
+          {boleh && canCurrent("wms", "approve") && !["dibawa", "selesai"].includes(d.status) && <RowMenu label="Aksi lain picking list" testId="pl-menu" items={[{ key: "alih", label: "Ambil alih", icon: UserCheck, onClick: alih, testId: "pl-ambil-alih" }]} />}
           {canCurrent("document", "print") && rolls.length > 0 && <Button icon={Printer} sibuk={mencetak} onClick={cetak} testId="pl-cetak">Cetak</Button>}
-          {boleh && transit && !["dibawa", "selesai"].includes(d.status) && <Button jenis="utama" icon={ArrowRight} sibuk={pl.sibuk === "bawa"} disabled={!n || d.aksi?.bawa?.boleh === false} title={d.aksi?.bawa?.sebab || (n ? undefined : "Ambil dan pindai rollnya dulu")} onClick={pl.bawa} testId="pl-bawa">{n ? `Bawa ${n} roll ke Transit` : "Bawa ke Transit"}</Button>}
+          {boleh && transit && !["dibawa", "selesai"].includes(d.status) && <Button jenis="utama" icon={ArrowRight} sibuk={pl.sibuk === "bawa"} disabled={!n || pl.pindai.sibuk || d.aksi?.bawa?.boleh === false} title={d.aksi?.bawa?.sebab || (n ? undefined : "Ambil dan pindai rollnya dulu")} onClick={pl.bawa} testId="pl-bawa">{n ? `Bawa ${n} roll ke Transit` : "Bawa ke Transit"}</Button>}
         </div>
       </header>
       <div className="grid gap-3 px-3.5 py-3">

@@ -117,7 +117,7 @@ export default function Ambil({ baris, user, kodeAwal, onTutup, onBerubah, onPot
       {rolls.length > 0 && can(user?.permissions, "document", "print") && <Button className="btn-touch w-full" sibuk={mencetak} onClick={cetak} testId="hp-ambil-cetak">Cetak daftar roll</Button>}
       {siap.length > 0 && boleh && (
         <TombolBawah testId="hp-ambil-bawah">
-          {transit ? <Button jenis="utama" className="btn-touch btn-primary-cta" icon={ArrowRight} sibuk={pl.sibuk === "bawa"} disabled={d.aksi?.bawa?.boleh === false} onClick={bawa} testId="hp-ambil-bawa">{d.aksi?.bawa?.boleh === false ? d.aksi.bawa.sebab || "Belum bisa dibawa" : `Bawa ${siap.length} roll ke Transit`}</Button>
+          {transit ? <Button jenis="utama" className="btn-touch btn-primary-cta" icon={ArrowRight} sibuk={pl.sibuk === "bawa"} disabled={pindai.sibuk || d.aksi?.bawa?.boleh === false} onClick={bawa} testId="hp-ambil-bawa">{d.aksi?.bawa?.boleh === false ? d.aksi.bawa.sebab || "Belum bisa dibawa" : `Bawa ${siap.length} roll ke Transit`}</Button>
             : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} onClick={onSiapMuat} testId="hp-ambil-siap">{siap.length} roll siap dimuat</Button>}
         </TombolBawah>)}
     </Subhalaman>

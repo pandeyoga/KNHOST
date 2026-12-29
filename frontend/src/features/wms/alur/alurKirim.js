@@ -14,6 +14,10 @@ const isi = (p) => p.then((r) => r.data);
 /** Alamat satu picking list = satu gudang untuk satu kiriman pesanan. */
 export const alamatPl = (p) => `/picking-list/${p.warehouse_id}/${p.order_id}/${p.rencana_id || "-"}`;
 export const kunciPl = (p) => (p ? [p.warehouse_id, p.order_id, p.rencana_id || ""].join("|") : "");
+/** Mengambil satu roll: alamat yang sama dengan semua layar ambil. `kode` = nomor roll, EPC, atau id-nya. */
+export const jalurAmbil = (taskId) => `/outbound/tasks/${taskId}/scan-pick`;
+/** Tugas gudang lain dikerjakan pengawas (`wms.approve`), alasannya tercatat di riwayat tugasnya. */
+export const ambilAlih = (taskIds, reason) => Promise.all(taskIds.map((t) => axios.post(`${API}/wms/tasks/${t}/takeover`, { reason })));
 export const batalPindai = (taskId, rollId, alasan) => isi(axios.post(`${API}/outbound/tasks/${taskId}/scan-pick/batal`, { roll_id: rollId, alasan }));
 export const laporKendala = (taskId, reason) => isi(axios.post(`${API}/outbound/tasks/${taskId}/escalate`, null, { params: { reason } }));
 export const siapkanSekarang = (taskId) => isi(axios.post(`${API}/outbound/tasks/${taskId}/release`));

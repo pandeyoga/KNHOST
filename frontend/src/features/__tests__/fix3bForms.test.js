@@ -46,7 +46,7 @@ test("HP Ambil: yang tercatat kode rollnya, bukan jumlah; tanpa roll terambil ti
   expect(q(host, "hp-ambil-darurat-buka")).toBeNull();           // jumlah tanpa pindai hanya untuk pemegang persetujuan
   expect(q(host, "hp-ambil-bawa")).toBeNull();
   await act(async () => { q(host, "hp-ambil-roll-RL-0007").click(); }); await flush();
-  expect(offlinePost.mock.calls[0].slice(0, 2)).toEqual(["/api/picking-list/w1/so1/rk1/pindai", { kode: "RL-0007" }]);
+  expect(offlinePost.mock.calls[0]).toEqual(["/api/outbound/tasks/t2/scan-pick", null, { params: { roll_id: "RL-0007" }, label: "Ambil roll RL-0007" }]);
 });
 
 test("HP Ambil darurat: jumlah + alasan ≥ 5 huruf, terkirim sebagai jalur darurat, lalu isiannya ditutup", async () => {

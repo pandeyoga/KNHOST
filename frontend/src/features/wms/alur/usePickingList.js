@@ -16,7 +16,9 @@ import { offlinePost } from "../../../utils/offlineQueue";
 import { gudangDekat } from "../../../hooks/useKolomMenuGudang";
 import { useMuat } from "../../mobile/bersama/bagian";
 import usePindai, { samaKode } from "../../mobile/pindai/usePindai";
-import { TOPIK_PL, alamatPl, ditolakRoll, sebutRoll, ukuranRoll } from "./alurKirim";
+import { TOPIK_PL, alamatPl, ditolakRoll, jalurAmbil, sebutRoll, sudahRoll, ukuranRoll } from "./alurKirim";
+
+const BUKAN_DI_SINI = "Roll ini tidak ada di picking list ini";
 
 /** Barang picking list → tugas untuk jendela keputusan kendala (`JendelaKendala`). */
 export const tugasBarang = (d, b) => ({ id: b.task_id, task_type: "outbound", quantity: b.qty, picked_qty: b.picked_qty ?? b.diambil ?? 0, shipped_qty: b.shipped_qty || 0, unit: b.unit, status: b.status || "escalated",
@@ -29,7 +31,7 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
   const rolls = d?.rolls || [];
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState("");
-  const segar = async () => { await muat.muat({ quiet: true }); await onBerubah?.(); };
+  const segar = async () => { const baru = await muat.muat({ quiet: true }); await onBerubah?.(); return baru; };
   const belum = rolls.filter((r) => r.keadaan === "belum_diambil");
   const bisa = d?.aksi?.bawa?.roll_ids;      // yang boleh dibawa menurut server; gudang yang mengirim langsung menilainya di Siap dimuat
   // Barang yang belum boleh diambil: menunggu keputusan Admin Gudang, sedang diminta toko diubah, atau baru disiapkan mendekati tanggal kirimnya.
@@ -37,15 +39,23 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
   const terkunci = new Set((d?.barang || []).filter((b) => b.terhenti || b.status === "scheduled" || diubah.includes(b.product_name)).map((b) => b.task_id));
   const bisaAmbil = (r) => r.keadaan === "belum_diambil" && !r.potong && !terkunci.has(r.task_id) && !ditolakRoll(r);
   const siap = rolls.filter((r) => r.keadaan === "diambil" && (bisa ? bisa.includes(r.roll_id) : !ditolakRoll(r)));
+  const cari = (kode) => rolls.find((r) => [r.roll_no, r.epc, r.roll_id].some((x) => x && samaKode(x, kode)));
+  // Barang yang rollnya belum disisihkan boleh memakai roll mana pun yang cocok; server yang memeriksa barangnya.
+  const tanpaRoll = (d?.barang || []).find((b) => !terkunci.has(b.task_id) && Number(b.diambil || 0) < Number(b.qty || 0) && !rolls.some((r) => r.task_id === b.task_id));
   const pindai = usePindai({
     langsung: !hp,
-    sudah: (kode) => { const r = rolls.find((x) => samaKode(x.roll_no, kode)); return r && r.keadaan !== "belum_diambil" ? `${r.roll_no} ${r.keadaan === "diambil" ? "sudah diambil" : "sudah dibawa ke Transit"}` : ""; },
-    cocokAntre: (it) => (String(it.url).endsWith(`${jalur}/pindai`) ? it.data?.kode : ""),
-    kirim: (kode) => ({ url: `${API}${jalur}/pindai`, data: { kode }, label: `Ambil roll ${kode}` }),
-    berhasil: async (h, kode) => {
-      if (h?.picking_list) { muat.ganti(h.picking_list); onBerubah?.(); } else await segar();      // jawabannya sudah berisi keadaan terbaru
-      const sisa = belum.filter((x) => x.roll_id !== h?.roll_id).length;
-      return { teks: `${h?.roll_no || kode} diambil`, rinci: sisa ? `Sisa ${sisa} roll` : "Semua roll sudah diambil" };
+    sudah: (kode) => { const r = cari(kode); return r && r.keadaan !== "belum_diambil" ? `${r.roll_no} ${r.keadaan === "diambil" ? "sudah diambil" : "sudah dibawa ke Transit"}` : ""; },
+    cocokAntre: (it) => (rolls.some((r) => String(it.url).endsWith(jalurAmbil(r.task_id)) && samaKode(it.params?.roll_id, r.roll_no)) ? it.params.roll_id : ""),
+    kirim: (kode) => {
+      const r = cari(kode), task = r?.task_id || tanpaRoll?.task_id;
+      if (!task) throw new Error(BUKAN_DI_SINI);
+      return { url: `${API}${jalurAmbil(task)}`, params: { roll_id: r?.roll_no || kode }, label: `Ambil roll ${r?.roll_no || kode}` };
+    },
+    gagal: (e, kode) => (e.message === BUKAN_DI_SINI ? { jenis: "gagal", teks: BUKAN_DI_SINI, rinci: `${kode}. Kembalikan ke raknya.` } : null),
+    berhasil: async (_h, kode) => {
+      const baru = await segar(); const r = cari(kode);
+      const sisa = baru?.roll ? baru.roll.total - sudahRoll(baru.roll) : Math.max(0, belum.length - 1);
+      return { teks: `${r?.roll_no || kode} diambil`, rinci: sisa ? `Sisa ${sisa} roll` : "Semua roll sudah diambil" };
     },
   });
   // Tombol Ambil di barisnya: sama dengan memindai. Boleh ditekan berturut-turut, yang mati hanya baris yang sedang dicatat.

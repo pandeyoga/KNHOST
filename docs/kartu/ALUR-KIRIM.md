@@ -85,7 +85,7 @@ Dari sisi layar, juga bisa diubah:
 11. Petugas yang semua gudang tugasnya Transit mendapat tab Pengiriman di HP sebagai ganti tab Keluar.
 12. Sopir melihat isi truk dan bisa memfoto muatan. Ia menekan Berangkat hanya untuk truk yang cuma menjemput retur.
 13. Pengiriman yang dibuat sebelum versi ini tampil di bawah tabel Pengiriman berjalan sampai selesai.
-14. Tombol Ambil alih tugas gudang lain dibuang, karena tiap petugas memang hanya mengerjakan gudangnya. Alamat `POST /wms/tasks/{id}/takeover` belum ditutup.
+14. Ambil alih ada di menu "…" picking list, hanya bagi pemegang `wms.approve`, dengan alasan.
 
 Belum dibuat: pengingat surat jalan yang sudah dicetak lebih dari sehari tetapi truknya belum berangkat, pilihan ongkir ketiga dan foto terima ekspedisi (C4), dan C6.
 Titik sambung untuk perubahan pesanan (PP-27): `bawa_transit.pesanan_batal`, `perjalanan_service.keluarkan_pesanan`, dan `bawa_transit.keadaan_roll`.

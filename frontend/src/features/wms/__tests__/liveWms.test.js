@@ -264,7 +264,7 @@ describe("Barang Keluar (picking list)", () => {
   test("tinjauan: ambil roll sendiri tidak tertimpa muat ulang diam yang membaca sebelum ambil; isian kode roll bertahan", async () => {
     let tunda = null; let sudah = [];
     pasangRute({ [PL]: () => ok(jawabPl(daftarPl("o1"))), [RINCI]: () => { if (tunda) { const t = tunda; tunda = null; return t.janji; } return ok(rinciPl("o1", sudah)); } });
-    mockPost.mockImplementation(() => Promise.resolve({ data: { roll_id: "r1", roll_no: "R-1", task_id: "t1", picking_list: rinciPl("o1", ["r1"]) } }));
+    mockPost.mockImplementation(() => Promise.resolve({ data: {} }));
     const host = await buka();
     await ketik(q(host, "pl-pindai-isian"), "R-1");
     await kirim(["outbound"]); await maju(600);
@@ -276,7 +276,7 @@ describe("Barang Keluar (picking list)", () => {
     expect(panggilan(RINCI)).toHaveLength(3);
     sudah = ["r1"];
     await kirimPindaian(host);
-    expect(mockPost).toHaveBeenCalledWith(`${RINCI}/pindai`, { kode: "R-1" }, expect.anything());
+    expect(mockPost).toHaveBeenCalledWith("/api/outbound/tasks/t1/scan-pick", null, { params: { roll_id: "R-1" } });
     await act(async () => { lama.lepas({ data: rinciPl("o1", []), headers: {} }); }); await flush();
     expect(q(host, "pl-jumlah").textContent).toMatch(/1 dari 2 roll/);
   });
@@ -296,13 +296,12 @@ describe("Barang Keluar (picking list)", () => {
   test("muat ulang diam yang berhasil atau gagal tidak menghapus galat pindaian yang sedang dibaca dan tidak mengosongkan rollnya", async () => {
     let gagal = false;
     pasangRute({ [PL]: () => ok(jawabPl(daftarPl("o1"))), [RINCI]: () => (gagal ? Promise.reject(new Error("putus")) : ok(rinciPl("o1"))) });
-    mockPost.mockImplementation(() => Promise.reject({ response: { status: 404, data: { detail: { code: "ROLL_TIDAK_DIKENAL", message: "R-404 tidak dikenal. Pindai label atau tag rollnya." } } } }));
     const host = await buka();
     await ketik(q(host, "pl-pindai-isian"), "R-404"); await kirimPindaian(host);
-    expect(q(host, "pl-pindai").textContent).toMatch(/R-404 tidak dikenal/);
+    expect(q(host, "pl-pindai").textContent).toMatch(/Roll ini tidak ada di picking list ini.*R-404/); expect(mockPost).not.toHaveBeenCalled();
     for (const g of [false, true]) { gagal = g; await kirim(["outbound"]); await maju(600); }
     expect(panggilan(RINCI)).toHaveLength(3);
-    expect(q(host, "pl-pindai").textContent).toMatch(/R-404 tidak dikenal/); expect(q(host, "pl-roll-R-1")).not.toBeNull(); expect(q(host, "pl-rinci-galat")).toBeNull();
+    expect(q(host, "pl-pindai").textContent).toMatch(/R-404/); expect(q(host, "pl-roll-R-1")).not.toBeNull(); expect(q(host, "pl-rinci-galat")).toBeNull();
   });
 });
 

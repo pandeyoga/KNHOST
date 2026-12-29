@@ -233,14 +233,19 @@ test("kiriman yang ditahan dikeluarkan dari truk dengan alasan; yang suratnya su
 });
 
 test("gudang bergerbang: surat jalan diterbitkan dulu, baru truknya berangkat", async () => {
-  const muatan = [{ ...PERJALANAN.muatan[0], surat_jalan: [], surat: { nomor: "SJ-1", berlaku: false, roll: 2, jumlah: [] }, rolls: [ROL(1), ROL(2)] }];
+  const muatan = [{ ...PERJALANAN.muatan[0], surat_jalan: [], surat: { nomor: "SJ-1", berlaku: false, roll: 2, jumlah: [] }, rolls: [{ ...ROL(1), dimuat: true }, { ...ROL(2), dimuat: true }] }];
   jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, lewat_gerbang: true, muatan, tombol: { aksi: "surat_jalan", label: "Terbitkan surat jalan", boleh: true, sebab: "" } };
   axios.post.mockResolvedValue({ data: {} }); askConfirm.mockResolvedValue(true);
   await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
   expect(q("rinci-surat-1").textContent).toMatch(/SJ-1.*Berlaku sesudah diterbitkan.*2 roll/); await klik("rinci-lihat-roll-1"); expect(q("rinci-roll-1").textContent).toMatch(/RL-1.*RL-2/);
   expect(q("perjalanan-berangkat").textContent).toBe("Terbitkan surat jalan"); expect(q("perjalanan-foto")).toBeNull();
   await klik("perjalanan-berangkat"); await wait(20);
-  expect(axios.post).toHaveBeenCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { tahap: "surat_jalan", setuju_kurang: false });
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { tahap: "surat_jalan", setuju_kurang: false, roll_ids: ["r1", "r2"] });      // roll yang tampil
+  act(() => root.unmount()); document.body.innerHTML = "";
+  jawab["/logistics/perjalanan/pjl1"] = { ...jawab["/logistics/perjalanan/pjl1"], photos: [{ id: "f1" }], muatan: [{ ...muatan[0], surat: { ...muatan[0].surat, berlaku: true } }], tombol: { aksi: "berangkat", label: "Berangkat", boleh: true, sebab: "" } };
+  await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
+  await klik("perjalanan-berangkat"); await wait(20);
+  expect(axios.post).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { tahap: "berangkat", setuju_kurang: false });      // suratnya sudah berlaku: rollnya sudah keluar dari daftar muat
 });
 
 test("truk sewaan dan sopir tanpa akun cukup diketik", async () => {
@@ -248,7 +253,7 @@ test("truk sewaan dan sopir tanpa akun cukup diketik", async () => {
   axios.post.mockResolvedValue({ data: { number: "JLN-1" } });
   await pasang(<PerjalananForm kiriman={[BARIS]} onClose={() => {}} onSaved={() => {}} />);
   await ubah("perjalanan-plat", "D 9 ZZ"); await ubah("perjalanan-nama-sopir", "Pak Ujang");
-  expect(q("perjalanan-tanpa-akun").textContent).toMatch(/tidak muncul di HP sopirnya/);
+  expect(document.body.textContent.match(/tidak muncul di HP sopirnya/g)).toHaveLength(1);
   await klik("perjalanan-form-submit");
   expect(axios.post).toHaveBeenCalledWith("/api/logistics/perjalanan", expect.objectContaining({ vehicle_id: "", vehicle_plate: "D 9 ZZ", driver_user_id: "", driver_name: "Pak Ujang" }));
 });
