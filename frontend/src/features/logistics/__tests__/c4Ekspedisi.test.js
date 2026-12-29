@@ -95,7 +95,7 @@ test("Buat pengiriman: ekspedisi dan layanan tiap surat jalan sudah terisi dari 
 const SURAT = (n, kirim) => ({ id: `s${n}`, shipment_no: `SJ-${n}`, qty_text: "30 yard", qty_rolls: 1, barang: [], bisa_dibatalkan: false, kirim: { id: `lg${n}`, status: "in_transit", tracking_no: "", sampai: "", bisa_resi: true, ...kirim } });
 const MUATAN = (n, kirim) => ({ id: `m${n}`, urut: n, order_id: `so${n}`, order_number: `SO-${n}`, customer_name: `Toko ${n}`, entity_name: "KSC", keadaan: "dikirim", layanan: "Reguler", ditanggung: n === 2 ? "pelanggan_langsung" : "kn", surat_jalan: [SURAT(n, kirim)], rolls: [], kurang: [], barang: [] });
 const SERAHAN = { id: "pjl1", number: "JLN-1", mode: "expedition", mode_label: "Ekspedisi", status: "berangkat", status_label: "Dibawa kurir", armada: "Ekspedisi Contoh", tanggal: "2030-01-02", berangkat_pada: "2030-01-02T08:00:00+00:00", tombol: { aksi: "", label: "", boleh: false, sebab: "" },
-  photos: [], jemput: [], surat_batal: [], bisa_catat_ongkir: true, muatan: [MUATAN(1, { tracking_no: "CONTOH-1" }), MUATAN(2)] };
+  photos: [], jemput: [], surat_batal: [], bisa_catat_ongkir: true, ongkir: "belum", muatan: [MUATAN(1, { tracking_no: "CONTOH-1" }), MUATAN(2)] };
 
 test("rincian: langkahnya diserahkan, resi, sampai; resi diisi per surat jalan; ditandai sampai tanpa foto", async () => {
   jawab["/logistics/perjalanan/pjl1"] = SERAHAN;
@@ -103,6 +103,7 @@ test("rincian: langkahnya diserahkan, resi, sampai; resi diisi per surat jalan; 
   await pasang(<PerjalananRinci id="pjl1" currentUser={{ role: "warehouse_admin" }} canManage canUpdate onClose={() => {}} />);
   expect(q("perjalanan-langkah-2").textContent).toMatch(/1 dari 2 terisi/); expect(q("perjalanan-langkah-1").dataset.jadi).toBe("ya");
   expect(q("rinci-resi-s1").textContent).toMatch(/CONTOH-1/); expect(q("rinci-layanan-2").textContent).toMatch(/Layanan Reguler, ongkir pelanggan bayar langsung/);
+  expect(q("perjalanan-biaya").textContent).toMatch(/Belum diisi, menunggu tagihan ekspedisi/); expect(q("perjalanan-ongkir").textContent).toBe("Isi biaya");
   await ubah("rinci-resi-s2-isian", " CONTOH-2 "); await klik("rinci-resi-s2-simpan");
   expect(axios.post).toHaveBeenLastCalledWith("/api/logistics/kiriman-ekspedisi/resi", { isian: [{ id: "lg2", resi: "CONTOH-2", dilihat: "" }] });
   await klik("perjalanan-sampai"); await klik("sampai-pilih-lg1");      // toko 1 belum tiba

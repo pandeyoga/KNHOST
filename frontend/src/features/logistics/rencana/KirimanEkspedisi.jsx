@@ -26,6 +26,8 @@ import OngkirForm from "./OngkirForm";
 
 const ALAMAT = "/logistics/kiriman-ekspedisi";
 const KELOMPOK = [["", "Dibawa kurir", "semua"], ["resi", "Resi belum diisi", "resi"], ["telat", "Lewat perkiraan sampai", "telat"], ["biaya", "Biaya belum dicatat", "biaya"]];
+/** Unduhan seluruh yang dibawa kurir; pilahan lain dihitung layar ini, jadi tidak ditawarkan supaya isi berkasnya tidak berbeda dari yang tampil. */
+const UNDUH = (cari) => ({ dataset: "logistics_deliveries", label: "kiriman-ekspedisi", scope: "work", search: cari, filters: [["mode", "eq", "expedition"], ["status", "eq", "in_transit"]], sort: [{ key: "created_at", dir: "asc" }] });
 const nomorSurat = (r) => (r.shipment_nos || []).join(", ") || r.number;
 
 export function DaftarKirimanEkspedisi({ awal = "", onClose, onBuka, onBerubah }) {
@@ -68,7 +70,7 @@ export function DaftarKirimanEkspedisi({ awal = "", onClose, onBuka, onBerubah }
         <ErrorNotice message={resi.galat} onDismiss={() => resi.setGalat("")} testId="ekspedisi-galat" />
         <ResponsiveTable testId="ekspedisi-kiriman-tabel" columns={kolom} rows={h.items} loading={h.loading} error={h.error} onRetry={h.refresh} what="kiriman ekspedisi" terpilih={(r) => pilih.includes(r.id)}
           filtered={Boolean(cari || kelompok)} onReset={() => { setCari(""); setKelompok(""); }} empty="Tidak ada kiriman yang sedang dibawa ekspedisi." onRowClick={onBuka ? (r) => onBuka(r) : undefined}
-          footer={<PaginationBar {...propHalaman(h)} label="surat jalan" testId="ekspedisi-kiriman-halaman" />} />
+          footer={<PaginationBar {...propHalaman(h)} label="surat jalan" testId="ekspedisi-kiriman-halaman" exportSpec={kelompok ? undefined : UNDUH(cari)} />} />
       </div>
       {sampai && <SampaiForm kiriman={sampai} onClose={() => setSampai(null)} onSaved={async (r) => { setPilih((x) => x.filter((i) => !r.tersimpan.includes(i))); await segar(); }} />}
       {ongkir && <OngkirForm sumber={ongkir.perjalanan_id ? { jenis: "perjalanan", id: ongkir.perjalanan_id, number: ongkir.perjalanan } : { jenis: "pengiriman", id: ongkir.id, number: ongkir.number }} onClose={() => setOngkir(null)} onSaved={async () => { setOngkir(null); await segar(); }} />}
