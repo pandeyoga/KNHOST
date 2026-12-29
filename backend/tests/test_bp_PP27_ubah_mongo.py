@@ -1,5 +1,5 @@
 """PP-27 di MongoDB ASLI — dua orang bersamaan di sekitar mengubah pesanan: gudang memindai melawan permintaan diajukan, disetujui, ditolak, dan
-ditarik; dua permintaan sekaligus; dua manajer; dan truk berangkat melawan persetujuan. Stok, tugas gudang, dan nilai pesanan selalu cocok, dan
+ditarik; dua permintaan sekaligus; dua manajer; truk berangkat dan roll dikirim ke gudang lain melawan persetujuan; dan roll potong yang mengecil. Stok, tugas gudang, dan nilai pesanan selalu cocok, dan
 roll yang sudah diambil tidak pernah dilepas.
 
 Uji HTTP terhadap server yang sedang berjalan (`REACT_APP_BACKEND_URL`) di database uji lokal (`MONGO_URL`/`DB_NAME`). Tidak untuk data nyata.
@@ -84,6 +84,64 @@ def _cocok(oid, tanda=""):
 
 def _jumlah(so, pid):
     return next((i["quantity"] for i in so["items"] if i["product_id"] == pid), 0)
+
+
+def _setujui(u, oid, pid, jumlah):  # noqa: F811
+    r = _ajukan(u, oid, pid, jumlah)
+    assert r.status_code == 200, r.text
+    if r.json()["status"] == "pending_approval":
+        r = _putus(u, r.json()["id"])
+        assert r.status_code == 200, r.text
+    return _cocok(oid, jumlah)
+
+
+def _potong(oid, pid):
+    """Panjang yang dicadangkan pesanan ini di roll yang belum dipotong."""
+    return sorted(x["qty"] for r in DB.inventory_rolls.find({"length_reservations.ref.id": oid, "product_id": pid}) for x in r["length_reservations"] if x["ref"]["id"] == oid)
+
+
+def test_roll_potong_diperkecil_dan_diperbesar(u):  # noqa: F811
+    """Cadangan potong mengikuti jumlahnya (`$mergeObjects`, tidak dikenal basis uji ringan). Cadangan pesanan lain di roll yang sama tetap."""
+    oid, a, _b = _pesan(u)
+    so = _setujui(u, oid, a, 70)
+    assert _jumlah(so, a) == 70 and _potong(oid, a) == [20]
+    induk = DB.inventory_rolls.find_one({"length_reservations.ref.id": oid, "product_id": a})["id"]
+    lain = {"id": _uid("rsv"), "ref": {"type": "sales_order", "id": "so_lain_pp27"}, "qty": 15.0, "status": "reserved", "created_at": _kini()}
+    DB.inventory_rolls.update_one({"id": induk}, {"$push": {"length_reservations": lain}, "$inc": {"length_reserved": 15.0}})
+    for jumlah, potong in ((60, [10]), (55, [5]), (50, []), (62, [12])):
+        _setujui(u, oid, a, jumlah)
+        assert _potong(oid, a) == potong, (jumlah, _potong(oid, a))
+        r = DB.inventory_rolls.find_one({"id": induk})
+        assert [x for x in r["length_reservations"] if x["ref"]["id"] != oid] == [lain], (jumlah, "cadangan pesanan lain berubah")
+        assert round(r["length_reserved"], 2) == round(sum(x["qty"] for x in r["length_reservations"]), 2), (jumlah, r["length_reserved"])
+    assert _pindai(u, oid, a).status_code == 200           # roll utuhnya sudah diambil: hanya potongannya yang masih bisa mengecil
+    _setujui(u, oid, a, 54)
+    assert _potong(oid, a) == [4]
+
+
+def test_dikirim_antar_gudang_lawan_disetujui(u):  # noqa: F811
+    """Satu roll berangkat ke gudang lain selagi pengurangannya disetujui: pesanan tidak pernah memegang lebih dari yang dipesan."""
+    tujuan = _uid("wh")
+    DB.warehouses.insert_one({"id": tujuan, "code": tujuan[-6:], "name": "Gudang Uji Tujuan", "active": True, "is_active": True, "city": "Bandung", "zones": [], "roles": ["storage"],
+                              "sharing_mode": "shared", "entity_ids": []})
+    lihat = set()
+    for jeda in JEDA:
+        oid, a, _b = _pesan(u)
+        roll = DB.inventory_rolls.find_one({"reserved_ref.id": oid, "product_id": a})["id"]
+        r = _post(u["adm"], "/transfers", {"source_warehouse_id": W, "dest_warehouse_id": tujuan, "owner_entity_id": ENT, "sales_order_id": oid,
+                                           "items": [{"product_id": a, "qty": 0, "roll_ids": [roll]}]})
+        assert r.status_code == 200, r.text
+        t = r.json()["id"]
+        r = _post(u["mgr"], f"/transfers/{t}/approve", {"approved_by": "u"})
+        for x in ("picking", "staging"):
+            assert r.status_code == 200, r.text
+            r = _post(u["adm"], f"/transfers/{t}/status", {"status": x, "updated_by": "u"})
+        amd = _ajukan(u, oid, a, 60).json()["id"]
+        r, k = _bersama(jeda, lambda: _putus(u, amd), lambda: _post(u["adm"], f"/transfers/{t}/status", {"status": "dispatched", "updated_by": "u"}))
+        assert r.status_code == 200 and k.status_code in (200, 409), (jeda, r.text[:200], k.text[:200])
+        assert _jumlah(_cocok(oid, jeda), a) == 60, jeda
+        lihat.add(DB.inventory_rolls.find_one({"id": roll})["status"])
+    assert "in_transit_transfer" in lihat, lihat
 
 
 def test_pindai_lawan_permintaan_diajukan(u):  # noqa: F811

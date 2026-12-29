@@ -39,7 +39,7 @@ function DaftarRoll({ judul, rolls, pilih, onKlik, testId, kosong }) {
               <label className={`flex min-h-10 items-center gap-2 px-2 py-1.5 text-fs-13 max-sm:min-h-touch ${r.terkunci ? "text-kn-text-2" : "cursor-pointer"}`}>
                 <input type="checkbox" checked={r.terkunci || pilih(r.id)} disabled={r.terkunci} onChange={() => onKlik(r.id)} data-testid={`ubah-roll-${r.id}`} />
                 <span className="min-w-0 flex-1"><b className="break-words">{r.roll_no}</b>{r.lot ? <span className="text-kn-text-2">, lot {r.lot}</span> : null}
-                  {r.terkunci && <span className="block text-fs-12">Sudah disiapkan gudang</span>}
+                  {r.terkunci && <span className="block text-fs-12">{r.di_jalan ? "Masih di jalan antar gudang" : r.kendala ? "Menunggu keputusan kendala ambil" : "Sudah disiapkan gudang"}</span>}
                   {r.other_lot && <span className="block text-fs-12 text-kn-warning-text">Lot lain, perlu persetujuan toko</span>}</span>
                 <span className="shrink-0 tabular-nums">{formatQty(r.length)}</span>
               </label>

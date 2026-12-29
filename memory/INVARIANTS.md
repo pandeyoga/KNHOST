@@ -371,7 +371,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   keputusan 6 dan A13, C04).** Penilainya satu, `services/ubah_sebagian.py`: yang sudah diambil atau dikirim tetap, selebihnya boleh dikurangi,
   ditambah, dihapus, dan diganti, juga selagi tugasnya berjalan. Roll dilepas lewat `so_override_service._release`, yang selalu mengecualikan roll
   yang sudah diambil. Barang yang dibeli per roll diubah lewat rollnya (`services/ubah_roll.py`); penggantinya sebanyak roll semula dan utuh.
-  Alamat dan tanggal sesudah gudang mulai milik logistik; harga barang yang sudah disiapkan lewat koreksi harga. Selama permintaan yang
+  Roll yang di jalan antar gudang tetap dihitung dipegang dan tidak dilepas sampai diterima; itu dan kendala ambil yang menunggu keputusan menunda
+  permintaan, tidak menutupnya (`ubah_sebagian.batas`). Alamat dan tanggal sesudah gudang mulai milik logistik; harga barang yang sudah disiapkan lewat koreksi harga. Selama permintaan yang
   mengurangi barang menunggu, barang itu tidak diambil (`tolak_bila_ditahan`), dan pengambilan barang lain tidak menutup permintaannya.
   Pesanan yang sedang diajukan batal atau tutup sisa tidak diubah dari pintu mana pun. Barang yang sama di dua baris: Tutup sisa dan batal satu
   barang dihitung per baris (`baris_pesanan`). Pemeriksa: `scripts/guardrails/verify_ubah_pesanan.py`. Uji: `tests_mem/test_PP27_*.py`,

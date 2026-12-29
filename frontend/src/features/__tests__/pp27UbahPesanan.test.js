@@ -105,6 +105,17 @@ test("barang per roll: centang dilepas, ditambah, atau ketik jumlah rollnya; yan
   expect(terkirim().lines).toEqual([{ product_id: "p2", roll_tambah: ["r4"] }]);
 });
 
+test("roll di jalan dan kendala ambil disebut dengan sebabnya sendiri", async () => {
+  const rolls = { p2: { ...KONTEKS.rolls.p2, dipegang: [roll(1, { terkunci: true, di_jalan: true }), roll(2, { terkunci: true, kendala: true }), roll(3)] } };
+  layani({ ...KONTEKS, kiriman: [], rolls, order: { items: [{ ...ORDER.items[0], di_jalan: 50 }, { ...ORDER.items[1], kendala: true }] } });
+  await mount(<PermintaanPerubahan order={ORDER} />);
+  expect(teks("ubah-di-jalan-p1")).toContain("50 meter masih di jalan antar gudang");
+  expect(teks("ubah-kendala-p2")).toContain("sesudah kendalanya diputus");
+  expect([q("ubah-hapus-p1"), q("ubah-hapus-p2"), q("ubah-disiapkan-p1")]).toEqual([null, null, null]);
+  expect(teks("ubah-roll-dipegang-p2")).toContain("Masih di jalan antar gudang");
+  expect(teks("ubah-roll-dipegang-p2")).toContain("Menunggu keputusan kendala ambil");
+});
+
 test("sebagian sudah disiapkan: angkanya disebut, tanpa Hapus dan Ganti, tanpa isian alamat", async () => {
   layani({ ...KONTEKS, prepared: true, kiriman: [], order: { items: [{ ...ORDER.items[0], disiapkan: 50 }, { ...ORDER.items[1], purchase_mode: "qty" }] } });
   await mount(<PermintaanPerubahan order={ORDER} />);

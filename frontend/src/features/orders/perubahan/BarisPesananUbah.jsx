@@ -66,8 +66,10 @@ function Baris({ it, v, set, can, hargaSaja, varian, kiriman, rolls }) {
             {Number(it.discount_percent) > 0 ? `, diskon ${formatQty(it.discount_percent)}%` : ""}
           </p>
           {siap > 0 && <p className="text-fs-12 text-kn-warning-text" data-testid={`ubah-disiapkan-${pid}`}>{formatQty(siap)} {satuan} sudah disiapkan gudang, jadi jumlahnya tidak bisa di bawah itu.</p>}
+          {Number(it.di_jalan) > 0 && <p className="text-fs-12 text-kn-warning-text" data-testid={`ubah-di-jalan-${pid}`}>{formatQty(it.di_jalan)} {satuan} masih di jalan antar gudang, jadi belum bisa dilepas sampai diterima.</p>}
+          {it.kendala && <p className="text-fs-12 text-kn-warning-text" data-testid={`ubah-kendala-${pid}`}>Ada kendala ambil di gudang. Jumlahnya bisa dikurangi sesudah kendalanya diputus.</p>}
         </div>
-        {!hargaSaja && !(siap > 0) && (
+        {!hargaSaja && !(siap > 0 || Number(it.di_jalan) > 0 || it.kendala) && (
           <div className="flex shrink-0 gap-1">
             {v.remove ? <Button kecil icon={RotateCcw} onClick={() => set({ remove: false })} testId={`ubah-batal-hapus-${pid}`}>Batal hapus</Button> : (<>
               {v.ganti ? <Button kecil icon={RotateCcw} onClick={() => set({ ganti: null, price: undefined })} testId={`ubah-batal-ganti-${pid}`}>Batal ganti</Button>

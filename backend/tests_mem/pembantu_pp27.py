@@ -90,3 +90,26 @@ async def pecah(klien, db, dunia, oid: str, isi: dict) -> tuple:  # noqa: F811
     assert r.status_code == 200, r.text
     a, b = (await so_kini(db, oid))["rencana_kirim"]
     return a["id"], b["id"]
+
+
+async def berangkatkan(klien, db, dunia, oid: str, roll_ids: list) -> str:  # noqa: F811
+    """Roll pesanan ini dikirim ke gudang lain lewat Pindah Gudang → id pindahannya. Yang sudah dipindai: ditulis langsung ("" ), karena pintunya
+    baru menerima roll seperti itu begitu alur Transit menyala."""
+    if await db.wms_tasks.count_documents({"order_id": oid, "scan_log.roll_id": {"$in": roll_ids}}):
+        await db.inventory_rolls.update_many({"id": {"$in": roll_ids}}, {"$set": {"status": "in_transit_transfer", "transfer_ref": {"type": "wh_transfer", "id": "trf_uji", "so_id": oid}}})
+        return ""
+    rolls = [r async for r in db.inventory_rolls.find({"id": {"$in": roll_ids}})]
+    tujuan = f"wh_pp27_{oid[-6:]}"
+    await db.warehouses.insert_one({"id": tujuan, "code": tujuan[-6:], "name": "Gudang Tujuan", "active": True, "is_active": True, "city": "Bandung", "zones": [],
+                                    "roles": ["storage"], "sharing_mode": "shared", "entity_ids": []})
+    r = await klien.post("/api/transfers", headers=dunia["adm"], json={
+        "source_warehouse_id": rolls[0]["warehouse_id"], "dest_warehouse_id": tujuan, "owner_entity_id": g6b.KSC, "sales_order_id": oid,
+        "items": [{"product_id": p, "qty": 0, "roll_ids": [x["id"] for x in rolls if x["product_id"] == p]} for p in dict.fromkeys(x["product_id"] for x in rolls)]})
+    assert r.status_code == 200, r.text
+    t = r.json()["id"]
+    r = await klien.post(f"/api/transfers/{t}/approve", headers=dunia["adm"], json={"approved_by": "u"})
+    for x in ("picking", "staging", "dispatched"):
+        assert r.status_code == 200, r.text
+        r = await klien.post(f"/api/transfers/{t}/status", headers=dunia["adm"], json={"status": x, "updated_by": "u"})
+    assert r.status_code == 200 and {(await db.inventory_rolls.find_one({"id": x}))["status"] for x in roll_ids} == {"in_transit_transfer"}, r.text
+    return t

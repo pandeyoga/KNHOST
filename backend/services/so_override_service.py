@@ -248,8 +248,10 @@ async def _tujuan_bayar(order: Dict[str, Any], header: Dict[str, Any], patch: Di
                          pcs.teks_rekening(hasil["receiving_account"]) if hasil["receiving_account_id"] else "—"))
 
 
-HELD_STATUSES = ("reserved", "committed", "picked", "packed")
-"""FIX-3b (STM-OUT-3) — roll yang DIPEGANG pesanan = semua status pra-kirim. Dulu hanya `reserved`: pada SO
+HELD_STATUSES = ("reserved", "committed", "picked", "packed", "in_transit_transfer")
+"""PP-27 — roll pesanan yang sedang di jalan antar gudang tetap dipegang (dulu tidak terhitung, jadi mengubah jumlahnya memegang terlalu banyak);
+ia tidak dilepas sampai diterima (`ubah_sebagian.Siap.jalan`).
+FIX-3b (STM-OUT-3) — roll yang DIPEGANG pesanan = semua status pra-kirim. Dulu hanya `reserved`: pada SO
 `approved/confirmed` roll `committed` tak terlihat → override memesan roll LAGI (reservasi ganda) dan roll lama yatim
 (masih `reserved_ref` SO tetapi hilang dari `allocations`)."""
 

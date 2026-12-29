@@ -11,7 +11,7 @@ from core_utils import now_iso
 g6b = importlib.import_module("tests_mem.test_GB_G6-B_permintaan")
 from tests_mem.pembantu_pp27 import *  # noqa: E402,F401,F403
 from tests_mem.pembantu_pp27 import (barang, dunia, kain, pesan, ajukan, pratinjau, putus, so_kini, tugas, ambil, setuju, stok_utuh, pecah,  # noqa: E402,F401
-                                     kirim, roll_pesanan, dipegang)
+                                     kirim, roll_pesanan, dipegang, berangkatkan)
 
 pytestmark = pytest.mark.anyio
 
@@ -264,6 +264,126 @@ async def test_pengusul_menarik_permintaannya_sendiri(klien, db, dunia, kain):
     assert (await klien.post(f"/api/amendments/{amd['id']}/tarik", headers=dunia["h_sales"], json={})).status_code == 409
     assert (await putus(klien, dunia["h_man"], amd["id"])).status_code in (400, 409)
     assert (await ajukan(klien, dunia["h_sales"], so["id"], {"lines": [{"product_id": kain["linen"], "quantity": 45}]})).status_code == 200
+
+
+# ── roll yang sedang di jalan antar gudang ────────────────────────────────────────────
+async def _terikat(db, oid, pid) -> float:
+    """Panjang yang tertulis atas nama pesanan ini di rollnya, apa pun statusnya."""
+    return round(sum([r["length_remaining"] async for r in db.inventory_rolls.find({"reserved_ref.id": oid, "product_id": pid})])
+                 + sum([x["qty"] async for r in db.inventory_rolls.find({"length_reservations.ref.id": oid, "product_id": pid}) for x in r["length_reservations"]
+                        if x["ref"]["id"] == oid]), 2)
+
+
+@pytest.mark.parametrize("jadi", [60, 50, 130])
+@pytest.mark.parametrize("dipindai", [False, True])
+async def test_roll_di_jalan_tetap_dihitung_dipegang(klien, db, dunia, kain, dipindai, jadi):
+    """100 m = roll 50 di jalan + roll 50 di gudang. Diubah jadi 60: memegang 60, bukan 110. Juga roll yang sudah dipindai lalu dibawa."""
+    so = await pesan(klien, db, dunia, kain)
+    oid, pid = so["id"], kain["merah"]
+    [t] = await tugas(db, oid, pid)
+    dibawa = await ambil(klien, db, dunia, t) if dipindai else (await db.inventory_rolls.find_one({"reserved_ref.id": oid, "product_id": pid}))["id"]
+    pindah = await berangkatkan(klien, db, dunia, oid, [dibawa])
+    kini = await setuju(klien, db, dunia, oid, {"lines": [{"product_id": pid, "quantity": jadi}]})
+    assert await _terikat(db, oid, pid) == jadi
+    it = next(i for i in kini["items"] if i["product_id"] == pid)
+    assert (it["reserved_qty"], it["backorder_qty"]) == (jadi, 0) and sum(a["quantity"] for a in kini["allocations"] if a["product_id"] == pid) == jadi
+    assert sum(t["quantity"] for t in await tugas(db, oid, pid)) == jadi
+    r = await db.inventory_rolls.find_one({"id": dibawa})
+    assert r["status"] == "in_transit_transfer" and r["reserved_ref"]["id"] == oid, "yang di jalan tidak tersentuh"
+    if dipindai:
+        return
+    x = await klien.post(f"/api/transfers/{pindah}/receive", headers=dunia["adm"], json={"lines": [{"roll_id": dibawa, "outcome": "received"}]})
+    assert x.status_code == 200, x.text
+    kini = await so_kini(db, oid)
+    assert await _terikat(db, oid, pid) == jadi == sum(a["quantity"] for a in kini["allocations"] if a["product_id"] == pid)
+
+
+@pytest.mark.parametrize("tahap", ["dipesan", "di_gudang"])
+async def test_mengurangi_roll_yang_di_jalan_menunggu_diterima(klien, db, dunia, kain, tahap):
+    so = await pesan(klien, db, dunia, kain, konfirmasi=tahap == "di_gudang")
+    oid, pid = so["id"], kain["merah"]
+    amd = (await ajukan(klien, dunia["h_sales"], oid, {"lines": [{"product_id": pid, "quantity": 40}]})).json()
+    roll = await db.inventory_rolls.find_one({"reserved_ref.id": oid, "product_id": pid})
+    await berangkatkan(klien, db, dunia, oid, [roll["id"]])
+    r = await putus(klien, dunia["h_man"], amd["id"])            # diajukan sebelum berangkat: ditunda, tidak ditutup
+    assert r.status_code == 409 and "di jalan antar gudang" in r.text and (await db.doc_amendments.find_one({"id": amd["id"]}))["status"] == "pending_approval", r.text
+    assert (await klien.post(f"/api/amendments/{amd['id']}/tarik", headers=dunia["h_sales"], json={})).status_code == 200
+    for body in ({"lines": [{"product_id": pid, "quantity": 40}]}, {"lines": [{"product_id": pid, "remove": True}]}, {"lines": [{"product_id": pid, "replace_with": kain["biru"]}]}):
+        r = await ajukan(klien, dunia["h_sales"], oid, body)
+        assert r.status_code == 409 and "50 meter masih di jalan antar gudang" in r.text and "sampai diterima" in r.text, r.text
+    assert await _terikat(db, oid, pid) == 100
+
+
+async def test_roll_per_roll_yang_di_jalan_tidak_bisa_dilepas(klien, db, dunia, kain):
+    so, rolls = await _per_roll(klien, db, dunia, kain)
+    await berangkatkan(klien, db, dunia, so["id"], [rolls[0]])
+    ctx = (await klien.get(f"/api/sales-orders/{so['id']}/change-context", headers=dunia["h_sales"])).json()
+    assert {x["id"]: (x["terkunci"], x["di_jalan"]) for x in ctx["rolls"][kain["merah"]]["dipegang"]} == {rolls[0]: (True, True), rolls[1]: (False, False), rolls[2]: (False, False)}
+    r = await ajukan(klien, dunia["h_sales"], so["id"], {"lines": [{"product_id": kain["merah"], "roll_lepas": [rolls[0]]}]})
+    assert r.status_code == 409 and "di jalan antar gudang" in r.text, r.text
+    kini = await setuju(klien, db, dunia, so["id"], {"lines": [{"product_id": kain["merah"], "roll_lepas": [rolls[1]]}]})
+    assert (kini["items"][0]["quantity"], kini["items"][0]["qty_rolls"]) == (100, 2) and await roll_pesanan(db, so["id"]) == sorted([rolls[0], rolls[2]])
+
+
+async def test_roll_di_jalan_tidak_dibelah_untuk_dua_kiriman(klien, db, dunia, kain):
+    so = await pesan(klien, db, dunia, kain, items=[{"product_id": kain["merah"], "quantity": 100, "unit": "meter"}])
+    r1, r2 = await pecah(klien, db, dunia, so["id"], {kain["merah"]: (50, 50)})
+    roll = await db.inventory_rolls.find_one({"reserved_ref.id": so["id"], "product_id": kain["merah"]})
+    await berangkatkan(klien, db, dunia, so["id"], [roll["id"]])
+    kini = await setuju(klien, db, dunia, so["id"], {"lines": [{"product_id": kain["merah"], "quantity": 60, "kiriman": {r1: 30, r2: 30}}]})
+    x = await db.inventory_rolls.find_one({"id": roll["id"]})
+    assert (x["status"], x["length_remaining"], x["reserved_ref"]["id"]) == ("in_transit_transfer", 50, so["id"]) and await _terikat(db, so["id"], kain["merah"]) == 60
+    assert sum(a["quantity"] for a in kini["allocations"]) == 60
+
+
+# ── kendala ambil yang menunggu keputusan ─────────────────────────────────────────────
+@pytest.mark.parametrize("putusan", ["lanjut", "kurang"])
+async def test_kendala_ambil_menunda_permintaan_tidak_menutupnya(klien, db, dunia, kain, putusan):
+    so = await pesan(klien, db, dunia, kain)
+    oid, pid = so["id"], kain["merah"]
+    amd = (await ajukan(klien, dunia["h_sales"], oid, {"lines": [{"product_id": pid, "quantity": 60}]})).json()
+    [t] = await tugas(db, oid, pid)
+    r = await klien.post(f"/api/outbound/tasks/{t['id']}/escalate", headers=dunia["adm"], params={"reason": "Satu roll tidak ketemu di rak"})
+    assert r.status_code == 200, r.text
+    assert (await db.doc_amendments.find_one({"id": amd["id"]}))["status"] == "pending_approval"
+    r = await putus(klien, dunia["h_man"], amd["id"])
+    assert r.status_code == 409 and "kendala ambil" in r.text and "sudah disiapkan" not in r.text, r.text
+    assert (await db.doc_amendments.find_one({"id": amd["id"]}))["status"] == "pending_approval"
+    ctx = (await klien.get(f"/api/sales-orders/{oid}/change-context", headers=dunia["h_sales"])).json()
+    assert [(i["disiapkan"], i["kendala"]) for i in ctx["order"]["items"] if i["product_id"] == pid] == [(0, True)]
+    q = {"resolution_notes": "roll kedua hilang"} if putusan == "kurang" else {"resolution_notes": "sudah ketemu"}
+    r = await klien.post(f"/api/outbound/tasks/{t['id']}/resolve-escalation", headers=dunia["adm"], params={**q, **({"adjusted_qty": 80} if putusan == "kurang" else {})})
+    assert r.status_code == 200, r.text
+    r = await putus(klien, dunia["h_man"], amd["id"])
+    if putusan == "lanjut":
+        assert r.status_code == 200 and await _terikat(db, oid, pid) == 60, r.text
+    else:   # jumlahnya sudah lain: pemutusnya diminta menolak dan pengusul mengajukan lagi, bukan ditutup diam-diam
+        assert r.status_code == 409 and "sudah berubah" in r.text, r.text
+
+
+async def test_kendala_ambil_barang_per_roll_juga_ditunda(klien, db, dunia, kain):
+    so, rolls = await _per_roll(klien, db, dunia, kain)
+    body = {"lines": [{"product_id": kain["merah"], "roll_lepas": [rolls[2]]}]}
+    amd = (await ajukan(klien, dunia["h_sales"], so["id"], body)).json()
+    [t] = await tugas(db, so["id"])
+    await klien.post(f"/api/outbound/tasks/{t['id']}/escalate", headers=dunia["adm"], params={"reason": "Satu roll tidak ketemu di rak"})
+    r = await putus(klien, dunia["h_man"], amd["id"])
+    assert r.status_code == 409 and "kendala ambil" in r.text and (await db.doc_amendments.find_one({"id": amd["id"]}))["status"] == "pending_approval", r.text
+    r = await pratinjau(klien, dunia["h_sales"], so["id"], body)
+    assert r.status_code == 409 and "kendala ambil" in r.text, r.text
+    await klien.post(f"/api/outbound/tasks/{t['id']}/resolve-escalation", headers=dunia["adm"], params={"resolution_notes": "sudah ketemu"})
+    r = await putus(klien, dunia["h_man"], amd["id"])
+    assert r.status_code == 200 and await roll_pesanan(db, so["id"]) == sorted(rolls[:2]), r.text
+
+
+async def test_kendala_ambil_barang_ini_menolak_dengan_sebab_yang_benar(klien, db, dunia, kain):
+    so = await pesan(klien, db, dunia, kain)
+    [t] = await tugas(db, so["id"], kain["merah"])
+    await klien.post(f"/api/outbound/tasks/{t['id']}/escalate", headers=dunia["adm"], params={"reason": "Satu roll tidak ketemu di rak"})
+    for body in ({"lines": [{"product_id": kain["merah"], "quantity": 60}]}, {"lines": [{"product_id": kain["merah"], "remove": True}]}):
+        r = await ajukan(klien, dunia["h_sales"], so["id"], body)
+        assert r.status_code == 409 and "kendala ambil" in r.text and "sudah disiapkan" not in r.text, r.text
+    await setuju(klien, db, dunia, so["id"], {"lines": [{"product_id": kain["linen"], "quantity": 20}]})      # barang lain tidak ikut tertahan
 
 
 # ── PG-034: sedang diajukan batal ────────────────────────────────────────────────────────────────────────────────────

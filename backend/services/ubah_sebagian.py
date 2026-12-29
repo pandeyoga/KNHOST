@@ -6,7 +6,9 @@ Dulu satu roll yang diambil gudang mengunci seluruh pesanan, juga kiriman lusa y
 * Yang sudah diambil atau dikirim tetap (`Siap.diambil`). Jumlah satu barang, dan jumlahnya di satu kiriman, tidak bisa di bawah itu.
 * Selebihnya bebas: dikurangi, ditambah, dihapus, atau diganti, juga selagi tugasnya sedang berjalan. Roll dilepas dari yang belum disentuh
   dulu, baru dari sisa tugas yang sedang berjalan (`giliran_lepas`).
-* Tugas yang menunggu keputusan kendala, potong contoh, dan tugas lama tanpa alokasi dihitung sudah disiapkan seluruhnya (`Tugas.beku`).
+* Tugas potong contoh dan tugas lama tanpa alokasi dihitung sudah disiapkan seluruhnya (`Tugas.beku`).
+* Dua halangan yang hilang sendiri, jadi permintaannya ditunda dan tidak ditutup (`batas`): kendala ambil yang menunggu keputusan, dan roll yang
+  sedang di jalan antar gudang (tetap dihitung dipegang, tidak pernah dilepas sampai diterima).
 * Alokasi tugas yang sudah berjalan tetap ber-id sama; hanya rollnya yang dilepas yang keluar darinya (`alokasi_jalan`).
 * Pesanan yang dipecah: pembagian ke kirimannya ikut disimpan bersama perubahannya (`susun_rencana`).
 """
@@ -34,12 +36,15 @@ class Tugas:
     diambil: float      # sudah diambil atau dikirim; tugas beku = seluruhnya
     keluar: float
     beku: bool
+    kendala: float = 0.0   # bagian `diambil` yang belum benar-benar diambil, hanya menunggu kendalanya diputus
 
 
 @dataclass
 class Siap:
     tugas: List[Tugas] = field(default_factory=list)
     tetap: Set[str] = field(default_factory=set)      # roll yang sudah diambil: tidak pernah dilepas
+    dikunci: Set[str] = field(default_factory=set)    # roll tugas yang kendala ambilnya menunggu keputusan
+    jalan: Dict[str, Tuple[str, float]] = field(default_factory=dict)      # {roll di jalan antar gudang: (barang, panjang)}
 
     @property
     def ada(self) -> bool:
@@ -55,8 +60,16 @@ class Siap:
     def mulai(self) -> Set[str]:
         return {t.alokasi for t in self.tugas if t.alokasi}
 
-    def diambil(self, barang: str, kiriman: Optional[str] = None) -> float:
-        return round(sum(t.diambil for t in self.tugas if t.barang == barang and kiriman in (None, t.kiriman)), 2)
+    def diambil(self, barang: str, kiriman: Optional[str] = None, *, nyata: bool = False) -> float:
+        """`nyata` = tanpa bagian yang hanya menunggu kendala ambilnya diputus."""
+        return round(sum(t.diambil - (t.kendala if nyata else 0.0) for t in self.tugas if t.barang == barang and kiriman in (None, t.kiriman)), 2)
+
+    def di_jalan(self, barang: str) -> float:
+        """Belum dipindai dan sedang di jalan; yang sudah dipindai lalu dibawa sudah terhitung di `diambil`."""
+        return round(sum(n for x, (p, n) in self.jalan.items() if p == barang and x not in self.tetap | self.dikunci), 2)
+
+    def tidak_dilepas(self, roll_id: str) -> bool:
+        return roll_id in self.tetap or roll_id in self.dikunci or roll_id in self.jalan
 
     def keluar(self, barang: str = "") -> float:
         return round(sum(t.keluar for t in self.tugas if barang in ("", t.barang)), 2)
@@ -67,24 +80,51 @@ def kunci_roll(r: Dict[str, Any]) -> str:
     return str((r.get("reservation_id") if r.get("pending_cut") else r.get("roll_id") or r.get("id")) or "")
 
 
+def pesan_kendala(apa: str) -> str:
+    return (f"{apa} sedang ada kendala ambil di gudang yang menunggu keputusan Admin Gudang, jadi belum bisa dikurangi, dihapus, atau diganti. "
+            "Lanjutkan sesudah kendalanya diputus.")
+
+
+def batas(siap: Siap, barang: str, nama: str, satuan: str, faktor: float, jadi: float, kiriman: Optional[str] = None, ke: int = 0) -> Optional[Dict[str, Any]]:
+    """Mengapa barang ini (di satu kiriman, bila `kiriman` disebut) tidak bisa menjadi `jadi` satuan dasar; 0 = dihapus atau diganti. None = bisa.
+    → `{code, message}`, ditambah `sementara` bila halangannya hilang sendiri."""
+    sebut = lambda n: f"{round(n / faktor, 2):g} {satuan}".strip()  # noqa: E731
+    di = f" di kiriman {ke}" if kiriman is not None else ""
+    nyata = siap.diambil(barang, kiriman, nyata=True)
+    if jadi + EPS < nyata:
+        akhir = " Kurangi dari kiriman lain." if di else " Yang sudah disiapkan dikembalikan lewat retur sesudah diterima toko."
+        return {"code": "sudah_disiapkan", "message": f"{nama}: {sebut(nyata)}{di} sudah disiapkan gudang, jadi " + (
+            "jumlahnya tidak bisa di bawah itu." if jadi > EPS or di else "tidak bisa dihapus atau diganti. Kurangi jumlahnya sampai angka itu.") + akhir}
+    if jadi + EPS < siap.diambil(barang, kiriman):
+        return {"code": "kendala_ambil", "sementara": True, "message": pesan_kendala(f"{nama}{di}")}
+    if kiriman is None and siap.di_jalan(barang) and jadi + EPS < siap.diambil(barang) + siap.di_jalan(barang):
+        return {"code": "roll_di_jalan", "sementara": True, "message": (
+            f"{nama}: {sebut(siap.di_jalan(barang))} masih di jalan antar gudang, jadi belum bisa dilepas. Tunggu sampai diterima, lalu ubah pesanannya.")}
+    return None
+
+
 async def baca(order: Dict[str, Any]) -> Siap:
     s = Siap()
+    async for r in db.inventory_rolls.find({"reserved_ref.id": order["id"], "status": "in_transit_transfer"}, {"_id": 0, "id": 1, "product_id": 1, "length_remaining": 1}):
+        s.jalan[r["id"]] = (r.get("product_id") or "", float(r.get("length_remaining") or 0))
     if order.get("status") not in DI_GUDANG:
         return s
     alok = {a.get("id"): a for a in order.get("allocations") or [] if a.get("id")}
     async for t in db.wms_tasks.find({"order_id": order["id"], "flow_type": "outbound", "status": {"$ne": "cancelled"},
                                       "$or": [{"status": {"$nin": list(rt.BELUM_MULAI)}}, {"picked_qty": {"$gt": 0}}]}, {"_id": 0}):
         a = alok.get(t.get("allocation_id"))
-        beku = a is None or t.get("status") == "escalated" or t.get("task_subtype") == "sample_cut"
+        kendala = a is not None and t.get("status") == "escalated" and t.get("task_subtype") != "sample_cut"
+        beku = a is None or kendala or t.get("task_subtype") == "sample_cut"
         keluar = round(float(t.get("shipped_qty") or 0), 2)
         jumlah = round(max(float((a or t).get("quantity") or 0), float(t.get("picked_qty") or 0), keluar), 2)
         s.tugas.append(Tugas(
             id=t["id"], alokasi=(a or {}).get("id") or "", kiriman=rk.id_kiriman(order, {"rencana_id": t.get("rencana_id") or (a or {}).get("rencana_id")}),
             barang=t.get("line_product_id") or t.get("product_id") or "", jumlah=jumlah, keluar=keluar, beku=beku,
-            diambil=jumlah if beku else round(max(float(t.get("picked_qty") or 0), keluar), 2)))
+            diambil=jumlah if beku else round(max(float(t.get("picked_qty") or 0), keluar), 2),
+            kendala=round(jumlah - max(float(t.get("picked_qty") or 0), keluar), 2) if kendala else 0.0))
         s.tetap |= {str(e["roll_id"]) for e in t.get("scan_log") or [] if e.get("roll_id")}
         if beku and a:
-            s.tetap |= {kunci_roll(e) for e in a.get("rolls") or []}
+            (s.dikunci if kendala else s.tetap).update(kunci_roll(e) for e in a.get("rolls") or [])
     await _tanpa_tugas(order, s)
     if s.tugas:
         s.tetap |= {r["id"] async for r in db.inventory_rolls.find(
@@ -113,8 +153,8 @@ async def _tanpa_tugas(order: Dict[str, Any], s: Siap) -> None:
 def giliran_lepas(order: Dict[str, Any], siap: Siap, barang: str, dipegang: List[Dict[str, Any]], dulu: Iterable[str] = ()) \
         -> List[Tuple[List[Dict[str, Any]], float]]:
     """[(baris roll, paling banyak dilepas darinya)] menurut giliran: kiriman yang dikurangi (`dulu`) sebelum yang lain, dan yang belum
-    disentuh gudang sebelum sisa tugas yang sedang berjalan."""
-    bebas = {kunci_roll(r): r for r in dipegang if kunci_roll(r) not in siap.tetap}
+    disentuh gudang sebelum sisa tugas yang sedang berjalan. Roll yang di jalan antar gudang tidak ikut."""
+    bebas = {kunci_roll(r): r for r in dipegang if not siap.tidak_dilepas(kunci_roll(r))}
     jalan = {t.alokasi: t for t in siap.tugas if t.barang == barang}
     dulu, kelompok = set(dulu), {}
     for a in order.get("allocations") or []:
@@ -238,9 +278,8 @@ async def susun_rencana(order: Dict[str, Any], items: List[Dict[str, Any]], beru
                     kini[rid] = round(max(kini[rid] - sum(float(e.get("length") or 0) for e in a.get("rolls") or [] if e.get("roll_id") in lepas[pid]) / f, dasar[rid]), 4)
             _geser(kini, round(mau - sum(kini.values()), 4), dasar, mulai)
         for n, rid in enumerate(isi, 1):
-            if kini[rid] + EPS < dasar[rid]:
-                raise rk.galat("sudah_disiapkan", f"{rk.nama_baris(it) or pid}: {dasar[rid]:g} {it.get('unit') or ''} di kiriman {n} sudah disiapkan gudang, "
-                               "jadi jumlahnya tidak bisa di bawah itu. Kurangi dari kiriman lain.", 409)
+            if h := batas(siap, pid, rk.nama_baris(it) or pid, it.get("unit") or "", f, kini[rid] * f, rid, n):
+                raise rk.galat(h["code"], h["message"], 409, **({"sementara": True} if h.get("sementara") else {}))
             if kini[rid] > EPS:
                 baru[rid][lid] = kini[rid]
         if pid in berubah:

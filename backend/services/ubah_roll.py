@@ -12,6 +12,7 @@ from db import db
 from services import alokasi_pesanan as ap
 from services.baris_pesanan import dasar
 from services.rencana_kirim import faktor_dasar, nama_baris
+from services.ubah_sebagian import pesan_kendala
 
 EPS = 0.01
 KOLOM = {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "dye_lot": 1, "grade": 1, "status": 1, "length_remaining": 1, "length_reserved": 1,
@@ -39,7 +40,7 @@ async def _tersedia(order: Dict[str, Any], pid: str) -> List[Dict[str, Any]]:
 
 
 async def pilihan(order: Dict[str, Any], siap: Any) -> Dict[str, Dict[str, Any]]:
-    """Untuk layar: {barang per roll: roll yang dipegang (`terkunci` = sudah diambil gudang) dan roll utuh yang bisa ditambah}."""
+    """Untuk layar: {barang per roll: roll yang dipegang (`terkunci` = sudah diambil gudang, atau masih di jalan antar gudang) dan roll utuh yang bisa ditambah}."""
     from services import so_override_service as mesin
     out: Dict[str, Dict[str, Any]] = {}
     for it in order.get("items") or []:
@@ -48,7 +49,7 @@ async def pilihan(order: Dict[str, Any], siap: Any) -> Dict[str, Dict[str, Any]]
         pid = it["product_id"]
         out[pid] = {
             "dipegang": [{"id": r["id"], "roll_no": r.get("roll_no") or r["id"], "lot": r.get("lot") or "", "length": round(float(r.get("length_remaining") or 0), 2),
-                          "terkunci": r["id"] in siap.tetap} for r in await mesin._held(order["id"], pid)],
+                          "terkunci": siap.tidak_dilepas(r["id"]), "di_jalan": r["id"] in siap.jalan and r["id"] not in siap.tetap, "kendala": r["id"] in siap.dikunci - siap.tetap} for r in await mesin._held(order["id"], pid)],
             "tersedia": [{"id": r["id"], "roll_no": r.get("roll_no") or r["id"], "lot": r.get("lot") or "", "length": round(float(r.get("length_remaining") or 0), 2),
                           "warehouse_name": r.get("warehouse_name") or "", "other_lot": bool(r.get("other_lot"))} for r in await _tersedia(order, pid)],
             "unit": it.get("base_unit") or it.get("unit") or "", "ditunggu": round(float(it.get("backorder_qty") or 0), 2)}
@@ -97,6 +98,11 @@ async def hitung(order: Dict[str, Any], lines: List[Dict[str, Any]], siap: Any, 
         if kunci := [held[x] for x in lepas if x in siap.tetap]:
             raise tolak(f"Roll {', '.join(str(r.get('roll_no') or r['id']) for r in kunci[:5])} sudah disiapkan gudang, jadi tidak bisa dilepas. "
                         "Pilih roll lain, atau kembalikan lewat retur sesudah diterima toko.", "sudah_disiapkan")
+        if any(x in siap.dikunci for x in lepas):
+            raise tolak(pesan_kendala(nama), "kendala_ambil", sementara=True)
+        if jalan := [held[x] for x in lepas if x in siap.jalan]:
+            raise tolak(f"Roll {', '.join(str(r.get('roll_no') or r['id']) for r in jalan[:5])} masih di jalan antar gudang. Tunggu sampai diterima, lalu lepas "
+                        "rollnya.", "roll_di_jalan", sementara=True)
         if tambah and (order.get("quality_class") == "bs" or it.get("required_grade") == "BS"):
             raise tolak("Barang BS dipilih per roll atau per karung. Buat Pesanan BS baru untuk tambahannya.", "pesanan_bs", 400)
         if lepas and len(lepas) == len(tambah) and not tersimpan:

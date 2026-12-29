@@ -268,7 +268,7 @@ async def _kiriman_layar(order: Dict[str, Any], siap: "ubah_sebagian.Siap") -> L
         return []
     f = {i.get("product_id"): rk.faktor_dasar(i) for i in order.get("items") or []}
     return [{"id": r["id"], "ke": n, "kalimat": rk.kalimat(r), "tanggal": r.get("tanggal") or "", "baris": [
-        {"product_id": b["product_id"], "qty": b["qty"], "disiapkan": round(siap.diambil(b["product_id"], r["id"]) / f.get(b["product_id"], 1.0), 2)}
+        {"product_id": b["product_id"], "qty": b["qty"], "disiapkan": round(siap.diambil(b["product_id"], r["id"], nyata=True) / f.get(b["product_id"], 1.0), 2)}
         for b in r["baris"]]} for n, r in enumerate(rk.baca(order, await rencana_mulai(order)), 1)]
 
 
@@ -277,8 +277,14 @@ def _isi_layar(order: Dict[str, Any], siap: "ubah_sebagian.Siap") -> Dict[str, A
     baris = ("product_id", "product_name", "unit", "quantity", "price", "discount_percent", "purchase_mode", "qty_rolls", "backorder_qty")
     return {**{k: order.get(k) for k in (*mesin.HEADER_LABEL, "tax_override_reason", "is_pkp", "status", "order_discount_percent", "fulfillment_city",
                                          "shipping_address")},
-            "items": [{**{k: i.get(k) for k in baris}, "disiapkan": round(siap.diambil(i.get("product_id") or "") / faktor_dasar(i), 2)}
-                      for i in order.get("items") or []]}
+            "items": [{**{k: i.get(k) for k in baris}, **_keadaan_baris(i, siap, faktor_dasar(i))} for i in order.get("items") or []]}
+
+
+def _keadaan_baris(it: Dict[str, Any], siap: "ubah_sebagian.Siap", faktor: float) -> Dict[str, Any]:
+    """Yang membatasi baris ini di layar, dalam satuan jual: sudah disiapkan, sedang di jalan, dan ada kendala ambil yang menunggu keputusan."""
+    p = it.get("product_id") or ""
+    nyata = siap.diambil(p, nyata=True)
+    return {"disiapkan": round(nyata / faktor, 2), "di_jalan": round(siap.di_jalan(p) / faktor, 2), "kendala": siap.diambil(p) > nyata + EPS}
 
 
 def _penanda(order: Dict[str, Any], lihat_harga: bool) -> str:
@@ -358,20 +364,17 @@ def _urai(order: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
 async def _periksa_siap(order: Dict[str, Any], siap: "ubah_sebagian.Siap", header: Dict[str, Any], qty_plan: Dict[str, Any], faktor: Dict[str, float],
                         harga: List[Dict[str, Any]], diskon_ganti: bool, menambah: bool) -> None:
     """PP-27 — yang sudah disiapkan gudang tidak berubah; selebihnya boleh. Kalimatnya menyebut angkanya dan jalan keluarnya."""
-    if not siap.berjalan:
+    if not (siap.berjalan or siap.jalan):
         return
     by_pid = {i["product_id"]: i for i in order.get("items") or []}
-    if any(f in header for f in mesin.KIRIM_FIELDS):
+    if siap.berjalan and any(f in header for f in mesin.KIRIM_FIELDS):
         raise tolak(PESAN_KEPALA_KIRIM, "sudah_disiapkan", 409)
-    if header:
+    if siap.berjalan and header:
         raise tolak(PESAN_KEPALA_LAIN, "sudah_disiapkan", 409)
     for pid, q in qty_plan.items():
-        it, ada = by_pid[pid], siap.diambil(pid)
-        if ada > EPS and (q is None or q * faktor[pid] + EPS < ada):
-            sebut = f"{round(ada / faktor[pid], 2):g} {it.get('unit') or ''}".strip()
-            raise tolak(f"{nama_baris(it) or pid}: {sebut} sudah disiapkan gudang, jadi " + (
-                "tidak bisa dihapus atau diganti. Kurangi jumlahnya sampai angka itu" if q is None else "jumlahnya tidak bisa di bawah itu")
-                + ". Yang sudah disiapkan dikembalikan lewat retur sesudah diterima toko.", "sudah_disiapkan", 409, suggestions=SARAN)
+        it = by_pid[pid]
+        if h := ubah_sebagian.batas(siap, pid, nama_baris(it) or pid, it.get("unit") or "", faktor[pid], 0.0 if q is None else round(q * faktor[pid], 2)):
+            raise tolak(h["message"], h["code"], 409, **({"sementara": True} if h.get("sementara") else {"suggestions": SARAN}))
     sudah = [by_pid[c["product_id"]] for c in harga if siap.diambil(c["product_id"]) > EPS]
     if sudah or (diskon_ganti and siap.ada):
         raise tolak(PESAN_HARGA_TERPISAH.format(barang=nama_baris(sudah[0]) if sudah else "dan diskon pesanan"), "harga_terpisah", 409)
@@ -1112,7 +1115,8 @@ async def _sebab_tidak_bisa(amd: Dict[str, Any], order: Dict[str, Any]) -> Optio
         await _periksa_siap(order, siap, kepala, qty_plan, await faktor_pesanan(order.get("items") or []), [], False, True)
     except HTTPException as exc:
         d = exc.detail if isinstance(exc.detail, dict) else {"message": exc.detail}
-        return {"code": d.get("code") or "tidak_berlaku", "message": d.get("message") or "", "suggestions": d.get("suggestions") or [], "price_only": False} \
+        return {"code": d.get("code") or "tidak_berlaku", "message": d.get("message") or "", "suggestions": d.get("suggestions") or [], "price_only": False,
+                "sementara": bool(d.get("sementara"))} \
             if exc.status_code == 409 else None   # isinya sudah lain: pemutusnya mendapat kalimatnya saat menyetujui
     except (mesin.OverrideError, amd_svc.AmendmentError):
         return None
