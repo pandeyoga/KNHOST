@@ -925,7 +925,7 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
                     from services.niat import _pesan
                     tahan.append({"muatan_id": m["id"], "order_id": m["order_id"], "order_number": m["order_number"], "sebab": _pesan(exc), "kode": "bayar"})
         if tahan:
-            raise rk.galat("KIRIMAN_DITAHAN", "; ".join(f"{x['order_number']}: {x['sebab'].rstrip('.')}" for x in tahan) + ". Selesaikan dulu, atau keluarkan kirimannya dari pengiriman ini.", 409, muatan=tahan)
+            raise _ditahan(tahan)
         kurang = {}
         if tahap != "surat_jalan":
             await _armada_siap(p)
@@ -933,8 +933,26 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
             if kurang and not setuju_kurang:
                 daftar_ = [{"order_id": m["order_id"], "order_number": m["order_number"], "customer_name": m["customer_name"], **x} for m in p["muatan"] for x in kurang.get(m["id"], [])]
                 raise rk.galat("KURANG_MUAT", f"Ada barang yang belum dimuat: {muat_truk.sebut_kurang(daftar_)}. Bila tetap berangkat, sisanya kembali ke Siap dimuat.", 409, kurang=daftar_)
-        await terbit_sj.berlakukan(p, kelompok, actor, tahap=tahap, serah=serah, kurang=kurang)
+        try:
+            await terbit_sj.berlakukan(p, kelompok, actor, tahap=tahap, serah=serah, kurang=kurang)
+        except HTTPException as exc:
+            raise await _sebut_muatannya(exc, baru, kelompok) from exc
     return label(await ambil(pid))
+
+
+def _ditahan(tahan: List[Dict[str, Any]]) -> HTTPException:
+    return rk.galat("KIRIMAN_DITAHAN", "; ".join(f"{x['order_number']}: {x['sebab'].rstrip('.')}" for x in tahan) + ". Selesaikan dulu, atau keluarkan kirimannya dari pengiriman ini.", 409, muatan=tahan)
+
+
+async def _sebut_muatannya(exc: HTTPException, muatan: List[Dict[str, Any]], kelompok: List[Dict[str, Any]]) -> HTTPException:
+    """Roll yang ditahan tepat selagi truknya diberangkatkan: penolakannya menyebut kirimannya, sama seperti yang ketahuan sebelum rollnya bergerak."""
+    d = exc.detail if isinstance(exc.detail, dict) else {}
+    if d.get("code") != "ROLL_DITOLAK":
+        return exc
+    punya = {m["id"]: [i for b in k["baris"] for i in b["roll_ids"]] for m, k in zip(muatan, kelompok)}
+    kena = set(await db.inventory_rolls.distinct("id", {"id": {"$in": [i for v in punya.values() for i in v]}, "roll_no": {"$in": d.get("rolls") or []}}))
+    tahan = [{"muatan_id": m["id"], "order_id": m["order_id"], "order_number": m["order_number"], "sebab": d["message"], "kode": "ROLL_DITOLAK"} for m in muatan if kena & set(punya[m["id"]])]
+    return _ditahan(tahan) if tahan else exc
 
 
 async def _bertempat(p: Dict[str, Any]) -> Dict[str, Any]:

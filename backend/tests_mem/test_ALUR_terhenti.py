@@ -116,6 +116,24 @@ async def test_roll_memendek_sesudah_dibaca_menghentikan_tanpa_sisa(klien, db, d
     assert x.status_code == 200 and s["qty"] == 97 and {r["length"] for r in s["rolls"]} == {45, 52}
 
 
+async def test_roll_ditahan_tepat_selagi_berangkat_menyebut_kirimannya(klien, db, d, monkeypatch):
+    """Ditahan sesudah semua syarat dinilai: tidak ada yang keluar, dan penolakannya menyebut kiriman mana supaya bisa dikeluarkan."""
+    from services import roll_hold_service as rh, roll_service
+    so, ids, pj = await _siap(klien, db, d, "Ditahan Mendadak", 50, 52)
+    asli, sudah = roll_service._rencana_kirim, []
+
+    async def ditahan_dulu(*a, **k):
+        if not sudah:
+            sudah.append(await rh.pasang(ids[0], rh.QC, "Ada noda di tepi", {"id": "u_uji", "name": "Uji"}))
+        return await asli(*a, **k)
+    with monkeypatch.context() as mp:
+        mp.setattr(roll_service, "_rencana_kirim", ditahan_dulu)
+        x = await pk.berangkatkan(klien, d, pj)
+    d_ = x.json()["detail"]
+    assert x.status_code == 409 and d_["code"] == "KIRIMAN_DITAHAN" and [(m["order_number"], m["kode"]) for m in d_["muatan"]] == [(so["number"], "ROLL_DITOLAK")], x.text
+    assert await db.inventory_rolls.count_documents({"id": {"$in": ids}, "status": "in_transit_sales"}) == 0 and await sj(db, so["id"]) == []
+
+
 @pytest.mark.parametrize("lalu", ["lanjutkan", "batal"])
 async def test_isi_roll_berubah_selagi_terhenti_dikembalikan_bukan_buntu(klien, db, d, monkeypatch, lalu):
     from services import roll_service
