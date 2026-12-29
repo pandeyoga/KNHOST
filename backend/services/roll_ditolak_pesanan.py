@@ -360,6 +360,8 @@ async def _lepas_roll(order_id: str, n: Dict[str, Any]) -> None:
             "movement_type": "release_reservation", "quantity": b["qty"], "unit": e["unit"] or "meter", "lot": e["lot"], "roll_id": e["roll_id"],
             "qty_rolls": None if b["reservation_id"] else 1, "source_document": order_id, "timestamp": now_iso(),
             "note": f"dilepas dari pesanan: roll {e['sebab']}"}}, upsert=True)
+    from services import daftar_muat
+    await daftar_muat.roll_keluar(order_id, e["roll_id"])      # ALUR-KIRIM — juga dari truk yang sudah disiapkan
     kini = await db.inventory_rolls.find_one({"id": e["roll_id"]}, {"_id": 0}) or {}
     if kini.get("status") == "available":            # tahanannya keburu dilepas: ditawarkan lagi seperti roll yang baru bebas
         await hak_roll.sesudah_fakta([kini])
