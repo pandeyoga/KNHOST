@@ -1,0 +1,65 @@
+# Kartu pekerjaan: lot pemasok, kamus pemasok, dan roll surat jalan yang dicatat dua kali
+
+> Paket BM-1 (29 Des 2026). Membetulkan tiga kesalahan di pintu yang sudah ada. Tidak ada tombol simpan, alamat, layar, atau catatan baru.
+
+## 1. Pekerjaannya
+id: `barang_datang.hitung`, `barang_datang.terima`, `surat_jalan_pemasok.catat`
+Kejadian usahanya: satu truk pemasok membawa beberapa lot dan beberapa warna, dan bisa dihitung dua petugas sekaligus.
+
+| Dulu | Sekarang |
+|---|---|
+| Semua kartu lot satu kedatangan memakai nomor lot pemasok yang pertama | Tiap kartu lot memakai nomor lot rollnya sendiri |
+| Roll yang lotnya tidak diketik diberi lot baris pertama saat ditutup | Memakai lot di daftar rollnya, lalu lot baris surat jalannya. Nomor yang diketik orang untuk seluruh penerimaan selalu dipakai; hanya tebakan yang boleh dikosongkan |
+| Kamus hasil belajar mengingat kode pemasok saja, jadi RED dikenali sebagai barang biru dan dianggap pasti | Kode atau nama diingat beserta warnanya. Yang ragu ditandai perlu dicek, dan barisnya menyebut sebabnya |
+| Kode di Barang Pemasok dianggap pasti walau warnanya beda | Warnanya dibandingkan utuh: BLUE bukan LIGHT BLUE, 12 bukan 112. Yang belum dicatat: perlu dicek |
+| Dua petugas mencatat roll surat jalan yang sama: tercatat dua roll | Yang kedua ditolak dan diberi tahu nomor roll yang sudah ada |
+| Label pemasok yang dipindai selalu menambah roll di luar daftar surat jalan | Mengisi nomor di daftar yang ukuran dan lotnya cocok; yang tidak cocok tetap di luar daftar |
+| Nomor roll pemasok yang mulai dari 1 lagi di lot lain ditolak kembar | Lotnya ikut dibandingkan. Label tanpa lot tidak bisa dibedakan, jadi tetap ditolak |
+| Roll yang tertinggal karena server mati terlihat sudah dihitung dan bisa ikut masuk stok | Tidak terhitung, tidak tampil, bisa dicatat ulang, dan dibuang saat menekan Selesai hitung |
+| Penolakan lot wajib menyebut nama kolom | Menyebut rollnya dan tombol yang harus ditekan |
+
+## 2. Sudah ada?
+Perintah yang dijalankan: `python scripts/guardrails/verify_pintu_pekerjaan.py --cari lot`
+Yang ditemukan dan mengapa bukan pekerjaan yang sama: pintunya sudah ada dan dipakai. Kunci rollnya memakai `services/kunci_pesanan.py`, pembuangan roll yang belum sempat tercatat memakai cara yang sama
+dengan `attach_roll_to_task`. Tidak ada kunci, kamus, atau koleksi baru; pegangan nomor label (`supplier_roll_claims`) hanya berubah isinya: lotnya ikut.
+
+## 3. Pintu resminya
+Fungsi di server: `services/goods_receipt_service.py:add_counted_roll`, `services/inbound_complete_service.py:complete_task`, `services/dn_rules.py:match_line`
+Layar yang mengisi formulirnya: Kedatangan di komputer dan HP; Terima per PO ikut benar karena penutupnya sama.
+
+## 4. Siapa lagi yang memanggil
+Komputer, HP, dan alat pindai: lewat pintu yang sama. Tanya KN, impor, tugas otomatis, Pusat Persetujuan: tidak ada.
+Jalan lain yang mencatat lot: hasil makloon, Barang Masuk Manual, dan Pendaftaran awal memakai satu pintu (`create_inbound_roll`). Yang diuji pintunya, bukan layarnya masing-masing: satu
+kartu per nomor lot, tidak tertukar. Stok awal hanya dibaca kodenya. Nomornya disimpan sebagai dye lot; kolom lot pemasoknya kosong.
+
+## 5. Yang ikut berubah
+Kartu lot, telusur lot, dan klaim ke pemasok menyebut nomor yang benar. Jumlah stok, uang, jurnal, dan cetakan: tidak berubah.
+Bila nomor lot pemasok diwajibkan (`lot.enforcement_mode` = tolak), roll tanpa nomor sekarang ditolak sebelum kedatangannya ditutup. Dulu lolos karena diberi nomor lot lain.
+
+## 6. Cara membatalkannya
+Lewat: batalkan roll saat menghitung, atau Ubah identitas di rincian lot. Keduanya tetap.
+Yang dikembalikan: sama seperti sebelumnya.
+
+## 7. Cara lama yang ditutup di perubahan yang sama
+Alamat, tombol, dan layar yang dihapus: tidak ada; tidak ada pintu baru. Yang hilang adalah tebakan nomor lot dari baris pertama.
+
+## 8. Angka yang terpengaruh
+Tidak ada.
+
+## 9. Jalur tidak lancar
+Dua orang bersamaan dan server mati di tengah (MongoDB asli, barang PO): `scripts/uji_mati/terima.py sama`. Sebelum diperbaiki 7 dari 9 percobaan melahirkan dua roll, dan 3 dari 6 titik mati juga.
+Sesudah servernya mati, roll itu terkunci paling lama 60 detik, lalu bisa ditekan lagi, juga bila roll lain sudah dicatat di antaranya.
+Baru sebagian, lot kosong, lot wajib, warna baru, label dan daftar, roll tertinggal: `tests_mem/test_BM1_barang_masuk.py`.
+Data lama: kartu lot yang terlanjur salah hanya didaftar (`scripts/cek_data_2026_12_29_lot_pemasok.py`), tidak ditulis. Bulan sudah ditutup: tidak berhubungan.
+
+Belum tertutup, ikut pekerjaan Kedatangan yang baru:
+* **Komputer mengukur dulu, baru labelnya dipindai.** Roll yang diukur tidak menyimpan nomor labelnya, jadi label yang ukuran dan lotnya sama mengisi nomor berikutnya. Perlu pertanyaan di layar:
+  "Ini roll nomor 1 yang tadi, atau roll lain?"
+* Roll yang tertinggal di Terima per PO (cara lama) belum dibersihkan; jalan itu akan ditutup.
+
+## 10. Yang belum pasti
+Keputusan yang diambil dan bisa diubah pemilik:
+1. Kamus lama yang tidak menyimpan warna, atau surat jalan yang warnanya tidak terbaca, hanya dianggap pasti bila di PO itu tidak ada warna lain dari artikel yang sama.
+2. Kode atau nama yang berganti barang menjadi pasti lagi sesudah dipastikan dua kali.
+3. Label yang ukurannya sama persis dengan daftar (beda paling banyak 0,05) dianggap roll itu. Yang ukurannya beda dicatat di luar daftar dan tampil sebagai selisih.
+4. Kartu lot lama dibetulkan orang lewat Ubah identitas, atau sekaligus lewat skrip bila pemilik menyetujui sesudah melihat daftarnya.

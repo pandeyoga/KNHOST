@@ -934,7 +934,8 @@ async def _refresh_counted_once(grn: Dict[str, Any], actor_name: str, expected_v
     lines = [dict(x) for x in grn.get("lines") or []]
     if mutate:
         mutate(lines)
-    rolls = await db.inventory_rolls.find({"grn_id": grn["id"], "status": "receiving"}, {"_id": 0}).to_list(None)  # W2-013
+    from services.receiving_roll_service import roll_di_tugasnya
+    rolls, _ = await roll_di_tugasnya(await db.inventory_rolls.find({"grn_id": grn["id"], "status": "receiving"}, {"_id": 0}).to_list(None))  # W2-013
     tol_pct = float(await value_of("receiving.line_qty_tolerance_pct", {"entity_id": grn.get("entity_id") or ""}) or 0)
     for ln in lines:
         c = dict(ln.get("counted") or {})
@@ -1002,8 +1003,57 @@ def _check_version(grn: Dict[str, Any], expected_version: Optional[int]) -> None
         raise state_changed()
 
 
+def _lot_baris(ln: Dict[str, Any], seq: Optional[int] = None) -> str:
+    """BM-1 — lot menurut surat jalan untuk roll yang lotnya tidak diketik: lot roll itu di daftar rollnya, atau lot barisnya. Dulu dikosongkan, lalu saat
+    ditutup diisi lot baris pertama."""
+    er = next((r for r in ln.get("expected_rolls") or [] if seq is not None and r["seq"] == seq), {})
+    return (er.get("lot") or (ln.get("declared") or {}).get("lot") or "").strip()
+
+
+async def _roll_nomor(grn_id: str, line_no: int, seq: int) -> Optional[Dict[str, Any]]:
+    """BM-1 — roll nomor `seq` di surat jalan yang sudah dicatat, dibaca dari rollnya (ringkasan baris baru ditulis sesudahnya). Dipanggil sambil memegang
+    kunci nomor itu, jadi yang belum masuk ke tugasnya pasti tertinggal karena server mati: dibuang supaya bisa dicatat ulang."""
+    from services.receiving_roll_service import buang_tertinggal, roll_di_tugasnya
+    ada, tertinggal = await roll_di_tugasnya(await db.inventory_rolls.find(
+        {"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": seq, "status": "receiving"}, {"_id": 0}).to_list(None))
+    for r in tertinggal:
+        await buang_tertinggal(r)
+    return ada[0] if ada else None
+
+
+async def bereskan_tertinggal(grn: Dict[str, Any]) -> None:
+    """BM-1 — sebelum hitungan ditutup: roll yang tertinggal tidak ikut masuk stok. Yang baru saja ditulis bisa jadi masih dikerjakan orang lain: ditunggu."""
+    from services.receiving_roll_service import sudah_lama, buang_tertinggal, roll_di_tugasnya
+    _, sisa = await roll_di_tugasnya(await db.inventory_rolls.find({"grn_id": grn["id"], "status": "receiving"}, {"_id": 0}).to_list(None))
+    if baru := next((r for r in sisa if not sudah_lama(r.get("created_at"))), None):
+        raise HTTPException(status_code=409, detail=f"{baru.get('roll_no') or 'Satu roll'} masih sedang dicatat. Tunggu sebentar, lalu tekan Selesai hitung lagi.")
+    for r in sisa:
+        await buang_tertinggal(r)
+
+
+def _nomor_cocok(ln: Dict[str, Any], decoded: Dict[str, Any]) -> List[int]:
+    """BM-1 — nomor roll di daftar surat jalan yang belum dihitung dan cocok dengan label ini: ukurannya sama, lotnya sama atau salah satunya tidak menulis.
+    Lot yang sama didahulukan; yang ukurannya tidak terbaca di surat jalan paling akhir."""
+    satuan, lot = (ln.get("target") or {}).get("unit") or "", (decoded.get("lot") or "").strip().upper()
+    panjang, berat, out = _to_unit(decoded.get("length"), decoded.get("length_unit") or "yard", satuan), float(decoded.get("weight_kg") or 0), []
+    for r in ln.get("expected_rolls") or []:
+        milik = (r.get("lot") or "").strip().upper()
+        if r.get("status") == "counted" or (lot and milik and lot != milik):
+            continue
+        tulis, kg = _to_unit(r.get("length"), r.get("length_unit") or "", satuan), float(r.get("weight_kg") or 0)
+        sama = abs(tulis - panjang) <= 0.05 if tulis and panjang else abs(kg - berat) <= 0.05 if kg and berat else None
+        if sama is not False and (sama or not (tulis or kg)):
+            out.append((not (lot and lot == milik), not sama, r["seq"]))
+    return [seq for *_, seq in sorted(out)]
+
+
+def _kunci_roll(grn_id: str, line_no: int, seq: int):
+    from services.kunci_pesanan import kunci_pesanan   # BM-1 — dua petugas mencatat roll surat jalan yang sama: yang kedua membaca hasil yang pertama
+    return kunci_pesanan(f"roll_sj:{grn_id}:{line_no}:{seq}", "mencatat roll ini", sebutan=f"Roll nomor {seq}")
+
+
 async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
-    from services.receiving_roll_service import create_label_roll, resolve_label_input, undo_receiving_roll
+    from services.receiving_roll_service import resolve_label_input
     grn = await load(grn_id, ctx)
     ln = _count_target(grn, line_no)
     _check_version(grn, body.expected_version)
@@ -1011,10 +1061,34 @@ async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any]
         raise HTTPException(status_code=400, detail="Scan label hanya untuk baris PO. Roll makloon dicatat manual.")
     task = await db.wms_tasks.find_one({"id": ln["target"]["task_id"]}, {"_id": 0})
     li = await resolve_label_input(task, body.raw, body.manual)
-    res = await create_label_roll(task=task, decoded=li["decoded"], sitem=li["sitem"], product=li["product"],
+    sibuk: Optional[HTTPException] = None
+    for seq in _nomor_cocok(ln, li["decoded"]):      # rollnya ada di daftar surat jalan: labelnya mengisi nomor itu, bukan menambah roll di luar daftar
+        masuk = False
+        try:
+            async with _kunci_roll(grn_id, line_no, seq):
+                masuk = True
+                if not await _roll_nomor(grn_id, line_no, seq):
+                    return await _catat_label(grn_id, line_no, body, actor, ctx, li, seq)
+        except HTTPException as exc:
+            if masuk or exc.status_code != 409:
+                raise
+            sibuk = exc      # nomor itu sedang dikerjakan orang lain; coba nomor lain yang juga cocok
+    if sibuk:
+        raise sibuk
+    return await _catat_label(grn_id, line_no, body, actor, ctx, li, None)
+
+
+async def _catat_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext, li: Dict[str, Any], seq: Optional[int]):
+    from services.receiving_roll_service import create_label_roll, undo_receiving_roll
+    grn = await load(grn_id, ctx)
+    ln = _count_target(grn, line_no)
+    task = await db.wms_tasks.find_one({"id": ln["target"]["task_id"]}, {"_id": 0})
+    tertulis = (li["decoded"].get("lot") or "").strip()
+    decoded = {**li["decoded"], "lot": tertulis or _lot_baris(ln, seq), "lot_tertulis": tertulis}
+    res = await create_label_roll(task=task, decoded=decoded, sitem=li["sitem"], product=li["product"],
                                   po=li["po"], sup=li["sup"], supplier_id=li["supplier_id"],
                                   owner_entity_id=li["owner_entity_id"], actor=actor, manual=body.manual,
-                                  grn_fields={"grn_id": grn_id, "grn_line_no": line_no}, enforce_over_po=False)
+                                  grn_fields={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": seq}, enforce_over_po=False)
     try:
         doc = await refresh_counted(grn, actor["name"])
     except HTTPException:
@@ -1024,6 +1098,13 @@ async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any]
 
 
 async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
+    if body.expected_seq is None:
+        return await _catat_roll(grn_id, line_no, body, actor, ctx)
+    async with _kunci_roll(grn_id, line_no, body.expected_seq):
+        return await _catat_roll(grn_id, line_no, body, actor, ctx)
+
+
+async def _catat_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
     from services.inbound_complete_service import grade_or_400
     from services.receiving_roll_service import create_counted_roll, undo_receiving_roll
     grn = await load(grn_id, ctx)
@@ -1036,8 +1117,13 @@ async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str
         er = next((r for r in ln.get("expected_rolls") or [] if r["seq"] == body.expected_seq), None)
         if not er:
             raise HTTPException(status_code=400, detail=f"Roll packing list #{body.expected_seq} tidak ada di baris {line_no}.")
-        if er.get("status") == "counted":
-            raise HTTPException(status_code=409, detail=f"Roll packing list #{body.expected_seq} sudah diukur.")
+        po_task = ln["target"]["type"] == "po_task"
+        lama = await _roll_nomor(grn_id, line_no, body.expected_seq) if po_task else None
+        if lama:
+            await refresh_counted(grn, actor["name"])
+        if lama or (not po_task and er.get("status") == "counted"):
+            raise HTTPException(status_code=409, detail=(f"Roll nomor {body.expected_seq} sudah dicatat{' sebagai ' + lama['roll_no'] if lama else ''}. "
+                                                         "Muat ulang untuk melihatnya."))
     if ln["target"]["type"] == "mko_step":
         lot = body.lot.strip()
         if ln.get("role") == "byproduct":
@@ -1062,7 +1148,7 @@ async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str
     res = await create_counted_roll(
         task=task, product=product, owner_entity_id=po.get("entity_id") or task.get("entity_id"), actor=actor,
         length=body.length, length_unit=(body.length_unit or "").strip() or task.get("unit") or "",
-        weight_kg=body.weight_kg, lot=body.lot.strip(), grade=grade,
+        weight_kg=body.weight_kg, lot=body.lot.strip() or _lot_baris(ln, body.expected_seq), grade=grade,
         supplier_id=po.get("supplier_id", ""), supplier_name=po.get("supplier_name", ""),
         extra={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": body.expected_seq})
     try:
@@ -1144,7 +1230,10 @@ async def list_rolls(grn_id: str, ctx: EntityContext) -> List[Dict[str, Any]]:
         {"grn_id": grn_id}, {"_id": 0, "id": 1, "roll_no": 1, "grn_line_no": 1, "length_initial": 1, "unit": 1,
                              "weight_kg": 1, "lot": 1, "dye_lot": 1, "grade": 1, "status": 1, "scan_source": 1,
                              "supplier_roll_no": 1, "actual_task_qty": 1, "declared_task_qty": 1,
-                             "created_at": 1}).sort("created_at", 1).to_list(None)
+                             "created_at": 1, "grn_task_id": 1}).sort("created_at", 1).to_list(None)
+    from services.receiving_roll_service import roll_di_tugasnya
+    tertinggal = {r["id"] for r in (await roll_di_tugasnya([r for r in rows if r["status"] == "receiving"]))[1]}      # BM-1 — belum terhitung, jadi tidak tampil
+    rows = [{k: v for k, v in r.items() if k != "grn_task_id"} for r in rows if r["id"] not in tertinggal]
     for ln in grn.get("lines") or []:
         for r in (ln.get("counted") or {}).get("makloon_rolls") or []:
             rows.append({"id": r["id"], "roll_no": "", "grn_line_no": ln["line_no"], "length_initial": r["length"],

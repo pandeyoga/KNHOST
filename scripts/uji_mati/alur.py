@@ -223,8 +223,8 @@ def pindai_terima(po, qty, ent="ent_ksc"):
     return t["id"]
 
 
-def kedatangan(po, panjang=(60, 40)):
-    """→ id kedatangan yang tinggal ditutup."""
+def kedatangan(po, panjang=(60, 40), hitung=True):
+    """→ id kedatangan yang tinggal ditutup; `hitung=False` = siap dihitung, isi per rollnya dari surat jalan."""
     def V(i):
         return mdb.goods_receipts.find_one({"id": i})["version"]
     sp = mdb.suppliers.find_one({"name": PEMASOK})
@@ -237,7 +237,11 @@ def kedatangan(po, panjang=(60, 40)):
     for ln in mdb.goods_receipts.find_one({"id": i})["lines"]:
         if not ln.get("verified"):
             call("PATCH", f"/goods-receipts/{i}/lines/{ln['line_no']}", {"expected_version": V(i), "verified": True})
+    if not hitung:
+        wajib(call("PATCH", f"/goods-receipts/{i}/lines/1", {"expected_version": V(i), "expected_rolls": [{"length": p, "length_unit": "yard"} for p in panjang]}), "isi per roll")
     wajib(post(f"/goods-receipts/{i}/start-count", {"expected_version": V(i)}), "hitung")
+    if not hitung:
+        return i
     for p in panjang:
         wajib(post(f"/goods-receipts/{i}/lines/1/rolls", {"length": p, "length_unit": "yard", "lot": "L" + i[-5:], "grade": "A"}), "ukur")
     wajib(post(f"/goods-receipts/{i}/finish-count", {"expected_version": V(i)}), "selesai hitung")

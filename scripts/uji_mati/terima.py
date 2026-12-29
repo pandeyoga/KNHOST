@@ -1,13 +1,17 @@
 """Titik mati penerimaan (UANG-05, KB-04): selesaikan tugas terima dan tutup kedatangan.
     terima.py langsung|rinci|tutup [k,k,…]
     terima.py catat [k,k,…]     server mati saat kedatangan baru dicatat (PP-07, PP-12): kedatangan yang terlanjur tersimpan terlihat dan bisa
-                                dibatalkan, PO-nya tidak ikut terkunci, dan sesudah dibatalkan pemasoknya bisa diganti lagi"""
+                                dibatalkan, PO-nya tidak ikut terkunci, dan sesudah dibatalkan pemasoknya bisa diganti lagi
+    terima.py sama [n]          BM-1: dua petugas mencatat roll surat jalan yang sama bersamaan dari dua proses server (bawaan 9 jeda, -60..+60 ms), keduanya
+                                mengukur atau yang kedua memindai label; dan server mati di tiap titik lalu ditekan lagi, juga sesudah roll lain dicatat"""
 import sys
+import threading
+import time
 
 from alur import *  # noqa: F403
-from mati import bunuh, kini, mundurkan, nyalakan_lagi, sehat, tiap_titik
+from mati import Server, bunuh, kini, mundurkan, nyalakan_lagi, sehat, tiap_titik
 
-ks = [int(x) for x in sys.argv[2].split(",")] if sys.argv[2:] else None
+ks = [int(x) for x in sys.argv[2].split(",")] if sys.argv[2:] and sys.argv[1] != "sama" else None
 
 
 def lihat(c):
@@ -86,8 +90,74 @@ def catat():
     return buruk
 
 
+def sama():
+    """Roll nomor 1 di surat jalan dicatat dua kali. Yang kedua ditolak dengan sebabnya; jumlah terhitungnya tetap satu roll."""
+    def siap():
+        po = buat_po()
+        i = kedatangan(po, hitung=False)
+        return i, tugas_masuk(po["id"])["id"]
+
+    def minta(i, panjang=60, nomor=1):
+        return "POST", f"/goods-receipts/{i}/lines/1/rolls", {"length": panjang, "length_unit": "yard", "lot": "L1", "grade": "A", "expected_seq": nomor}
+
+    def label(i):
+        return "POST", f"/goods-receipts/{i}/lines/1/scan-label", {"raw": "", "manual": {"supplier_roll_no": f"H{i[-8:]}", "declared_length": 60, "length_unit": "yard", "lot": ""}}
+
+    def salah(i, t, yard=60):
+        n = 1 if yard == 60 else 2
+        rolls = list(mdb.inventory_rolls.find({"grn_id": i}))
+        ln, tugas = mdb.goods_receipts.find_one({"id": i})["lines"][0], mdb.wms_tasks.find_one({"id": t})
+        yatim = [x["id"] for x in mdb.rfid_tags.find({"status": "active", "roll_id": {"$nin": [r["id"] for r in rolls]}, "created_at": {"$gt": mulai}}) if not mdb.inventory_rolls.find_one({"id": x["roll_id"]})]
+        return [x for x, ya in ((f"{len(rolls)} roll", len(rolls) != n), (f"terhitung {ln['counted']}", ln["counted"]["rolls"] != n), (f"tugas {tugas['received_qty']}", tugas["received_qty"] != yard),
+                                ("roll tanpa tag", not all(r.get("rfid_tag_id") for r in rolls)), (f"tag tanpa roll {yatim}", bool(yatim))) if ya]
+    mulai = kini()
+    dua, buruk, macam = [Server(), Server()], 0, {}
+    n = int(sys.argv[2]) if sys.argv[2:] else 9
+    for d, dari_label in [(round(-0.06 + 0.12 * x / max(n - 1, 1), 3), y) for y in (False, True) for x in range(n)]:
+        (i, t), hasil = siap(), {}
+
+        def kirim(k, tunda, hasil=hasil, i=i, dari_label=dari_label):      # dari_label: petugas kedua memindai label pemasoknya
+            time.sleep(max(tunda, 0))
+            hasil[k] = dua[k](*(label(i) if k and dari_label else minta(i)), key=f"sama-{i}-{k}")
+        ts = [threading.Thread(target=kirim, args=(0, -d)), threading.Thread(target=kirim, args=(1, d))]
+        [x.start() for x in ts]
+        [x.join() for x in ts]
+        kode = (("label, " if dari_label else "") + "urut", hasil[0][0], hasil[1][0])
+        if dari_label and kode[1:] == (200, 200):      # komputer lebih dulu: labelnya tidak bisa dikenali sebagai roll itu, jadi tercatat di luar daftar dan tampil sebagai selisih
+            r = mdb.goods_receipts.find_one({"id": i})["lines"][0]["roll_check"]
+            s = [] if (r["extra"], r["missing"]) == (1, [2]) else [f"daftar {r}"]
+        else:
+            s = salah(i, t) + ([] if sorted(kode[1:]) == [200, 409] else [f"jawaban {kode}"])
+        macam[kode], buruk = macam.get(kode, 0) + 1, buruk + bool(s)
+        if s:
+            print(f"BURUK dua petugas jeda={d:+.3f} {kode} {s}", flush=True)
+    [x.tutup() for x in dua]
+    print(f"== dua petugas {2 * n} kali: {macam} {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    i, t = siap()
+    _, r, log = bunuh(0, *minta(i))
+    wajib(r, "catat roll")
+    print(f"== catat roll: {len(log)} tulisan {log}", flush=True)
+    for k in range(1, len(log) + 1):
+        for dulu in (False, True):      # True = roll nomor 2 dicatat dulu selagi kunci nomor 1 belum lepas
+            i, t = siap()
+            t0 = kini()
+            mati, _, _ = bunuh(k, *minta(i), key=f"mati-{i}")
+            lain = sehat()(*minta(i, 40, 2), key=f"lain-{i}")[0] if dulu else 200
+            mundurkan(t0)      # kunci rollnya lepas sendiri 60 detik sesudah servernya mati
+            nyalakan_lagi()
+            lagi = sehat()(*minta(i), key=f"lagi-{i}")
+            s = salah(i, t, 100 if dulu else 60) + ([] if mati and lain == 200 and lagi[0] in (200, 409) else [f"mati {mati}, nomor 2 {lain}, tekan lagi {lagi[0]}"])
+            s += [] if lagi[0] == 200 or "RL-" in str(lagi[1]) else [f"nomor rollnya tidak disebut: {str(lagi[1])[:120]}"]
+            buruk += bool(s)
+            print(f"{'OK ' if not s else 'BURUK'} k={k} {log[k - 1]:34} {'nomor 2 dulu, ' if dulu else ''}ditekan lagi {lagi[0]} {s or ''}", flush=True)
+    print(f"== roll yang sama: {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    return buruk
+
+
 if sys.argv[1] == "catat":
     b = catat()
+elif sys.argv[1] == "sama":
+    b = sama()
 elif sys.argv[1] == "langsung":
     b = tiap_titik("terima langsung", siap_langsung, lambda c: ("POST", f"/inbound/tasks/{c['t']}/complete", {"dye_lot": "UM", "grade": "A"}, {}), lihat, ks)
 elif sys.argv[1] == "rinci":

@@ -6,7 +6,7 @@ import ContractFormModal from "../purchasing/contracts/ContractFormModal";
 import ReturnClaimModal from "../sales/returns/ReturnClaimModal";
 import RepairOrderDetail, { gradeAwal } from "../wms/repair/RepairOrderDetail";
 import WhatsAppModal from "../documents/WhatsAppModal";
-import { parseRolls } from "../wms/grn/GrnLineRow";
+import { AlasanCek, parseRolls } from "../wms/grn/GrnLineRow";
 import HasilImpor, { KAIDAH_IMPOR, ringkasImpor } from "../../components/HasilImpor";
 import MoneyInput from "../../components/MoneyInput";
 import { adaNilai, angkaHitung, angkaKirim, tanpaTersamar } from "../../utils/isianTertutup";
@@ -103,6 +103,13 @@ test("Packing list: lot, grade, dan nomor roll tidak bergeser saat satu baris di
   expect(parseRolls("60; 70", "yard", lama, "LX")).toEqual([{ seq: 2, length: 60, length_unit: "yard", lot: "L2", grade: "B" }, { seq: 3, length: 70, length_unit: "yard", lot: "L3", grade: "A" }]);
   expect(parseRolls("51; 60; 70", "yard", lama, "LX")[0]).toEqual({ seq: 1, length: 51, length_unit: "yard", lot: "L1", grade: "A", weight_kg: 9 });
   expect(parseRolls("50; 60; 70; 80", "yard", lama, "LX")[3]).toEqual({ length: 80, length_unit: "yard", lot: "LX", grade: "" });
+});
+
+test("Baris surat jalan: kode pemasok yang dipakai beberapa warna menyebut sebabnya sampai barisnya dikonfirmasi", async () => {
+  const ln = { line_no: 1, verified: false, match: { status: "ambiguous", alasan: "Kode K-20 dipakai untuk beberapa warna, dan warnanya tidak terbaca. Pilih barangnya." } };
+  await pasang(<><AlasanCek ln={ln} /><AlasanCek ln={{ ...ln, line_no: 2, verified: true }} /></>);
+  expect(q("grn-line-alasan-1").textContent).toContain("beberapa warna");
+  expect(q("grn-line-alasan-2")).toBeNull();
 });
 
 const DOK = { doc_type: "inspection_spk", source_id: "i1", label: "SPK inspeksi", number: "INS-1" };
