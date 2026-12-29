@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 12473adc pada 2026-12-29 -->
+<!-- Dihasilkan dari commit: ba725b50 pada 2026-12-29 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -433,8 +433,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `bank_account_change_service.py` | 454 | PM-T1 — membuat & mengubah rekening kas/bank: langsung berlaku, atau diajukan dan menunggu orang kedua. |
 | `bank_auto_receipt_service.py` | 1328 | F1 — kwitansi otomatis dari mutasi bank: fondasi (konstanta, waktu aktif, pembaca pengaturan), penilai baris, |
 | `bank_line_booking_service.py` | 2050 | G3-E1 (RB-1, permintaan pemilik N6 + tambahan 29 Nov butir 2) — **Catat dari mutasi** di Rekonsiliasi Bank. |
-| `bank_recon_service.py` | 2313 | FASE G-8 — REKONSILIASI BANK OTOMATIS (skor berbobot · split · aturan · titipan). |
-| `bank_service.py` | 1105 | Bank/Cash Accounts service (EPIC7-B) — multi-akun kas & bank + rekonsiliasi. |
+| `bank_recon_service.py` | 2318 | FASE G-8 — REKONSILIASI BANK OTOMATIS (skor berbobot · split · aturan · titipan). |
+| `bank_service.py` | 1111 | Bank/Cash Accounts service (EPIC7-B) — multi-akun kas & bank + rekonsiliasi. |
 | `bank_statement_parser.py` | 626 | FASE G-8 — PARSER MUTASI BANK MULTI-FORMAT. |
 | `baris_harga.py` | 21 | Isian harga yang datang lewat alamat (`?product_ids=a,b&jumlah=10,2&satuan=yard,meter`), satu pembaca untuk ke |
 | `baris_pesanan.py` | 301 | P1-G — barang yang sama di beberapa baris pesanan: angkanya milik BARIS, bukan milik barang. |
@@ -460,7 +460,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `cari_dokumen.py` | 138 | Pintu cari daftar dokumen (G5-D): kode dan nama barang di baris dokumen dicari seperti TERLIHAT pelaku. |
 | `cash_account_cutover_service.py` | 826 | Kas & Bank bagian 1 (D1 aktif + D4) — alat pindah saldo per PT: pratinjau, siapkan, setujui, tolak. |
 | `cash_account_mode.py` | 281 | Kas & Bank bagian 1 (D1) — akun buku besar per rekening: mode per PT dan sub-akun rekening. |
-| `cash_advance_service.py` | 1928 | Service — Cash Advance (Form PD) + Pertanggungjawaban (Settlement) + Expense Categories. |
+| `cash_advance_service.py` | 1933 | Service — Cash Advance (Form PD) + Pertanggungjawaban (Settlement) + Expense Categories. |
 | `cash_count_service.py` | 1511 | Kas & Bank bagian 3 (C3) — **opname kas** (`cash_counts`, nomor `OPK-` per PT): hitung fisik uang di rekening  |
 | `cash_entity_service.py` | 98 | FASE E-7 (E7.4 · keputusan pemilik 3a) — **KAS TINGKAT GRUP DIHAPUS**. |
 | `cash_flow_service.py` | 244 | FINANCE — Laporan Arus Kas (Cash Flow Statement). FN-04: klasifikasi per jurnal kas |
@@ -590,7 +590,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `finance_case_service.py` | 836 | FASE G-9 — PUSAT KASUS KEUANGAN (Finance Exception Desk). |
 | `finance_tower_service.py` | 138 | FINANCE — Control Tower (Dashboard Keuangan terpadu) (EPIC P1-5). |
 | `financial_statement_service.py` | 324 | FINANCE — Laporan Keuangan (Laba-Rugi & Neraca) diturunkan dari GL. |
-| `fixed_asset_service.py` | 2057 | R6.2 — Fixed Assets & Depresiasi (straight-line) + disposal gain/loss. |
+| `fixed_asset_service.py` | 2059 | R6.2 — Fixed Assets & Depresiasi (straight-line) + disposal gain/loss. |
 | `fixed_asset_transfer_service.py` | 445 | PK-23 (FY-04) — pindah aset tetap antar-PT dan pembayarannya: dua PT atau tidak sama sekali, tidak dua kali. |
 | `fleet_service.py` | 153 | Armada internal — master kendaraan (`fleet_vehicles`, SCOPED) + ketersediaan sopir. |
 | `fulfillment_decision_service.py` | 367 | FASE E-8 (E8.10b#4 · US16) — **KEPUTUSAN PEMENUHAN** milik Admin Sales. |
@@ -685,7 +685,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `interco_reminder.py` | 178 | FASE G-6b — **PENGINGAT SETTLEMENT** saldo antar-PT yang menganggur. |
 | `interco_return_roll_service.py` | 564 | P1-A (temuan IC1) — roll milik retur antar-PT dan jalan keluarnya selama barangnya belum berangkat. |
 | `interco_return_service.py` | 1033 | FASE G-6b — **RETUR ANTAR-PT** (jalan resmi setelah barangnya sudah berpindah). |
-| `interco_service.py` | 2889 | FASE G-6 — Layanan **TRANSAKSI ANTAR ENTITAS** (jual-beli antar-PT dalam grup). |
+| `interco_service.py` | 2905 | FASE G-6 — Layanan **TRANSAKSI ANTAR ENTITAS** (jual-beli antar-PT dalam grup). |
 | `interco_tax_service.py` | 509 | FASE G-6b — **FAKTUR PAJAK INTERNAL** untuk transaksi antar-PT ber-PPN. |
 | `internal_request_service.py` | 641 | FASE E-7 (E7.1 · gelombang 2 “E7d”) — **PERMINTAAN INTERNAL** (`<ENT>/PIN-#####`). |
 | `inventory_drift_watch.py` | 146 | services/inventory_drift_watch.py — PEMANTAU DRIFT PERSEDIAAN (INV-GL-DRIFT). |
@@ -699,7 +699,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `kabar_retur.py` | 214 | G4-B — kabar saat barang retur berpindah: hanya ketika keadaannya berubah, dan hanya kepada yang menunggu atau |
 | `kanal_service.py` | 87 | Kanal tim (G8-B): ruang obrolan tetap per PT untuk satu lokasi, satu bagian, atau orang tertentu. |
 | `kas_ongkir_retur.py` | 72 | PP-15 (PG-367) — ongkir retur yang dibayar dari kas atau bank selalu punya transaksi kasnya. |
-| `kas_void_klaim.py` | 323 | G6-A T3 (butir parkir tinjauan akhir G4, sisa NB-3) — klaim BERSYARAT atas kas yang akan dibatalkan, SEBELUM j |
+| `kas_void_klaim.py` | 369 | G6-A T3 (butir parkir tinjauan akhir G4, sisa NB-3) — klaim BERSYARAT atas kas yang akan dibatalkan, SEBELUM j |
 | `kata_sandi_service.py` | 56 | G2-C (keputusan D9) — aturan kata sandi satu tempat, dan ganti sandi oleh pemilik akunnya sendiri. |
 | `katalog_service.py` | 211 | Katalog barang per halaman (G5-D) — dipakai POS, HP sales, Master Produk, dan pemilih barang. |
 | `kategori_rujukan.py` | 140 | G1-F (SSOT-09) — rujukan nama kategori produk: SATU tempat yang tahu siapa saja yang menyimpan nama kategori. |
@@ -835,9 +835,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pegangan.py` | 285 | G7-T — pegangan: proses yang hidup memperpanjang kuncinya; proses yang sudah kehilangan kuncinya berhenti menu |
 | `pemasok_barang.py` | 70 | PP-07 — pemasok yang biasa memasok sebuah barang, untuk mengisi Saran Beli, permintaan, dan kartu Tanya KN. |
 | `pembagian.py` | 257 | G5-B (putaran 6) — membagikan barang yang baru bebas ke pesanan yang menunggu, di satu tempat. |
-| `pembatalan.py` | 296 | PP-41 — SATU pintu membatalkan uang yang sudah tercatat, dari dokumennya. |
-| `pembatalan_antar_pt.py` | 173 | PP-41 (PG-577) — uang antar-PT yang salah catat dibatalkan di DUA buku sekaligus: kas kembar, jurnal kembar, d |
-| `pembatalan_dokumen.py` | 405 | PP-41 — aturan batal per dokumen untuk pintu `pembatalan.py`: apa yang dibalik, kapan ditolak, dan bagaimana d |
+| `pembatalan.py` | 300 | PP-41 — SATU pintu membatalkan uang yang sudah tercatat, dari dokumennya. |
+| `pembatalan_antar_pt.py` | 185 | PP-41 (PG-577) — uang antar-PT yang salah catat dibatalkan di DUA buku sekaligus: kas kembar, jurnal kembar, d |
+| `pembatalan_dokumen.py` | 421 | PP-41 — aturan batal per dokumen untuk pintu `pembatalan.py`: apa yang dibalik, kapan ditolak, dan bagaimana d |
 | `pemegang_roll.py` | 187 | PP-06 — SIAPA MEMEGANG satu roll: satu jawaban dan satu kalimat untuk semua layar. |
 | `pemilik_dokumen.py` | 143 | G1-C — SATU penyaring kepemilikan per koleksi, dipakai daftar layar DAN unduhan Pusat Export. |
 | `penalty_service.py` | 930 | FASE G-2 — **DENDA KETERLAMBATAN SEBAGAI DOKUMEN** (`penalties`). |
@@ -1148,7 +1148,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `desks` | 32 | 3304 |
 | `documents` | 55 | 4383 |
 | `export` | 10 | 747 |
-| `finance` | 199 | 36468 |
+| `finance` | 199 | 36469 |
 | `home` | 7 | 820 |
 | `hr` | 39 | 6651 |
 | `incentive` | 18 | 4210 |

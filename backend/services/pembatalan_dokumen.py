@@ -201,10 +201,17 @@ async def _sesudah_setoran(d: Dict[str, Any], n: Dict[str, Any]) -> None:
     from services import customer_deposit_service as cds
     from services import notification_service as ns
     await ns.notify_setoran_dibatalkan(d, oleh=n["pelaku"].get("name") or "", alasan=n["alasan"])
+    from services import dispatch_payment_gate as dpg
+    from services import pay_hold_service as phs
     ids = [a.get("holding_id") for a in d.get("allocations") or []]
     async for h in db.cash_holdings.find({"id": {"$in": ids}}, {"_id": 0, "receipt_id": 1}):
-        if h.get("receipt_id"):
-            await cds.kunci_ulang(h["receipt_id"], karena=f"setoran {d.get('number') or d['id']} dibatalkan")
+        rc = await db.ar_receipts.find_one({"id": h.get("receipt_id") or "__none__", "status": {"$ne": "void"}}, {"_id": 0})
+        if not rc:
+            continue
+        await cds.kunci_ulang(rc["id"], karena=f"setoran {d.get('number') or d['id']} dibatalkan")
+        for oid in sorted({a["order_id"] for a in rc.get("allocations") or [] if a.get("order_id")}):   # PP-28 — sama dengan batal kwitansi
+            await phs.mulai_lagi_sesudah_batal(oid, rc, n["pelaku"])
+            await dpg.kabari_izin_gugur(oid, rc)
 
 
 # ═══ Uang muka karyawan (PD) dan LPJ ════════════════════════════════════════════════════════════════════════════════
@@ -224,6 +231,12 @@ async def _siap_cair_pd(d: Dict[str, Any], _b: str) -> Dict[str, Any]:
     return {"kas": [dis["cash_txn_id"]], "nominal": dis.get("amount") or d["total_amount"], "pencatat": [dis.get("disbursed_by_id"), dis.get("disbursed_by")],
             "syarat": {"status": "disbursed", "settling_stl_id": {"$exists": False}}, "akibat": f"{uang(dis.get('amount'))} kembali ke rekening asalnya di pembukuan, dan uang muka "
             f"{nomor} kembali menunggu dicairkan. Pakai ini bila uangnya salah rekening atau tidak jadi keluar; bila uangnya dikembalikan karyawan, pakai Terima uang kembali utuh."}
+
+
+async def _tanpa_lpj(d: Dict[str, Any], _n: Dict[str, Any]) -> None:
+    """Diperiksa lagi sesudah uang mukanya dikunci: LPJ bisa dibuat orang lain di sela pemeriksaannya."""
+    if s := await _lpj_hidup(d["id"]):
+        raise ValueError(f"Uang muka {d.get('number') or ''} baru saja dibuatkan LPJ {s.get('number') or ''}. Tolak LPJ itu dulu, lalu batalkan pencairannya.")
 
 
 async def _tulis_cair_pd(d: Dict[str, Any], n: Dict[str, Any]) -> None:
@@ -381,6 +394,8 @@ def _izin(modul: str, aksi: str):
 
 from services.pembatalan_antar_pt import JENIS_ANTAR_PT  # noqa: E402
 
+#: Gaji tanpa `kontrol`: aturan orang keduanya ditanya saat prosesnya disahkan, bukan saat dibayar (`uang_keluar.PINTU`), jadi pembayarnya juga
+#: boleh membatalkan catatannya sendiri.
 JENIS: Dict[str, Jenis] = {
     "bayar_biaya_masuk": Jenis("landed_cost_vouchers", "pembayaran biaya masuk", "Batalkan pembayaran", _izin("landed_cost", "pay"), _siap_bayar_biaya_masuk, _tulis_bayar_biaya_masuk, "bayar_hutang"),
     "biaya_masuk": Jenis("landed_cost_vouchers", "biaya masuk", "Batalkan biaya masuk", _izin("landed_cost", "approve"), _siap_biaya_masuk, _tulis_biaya_masuk, "biaya_masuk", jurnal_sendiri=_jurnal_biaya_masuk,
@@ -391,7 +406,8 @@ JENIS: Dict[str, Jenis] = {
     "bayar_reimbursement": Jenis("reimbursement_claims", "pembayaran reimbursement", "Batalkan pembayaran", _izin("reimbursement", "pay"), _siap_bayar_reimbursement, _tulis_bayar_reimbursement,
                                  "reimbursement"),
     "terima_setoran": Jenis("cash_deposits", "penerimaan setoran", "Batalkan penerimaan", _izin("cash_holding", "approve"), _siap_terima_setoran, _tulis_terima_setoran, sesudah=_sesudah_setoran),
-    "cair_pd": Jenis("cash_advances", "pencairan uang muka", "Batalkan pencairan", _izin("cash_advance", "disburse"), _siap_cair_pd, _tulis_cair_pd, "cairkan_uang_muka"),
+    "cair_pd": Jenis("cash_advances", "pencairan uang muka", "Batalkan pencairan", _izin("cash_advance", "disburse"), _siap_cair_pd, _tulis_cair_pd, "cairkan_uang_muka",
+                    pesan=_tanpa_lpj),
     "pd_kembali_utuh": Jenis("cash_advances", "pengembalian uang muka", "Batalkan pengembalian", _izin("cash_advance", "disburse"), _siap_pd_kembali, _tulis_pd_kembali),
     "lpj": Jenis("cash_advance_settlements", "LPJ", "Batalkan LPJ", _izin("cash_settlement", "approve"), _siap_lpj, _tulis_lpj, "lpj_uang_muka"),
     "bayar_lebih_lpj": Jenis("cash_advance_settlements", "bayar kelebihan LPJ", "Batalkan bayar kelebihan", _izin("cash_settlement", "pay"), _siap_bayar_lebih_lpj, _tulis_bayar_lebih_lpj,
@@ -399,7 +415,7 @@ JENIS: Dict[str, Jenis] = {
     "terima_sisa_lpj": Jenis("cash_advance_settlements", "terima sisa uang muka", "Batalkan terima sisa", _izin("cash_settlement", "pay"), _siap_terima_sisa, _tulis_terima_sisa),
     "bayar_denda": Jenis("penalties", "pembayaran denda", "Batalkan pembayaran", _izin("penalty", "pay"), _siap_bayar_denda, _tulis_bayar_denda),
     "perolehan_aset": Jenis("fin_fixed_assets", "aset", "Batalkan aset", _izin("fixed_asset", "create"), _siap_aset, _tulis_aset, "uang_keluar_langsung", pesan=_tahan_aset, batal_pesan=_lepas_aset),
-    "bayar_gaji": Jenis("hr_payroll_runs", "pembayaran gaji", "Batalkan pembayaran", _izin("payroll", "pay"), _siap_bayar_gaji, _tulis_bayar_gaji, "proses_gaji"),
+    "bayar_gaji": Jenis("hr_payroll_runs", "pembayaran gaji", "Batalkan pembayaran", _izin("payroll", "pay"), _siap_bayar_gaji, _tulis_bayar_gaji),
     "pelunasan_kurang_kas": Jenis("cash_counts", "pelunasan kurang kas", "Batalkan pelunasan", _izin("cash", "approve"), _siap_kurang_kas, _tulis_kurang_kas),
     **JENIS_ANTAR_PT,
 }

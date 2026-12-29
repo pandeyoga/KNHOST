@@ -180,6 +180,39 @@ def _pd_lpj():
     return c, _batal(c), ("POST", f"/cash-advance-settlements/{s}/approve", {}, {"u": "admin", "ent": KSC})
 
 
+def _dana_kembali():
+    """Sebagian barangnya diretur sesudah lunas: pelunasannya dibatalkan lawan kelebihan bayarnya dikembalikan."""
+    c = jalan("pelunasan_antar_pt")
+    c["pair"] = mdb.interco_settlements.find_one({"id": c["id"]})["applied"][0]["pair_id"]
+    mdb.interco_transactions.update_many({"pair_id": c["pair"]}, {"$set": {"returned_amount": 5_000_000}})
+    return c, _batal(c), ("POST", "/interco/refunds", {"payer_entity_id": KSC, "payee_entity_id": KANDA, "transactions": [{"interco_id": f"{c['pair']}_s"}], "settle_date": hari(),
+                                                       "bank_account_id": REK}, {"u": "admin", "ent": KSC})
+
+
+def _dana_sah(c, jawab, z):
+    t = list(mdb.interco_transactions.find({"pair_id": c["pair"]}))
+    batal, kembali = jawab[0][0] == 200, jawab[1][0] == 200
+    return not (batal and kembali) and all((x["settled_amount"] == 0) == batal and bool(x.get("refund_paid")) == kembali and not x.get("batal_pelunasan") for x in t)
+
+
+def _lpj_baru(utuh=False):
+    """Uang mukanya dibatalkan (atau dikembalikan utuh) lawan LPJ-nya dibuat."""
+    def buat():
+        c = jalan("cair_pd")
+        satu = ("POST", f"/cash-advances/{c['id']}/kembali-utuh", {"cash_type": "kas_besar", "account_id": REK}, {"u": "admin", "ent": KSC}) if utuh else _batal(c)
+        return c, satu, ("POST", "/cash-advance-settlements", {"cash_advance_id": c["id"], "periode": hari()[:7], "expense_lines": [
+            {"date": hari(), "description": "bensin", "category": "operasional", "amount": 5000}]}, {"u": "admin", "ent": KSC})
+    return buat
+
+
+def _lpj_sah(c, jawab, z):
+    n = mdb.cash_advance_settlements.count_documents({"cash_advance_id": c["id"]})
+    return not (jawab[0][0] == 200 and jawab[1][0] == 200) and n == (jawab[1][0] == 200)
+
+
+BALAP["dana_kembali"] = (_dana_kembali, _dana_sah)
+BALAP["lpj_dibuat"] = (_lpj_baru(), _lpj_sah)
+BALAP["lpj_dibuat_utuh"] = (_lpj_baru(True), _lpj_sah)
 BALAP["lpj_sisa"] = (_lpj_sisa, satu_menang)
 BALAP["pd_lpj"] = (_pd_lpj, lambda c, j, z: j[0][0] == 409 and j[1][0] == 200)
 

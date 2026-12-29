@@ -337,8 +337,9 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-CASH-03 — uang yang batal mundur di semua tempat, tepat sekali.** Batal kas hanya lewat `services/kas_void_klaim.py`; kas yang sudah
   cocok dengan mutasi bank tidak bisa dibatalkan. Saldo (titipan, uang muka) berkurang dulu, baru kas atau pelunasannya ditulis. Kelebihan bayar pemasok yang
   sudah jadi uang muka ikut ditarik lewat `services/uang_muka_mundur.py`; sudah dipakai = 409. Batal retur menahan kas
-  pengembaliannya sebelum jurnalnya dibalik; kas yang sudah cocok dengan mutasi bank menolak batalnya. Pemeriksa:
-  `scripts/guardrails/verify_uang_mundur.py`. Uji: `tests_mem/test_GB_P1-F_*.py`.
+  pengembaliannya sebelum jurnalnya dibalik; kas yang sudah cocok dengan mutasi bank menolak batalnya. Kas batal menyimpan
+  tanggal batalnya (`void_date`): di buku kas barisnya tetap di tanggalnya dan pembatalannya baris baru, jadi saldo per tanggal lama sama dengan buku besar. Pemeriksa:
+  `scripts/guardrails/verify_uang_mundur.py`. Uji: `tests_mem/test_GB_P1-F_*.py`, `tests_mem/test_GB_PP41_saldo_lama.py`.
 - **INV-CASH-04 — uang yang tercatat selalu bisa dibatalkan dari dokumennya.** Tiap jenis kas (`cash_transactions.ref_type`) terdaftar di
   `services/pembatalan.py::KAS` beserta pintu batal dan tempat tombolnya. Pembatalnya satu mesin (periksa, klaim, kas ditahan, jurnal dibalik, kas
   batal, dokumen terbuka lagi; mati di tengah diteruskan) dengan aturan orang kedua yang sama seperti saat uangnya keluar. Penolakannya menyebut sebab

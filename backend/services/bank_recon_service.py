@@ -808,6 +808,11 @@ async def _hitung_buku(acc: Dict[str, Any], entity_ids: Optional[List[str]], sta
         else:
             keluar += _round(t.get("amount"))
         belum += not txn_reconciled(t)
+    if start or end:   # PP-41 (PG-1141) — kas batal tetap dihitung di periodenya, dan pembatalannya di periode batalnya
+        from services.kas_void_klaim import baris_batal_dari
+        for t in await baris_batal_dari({k: v for k, v in (await _book_query(acc, entity_ids)).items() if k != "status"}):
+            if _dalam_periode(t, start, end):
+                masuk, keluar = (masuk + _round(t.get("amount")), keluar) if t.get("direction") == "in" else (masuk, keluar + _round(t.get("amount")))
     return {"in": _round(masuk), "out": _round(keluar), "belum_cocok": belum}
 
 

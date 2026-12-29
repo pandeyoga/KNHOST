@@ -172,7 +172,7 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                       <p className="text-fs-12 text-kn-text-2" data-testid={`penalty-source-${p.id}`}>Aturan dari: {asal}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex max-w-full flex-wrap items-center gap-2">
                     <span className="text-fs-13 font-bold tabular-nums" data-testid={`penalty-amount-${p.id}`}>
                       {money(p.amount)}
                     </span>

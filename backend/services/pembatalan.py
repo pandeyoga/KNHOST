@@ -103,7 +103,7 @@ class Jenis:
     #: jurnal_asal: jurnal yang harus ada tetapi dibalik `jurnal_sendiri`, tanggal: dokumennya, kunci_hari: kunci jatah harian di `uang_keluar`}
     siapkan: Callable[[Dict[str, Any], str], Awaitable[Dict[str, Any]]]
     tulis: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]]  # (dokumen, niat) → dokumennya kembali terbuka; aman diulang
-    kontrol: str = ""                                                   # aksi `kontrol.*` saat uangnya keluar; kosong = uang masuk
+    kontrol: str = ""                                                   # aksi `kontrol.*` yang ditanya saat uangnya dicatat; kosong = tidak ditanya
     pesan: Optional[Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]]] = None     # sesudah klaim, sebelum kasnya disentuh
     batal_pesan: Optional[Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]]] = None
     jurnal_sendiri: Optional[Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]]] = None    # pembalik yang bukan cermin jurnal asalnya
@@ -156,6 +156,7 @@ async def _periksa(nama: str, doc: Dict[str, Any], butir: str, actor: Dict[str, 
     from services import kas_void_klaim as kvk
     from services import uang_keluar
     from services.posting_registry import tanggal_pembalik
+    from services.twin_journal import _entity_name
     j = jenis(nama)
     r = await j.siapkan(doc, butir)
     kas = await _kas(r.get("kas") or [])
@@ -177,7 +178,10 @@ async def _periksa(nama: str, doc: Dict[str, Any], butir: str, actor: Dict[str, 
         raise Tolak("Jurnalnya belum terbit, jadi belum ada yang bisa dibalik.", "Terbitkan dulu di Akuntansi & Pajak › Tutup Buku › Posting Gagal, lalu batalkan lagi.")
     try:
         for p in pt:
-            await gl.preflight_posting(p, tgl or now_iso())
+            try:
+                await gl.preflight_posting(p, tgl or now_iso())
+            except gl.ClosedPeriodError as exc:   # uang antar-PT menyentuh dua buku: yang tertutup disebut
+                raise Tolak(f"{await _entity_name(p)}: {exc}", "Belum ada yang berubah.") from exc
         for k in kas:
             if k.get("gl_posted") is not True:
                 await kvk.periksa_pembalik(k, k.get("owner_entity_id") or k.get("entity_id") or "", tgl)

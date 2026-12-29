@@ -1663,6 +1663,7 @@ async def _apply_refund_rows(doc: Dict[str, Any], actor: str) -> None:
             res = await db[COLL_ICT].find_one_and_update(
                 {"id": _id, "status": {"$nin": ["draft", "cancelled"]}, "refund_ids": {"$ne": sid},
                  "saga_lock": {"$exists": False},   # P1-A — returnya sedang disetujui atau dibatalkan: nilainya bisa berubah
+                 "batal_pelunasan.0": {"$exists": False},   # PP-41 — pelunasannya sedang dibatalkan
                  "$expr": {"$lte": [{"$add": [{"$ifNull": ["$refund_paid", 0]}, amt, {"$ifNull": ["$grand_total", 0]}]},
                                     {"$add": [{"$ifNull": ["$returned_amount", 0]}, {"$ifNull": ["$settled_amount", 0]},
                                               EPS]}]}},
@@ -1881,6 +1882,21 @@ async def job_interco_payment_reminder() -> Dict[str, Any]:
     return {"created": sent, "skipped_pending_cutoff": skipped, "detail": f"{sent} pengingat bayar antar-PT dikirim"}
 
 
+async def tahan_dari_pengembalian(doc: Dict[str, Any]) -> bool:
+    """PP-41 — sebelum uang pelunasan `doc` dibalik: tiap transaksinya ditandai, hanya bila dananya belum dikembalikan. Pengembalian dana menolak
+    transaksi bertanda (`_apply_refund_rows`), jadi dari dua orang yang bersamaan paling banyak satu yang berhasil. Aman diulang."""
+    async for t in db[COLL_ICT].find({"settlement_ids": doc["id"]}, {"_id": 0, "id": 1}):
+        res = await db[COLL_ICT].update_one({"id": t["id"], "refund_paid": {"$not": {"$gt": EPS}}}, {"$addToSet": {"batal_pelunasan": doc["id"]}})
+        if not res.matched_count:
+            await lepas_dari_pengembalian(doc)
+            return False
+    return True
+
+
+async def lepas_dari_pengembalian(doc: Dict[str, Any]) -> None:
+    await db[COLL_ICT].update_many({"batal_pelunasan": doc["id"]}, {"$pull": {"batal_pelunasan": doc["id"]}})
+
+
 async def mundurkan_pelunasan(doc: Dict[str, Any]) -> List[str]:
     """PP-41 (PG-577) — kebalikan `_apply_settlement_rows` / `_run_refund` di kedua dokumen kembar: yang dilunasi (atau dikembalikan) lewat `doc` turun lagi,
     dan transaksi "Lunas" yang kembali bersisa dibuka ke status sebelumnya. Bertanda `settlement_ids` / `refund_ids`, jadi aman diulang. → pasangannya."""
@@ -1891,7 +1907,7 @@ async def mundurkan_pelunasan(doc: Dict[str, Any]) -> List[str]:
         per[r["pair_id"]] = round(per.get(r["pair_id"], 0.0) + float(r["applied_amount"]), 2)
         lama.setdefault(r["pair_id"], r.get("previous_status") or "confirmed")
     async for t in db[COLL_ICT].find({tanda: doc["id"]}, {"_id": 0, "id": 1, "pair_id": 1}):
-        await db[COLL_ICT].update_one({"id": t["id"], tanda: doc["id"]}, {"$inc": {kolom: -per.get(t["pair_id"], 0.0)}, "$pull": {tanda: doc["id"]}, "$set": {"updated_at": now_iso()}})
+        await db[COLL_ICT].update_one({"id": t["id"], tanda: doc["id"]}, {"$inc": {kolom: -per.get(t["pair_id"], 0.0)}, "$pull": {tanda: doc["id"], "batal_pelunasan": doc["id"]}, "$set": {"updated_at": now_iso()}})
     if kolom == "settled_amount":
         async for t in db[COLL_ICT].find({"pair_id": {"$in": list(per)}, "status": "settled"}, {"_id": 0}):
             if float(t.get("settled_amount") or 0) + float(t.get("returned_amount") or 0) < float(t.get("grand_total") or 0) - EPS:

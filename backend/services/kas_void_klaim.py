@@ -56,6 +56,52 @@ _BUANG_VOIDING = {"voiding": "", "voiding_niat": "", "voiding_dokumen": ""}
 _ULANG = 3
 
 
+# ── PP-41 (PG-1141) — tanggal batal: buku kas per tanggal lama sama dengan buku besar ─────────────────────────────────────────
+async def _tanggal_batal(txn_id: str) -> str:
+    """Tanggal buku kas ini berhenti dihitung = tanggal jurnal pembaliknya. Pembaliknya menyusul → hari ini, atau tanggal kasnya bila kasnya
+    bertanggal maju. Kas yang tidak pernah masuk buku besar → tanggal kasnya sendiri: tidak pernah dihitung."""
+    from services import gl_service as gl
+    from services.book_date import tanggal_buku
+    kas = await db[COLL].find_one({"id": txn_id}, {"_id": 0}) or {}
+    asal = _tanggal_kas(kas)
+    je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": txn_id, "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "reversed_by_entry_id": 1}) \
+        or await gl.jurnal_induk_kas(kas)
+    if not je and kas.get("gl_posted") is not True:
+        return asal
+    balik = await db.journal_entries.find_one({"id": (je or {}).get("reversed_by_entry_id") or "__none__"}, {"_id": 0, "date": 1}) \
+        or await db.journal_entries.find_one({"source_type": "cash_transaction_void", "source_id": txn_id, "status": {"$ne": "void"}}, {"_id": 0, "date": 1})
+    return max(asal, tanggal_buku((balik or {}).get("date")))
+
+
+def _tanggal_kas(kas: Dict[str, Any]) -> str:
+    from services.book_date import tanggal_buku
+    mentah = kas.get("txn_date") or kas.get("created_at") or ""
+    try:
+        return tanggal_buku(mentah) if mentah else ""
+    except ValueError:
+        return str(mentah)[:10]
+
+
+def baris_batal(kas: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Kas batal di buku kas: barisnya tetap di tanggalnya, dan pembatalannya baris baru di tanggal batalnya, sama dengan buku besar. Dibatalkan
+    di tanggal yang sama → tidak ada barisnya (jumlahnya nol). Kas lama tanpa `void_date` dibaca dari waktu pembatalannya. Murni."""
+    if (kas or {}).get("status") != "void":
+        return []
+    asal = _tanggal_kas(kas)
+    batal = kas.get("void_date") or (_tanggal_kas({"txn_date": kas.get("voided_at")}) if kas.get("voided_at") and kas.get("gl_status") != "failed" else asal)
+    if not asal or batal <= asal:
+        return []
+    alasan = str(kas.get("void_reason") or "").strip()
+    return [{**kas, "dibatalkan": True, "tanggal_batal": batal},
+            {**kas, "id": f"{kas['id']}:batal", "txn_date": batal, "direction": "out" if kas.get("direction") == "in" else "in", "pembatalan": True,
+             "description": f"Pembatalan {kas.get('number') or 'kas'}" + (f": {alasan}" if alasan else "")}]
+
+
+async def baris_batal_dari(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """`baris_batal` semua kas batal yang cocok `saring` (saringan buku kas pemanggil, tanpa statusnya)."""
+    return [b async for k in db[COLL].find({**saring, "status": "void"}, {"_id": 0}) for b in baris_batal(k)]
+
+
 def terputus(txn: Dict[str, Any]) -> bool:
     """Kas `void` yang diklaim pembatalan tetapi belum selesai (pembalik mungkin belum terbit)."""
     return (txn or {}).get("status") == "void" and bool((txn or {}).get(PENANDA))
@@ -102,7 +148,7 @@ async def pulihkan(txn_id: str, token: str) -> None:
 async def selesai(txn_id: str, token: str, void_journal_entry_id: str) -> None:
     """Pembalik terbit → penanda dihapus, rujukan jurnal pembalik dicatat (kas tetap `void`)."""
     await db[COLL].update_one({"id": txn_id, PENANDA: token},
-                              {"$set": {"void_journal_entry_id": void_journal_entry_id, "updated_at": now_iso()},
+                              {"$set": {"void_journal_entry_id": void_journal_entry_id, "void_date": await _tanggal_batal(txn_id), "updated_at": now_iso()},
                                "$unset": {PENANDA: "", STATUS_LAMA: ""}})
 
 
@@ -153,7 +199,7 @@ async def batal_kas(txn_id: str, *, alasan: str, pelaku: Dict[str, Any], tgl: st
         await db[COLL].update_one({"id": txn_id, "voiding_niat.token": token}, {"$unset": buang})
         raise
     return await db[COLL].find_one_and_update(   # klaim yang sudah diambil alih proses lain → dituntaskan proses itu
-        {"id": txn_id, "voiding_niat.token": token}, {"$set": {"status": "void", "void_journal_entry_id": res.get("journal_entry_id") or "",
+        {"id": txn_id, "voiding_niat.token": token}, {"$set": {"status": "void", "void_journal_entry_id": res.get("journal_entry_id") or "", "void_date": await _tanggal_batal(txn_id),
                                   "void_reason": alasan, "voided_by": oleh, "voided_at": now_iso(),
                                   "updated_at": now_iso()}, "$unset": buang},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER) or {}
@@ -233,7 +279,7 @@ async def void_dokumen(txn_id: str, *, alasan: str, oleh: str, milik_baris: str 
         BELUM_TERCOCOK, {"matched_line_ids": [milik_baris]},
         {"matched_line_ids": {"$in": [None, []]}, "matched_line_id": milik_baris}]} if milik_baris else BELUM_TERCOCOK
     res = await db[COLL].update_one({"id": txn_id, "status": {"$ne": "void"}, **bebas}, {
-        "$set": {"status": "void", "void_reason": alasan, "voided_by": oleh, "voided_at": now_iso(), "updated_at": now_iso()},
+        "$set": {"status": "void", "void_date": await _tanggal_batal(txn_id), "void_reason": alasan, "voided_by": oleh, "voided_at": now_iso(), "updated_at": now_iso()},
         "$unset": _BUANG_VOIDING})
     if res.modified_count:
         return DIKLAIM

@@ -14,6 +14,8 @@ KELAS CACAT YANG DICEGAH:
      sendiri, jadi `reverse_document("sales_return" | "purchase_return", …)` hanya boleh di dalam blok yang menahan kasnya
      (`kas_void_klaim.selama_dibalik`, atau pembungkusnya `kunci_uang_retur.kas_retur_ditahan`), dan fungsi yang membuka blok
      itu membatalkan kasnya lewat `void_dokumen`.
+  5. PP-41 (PG-1141) — kas batal tanpa tanggal batalnya: buku kas per tanggal lama berubah, buku besarnya tidak. Tulisan `void` di pintunya memuat
+     `void_date`, atau klaim (`PENANDA`) yang ditutup `selesai`; mutasi rekening dan ringkasan rekonsiliasi membaca `baris_batal_dari`.
 
 Statik (`ast`) atas `backend/routers/**` dan `backend/services/**`. Yang diikuti pada aturan 1: `db.cash_transactions`,
 `db["cash_transactions"]`, `db[COLL]` dengan `COLL = "cash_transactions"`, `pintu_status.*("cash_transactions", …)`, dan isi
@@ -59,6 +61,30 @@ def _memuat_void(node: ast.AST) -> bool:
     return any(isinstance(n, ast.Dict) and any(
         isinstance(k, ast.Constant) and k.value == "status" and isinstance(v, ast.Constant) and v.value == "void"
         for k, v in zip(n.keys, n.values)) for n in ast.walk(node))
+
+
+def void_tanpa_tanggal(sumber: str) -> List[int]:
+    """Baris isi tulisan `status: "void"` (atau penutup klaimnya, `void_journal_entry_id`) tanpa `void_date` di pintunya."""
+    out = []
+    for n in ast.walk(ast.parse(buka_pintu_status(sumber))):
+        if not isinstance(n, ast.Dict):
+            continue
+        for k, v in zip(n.keys, n.values):
+            if not (isinstance(k, ast.Constant) and k.value == "$set" and isinstance(v, ast.Dict)):
+                continue
+            nama = {x.value if isinstance(x, ast.Constant) else getattr(x, "id", "") for x in v.keys}
+            if (_memuat_void(v) and "PENANDA" not in nama or "void_journal_entry_id" in nama) and "void_date" not in nama:
+                out.append(v.lineno)
+    return sorted(out)
+
+
+#: Pembaca buku kas bertanggal: kas batal tetap di tanggalnya, pembatalannya baris sendiri.
+PEMBACA_BERTANGGAL = {"services/bank_service.py": "account_ledger", "services/bank_recon_service.py": "_hitung_buku"}
+
+
+def pembaca_tanpa_baris_batal(sumber: str, fungsi: str) -> bool:
+    f = next((n for n in ast.walk(ast.parse(sumber)) if isinstance(n, ast.AsyncFunctionDef) and n.name == fungsi), None)
+    return f is None or not any(isinstance(n, ast.Call) and _nama(n) == "baris_batal_dari" for n in ast.walk(f))
 
 
 def kas_void(sumber: str) -> List[int]:
@@ -160,6 +186,9 @@ def periksa(berkas: Dict[str, str], tertinggal: Optional[Dict[str, int]] = None)
                 for b in (titipan_tanpa_tanda(sumber) if "adjust_deposit" in sumber else [])]
         out += [f"{rel}:{b} menurunkan pelunasan tagihan tanpa uang muka dari kelebihan bayarnya — lewat `services/uang_muka_mundur.py` "
                 "(`tahan`, `tuntaskan`, `LEPAS_TAGIHAN`)." for b in (pelunasan_turun(sumber) if '"amount_paid"' in sumber else [])]
+        out += [f"{rel}:{b} kas batal tanpa `void_date` — saldo kas per tanggal lama berubah." for b in (void_tanpa_tanggal(sumber) if rel == PINTU else [])]
+        if rel in PEMBACA_BERTANGGAL and pembaca_tanpa_baris_batal(sumber, PEMBACA_BERTANGGAL[rel]):
+            out.append(f"{rel} `{PEMBACA_BERTANGGAL[rel]}` tidak membaca `kas_void_klaim.baris_batal_dari` — kas batal hilang dari tanggal lamanya.")
         out += [f"{rel}:{b} {sebab}" for b, sebab in (retur_tanpa_tahan(sumber) if "_return" in sumber or "_ditahan" in sumber else [])]
     return out + [f"TERTINGGAL {rel}: berkasnya tidak ada lagi — hapus entrinya." for rel in sisa]
 
@@ -180,7 +209,12 @@ def self_test() -> int:
         ("void lewat konstanta koleksi", {"services/a.py": "COLL = 'cash_transactions'\nasync def f(i):\n    await db[COLL].update_many({}, {'$set': {'status': 'void'}})\n"}, {}, 1),
         ("void lewat variabel", {"services/a.py": "async def f(i):\n    s = {'status': 'void'}\n    await db.cash_transactions.update_one({}, {'$set': s})\n"}, {}, 1),
         ("void lewat pintu status", {"services/a.py": "async def f(i):\n    await pintu_status.tulis('cash_transactions', {'id': i}, {'$set': {'status': 'void'}})\n"}, {}, 1),
-        ("di pintunya", {PINTU: "async def f(i):\n" + void}, {}, 0),
+        ("di pintunya", {PINTU: "async def f(i):\n" + void.replace("'void'}", "'void', 'void_date': t}")}, {}, 0),
+        ("di pintunya tanpa tanggal batal", {PINTU: "async def f(i):\n" + void}, {}, 1),
+        ("klaim di pintunya", {PINTU: "async def f(i):\n" + void.replace("'void'}", "'void', PENANDA: t}")}, {}, 0),
+        ("klaim ditutup tanpa tanggal batal", {PINTU: "async def f(i):\n    await db[COLL].update_one({}, {'$set': {'void_journal_entry_id': j}})\n"}, {}, 1),
+        ("mutasi rekening tanpa kas batal", {"services/bank_service.py": "async def account_ledger(a):\n    return await _txns_for(a)\n"}, {}, 1),
+        ("mutasi rekening dengan kas batal", {"services/bank_service.py": "async def account_ledger(a):\n    return await baris_batal_dari(a)\n"}, {}, 0),
         ("syarat bacaan, bukan tulisan", {"services/a.py": "async def f(i):\n    await db.cash_transactions.update_one({'status': 'void'}, {'$set': {'note': 'x'}})\n"}, {}, 0),
         ("dokumen lain", {"services/a.py": "async def f(i):\n    await db.ar_receipts.update_one({'id': i}, {'$set': {'status': 'void'}})\n# cash_transactions\n"}, {}, 0),
         ("tertinggal terdaftar", {"services/a.py": "async def f(i):\n" + void}, {"services/a.py": 1}, 0),

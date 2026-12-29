@@ -312,7 +312,7 @@ async def dua_orang():
         await cr.clear_layer(k, scope_type="entity", scope_id=ent, actor="uji", reason="uji PP-41")
 
 
-@pytest.mark.parametrize("nama", ["bayar_uang_muka", "bayar_biaya_masuk", "bayar_reimbursement", "cair_pd", "bayar_gaji", "perolehan_aset", "angsur_pinjaman", "pelunasan_antar_pt"])
+@pytest.mark.parametrize("nama", ["bayar_uang_muka", "bayar_biaya_masuk", "bayar_reimbursement", "cair_pd", "perolehan_aset", "angsur_pinjaman", "pelunasan_antar_pt"])
 async def test_yang_mencatat_bukan_yang_membatalkan(d, akun, sesi, dua_orang, nama):
     """Aturan orang keduanya sama dengan saat uangnya keluar. Admin memegang izin memutuskan sendiri, jadi diuji dengan manajer."""
     from services.pembatalan import jenis

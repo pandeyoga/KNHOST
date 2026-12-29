@@ -39,6 +39,17 @@ async def _siap_pelunasan(d: Dict[str, Any], _b: str) -> Dict[str, Any]:
                       f"{'sisa pengembaliannya' if kembali else 'utangnya'} terbuka lagi."}
 
 
+async def _tahan_pelunasan(d: Dict[str, Any], _n: Dict[str, Any]) -> None:
+    from services import interco_service as ics
+    if d.get("kind") != "refund" and not await ics.tahan_dari_pengembalian(d):
+        raise ValueError("Dana transaksinya baru saja dikembalikan. Batalkan pengembalian dananya di Keuangan › Antar-PT › Pelunasan dulu.")
+
+
+async def _lepas_pelunasan(d: Dict[str, Any], _n: Dict[str, Any]) -> None:
+    from services import interco_service as ics
+    await ics.lepas_dari_pengembalian(d)
+
+
 async def _tulis_pelunasan(d: Dict[str, Any], n: Dict[str, Any]) -> None:
     from services import interco_service as ics
     per = await ics.mundurkan_pelunasan(d)
@@ -161,6 +172,7 @@ def _pinjaman(aksi: str):
 
 JENIS_ANTAR_PT: Dict[str, Jenis] = {
     "pelunasan_antar_pt": Jenis("interco_settlements", "pelunasan antar-PT", "Batalkan pelunasan", _interco("settle"), _siap_pelunasan, _tulis_pelunasan, KONTROL,
+                                pesan=_tahan_pelunasan, batal_pesan=_lepas_pelunasan,
                                 pembayar=lambda d: d.get("payer_entity_id") or ""),
     "cair_pinjaman": Jenis("interco_loans", "pencairan pinjaman", "Batalkan pencairan", _pinjaman("approve"), _siap_cair_pinjaman, _tulis_cair_pinjaman, KONTROL,
                            pembayar=lambda d: d.get("lender_entity_id") or ""),
