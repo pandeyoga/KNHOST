@@ -200,19 +200,36 @@ async def test_9_kalimat_cabut_sesuai_yang_terjadi_dan_riwayat_tanpa_mutu(klien,
 
 
 async def test_9_versi_yang_ditahan_tidak_bisa_dipindai(klien, db, d):
-    a, b = await warna_dunia(db, d, v1=80, v2=40)
+    """PP-27 — yang ditahan hanya versi yang sebagian rollnya sudah diambil; versi yang belum disentuh langsung disatukan (uji berikutnya)."""
+    a, b = await warna_dunia(db, d, v1=80, v2=[20, 20])
     o = await _buat(klien, db, d, (a, 80), (b, 40), **CAMPUR)
     await konfirmasi(klien, d, o["id"])
     t = {x["product_id"]: x for x in await tugas(db, o["id"])}
-    rol = {p: (await db.inventory_rolls.find_one({"product_id": p}))["id"] for p in (a, b)}
-    pindai = lambda p: klien.post(f"/api/outbound/tasks/{t[p]['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": rol[p]})  # noqa: E731
-    assert (await pindai(a)).status_code == 200
+    rol = [r["id"] async for r in db.inventory_rolls.find({"product_id": b})]
+    pindai = lambda r: klien.post(f"/api/outbound/tasks/{t[b]['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": r})  # noqa: E731
+    assert (await pindai(rol[0])).status_code == 200
     assert (await _cabut(klien, d, o, keep_product_id=a))["status"] == "tertahan"
     for _ in range(2):
-        r = await pindai(b)
+        r = await pindai(rol[1])
         assert r.status_code == 409 and r.json()["detail"]["code"] == "VERSI_DITAHAN" and "Biarkan di rak, siapkan versi 1 saja" in r.text, r.text
         r = await klien.post(f"/api/wms/tasks/{t[b]['id']}/advance", headers=d["h_gdg"])
         assert r.status_code == 409 and "VERSI_DITAHAN" in r.text, r.text
+
+
+async def test_9_versi_yang_belum_disentuh_disatukan_walau_versi_lain_sudah_diambil(klien, db, d):
+    """PP-27 (PG-721) — dulu satu roll versi 1 yang dipindai mengunci juga versi 2 yang masih di rak: orangnya disuruh menunggu semuanya dikirim."""
+    a, b = await warna_dunia(db, d, v1=80, v2=40)
+    o = await _buat(klien, db, d, (a, 80), (b, 40), **CAMPUR)
+    await konfirmasi(klien, d, o["id"])
+    ta = next(x for x in await tugas(db, o["id"]) if x["product_id"] == a)
+    rol = (await db.inventory_rolls.find_one({"product_id": a}))["id"]
+    assert (await klien.post(f"/api/outbound/tasks/{ta['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": rol})).status_code == 200
+    j = await _cabut(klien, d, o, keep_product_id=a)
+    assert j["status"] == "berlaku" and "40" in j["message"], j
+    kini = await db.sales_orders.find_one({"id": o["id"]})
+    assert [(i["product_id"], i["quantity"], i["backorder_qty"]) for i in kini["items"]] == [(a, 120, 40)]
+    assert not await db.inventory_rolls.count_documents({"product_id": b, "reserved_ref.id": o["id"]})
+    assert [(t["product_id"], t["quantity"]) for t in await tugas(db, o["id"]) if t["status"] != "cancelled"] == [(a, 80)]
 
 
 # ── harga dibaca per warna ──────────────────────────────────────────────────────────────────────────────────────────

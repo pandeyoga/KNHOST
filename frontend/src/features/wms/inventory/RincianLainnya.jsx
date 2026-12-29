@@ -1,4 +1,4 @@
-/** RincianLainnya — isi kolom "Lainnya" di Saldo Stok: barang yang ada di gudang tetapi tidak bisa diambil untuk pesanan baru, dan sebabnya. */
+/** RincianLainnya — isi kolom "Lainnya" di Saldo Stok: barang yang ada di gudang tetapi tidak bisa dipesan langsung, dan sebabnya. */
 import DetailPopup from "../../../components/DetailPopup";
 import LencanaStok from "../../../components/LencanaStok";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -10,6 +10,7 @@ const SEBAB = [
   ["packed_qty", "Sudah dikemas", "Menunggu dikirim"],
   ["hold_qty", "Ditahan", "Disisihkan, atau sedang dipindah ke rak atau gudang lain"],
   ["quarantine_qty", "Karantina", "Menunggu hasil pemeriksaan"],
+  ["pilih_roll_qty", "Di bawah grade kodenya", "Dipesan dengan memilih rollnya; kain BS lewat pesanan BS"],
   ["makloon_reserved_qty", "Untuk makloon", "Disisihkan untuk dikirim ke mitra"],
   ["blocked_qty", "Diblokir", "Tidak boleh dipakai sampai dibuka lagi"],
   ["damaged_qty", "Rusak", "Tidak layak jual"],
@@ -26,7 +27,7 @@ export default function RincianLainnya({ saldo: b, onClose }) {
   if (sisa > 0.01) baris.push({ id: "lain", label: "Lain-lain", arti: "Belum tersedia untuk pesanan", qty: sisa });
   return (
     <DetailPopup open={Boolean(b)} onClose={onClose} testId="saldo-lainnya" title={b?.product_name || ""} badges={b && <LencanaStok keadaan={b.state} />}
-      subtitle={b ? `${formatQty(lainnya(b))} ${satuan} ada di gudang, tetapi belum bisa diambil untuk pesanan baru` : ""}>
+      subtitle={b ? `${formatQty(lainnya(b))} ${satuan} ada di gudang, di luar yang bisa dipesan langsung` : ""}>
       <ResponsiveTable testId="saldo-lainnya-tabel" rows={baris} what="rincian" empty="Tidak ada."
         columns={[
           { key: "label", header: "Keadaan", mobile: "title", render: (r) => <b>{r.label}</b> },

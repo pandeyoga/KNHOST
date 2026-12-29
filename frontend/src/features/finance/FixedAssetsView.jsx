@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Building2, CalendarClock, Layers3, PackageMinus, Plus, RefreshCw, TrendingDown, Wallet } from "lucide-react";
 import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
+import BatalkanUang from "../../components/BatalkanUang";   // PP-41
 import Button, { IconButton } from "../../components/Button";
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import EmptyState from "../../components/EmptyState";
@@ -374,7 +375,14 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
           canEdit={canEditAsset} methods={meta?.methods} namaPt={entityName(scheduleFor.entity_id)}
           lokasi={scheduleFor.location_id ? namaLokasi(meta?.lokasi, scheduleFor.location_id) : ""}
           onEstimate={(a) => { setScheduleFor(null); methodActions.openEstimate(a); }}
-          onUsage={(a) => { setScheduleFor(null); methodActions.openUsage(a); }} />
+          onUsage={(a) => { setScheduleFor(null); methodActions.openUsage(a); }}
+          aksi={scheduleFor.status === "active" && !Number(scheduleFor.depreciated_months) && ["kas", "saldo_awal", "hutang"].includes(scheduleFor.funding_source) ? (
+            <BatalkanUang jenis="perolehan_aset" docId={scheduleFor.id} label="Batalkan aset" kecil={false}
+              onDone={(a) => { setScheduleFor(null); setMsg(`Aset ${a.number} dibatalkan.`); load(); }} />
+          ) : scheduleFor.status === "transferred" && scheduleFor.transfer?.settled ? (
+            <BatalkanUang jenis="bayar_pindah_aset" docId={scheduleFor.id} label="Batalkan pembayaran" kecil={false}
+              onDone={(a) => { setScheduleFor(null); setMsg(`Pembayaran pindah aset ${a.number} dibatalkan.`); load(); }} />
+          ) : null} />
       )}
       {disposeFor && (
         <DisposeDialog asset={disposeFor} busy={busy === "dispose"} error={error}

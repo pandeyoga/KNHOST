@@ -23,7 +23,7 @@ import { can, roleLabel } from "../../../config/roles";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";
 import DampakPerubahan from "../../orders/perubahan/DampakPerubahan";   // G6-B — dampak yang sama dengan yang dibaca pengusul
 import { BuktiPermintaan } from "../../orders/perubahan/BuktiUnggah";
-import { adalahPerubahan, daftarNama } from "../../orders/perubahan/perubahanApi";
+import { adalahPerubahan, daftarNama, tarikPermintaan } from "../../orders/perubahan/perubahanApi";
 import AmendmentChangeList from "./AmendmentChangeList";
 import AmendmentImpactCard from "./AmendmentImpactCard";
 import { amendmentDetail, angkaBerubah, approverLabel, decideAmendment, errText, statusMeta } from "./amendmentApi";
@@ -112,6 +112,12 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided }) 
     } finally {
       setBusy("");
     }
+  }
+
+  async function tarik() {   // PP-27 (PG-1259)
+    setBusy("tarik");
+    setError("");
+    try { const row = await tarikPermintaan(amd.id, note.trim()); setAmd(row); onDecided?.(row); } catch (e) { setError(errText(e, "Permintaan belum ditarik.")); } finally { setBusy(""); }
   }
 
   if (loading) return <LoadingLine testId="amd-detail-loading" text="Memuat koreksi…" />;
@@ -241,6 +247,12 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided }) 
           )}
           {permDecide && <textarea data-testid="amd-decision-note" rows="2" value={note} onChange={(e) => setNote(e.target.value)}
             className="field w-full" aria-label="Catatan keputusan" placeholder="Catatan keputusan, tersimpan di riwayat" />}
+          {isProposer && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 flex-1 basis-48 text-kn-text-2">Tidak jadi? Tarik permintaan Anda sendiri selama belum diputus.</p>
+              <Button testId="amd-tarik-btn" disabled={!!busy} sibuk={busy === "tarik"} onClick={tarik}>Tarik permintaan</Button>
+            </div>
+          )}
           {permDecide && (
             <div className="flex flex-wrap justify-end gap-2">
               <Button jenis="bahaya" testId="amd-reject-btn" disabled={!canDecide || !!busy} sibuk={busy === "reject"} onClick={() => decide("reject")}>Tolak</Button>

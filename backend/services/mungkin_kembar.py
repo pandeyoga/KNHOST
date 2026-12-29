@@ -99,15 +99,37 @@ def kunci_nilai(entity_id: str, nilai: Any) -> str:
     return f"kembar:{entity_id or ''}:{sen(nilai or 0)}"
 
 
-async def tanya_pembayaran(*, entity_id: str, pihak_id: str, nama: str, nominal: float, tanggal: str) -> None:
+#: Kas bayar pemasok → (koleksi dokumennya, kolom id pemasok, kolom nomor, sebutan).
+KAS_PEMASOK = {"vendor_bill": ("vendor_bills", "supplier_id", "bill_number", "tagihan"), "contra_bon": ("contra_bons", "supplier_id", "number", "kontrabon"),
+               "landed_cost": ("landed_cost_vouchers", "supplier_id", "voucher_number", "biaya masuk"),
+               "supplier_prepayment": ("supplier_prepayments", "pihak_id", "number", "uang muka")}
+
+
+async def _sudah_tercatat(entity_id: str, pihak_id: str, nominal: float, awal: str, akhir: str, account_id: str) -> List[Dict[str, Any]]:
+    """Pembayaran ke pemasok ini yang sudah tercatat di aplikasi sebesar mutasinya dan kasnya belum dicocokkan dengan mutasi bank mana pun."""
+    out = []
+    async for k in db.cash_transactions.find({"entity_id": entity_id, "direction": "out", "ref_type": {"$in": list(KAS_PEMASOK)}, "status": {"$ne": "void"}, "voiding": {"$ne": True},
+                                              "reconciled_amount": {"$not": {"$gt": 0}}, "txn_date": {"$gte": awal, "$lte": akhir}},
+                                             {"_id": 0, "id": 1, "number": 1, "ref_type": 1, "ref_id": 1, "txn_date": 1, "amount": 1, "account_id": 1}):
+        coll, kol_id, kol_no, sebut = KAS_PEMASOK[k["ref_type"]]
+        if sen(k.get("amount") or 0) != sen(nominal) or not (d := await db[coll].find_one({"id": k.get("ref_id"), kol_id: pihak_id}, {"_id": 0, "id": 1, kol_no: 1})):
+            continue
+        out.append({"jenis": sebut, "id": d["id"], "nomor": d.get(kol_no) or "", "tanggal": str(k.get("txn_date") or "")[:10], "nilai": round(float(nominal), 2), "bisa_dibayar": False,
+                    "status": "lunas", "kas_id": k["id"], "kas_nomor": k.get("number") or "", "bisa_dicocokkan": not account_id or k.get("account_id") == account_id})
+    return out
+
+
+async def tanya_pembayaran(*, entity_id: str, pihak_id: str, nama: str, nominal: float, tanggal: str, account_id: str = "") -> None:
     """Uang keluar di mutasi bank akan dicatat sebagai tagihan BARU, padahal pemasok itu punya tagihan yang sisanya persis sebesar uangnya. Mutasi
     membuktikan uangnya keluar, bukan bahwa tagihannya baru. Yang ditawarkan: tagihan yang belum lunas dan tanggalnya tidak sesudah mutasinya
-    (longgar `tagihan_biaya.kembar_hari`); yang belum disahkan dan biaya masuk hanya disebut, karena belum bisa dibayar dari mutasi."""
+    (longgar `tagihan_biaya.kembar_hari`); yang belum disahkan dan biaya masuk hanya disebut, karena belum bisa dibayar dari mutasi. Pembayaran yang
+    SUDAH tercatat dan kasnya belum dicocokkan disebut lebih dulu: mutasinya dicocokkan ke kas itu (`kas_id`), bukan dicatat lagi."""
     if dijawab_tetap() or not pihak_id:
         return
     from services.config_resolver import value_of
-    akhir = (date.fromisoformat(tanggal[:10]) + timedelta(days=int(await value_of(K_HARI, {"entity_id": entity_id or ""}) or 0))).isoformat() + "~"
-    mirip = []
+    hari, jarak = date.fromisoformat(tanggal[:10]), timedelta(days=int(await value_of(K_HARI, {"entity_id": entity_id or ""}) or 0))
+    akhir = (hari + jarak).isoformat() + "~"
+    tercatat, mirip = await _sudah_tercatat(entity_id, pihak_id, nominal, (hari - jarak).isoformat(), akhir, account_id), []
     for coll, terbuka, bisa in (("vendor_bills", ("draft", "pending_approval", "posted", "partial"), ("posted", "partial")), ("landed_cost_vouchers", ("applied",), ())):
         sebut, kol_no, kol_id, _nm, kol_tgl, kol_nilai, _mati = SUMBER[coll]
         async for x in db[coll].find({"entity_id": entity_id, kol_id: pihak_id, "status": {"$in": list(terbuka)}, kol_tgl: {"$lte": akhir}, "dari_mutasi.line_id": {"$exists": False}},
@@ -115,8 +137,13 @@ async def tanya_pembayaran(*, entity_id: str, pihak_id: str, nama: str, nominal:
             if sen(x.get(kol_nilai) or 0) - sen(x.get("amount_paid") or 0) == sen(nominal):
                 mirip.append({"jenis": sebut, "id": x["id"], "nomor": x.get(kol_no) or "", "tanggal": str(x.get(kol_tgl) or "")[:10], "nilai": round(float(nominal), 2),
                               "bisa_dibayar": x["status"] in bisa, "status": x["status"]})
+    mirip.sort(key=lambda x: (x["bisa_dibayar"], x["tanggal"]), reverse=True)
+    if tercatat:
+        x = tercatat[0]
+        raise HTTPException(status_code=409, detail={"code": KODE_BAYAR, "mirip": [*tercatat, *mirip][:5], "message": (
+            f"Pembayaran {rupiah(nominal)} ke {nama or 'pemasok ini'} untuk {x['jenis']} {x['nomor']} sudah tercatat ({x['kas_nomor']}) dan belum dicocokkan. "
+            "Bila mutasi ini uang yang sama, cocokkan dan jangan catat lagi.")})
     if mirip:
-        mirip.sort(key=lambda x: (x["bisa_dibayar"], x["tanggal"]), reverse=True)
         raise HTTPException(status_code=409, detail={"code": KODE_BAYAR, "mirip": mirip[:5], "message": (
             f"{nama or 'Pemasok ini'} punya {_sebut(mirip[0])} yang belum dibayar. Bila mutasi ini pembayarannya, bayar tagihan itu dan jangan catat tagihan baru.")})
 

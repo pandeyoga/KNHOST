@@ -45,7 +45,7 @@ export const PILIHAN_PERLAKUAN = [
   ...Object.entries(PERLAKUAN).map(([value, label]) => ({ value, label })),
 ];
 
-export const JEJAK_LABEL = { hitung: "Dihitung", setujui: "Disetujui", tolak: "Ditolak", batal: "Dibatalkan",
+export const JEJAK_LABEL = { hitung: "Dihitung", setujui: "Disetujui", tolak: "Ditolak", batal: "Dibatalkan", pelunasan: "Dibayar karyawan",
   bukukan_sendiri: "Dibukukan sendiri" };   // G2-fix (M7 c) — selisih dalam toleransi PT
 
 /** Cadangan bila server belum menilai Batal (`kontrol.batal_pesan` tidak dikirim) dan pembuka = penghitung. Kalimat

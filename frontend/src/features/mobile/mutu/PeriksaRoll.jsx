@@ -152,7 +152,7 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
         <Ukuran label="Gramasi" akhir="g/m²" nilai={isi.gramasi} onUbah={(v) => ubah({ gramasi: v })} contoh={line.gsm_standard ? formatQty(line.gsm_standard) : ""} testId="hp-periksa-gramasi" />
       </div>
       {retur && <div><p className="field-label">Keadaan barang</p><ChipSaring label="Keadaan barang" testId="hp-periksa-keadaan" pilihan={KEADAAN} nilai={isi.kondisi} onPilih={(v) => ubah({ kondisi: v })} /></div>}
-      <div><p className="field-label">Grade{meta?.grade_auto ? ", kosong berarti mengikuti usulan" : ""}</p>
+      <div><p className="field-label" data-testid="hp-periksa-grade-label">Grade{line.grade_before ? `, tercatat ${line.grade_before}` : ""}{meta?.grade_auto ? ", kosong berarti mengikuti usulan" : ""}</p>
         <ChipSaring label="Grade" testId="hp-periksa-grade" pilihan={pilihanGrade} nilai={isi.grade} onPilih={(v) => ubah((x) => ({ grade: x.grade === v && meta?.grade_auto ? "" : v }))} />
         <GradeLoadNote error={grade.error} testId="hp-periksa-grade-galat" />
         <BelumDiisi belum={belum} ke={minta} di="grade" testId="hp-periksa-galat" /></div>

@@ -8,6 +8,7 @@ Per produk untuk gudang yang DIHITUNG di lokasi itu (aktif, bukan data uji):
 * `own_qty`   — Tersedia milik PT penjual (bisa langsung dijual),
 * `group_qty` — Tersedia milik PT lain grup di lokasi yang sama (perlu transfer antar-PT; di gudang bersama cukup ganti
                 pemilik),
+* `pilih_roll` — milik PT penjual, mutunya di bawah grade kode barangnya: di luar `own_qty`, dipesan dengan memilih rollnya,
 * `rolls`     — jumlah roll tersedia milik PT penjual; `group_rolls` — milik PT lain.
 Satuan = satuan dasar produk — tidak pernah dijumlah lintas satuan.
 
@@ -45,18 +46,23 @@ async def site_stock(site_id: str, entity_id: Optional[str], product_ids: Option
     pids = list({s["product_id"] for s in segs})
     units = {p["id"]: p.get("base_unit") or "" async for p in db.products.find(
         {"id": {"$in": pids}}, {"_id": 0, "id": 1, "base_unit": 1})} if pids else {}
-    out: Dict[str, Dict[str, Any]] = {}
+    from services.stok_pilih_roll import jumlahkan, untuk_layar
+    out, pilih = {}, {}
     for s in segs:
         qty = max(float(s["available_qty"]), 0.0)
         rolls = int(s.get("available_rolls") or 0)
-        if qty <= 0.004 and rolls == 0:
+        if qty <= 0.004 and rolls == 0 and not s["pilih_roll_qty"]:
             continue
         slot = out.setdefault(s["product_id"], {"own_qty": 0.0, "group_qty": 0.0, "rolls": 0, "group_rolls": 0,
                                                 "unit": units.get(s["product_id"], "")})
         if own is None or s["owner_entity_id"] == own:
             slot["own_qty"] = round(slot["own_qty"] + qty, 2)
             slot["rolls"] += rolls
+            if s["pilih_roll_qty"]:   # PP-17 — disebut terpisah dari Tersedia
+                pilih.setdefault(s["product_id"], []).append(s)
         else:
             slot["group_qty"] = round(slot["group_qty"] + qty, 2)
             slot["group_rolls"] += rolls
+    for pid, ss in pilih.items():
+        out[pid]["pilih_roll"] = untuk_layar(jumlahkan(ss))
     return out

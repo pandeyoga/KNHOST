@@ -99,7 +99,7 @@ async def _kirim_sebagian(klien, db, siap, monkeypatch, *, qty: float = 100.0, k
         await _bayar(klien, siap, so, bayar_awal)
 
     def _roll(panjang: float, status: str) -> dict:
-        return {"id": _id("roll"), "roll_no": f"R-{uuid.uuid4().hex[:5]}", "product_id": siap["pid"],
+        return {"id": _id("roll"), "roll_no": f"R-{uuid.uuid4().hex[:12]}", "product_id": siap["pid"],
                 "warehouse_id": siap["wid"], "owner_entity_id": KSC, "status": status, "length": panjang,
                 "length_remaining": panjang, "unit": "meter", "lot": "L1", "bin_id": "bin_a",
                 "reserved_ref": {"type": "sales_order", "id": so["id"]}, "unit_cost": 60_000,
@@ -513,11 +513,18 @@ async def test_BTP4_tolak_terkirim_lebih_dari_dipesan(klien, db, siap, monkeypat
     await _ditolak(klien, db, siap, k["so"], "lebih banyak dari yang dipesan")
 
 
-async def test_BTP4_tolak_produk_sama_dua_baris(klien, db, siap, monkeypatch):
+async def test_BTP4_produk_sama_dua_baris_ditutup_per_baris(klien, db, siap, monkeypatch):
+    """PP-27 (PG-007) — dulu ditolak, dan jalan yang disebut pesannya juga tertutup. 40 terkirim dari dua baris 50: baris pertama tinggal 40, baris
+    kedua keluar."""
     baris = [{"product_id": siap["pid"], "product_name": "Kain Uji BTP4", "sku": "SKU-BTP4", "quantity": q,
               "base_quantity": q, "unit": "meter", "base_unit": "meter", "price": HARGA} for q in (50.0, 50.0)]
     k = await _kirim_sebagian(klien, db, siap, monkeypatch, items=baris)
-    await _ditolak(klien, db, siap, k["so"], "lebih dari satu baris")
+    r = await _tutup(klien, siap["hs"], k["so"])
+    assert r.status_code == 200, r.text
+    o = await _so(db, k["so"])
+    assert [i["base_quantity"] for i in o["items"]] == [40] and [i["base_quantity"] for i in o["closed_lines"]] == [50]
+    buku = await _dibukukan(k["so"])
+    assert o["status"] == "shipped" and o["grand_total"] == pytest.approx(buku["revenue"] + buku["ppn"]), (o["grand_total"], buku)
 
 
 async def test_BTP4_pesanan_khusus_yang_belum_terkirim_sama_sekali_ditolak(klien, db, siap, monkeypatch):

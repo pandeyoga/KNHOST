@@ -127,3 +127,16 @@
 | V1 | Warna yang sama dari dua pemasok: bagaimana sales melihatnya? | Ikut saran ("Setuju ketiganya", obrolan 28 Des) | Satu warna tampil sekali dengan tulisan "2 versi warna". Pesanan diambil dari satu versi; dicampur hanya bila tokonya setuju, dan nama orang tokonya dicatat. Pemasoknya tidak terlihat oleh sales. |
 | V2 | Barang yang masuk tanpa PO (Barang Masuk Manual, opname): dianggap pernah dibeli dari pemasok itu? | Ikut saran ("Setuju ketiganya", obrolan 28 Des) | Ya. Pembelian pertama harganya diketik dan disetujui Manajer; sesudah itu memakai harga terakhir. |
 | V3 | Kain yang mirip tetapi tercatat sebagai beberapa artikel (CERUTY, CERUTY ULTRAFINE L, CERUTY UL)? | Ikut saran ("Setuju ketiganya", obrolan 28 Des) | Sistem menyiapkan daftarnya, MD memutuskan satu per satu. Tidak ada yang digabung otomatis. |
+
+## Jawaban lewat obrolan, 29 Desember 2026
+
+| No | Pertanyaan | Jawaban pemilik (apa adanya) | Artinya di aplikasi |
+|---|---|---|---|
+| W1 | Denah rak digabung seperti gambarnya? | "Gabungkan denah rak" | GUDANG-2 masuk. Lokasi Rak satu-satunya tempat menyusun rak. |
+| W2 | Barang pesanan keluar lewat mana? | "ya lewat gudang transit hanya yang di rancamalang" · "ya itu benar" (atas gambarnya) | Rancamalang: tiap gudang penyimpanan membawa barangnya ke Transit, dicek per gudang asal, surat jalan dibuat di sana, lalu berangkat. Soreang dan Jakarta: satu tugas, langsung disiapkan kirim. |
+| W3 | Soreang memakai gerbang RFID? | "ya soreang pakai gerbang dan hanya ada satu gudang untuk semua jenis" | Surat jalan Soreang terbit di dalam gudang, sebelum barang lewat gerbang. Cara kerja gerbang tidak diubah. |
+| W4 | Fungsi gudang | "gudang transit [...] barang PO masuk di cek dan di label, lalu barang keluar di cek [...] gudang inspeksi dan retur ini saat ini di ranccamalang satu gudang tidak ada staging" | Staging dihapus. Satu gedung boleh Inspeksi dan Retur sekaligus. |
+| W5 | Tugas gudang | "harus dipisah tidak menyatu terfilter sesuai gudang jika yang munya multi role user banyak gudang" | Staf hanya melihat tugas gudangnya. Pemegang beberapa gudang melihatnya terpisah per gudang. |
+| W6 | Aturan barang per gudang | "gudang harus punya rulesnya masing masing [...] akan menolak jika dimasukan barang lain" · "untuk sekarang ini defaultnya semua barang dulu saja" | Diatur di profil gudang dan ditolak di semua jalan masuk. Bawaannya semua barang; pemilik mengisi aturannya nanti. |
+| W7 | Tombol Batalkan di dokumen asalnya untuk uang yang salah catat (`kas.batal`)? | "Pasang tombol Batalkan" | Satu tombol untuk semua jenis uang, dengan alasan. Saldo kas per tanggal lama ikut dibetulkan supaya sama dengan buku besar. |
+| W8 | Roll yang tertahan oleh pindahan yang batal atau tidak pernah jadi boleh dilepas dari layar Pindah Gudang (`pindah_gudang.lepas_tertahan`)? | "Boleh dilepas" | Hanya pemegang izin membatalkan pindah gudang, dengan alasan yang tercatat. |

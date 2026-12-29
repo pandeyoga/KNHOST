@@ -463,18 +463,22 @@ async def tetapkan_kas_lama_pilihan(entity_id: str, cash_type: str, account_id: 
     return out
 
 
+async def _saring_buku(account_id: str) -> Dict[str, Any]:
+    """Saringan buku kas satu rekening, tanpa statusnya. Dipakai saldo (`_txns_for`) dan baris kas batalnya."""
+    acc = await db.bank_accounts.find_one({"id": account_id}, {"_id": 0, "id": 1, "entity_id": 1, "cash_type": 1,
+                                                                "account_type": 1}) or {}
+    ct = account_cash_type(acc) if acc else ""
+    if acc and await sole_account_id(acc.get("entity_id") or "", ct) == account_id:
+        # Saringan kas tanpa rekening = saringan penetapan (`saring_kas_tanpa_rekening`) — tidak boleh menyimpang.
+        return {"$or": [{"account_id": account_id}, saring_kas_tanpa_rekening(acc.get("entity_id") or "", ct)]}
+    return {"account_id": account_id}
+
+
 async def _txns_for(account_id: str) -> List[Dict[str, Any]]:
     """Mutasi rekening. UAT 24 Okt (audit UI 060↔061) — transaksi kas TANPA rekening (kas manual lama, kwitansi,
     refund) dulu tidak masuk saldo rekening mana pun sehingga saldo rekening ≠ ringkasan kas. Bila rekening ini
     satu-satunya rekening PT untuk jenis kasnya, transaksi tanpa rekening milik PT & jenis kas itu ikut dihitung."""
-    acc = await db.bank_accounts.find_one({"id": account_id}, {"_id": 0, "id": 1, "entity_id": 1, "cash_type": 1,
-                                                                "account_type": 1}) or {}
-    q: Dict[str, Any] = {"account_id": account_id, "status": {"$ne": "void"}}
-    ct = account_cash_type(acc) if acc else ""
-    if acc and await sole_account_id(acc.get("entity_id") or "", ct) == account_id:
-        # Saringan kas tanpa rekening = saringan penetapan (`saring_kas_tanpa_rekening`) — tidak boleh menyimpang.
-        q = {"status": {"$ne": "void"}, "$or": [
-            {"account_id": account_id}, saring_kas_tanpa_rekening(acc.get("entity_id") or "", ct)]}
+    q = {**await _saring_buku(account_id), "status": {"$ne": "void"}}
     return await db.cash_transactions.find(q, {"_id": 0}).sort("txn_date", -1).to_list(None)   # W2-021 — SELURUH mutasi
 
 
@@ -1090,8 +1094,10 @@ async def account_ledger(account_id: str) -> Optional[Dict[str, Any]]:
     if not acc:
         return None
     txns = await _txns_for(account_id)
+    # PP-41 (PG-1141) — kas yang dibatalkan di tanggal lain tetap di tanggalnya, dan pembatalannya baris sendiri: saldo per tanggal lama tidak berubah
+    from services.kas_void_klaim import baris_batal_dari
     # running balance (kronologis menaik)
-    chron = sorted(txns, key=lambda t: (t.get("txn_date") or "", t.get("number") or ""))
+    chron = sorted([*txns, *await baris_batal_dari(await _saring_buku(account_id))], key=lambda t: (t.get("txn_date") or "", t.get("number") or ""))
     running = float(acc.get("opening_balance", 0) or 0)
     for t in chron:
         amt = float(t.get("amount", 0) or 0)

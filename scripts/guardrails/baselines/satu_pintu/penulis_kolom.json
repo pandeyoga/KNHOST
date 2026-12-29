@@ -37,7 +37,7 @@
 "roll.harga_pokok|services.bs_nilai._efek": "base_unit_cost, unit_cost",
 "roll.harga_pokok|services.interco_return_service.on_return_task_executed": "base_unit_cost, unit_cost",
 "roll.harga_pokok|services.interco_service.on_warehouse_task_executed": "base_unit_cost, unit_cost",
-"roll.harga_pokok|services.landed_cost_service.apply_allocation_to_rolls": "landed_cost_total, unit_cost",
+"roll.harga_pokok|services.landed_cost_service._tulis_harga_roll": "landed_cost_total, unit_cost",
 "roll.harga_pokok|services.makloon_ap_service.terapkan_ke_roll": "unit_cost",
 "roll.harga_pokok|services.repair_order_service._terapkan_hasil": "base_unit_cost, unit_cost",
 "roll.harga_pokok|services.return_grade_impairment._tuntaskan": "base_unit_cost, unit_cost",

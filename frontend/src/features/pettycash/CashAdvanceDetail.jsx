@@ -1,9 +1,9 @@
 import { apiErrorText } from "../../utils/apiError";
 import { useState } from "react";
-import { API } from "../../services/apiClient";
+import axios, { API } from "../../services/apiClient";
 import {
   CheckCircle2, XCircle, Send, Banknote, Printer, Pencil,
-  Building2, ReceiptText, Ban,
+  Building2, ReceiptText, Ban, Undo2,
 } from "lucide-react";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
@@ -20,8 +20,10 @@ import { usePaymentMethods } from "../../config/paymentMethods";   // PM-T1 — 
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason, cashAccountLabel } from "../../components/CashAccountField";   // PK-20
 import { confirmMoney } from "../../utils/moneyConfirm";   // PK-24 — konfirmasi cairkan menyebut nominal & PT
 import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
+import SettlementCashModal from "./SettlementCashModal";   // PP-41, uang kembali utuh
 import { askReason } from "../../services/confirmService";   // Kas & Bank 4 — Batalkan PD beralasan
 import { Bagian } from "../../components/Kotak";
+import BatalkanUang from "../../components/BatalkanUang";
 import Button from "../../components/Button";
 
 /**
@@ -53,6 +55,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
   const [reject, setReject] = useState(false);
   const [disburse, setDisburse] = useState(false);
   const [errCair, setErrCair] = useState("");
+  const [kembali, setKembali] = useState(false);
   const [cashType, setCashType] = useState("kas_kecil");
   const [accountId, setAccountId] = useState("");   // PK-20 — rekening sumber pencairan (wajib)
   const [accState, setAccState] = useState("memuat");
@@ -102,6 +105,14 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
     } finally { setBusy(false); }
   }
 
+  const bolehKembali = ca.status === "disbursed" && !ca.settling_stl_id && can(currentUser?.permissions, "cash_advance", "disburse");
+  /** PP-41 — sesudah uangnya dibatalkan atau kembali utuh: PD dibaca ulang beserta bidang turunannya. */
+  async function segarkan(pesan) {
+    flash(pesan);
+    try { onChanged((await axios.get(`${API}/cash-advances/${ca.id}`)).data); }
+    catch (e) { setErr(apiErrorText(e, "Rincian PD belum bisa dimuat ulang.")); }
+  }
+
   async function batalkan() {
     const alasan = await askReason({
       title: `Batalkan ${ca.number}?`, danger: true, confirmLabel: "Batalkan PD", reasonLabel: "Alasan pembatalan",
@@ -138,6 +149,11 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
             </>}
             {stageHint && <Button jenis="utama" kecil icon={CheckCircle2} testId="ca-approve-btn-locked" disabled title={stageHint}>Setujui</Button>}
             {canDisburse && <Button jenis="utama" kecil icon={Banknote} testId="ca-disburse-btn" onClick={() => setDisburse(true)} disabled={busy}>Cairkan</Button>}
+            {bolehKembali && <Button kecil icon={Undo2} testId="ca-kembali-btn" onClick={() => setKembali(true)} disabled={busy}>Terima uang kembali utuh</Button>}
+            {ca.status === "disbursed" && !ca.settling_stl_id && (
+              <BatalkanUang jenis="cair_pd" docId={ca.id} label="Batalkan pencairan" onDone={() => segarkan(`Pencairan ${ca.number} dibatalkan. PD-nya kembali menunggu dicairkan.`)} />)}
+            {ca.status === "settled" && ca.kembali_utuh?.cash_txn_id && (
+              <BatalkanUang jenis="pd_kembali_utuh" docId={ca.id} label="Batalkan pengembalian" onDone={() => segarkan(`Pengembalian ${ca.number} dibatalkan.`)} />)}
             {canCancel && <Button kecil icon={Ban} testId="ca-cancel-btn" onClick={batalkan} disabled={busy}>Batalkan PD</Button>}
           </div>
         </div>
@@ -167,6 +183,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
                 </span>)} />
             )}
             {ca.disbursement && <Meta k="Kas Keluar" v={`${ca.disbursement.cash_txn_number} · ${ca.disbursement.cash_type === "kas_besar" ? "Kas Besar" : "Kas Kecil"}`} />}
+            {ca.kembali_utuh?.cash_txn_number && <Meta k="Kembali utuh" testId="ca-detail-kembali" v={`${ca.kembali_utuh.cash_txn_number} · ${formatCurrency(ca.kembali_utuh.amount)}`} />}
             {ca.rejected_reason && <Meta k="Alasan Tolak" v={ca.rejected_reason} danger />}
             {ca.status === "cancelled" && (
               <Meta k="Dibatalkan" testId="ca-detail-cancelled" danger
@@ -231,6 +248,12 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
         onCancel={() => setReject(false)}
         testId="ca-reject-modal"
       />
+
+      {kembali && (
+        <SettlementCashModal mode="utuh" entities={entities} onClose={() => setKembali(false)}
+          stl={{ id: ca.id, number: ca.number, entity_id: ca.entity_id, employee: pemegangNama, amount: ca.disbursement?.amount || ca.total_amount }}
+          onDone={() => { setKembali(false); segarkan(`Uang muka ${ca.number} kembali utuh. PD-nya selesai tanpa LPJ.`); }} />
+      )}
 
       {disburse && (
         <FormModal open onClose={() => { setDisburse(false); setErrCair(""); }} size="sm" icon={Banknote} testId="ca-disburse-modal" error={errCair}

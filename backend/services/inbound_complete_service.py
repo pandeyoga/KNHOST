@@ -86,6 +86,9 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
             status_code=400,
             detail=f"Task harus dalam status qc_check atau put_away (current: {task['status']})"
         )
+    if not _lanjut and not via_grn:   # ATURAN-GUDANG — lewat Kedatangan sudah dinilai saat mulai dihitung
+        from services.goods_receipt_service import wajib_gudang_mau
+        await wajib_gudang_mau(task)
     # PK-37 (K-03) — PERIKSA periode buku hari ini (jurnal penerimaan PT pemilik = PT PO) sebelum stok/roll berubah.
     from services.book_date import periksa_periode_dokumen_409
     _po_ent = ((await db.purchase_orders.find_one({"id": task["po_id"]}, {"_id": 0, "entity_id": 1}) or {})

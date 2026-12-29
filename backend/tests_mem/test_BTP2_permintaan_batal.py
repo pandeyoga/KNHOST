@@ -65,7 +65,7 @@ async def _pesanan(klien, db, siap, total: float = 1_000_000, bayar: float = 0.0
     await db.sales_orders.insert_one(dict(so))
     if roll:
         await db.inventory_rolls.insert_one({
-            "id": _id("roll"), "roll_no": f"R-{uuid.uuid4().hex[:5]}", "product_id": "prd_btp2_uji",
+            "id": _id("roll"), "roll_no": f"R-{uuid.uuid4().hex[:12]}", "product_id": "prd_btp2_uji",
             "warehouse_id": "wh_btp2_uji", "owner_entity_id": KSC, "status": roll, "length": 10.0,
             "length_remaining": 10.0, "unit": "meter", "lot": "L1", "bin_id": "bin_a",
             "reserved_ref": {"type": "sales_order", "id": so["id"]}, "created_at": now_iso()})

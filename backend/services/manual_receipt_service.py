@@ -162,6 +162,7 @@ async def _normalisasi(body: Dict[str, Any], entity_id: str, *, lama: Optional[D
     if total_roll > MAKS_ROLL:
         raise _galat(400, "ROLL_TERLALU_BANYAK", f"Satu dokumen paling banyak {MAKS_ROLL} roll (batas cetak label per "
                                                  "dokumen) — pecah jadi dua dokumen.")
+    await placement_rules.tolak_bila_melanggar(wh["id"], ({**ln, "owner_entity_id": entity_id} for ln in lines), saran="Pilih gudang lain di dokumen ini.")
     return {"warehouse_id": wh["id"], "date": tanggal, "supplier_id": sup_id, "supplier_name": sup_name,
             "supplier_dn_number": str(body.get("supplier_dn_number") or "").strip(),
             "note": str(body.get("note") or "").strip(), "lines": lines, "line_count": len(lines),
@@ -500,7 +501,10 @@ async def _tandai_roll(roll: Dict[str, Any], doc: Dict[str, Any], isi: Dict[str,
 
 async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Posting BMM lewat mesin bersama `doc_posting_claim.jalankan` (klaim, periksa ganda, pengambilalihan, kompensasi
-    terlindung); kerja roll di `_kerja_roll`, kompensasi di `_kompensasi`."""
+    terlindung); kerja roll di `_kerja_roll`, kompensasi di `_kompensasi`.
+    PP-17 (PG-898) — nilai kain BS langsung turun seperti BS lainnya. Siapa yang boleh tidak berubah; batas nilai untuk orang kedua (C03) menyusul
+    untuk semua pintu BS sekaligus."""
+    from services import bs_nilai
     doc = await dpc.jalankan(
         coll=COLL, doc_id=receipt_id, actor=actor, muat=get, periksa=_rencana, kerja=_kerja_roll,
         kompensasi=_kompensasi, petunjuk=petunjuk_posting, ambil=_ambil_alih, kode_gagal="BMM_GAGAL_DIPOSTING",
@@ -514,6 +518,10 @@ async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     _gv = await _gvs.selaraskan_roll(list((doc or {}).get("roll_ids") or []), actor=actor,
                                      reason=f"Barang masuk manual {(doc or {}).get('number') or ''}",
                                      source="barang_masuk_manual")
+    ids_bs = [r["id"] async for r in db.inventory_rolls.find({"id": {"$in": list((doc or {}).get("roll_ids") or [])}, "grade": bs_nilai.GRADE_BS}, {"_id": 0, "id": 1})]
+    if ids_bs:
+        await bs_nilai.turunkan_nilai(ids_bs, sumber="grade", ref={"type": SOURCE, "id": doc["id"], "number": doc.get("number") or ""}, actor=actor,
+                                      alasan=f"Kain BS dari Barang Masuk Manual {doc.get('number') or ''}", ketat=False, cek_akses=False)
     if _gv["pindah"] or _gv["peringatan"]:
         doc = {**doc, "varian_grade": _gv["pindah"], "varian_grade_peringatan": _gv["peringatan"]}
     return doc

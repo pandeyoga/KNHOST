@@ -987,6 +987,7 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
                                 "hutang.cash_number": kas.get("number") or "", "hutang.account_id": rek["account_id"],
                                 "hutang.paid_at": now_iso(), "hutang.paid_by": (actor or {}).get("name") or "",
                                 "hutang.paid_by_id": (actor or {}).get("id") or "", "hutang.dialihkan_finance": alih,
+                                "hutang.status_sebelum_bayar": status_hutang,   # PP-41 — kembali ke sini bila pembayarannya dibatalkan
                                 "hutang.saldo_peringatan": saldo_peringatan, "updated_at": now_iso()})
         upd["$push"] = {"jejak": _jejak("bayar", actor, f"kas {kas.get('number') or ''}".strip()
                                         + (" — masukan gaji dibatalkan, dibayar Finance" if alih else ""))}

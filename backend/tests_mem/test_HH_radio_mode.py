@@ -400,14 +400,14 @@ async def _cek_muat_nyata(db) -> dict:
     """Cek muat dengan roll SO bertag aktif (dipakai Selesaikan: daftar yang diharapkan dihitung ulang dari roll)."""
     so, sid, roll, tag, epc = _id("so"), _id("rvs"), _id("roll"), _id("tag"), _epc()
     await db.sales_orders.insert_one({"id": so, "number": f"SO-{so[-8:]}", "entity_id": KSC})
-    await db.inventory_rolls.insert_one({"id": roll, "roll_no": f"R-{roll[-6:]}", "warehouse_id": GUDANG, "owner_entity_id": KSC,
+    await db.inventory_rolls.insert_one({"id": roll, "roll_no": f"R-{roll[-8:]}", "warehouse_id": GUDANG, "owner_entity_id": KSC,
                                          "status": "committed", "length_remaining": 25.0, "rfid_tag_id": tag,
                                          "reserved_ref": {"type": "sales_order", "id": so}, "updated_at": "2026-12-09T08:00:00+07:00"})
     await db.rfid_tags.insert_one({"id": tag, "epc": epc, "status": "active", "roll_id": roll})
     await db.rfid_verify_sessions.insert_one({
         "id": sid, "kind": "loading_check", "order_id": so, "so_number": f"SO-{so[-8:]}", "print_job_id": None,
         "owner_entity_id": KSC, "warehouse_id": GUDANG, "status": "open", "scanned_epcs": [], "missing": [], "extra": [],
-        "expected": [{"epc": epc, "roll_id": roll, "roll_no": f"R-{roll[-6:]}"}], "untagged": [], "untagged_resolved": []})
+        "expected": [{"epc": epc, "roll_id": roll, "roll_no": f"R-{roll[-8:]}"}], "untagged": [], "untagged_resolved": []})
     return {"so": so, "sid": sid, "doc": f"{so}~{GUDANG}", "roll": roll, "epc": epc}
 
 

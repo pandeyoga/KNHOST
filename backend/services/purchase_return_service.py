@@ -911,6 +911,11 @@ async def _barang_kembali(ret: Dict[str, Any], aksi: str, barang: List[str], mut
     from services import niat as _niat
     asal = {r["id"]: {"gudang": r.get("warehouse_id") or "", "mutu": r.get("grade") or "A"} async for r in db.inventory_rolls.find(
         {"id": {"$in": barang}}, {"_id": 0, "id": 1, "warehouse_id": 1, "grade": 1})}
+    if warehouse_id:   # ATURAN-GUDANG — kembali ke gudang asalnya selalu boleh
+        from services.placement_rules import tolak_bila_melanggar
+        rolls = await db.inventory_rolls.find({"id": {"$in": barang}}, {"_id": 0, "id": 1, "product_id": 1, "owner_entity_id": 1}).to_list(None)
+        await tolak_bila_melanggar(warehouse_id, [{**r, "grade": mutu.get(r["id"]) or asal[r["id"]]["mutu"], "gudang_asal": asal[r["id"]]["gudang"]} for r in rolls],
+                                   saran="Pilih gudang lain.")
     kunci = await _saga.claim("purchase_returns", ret["id"], aksi, precondition=syarat, actor=actor, niat={
         "perbuatan": new_id("kb"), "actor": actor, "barang": barang, "mutu": mutu, "asal": asal, "gudang": warehouse_id, "notes": notes,
         "pelaku": {k: (pelaku or {"name": actor}).get(k) for k in ("id", "name", "role") if (pelaku or {"name": actor}).get(k)}})

@@ -28,7 +28,9 @@ def rekening(jenis: str, dok: Dict[str, Any]) -> Dict[str, str]:
 
 
 def _sama(a: Dict[str, str], b: Dict[str, str]) -> bool:
-    return all(a[k].lower() == b[k].lower() for k in ("bank", "nomor", "pemilik"))
+    """Rekening yang sama walau spasi, tanda baca, atau huruf besarnya berbeda."""
+    inti = lambda t: "".join(c for c in t.lower() if c.isalnum())   # noqa: E731
+    return all(inti(a[k]) == inti(b[k]) for k in ("bank", "nomor", "pemilik"))
 
 
 def sebut(r: Dict[str, str]) -> str:

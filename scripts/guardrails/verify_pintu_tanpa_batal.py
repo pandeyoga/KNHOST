@@ -76,11 +76,22 @@ PINTU_BATAL = "batal_kas atau void_dokumen di services/kas_void_klaim.py, dipang
 TULIS_BATAL = "Buat pembatalnya di perubahan yang sama: tombol di dokumen asalnya, dengan alasan, dan semua yang ditulis saat maju dikembalikan."
 
 
+def terdaftar(srv: D.Server) -> Set[str]:
+    """Jenis kas yang pembatalnya didaftarkan di `services/pembatalan.py::KAS` (PP-41): satu mesin, jadi jenisnya tidak tertulis di dekat pemanggil
+    `kas_void_klaim`. Bahwa pintu dan tombolnya sungguh ada diperiksa `verify_pembatal_kas.py` (INV-CASH-04)."""
+    pohon = srv.pohon.get("services.pembatalan")
+    for n in (pohon[1].body if pohon else ()):
+        t = n.target if isinstance(n, ast.AnnAssign) else n.targets[0] if isinstance(n, ast.Assign) else None
+        if isinstance(t, ast.Name) and t.id == "KAS" and isinstance(n.value, ast.Dict):
+            return {q.value for q in n.value.keys if isinstance(q, ast.Constant)}
+    return set()
+
+
 def kas_tanpa_batal(srv: D.Server) -> Tuple[Dict[str, Masalah], List[str], int]:
     """→ (kas tanpa pembatal, tempat yang jenisnya tidak terbaca, jumlah jenis kas)."""
-    lahir, pembatal, buta = jenis_kas(srv); h = {}
+    lahir, pembatal, buta = jenis_kas(srv); h, daftar = {}, terdaftar(srv)
     for x, tempat in lahir.items():
-        if x == "manual" or any(x in teks or x in m for m, teks in pembatal.items()):
+        if x == "manual" or x in daftar or any(x in teks or x in m for m, teks in pembatal.items()):
             continue
         tanpa = [t for t in tempat if t.split(":")[0].removeprefix("backend/").removesuffix(".py").replace("/", ".") not in pembatal]
         if tanpa:
@@ -173,6 +184,7 @@ def uji_diri() -> int:
     return D.uji("INV-PINTU-03", "tanpa pembatalan (merah dan hijau)", [
         ("kas tanpa pembatal", sorted(kas), ["kas|?backend/services/c.py:lain", "kas|denda"]), ("jenis yang tidak terbaca dilaporkan", len(buta), 1),
         ("jenis yang ditulis pemanggilnya dan dibatalkan layanan lain tidak dituduh", [x for x in kas if "tagihan" in x or "h.py" in x], []),
+        ("yang terdaftar di pintu pembatalan tidak dituduh", sorted(kas_tanpa_batal(D.Server({**S, "services/pembatalan.py": 'KAS = {"denda": "bayar_denda"}\n'}))[0]), ["kas|?backend/services/c.py:lain"]),
         ("pekerjaan tanpa batal", sorted(kerja_tanpa_batal(k())), ["kerja|y.bayar"]),
         ("batalnya tidak punya alamat hidup", sorted(kerja_tanpa_batal(k(tanpa))), ["kerja|x.bayar", "kerja|y.bayar"]),
         ("alamat uang tanpa tanda", sorted(tanpa_tanda(k())), ["POST /api/jual"]),

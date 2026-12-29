@@ -135,7 +135,7 @@ async def availability(product_id: str, requester_entity_id: str, bs: bool = Fal
     # FIX-2 (B3a SSOT-4/STK-5 D2) — definisi tunggal `stock_figures` (cadangan makloon dikurangi, gudang dihitung saja).
     from services.stock_figures import available_by_owner
     per: Dict[str, float] = {}
-    for (_pid, ent), v in (await available_by_owner([product_id], untuk_pesanan=True, umum=not bs)).items():
+    for (_pid, ent), v in (await available_by_owner([product_id], untuk_pesanan=True, umum=not bs, semua_mutu=bs)).items():
         per[ent or ""] = round(per.get(ent or "", 0.0) + float(v["qty"]), 4)
     own = round(per.get(requester_entity_id, 0.0), 4)
     group = round(sum(per.values()), 4)

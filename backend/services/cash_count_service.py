@@ -197,9 +197,18 @@ def _bentuk(doc: Dict[str, Any]) -> Dict[str, Any]:
     d.setdefault("alasan_menunggu", "")   # putaran 3 — opname lama tanpa bidang ini
     d["boleh_piutang"] = _f(d.get("selisih")) < -EPS
     d["dalam_proses"] = bool(doc.get("saga_lock"))
+    # PP-41 (PG-550) — kurang kas yang ditanggung karyawan: sisa yang belum dibayarnya.
+    d["sisa_piutang"] = sisa_piutang(d)
     # Batal yang jurnal pembaliknya belum tuntas (Posting Gagal) → layar menawarkan "teruskan pembatalan".
     d["batal_tertunda"] = d.get("status") == BATAL and d.get("batal_gl_status") in ("pending", "failed")
     return d
+
+
+def sisa_piutang(doc: Dict[str, Any]) -> float:
+    """Kekurangan kas yang masih harus dibayar karyawannya (0 bila bukan piutang karyawan atau putusannya batal). Murni."""
+    if doc.get("status") != DISETUJUI or doc.get("perlakuan") != P_PIUTANG:
+        return 0.0
+    return round(max(abs(_f(doc.get("selisih"))) - _f(doc.get("piutang_dibayar")), 0.0), 2)
 
 
 async def _kas(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -1173,6 +1182,63 @@ async def _balik_kas(doc: Dict[str, Any], kas: List[Dict[str, Any]], actor: Dict
     return hasil
 
 
+# ── PP-41 (PG-550) — karyawan membayar kekurangan kasnya ───────────────────────────────────────────
+async def terima_pelunasan(count_id: str, payload: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Karyawan membayar (sebagian) kekurangan kas dari opname ini: satu kas masuk, Dr Kas / Cr piutang karyawan yang sama dengan jurnal
+    opnamenya. Salah catat → Batalkan pelunasan (`pembatalan`)."""
+    import hashlib
+
+    from core_utils import new_id
+    from services import atomic_claim as _saga
+    from services import cash_ledger as cl
+    from services import gl_service as gl
+    from services import niat
+    doc = await _ambil(count_id)
+    kunci = niat.kunci_niat("pelunasan_kurang_kas", [count_id, payload.amount, payload.account_id])   # kiriman ulang = pembayaran yang sama
+    pid = f"plk_{hashlib.sha1(kunci.encode()).hexdigest()[:20]}" if kunci else new_id("plk")
+    if any(p["id"] == pid for p in doc.get("pelunasan") or []):
+        return await rincian(count_id, actor)
+    sisa, jumlah = sisa_piutang(doc), _f(payload.amount)
+    if sisa <= EPS:
+        raise _galat(409, f"Opname {_nomor(doc)} tidak punya piutang karyawan yang belum dibayar.")
+    if jumlah <= 0 or jumlah > sisa + EPS:
+        raise _galat(400, f"Isi nominal antara Rp1 dan sisa piutangnya, {rupiah(sisa)}.")
+    tgl = payload.txn_date or now_iso()
+    try:
+        await gl.preflight_posting(doc.get("entity_id") or "", tgl)
+    except gl.ClosedPeriodError as exc:
+        raise _galat(409, str(exc)) from exc
+    acc = await db.bank_accounts.find_one({"id": payload.account_id or "__none__"}, {"_id": 0, "cash_type": 1}) or {}
+    rek = await cl.periksa_rekening(doc.get("entity_id") or "", payload.account_id or "", acc.get("cash_type") or "kas_besar")
+    lk = await _saga.claim(COLL, count_id, "pelunasan_kurang_kas", precondition={"status": DISETUJUI, "piutang_dibayar": doc.get("piutang_dibayar")},
+                           actor=(actor or {}).get("name") or "", detail=_pesan_berubah(doc),
+                           niat={"id": pid, "amount": jumlah, "txn_date": tgl, "account_id": rek["account_id"], "cash_type": rek["cash_type"], "pelaku": niat.pelaku(actor)})
+    await niat.jalankan(COLL, lk, _catat_pelunasan)
+    return await rincian(count_id, actor)
+
+
+async def lanjutkan_pelunasan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    from services import niat
+    return await niat.teruskan(COLL, doc, "pelunasan_kurang_kas", _catat_pelunasan)
+
+
+async def _catat_pelunasan(doc: Dict[str, Any], n: Dict[str, Any]) -> None:
+    from services import cash_ledger as cl
+    from services import gl_service as gl
+    oleh = n["pelaku"].get("name") or ""
+    try:
+        txn = await cl.create_cash(entity_id=doc["entity_id"], direction="in", amount=n["amount"], ref_type="cash_count_repay", ref_id=n["id"], account_id=n["account_id"],
+                                   cash_type=n["cash_type"], txn_date=n["txn_date"], category="piutang karyawan", contra_account_code=gl.ACC_PIUTANG_KURANG_KAS, actor=oleh,
+                                   description=f"Pelunasan kurang kas opname {_nomor(doc)}, {doc.get('karyawan_nama') or ''}", extra={"karyawan_id": doc.get("karyawan_id") or ""})
+    except cl.CashPostingError as exc:
+        raise _galat(409, f"Kas {exc.txn.get('number', '')} tercatat tetapi jurnalnya belum terbit: {exc.error}. Diteruskan otomatis, atau tekan Ulang di Posting Gagal.") from exc
+    await db[COLL].update_one({"id": doc["id"], "pelunasan.id": {"$ne": n["id"]}}, {
+        "$push": {"pelunasan": {"id": n["id"], "amount": n["amount"], "cash_txn_id": txn["id"], "cash_txn_number": txn.get("number", ""), "txn_date": n["txn_date"], "oleh": oleh,
+                                "oleh_id": n["pelaku"].get("id") or "", "at": now_iso()},
+                  "jejak": _jejak("pelunasan", n["pelaku"], f"{rupiah(n['amount'])} diterima")},
+        "$inc": {"piutang_dibayar": n["amount"]}, "$set": {"updated_at": now_iso()}})
+
+
 async def batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """`POST /api/cash-counts/{id}/batal` — `_batal` di bawah kunci rekening (G2-fix putaran 4: kunci yang sama dengan
     pembukuan sendiri dan Setujui; urutan keputusan rekening naik sesudah pembalikan)."""
@@ -1205,6 +1271,8 @@ async def _batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str,
     if doc.get("status") != DISETUJUI and not lanjut:
         raise _galat(409, _pesan_batal_status(doc))
     dicek = 0
+    if not lanjut and _f(doc.get("piutang_dibayar")) > EPS:   # PP-41 — mundurnya berurutan
+        raise _galat(409, f"Karyawannya sudah membayar {rupiah(_f(doc.get('piutang_dibayar')))}. Tekan Batalkan pelunasan di opname ini dulu, lalu batalkan putusannya.")
     if not lanjut:
         try:
             await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, nominal=_nominal(doc),
@@ -1223,7 +1291,7 @@ async def _batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str,
     # ── KLAIM (status persis seperti yang diperiksa) ──
     nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
     syarat = ({"status": BATAL, "batal_gl_status": doc.get("batal_gl_status")} if lanjut
-              else {"status": DISETUJUI})
+              else {"status": DISETUJUI, "piutang_dibayar": {"$in": [0, None]}})
     try:
         lk = await _saga.claim(COLL, count_id, "cash_count_cancel", precondition=syarat, actor=nama,
                                detail=_pesan_berubah(doc), niat={"alasan": teks, "pelaku": niat.pelaku(actor)})

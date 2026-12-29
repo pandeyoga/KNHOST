@@ -6,6 +6,7 @@
   GET  /api/amendments/stats/summary   — ringkasan untuk badge & dashboard
   GET  /api/amendments/{id}            — detail satu amandemen
   POST /api/amendments/{id}/decision   — approve / reject
+  POST /api/amendments/{id}/tarik      — pengusul menarik permintaannya sendiri (PP-27)
   POST /api/amendments/{id}/attachments        — unggah bukti (G6-B: foto/berkas, bukan alamat web)
   GET  /api/amendments/{id}/attachments/{att}  — buka bukti
   GET  /api/amendments/doc/{type}/{id} — amandemen + nota milik satu dokumen
@@ -25,7 +26,7 @@ from dependencies import audit, denied, has_permission, require_any_permission, 
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from entity_scope import entity_ctx, guard_doc, pt_dokumen
 from services import owner_scope   # G1-E — PT + cakupan pemilik (pesanan sendiri) satu pintu
-from schemas_amendment import (AmendmentDecisionIn, AmendmentReasonIn)
+from schemas_amendment import AmendmentDecisionIn, AmendmentReasonIn, AmendmentTarikIn
 from services import amendment_service as amd_svc
 from services import permintaan_perubahan_service as pps   # G6-B
 from services import return_attachment_service as lampiran   # satu cara simpan bukti (sama dengan retur)
@@ -123,13 +124,21 @@ async def detail(amd_id: str, request: Request) -> Dict[str, Any]:
     return out
 
 
+@router.post("/amendments/{amd_id}/tarik")
+async def tarik(amd_id: str, payload: AmendmentTarikIn, request: Request) -> Dict[str, Any]:
+    actor, _row = await _satu(amd_id, request)
+    row = await pps.tarik(amd_id, actor, payload.note)
+    await audit(actor.get("name", ""), "amendment_withdrawn", "doc_amendments", amd_id, {"number": row["number"]}, reason=payload.note)
+    return await _clean(row, actor)
+
+
 # ── Bukti (G6-B) ─────────────────────────────────────────────────────────────
 @router.post("/amendments/{amd_id}/attachments")
 async def add_evidence(amd_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
     """Foto atau berkas bukti permintaan toko. Boleh menyusul sesudah berlaku; yang ditolak tidak menerima bukti lagi."""
     actor, row = await _satu(amd_id, request)
-    if row.get("status") == "rejected":
-        raise HTTPException(status_code=409, detail="Permintaan ini sudah ditolak. Ajukan permintaan baru beserta buktinya.")
+    if row.get("status") in ("rejected", "withdrawn"):
+        raise HTTPException(status_code=409, detail="Permintaan ini sudah ditolak atau ditarik. Ajukan permintaan baru beserta buktinya.")
     try:
         att = await lampiran.store(amd_svc.AMD_COLL, row, file, "", actor.get("name", ""))
     except ValueError as exc:

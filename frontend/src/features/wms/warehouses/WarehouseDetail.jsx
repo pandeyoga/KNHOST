@@ -1,11 +1,13 @@
 /** Rincian satu gudang: aturan simpan, gerbang, isi per PT dengan satuannya, dan daftar raknya. */
+import { useEffect, useState } from "react";
 import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
 import KNSelect from "../../../components/KNSelect";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatQty } from "../../../utils/formatters";
-import { gateSummary, jalurKirim, rulesSummary } from "./warehouseProfileUtils";
+import { warehouseOccupancy } from "./warehouseApi";
+import { beraturan, gateSummary, jalurKirim, rulesSummary } from "./warehouseProfileUtils";
 
 /** Zona → jumlah lemari dan kode bin; rak lama menyimpan bin langsung di lemarinya. */
 const zonaRak = (w) => (w.zones || []).map((z) => ({ id: z.id, name: z.name, racks: (z.racks || []).length,
@@ -13,11 +15,17 @@ const zonaRak = (w) => (w.zones || []).map((z) => ({ id: z.id, name: z.name, rac
 
 export default function WarehouseDetail({ warehouse: w, site, owners, entityNames, onClose, onProfile, onMode, cekMuat }) {
   const zones = zonaRak(w);
-  const besar = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const [luar, setLuar] = useState(0);
+  useEffect(() => {
+    let hidup = true;
+    setLuar(0);
+    if (beraturan(w.storage_rules) && owners !== null) warehouseOccupancy(w.id).then((d) => hidup && setLuar(Number(d?.roll_di_luar_aturan) || 0)).catch(() => {});
+    return () => { hidup = false; };
+  }, [w, owners]);
   const isi = [
     ["Lokasi", site || "Belum diatur"],
     ["Dipakai oleh", w.sharing_mode === "dedicated" ? (w.entity_names || []).join(", ") || "PT tertentu" : "Semua PT"],
-    ["Barang yang boleh disimpan", besar(rulesSummary(w.storage_rules, entityNames).replace(/^aturan simpan: /, "")), `wh-profile-summary-${w.id}`],
+    ["Barang yang boleh disimpan", rulesSummary(w.storage_rules, entityNames), `wh-profile-summary-${w.id}`],
     ["Bentuk simpan", w.storage_form === "floor" ? "Petak lantai" : "Rak bertingkat"],
     ["Cara catat gerak", gateSummary(w)],
     ["Barang pesanan dikirim", jalurKirim(w), `wh-jalur-${w.id}`],
@@ -44,6 +52,7 @@ export default function WarehouseDetail({ warehouse: w, site, owners, entityName
         </dl>
         <section>
           <h4 className="mb-1 font-bold">Isi gudang</h4>
+          {luar > 0 && <p data-testid="wh-detail-luar-aturan" className="notice-bar warning"><span>{formatQty(luar)} roll di sini tidak sesuai aturan gudangnya. Barangnya tidak dipindah sendiri; pindahkan lewat Pindah Gudang bila perlu.</span></p>}
           {owners === null ? <p className="text-kn-text-2">Di luar lokasi kerja Anda.</p> : (
             <ResponsiveTable testId="wh-detail-isi" rows={owners || []} rowKey={(o) => o.entity_id || "none"} what="isi gudang" empty="Gudang ini kosong." columns={[
               { key: "entity_name", header: "PT" },

@@ -1256,7 +1256,7 @@ async def _tandai_berlaku(amd: Dict[str, Any], refs: List[Dict[str, Any]], auto:
     # Dulu `"refs": salinan.refs + refs` dengan `$set` menimpa tautan balik itu (amandemen auto lahir dengan refs kosong
     # → kehilangan `amends`; nota → amandemen satu arah) dan menambah baris tak baku (`issued`→`debit_note`,
     # `applied_to`) — INV-REF-02 / INV-AMD-01. Hasil penerapan tetap di `result_refs`.
-    r = await pintu_status.tulis(AMD_COLL, {"id": amd["id"], "status": {"$nin": ["rejected", "cancelled"]}}, {"$set": {
+    r = await pintu_status.tulis(AMD_COLL, {"id": amd["id"], "status": {"$nin": ["rejected", "cancelled", "withdrawn"]}}, {"$set": {
         "status": "auto_applied" if auto else "applied",
         "applied_at": amd.get("applied_at") or now, "result_refs": refs, "updated_at": now,
         **({} if tuntas and not amd.get("warning") else {"warning": "" if tuntas else PESAN_BELUM_LENGKAP}),
@@ -1485,7 +1485,7 @@ async def get_amendment(amd_id: str) -> Optional[Dict[str, Any]]:
 async def stats(flt: Dict[str, Any]) -> Dict[str, Any]:
     rows = await db[AMD_COLL].find(flt, {"_id": 0, "status": 1, "impact": 1}).to_list(5000)
     out = {"total": len(rows), "pending_approval": 0, "approved": 0, "applied": 0,
-           "auto_applied": 0, "rejected": 0, "impact_total": 0.0}
+           "auto_applied": 0, "rejected": 0, "withdrawn": 0, "impact_total": 0.0}
     for r in rows:
         out[r.get("status", "")] = out.get(r.get("status", ""), 0) + 1
         if r.get("status") in {"applied", "auto_applied"}:

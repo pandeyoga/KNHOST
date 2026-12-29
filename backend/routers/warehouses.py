@@ -130,7 +130,9 @@ async def get_warehouse_occupancy(warehouse_id: str, request: Request) -> Dict[s
     if not wh:
         raise HTTPException(status_code=404, detail="Gudang tidak ditemukan")
     rows = await whscope.occupancy_report(warehouse_id)
+    from services.placement_rules import di_luar_aturan   # ATURAN-GUDANG — hanya dilaporkan, barangnya tidak diusir
     return {
+        "roll_di_luar_aturan": await di_luar_aturan(wh),
         "warehouse_id": warehouse_id,
         "warehouse_name": wh.get("name", ""),
         "sharing_mode": whscope.mode_of(wh),

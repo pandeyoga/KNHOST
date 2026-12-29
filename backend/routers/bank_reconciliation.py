@@ -397,8 +397,12 @@ async def match_group(payload: GroupInput, request: Request,
     return res
 
 
+class CatatAlasanInput(BaseModel):
+    reason: Optional[str] = Field("", max_length=500)
+
+
 @router.post("/bank-reconciliation/lines/{line_id}/unmatch")
-async def unmatch_line(line_id: str, request: Request,
+async def unmatch_line(line_id: str, request: Request, payload: Optional[CatatAlasanInput] = None,
                        ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     actor = await require_permission(request, "cash", "create")
     # G3-E1 (tinjauan putaran 1, Minor 2) — melepas baris catat-langsung membatalkan kas & jurnalnya: izin pencatatnya.
@@ -406,10 +410,13 @@ async def unmatch_line(line_id: str, request: Request,
     if ln.get("match_type") == "charge" and not await has_permission(actor, "bank_line", "post"):
         raise denied([("bank_line", "post")])
     try:
-        res = await svc.unmatch(line_id, _actor_name(actor), _ids(ctx))
+        alasan = (payload.reason if payload else "") or ""
+        if ln.get("match_type") == "charge":   # PP-41 (PG-560) — melepas = membatalkan kasnya, jadi beralasan seperti pembatalan lain
+            await cdm.wajib_alasan(alasan, ctx.active_entity_id)
+        res = await svc.unmatch(line_id, _actor_name(actor), _ids(ctx), alasan)
     except Exception as e:  # noqa: BLE001
         _bad(e)
-    await audit(_actor_name(actor), "bank_line_unmatched", "bank_statement_line", line_id, {})
+    await audit(_actor_name(actor), "bank_line_unmatched", "bank_statement_line", line_id, {}, reason=alasan)
     return res
 
 
@@ -558,10 +565,6 @@ async def catat_dari_mutasi(line_id: str, payload: CatatInput, request: Request,
         "cash_number": res.get("cash_number", ""), "doc_number": res.get("doc_number", "")},
         scope_entity_id=res.get("entity_id") or "")
     return res
-
-
-class CatatAlasanInput(BaseModel):
-    reason: Optional[str] = Field("", max_length=500)
 
 
 @router.post("/bank-reconciliation/lines/{line_id}/catat/setujui")

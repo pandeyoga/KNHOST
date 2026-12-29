@@ -1180,19 +1180,24 @@ async def _tahan_saat_disimpan(doc: Dict[str, Any], line_id: str, actor: Dict[st
     return doc
 
 
+async def gagal_belum_ditahan(sejak: str, basi: str) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """[(SPK, baris)] hasil tolak SPK QC 4 poin yang masih terbuka dan rollnya belum ditahan. Dipakai penyapu dan pemeriksa sebelum pemasangan
+    (`scripts/cek_data_2026_12_29_gagal_qc_belum_ditahan.py`), jadi yang disebut skripnya sama dengan yang akan ditahan."""
+    belum = {"decision": "tolak", "roll_id": {"$gt": ""}, "hold": {"$ne": True}, "qc4_result": {"$in": [None, ""]}}
+    spk = await db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "updated_at": {"$gt": sejak, "$lt": basi}, "lines": {"$elemMatch": belum}},
+                              {"_id": 0, "id": 1, "number": 1, "lines": 1, "updated_at": 1}).sort("updated_at", 1).to_list(None)
+    return [(d, ln) for d in spk for ln in d["lines"] if ln.get("decision") == "tolak" and ln.get("roll_id") and not ln.get("hold")
+            and not ln.get("qc4_result") and not ln.get("hold_released_at")]
+
+
 async def sapu_tahan(sejak: str, basi: str) -> int:
     """PP-06 — penyapu berkala (`niat.sapu`): hasil tolak SPK QC 4 poin tersimpan tetapi servernya mati sebelum rollnya ditahan. → jumlah roll."""
     from services.kunci_pesanan import kunci_pesanan
-    belum = {"decision": "tolak", "roll_id": {"$gt": ""}, "hold": {"$ne": True}, "qc4_result": {"$in": [None, ""]}}
-    n = 0
-    async for d in db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "updated_at": {"$gt": sejak, "$lt": basi}, "lines": {"$elemMatch": belum}},
-                                 {"_id": 0, "id": 1, "lines": 1}):
-        for ln in d["lines"]:
-            if ln.get("decision") == "tolak" and ln.get("roll_id") and not ln.get("hold") and not ln.get("qc4_result") and not ln.get("hold_released_at"):
-                async with kunci_pesanan(f"baris_spk:{d['id']}:{ln['id']}", "menahan roll yang gagal", sebutan="Roll ini"):
-                    await _tahan_saat_disimpan(await _load(d["id"]), ln["id"], {"name": ln.get("qc_by") or "QC"})
-                n += 1
-    return n
+    baris = await gagal_belum_ditahan(sejak, basi)
+    for d, ln in baris:
+        async with kunci_pesanan(f"baris_spk:{d['id']}:{ln['id']}", "menahan roll yang gagal", sebutan="Roll ini"):
+            await _tahan_saat_disimpan(await _load(d["id"]), ln["id"], {"name": ln.get("qc_by") or "QC"})
+    return len(baris)
 
 
 def _bagian_isi(doc: Dict[str, Any], payload: Dict[str, Any]) -> str:
@@ -1264,7 +1269,9 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
         # Trial 22 Okt (F5) — kolom kertas inspect: yard per grade (A/A1/B) & perbaikan (dicatat; grade roll tetap
         # dari aturan yang berlaku sampai pemilik memutuskan pecahan grade per yard).
         ys = payload.get("yard_split") or {}
-        patch["yard_split"] = {k: round(float(ys.get(k) or 0), 2) for k in ("A", "A1", "B")} if any(ys.values()) else {}
+        import domain_registry as dr      # PP-17 (PG-1062) — juga grade yang ditambah di Master Grade
+        patch["yard_split"] = {k: round(float(ys.get(k) or 0), 2) for k in dict.fromkeys(["A", "A1", "B", *(g for g in ys if dr.grade_rank(g) is not None)])} \
+            if any(ys.values()) else {}
         patch["repair_note"] = str(payload.get("repair_note") or "")[:300]
     if part in ("", "md_quality"):
         patch.update({"md_quality_by": actor.get("name", ""), "md_quality_at": now_iso()})
@@ -1556,12 +1563,12 @@ async def _release_quarantine(doc: Dict[str, Any], dec: str, note: str, actor: D
         g = (lines.get(rid) or {}).get("grade_after") or by_id[rid].get("grade") or "A"
         try:
             grades[rid] = grade_service.normalize_or_raise(g, "Grade")
-        except Exception:  # noqa: BLE001 — grade lama tak sah → bawaan A
-            grades[rid] = "A"
+        except Exception:  # noqa: BLE001 — PP-17: grade lama yang sudah nonaktif tetap seperti di rollnya, tidak diam-diam menjadi A
+            continue
     reason = note or f"SPK {doc.get('number', '')}: {DECISIONS.get(dec, dec)}"
     try:
         res = await qc_service.process_qc_decision(
-            task, acc_qty, rej_qty, disp, reason, actor, accept_grade="A",
+            task, acc_qty, rej_qty, disp, reason, actor, accept_grade="",
             roll_order=accepted + [r for r in ids if r in rejected] + held_rejected, roll_grades=grades,
             reject_held_roll_ids=held_rejected,
             return_remedy=return_remedy, return_remedy_reason=return_remedy_reason)
@@ -1585,7 +1592,8 @@ async def _release_quarantine(doc: Dict[str, Any], dec: str, note: str, actor: D
             "task_status": res.get("task_status"), "rejected_roll_ids": sorted(rejected), "at": now_iso(),
             "by": actor.get("name", ""),
             **({"held_rolls_kept": res["held_rolls_kept"], "warnings": res.get("warnings") or []}
-               if res.get("held_rolls_kept") else {})}
+               if res.get("held_rolls_kept") else {}),
+            **({"varian_grade_peringatan": res["varian_grade_peringatan"]} if res.get("varian_grade_peringatan") else {})}
 
 
 async def finish(ins_id: str, decision: str, remark: str,

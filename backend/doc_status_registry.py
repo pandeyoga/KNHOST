@@ -115,7 +115,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
         _BATAL), pic=("created_by_id",), gudang=("warehouse_id",)),
     "doc_amendment": _J("Koreksi dokumen", "doc_amendments", "doc_amendment", _S(
         {"pending_approval": "Menunggu persetujuan", "approved": "Disetujui"},
-        {"applied": "Diterapkan", "auto_applied": "Diterapkan otomatis", "rejected": "Ditolak"}),
+        {"applied": "Diterapkan", "auto_applied": "Diterapkan otomatis", "rejected": "Ditolak", "withdrawn": "Ditarik pengusul"}),
         pic=("proposed_by_id",)),
     "credit_note": _J("Nota kredit", "credit_notes", "credit_note", _S(
         {"pending_finance": "Menunggu Finance", "issued": "Terbit"}, {"posted": "Selesai", "void": "Batal"})),

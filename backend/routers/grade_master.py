@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
-from dependencies import audit, require_permission
+from dependencies import audit, has_permission, require_permission
 from services import grade_master_service as gm
 
 router = APIRouter(prefix="/api")
@@ -33,8 +33,11 @@ class GradeActiveIn(BaseModel):
 
 @router.get("/master/grades")
 async def list_grades(request: Request) -> List[Dict[str, Any]]:
-    await require_permission(request, "grade_master", "view")
-    return await gm.list_all()
+    actor = await require_permission(request, "grade_master", "view")
+    rows = await gm.list_all()
+    if not await has_permission(actor, "grade_master", "update"):      # PP-17 — persen harga hanya untuk yang mengatur grade; pemilih grade memakai alamat yang sama
+        rows = [{k: v for k, v in r.items() if k != "persen_harga"} for r in rows]
+    return rows
 
 
 @router.post("/master/grades")

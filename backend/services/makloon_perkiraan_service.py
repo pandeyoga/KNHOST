@@ -230,7 +230,7 @@ async def perkiraan_jadi(product_id: str, *, entity_id: str) -> Dict[str, Any]:
     sumber: Dict[str, List[Dict[str, Any]]] = {k: [] for k in SUMBER}
 
     # (1) Stok tersedia milik PT.
-    tersedia = await sf.available_by_owner(pids)
+    tersedia = await sf.available_by_owner(pids, semua_mutu=True)
     for pid in pids:
         a = tersedia.get((pid, entity_id)) or {}
         qty = float(a.get("qty") or 0)
@@ -336,7 +336,7 @@ async def dari_bahan(product_id: str, *, entity_id: str, qty: Optional[float] = 
     if not bahan:
         return {"items": [], "reason": "Produk bahan tidak ditemukan."}
     if qty is None:
-        qty = float(((await sf.available_by_owner([product_id])).get((product_id, entity_id)) or {}).get("qty") or 0)
+        qty = float(((await sf.available_by_owner([product_id], semua_mutu=True)).get((product_id, entity_id)) or {}).get("qty") or 0)
     q = {"entity_id": entity_id, "status": "active", "is_primary": True,
          "$or": [{"steps.input_product_id": product_id}, {"steps.output_product_id": product_id}]}
     calon: List[str] = []
@@ -389,7 +389,7 @@ async def kebutuhan(product_id: str, qty: float, *, entity_id: str, bahan_id: st
                 "bisa_pilih": False, "produk": kepala, "rantai": [], "asal": r["asal"]}
     m = await prs.bahan_mundur(steps, maju, qty, entity_id, r["mesin"])
     pids = [steps[0]["input_product_id"]] + [st["output_product_id"] for st in steps]
-    ada = await sf.available_by_owner(sorted(set(pids)))
+    ada = await sf.available_by_owner(sorted(set(pids)), semua_mutu=True)
     simpul = {s["product_id"]: s for s in r["simpul"]}
     butuh = [m["qty"], *m["bahan"][1:], float(qty)]
     rantai: List[Dict[str, Any]] = []

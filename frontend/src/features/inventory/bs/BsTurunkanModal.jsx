@@ -110,6 +110,7 @@ export default function BsTurunkanModal({ open, onClose, entityId = "", perms = 
         </div>
       ) : (
         <div className="grid gap-3">
+          {rolls.filter((r) => r.opname).map((r) => <p key={r.id} className="notice-bar warning" data-testid={`bs-turun-opname-${r.id}`}><span>Roll {r.roll_no} sedang dihitung di {r.opname}. Bila diturunkan sekarang, rollnya harus dihitung lagi di opname itu.</span></p>)}
           <div className="grid gap-1">
             <label className="grid gap-1 text-fs-12">Nomor roll (pindai atau ketik)
               <span className="flex gap-2">

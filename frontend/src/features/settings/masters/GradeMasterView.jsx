@@ -23,7 +23,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { can } from "../../../config/roles";
 import { invalidateDomainEnums } from "../../../hooks/useDomainEnums";
 import { askReason } from "../../../services/confirmService";
-import { formatQty } from "../../../utils/formatters";   // FIX-2 (B1b UI-59) — pemisah ribuan
+import { formatPct, formatQty } from "../../../utils/formatters";   // FIX-2 (B1b UI-59) — pemisah ribuan
 import Rincian from "../Rincian";
 
 const EMPTY = { code: "", name: "", rank: "", description: "", max_points: "" };
@@ -41,6 +41,11 @@ export function akibatGrade(g) {
       ? `${g.customers_minimum} pelanggan mensyaratkan mutu terendah ${g.code}; ubah dulu aturan pelanggan itu, kalau tidak permintaan ini ditolak.` : "",
   ].filter(Boolean).join(" ");
 }
+
+/** PP-17 — dasar nilai barang retur yang turun mutu; diisi di Pengaturan, Harga per grade. Tanpa ini barang retur tidak bisa turun ke grade itu. */
+const PersenHarga = ({ g }) => (g.persen_harga == null
+  ? <span className="text-kn-warning-text" data-testid={`grade-persen-${g.code}`}>Belum diisi</span>
+  : <span data-testid={`grade-persen-${g.code}`}>{formatPct(g.persen_harga, 1, { trim: true })}</span>);
 
 const Status = ({ g }) => (
   <StatusBadge testId={`grade-status-${g.code}`} tone={g.active ? "success" : "neutral"}
@@ -73,7 +78,7 @@ export default function GradeMasterView({ currentUser }) {
     try {
       if (form.baru) await axios.post(`${API}/master/grades`, { ...body, code: form.code });
       else await axios.patch(`${API}/master/grades/${form.code}`, body);
-      await saved(`Grade ${form.code} tersimpan. Semua form memakai daftar terbaru.`);
+      await saved(`Grade ${form.code} tersimpan. Semua form memakai daftar terbaru.${form.baru ? " Isi juga persen harganya di Pengaturan, Harga per grade." : ""}`);
     } catch (e) { setFormErr(apiErrorText(e, "Gagal menyimpan grade.")); } finally { setBusy(false); }
   };
   // UAT 24 Okt (G5-27) — alasan diminta saat aksi; G7-L6 — akibatnya disebut di dialog yang sama.
@@ -108,6 +113,7 @@ export default function GradeMasterView({ currentUser }) {
     { key: "name", header: "Nama", mobile: "subtitle" },
     { key: "rank", header: "Urutan mutu", align: "right", mobile: "field" },
     { key: "max_points", header: "Batas poin", align: "right", mobile: "field", render: (g) => g.max_points ?? "Ikut aturan mutu" },
+    ...(bolehUbah ? [{ key: "persen_harga", header: "Persen harga", align: "right", mobile: "field", render: (g) => <PersenHarga g={g} /> }] : []),
     { key: "rolls_using", header: "Roll memakai", align: "right", mobile: "amount",
       render: (g) => <span data-testid={`grade-usage-${g.code}`}>{formatQty(g.rolls_using ?? 0)}</span> },
     { key: "active", header: "Status", mobile: "badge", render: (g) => <Status g={g} /> },
@@ -134,6 +140,7 @@ export default function GradeMasterView({ currentUser }) {
         footer={buka && (bolehUbah || bolehStatus) ? tombol(buka, "-rincian") : null}>
         {buka ? (
           <Rincian isi={[["Urutan mutu", buka.rank === 1 ? "1, terbaik" : buka.rank], ["Batas poin", buka.max_points ?? "Ikut Aturan Gudang & Mutu"],
+            bolehUbah && ["Persen harga", buka.persen_harga == null ? "Belum diisi. Isi di Pengaturan, Harga per grade, supaya barang retur bisa turun ke grade ini." : formatPct(buka.persen_harga, 1, { trim: true })],
             ["Roll memakai", formatQty(buka.rolls_using ?? 0)],
             ["Syarat pelanggan", buka.customers_minimum > 0 ? `Mutu terendah untuk ${buka.customers_minimum} pelanggan` : "Tidak ada"],
             ["Keterangan", buka.description], [buka.active ? "Kalau dinonaktifkan" : "Kalau diaktifkan", akibatGrade(buka)]]} />

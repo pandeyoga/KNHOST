@@ -47,6 +47,8 @@ TRANSITIONS: Dict[str, Dict[str, tuple]] = {
     # G3-C — roll tugas ini ditolak MD Quality/QC: jumlahnya turun sebesar roll itu, statusnya mengikuti progres; gantinya tugas baru.
     "ganti_roll": {"from": ("scheduled", "escalated") + ACTIVE_PICK,
                    "to": ("scheduled", "escalated", "dispatched", "cancelled") + ACTIVE_PICK},
+    # PP-27 — pesanannya dikurangi selagi tugasnya berjalan: jumlahnya turun sampai yang sudah diambil, statusnya mengikuti progres.
+    "ubah_pesanan": {"from": ACTIVE_PICK, "to": ("dispatched", "cancelled") + ACTIVE_PICK},
     # BTP-4 — tutup sisa pesanan terkirim sebagian: tugas yang sudah mengirim sesuatu ditutup ke qty terkirimnya.
     "close_remaining": {"from": ("scheduled", "escalated") + ACTIVE_PICK, "to": ("dispatched", "cancelled")},
 }
@@ -57,7 +59,7 @@ LABEL = {"scheduled": "terjadwal (hold)", "created": "baru", "picking": "sedang 
 
 ACTION_LABEL = {"release": "Rilis tugas", "scan_pick": "Ambil barang", "escalate": "Eskalasi",
                 "resolve_escalation": "Selesaikan eskalasi", "dispatch": "Kirim", "advance": "Lanjut tahap",
-                "cancel": "Batal", "ganti_roll": "Ganti roll", "close_remaining": "Tutup sisa"}
+                "cancel": "Batal", "ganti_roll": "Ganti roll", "ubah_pesanan": "Ubah pesanan", "close_remaining": "Tutup sisa"}
 
 
 def allowed_from(action: str) -> tuple:
@@ -138,12 +140,12 @@ async def transition(task_id: str, action: str, to_status: Optional[str], *, act
     return hasil
 
 
-async def cancel_for_order(order_id: str, actor_name: str, reason: str, product_id: str = "") -> int:
+async def cancel_for_order(order_id: str, actor_name: str, reason: str, product_id: str = "", alokasi: Optional[Iterable[str]] = None) -> int:
     """Batal SO → semua tugas ambil yang belum terminal `cancelled` (CAS daftar-izin) dan eskalasi yang menunggu
     ikut ditutup (`escalation.status = cancelled`) supaya tidak bisa diselesaikan lalu menghidupkan tugas batal.
-    `product_id` (G7-T2) = tugas satu barang saja (batal satu barang pesanan khusus)."""
+    `product_id` (G7-T2) = tugas satu barang saja (batal satu barang pesanan khusus); `alokasi` (PP-27) = tugas alokasi ini saja."""
     flt = {"order_id": order_id, "flow_type": "outbound", "status": {"$in": list(allowed_from("cancel"))},
-           **({"product_id": product_id} if product_id else {})}
+           **({"product_id": product_id} if product_id else {}), **({"allocation_id": {"$in": list(alokasi)}} if alokasi is not None else {})}
     now = now_iso()
     n = 0
     async for t in db.wms_tasks.find(flt, {"_id": 0, "id": 1, "status": 1, "escalation": 1}):

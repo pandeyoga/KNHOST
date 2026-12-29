@@ -87,8 +87,7 @@ def is_specific(wh: Dict[str, Any]) -> bool:
     """FIX-3a (B2a FLW-IN-02) — gudang ber-aturan SPESIFIK = ada daftar aturan yang TERISI. `storage_rules.mode`
     tanpa daftar (mis. `{"mode":"category","categories":[]}` = menerima semua) BUKAN aturan spesifik; dulu dianggap
     spesifik sehingga tiga gedung "kosong" seri dan dipecah urut kode -> roll Woven ke Gudang Knitting."""
-    rules = pr.warehouse_rules(wh)
-    return any(rules.get(k) for k in ("categories", "grades", "fabric_types", "template_ids", "owner_entity_ids"))
+    return pr.beraturan(wh)
 
 
 def _rank(wh: Dict[str, Any], roll: Dict[str, Any]) -> Tuple[int, int, str]:

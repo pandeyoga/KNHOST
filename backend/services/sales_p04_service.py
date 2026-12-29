@@ -301,14 +301,14 @@ async def sales_stock_summary(product_id: str, entity_id: str) -> Dict[str, Any]
     * Fisik = semua status fisik di gudang (`PHYSICAL_ROLL_STATUSES`, termasuk dialokasikan & dalam proses — dulu
       `committed`/`wip` terlewat: BTK-MEGA-001 162 vs 662 yard);
     * Bebas = roll tersedia − panjang dipesan potong − klaim PA/tahan inspeksi − cadangan makloon PT (dulu makloon
-      tidak dikurangi: +75 / +300); Σ Bebas Reguler+BS = Tersedia K-04 PT ini;
+      tidak dikurangi: +75 / +300); Bebas Reguler = Tersedia K-04 PT ini (PP-17: yang mutunya di bawah grade kodenya di luar, `pilih_roll`);
     * Dikunci = panjang dipesan potong + dipesan + dialokasikan/diambil/dikemas; Ditahan = karantina/blokir/rusak/hold/
       proses/klaim PA; hanya gudang yang dihitung (aktif, bukan data uji);
     * Datang = PO terbuka (sisa belum diterima, satuan dasar) + antar-PT dikonfirmasi + roll menuju gudang; draf tidak."""
     from services.stock_bucket_service import _incoming_supply
     from services.atp_policy import compute_atp, pending_backorder_qty, sum_incoming_in_horizon, horizon_days
     from services.roll_service import PHYSICAL_ROLL_STATUSES
-    from services import stock_figures as _sf
+    from services import stock_figures as _sf, stok_pilih_roll as spr
     days = await horizon_days()
     prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "name": 1, "base_unit": 1}) or {}
     counted = list(await _sf.counted_warehouse_ids())
@@ -362,6 +362,10 @@ async def sales_stock_summary(product_id: str, entity_id: str) -> Dict[str, Any]
         r["free"] -= cut
         r["makloon_reserved"] = round(r.get("makloon_reserved", 0.0) + cut, 2)
         left -= cut
+    # PP-17 — mutunya di bawah grade kode barangnya: dipesan dengan memilih rollnya, jadi bukan "Bebas" (baris BS di atas sudah terpisah)
+    lain = {g: v for g, v in spr.jumlahkan(x for x in segs if x["owner_entity_id"] == entity_id).items() if spr.bukan_bs({g: v})}
+    if rows.get("regular") and lain:
+        rows["regular"]["free"] -= spr.bukan_bs(lain)
     group_free = round(sum(max(x["available_qty"], 0.0) for x in segs if x["owner_entity_id"] != entity_id), 2)
     incoming_all = await _incoming_supply(product_id, entity_id) if entity_id else []
     incoming = [i for i in incoming_all if not i.get("tentative")]
@@ -370,14 +374,14 @@ async def sales_stock_summary(product_id: str, entity_id: str) -> Dict[str, Any]
     demand = await pending_backorder_qty(product_id, entity_id)
     out = []
     for cls, label in (("regular", "Reguler (non-BS)"), ("bs", "BS")):
-        r = {k: round(v, 2) for k, v in (rows.get(cls) or {}).items()}
+        r: Dict[str, Any] = {k: round(v, 2) for k, v in (rows.get(cls) or {}).items()}
         if not r and cls == "bs":
             continue
         r = {"physical": 0.0, "reserved": 0.0, "free": 0.0, "blocked": 0.0, "in_transit": 0.0, "group_free": 0.0,
              "makloon_reserved": 0.0, **r}
         r["free"] = round(max(r["free"], 0.0), 2)
         if cls == "regular":
-            r["group_free"] = group_free
+            r["group_free"], r["pilih_roll"] = group_free, spr.untuk_layar(lain)
         row = {"class": cls, "label": label, **r}
         if cls == "regular":
             menunggu = round(max(demand - janji, 0.0), 2)   # yang barangnya sudah tiba tidak dihitung menunggu lagi

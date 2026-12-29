@@ -99,7 +99,7 @@ export const REF_LABEL = {
   vendor_bill_payment: "pembayaran tagihan supplier", purchase_return: "retur pembelian", interco_settlement: "pelunasan antar-PT",
   cash_advance: "pengajuan dana", petty_cash_settlement: "LPJ kas kecil", refund: "pengembalian dana",
   // PK-24 — kas dari LPJ: pengembalian sisa uang muka (masuk) dan bayar hutang reimburse (keluar).
-  cash_advance_return: "pengembalian sisa uang muka", reimburse_payable: "bayar reimburse karyawan",
+  cash_advance_return: "pengembalian sisa uang muka", cash_advance_full_return: "uang muka yang kembali utuh", cash_count_repay: "pelunasan kurang kas", reimburse_payable: "bayar reimburse karyawan",
   // Kas & Bank 1 — label sama dengan backend `cash_ledger.REF_LABEL["fund_transfer"]`.
   fund_transfer: "Pindah Dana",
   // Kas & Bank 3 (Tugas 4b) — kas penyesuaian opname (label sama dengan backend `cash_ledger.REF_LABEL["cash_count"]`).

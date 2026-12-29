@@ -15,7 +15,7 @@ const ada = (v) => v !== null && v !== undefined && v !== "";
 const nama = (peta) => (v) => peta[v] || v;
 const ukuran = (satuan) => (v) => [formatQty(v), satuan].filter(Boolean).join(" ");
 const jumlah = (cacat, kali = () => 1) => (cacat || []).reduce((n, d) => n + (Number(d.count) || 0) * kali(d), 0);
-export const yardGrade = (v) => ["A", "A1", "B"].filter((k) => Number(v?.[k]) > 0).map((k) => `${k} ${formatQty(v[k])} yard`).join(", ");
+export const yardGrade = (v) => Object.keys(v || {}).filter((k) => Number(v[k]) > 0).map((k) => `${k} ${formatQty(v[k])} yard`).join(", ");
 
 /** Cacat dalam satu kalimat: jumlah, poin, lalu yang sudah diberi kode atau letak. */
 export function teksCacat(cacat, poin) {

@@ -10,6 +10,7 @@ import RollReconcileTable from "./RollReconcileTable";
 import UnknownRollForm, { isianTemuan } from "./UnknownRollForm";
 import { kodeTakDikenal, simpanTemuan, tutupBukanRoll } from "./temuanOpname";   // G3-A
 import OpnamePerPt from "./OpnamePerPt";   // G3-A
+import { askReason } from "../../services/confirmService";
 import { parseDecimal } from "../../utils/decimalInput";
 import { formatDateTime } from "../../utils/formatters";
 import { CetakUlangButton } from "../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
@@ -27,6 +28,7 @@ function nodeOptions(zones = []) {
 }
 
 const JEDA_MUAT = 15000;
+const LUAR_RAK = "luar-rak";   // PP-18 — roll yang belum ditaruh di rak; server menerimanya sebagai rak kosong
 
 export default function RollCountPanel({ session, canApprove, onChanged }) {
   const sid = session.id;
@@ -58,7 +60,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
   const sesudahPindai = async (d) => {
     if (!besar) { await load(); onChanged?.(); } else if (Number.isFinite(d?.scanned_rolls)) setRec((r) => ({ ...r, scanned_rolls: d.scanned_rolls }));
   };
-  const binOpts = useMemo(() => (loc?.bins || []).map((b) => ({ value: b.bin_id, label: `${b.code}, ${b.path}` })), [loc]);
+  const binOpts = useMemo(() => [...(rec?.node_id ? [] : [{ value: LUAR_RAK, label: "Di luar rak" }]), ...(loc?.bins || []).map((b) => ({ value: b.bin_id, label: `${b.code}, ${b.path}` }))], [loc, rec?.node_id]);
   const run = async (fn, okMsg, sesudah = null) => {
     setErr(""); setMsg("");
     try { const r = await fn(); if (okMsg) setMsg(typeof okMsg === "function" ? okMsg(r.data) : okMsg); if (sesudah) await sesudah(r.data); else { await load(); onChanged?.(); } return r.data; }
@@ -67,8 +69,8 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
   const snapshot = () => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scope`, { node_id: node }), (d) => `${d.expected_rolls} roll seharusnya ada di bagian ini. Mulai pindai.`);
   const doScan = async () => {
     if (!scan.code || !scan.bin_id) { setErr("Isi nomor roll dan rak tempat roll itu ditemukan."); return; }
-    const d = await run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scans`, { ...scan, measured_qty: scan.measured_qty === "" ? "" : parseDecimal(scan.measured_qty) }),
-      (x) => (x.duplicate ? x.message : `Tercatat: ${x.scan.roll_no || x.scan.code} (${(x.scan.kinds || []).map((k) => rec?.labels?.[k] || k).join(", ")})`), sesudahPindai);
+    const d = await run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scans`, { ...scan, bin_id: scan.bin_id === LUAR_RAK ? "" : scan.bin_id, measured_qty: scan.measured_qty === "" ? "" : parseDecimal(scan.measured_qty) }),
+      (x) => (x.duplicate || x.diganti ? x.message : `Tercatat: ${x.scan.roll_no || x.scan.code} (${(x.scan.kinds || []).map((k) => rec?.labels?.[k] || k).join(", ")})`), sesudahPindai);
     if (d) setScan((s) => ({ ...s, code: "", measured_qty: "", tag: "ok" }));
   };
   // label rusak/hilang yang ketahuan saat menghitung: roll yang sudah dipindai (bukan yang tidak ditemukan)
@@ -85,6 +87,13 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
   };
   const recountMissing = (rollId) => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-missing-recount`, { roll_id: rollId }),
     "Tercatat. Rollnya keluar dari stok saat opname diselesaikan.");
+  const belumKetemu = (rec?.missing || []).filter((m) => !m.recount && !m.adjustment);
+  const semuaDicari = async () => {   // PP-18 (PG-971) — satu alasan untuk banyak roll, misalnya satu rak yang rusak
+    const alasan = await askReason({ title: `${belumKetemu.length} roll sudah dicari dan tetap tidak ada?`, message: "Semuanya keluar dari stok saat opname disetujui.", reasonLabel: "Apa yang terjadi?",
+      confirmLabel: "Tandai semua", danger: true, testId: "roll-hilang-semua" });
+    if (alasan) await run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-missing-recount`, { roll_ids: belumKetemu.map((m) => m.roll_id), note: alasan }), `${belumKetemu.length} roll ditandai tidak ada.`);
+  };
+  const buang = (s) => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-scans/${s.id}/hapus`), `Pindaian ${s.roll_no || s.code} dibuang.`);
   const finalize = () => {
     const new_rolls = unknownLines.filter((l) => specs[l.id]).map((l) => [l.id, isianTemuan(l, specs)]).filter(([, v]) => v.product_id && v.owner_entity_id)
       .map(([scan_id, v]) => ({ scan_id, product_id: v.product_id, owner_entity_id: v.owner_entity_id, qty: v.qty === "" || v.qty == null ? null : v.qty }));
@@ -98,7 +107,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h4 className="font-bold">Hitung per roll</h4>
         <span className="flex flex-wrap items-center gap-2">
-          {kunciDipasang && <span className="text-kn-text-2" data-testid="roll-count-scope">{rec.node_label}, stok dicatat {formatDateTime(rec.snapshot_at)}</span>}
+          {kunciDipasang && <span className="text-kn-text-2" data-testid="roll-count-scope">{rec.node_label}, stok dicatat {formatDateTime(rec.snapshot_at)}{rec.di_bengkel > 0 ? `, ${rec.di_bengkel} roll di perbaikan tidak ikut dihitung` : ""}</span>}
           <CetakUlangButton rolls={rollOpname} judulDokumen="Roll yang dihitung" testId="roll-count-cetak-ulang" />
         </span>
       </div>
@@ -123,7 +132,8 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
           <Button type="submit" testId="roll-scan-submit">Catat</Button>
         </form>
       )}
-      {kunciDipasang && <RollReconcileTable sid={sid} rec={rec} open={open} onRecount={recountMissing} owners={owners}
+      {open && !besar && belumKetemu.length > 1 && <Button className="justify-self-start" testId="roll-hilang-semua-tombol" onClick={semuaDicari}>{belumKetemu.length} roll belum ketemu, semuanya sudah dicari</Button>}
+      {kunciDipasang && <RollReconcileTable sid={sid} rec={rec} open={open} onRecount={recountMissing} onBuang={buang} owners={owners}
         binName={(id) => (loc?.bins || []).find((b) => b.bin_id === id)?.code} />}
       {kunciDipasang && <OpnamePerPt rows={rec.per_pt} ditutup={rec.tindak_lanjut?.ditutup} testId="roll-count-per-pt" />}
       {(open || (canApprove && session.status === "submitted")) && kunciDipasang && <UnknownRollForm lines={unknownLines} owners={owners} specs={specs} setSpecs={setSpecs}

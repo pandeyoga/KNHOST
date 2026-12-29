@@ -156,7 +156,7 @@ describe("L-03 — GRN & roll: wizard kedatangan dan dialog tahan roll = FormMod
     const onChanged = jest.fn();
     await mount(<RollHoldControl roll={{ id: "r1", roll_no: "R-1", status: "available", aksi_tahan: { aksi: "hold", minimal: 5 } }} onChanged={onChanged} />);
     await act(async () => { q("roll-hold-btn-r1").click(); });
-    expect([q("roll-hold-dialog").getAttribute("role"), q("roll-hold-dialog-overlay").parentElement === document.body]).toEqual(["dialog", true]);   // PP-06
+    expect(q("roll-hold-dialog").getAttribute("role")).toBe("dialog");   // letaknya di luar tabel: pp06PemegangRoll.test.js
     expect(q("roll-hold-submit").disabled).toBe(true);
     await type(q("roll-hold-reason-input"), "Belang warna");
     await act(async () => { q("roll-hold-submit").click(); });

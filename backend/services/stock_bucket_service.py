@@ -509,7 +509,7 @@ async def bucket_board(scope: Dict[str, Any], product_id: Optional[str] = None) 
     _idx = _sf.segment_index(await _sf.segments(list({b.get("product_id") for b in balances if b.get("product_id")})))
     balances = [_sf.adjust_balance_row(b, _idx) for b in balances]
     balances = [b for b in balances if b.get("counted")]
-    all_fields = BOARD_BUCKETS + DERIVED + ["makloon_reserved_qty"]
+    all_fields = BOARD_BUCKETS + DERIVED + ["makloon_reserved_qty", "pilih_roll_qty"]
     by_product: Dict[str, Dict[str, Any]] = {}
     for b in balances:
         pid = b["product_id"]
@@ -757,6 +757,7 @@ async def atp_detail(scope: Dict[str, Any], product_id: str,
     available = round(sum(float(b.get("available_qty", 0) or 0) for b in balances), 2)
     reserved = round(sum(float(b.get("reserved_qty", 0) or 0) for b in balances), 2)
     makloon_reserved = round(sum(float(b.get("makloon_reserved_qty", 0) or 0) for b in balances), 2)
+    pilih_roll = round(sum(float(b.get("pilih_roll_qty", 0) or 0) for b in balances), 2)   # PP-17 — di luar Tersedia, disebut terpisah
     owner = owner_entity_id
     if not owner:
         ent = q.get("owner_entity_id")
@@ -793,7 +794,7 @@ async def atp_detail(scope: Dict[str, Any], product_id: str,
     return {
         "product_id": product_id, "sku": p.get("sku", ""), "product_name": p.get("name", ""),
         "base_unit": p.get("base_unit", "meter"), "owner_entity_id": owner,
-        "available": available, "reserved": reserved, "makloon_reserved": makloon_reserved,
+        "available": available, "reserved": reserved, "makloon_reserved": makloon_reserved, "pilih_roll": pilih_roll,
         "in_transit_inbound": inbound,
         "incoming": incoming, "incoming_in_horizon": incoming_in_horizon,
         "incoming_total": incoming_total,

@@ -30,8 +30,7 @@ jest.mock("../../components/KNSelect", () => (p) => (
 const mockAsk = jest.fn();
 jest.mock("../../services/confirmService", () => ({
   __esModule: true,
-  askConfirm: (...a) => mockAsk(...a),
-  askReason: jest.fn(async () => null),
+  askConfirm: (...a) => mockAsk(...a), askReason: (...a) => mockAsk(...a),
   askText: jest.fn(async () => null),
   askChoice: jest.fn(async () => null),
   REASON_MIN_LENGTH: 5,
@@ -166,7 +165,7 @@ describe("Uji adversarial 18 Nov (O3) — Lepas baris biaya bank membatalkan kas
     return { host, onAction };
   }
   test("baris biaya bank: Lepas bertanya dulu; Tidak → tidak ada aksi", async () => {
-    const { host, onAction } = await pasang(false);
+    const { host, onAction } = await pasang(null);   // PP-41 (PG-560) — jendelanya kini meminta alasan
     await click(q(host, "recon-line-L3"));
     await click(q(host, "recon-unmatch-L3"));
     await flush();
@@ -176,11 +175,11 @@ describe("Uji adversarial 18 Nov (O3) — Lepas baris biaya bank membatalkan kas
     expect(onAction).not.toHaveBeenCalled();
   });
   test("baris biaya bank: Ya → unmatch; baris tautan biasa: tanpa konfirmasi", async () => {
-    const { host, onAction } = await pasang(true);
+    const { host, onAction } = await pasang("salah akun");
     await click(q(host, "recon-line-L3"));
     await click(q(host, "recon-unmatch-L3"));
     await flush();
-    expect(onAction).toHaveBeenCalledWith("L3", "unmatch", {}, expect.stringContaining("dibatalkan"));
+    expect(onAction).toHaveBeenCalledWith("L3", "unmatch", { reason: "salah akun" }, expect.stringContaining("dibatalkan"));
     mockAsk.mockClear();
     await click(q(host, "recon-line-L4"));
     await click(q(host, "recon-unmatch-L4"));

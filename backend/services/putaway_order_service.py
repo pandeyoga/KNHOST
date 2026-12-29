@@ -132,10 +132,8 @@ async def suggest(warehouse_from: str, scope_ids: List[str]) -> Dict[str, Any]:
                 cands.append({"warehouse_id": wh["id"], "warehouse_name": wh.get("name", ""),
                               "site_id": wh.get("site_id", ""),
                               "same_site": wh.get("site_id") and wh.get("site_id") == src.get("site_id"),
-                              "rules_mode": (wh.get("storage_rules") or {}).get("mode", "none"),
                               # FIX-3a (B2a FLW-IN-02) — spesifik = daftar aturan TERISI (mode tanpa daftar = terima semua)
-                              "specific": any(pr.warehouse_rules(wh).get(k) for k in (
-                                  "categories", "grades", "fabric_types", "template_ids", "owner_entity_ids")),
+                              "specific": pr.beraturan(wh),
                               "code": wh.get("code") or ""})
         cands.sort(key=lambda c: (not c["same_site"], not c["specific"], c["code"]))
         g["candidates"] = cands

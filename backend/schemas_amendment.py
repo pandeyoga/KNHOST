@@ -10,6 +10,10 @@ class AmendmentDecisionIn(BaseModel):
     seen_delta: Optional[float] = None   # G6-B — dampak yang tampil di layar penyetuju; sudah berubah → 409 dengan angka barunya
 
 
+class AmendmentTarikIn(BaseModel):
+    note: str = Field(default="", max_length=400)
+
+
 class AmendmentReasonIn(BaseModel):
     code: str
     label: str

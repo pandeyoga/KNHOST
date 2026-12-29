@@ -25,7 +25,7 @@ import { formatQty } from "../../../utils/formatters";
 import {
   WH_ROLES, createWarehouse, deactivateWarehouse, errText, listAllWarehouses, listCategories, listSites, listUsableWarehouses, patchWarehouse, warehouseIdsInScope, warehouseOccupancy,
 } from "./warehouseApi";
-import { pickLoc } from "./warehouseProfileUtils";
+import { belumDiisi, beraturan, pickLoc, rulesSummary } from "./warehouseProfileUtils";
 import WarehouseCreateModal from "./WarehouseCreateModal";
 import WarehouseDetail from "./WarehouseDetail";
 import WarehouseModeDrawer from "./WarehouseModeDrawer";
@@ -234,6 +234,8 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
           { key: "name", header: "Gudang", wrap: true, lebar: 240, render: (w) => <><b>{w.name}</b><span className="block text-fs-12 text-kn-text-2">{w.code}</span></> },
           { key: "site", header: "Lokasi", mobile: "subtitle", render: siteName },
           { key: "roles", header: "Fungsi", wrap: true, mobileWrap: true, render: (w) => (w.roles || []).map((r) => ROLE_LABELS[r] || r).join(", ") || <span className="text-kn-text-2">Belum diatur</span> },
+          { key: "aturan", header: "Barang yang boleh", priority: 1, wrap: true, mobileWrap: true, lebar: 180, render: (w) => (
+            <span data-testid={`wh-aturan-${w.id}`} className={belumDiisi(w.storage_rules) ? "text-kn-warning-text" : beraturan(w.storage_rules) ? "" : "text-kn-text-2"}>{rulesSummary(w.storage_rules, entityNames)}</span>) },
           { key: "isi", header: "Isi gudang", wrap: true, mobileWrap: true, priority: 1, render: isi },
           { key: "mode", header: "Dipakai oleh", wrap: true, priority: 2, render: (w) => (
             <span data-testid={`wh-mode-badge-${w.id}`}>

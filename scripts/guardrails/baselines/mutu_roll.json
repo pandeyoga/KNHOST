@@ -1,0 +1,15 @@
+{
+ "routers/inbound_receiving.py::scan_receive_item": "roll lahir selagi barang datang dihitung; mutunya hitungan petugas, baru sah saat penerimaannya ditutup",
+ "routers/inbound_scan_label.py::confirm_measure": "roll yang masih dihitung (receiving): membetulkan hitungan sebelum barangnya menjadi stok",
+ "services/grade_variant_service.py::pindah_varian_grade": "grade di sini syarat tulis (roll belum berubah sejak dibaca), bukan nilai baru",
+ "services/inbound_complete_service.py::complete_task": "roll lahir saat penerimaan ditutup, dengan mutu hitungan petugasnya",
+ "services/bs_karung.py::terima_karung": "grade dipakai menilai aturan gudang sebelum karungnya dicatat; bukan mutu yang ditulis",
+ "services/putaway_order_service.py::_land_items": "grade dipakai menilai aturan gudang tujuan; rollnya tidak ditulis mutunya",
+ "services/qc_inspection_service.py::inspect_roll": "potret hasil periksa di kolom inspection; mutu rollnya ditulis set_roll_grade di fungsi yang sama",
+ "services/qc_service.py::_consume_quarantine": "qc_grade menyalin kolom yang baru dibuat grade_service.tulisan di baris sebelumnya",
+ "services/return_intake_service.py::receive": "potongan retur lahir di karantina dengan mutu roll asalnya",
+ "services/return_service.py::complete_inspection": "hasil periksa di dokumen returnya, bukan di rollnya",
+ "services/roll_correction_service.py::correct_roll": "grade di sini syarat tulis; nilai barunya lewat set_roll_grade",
+ "services/roll_service.py::apply_remnant_rule": "grade di jawabannya; rollnya ditulis set_roll_grade",
+ "services/bs_penghapusan.py::_tahan": "grade di sini syarat tulis (hanya barang BS yang boleh diajukan hapus), bukan nilai baru"
+}

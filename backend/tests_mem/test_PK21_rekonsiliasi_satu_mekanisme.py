@@ -75,7 +75,7 @@ async def _cocok(klien, h, lid, tid):
 
 
 async def _lepas(klien, h, lid):
-    return await klien.post(f"{BASE}/{lid}/unmatch", headers=h, json={})
+    return await klien.post(f"{BASE}/{lid}/unmatch", headers=h, json={"reason": "uji lepas"})   # PP-41 (PG-560) — baris biaya wajib beralasan
 
 
 async def test_PK21_U1_cocok_satu_satu(klien, db, kepala_admin):

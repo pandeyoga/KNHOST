@@ -10,16 +10,14 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { Centang, KelompokCentang } from "../formParts";
 import { errText, listGateDevices, listTemplates, patchWarehouse, WH_ROLES } from "./warehouseApi";
 import WarehouseGateSection from "./WarehouseGateSection";
-import { STOCK_MODES, STORAGE_FORMS, gatePayload, normalizeGate, toggleIn } from "./warehouseProfileUtils";
+import { DAFTAR_ATURAN, STOCK_MODES, STORAGE_FORMS, belumDiisi, beraturan, gatePayload, normalizeGate, toggleIn } from "./warehouseProfileUtils";
 
 const RULE_MODES = [
-  { value: "none", label: "Tanpa aturan, semua barang boleh" },
-  { value: "category", label: "Menurut kategori kain" },
-  { value: "grade", label: "Menurut grade" },
-  { value: "combined", label: "Gabungan kategori, grade, jenis kain, artikel, dan PT" },
+  { value: "none", label: "Semua barang" },
+  { value: "combined", label: "Hanya barang tertentu" },
 ];
 const JALUR = [{ value: "", label: "Ikut bawaan" }, { value: "transit", label: "Lewat Transit" }, { value: "langsung", label: "Langsung dari gudang ini" }];
-const FABRICS = ["woven", "knit"];
+const SINGGAH = ["transit", "central_inbound", "inspection"];
 const sama = (v) => ({ key: v, label: v });
 
 export default function WarehouseProfileDrawer({ warehouse, sites = [], categories = [], entities = [], transit = [], onClose, onSaved }) {
@@ -28,7 +26,7 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
   const { options: enumOptions } = useDomainEnums();
   const activeGrades = enumOptions("grade").map((o) => o.value);
   const rules0 = warehouse.storage_rules || {};
-  const [ruleMode, setRuleMode] = useState(rules0.mode || "none");
+  const [ruleMode, setRuleMode] = useState(beraturan(rules0) ? "combined" : "none");
   const [cats, setCats] = useState(rules0.categories || []);
   const [grades, setGrades] = useState(rules0.grades || []);
   const [fabrics, setFabrics] = useState(rules0.fabric_types || []);
@@ -49,13 +47,16 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
     listTemplates().then(setTemplates).catch(() => setTemplates([]));
   }, [warehouse.id]);
 
-  const toggle = (list, setList) => (val) => setList(toggleIn(list, val));
-  const combined = ruleMode === "combined";
+  const toggle = (list, setList) => (val) => { setError(""); setList(toggleIn(list, val)); };
+  const terbatas = ruleMode === "combined";
+  const aturan = { mode: ruleMode, ...Object.fromEntries(DAFTAR_ATURAN.map((k, i) => [k, terbatas ? [cats, grades, fabrics, tplIds, owners][i] : []])) };
+  const hanyaSinggah = roles.some((r) => SINGGAH.includes(r)) && !roles.some((r) => ["storage", "material", "return"].includes(r));
 
   const iniTransit = roles.includes("transit");
   const kini = warehouse.jalur_kirim_efektif;
 
   const save = async () => {
+    if (terbatas && !beraturan(aturan)) { setError("Pilih dulu barang yang boleh disimpan di gudang ini, atau pilih Semua barang."); return; }
     setSaving(true); setError("");
     try {
       await patchWarehouse(warehouse.id, {
@@ -65,8 +66,7 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
         storage_form: storageForm,
         jalur_kirim: iniTransit ? "" : jalur,
         gudang_transit_id: !iniTransit && jalur === "transit" ? transitId : "",
-        storage_rules: { mode: ruleMode, categories: cats, grades, fabric_types: combined ? fabrics : [],
-          template_ids: combined ? tplIds : [], owner_entity_ids: combined ? owners : [] },
+        storage_rules: aturan,
         gate_config: gatePayload(gate),
       });
       onSaved(`Profil ${warehouse.name} tersimpan.`);
@@ -109,19 +109,24 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
         )}
 
         <section className="space-y-3">
-          {isian("Barang yang boleh disimpan", <KNSelect data-testid="wh-profile-rulemode" value={ruleMode} onValueChange={setRuleMode} options={RULE_MODES} className="field w-full" />)}
-          {["category", "combined"].includes(ruleMode) && (
+          {isian("Barang yang boleh disimpan", <KNSelect data-testid="wh-profile-rulemode" value={ruleMode} onValueChange={(v) => { setError(""); setRuleMode(v); }} options={RULE_MODES} className="field w-full" />)}
+          {!terbatas && belumDiisi(rules0) && <p data-testid="wh-profile-belum-diisi" className="notice-bar warning"><span>Aturan gudang ini dulu dipilih tetapi belum diisi, jadi sekarang menerima semua barang.</span></p>}
+          {terbatas && <p className="text-fs-13 text-kn-text-2">{hanyaSinggah ? "Gudang ini hanya disinggahi, jadi aturannya baru berlaku bila fungsinya juga Penyimpanan."
+            : "Barang lain ditolak di semua jalan masuk: penerimaan, hasil makloon, retur, pindah gudang, dan Barang Masuk Manual. Yang sudah ada di sini tidak dipindah."}</p>}
+          {terbatas && (
+            <KelompokCentang judul="Jenis kain" testId="wh-profile-fabrics" items={enumOptions("fabric_type").map((o) => ({ key: o.value, label: o.label }))} nilai={fabrics}
+              onToggle={toggle(fabrics, setFabrics)} testIdOf={(f) => `wh-profile-fabric-${f}`} catatan="Tanpa centang berarti semua jenis kain boleh." />
+          )}
+          {terbatas && (
             <KelompokCentang judul="Kategori" testId="wh-profile-categories" items={categories.map((c) => ({ key: c.name, label: c.name }))} nilai={cats} onToggle={toggle(cats, setCats)}
               testIdOf={(k) => `wh-profile-cat-${categories.find((c) => c.name === k)?.id}`} catatan="Tanpa centang berarti semua kategori boleh." />
           )}
-          {["grade", "combined"].includes(ruleMode) && (
+          {terbatas && (
             <KelompokCentang judul="Grade" testId="wh-profile-grades" items={[...activeGrades, ...grades.filter((g) => !activeGrades.includes(g))].map(sama)} nilai={grades}
-              onToggle={toggle(grades, setGrades)} testIdOf={(g) => `wh-profile-grade-${g}`} />
+              onToggle={toggle(grades, setGrades)} testIdOf={(g) => `wh-profile-grade-${g}`} catatan="Tanpa centang berarti semua grade boleh." />
           )}
-          {combined && (
+          {terbatas && (
             <>
-              <KelompokCentang judul="Jenis kain" testId="wh-profile-fabrics" items={FABRICS.map(sama)} nilai={fabrics} onToggle={toggle(fabrics, setFabrics)}
-                testIdOf={(f) => `wh-profile-fabric-${f}`} catatan="Tanpa centang berarti semua jenis kain boleh." />
               <div data-testid="wh-profile-templates">
                 {isian("Artikel", <KNSelect data-testid="wh-profile-template-add" value="" placeholder="Semua artikel. Pilih untuk membatasi." searchable className="field w-full"
                   options={templates.filter((t) => !tplIds.includes(t.id)).map((t) => ({ value: t.id, label: t.name }))} onValueChange={(v) => v && setTplIds([...tplIds, v])} />)}

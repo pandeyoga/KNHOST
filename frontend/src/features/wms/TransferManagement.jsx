@@ -16,6 +16,7 @@ import TransferCreateForm from "./transfer/TransferCreateForm";
 import TransferList, { TRANSFER_OPTIONAL_COLUMNS, transferKindOf } from "./transfer/TransferList";
 import FormModal from "../../components/FormModal";
 import TransferDetailModal from "./transfer/TransferDetailModal";
+import RollTertahan from "./transfer/RollTertahan";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, setujuiTransfer, tolakTransfer } from "./transfer/transferDecision";
@@ -385,6 +386,8 @@ export default function TransferManagement({
           onRemoveItem={handleRemoveItem}
         />
       </FormModal>
+
+      <RollTertahan onDilepas={fetchTransfers} />
 
       {/* Transfers List */}
       <ErrorNotice message={error} onRetry={fetchTransfers} onDismiss={() => setError("")} testId="transfer-error" />

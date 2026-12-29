@@ -221,9 +221,10 @@ MENIPIS_SATUAN = 30
 async def _barang_menipis(bawaan_qty: float) -> List[Tuple[Dict[str, Any], float, float]]:
     """SEMUA barang aktif yang tersedianya di bawah ambang → [(barang, tersedia, ambang)], yang paling perlu lebih dulu:
     ambangnya diisi sendiri, lalu yang pernah punya stok, lalu yang paling jauh di bawah ambang.
-    G5-D — stok dijumlah sekaligus di database; dulu hanya 300 barang pertama yang diperiksa, satu kueri per barang."""
-    stok = {r["_id"]: float(r["q"] or 0) async for r in db.inventory_balances.aggregate([
-        {"$group": {"_id": "$product_id", "q": {"$sum": "$available_qty"}}}])}
+    G5-D — stok dijumlah sekaligus di database; dulu hanya 300 barang pertama yang diperiksa, satu kueri per barang.
+    PP-17 — "tersedia" = angka yang sama dengan layar stok, bukan saldo mentah."""
+    from services.stock_availability import available_by_product
+    stok = await available_by_product()
     out = []
     async for p in db.products.find({"status": "active", "bs_kiloan": {"$ne": True}}, {
             "_id": 0, "id": 1, "name": 1, "base_unit": 1, "reorder_point": 1, "entity_id": 1}):
@@ -599,6 +600,18 @@ OPNAME_LINK = "/?view=cash-counts"
 _OPNAME_HASIL = {"disetujui": "disetujui", "ditolak": "ditolak", "dibatalkan": "dibatalkan"}
 
 
+async def notify_setoran_dibatalkan(dep: Dict[str, Any], *, oleh: str, alasan: str) -> Optional[Dict[str, Any]]:
+    """PP-41 — penerimaan setoran dibatalkan → pemegangnya: uangnya kembali tercatat ia pegang. Sekali per setoran."""
+    if not dep.get("holder_user_id"):
+        return None
+    nomor = dep.get("number") or dep.get("id") or ""
+    return await create_notification(
+        notif_type="setoran_dibatalkan", ref=str(dep.get("id") or ""), dedupe_scope="ever", recipient_role="", recipient_user=dep["holder_user_id"],
+        title=f"Penerimaan setoran {nomor} dibatalkan",
+        body=f"{_rupiah_aman(dep.get('amount'))} kembali tercatat Anda pegang dan perlu disetor lagi. Dibatalkan {oleh}: {alasan}"[:400],
+        severity="warning", link="cash-holdings", entity_id=dep.get("entity_id") or None)
+
+
 async def notify_opname_selisih_menunggu(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     """KB-3 T3 (§5.3) — SATU penyusun `opname_kas_menunggu`: opname kas BERSELISIH → pemegang `cash.approve` di PT opname
     (per orang; penghitung dikecualikan; tanpa siaran peran), sekali per opname per orang."""
@@ -682,6 +695,16 @@ async def notify_opname_gudang(sesi: Dict[str, Any], penerima: Iterable[str], *,
     return await create_addressed(
         also_users=tuple(sorted(p for p in penerima if p)), notif_type=OPNAME_GUDANG_TYPE, ref=f"{sesi.get('id', '')}:{hasil}", dedupe=False,
         title=judul[:160], body=isi[:600], severity=tone, link="operations", doc_type="cycle_count", doc_id=str(sesi.get("id") or ""),
+        warehouse_id=str(sesi.get("warehouse_id") or ""), entity_id=None if sesi.get("gudang_bersama") else sesi.get("entity_id") or None)
+
+
+async def notify_opname_dibatalkan(sesi: Dict[str, Any], penerima: Iterable[str], oleh: str, alasan: str) -> List[Dict[str, Any]]:
+    """PP-18 (C42, hanya kabar) — opname dibatalkan orang lain → pembuat dan penghitungnya."""
+    nama = sesi.get("name") or "opname"
+    return await create_addressed(
+        also_users=tuple(sorted(p for p in penerima if p)), notif_type=OPNAME_GUDANG_TYPE, ref=f"{sesi.get('id', '')}:dibatalkan",
+        title=f"Opname dibatalkan: {nama}"[:160], body=f"{oleh} membatalkannya: {alasan.strip().rstrip('.')}. Stok tidak berubah. Pindaian yang masih tersimpan di HP tidak dipakai."[:600],
+        severity="warning", link="operations", doc_type="cycle_count", doc_id=str(sesi.get("id") or ""),
         warehouse_id=str(sesi.get("warehouse_id") or ""), entity_id=None if sesi.get("gudang_bersama") else sesi.get("entity_id") or None)
 
 

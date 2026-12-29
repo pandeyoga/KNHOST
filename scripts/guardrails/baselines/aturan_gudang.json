@@ -1,0 +1,62 @@
+{
+ "services/roll_service.py::create_inbound_roll": {
+  "alasan": "pembuat roll bersama; tiap pemanggilnya yang memeriksa, dan masing-masing dinilai penjaga ini"
+ },
+ "services/roll_service.py::insert_child_roll": {
+  "alasan": "potongan roll yang sudah ada, tetap di gudang yang sama"
+ },
+ "services/roll_service.py::generate_rolls_from_balances": {
+  "alasan": "saldo lama yang sudah ada di gudang itu dijadikan roll, bukan barang datang"
+ },
+ "services/roll_service.py::receive_wh_transfer_rolls": {
+  "alasan": "tidak dipanggil siapa pun; penerimaan pindah gudang lewat transfer_receipt_service"
+ },
+ "services/transfer_receipt_service.py::_land": {
+  "pintu": "services/transfer_receipt_service.py::_receive_lines, services/pindah_gudang.py::_lahirkan"
+ },
+ "services/receiving_roll_service.py::build_receiving_roll": {
+  "pintu": "services/goods_receipt_service.py::start_count, routers/inbound_scan_label.py::scan_label"
+ },
+ "services/makloon_kiriman_service.py::terima_per_kiriman": {
+  "pintu": "services/goods_receipt_service.py::start_count"
+ },
+ "services/manual_receipt_service.py::_kerja_roll": {
+  "pintu": "services/manual_receipt_service.py::_normalisasi"
+ },
+ "services/production_service.py::complete_work_order": {
+  "pintu": "services/production_service.py::create_work_order"
+ },
+ "services/purchase_return_service.py::_roll_back_to_stock": {
+  "pintu": "services/purchase_return_service.py::_barang_kembali"
+ },
+ "services/return_intake_service.py::receive": {
+  "pintu": "services/return_journey_service.py::scan"
+ },
+ "services/return_intake_service.py::move": {
+  "pintu": "services/return_journey_service.py::scan"
+ },
+ "services/return_identity_service.py::restock_identity": {
+  "pintu": "services/return_journey_service.py::scan"
+ },
+ "services/return_identity_service.py::_insert_return_child": {
+  "pintu": "services/return_journey_service.py::scan"
+ },
+ "services/return_service.py::_restock_returned_items": {
+  "pintu": "services/return_journey_service.py::scan"
+ },
+ "services/return_cutloss_split_service.py::_intake": {
+  "pintu": "services/return_journey_service.py::scan"
+ },
+ "services/repair_order_service.py::_terapkan_hasil": {
+  "alasan": "hasil perbaikan lahir di gudang asal rollnya; barang yang sudah ada tidak diusir"
+ },
+ "services/stock_count_roll_service.py::create_found_roll": {
+  "alasan": "opname: rollnya memang ditemukan di gudang itu"
+ },
+ "services/stock_count_service.py::apply_line": {
+  "alasan": "opname: barangnya memang ditemukan di gudang itu"
+ },
+ "services/initial_registration_approve.py::_create": {
+  "alasan": "pendaftaran awal mencatat roll yang sudah ada di rak gudang itu"
+ }
+}

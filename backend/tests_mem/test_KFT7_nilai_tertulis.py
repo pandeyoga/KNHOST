@@ -361,6 +361,8 @@ async def test_KFT7_U9_stok_menipis_barang_tanpa_titik_pesan_ulang(klien, kepala
     pid = "kft7_u9_prod"
     await db.products.insert_one({"id": pid, "sku": "KFT7-U9", "name": "Kain U9", "status": "active",
                                   "base_unit": "yard", "entity_id": KSC, "reorder_point": 0})
+    # PP-17 — peringatannya memakai angka layar stok, jadi hanya gudang yang benar-benar ada yang dihitung.
+    await db.warehouses.insert_one({"id": "kft7_wh", "name": "Gudang Uji U9", "code": "KFT7-U9", "sharing_mode": "shared", "entity_ids": [], "active": True, "is_active": True})
     await db.inventory_balances.insert_one({"id": "kft7_u9_bal", "product_id": pid, "warehouse_id": "kft7_wh",
                                             "owner_entity_id": KSC, "on_hand_qty": 60, "available_qty": 60,
                                             "reserved_qty": 0})
