@@ -14,7 +14,9 @@ export const simpanPerjalanan = (id, isi) => data(id ? axios.put(`${L}/perjalana
 export const batalkanPerjalanan = (id, alasan) => data(axios.post(`${L}/perjalanan/${id}/batal`, { alasan }));
 export const siapDimuat = (params) => data(axios.get(`${L}/siap-dimuat`, { params }));
 /** Barang keluar dari stok, surat jalannya berlaku, penjualannya dicatat. `tahap`: "berangkat", atau "surat_jalan" lebih dulu di gudang bergerbang. */
-export const berangkatkan = (id, { tahap = "berangkat", setujuKurang = false } = {}) => data(axios.post(`${L}/perjalanan/${id}/berangkat`, { tahap, setuju_kurang: setujuKurang }));
+/** `rollIds` = roll yang tampil dan bertanda dimuat (`rollTampil`): bila orang lain baru saja mengubahnya, server menolak dan menyebut rollnya. */
+export const berangkatkan = (id, { tahap = "berangkat", setujuKurang = false, rollIds } = {}) => data(axios.post(`${L}/perjalanan/${id}/berangkat`, { tahap, setuju_kurang: setujuKurang, ...(rollIds ? { roll_ids: rollIds } : {}) }));
+export const rollTampil = (p) => { const r = (p?.muatan || []).flatMap((m) => m.rolls || []).filter((x) => x.dimuat); return r.length ? r.map((x) => x.roll_id) : undefined; };
 export const serahkanAmbil = (id, isi) => data(axios.post(`${L}/perjalanan/${id}/serahkan`, isi));
 /** Satu kiriman keluar dari pengiriman: nomor suratnya ditandai batal, barangnya kembali Siap dimuat. */
 export const keluarkanMuatan = (id, muatanId, alasan) => data(axios.post(`${L}/perjalanan/${id}/muatan/${muatanId}/keluarkan`, { alasan }));

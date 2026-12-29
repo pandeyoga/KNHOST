@@ -29,7 +29,7 @@ import PickupHandoverPanel from "../PickupHandoverPanel";
 import OngkirForm from "./OngkirForm";
 import PerjalananForm from "./PerjalananForm";
 import useLangkah, { isiPengiriman, KurangMuat } from "./berangkat";
-import { barangTeks, batalkanSJ, satuPerjalanan, serahkanAmbil, tanggal } from "./rencanaApi";
+import { barangTeks, batalkanSJ, rollTampil, satuPerjalanan, serahkanAmbil, tanggal } from "./rencanaApi";
 
 /** Gagal di truk ini dan belum diteruskan: barangnya masih di sopir atau sudah dibawa kembali. */
 const menungguUlang = (m) => m.hasil?.keadaan === "gagal" && !m.hasil.lanjutan;
@@ -102,7 +102,7 @@ export function SerahDenganKode({ p, l, canUpdate, canManage, onSelesai }) {
   const surat = l.aksi === "surat_jalan";
   return <PickupHandoverPanel d={keAmbil(p)} canUpdate={canUpdate} canManage={canManage} mati={!l.boleh} tombol={l.label || "Serahkan"} onDone={onSelesai}
     kabar={surat ? "Surat jalan terbit. Barangnya boleh lewat gerbang, lalu tekan Serahkan." : "Barang diserahkan. Kodenya cocok."}
-    kirim={(f) => serahkanAmbil(p.id, { kode: f.pickup_code.trim(), nama_pengambil: f.picker_name.trim(), no_identitas: f.picker_id_no.trim(), catatan: f.note.trim(), tahap: surat ? "surat_jalan" : "serahkan" })}
+    kirim={(f) => serahkanAmbil(p.id, { kode: f.pickup_code.trim(), nama_pengambil: f.picker_name.trim(), no_identitas: f.picker_id_no.trim(), catatan: f.note.trim(), tahap: surat ? "surat_jalan" : "serahkan", ...(rollTampil(p) ? { roll_ids: rollTampil(p) } : {}) })}
     tanya={(f) => ({ title: surat ? "Terbitkan surat jalannya?" : "Serahkan barang ke pengambil?", confirmLabel: l.label || "Serahkan",
       message: `Diambil ${f.picker_name}${f.picker_id_no ? ` (identitas ${f.picker_id_no})` : ""}. ${p.muatan.every((m) => m.surat?.berlaku) ? "Surat jalannya sudah berlaku." : "Barangnya keluar dari stok dan penjualannya dicatat hari ini."}` })} />;
 }

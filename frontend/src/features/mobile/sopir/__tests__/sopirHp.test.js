@@ -63,6 +63,12 @@ test("belum semua surat jalan terbit: sopir diberi tahu, tombol berangkat tidak 
   expect(teks("sopir-tunggu")).toMatch(/Menunggu gudang/); expect(q("sopir-berangkat")).toBeNull();
 });
 
+test("truk yang hanya menjemput retur diberangkatkan sopirnya sendiri", async () => {
+  await pasang(jalan({ muatan: [], jumlah_kiriman: 0, tombol: { aksi: "berangkat", label: "Berangkat", boleh: true, sebab: "" } })); await klik("sopir-jalan-pjl1-buka");
+  expect(q("sopir-tunggu")).toBeNull(); await klik("sopir-berangkat");
+  expect(mockPost).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { tahap: "berangkat", setuju_kurang: false });
+});
+
 test("tujuan urut: tiba, foto dan nama penerima, serahkan", async () => {
   const lg1 = { id: "lg1", status: "in_transit", customer_name: "Toko Maju", destination: "Jl. Braga 1", receiver_phone: "0812", shipment_nos: ["SJ-1"], positions: [], photos: [] };
   await pasang(jalan({ status: "berangkat" }), { "/api/logistics/deliveries/lg1": lg1,

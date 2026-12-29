@@ -41,7 +41,7 @@ export function KabarPickingList({ d, onSegar, onGalat, hp = false }) {
   const tombol = hp ? "btn-touch" : "";
   return (
     <>
-      {d.tahan && <p className="notice-bar danger" data-testid="pl-tahan"><span><b>Ditahan.</b> {d.tahan.kalimat} Barangnya boleh disiapkan, berangkatnya menunggu.</span></p>}
+      {d.tahan && <p className="notice-bar danger" data-testid="pl-tahan"><span><b>Ditahan.</b> {d.tahan.kalimat}{d.tahan.kode === "perubahan" ? "" : " Barangnya boleh disiapkan, berangkatnya menunggu."}</span></p>}
       {d.terjadwal && (
         <div className="notice-bar warning flex-wrap" data-testid="pl-terjadwal"><span className="min-w-0 flex-1">Barangnya disiapkan mulai {d.terjadwal.mulai ? formatDateId(d.terjadwal.mulai) : "tanggal kirimnya"}.</span>
           {canCurrent("wms", "update") && <Button kecil={!hp} className={tombol} sibuk={sibuk} testId="pl-siapkan" onClick={() => jalan(async () => { for (const b of d.barang) await siapkanSekarang(b.task_id); notifySuccess("Boleh diambil sekarang"); }, "Belum bisa disiapkan. Coba lagi.")}>Siapkan sekarang</Button>}</div>)}

@@ -10,7 +10,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import { kodeGalat } from "../../wms/alur/alurKirim";
-import { batalkanPerjalanan, berangkatkan, keluarkanMuatan, unggahFoto } from "./rencanaApi";
+import { batalkanPerjalanan, berangkatkan, keluarkanMuatan, rollTampil, unggahFoto } from "./rencanaApi";
 
 /** Barang yang belum dimuat, satu baris per barang beserta rollnya. */
 export function KurangMuat({ rows = [], testId = "kurang-muat" }) {
@@ -29,12 +29,12 @@ const rollPengiriman = (p) => p.muatan.reduce((n, m) => n + (m.surat?.roll || m.
 export const isiPengiriman = (p) => [p.muatan.length && `${p.muatan.length} surat jalan`, rollPengiriman(p) && `${rollPengiriman(p)} roll`].filter(Boolean).join(", ");
 
 /** Muatannya kurang → daftarnya ditampilkan dulu; dibatalkan petugas → null. */
-async function denganTanya(id, tahap) {
-  try { return await berangkatkan(id, { tahap }); } catch (e) {
+async function denganTanya(id, tahap, rollIds) {
+  try { return await berangkatkan(id, { tahap, rollIds }); } catch (e) {
     if (kodeGalat(e) !== "KURANG_MUAT") throw e;
     const jadi = await askConfirm({ title: "Berangkat dengan muatan kurang?", confirmLabel: "Tetap berangkat", cancelLabel: "Muat dulu", testId: "kurang-muat-tanya",
       message: <span className="grid gap-2"><span>Barang ini belum dimuat. Bila tetap berangkat, sisanya kembali ke Siap dimuat.</span><KurangMuat rows={e.response.data.detail.kurang} testId="kurang-muat-daftar" /></span> });
-    return jadi ? berangkatkan(id, { tahap, setujuKurang: true }) : null;
+    return jadi ? berangkatkan(id, { tahap, setujuKurang: true, rollIds }) : null;
   }
 }
 
@@ -70,7 +70,7 @@ export default function useLangkah(p, { segar, onChanged } = {}) {
           message: !p.muatan.length ? "Truk ini hanya menjemput barang retur." : p.muatan.every((m) => m.surat?.berlaku) ? `${isi}. Surat jalannya sudah berlaku.` : `${isi}. Barangnya keluar dari stok dan penjualannya dicatat hari ini.` };
       if (!(await askConfirm({ ...tanya, testId: "langkah-tanya" }))) return null;
     }
-    return jalankan("utama", () => denganTanya(p.id, aksi), aksi === "surat_jalan" ? "Surat jalan terbit. Barangnya boleh lewat gerbang." : ekspedisi ? `${p.number} diserahkan ke kurir.` : `${p.number} berangkat.`);
+    return jalankan("utama", () => denganTanya(p.id, aksi, lanjut ? undefined : rollTampil(p)), aksi === "surat_jalan" ? "Surat jalan terbit. Barangnya boleh lewat gerbang." : ekspedisi ? `${p.number} diserahkan ke kurir.` : `${p.number} berangkat.`);
   };
   const keluarkan = async (m) => {
     const alasan = await askReason({ title: `Keluarkan ${m.order_number} dari pengiriman ini?`, message: `Barangnya kembali Siap dimuat${m.surat?.nomor && !m.surat.lama ? `, dan nomor surat ${m.surat.nomor} ditandai batal` : ""}.`, reasonLabel: "Kenapa dikeluarkan?", confirmLabel: "Keluarkan" });

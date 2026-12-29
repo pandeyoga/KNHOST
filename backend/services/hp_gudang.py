@@ -167,6 +167,14 @@ async def ringkas(actor: Dict[str, Any], ctx: Any) -> Dict[str, int]:
     return out
 
 
+async def bekerja_di_transit(ctx: Any) -> bool:
+    """Semua gudang tugas akun ini gedung Transit: pekerjaannya Masuk dan Pengiriman, bukan picking list. Tab bawah HP-nya mengikuti."""
+    from services.jalur_kirim import TRANSIT
+    from services.lingkup_gudang import lingkup_gudang
+    ids = await lingkup_gudang(ctx)
+    return bool(ids) and await db.warehouses.count_documents({"id": {"$in": list(ids)}, "roles": TRANSIT}) == len(set(ids))
+
+
 async def lengkapi_papan_transfer(papan: List[Dict[str, Any]]) -> None:
     """Baris transfer di papan "menunggu keputusan" membawa `rute` (asal ke tujuan) dan `jumlah_roll`, supaya bisa diputuskan
     tanpa membuka dokumennya."""
