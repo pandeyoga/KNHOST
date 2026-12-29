@@ -28,6 +28,7 @@ from pymongo import ReturnDocument
 
 from core_utils import now_iso
 from db import db
+from services import kas_ongkir_retur
 from services import return_manifest_service as rms
 from services import return_qc2_ongkir as ong
 
@@ -87,6 +88,7 @@ async def retry_cost(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None
         m = await rms.get(doc["id"])
         if m.get("gl_status") != "posted":
             await post_cost(m, raise_on_fail=True)
+        await _catat_kas(m)
     finally:
         await atomic_claim.release(rms.COLL, doc["id"])
 
@@ -101,8 +103,21 @@ def _nominal(v: Any, nama: str) -> float:
     return x
 
 
+async def _jurnal_id(m: Dict[str, Any], rev: int) -> List[str]:
+    return [j["id"] async for j in db.journal_entries.find({"source_type": SOURCE, "source_id": f"{m['id']}:{rev}", "status": {"$ne": "void"}}, {"_id": 0, "id": 1})]
+
+
+async def _catat_kas(m: Dict[str, Any]) -> None:
+    """PP-15 (PG-367) — kas untuk jurnal revisi terkini; aman diulang, juga dari Posting Gagal."""
+    cost = m.get("cost") or {}
+    if not cost.get("pay_kas"):
+        return
+    async for je in db.journal_entries.find({"source_type": SOURCE, "source_id": f"{m['id']}:{cost.get('rev')}", "status": {"$ne": "void"}}, {"_id": 0}):
+        await kas_ongkir_retur.catat(SOURCE, je, cost["pay_kas"], f"Ongkir kiriman retur {m.get('number', '')}", cost.get("set_by") or "")
+
+
 async def set_cost(manifest_id: str, amount: float, vat_amount: float, pay_account_code: str, actor: Dict[str, Any],
-                   *, sekarang: Optional[str] = None) -> Dict[str, Any]:
+                   *, pay_account_id: str = "", sekarang: Optional[str] = None) -> Dict[str, Any]:
     """Biaya kiriman (izin `sales_return.post_logistics` di router) — lihat docstring modul. → dokumen kiriman."""
     from services import atomic_claim as saga
     from services import gl_service as gl
@@ -121,13 +136,19 @@ async def set_cost(manifest_id: str, amount: float, vat_amount: float, pay_accou
         vat = 0.0
     code = await _akun_bayar(eid, pay_account_code)
     cur = m.get("cost") or {}
-    sama = bool(cur) and (float(cur.get("amount") or 0), float(cur.get("vat_amount") or 0),
-                          cur.get("pay_account_code") or "") == (amount, vat, code)
+    try:   # PP-15 — rekening yang membayar jelas, dan kas revisi lama belum dicocokkan, sebelum apa pun ditulis
+        kas = await kas_ongkir_retur.rekening(eid, code, pay_account_id, round(amount + vat, 2), actor, m)
+        sama = bool(cur) and (float(cur.get("amount") or 0), float(cur.get("vat_amount") or 0), cur.get("pay_account_code") or "") == (amount, vat, code) \
+            and (cur.get("pay_kas") or {}) == kas
+        if cur and not sama:
+            await kas_ongkir_retur.periksa_batal(SOURCE, await _jurnal_id(m, int(cur.get("rev") or 0)))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     await periksa_periode_dokumen_409(eid, None, jenis=JENIS)
     who, at, old = actor.get("name") or actor.get("email") or "", sekarang or now_iso(), int(cur.get("rev") or 0)
     await saga.claim(rms.COLL, m["id"], "return_manifest_cost",
                      precondition={"cost.rev": old if cur else {"$exists": False}}, actor=who, niat=rms.niat_isian(
-                         actor, amount=amount, vat_amount=vat, pay_account_code=pay_account_code))
+                         actor, amount=amount, vat_amount=vat, pay_account_code=pay_account_code, pay_account_id=pay_account_id))
     try:
         rev = old if sama else old + 1
         if not sama and old:
@@ -136,10 +157,11 @@ async def set_cost(manifest_id: str, amount: float, vat_amount: float, pay_accou
                                                                reason=f"Biaya kiriman {m['number']} diubah"),
                 source_type=f"{SOURCE}_reversal", source_id=f"{m['id']}:{old}", field="reversal_gl_status",
                 raise_on_fail=True)
+            await kas_ongkir_retur.batalkan(SOURCE, await _jurnal_id(m, old), f"Biaya kiriman {m['number']} diubah", who)
         alok = await allocations(m, amount)   # selalu dihitung ulang: penanggung retur bisa berubah sejak biaya lalu
         ops: Dict[str, Any] = {"$set": {"allocations": alok, "updated_at": at}}
         if not sama:
-            cost = {"amount": amount, "vat_amount": vat, "pay_account_code": code, "rev": rev, "set_by": who,
+            cost = {"amount": amount, "vat_amount": vat, "pay_account_code": code, "pay_kas": kas, "rev": rev, "set_by": who,
                     "set_by_id": actor.get("id", ""), "set_at": at}
             ops["$set"].update(cost=cost, gl_status="pending")
             ops["$push"] = {"cost_history": cost}
@@ -147,6 +169,7 @@ async def set_cost(manifest_id: str, amount: float, vat_amount: float, pay_accou
         m = await rms.get(m["id"])
         if m.get("gl_status") != "posted":
             await post_cost(m)   # gagal → `gl_status=failed` + panel; biaya & bagian pelanggan tetap ditulis
+        await _catat_kas(m)
         for a in alok:   # SEMUA retur: penanggung KN → bagian pelanggan 0 (entri yang masih bisa diubah dihapus)
             a.update(await ong.sync_share(m, a["return_id"], a["amount"], rev=rev, sekarang=at))
         return await db[rms.COLL].find_one_and_update(

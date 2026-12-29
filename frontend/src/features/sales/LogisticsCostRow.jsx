@@ -1,4 +1,5 @@
 import KNSelect from "../../components/KNSelect";
+import RekeningOngkir from "./RekeningOngkir";
 import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency } from "../../utils/formatters";
 import { entityOptions } from "../../utils/entityLabel";
@@ -61,8 +62,10 @@ export default function LogisticsCostRow({ type, label, v, ctx, locked, onChange
         {v.mode !== "pickup" && <L label="Ditanggung"><KNSelect data-testid={`logistics-bearer-${type}`} disabled={locked} className="field" value={v.bearer} options={bearerOpts} onValueChange={(b) => set({ bearer: b })} /></L>}
         {needsAmount && <L label="Ongkir (Rp)"><MoneyInput testId={`logistics-amount-${type}`} showPreview={false} disabled={locked} placeholder="0" className="field text-right tabular-nums" value={v.amount} onChange={(v) => set({ amount: v })} /></L>}
         {ctx.vat_enabled && companyPaid && <L label="PPN (Rp)"><MoneyInput testId={`logistics-vat-${type}`} showPreview={false} disabled={locked} placeholder="0" className="field text-right tabular-nums" value={v.vat_amount} onChange={(v) => set({ vat_amount: v })} /></L>}
-        {companyPaid && <L label={ctx.can_post ? "Akun pembayaran" : "Akun pembayaran (dipilih Finance)"}><KNSelect searchable data-testid={`logistics-pay-${type}`} disabled={locked || !ctx.can_post} className="field" value={v.pay_account_code} options={payOpts} onValueChange={(c) => set({ pay_account_code: c })} /></L>}
-        {needsAmount && <L label="PT pembeban"><KNSelect data-testid={`logistics-entity-${type}`} disabled={locked} className="field" value={v.charged_entity_id} options={entOpts} onValueChange={(e) => set({ charged_entity_id: e })} placeholder="Pilih PT" /></L>}
+        {companyPaid && <L label={ctx.can_post ? "Akun pembayaran" : "Akun pembayaran (dipilih Finance)"}><KNSelect searchable data-testid={`logistics-pay-${type}`} disabled={locked || !ctx.can_post} className="field" value={v.pay_account_code} options={payOpts} onValueChange={(c) => set({ pay_account_code: c, pay_account_id: "" })} /></L>}
+        {companyPaid && Number(v.amount) > 0 && (   /* PP-15 — uangnya keluar dari rekening yang jelas; hanya satu = terpilih sendiri */
+          <RekeningOngkir ctx={ctx} kode={v.pay_account_code} entityId={v.charged_entity_id} value={v.pay_account_id || ""} onChange={(x) => set({ pay_account_id: x })} testId={`logistics-rekening-${type}`} />)}
+        {needsAmount && <L label="PT pembeban"><KNSelect data-testid={`logistics-entity-${type}`} disabled={locked} className="field" value={v.charged_entity_id} options={entOpts} onValueChange={(e) => set({ charged_entity_id: e, pay_account_id: "" })} placeholder="Pilih PT" /></L>}
         <L label="Catatan (opsional)" className="sm:col-span-2 lg:col-span-1"><input data-testid={`logistics-note-${type}`} disabled={locked} className="field" value={v.note} onChange={(e) => set({ note: e.target.value })} /></L>
       </div>
     </div>

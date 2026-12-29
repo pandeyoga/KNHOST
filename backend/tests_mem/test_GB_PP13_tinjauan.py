@@ -310,3 +310,51 @@ async def test_bulan_ditutup_jawabannya_sama(db, d, jenis):   # noqa: F811
     assert (await d["k"].post(f"/api/vendor-bills/{a}/payments/{pay}/void", headers=d["h"], json={"notes": "salah potong"})).status_code == 200
     assert (await tarik(d, cb, ded)).status_code == 200
     assert await selisih_hutang(db) == 0
+
+
+# ═══ Sisa tinjauan: akibat menarik disebut sebelum ditekan, dan kalimat penolakannya ════════════════════════════════
+async def test_akibat_menarik_potongan_disebut_sebelum_ditekan(db, batas):
+    d = batas   # noqa: F811
+    bid, ump = await buat_tagihan(db, d["sup"], 1_554_000), await d["muka"]()
+    rid = await buat_nota(db, d["sup"])
+    cb = await buat_kontrabon(d, bid, potongan=[("supplier_advance", ump)])   # bersih 554.000
+    r = await bayar_cb(d, cb, amount=100_000, potongan_uang_muka=0, potongan_nota_debit=NOTA)   # notanya dipilih saat membayar
+    assert r.status_code == 200, r.text
+    c = (await d["k"].get(f"/api/contra-bons/{cb}", headers=d["h"])).json()
+    ded = {x["kind"]: x["id"] for x in c["deductions"]}
+    akibat = c["akibat_tarik"]
+    assert akibat[ded["purchase_return"]] == ""
+    kalimat = akibat[ded["supplier_advance"]]
+    assert "disetujui lagi oleh" in kalimat and "Manajer" in kalimat and "selain Anda" in kalimat, kalimat
+    assert rid
+
+
+async def test_kalimat_penolakan_bagi_yang_menarik(db, batas):
+    d = batas   # noqa: F811
+    bid, ump = await buat_tagihan(db, d["sup"]), await d["muka"]()
+    cb = await buat_kontrabon(d, bid, potongan=[("supplier_advance", ump)])
+    lain = await _pakai(d, d["h_b"])
+    assert (await bayar_cb(lain, cb, amount=100_000, potongan_uang_muka=0, potongan_nota_debit=0)).status_code == 200
+    ded = (await db.contra_bons.find_one({"id": cb}))["deductions"][0]["id"]
+    assert (await tarik(lain, cb, ded)).status_code == 200
+    r = await d["k"].post(f"/api/contra-bons/{cb}/approve", headers=d["h_b"], json={})
+    assert r.status_code == 403 and "Anda yang menaikkan nilainya" in r.json()["detail"] and "mengajukannya" not in r.json()["detail"], r.text
+    r = await d["k"].post(f"/api/contra-bons/{cb}/approve", headers=d["h"], json={})
+    assert r.status_code == 403 and "Anda yang mengajukannya" in r.json()["detail"], r.text
+
+
+@pytest.mark.parametrize("pintu", ["tagihan", "kontrabon"])
+async def test_bayar_dengan_nota_di_bulan_ditutup_dijawab_seperti_menariknya(db, d, pintu):   # noqa: F811
+    bid = await buat_tagihan(db, d["sup"], NOTA)
+    await buat_nota(db, d["sup"])
+    cb = await buat_kontrabon(d, bid) if pintu == "kontrabon" else ""
+    tutup, bulan = uid("pc"), hari()[:7]
+    await db.period_closings.insert_one({"id": tutup, "entity_id": KSC, "status": "closed", "period_key": bulan, "period_label": bulan, "period_type": "month",
+                                         "start_date": bulan + "-01", "end_date": bulan + "-31"})
+    try:
+        r = await (bayar_cb(d, cb, amount=0, potongan_nota_debit=NOTA) if cb else bayar(d, bid, 0, potongan_nota_debit=NOTA))
+        assert r.status_code == 409 and "sudah ditutup, jadi pemotongan nota debit" in r.json()["detail"], r.text
+    finally:
+        await db.period_closings.delete_one({"id": tutup})
+    r = await (bayar_cb(d, cb, amount=0, potongan_nota_debit=NOTA) if cb else bayar(d, bid, 0, potongan_nota_debit=NOTA))
+    assert r.status_code == 200 and r.json()["status"] == "paid", r.text

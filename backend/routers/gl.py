@@ -207,10 +207,14 @@ async def create_journal(payload: JournalEntryCreate, request: Request) -> Dict[
     can_backdate = "backdate" in matrix.get(actor.get("role"), {}).get("period", [])
     # KF-T6 (GL-06) — jurnal manual dua orang: usulan menunggu orang kedua (202), tidak ada baris `journal_entries`.
     from services import dual_control as _dc
-    if await _dc.butuh_orang_kedua("jurnal_manual", eid, sum(float(ln.debit or 0) for ln in payload.lines or [])):
+    from services import uang_keluar
+    # PP-14 (PG-1138) — jurnal yang mengurangi kas atau bank juga mengikuti aturan uang keluar tanpa tagihan.
+    kas_keluar = await uang_keluar.kas_di_jurnal(eid, payload.lines)
+    lewat_kas = kas_keluar > 0 and await _dc.butuh_orang_kedua("uang_keluar_langsung", eid, kas_keluar)
+    if lewat_kas or await _dc.butuh_orang_kedua("jurnal_manual", eid, sum(float(ln.debit or 0) for ln in payload.lines or [])):
         from services import journal_proposal_service as jps
         try:
-            prop = await jps.ajukan(payload, actor, eid, can_backdate)
+            prop = await jps.ajukan(payload, actor, eid, can_backdate, kas_keluar=kas_keluar if lewat_kas else 0.0)
         except gl_service.ControlAccountError as e:   # PK-36 — akun kontrol: 422, sebelum ValueError
             raise HTTPException(status_code=422, detail=str(e))
         except ValueError as e:
@@ -339,12 +343,23 @@ class ReversePayload(BaseModel):
     reason: str
 
 
+async def _periksa_batal_jurnal(je: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """PP-14 (PG-584) — meniadakan jurnal manual mengikuti aturan yang sama dengan membuatnya: bukan orang yang membuatnya sendiri."""
+    if je.get("source_type") not in ("manual", "manual_journal", "", None):
+        return
+    from services import dual_control as _dc
+    await _dc.tolak_bila_pelaku_sama("jurnal_manual", je, actor, je.get("entity_id") or "", nominal=float(je.get("total_debit") or 0),
+                                     pengaju=[je.get("created_by_id"), je.get("created_by")], tindakan="cancel", sebab="Anda yang membuat jurnalnya",
+                                     izin=(("accounting", "void"),))
+
+
 @router.post("/gl/journal/{entry_id}/reverse")
 async def reverse_journal(entry_id: str, payload: ReversePayload, request: Request) -> Dict[str, Any]:
     """Jurnal pembalik di periode terbuka (manual & otomatis); jurnal asli tetap."""
     actor = await require_permission(request, "accounting", "void")
-    await guard_doc(request, "journal_entries", await gl_service.get_entry(entry_id),
-                    not_found="Jurnal tidak ditemukan")
+    asal = await gl_service.get_entry(entry_id)
+    await guard_doc(request, "journal_entries", asal, not_found="Jurnal tidak ditemukan")
+    await _periksa_batal_jurnal(asal or {}, actor)
     try:
         rev = await gl_service.reverse_entry(entry_id, payload.date, payload.reason, actor)
     except gl_service.ControlAccountError as e:   # PK-36 — jurnal otomatis ke akun kontrol: batalkan dokumennya
@@ -376,6 +391,7 @@ async def void_journal(entry_id: str, request: Request, payload: Optional[VoidPa
     # KN-A01 — void jurnal wajib dijaga entitas seketat GET-nya.
     prev = await gl_service.get_entry(entry_id)
     await guard_doc(request, "journal_entries", prev, not_found="Jurnal tidak ditemukan")
+    await _periksa_batal_jurnal(prev or {}, actor)
     from dependencies import permission_matrix
     matrix = await permission_matrix()
     can_backdate = "backdate" in matrix.get(actor.get("role"), {}).get("period", [])
@@ -527,6 +543,9 @@ async def gl_suspense_reclass(payload: SuspenseReclassInput, request: Request) -
     actor = await require_permission(request, "accounting", "manage")
     ctx = await entity_ctx(request)
     eid = resolve_write_entity(ctx, payload.entity_id)   # PK-09 E7 — satu jalur: `all` 400, di luar penugasan 403
+    from services import dual_control as _dc   # PP-14 (PG-585) — memindahkan isi akun sementara = jurnal manual
+    await _dc.tolak_bila_pelaku_sama("jurnal_manual", {"entity_id": eid}, actor, eid, nominal=float(payload.amount or 0), pengaju=[actor.get("id")],
+                                     sebab="nilainya di atas batas satu orang. Pindahkan lewat Jurnal Manual, supaya usulannya disetujui rekan Anda")
     try:
         je = await gl_service.reclass_suspense(
             amount=payload.amount, side=payload.side, target_account=payload.target_account,

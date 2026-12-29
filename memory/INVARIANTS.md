@@ -524,6 +524,22 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   persetujuan tidak menilai barang datang, dan tidak bisa disetujui sesudah barangnya datang.
   Pemeriksa: `scripts/guardrails/verify_hutang_terbuka.py`. Uji: `tests_mem/test_GB_PP22_satu_hutang.py`, `tests_mem/test_GB_PP13_potongan_ditawarkan.py`,
   `tests_mem/test_GB_PP13_tinjauan.py`, `tests_mem/test_GB_PP11_nilai_terima.py`, `scripts/uji_mati/potongan_bayar.py` (MongoDB asli: mati di tiap tulisan, dua orang bersamaan).
+- **INV-UANG-KELUAR-01 — setiap kas keluar bertanya dulu ke aturan orang kedua** (PP-14, 28 Des 2026). Semua fungsi yang melahirkan kas keluar
+  terdaftar di `services/uang_keluar.py:PINTU` beserta aksi kontrolnya dan fungsi yang bertanya; penilainya tetap `dual_control`. Satu arti: yang mengeluarkan
+  uang bukan yang membuat atau mengesahkan dokumennya. Uang tanpa dokumen (biaya kampanye, beli aset) di atas batas diarahkan ke tagihan; jurnal manual yang
+  mengurangi kas menjadi usulan. Cicilan satu dokumen dijumlah; dengan `kontrol.batas_dihitung = pemasok_hari` semua dokumen ke pemasok itu hari itu dijumlah
+  (`uang_keluar_hari`, tulisan tunggal; yang dibatalkan langsung tidak dihitung). Uang retur pelanggan ditanya lagi saat keluar (`periksa_uang_retur`). Kelebihan bayar tagihan menjadi uang muka hanya lewat aturan uang muka pemasok. Rekening pemasok atau gaji yang diganti
+  menulis tandanya di tulisan yang sama (`services/rekening_diganti.py`; pembandingnya rekening yang terakhir pernah berlaku), dikabarkan, dan ditandai di form bayar dan daftar transfer gaji.
+  Pemeriksa: `scripts/guardrails/verify_uang_keluar.py`. Uji: `tests_mem/test_GB_PP14_uang_keluar.py`, `finance/payments/__tests__/pp14Rekening.test.js`,
+  `scripts/uji_mati/orang_kedua.py` (MongoDB asli: dua orang bersamaan, mati di tiap tulisan, nominal dan orang acak).
+- **INV-SATU-FAKTUR-01 — satu faktur, satu surat jalan, satu perjalanan dicatat dan dibayar sekali** (PP-15, 29 Des 2026). Nomor faktur yang sama dari satu
+  pihak DITOLAK di tagihan maupun biaya masuk (`isi_tagihan.tolak_nomor_ganda`; dua orang bersamaan di dua tempat dinilai bergantian, `_simpan_sekali`).
+  Yang hanya MUNGKIN sama DITANYA (`services/mungkin_kembar.py`, 409 `MUNGKIN_KEMBAR`): tagihan tanpa nomor dengan nilai sama, draf bulanan yang bulannya sudah
+  bertagihan, aset bernama dan bernilai sama, ongkir yang sudah dicatat, dan surat jalan pemasok atau mitra dari pintu mana pun. Layarnya bertanya di satu tempat
+  (`frontend/src/services/tanyaKembar.js`), lalu permintaan yang sama dikirim lagi dengan kepala `X-Tetap-Catat`. Dua orang bersamaan dinilai bergantian per nilai,
+  jadi yang kedua juga ditanya. Mutasi bank yang dicatat sebagai tagihan baru menyebut dulu tagihan terbuka pemasok itu yang sisanya sama (409 `MUNGKIN_PEMBAYARAN`). Satu faktur ekspedisi boleh menagih beberapa
+  catatan ongkir (`ongkir_ids`), nilainya selalu sama dengan jumlahnya. Ongkir retur yang dibayar dari kas punya satu kas per jurnal (`kas_ongkir_retur`).
+  Pemeriksa: `scripts/guardrails/verify_satu_faktur.py`. Uji: `tests_mem/test_GB_PP15_satu_faktur.py`, `test_GB_PP14_tinjau.py`, `purchasing/__tests__/pp15SatuFaktur.test.js`.
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.

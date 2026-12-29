@@ -438,6 +438,11 @@ async def _putuskan(order: Dict[str, Any], approval_id: str, payload: SoApproval
             pengaju=[entry.get("requested_by_id") or pra_doc.get("requested_by_id") or "",
                      pra_doc.get("requested_by") or ""],
             tindakan="approve" if decision == "approve" else "reject")   # G1-A (09-CC-04)
+    if entry.get("type") not in ("kredit", "special_price"):   # PP-14 (PG-027) — persetujuan nilai: aturan yang sama dengan tombol Setujui di pesanan
+        from services import dual_control
+        await dual_control.tolak_bila_pelaku_sama(
+            "nilai_pesanan", order, actor, order.get("entity_id", ""), nominal=float(order.get("grand_total") or 0),
+            pengaju=[order.get("created_by_id"), order.get("created_by")], tindakan="approve" if decision == "approve" else "reject")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO atas entri approval INI: dua penyetuju yang
     # menekan bersamaan tidak boleh sama-sama menulis harga/kredit + memutuskan entri.
     from services import atomic_claim as _saga

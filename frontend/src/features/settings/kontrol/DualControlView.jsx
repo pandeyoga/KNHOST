@@ -37,6 +37,8 @@ import { formatCurrency } from "../../../utils/formatters";
 import { openConfig } from "../config/configDeepLink";   // G5-C R1 — batas per lokasi di kartu pengaturannya
 
 export const SEMUA_PT = "all";
+/** PP-14 — dokumen yang dipecah kecil-kecil supaya tidak lewat batas. */
+const OPSI_HITUNG = [{ value: "dokumen", label: "Per dokumen" }, { value: "pemasok_hari", label: "Per pemasok per hari" }];
 const OPSI_ORANG = [{ value: "1", label: "Cukup satu orang" }, { value: "2", label: "Selalu dua orang" }];
 
 /** Label sumber nilai — tanpa istilah teknis (L1). */
@@ -79,6 +81,10 @@ export function itemsPerubahan(data, draft, layer, reason) {
   if (draft.satu_pemegang_boleh_sendiri !== undefined
     && draft.satu_pemegang_boleh_sendiri !== !!data?.satu_pemegang_boleh_sendiri) {
     push("kontrol.satu_pemegang_boleh_sendiri", draft.satu_pemegang_boleh_sendiri, data?.satu_pemegang_boleh_sendiri);
+  }
+  if (draft.batas_dihitung !== undefined && draft.batas_dihitung !== data?.batas_dihitung) push("kontrol.batas_dihitung", draft.batas_dihitung, data?.batas_dihitung);
+  if (draft.pengubah_po_dihitung !== undefined && draft.pengubah_po_dihitung !== !!data?.pengubah_po_dihitung) {
+    push("kontrol.pengubah_po_dihitung", draft.pengubah_po_dihitung, data?.pengubah_po_dihitung);
   }
   if (draft.admin_tetap_dua_orang !== undefined) {
     const a = [...draft.admin_tetap_dua_orang].sort().join("|");
@@ -282,6 +288,36 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
               </section>
             );
           })}
+
+          {data.batas_dihitung ? (
+            <section className="cfg-section" data-testid="dual-hitung">
+              <h4 className="cfg-section-title">Cara batas dan pengaju dihitung</h4>
+              <div className="cfg-rows">
+                <div className="cfg-row">
+                  <span className="cfg-row-name">
+                    <span className="cfg-row-title">Batas nominal dihitung</span>
+                    <HelpTip text={"Per dokumen: tiap dokumen dibandingkan sendiri ke batasnya. Per pemasok per hari: nilai semua dokumen ke pemasok "
+                      + "yang sama hari itu dijumlah dulu, jadi tiga kontrabon Rp 900.000 dengan batas Rp 1.000.000 butuh orang kedua mulai yang kedua. "
+                      + "Berlaku untuk kontrabon, bayar hutang, tagihan biaya, dan persetujuan PO."}
+                      testId="dual-hitung-help" label="Tentang cara batas dihitung" />
+                  </span>
+                  <span className="w-full shrink-0 sm:w-56">
+                    <KNSelect value={draft.batas_dihitung ?? data.batas_dihitung} options={OPSI_HITUNG} disabled={!canEdit || busy} aria-label="Batas nominal dihitung"
+                      onValueChange={(v) => { setOk(""); setDraft((d) => ({ ...d, batas_dihitung: v })); }} className="field cfg-select-sm" data-testid="dual-batas-dihitung" />
+                  </span>
+                </div>
+                <div className="cfg-row">
+                  <span className="cfg-row-name">
+                    <label className="cfg-row-title" htmlFor="dual-pengubah-po">Pengubah PO tidak menyetujui perubahannya sendiri</label>
+                    <HelpTip text={"Bila dicentang, orang yang mengubah harga, jumlah, atau pemasok PO dihitung sebagai pengaju, sama dengan pembuatnya."}
+                      testId="dual-pengubah-po-help" label="Tentang pengubah PO" />
+                  </span>
+                  <input type="checkbox" id="dual-pengubah-po" checked={draft.pengubah_po_dihitung ?? !!data.pengubah_po_dihitung} disabled={!canEdit || busy}
+                    data-testid="dual-pengubah-po" onChange={(e) => { setOk(""); setDraft((d) => ({ ...d, pengubah_po_dihitung: e.target.checked })); }} />
+                </div>
+              </div>
+            </section>
+          ) : null}
 
           <section className="cfg-section" data-testid="dual-admin">
             <h4 className="cfg-section-title">Memutuskan dokumen sendiri</h4>

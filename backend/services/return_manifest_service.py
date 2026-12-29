@@ -383,9 +383,9 @@ async def receive(manifest_id: str, codes: List[str], warehouse_id: str, actor: 
 
 
 async def set_cost(manifest_id: str, amount: float, vat_amount: float, pay_account_code: str, actor: Dict[str, Any],
-                   *, sekarang: Optional[str] = None) -> Dict[str, Any]:
+                   *, pay_account_id: str = "", sekarang: Optional[str] = None) -> Dict[str, Any]:
     from services import return_manifest_cost as rmc
-    return await rmc.set_cost(manifest_id, amount, vat_amount, pay_account_code, actor, sekarang=sekarang)
+    return await rmc.set_cost(manifest_id, amount, vat_amount, pay_account_code, actor, pay_account_id=pay_account_id, sekarang=sekarang)
 
 
 async def mark_billed(return_id: str, entry_id: str, reference: str, actor: Dict[str, Any], *,

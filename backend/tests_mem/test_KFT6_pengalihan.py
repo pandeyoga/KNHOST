@@ -381,7 +381,9 @@ def test_U15_statik():
     # atau sudah dipasang di kode tetapi masih di daftar = merah.
     from config_catalog_kontrol import _BELUM_DIPASANG
     import config_registry as registry
-    tanpa = [a["aksi"] for a in KONTROL_AKSI if f'tolak_bila_pelaku_sama("{a["aksi"]}"' not in semua
+    # PP-14 — uang keluar dan kontrabon bertanya lewat satu pintu `uang_keluar.periksa("<aksi>", …)`, yang memanggil pembantu yang sama.
+    lewat_pintu = set(re.findall(r'(?:uang_keluar|_?uk)\.periksa\(\s*"(\w+)"', semua) + re.findall(r'await periksa\("(\w+)"', semua))
+    tanpa = [a["aksi"] for a in KONTROL_AKSI if f'tolak_bila_pelaku_sama("{a["aksi"]}"' not in semua and a["aksi"] not in lewat_pintu
              and f'"{a["aksi"]}"' not in matriks]
     assert tanpa == sorted(_BELUM_DIPASANG, key=[a["aksi"] for a in KONTROL_AKSI].index)
     for a in KONTROL_AKSI:

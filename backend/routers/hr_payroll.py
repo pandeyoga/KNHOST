@@ -106,7 +106,8 @@ async def get_payroll_run(request: Request, run_id: str):
     if not run:
         raise HTTPException(status_code=404, detail="Payroll run tidak ditemukan.")
     assert_entity_access(run, "hr_payroll_runs", ctx)
-    return run
+    from services.rekening_diganti import di_gaji
+    return {**run, "rekening_diganti": await di_gaji(run_id, run.get("entity_id") or "")}   # PP-14 (C42) — terlihat sebelum disahkan
 
 
 @router.post("/hr/payroll/runs/{run_id}/submit")

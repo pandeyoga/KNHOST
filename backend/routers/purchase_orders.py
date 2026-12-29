@@ -1,6 +1,6 @@
 """Purchase Orders router: simplified PO management for inbound receiving."""
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, HTTPException, Request
 from db import db
 from services import pintu_status
@@ -657,6 +657,20 @@ def _po_nominal(po: Dict[str, Any]) -> float:
         return 0.0
 
 
+async def _pengubah_dihitung(po: Dict[str, Any], actor: Dict[str, Any]) -> Tuple[List[str], str]:
+    """PP-14 (PG-845) — pengubah PO sejak isinya terakhir berlaku ikut dihitung pengaju, bila PT mengaturnya."""
+    from services import config_resolver
+    if not await config_resolver.value_of("kontrol.pengubah_po_dihitung", {"entity_id": po.get("entity_id") or ""}):
+        return [], ""
+    pengubah: List[str] = []
+    for a in reversed(po.get("amendments") or []):
+        pengubah.append(a.get("amended_by_id") or a.get("amended_by") or "")
+        if (a.get("snapshot_before") or {}).get("status_before") != "waiting_approval":
+            break   # sebelum perubahan ini PO-nya sudah berlaku
+    ikut = {str(actor.get("id") or ""), str(actor.get("name") or "")} & {x for x in pengubah if x}
+    return [x for x in pengubah if x], "Anda yang mengubah PO ini" if ikut and actor.get("id") != po.get("created_by_id") else ""
+
+
 @router.post("/purchase-orders/{po_id}/approve")
 async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     """Fase 1B — approve PO (role dinamis dari matriks). Setelah approve, PO
@@ -679,9 +693,10 @@ async def approve_purchase_order(po_id: str, request: Request) -> Dict[str, Any]
     from services import approval_matrix_service as _amx
     from services import dual_control as _dc
     is_admin = _amx.is_admin(actor)
+    pengubah, sebab = await _pengubah_dihitung(po, actor)
     await _dc.tolak_bila_pelaku_sama("setujui_po", {**po, "number": po.get("po_number")}, actor,
-                                     po.get("entity_id", ""), nominal=_po_nominal(po),
-                                     pengaju=[po.get("created_by_id")])
+                                     po.get("entity_id", ""), nominal=_po_nominal(po), sebab=sebab,
+                                     pengaju=[po.get("created_by_id"), *pengubah])
 
     # R6.3 — Budget Control: cek anggaran SEBELUM approval diproses (semua tingkat).
     # Komitmen PO ini sendiri dikecualikan agar tidak dihitung ganda.

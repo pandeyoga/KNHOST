@@ -44,6 +44,7 @@ import { askConfirm } from "../../../services/confirmService";
 import { entityShortById } from "../../../utils/entityLabel";
 import { ApPaymentPending, NEED_ACCOUNT_TEXT, NO_ACCOUNT_TEXT, accountLabel, useApPayment } from "../../purchasing/apPayment";
 import { TEKS_PILIH_PT } from "./ReceivePaymentModal";
+import RekeningTujuan from "./RekeningTujuan";
 import PotonganBayar from "./PotonganBayar";
 import { cekSatuPotongan, kalimatDilewati, kalimatPotongan, potonganDilewati, usulanPotongan } from "./potonganBayar";
 
@@ -310,6 +311,7 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
               <div><dt className="field-label">Sisa hutang</dt>
                 <dd className="whitespace-nowrap font-semibold tabular-nums" data-testid="pay-supplier-outstanding">{rpSen(sum.outstanding)}</dd></div>
             </dl>
+            <RekeningTujuan supplierId={doc.supplier_id} testId="pay-supplier-tujuan" />
             {type === "contra_bon" && sum.firstPayment && sum.deductions > 0 && (
               <p className="flex items-start gap-1 rounded-md bg-kn-action-soft px-2 py-1.5 text-fs-12" data-testid="pay-supplier-deduction-note">
                 <Info size={12} className="mt-0.5 shrink-0" aria-hidden="true" />

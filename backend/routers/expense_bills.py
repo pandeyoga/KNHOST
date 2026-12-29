@@ -4,7 +4,7 @@ Izin: `expense_bill.view` (rincian, isian form), `expense_bill.create` (draf), `
 sebelum diajukan). Lampiran, ajukan / setujui / tolak / batalkan ada di layanan yang sama dan juga dicabangkan dari rute umum
 `/vendor-bills/{id}/*` (tombol layar Tagihan dan Pusat Persetujuan).
 """
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Request
 
@@ -42,6 +42,14 @@ async def create_expense_bill(payload: ExpenseBillCreate, request: Request) -> D
     actor = await require_permission(request, "expense_bill", "create")
     ctx = await entity_ctx(request)
     return _hydrate(await ebs.buat(payload.model_dump(), actor, ebs.entitas_tulis(ctx)))
+
+
+@router.get("/expense-bills/ongkir-belum-dibayar")
+async def ongkir_belum_dibayar(vendor_id: str, request: Request) -> List[Dict[str, Any]]:
+    """PP-15 (PG-366) — catatan ongkir ekspedisi ini di PT aktif yang belum punya tagihan atau kas, untuk dicentang di formulirnya."""
+    await require_permission(request, "expense_bill", "create")
+    from services import ongkir_service
+    return await ongkir_service.belum_dibayar(ebs.entitas_tulis(await entity_ctx(request)), vendor_id)
 
 
 @router.get("/expense-bills/{bill_id}")

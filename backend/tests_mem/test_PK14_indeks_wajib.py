@@ -96,6 +96,8 @@ RQC9_INDEKS = 1
 GUDANG1_INDEKS = 1
 # PP-13 — satu pemakaian nota debit per niat bayar (`nota_debit_pemakaian`).
 PP13_INDEKS = 1
+# PP-14 — satu jumlah uang keluar per aksi, pemasok, dan hari (`uang_keluar_hari`).
+PP14_INDEKS = 1
 
 
 def _info_lengkap() -> dict:
@@ -161,6 +163,7 @@ def test_U12_pembanding_indeks():
     # RQC-T9 — + satu draf klaim aktif per (retur, jenis pihak, pihak): + RQC9_INDEKS.
     # GUDANG-1 — + satu isian harga pokok per kunci kirim: + GUDANG1_INDEKS.
     # PP-13 — + satu pemakaian nota debit per niat bayar: + PP13_INDEKS.
+    # PP-14 — + satu jumlah uang keluar per aksi, pemasok, dan hari: + PP14_INDEKS.
     assert len(indexes.REQUIRED_UNIQUE_INDEXES) == (9 + PK40_INDEKS + 1 + PMT1_INDEKS + CRT1_INDEKS + PK31_INDEKS
                                                     + PMT2_INDEKS + PK39_INDEKS + AGT3_INDEKS + KMT1_INDEKS
                                                     + PYT1_INDEKS + PYT2_INDEKS + CRT2_INDEKS + PMT4_INDEKS + PYT3_INDEKS
@@ -168,7 +171,7 @@ def test_U12_pembanding_indeks():
                                                     + LB4_INDEKS + F11_INDEKS + KB22_INDEKS + G5B_INDEKS
                                                     + G6A_INDEKS + PLG2_INDEKS + PLB5_INDEKS + PLB8_INDEKS
                                                     + GRG3_INDEKS + BSK1_INDEKS + BSK10_INDEKS
-                                                    + RQC4_INDEKS + RQC8_INDEKS + RQC9_INDEKS + GUDANG1_INDEKS + PP13_INDEKS)
+                                                    + RQC4_INDEKS + RQC8_INDEKS + RQC9_INDEKS + GUDANG1_INDEKS + PP13_INDEKS + PP14_INDEKS)
 
 
 async def test_U13_mode_enforce_dan_warn(aplikasi, monkeypatch):

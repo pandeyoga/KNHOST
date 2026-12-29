@@ -399,6 +399,8 @@ async def settle(cid: str, payload: Dict[str, Any], actor: Dict[str, Any], *,
                                                                 await money.akun_kas_bank(payee, rek[payee])))
         except twin.TwinJournalError as exc:
             raise ChargeError(str(exc), 409) from exc
+        from services import uang_keluar   # PP-14 (PG-1160)
+        await uang_keluar.periksa_antar_pt(actor, pembayar=payer, nominal=amount, pembuat=[doc.get("created_by")], dok=doc, sebab="Anda yang menerbitkan tagihannya")
         niat = {"seq": seq, "amount": amount, "date": tgl, "account_id_from": rek[payer], "account_id_to": rek[payee],
                 "note": str(payload.get("note") or "").strip()[:300], "by": actor.get("name", ""),
                 "by_id": actor.get("id", ""), "at": now_iso()}

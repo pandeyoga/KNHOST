@@ -32,7 +32,8 @@ async def pt(aplikasi, db, kepala_admin, klien):
 
 
 async def _tagihan_posting(klien, pt):
-    r = await klien.post("/api/expense-bills", headers=pt["h"], json={
+    # PP-15 — mobil yang sama dicatat di beberapa uji: pertanyaan "mungkin sudah dicatat" dijawab tetap.
+    r = await klien.post("/api/expense-bills", headers={**pt["h"], "X-Tetap-Catat": "1"}, json={
         "vendor_id": pt["vid"], "bill_date": TGL, "tax_mode": "non_ppn", "lines": [ASET]})
     assert r.status_code == 200, r.text
     bid = r.json()["id"]

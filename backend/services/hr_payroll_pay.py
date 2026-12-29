@@ -156,6 +156,9 @@ async def transfer_list(run: Dict[str, Any], items: Optional[List[Dict[str, Any]
     total = _r(sum(it["amount"] for it in items))
     if _sen(total) != _sen((run.get("totals") or {}).get("net")):
         raise PayrollConflict(PESAN_TIDAK_SAMA)
+    from services.rekening_diganti import di_gaji
+    baru = {x["employee_id"]: x for x in await di_gaji(run["id"], run.get("entity_id") or "")}   # PP-14 (C42)
+    items = [{**it, "rekening_diganti": baru.get(it["employee_id"])} for it in items]
     acc = None
     if run.get("pay_account_id"):
         doc = await db.bank_accounts.find_one({"id": run["pay_account_id"]}, {"_id": 0})
@@ -175,6 +178,17 @@ async def _nama_pt(entity_id: str) -> str:
 
 def _angka(v: float):
     return int(v) if float(v).is_integer() else v
+
+
+def _ket_rekening(it: Dict[str, Any]) -> str:
+    """Keterangan baris yang rekeningnya baru diganti: nomor di baris itu yang lama, atau sudah yang baru."""
+    from services.book_date import tanggal_buku, tanggal_panjang
+    t = it.get("rekening_diganti")
+    if not t:
+        return ""
+    tgl = tanggal_panjang(tanggal_buku(t["at"]))
+    return (f"REKENING LAMA. Diganti {tgl} menjadi {t['kini'] or 'kosong'}; pastikan ke orangnya sebelum ditransfer" if t["slip_lama"] else
+            f"Rekening baru diganti {tgl} (dulu {t['dulu']}); pastikan ke orangnya sebelum ditransfer")
 
 
 async def transfer_xlsx(run: Dict[str, Any]) -> Tuple[bytes, str, Dict[str, Any]]:
@@ -198,12 +212,13 @@ async def transfer_xlsx(run: Dict[str, Any]) -> Tuple[bytes, str, Dict[str, Any]
         ws.append([label, isi])
         ws.cell(row=ws.max_row, column=1).font = Font(bold=True)
     ws.append([])
-    ws.append(["No.", "Nama penerima", "Bank", "Nomor rekening", "Nominal", "Berita"])
+    ditandai = [it for it in data["items"] if it.get("rekening_diganti")]   # PP-14 — tanpa yang diganti, bentuk berkasnya tetap
+    ws.append(["No.", "Nama penerima", "Bank", "Nomor rekening", "Nominal", "Berita", *(["Keterangan"] if ditandai else [])])
     for c in ws[ws.max_row]:
         c.font = Font(bold=True)
     for it in data["items"]:
         ws.append([it["no"], it["account_holder"] or it["employee_name"], it["bank_name"] or "Tunai",
-                   it["account_number"] or "Tanpa rekening — bayar tunai", _angka(it["amount"]), berita])
+                   it["account_number"] or "Tanpa rekening — bayar tunai", _angka(it["amount"]), berita, *([_ket_rekening(it)] if ditandai else [])])
         ws.cell(row=ws.max_row, column=5).number_format = "#,##0.00"
     ws.append([None, "Total", None, None, _angka(data["total"]), None])
     for c in ws[ws.max_row]:

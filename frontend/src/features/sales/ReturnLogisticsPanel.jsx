@@ -24,7 +24,7 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
       const cur = Object.fromEntries(((r.data.logistics_costs || {}).costs || []).map((c) => [c.type, c]));
       setF(Object.fromEntries(Object.keys(r.data.types).map((t) => [t, {
         mode: cur[t]?.mode || "third_party", bearer: cur[t]?.bearer || "company", amount: cur[t]?.amount ?? "",
-        vat_amount: cur[t]?.vat_amount || "", pay_account_code: cur[t]?.pay_account_code || "",
+        vat_amount: cur[t]?.vat_amount || "", pay_account_code: cur[t]?.pay_account_code || "", pay_account_id: cur[t]?.pay_account_id || "",
         charged_entity_id: cur[t]?.charged_entity_id || r.data.default_entity_id, note: cur[t]?.note || "",
         journal_entry_number: cur[t]?.journal_entry_number || "", filled: !!cur[t] }])));
     }).catch((e) => setMsg(apiErrorText(e)));
@@ -38,7 +38,7 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
     setMsg("");
     const costs = Object.entries(f).filter(([, v]) => v.filled || v.mode === "pickup" || v.amount !== "")
       .map(([type, v]) => ({ type, mode: v.mode, bearer: v.bearer, amount: Number(v.amount) || 0, vat_amount: Number(v.vat_amount) || 0,
-        pay_account_code: v.pay_account_code, charged_entity_id: v.charged_entity_id, note: v.note }));
+        pay_account_code: v.pay_account_code, pay_account_id: v.pay_account_id || "", charged_entity_id: v.charged_entity_id, note: v.note }));
     try {
       const r = await axios.put(`${API}/sales-returns/${ret.id}/logistics`, { costs });
       const je = Object.fromEntries(r.data.costs.map((c) => [c.type, c.journal_entry_number]));
@@ -58,7 +58,7 @@ export default function ReturnLogisticsPanel({ ret, onChanged }) {
     <Panel icon={Truck} title="Ongkir retur" testId="return-logistics-panel"
       right={lc.costs?.length > 0 && <span className="text-fs-13 tabular-nums text-kn-text-2" data-testid="logistics-totals">pelanggan {formatCurrency(lc.customer_total)}, perusahaan {formatCurrency(lc.company_total)}</span>}>
       <div className="space-y-3 text-fs-13">
-      <p className="text-kn-text-2">{qc2 ? "Ongkir retur ini dicatat di kiriman ke Rancamalang (menu Kiriman Retur)." : "Dicatat saat awal pengiriman. Ongkir yang kita tanggung langsung dijurnal, akun pembayarannya dipilih Finance. Ongkir armada kita yang dibayar pelanggan ditagih terpisah."}</p>
+      <p className="text-kn-text-2">{qc2 ? "Ongkir retur ini dicatat di kiriman ke Rancamalang (menu Kiriman Retur)." : "Dicatat saat awal pengiriman. Ongkir yang kita tanggung langsung dijurnal dan kasnya langsung keluar dari rekening yang dipilih. Ongkir armada kita yang dibayar pelanggan ditagih terpisah."}</p>
       {lc.dibatalkan && <p className="notice-bar" data-testid="logistics-dibatalkan">Ongkir retur ini sudah dibatalkan: {lc.dibatalkan.alasan}</p>}
       {lc.tinjau && (
         <div className="notice-bar warning flex flex-wrap items-center justify-between gap-2" data-testid="logistics-tinjau"><span>{lc.tinjau}</span>

@@ -190,6 +190,12 @@ async def terapkan(pid: str) -> None:
     await db[COLL].update_one({"id": pid, "status": "dipesan"}, {"$set": {"status": "diterapkan", "diterapkan_at": now_iso(), "updated_at": now_iso()}})
 
 
+async def periksa_bulan_potong(entity_id: str, tanggal: str = "") -> None:
+    """PP-13 — memotong nota debit dicatat pada tanggal bayarnya; bulannya ditutup dijawab sama dengan menariknya, juga tanpa kas dan tanpa jurnal."""
+    from services.book_date import periksa_periode_dokumen_409
+    await periksa_periode_dokumen_409(entity_id, tanggal or now_iso(), jenis="pemotongan nota debit")
+
+
 async def periksa_bulan_tarik(entity_id: str, tanggal: str = "", uang_muka: bool = False) -> None:
     """PP-13 — menarik potongan dicatat pada `tanggal` (kosong = hari ini). Bulannya sudah ditutup → 409 dengan kalimat yang sama, dari tagihan
     maupun kontrabon, juga untuk nota debit yang tidak berjurnal: hutang dan notanya berubah di bulan itu."""

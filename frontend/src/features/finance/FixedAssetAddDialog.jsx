@@ -164,8 +164,12 @@ export function AddAssetDialog({ meta, entities = [], selectedEntity, busy, erro
             ))}
           </fieldset>
           {isKas && (
-            <CashAccountField entityId={entityId} value={form.account_id} onChange={(v) => set("account_id", v)}
-              onState={setAccState} testId="asset-cash-account" />
+            <>
+              <CashAccountField entityId={entityId} value={form.account_id} onChange={(v) => set("account_id", v)}
+                onState={setAccState} testId="asset-cash-account" />
+              <p className="text-fs-12 text-kn-text-2" data-testid="asset-lewat-tagihan">Ada faktur atau PPN? Batalkan, lalu catat lewat Hutang › Tagihan Biaya dengan
+                baris aset, supaya pemasok, nomor faktur, dan PPN-nya tercatat dan PPN tidak ikut disusutkan.</p>
+            </>
           )}
 
           <MethodFields form={form} set={set} cat={cat} methods={meta?.methods} />

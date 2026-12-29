@@ -33,13 +33,14 @@ import { usePaymentMethods } from "../../../config/paymentMethods";
 import { askConfirm } from "../../../services/confirmService";
 import { NO_ACCOUNT_TEXT, accountLabel, useApPayment } from "../../purchasing/apPayment";
 import { rpSen } from "../payments/PaySupplierModal";
+import RekeningTujuan from "../payments/RekeningTujuan";
 import { kalimatDilewati } from "../payments/potonganBayar";
 import { bayarBanyakConfirmText, bayarBerurutan, cekBayarBanyak, rencanaPotonganBanyak, ringkasHasil, teksPotonganBanyak,
   useBatchKeys } from "./apPartyApi";
 
 export const TEKS_PRATINJAU_GAGAL = "Pratinjau uang muka pemasok belum termuat — tutup lalu buka lagi sebelum membayar.";
 
-export default function PayManyBillsModal({ supplierName, entityId, ptName, bills, allPt = false, onClose, onDone }) {
+export default function PayManyBillsModal({ supplierId = "", supplierName, entityId, ptName, bills, allPt = false, onClose, onDone }) {
   const [amounts, setAmounts] = useState(() => Object.fromEntries((bills || []).map((b) => [b.bill_id,
     String(Math.round(Number(b.outstanding || 0) * 100) / 100)])));
   const diketik = useRef({});   // tagihan yang nominalnya sudah diisi orang
@@ -176,6 +177,7 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
         )}
         {!selesai && (
           <>
+            <RekeningTujuan supplierId={supplierId} testId="pay-many-tujuan" />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="field-label">Rekening sumber</label>
