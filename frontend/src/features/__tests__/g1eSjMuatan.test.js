@@ -112,17 +112,16 @@ test("(c) sopir melihat nomor SJ unik; manifest dicetak sebagai dokumen resmi", 
   expect(q("logistics-manifest-print")).toBeNull();            // dulu cetak layar peramban (window.print)
 });
 
-test("(a) Perjalanan Pesanan: satu baris per nomor SJ dengan Pengiriman ke-n", async () => {
+test("(a) Perjalanan Pesanan: satu baris per nomor SJ dengan Pengiriman ke-n", async () => {      // C6 — dari posisi pesanannya, sama dengan rincian pesanan
+  const x = (roll, qty) => ({ roll, jumlah: [{ qty, unit: "yard" }] });
   mockGet.mockImplementation(() => Promise.resolve({ data: { steps: [], progress: { percent: 50 }, fulfillment: {},
-    warehouse_tasks: [], logistics: [], receipts: [], tax_invoices: [], shipments: [
-      { id: "shp_a1", shipment_no: "KSC/SJ-00101", seq: 1, product_name: "Kain Satin + 1 barang lain",
-        qty: null, unit: "", qty_text: "300 yard + 20 kg", qty_rolls: 3 },
-      { id: "shp_b1", shipment_no: "KSC/SJ-00102", seq: 2, product_name: "Kain Satin", qty: 200, unit: "yard",
-        qty_text: "200 yard", qty_rolls: 2, is_partial: true }] } }));
+    warehouse_tasks: [], logistics: [], receipts: [], tax_invoices: [], shipments: [], posisi: { order_id: "so1", dipesan: x(6, 600), terkirim: x(5, 500), belum_terkirim: x(1, 100), barang: [],
+      bagian: [{ kunci: "jalan", label: "Di jalan", ...x(5, 500) }, { kunci: "gudang", label: "Disiapkan gudang", ...x(1, 100) }], kiriman: [
+      { id: "shp_a1", shipment_no: "KSC/SJ-00101", ke: 1, roll: 3, qty_text: "300 yard + 20 kg", kunci: "diterima", label: "Sudah diterima", barang: [{ product_name: "Kain Satin", roll: 2, qty: 300, unit: "yard" }, { product_name: "Rib", roll: 1, qty: 20, unit: "kg" }] },
+      { id: "shp_b1", shipment_no: "KSC/SJ-00102", ke: 2, roll: null, qty_text: "200 yard", kunci: "jalan", label: "Di jalan", barang: [{ product_name: "Kain Satin", roll: null, qty: 200, unit: "yard" }] }] } } }));
   await mount(<OrderJourneyPanel orderId="so1" orderNumber="KSC/SO-1" />);
-  const blok = teks(q("journey-shipments"));
-  expect(blok).toContain("KSC/SJ-00101 · Pengiriman ke-1");
-  expect(blok).toContain("Kain Satin + 1 barang lain · 300 yard + 20 kg · 3 roll");
-  expect(blok).toContain("KSC/SJ-00102 · Pengiriman ke-2");
-  expect(blok).toContain("200 yard · 2 roll · kiriman sebagian");
+  expect(teks(q("journey-shipments-1"))).toContain("Pengiriman ke-1: 3 roll"); expect(teks(q("journey-shipments-1"))).toContain("KSC/SJ-00101"); expect(teks(q("journey-shipments-1"))).toContain("Kain Satin 2 roll, Rib 1 roll");
+  expect(teks(q("journey-shipments-2"))).toContain("Pengiriman ke-2: 200 yard"); expect(teks(q("journey-shipments-2"))).toContain("Di jalan");
+  expect(teks(q("journey-posisi-isi-terkirim"))).toContain("5 roll"); expect(teks(q("journey-posisi-isi-sisa"))).toContain("1 roll");
+  expect(q("journey-tasks")).toBeNull();      // hitungan tugas gudang yang lama tidak tampil lagi
 });

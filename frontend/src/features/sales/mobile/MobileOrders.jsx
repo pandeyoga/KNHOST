@@ -34,6 +34,7 @@ import { kabarQcPesanan } from "../../../components/QcStatusBadge";
 import { bisaDiretur, hasPartialBackorder, isBackorderSo, isClosedSo, namaKekurangan, visibleSubs } from "../../orders/soStatusView";
 import { can } from "../../../config/roles";
 import KirimanPesanan, { bisaAturKiriman } from "../../orders/kiriman/KirimanPesanan";   // G4-A — status tiap kiriman
+import { TandaKirim, bertandaKirim } from "../../orders/kiriman/PosisiPesanan";
 import QcPesanan from "../../orders/qc/QcPesanan";   // GQ-1 — QC yang diminta sales
 import { KEADAAN } from "../../../utils/keepPending";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
@@ -137,12 +138,14 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                       {hasPartialBackorder(o) && <span className="text-kn-warning-text" data-testid={`mobile-order-partial-stock-chip-${o.id}`}>{namaKekurangan(o)}</span>}
                       {kabarQcPesanan(o) && <span className={kabarQcPesanan(o).kelas} data-testid={`mobile-order-qc-${o.id}`}>{kabarQcPesanan(o).teks}</span>}
                     </span>
-                    <SubStatusChips order={o} subs={visibleSubs(o)} testIdPrefix={`mobile-order-sub-${o.id}`} className="mt-0.5" />
+                    <SubStatusChips order={o} subs={visibleSubs(o).filter((k) => k !== "sebagian_dikirim" || !bertandaKirim(o.posisi))} testIdPrefix={`mobile-order-sub-${o.id}`} className="mt-0.5" />
+                    {bertandaKirim(o.posisi) && <span className="mt-1 block text-fs-14"><TandaKirim posisi={o.posisi} testId={`mobile-order-kirim-${o.id}`} /></span>}
                   </span>
                   <ChevronDown size={18} aria-hidden="true" className={`mt-1 shrink-0 text-kn-text-2 ${isOpen ? "rotate-180" : ""}`} />
                 </button>
                 {isOpen && (
                   <div data-testid={`mobile-order-detail-${o.id}`} className="pb-4">
+                    <div className="mb-3 empty:hidden"><KirimanPesanan order={o} bolehUbah={bisaAturKiriman(user?.permissions, can, o)} onChanged={onRefresh} testId={`mobile-order-kiriman-${o.id}`} /></div>
                     {(o.items || []).map((it, i) => (
                       <div key={i} className="flex items-center justify-between py-1 text-fs-14">
                         {/* G2-33 — qty berformat id-ID + satuan (dulu "× 24.78"). */}
@@ -158,7 +161,6 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                       ? <p className="mt-1.5 text-fs-14 text-kn-text-2" data-testid={`mobile-order-pickup-${o.id}`}>Diambil di {tempatPesanan(o).lokasi || "gudang"}{o.pickup_date ? ` · ${o.pickup_date}` : ""}</p>
                       : o.shipping_address && !((o.rencana_kirim || []).length > 1) && <p className="mt-1.5 text-fs-14 text-kn-text-2">{teksAlamat(o.shipping_address) ? `Kirim ke: ${[o.shipping_address.recipient_name, teksAlamat(o.shipping_address)].filter(Boolean).join(" · ")}` : "Alamat kirim belum diisi"}</p>}
                     {tempatPesanan(o).kota && <p className="text-fs-14 text-kn-text-2" data-testid={`mobile-order-city-${o.id}`}>Lokasi: {tempatPesanan(o).kota}</p>}
-                    <div className="mt-2"><KirimanPesanan order={o} bolehUbah={bisaAturKiriman(user?.permissions, can, o)} onChanged={onRefresh} testId={`mobile-order-kiriman-${o.id}`} /></div>
                     <div className="mt-2 empty:hidden"><QcPesanan order={o} onChanged={onRefresh} testId={`mobile-order-qc-kartu-${o.id}`} /></div>
                     {o.payment_term_name && <p className="text-fs-14 text-kn-text-2">Termin: {o.payment_term_name}</p>}
                     <div className="mt-2 empty:hidden"><CatatanDilepas order={o} /></div>

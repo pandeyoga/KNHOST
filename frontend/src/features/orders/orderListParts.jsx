@@ -15,6 +15,7 @@ import { formatQtyByUnit } from "../../utils/qtyByUnit";
 import { labelAlasan, subStatusLabel } from "../../utils/soStatus";
 import { sumRolls } from "../../utils/qtyDualCsv";
 import { hasPartialBackorder, isBackorderSo, visibleSubs } from "./soStatusView";
+import { TandaKirim, bertandaKirim } from "./kiriman/PosisiPesanan";
 
 /** Tahap = tab status. `statuses` = status server di tahap itu (multi-status dikirim berkoma). */
 export const ORDER_STAGES = [
@@ -103,12 +104,13 @@ export function orderColumns({ semuaPt = false } = {}) {
       return (
         <span title={[...alasan.map((k) => labelAlasan(order, k)), sebagian && subStatusLabel("sebagian_menunggu_stok"), qc?.teks].filter(Boolean).join(" · ") || undefined}>
           <StagePill order={order} testId={`order-status-${order.id}`} />
+          <TandaKirim singkat posisi={order.posisi} testId={`order-kirim-${order.id}`} />
           {/* Yang menahan pesanan disebut dulu: kolomnya satu baris, jadi keterangan biasa yang terpotong bila tidak muat. */}
           {qc && <span data-testid={`order-qc-${order.id}`} className={`ml-1.5 text-fs-12 ${qc.kelas}`}>{qc.singkat}</span>}
           {sebagian && <span data-testid={`order-partial-stock-chip-${order.id}`} className="ml-1.5 text-fs-12 text-kn-warning-text">{subStatusLabel("sebagian_menunggu_stok")}</span>}
           {/* R5 — "Pending (menunggu barang)" hanya untuk status Menunggu stok. */}
           <span data-testid={isBackorderSo(order) ? `order-backorder-chip-${order.id}` : undefined}>
-            <SubStatusChips order={order} subs={alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
+            <SubStatusChips order={order} subs={bertandaKirim(order.posisi) ? alasan.filter((k) => k !== "sebagian_dikirim") : alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
           </span>
         </span>
       );
