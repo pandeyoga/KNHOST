@@ -7,7 +7,7 @@
  * Di HP pindaian dan Bawa masuk antrean bila sinyal hilang. Dokumen bawa harus sampai di server sebelum barangnya lewat gerbang, jadi yang masih
  * di antrean dikabarkan dengan jelas.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
@@ -60,7 +60,8 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
   });
   // Tombol Ambil di barisnya: sama dengan memindai. Boleh ditekan berturut-turut, yang mati hanya baris yang sedang dicatat.
   const [dicatat, setDicatat] = useState([]);
-  const ambil = async (r) => { setDicatat((x) => [...x, r.roll_id]); await pindai.terima(r.roll_no); setDicatat((x) => x.filter((i) => i !== r.roll_id)); };
+  const ambil = async (r) => { setDicatat((x) => [...x, r.roll_id]); if (!(await pindai.terima(r.roll_no))) setDicatat((x) => x.filter((i) => i !== r.roll_id)); };
+  useEffect(() => { setDicatat((x) => (x.length ? x.filter((i) => rolls.some((r) => r.roll_id === i && r.keadaan === "belum_diambil")) : x)); }, [d]);   // eslint-disable-line react-hooks/exhaustive-deps
   const tujuan = gudangDekat(d?.jalur?.transit_nama, d?.gudang) || "Transit";
   const bawa = async () => {
     const n = siap.length;
