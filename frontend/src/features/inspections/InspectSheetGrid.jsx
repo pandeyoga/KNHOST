@@ -238,7 +238,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
               return (
                 <tr key={ln.id} data-testid={`ins-sheet-row-${ln.id}`} className={r.dirty ? "bg-kn-warning-soft" : ""}>
                   <td className={`${cell} whitespace-nowrap font-semibold`}>{ln.roll_no}{ikut(r) && <span className="block font-normal text-kn-text-2" data-testid={`ins-sheet-ikut-${ln.id}`}>{ikut(r)}</span>}</td>
-                  <td className={`${cell} min-w-[140px] text-left`} data-testid={`ins-sheet-barang-${ln.id}`}>{barang(ln).article}<span className="block text-kn-text-2">{barang(ln).sku}</span></td>
+                  <td className={`${cell} min-w-[140px] !text-left`} data-testid={`ins-sheet-barang-${ln.id}`}>{barang(ln).article}<span className="block text-kn-text-2">{barang(ln).sku}</span></td>
                   <td className={cell} data-testid={`ins-sheet-warna-${ln.id}`}>{barang(ln).color || "—"}</td>
                   <td className={cell} data-testid={`ins-sheet-warna-pemasok-${ln.id}`}>{barang(ln).supplier_color || "—"}</td>
                   <td className={`${cell} whitespace-nowrap tabular-nums`} data-testid={`ins-sheet-stok-${ln.id}`}>{stok(barang(ln))}</td>

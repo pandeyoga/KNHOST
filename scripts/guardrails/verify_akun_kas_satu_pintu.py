@@ -54,7 +54,7 @@ PENGECUALIAN: Dict[str, str] = {
     # katalog pemetaan
     "services/gl_mapping_registry.py:<modul>": "katalog Pemetaan Akun: kode bawaan kebutuhan (`kas_bank.*`, ongkir)",
     "services/report_basis.py:kode_kas": "pembaca: kumpulan akun kas laporan (`known_codes` kunci `kas_bank.*`)",
-    "services/ar_aging_service.py:recognized_by_order": "pembaca: piutang lahir per pesanan (Dr kas jual tunai lama)",
+    "services/ar_aging_service.py:_kode_tercatat": "pembaca: piutang lahir per pesanan (Dr kas jual tunai lama)",
     # pembaca & pemilih
     "services/gl_service.py:order_revenue_recognized": "pembaca: Σ Dr kas besar jurnal penjualan tunai (piutang lahir)",
     "services/cash_flow_service.py:<modul>": "`CASH_CODES` — pembaca saldo kas (Arus Kas), bukan baris jurnal",
