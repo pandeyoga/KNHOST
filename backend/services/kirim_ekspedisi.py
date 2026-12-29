@@ -14,13 +14,13 @@ Keduanya menulis satu dokumen per surat jalan. Diminta banyak sekaligus, yang bi
 from __future__ import annotations
 
 import logging
-import re
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from core_utils import now_iso
 from db import db
+from services import ekspedisi_service
 from services import rencana_kirim as rk
 from services.book_date import tanggal_buku, tanggal_panjang
 
@@ -123,12 +123,6 @@ async def sampai(ids: List[str], actor: Dict[str, Any], *, tanggal: str = "", pe
 
 
 # ── membaca ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def lama_hari(perkiraan: Any) -> Optional[int]:
-    """Hari terlama dari perkiraan layanan yang ditulis bebas: "2 sampai 3 hari" → 3; tanpa angka → None."""
-    angka = [int(x) for x in re.findall(r"\d+", str(perkiraan or ""))]
-    return max(angka) if angka else None
-
-
 def batas() -> Dict[str, Callable]:
     """Lamanya menunggu sebelum diingatkan, per PT."""
     from services import reminder_policy as rp
@@ -148,7 +142,7 @@ async def _isi(cakupan: Dict[str, Any]) -> List[Dict[str, Any]]:
                                {"_id": 0, "photos": 0, "timeline": 0, "positions": 0}).sort([("departed_at", 1), ("number", 1)]).to_list(None)
     ongkir = await per_pengiriman([d["id"] for d in rows])
     pesanan = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": list({d.get("order_id") or "" for d in rows})}}, {"_id": 0, "id": 1, "rencana_kirim": 1})}
-    layanan = {(e["id"], x.get("nama")): lama_hari(x.get("perkiraan_hari")) async for e in db.ekspedisi.find({}, {"_id": 0, "id": 1, "layanan": 1}) for x in e.get("layanan") or []}
+    layanan = await ekspedisi_service.lama_layanan()
     nomor = {p["id"]: p["number"] async for p in db.perjalanan_kirim.find({"id": {"$in": [d.get("perjalanan_id") or "" for d in rows]}}, {"_id": 0, "id": 1, "number": 1})}
     tunggu, out = batas(), []
     for d in rows:
@@ -200,7 +194,7 @@ async def job_pengingat() -> Dict[str, Any]:
                            _kalimat(rows, "biaya", "Biaya kirim {n} surat jalan belum dicatat")) if x]
         try:
             dibuat += len(await rp.notify(PENGINGAT, pt or None, notif_type=PENGINGAT, ref=f"ekspedisi:{pt}:{tanggal_buku()}", title=f"{len(rows)} kiriman ekspedisi perlu dilengkapi",
-                                          body=" ".join(isi), severity="warning", link="logistics", dedupe_scope="ever"))
+                                          body=" ".join([*isi, "Buka Pengiriman, tab Pengiriman berjalan."]), severity="warning", link="logistics", dedupe_scope="ever"))
         except Exception as exc:  # noqa: BLE001 — satu PT gagal diberi tahu tidak menghentikan yang lain
             gagal += 1
             logger.warning("[kirim_ekspedisi] pengingat PT %s gagal: %s", pt, exc)

@@ -115,12 +115,12 @@ function BarisMuatan({ m, i, n, geser, hapus, onRoll, ekspedisi, onLayanan }) {
         {m.utuh && <p className="text-fs-12 text-kn-text-2">{m.gagal ? `${barangTeks(m.gagal.baris)} yang gagal` : "Barang yang gagal dikirim"} dibawa lagi dengan surat jalan yang sama.{m.gagal?.lain?.length > 0 && ` ${barangTeks(m.gagal.lain)} sisanya ikut dengan surat jalan baru.`}</p>}
         {!m.surat_lama && m.rolls.length > 1 && <Button jenis="teks" kecil className="!px-0" testId={`${t}-roll`} onClick={() => onRoll(m)}>{m.dipilih ? "Ubah roll" : "Kirim sebagian roll"}</Button>}
         {ekspedisi && ((ekspedisi.layanan || []).length > 0
-          ? <label className="mt-1 flex flex-wrap items-center gap-2"><span className="text-fs-12 text-kn-text-2">Layanan</span>
-            <KNSelect className="field min-w-[190px] flex-1" value={layananMuatan(m, ekspedisi.id)} onValueChange={onLayanan} options={[{ value: "", label: "Belum dipilih" }, ...pilihanLayanan(ekspedisi)]} data-testid={`${t}-layanan`} /></label> : null)}
+          ? <label className="mt-1 block"><span className="field-label">Layanan</span>
+            <KNSelect className="field" value={layananMuatan(m, ekspedisi.id)} onValueChange={onLayanan} options={[{ value: "", label: "Belum dipilih" }, ...pilihanLayanan(ekspedisi)]} data-testid={`${t}-layanan`} /></label> : null)}
         {ekspedisi && m.langsung && <p className="text-fs-12 text-kn-text-2">Ongkirnya dibayar penerima ke kurir.</p>}
       </div>
       <div className="flex shrink-0 gap-0.5">
-        {n > 1 && <><IconButton kecil icon={ArrowUp} label="Lebih dulu" disabled={i === 0} onClick={() => geser(i, -1)} /><IconButton kecil icon={ArrowDown} label="Belakangan" disabled={i === n - 1} onClick={() => geser(i, 1)} /></>}
+        {n > 1 && !ekspedisi && <><IconButton kecil icon={ArrowUp} label="Lebih dulu" disabled={i === 0} onClick={() => geser(i, -1)} /><IconButton kecil icon={ArrowDown} label="Belakangan" disabled={i === n - 1} onClick={() => geser(i, 1)} /></>}
         <IconButton kecil icon={Trash2} label={`Keluarkan ${m.order_number}`} onClick={() => hapus(m)} testId={`${t}-hapus`} />
       </div>
     </li>
@@ -154,7 +154,7 @@ export function IsianPengiriman({ s, rapat = false }) {
         </>)}
       </div>
       {muatan.length > 0 && <section aria-label="Kiriman yang dibawa" data-testid="perjalanan-muatan">
-        <h4 className="text-fs-14 font-semibold text-kn-text">{muatan.length} surat jalan{muatan.length > 1 ? ", urut sesuai rute" : ""}</h4>
+        <h4 className="text-fs-14 font-semibold text-kn-text">{muatan.length} surat jalan{muatan.length > 1 && f.mode !== "expedition" ? ", urut sesuai rute" : ""}</h4>
         <ol className="mt-1">{muatan.map((m, i) => <BarisMuatan key={m.kunci} m={m} i={i} n={muatan.length} geser={geser} onRoll={setRoll} ekspedisi={kurir} onLayanan={layanan(m)} hapus={(y) => setMuatan((x) => x.filter((z) => z.kunci !== y.kunci))} />)}</ol>
       </section>}
       {f.mode === "own_fleet" && titik.length > 0 && (

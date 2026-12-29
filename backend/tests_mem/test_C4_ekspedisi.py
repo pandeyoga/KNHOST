@@ -122,7 +122,7 @@ async def test_layanan_tiap_surat_jalan_ikut_pilihan_sales_dan_diganti_dengan_al
     assert [m["layanan"] for m in p["muatan"]] == ["Kilat", "Kilat"]
     assert "Reguler sedang penuh" in str([x async for x in db.notifications.find({"recipient_user": d["sales"]["id"]}, {"_id": 0, "body": 1})])
     p = await tekan(klien, d, p["id"])
-    assert [x["service_level"] for x in await antar(db, p["id"])] == ["Kilat", "Kilat"] and p["status_label"] == "Dibawa kurir"
+    assert [(x["service_level"], x["eta"]) for x in await antar(db, p["id"])] == [("Kilat", hari(1))] * 2 and p["status_label"] == "Dibawa kurir"
     # ekspedisinya diganti: layanan pilihan sales tidak berlaku lagi, dan alasannya wajib
     so3, k3 = await _siap(klien, db, d, "Ekspedisi Diganti")
     assert (await buat_pengiriman(klien, d, [muat(k3)], ekspedisi_id=d["lain"], **{**KURIR, "alasan": ""}, status=400))["code"] == "ALASAN_WAJIB"
@@ -215,10 +215,12 @@ async def test_pelanggan_bayar_langsung_tidak_dicatat_dan_tidak_ditagih(klien, d
     # nominal pada kiriman yang dibayar langsung ditolak
     bagi = [{"id": x["id"], "amount": 30000, "ditanggung": x["ditanggung"]} for x in r["baris"]]
     assert (await catat(klien, d, p, 90000, status=400, bagi=bagi))["detail"]["code"] == "ONGKIR_LANGSUNG"
+    assert p["ongkir"] == "belum"
     c, = await catat(klien, d, p, 90000, bagi=[{**b, "amount": 45000 if b["ditanggung"] != "pelanggan_langsung" else 0} for b in bagi])
     assert c["amount"] == 90000 and {x["order_id"]: x["amount"] for x in c["rincian"]} == {kita["id"]: 45000, talang["id"]: 45000}
     assert (c["ditanggung_kn"], c["ditanggung_pelanggan"]) == (45000, 45000)
     assert {x["id"] for x in await catat(klien, d, p, 90000)} == {c["id"]}, "dibagi server: isinya sama, tidak ada catatan kedua"
+    assert (await klien.get(f"/api/logistics/perjalanan/{p['id']}", headers=d["h_log"])).json()["ongkir"] == "tercatat"
     from services import ongkir_service
     biaya = await ongkir_service.per_pesanan([kita["id"], talang["id"], langsung["id"]])
     assert biaya == {kita["id"]: {"ongkir": 45000, "belum_ditagih": 0}, talang["id"]: {"ongkir": 45000, "belum_ditagih": 45000}}
@@ -233,7 +235,7 @@ async def test_pelanggan_bayar_langsung_tidak_dicatat_dan_tidak_ditagih(klien, d
 async def test_semua_dibayar_langsung_tidak_ada_yang_dicatat_kecuali_ternyata_kita_yang_membayar(klien, db, d):
     so, k = await _siap(klien, db, d, "Langsung Semua", ditanggung="pelanggan_langsung")
     p = await _diserahkan(klien, db, d, k)
-    assert (await catat(klien, d, p, 40000, status=409))["detail"]["code"] == "ONGKIR_LANGSUNG"
+    assert (await catat(klien, d, p, 40000, status=409))["detail"]["code"] == "ONGKIR_LANGSUNG" and p["ongkir"] == "langsung"
     assert await db.biaya_kirim.count_documents({"sumber.id": p["id"]}) == 0
     b, = (await klien.get(f"{OK}/rancang", headers=d["h_log"], params={"jenis": "perjalanan", "sumber_id": p["id"]})).json()["baris"]
     c, = await catat(klien, d, p, 40000, bagi=[{"id": b["id"], "amount": 40000, "ditanggung": "kn"}])      # tokonya menolak membayar, jadi kita yang bayar
@@ -252,6 +254,10 @@ async def test_surat_jalan_menulis_ongkir_dibayar_penerima(klien, db, d):
             ongkir = next((m["value"] for m in x["meta"] if m["label"] == "Ongkos kirim"), "")
             assert (ongkir == "Dibayar penerima ke ekspedisi") is tertulis, x["meta"]
             assert "Reguler" in next(m["value"] for m in x["meta"] if m["label"] == "Kendaraan / Pengangkut")
+        a, = await antar(db, p["id"])
+        await kirim(klien, d, f"{KE}/resi", {"isian": [{"id": a["id"], "resi": f"R-{siapa}", "dilihat": ""}]})
+        rekap = await pr.resolve_trip_recap(await db.perjalanan_kirim.find_one({"id": p["id"]}, {"_id": 0}), db)
+        assert [(x["layanan"], x["resi"]) for x in rekap["items"]] == [("Reguler", f"R-{siapa}")] and any(k["label"] == "No. Resi" for k in rekap["columns"])
 
 
 async def test_isian_biaya_kirim_lama_ditutup(klien, db, d):

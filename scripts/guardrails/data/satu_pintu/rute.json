@@ -694,6 +694,8 @@
   "POST /api/logistics/fleet/vehicles": {"kelas": "pintu", "pekerjaan": ["kendaraan.catat"]},
   "POST /api/logistics/fleet/vehicles/{vehicle_id}/status": {"kelas": "pintu", "pekerjaan": ["kendaraan.nonaktifkan"]},
   "POST /api/logistics/my-route": {"kelas": "langkah", "pekerjaan": ["kiriman.susun"]},
+  "POST /api/logistics/kiriman-ekspedisi/resi": {"kelas": "pintu", "pekerjaan": ["kiriman.isi_resi"]},
+  "POST /api/logistics/kiriman-ekspedisi/sampai": {"kelas": "pintu", "pekerjaan": ["kiriman.terima"]},
   "POST /api/logistics/ongkir": {"kelas": "pintu", "pekerjaan": ["ongkir.catat"]},
   "POST /api/logistics/ongkir/{biaya_id}/batal": {"kelas": "pintu", "pekerjaan": ["ongkir.batal"]},
   "POST /api/logistics/ongkir/{biaya_id}/kas-kecil": {"kelas": "pintu", "pekerjaan": ["ongkir.bayar"]},

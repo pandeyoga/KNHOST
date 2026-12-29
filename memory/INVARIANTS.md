@@ -349,6 +349,11 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   PT tidak berubah, dan rollnya tetap milik pesanannya. Yang lewat Transit atau langsung ditentukan `jalur_kirim`. Pintu: `services/bawa_transit.py`.
   Pindah Gudang menolak barang pesanan yang tujuannya Transit gudang itu (`pindah_gudang.buat`).
   Pemeriksa yang sama; uji `tests_mem/test_ALUR_bawa_transit.py`, `scripts/uji_mati/kirim_transit.py bawa|tiba`.
+- **INV-KIRIM-03 — kiriman ekspedisi: resi dan sampainya lewat satu pintu, dan ongkir yang dibayar pelanggan langsung tidak pernah tercatat (C4, pemilik 29 Des 2026).**
+  Resi milik tiap surat jalan (`logistics_deliveries.tracking_no`), menyusul sesudah diserahkan ke kurir; yang sudah diisi orang lain tidak tertimpa. Ditandai sampai tanpa
+  foto oleh pemegang `logistics.manage`, satu atau beberapa sekaligus. Pintu: `services/kirim_ekspedisi.py` (`isi_resi`, `sampai`). Penanggung ongkir tiga
+  (`rencana_kirim.PENANGGUNG`); `pelanggan_langsung` hanya untuk ekspedisi, disaring di `ongkir_service.catat`. Lamanya menunggu sebelum diingatkan: `logistik.ingatkan_*`, per PT.
+  Pemeriksa yang sama; uji `tests_mem/test_C4_ekspedisi.py`, `tests/test_bp_C4_ekspedisi_mongo.py` (dua orang, MongoDB asli), `scripts/uji_mati/ongkir_catat.py`.
 - **INV-QC-PESANAN-01 — barang yang QC-nya diminta sales baru dimuat dan berangkat setelah rollnya lulus, dan hasilnya tidak bisa diundi ulang.**
   SPK lahir sendiri saat pesanannya dikerjakan gudang, satu per gudang, dan mengikuti roll yang dipegang pesanan. Petugas QC memutus per roll dan
   mengirim hasilnya sendiri; roll yang tidak lolos ditahan, diganti, dan gantinya diperiksa. Contoh yang tidak lolos membuat semua roll diperiksa.

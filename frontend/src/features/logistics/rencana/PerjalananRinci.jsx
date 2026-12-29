@@ -138,6 +138,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
   const ekspedisi = p?.mode === "expedition";
   // Surat jalan yang masih dibawa kurir ini; yang gagal lalu diteruskan truk lain tidak ikut dihitung.
   const suratKurir = ekspedisi ? p.muatan.flatMap((m) => (m.surat_jalan || []).filter((s) => s.kirim && !s.pindah).map((s) => ({ ...s.kirim, surat_jalan: s.shipment_no, nama: m.customer_name }))) : [];
+  const penyerah = (p?.timeline || []).filter((x) => x.aksi === "berangkat").pop()?.oleh;
   const belumSampai = suratKurir.filter((k) => k.status === "in_transit");
   const petugas = canUpdate && categoryOf(currentUser?.role) !== "sopir";      // Berangkat ditekan Transit atau logistik, bukan sopir
   const bolehCek = Boolean(p?.warehouse_id) && can(currentUser?.permissions || {}, "wms", "update");
@@ -145,7 +146,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
   const adaSJ = (p?.muatan || []).some((m) => (m.surat_jalan || []).length > 0);
   const menu = [
     disusun && canManage && !ambil && { key: "ubah", label: "Ubah pengiriman", disabled: berlaku, title: berlaku ? "Surat jalannya sudah berlaku." : "", onClick: () => setUbah(true), testId: "perjalanan-ubah" },
-    p?.bisa_catat_ongkir && canManage && { key: "ongkir", label: "Catat ongkir", onClick: () => setOngkir(true), testId: "perjalanan-ongkir" },
+    p?.bisa_catat_ongkir && canManage && !ekspedisi && { key: "ongkir", label: "Catat ongkir", onClick: () => setOngkir(true), testId: "perjalanan-ongkir" },
     disusun && canManage && { key: "batal", label: "Batalkan pengiriman", bahaya: true, disabled: berlaku, title: berlaku ? "Surat jalannya sudah berlaku. Batalkan surat jalannya dulu." : "", onClick: l.batal, testId: "perjalanan-batal" },
   ].filter(Boolean);
   const pilihFoto = () => foto.current?.click();
@@ -167,7 +168,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
           {l.ditahan.length > 0 && <ul className="grid gap-2" data-testid="perjalanan-ditahan">{l.ditahan.map((x) => { const m = p.muatan.find((y) => y.id === x.muatan_id); return (
             <li key={x.muatan_id} className="notice-bar danger flex-wrap"><span className="min-w-0 flex-1"><b>{x.order_number} ditahan.</b> {x.sebab}</span>{m && canManage && <Button kecil disabled={Boolean(l.sibuk)} onClick={() => l.keluarkan(m)} testId={`perjalanan-keluarkan-${m.urut}`}>Keluarkan dari pengiriman</Button>}</li>); })}</ul>}
           {ekspedisi && p.status !== "batal" && <LangkahEkspedisi diserahkan={p.berangkat_pada} surat={suratKurir} testId="perjalanan-langkah" />}
-          <p className="text-fs-13 text-kn-text" data-testid="perjalanan-gudang">{[p.gudang_asal && `Dimuat di ${p.gudang_asal}`, isiPengiriman(p)].filter(Boolean).join(". ")}</p>
+          <p className="text-fs-13 text-kn-text" data-testid="perjalanan-gudang">{[p.gudang_asal && `Dimuat di ${p.gudang_asal}`, isiPengiriman(p), ekspedisi && penyerah && `Diserahkan ${penyerah}`].filter(Boolean).join(". ")}</p>
           {disusun && p.peringatan_gerbang && <p className="notice-bar warning" data-testid="perjalanan-peringatan-gerbang"><span>{p.peringatan_gerbang}</span></p>}
           {p.catatan && <p className="text-fs-13 text-kn-text">Catatan: {p.catatan}</p>}
           {ambil && disusun && <SerahDenganKode p={p} l={l} canUpdate={petugas} canManage={canManage} onSelesai={async (pesan) => { notifySuccess(pesan); await muat(); onChanged?.(); }} />}
@@ -175,6 +176,11 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
           <ol className="grid grid-cols-1">
             {p.muatan.map((m) => <KirimanBaris key={m.id} m={m} p={p} currentUser={currentUser} canManage={canManage} bolehCek={bolehCek} onCek={setCek} onBatal={batalSJ} onKeluarkan={l.keluarkan} onUlang={setUlang} onGalat={l.setGalat} onResi={async () => { await muat(); onChanged?.(); }} sibuk={Boolean(l.sibuk)} />)}
           </ol>
+          {ekspedisi && p.bisa_catat_ongkir && canManage && (
+            <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-kn-neutral-soft px-3 py-2.5 text-fs-13" aria-label="Biaya kirim" data-testid="perjalanan-biaya">
+              <span><span className="block text-fs-12 text-kn-text-2">Biaya kirim</span><b className="font-semibold">{{ tercatat: "Sudah dicatat", langsung: "Dibayar pelanggan langsung ke ekspedisi" }[p.ongkir] || "Belum diisi, menunggu tagihan ekspedisi"}</b></span>
+              {p.ongkir !== "tercatat" && <Button kecil jenis={p.ongkir === "langsung" ? "teks" : "biasa"} onClick={() => setOngkir(true)} testId="perjalanan-ongkir">{p.ongkir === "langsung" ? "Ternyata kita yang membayar" : "Isi biaya"}</Button>}
+            </section>)}
           {p.jumlah_lain > 0 && <p className="text-fs-13 text-kn-text-2" data-testid="rinci-lain">{p.jumlah_lain} tujuan lain di kendaraan ini milik PT atau sales lain.</p>}
           {p.surat_batal?.length > 0 && (
             <section className="grid gap-1 border-t border-kn-divider pt-3 text-fs-13" aria-label="Nomor surat yang batal" data-testid="rinci-surat-batal">
@@ -209,7 +215,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
         </div>)}
       {cek && <DetailPopup open onClose={() => { setCek(null); muat(); }} title={`Cek muat ${cek.order_number}`} subtitle={[p.number, cek.customer_name].join(", ")} testId="rinci-cek-muat" maxWidth="max-w-3xl">
         <LoadingCheckPanel orderId={cek.order_id} warehouseId={p.warehouse_id} rencanaId={cek.rencana_id} perjalananId={p.id} onStatus={() => {}} /></DetailPopup>}
-      {ongkir && <OngkirForm sumber={{ jenis: "perjalanan", id: p.id, number: p.number }} onClose={() => setOngkir(false)} onSaved={() => setOngkir(false)} />}
+      {ongkir && <OngkirForm sumber={{ jenis: "perjalanan", id: p.id, number: p.number }} onClose={() => setOngkir(false)} onSaved={() => { setOngkir(false); muat(); onChanged?.(); }} />}
       {sampai && <SampaiForm kiriman={sampai} onClose={() => setSampai(null)} onSaved={async () => { await muat(); onChanged?.(); }} />}
       {ulang && <PerjalananForm kiriman={[{ ...ulang, kurir: kurirKini(p, ulang), keadaan: "gagal", baris: ulang.semua_barang || ulang.barang }]} gudangId={p.warehouse_id} alasanAwal={`Kirim ulang: ${ulang.hasil.alasan || "gagal kirim"}`}
         onClose={() => setUlang(null)} onSaved={() => { setUlang(null); muat(); onChanged?.(); }} />}

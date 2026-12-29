@@ -114,7 +114,7 @@ Diputuskan sendiri dan bisa diubah pemilik:
    dipakai lagi.
 3. Barang yang diambil pelanggan atau kurirnya dibuatkan pengiriman juga, dengan kode enam huruf. Kodenya yang membuktikan orangnya benar.
 4. Bawaan dibatalkan saat barangnya sudah di jalan: tetap tercatat di jalan sampai gudang asal menekan Sudah kembali.
-5. Resi dan foto dari ekspedisi boleh menyusul sesudah Diserahkan ke kurir. Foto muat truk sendiri tetap wajib.
+5. Resi dari ekspedisi menyusul sesudah Diserahkan ke kurir, per surat jalan (`C4.md`). Foto muat truk sendiri tetap wajib.
 6. Transit tidak menilai aturan simpan (jenis kain, kapasitas) untuk barang yang hanya singgah.
 7. Yang menekan Berangkat adalah petugas gudang tempat muatnya atau admin logistik, bukan sopir.
 8. Akun gudang yang punya gudang tugas hanya melihat gudangnya, tanpa bergantung pengaturan. Yang belum punya gudang tugas masih melihat semua.
@@ -128,5 +128,5 @@ Dari sisi layar, juga bisa diubah:
 13. Pengiriman yang dibuat sebelum versi ini tampil di bawah tabel Pengiriman berjalan sampai selesai.
 14. Ambil alih ada di menu "…" picking list, hanya bagi pemegang `wms.approve`, dengan alasan.
 
-Belum dibuat: pengingat surat jalan yang sudah dicetak lebih dari sehari tetapi truknya belum berangkat, pilihan ongkir ketiga dan foto terima ekspedisi (C4), dan C6.
+Belum dibuat: pengingat surat jalan yang sudah dicetak lebih dari sehari tetapi truknya belum berangkat dan C6. Kiriman lewat ekspedisi sesudah diserahkan ke kurir: kartu `C4.md`.
 Titik sambung untuk perubahan pesanan (PP-27): `bawa_transit.sesudah_lepas` (dipanggil `roll_service` di ujung tiap pelepasan roll), `perjalanan_service.keluarkan_pesanan`, dan `bawa_transit.keadaan_roll`.

@@ -449,7 +449,7 @@ async def pengiriman(k: Dict[str, Any], baris: List[Dict[str, Any]], actor: Dict
             **{f: p.get(f) or "" for f in ("vehicle_id", "vehicle_plate", "driver_user_id", "driver_name", "courier_name",
                                            "tracking_no", "ekspedisi_id")}, "service_level": perjalanan_service.layanan(p, m),
             "mode": "self_pickup" if p["mode"] == "diambil" else p["mode"], "pickup_code": p.get("kode_ambil") or "",
-            "id": k["delivery_id"], "perjalanan_id": p["id"], "rencana_id": k["rencana_id"], "eta": p.get("tanggal") or "",
+            "id": k["delivery_id"], "perjalanan_id": p["id"], "rencana_id": k["rencana_id"], "eta": await perjalanan_service.perkiraan_tiba(p, m),
             "shipment_ids": [s["id"] for s in baris]}, actor, baris[0].get("entity_id") or "", armada_bersama=True)
     except ValueError as exc:
         raise rk.galat("PENGIRIMAN_GAGAL", str(exc), 409)

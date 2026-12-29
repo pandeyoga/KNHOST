@@ -1623,13 +1623,16 @@ async def resolve_trip_recap(doc, db):
     groups = sorted(sls.group_docs(ships), key=lambda g: (urut.get((g[0]["order_id"], g[0].get("rencana_id") or ""), 99),
                                                           g[0].get("shipment_no", "")))
     items, per = [], {}
+    ekspedisi = doc.get("mode") == "expedition"      # C4 — layanan dan resinya per surat jalan
+    antar = {d["id"]: d async for d in db.logistics_deliveries.find({"id": {"$in": [s.get("logistics_id") for s in ships if s.get("logistics_id")]}}, {"_id": 0, "id": 1, "service_level": 1, "tracking_no": 1})} if ekspedisi else {}
     for g in groups:
         head, load = sls.head_of(g), sls.summarize(g)
-        tuju = head.get("ship_to") or {}
+        tuju, kurir = head.get("ship_to") or {}, antar.get(head.get("logistics_id")) or {}
         items.append({"no": len(items) + 1, "sj": load["shipment_no"] or "-", "pt": pts.get(head.get("entity_id"), "-"),
                       "pelanggan": head.get("customer_name") or next((m["customer_name"] for m in doc.get("muatan") or [] if m["order_id"] == head["order_id"]), "-"),
                       "pesanan": head.get("order_number") or "-",
                       "tujuan": tuju.get("city") or next((m["kota"] for m in doc.get("muatan") or [] if m["order_id"] == head["order_id"]), "") or "-",
+                      "layanan": kurir.get("service_level") or "-", "resi": kurir.get("tracking_no") or "-",
                       "rolls": _rolls_cell(load["qty_rolls"]), "jumlah": load["qty_text"]})
         for p in load["products"]:
             b = per.setdefault((p.get("product_id"), p["unit"]), {"nama": p["product_name"] or "-", "kode": p["sku"] or "-", "rolls": [], "qty": 0.0})
@@ -1638,8 +1641,7 @@ async def resolve_trip_recap(doc, db):
     total: dict = {}
     for (_, unit), b in per.items():
         total[unit] = round(total.get(unit, 0.0) + b["qty"], 2)
-    pengangkut = ([{"label": "Ekspedisi", "value": " ".join(x for x in (doc.get("courier_name"), doc.get("service_level")) if x) or "-"},
-                   {"label": "No. Resi", "value": doc.get("tracking_no") or "-"}] if doc.get("mode") == "expedition" else
+    pengangkut = ([{"label": "Ekspedisi", "value": doc.get("courier_name") or "-"}] if ekspedisi else
                   [{"label": "Kendaraan", "value": doc.get("vehicle_plate") or "-"}, {"label": "Sopir", "value": doc.get("driver_name") or "-"}])
     return {
         "title": "Surat Rekap Perjalanan", "number": doc.get("number") or doc["id"], "date": fmt_date(doc.get("tanggal") or doc.get("created_at")),
@@ -1649,7 +1651,8 @@ async def resolve_trip_recap(doc, db):
                  *([{"label": "Keterangan", "value": f"{doc['jumlah_lain']} tujuan lain di kendaraan ini tidak ditampilkan"}] if doc.get("jumlah_lain") else []),
                  {"label": "Dicetak", "value": fmt_now(seconds=True)}],
         "columns": [_col("no", "No", "num"), _col("sj", "No. Surat Jalan"), *([_col("pt", "Milik PT")] if len(pts) > 1 else []),
-                    _col("pelanggan", "Pelanggan"), _col("pesanan", "Pesanan"), _col("tujuan", "Tujuan"), _col_rolls(), _col("jumlah", "Jumlah", "num")],
+                    _col("pelanggan", "Pelanggan"), _col("pesanan", "Pesanan"), _col("tujuan", "Tujuan"),
+                    *([_col("layanan", "Layanan"), _col("resi", "No. Resi")] if ekspedisi else []), _col_rolls(), _col("jumlah", "Jumlah", "num")],
         "items": items,
         "totals": [{"label": "Surat Jalan", "value": str(len(groups))}, {"label": "Pelanggan", "value": str(len({i["pelanggan"] for i in items}))},
                    {"label": "Total Roll", "value": _sum_rolls([r for b in per.values() for r in b["rolls"]]) if per else "0"},
