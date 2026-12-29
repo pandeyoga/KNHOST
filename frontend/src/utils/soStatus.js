@@ -17,7 +17,8 @@ export const SUBSTATUS_LABELS = {
   menunggu_approval_makloon: "Menunggu approval stok cadangan makloon",
   menunggu_persetujuan_bayar_sample: "Menunggu persetujuan bayar sample (Finance/Admin Sample)",
   siap_disahkan: "Siap disahkan",
-  menunggu_stok: "Pending (menunggu barang)",           // hanya status `waiting_stock` (R8)
+  menunggu_stok: "Pending (menunggu barang)",           // status `waiting_stock` (R8), atau disetujui tanpa satu roll pun (PP-28)
+  barang_dilepas: "Barangnya sudah dilepas",            // draf lama; Pesan ulang barangnya di rincian pesanan (PP-28)
   sebagian_menunggu_stok: "Sebagian Pending",     // SO tahap lain yang masih bersisa kurang stok (R8)
   siap_confirm: "Stok siap — bisa dikonfirmasi",
   siap_pick: "Siap diambil (gudang)",
@@ -34,6 +35,13 @@ export const SUBSTATUS_LABELS = {
 export function subStatusLabel(key) {
   return SUBSTATUS_LABELS[key] || String(key || "").replaceAll("_", " ");
 }
+
+/** PP-28 (C19) — yang tercatat sudah penuh, tetapi lewat giro atau cek yang belum cair: yang ditunggu bank, bukan bayaran toko. */
+const lewatGiro = (o) => Number(o?.grand_total || 0) > 0 && Number(o?.paid_total || 0) + 0.01 >= Number(o.grand_total)
+  && (o.payments || []).some((p) => ["giro", "cek", "bilyet_giro"].includes(p.method) && Number(p.amount || 0) > 0);
+
+/** Kalimat alasan berhenti untuk satu pesanan: sama dengan `subStatusLabel`, kecuali menunggu bayar yang sebenarnya menunggu cair. */
+export const labelAlasan = (order, key) => (key === "menunggu_bayar" && lewatGiro(order) ? "Menunggu giro cair" : subStatusLabel(key));
 
 // Meta stage: label tampil + class warna (mengikuti palet status-pill existing).
 export const STAGE_META = {
@@ -102,7 +110,14 @@ const SEBAB_KREDIT = { TELAT: "pelanggan menunggak", LEWAT_PLAFON: "batas kredit
 export const sebabKredit = (o) => (o?.credit_hold_info?.reasons || []).map((r) => SEBAB_KREDIT[r.code]).filter(Boolean).join(" dan ") || "menunggu izin kredit";
 
 /** Masa pesannya masih bisa habis: belum disetujui dan barangnya tidak sedang menunggu syarat bayar (cermin `inventory_service.expire_old_reservations`). */
-export const masaPesanBerjalan = (o) => Boolean(o?.reservation_expires_at) && !o.tugas_tertahan && ["reserved", "waiting_approval", "draft"].includes(o.status);
+export const masaPesanBerjalan = (o) => Boolean(o?.reservation_expires_at) && !o.tugas_tertahan && ["reserved", "waiting_approval"].includes(o.status);
+
+/** PP-28 (C32) — barangnya ditahan menurut batas menunggu manajer (cermin `masa_tahan.menunggu`). */
+export const menungguPutusan = (o) => ["reserved", "waiting_approval"].includes(o?.status)
+  && (o.pending_approvals || []).some((p) => p.status === "pending" && p.type !== "pembayaran_sampel");
+
+/** Tidak ada satu roll pun yang ditahan (cermin `so_status._tanpa_barang`). */
+export const tanpaBarang = (o) => Array.isArray(o.allocations) && !o.allocations.some((a) => Number(a.quantity || 0) > 0.001);
 
 // Mirror backend derive_stage_substatus(order) → [stage, [sub_status]].
 function deriveStageSubBase(order) {
@@ -124,11 +139,11 @@ function deriveStageSubBase(order) {
     case "picked": return ["Picked", ["siap_kirim"]];
     case "partially_picked": return ["Picked", ["sebagian_dipick", ...bo]];
     case "confirmed": return ["Confirmed", ["siap_pick", ...bo]];
-    case "approved": return hasBo ? ["Approved", ["sebagian_menunggu_stok"]] : ["Approved", ["siap_confirm"]];
+    case "approved": return hasBo && tanpaBarang(o) ? ["Approved", ["menunggu_stok"]] : hasBo ? ["Approved", ["sebagian_menunggu_stok"]] : ["Approved", ["siap_confirm"]];
     case "waiting_approval": return ["Reserved", approvalSubs(o)];
     case "waiting_stock": return ["Reserved", ["menunggu_stok"]];
-    case "reserved":
-    case "draft": return ["Reserved", [apprReq && !sudahDiverifikasi(o) ? "menunggu_validasi" : "siap_disahkan"]];
+    case "draft": return ["Reserved", ["barang_dilepas"]];   // PP-28 — pesanan lama yang barangnya sudah dilepas
+    case "reserved": return ["Reserved", [apprReq && !sudahDiverifikasi(o) ? "menunggu_validasi" : "siap_disahkan"]];
     default: return ["Reserved", []];
   }
 }
@@ -143,10 +158,11 @@ export function getStage(order) {
 // SO tahap lain → dibaca "Sebagian Pending" (mirror `so_status.read_sub_status`).
 function readSubStatus(order) {
   let subs = order.sub_status;
-  if (["reserved", "draft"].includes(order.status) && sudahDiverifikasi(order)) {
+  if (order.status === "draft") return ["barang_dilepas"];
+  if (order.status === "reserved" && sudahDiverifikasi(order)) {
     subs = subs.map((k) => (k === "menunggu_validasi" ? "siap_disahkan" : k));   // tersimpan sebelum diperiksa
   }
-  if (!order.status || order.status === "waiting_stock") return subs;
+  if (!order.status || order.status === "waiting_stock" || (order.status === "approved" && tanpaBarang(order))) return subs;
   return [...new Set(subs.map((k) => (k === "menunggu_stok" ? "sebagian_menunggu_stok" : k)))];
 }
 

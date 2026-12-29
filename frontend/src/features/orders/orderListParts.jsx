@@ -12,7 +12,7 @@ import EntityBadge from "../../components/EntityBadge";
 import { kabarQcPesanan } from "../../components/QcStatusBadge";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { formatQtyByUnit } from "../../utils/qtyByUnit";
-import { subStatusLabel } from "../../utils/soStatus";
+import { labelAlasan, subStatusLabel } from "../../utils/soStatus";
 import { sumRolls } from "../../utils/qtyDualCsv";
 import { hasPartialBackorder, isBackorderSo, visibleSubs } from "./soStatusView";
 
@@ -98,17 +98,17 @@ export function orderColumns({ semuaPt = false } = {}) {
     // R5 — Pending = status Menunggu stok; sisa di tahap lain = "Sebagian Pending" (dari alasan tahap).
     { key: "stage", header: "Tahap", mobile: "badge", lebar: 250, render: (order) => {
       const alasan = visibleSubs(order);
-      const sebagian = hasPartialBackorder(order) && !alasan.includes("sebagian_menunggu_stok");
+      const sebagian = hasPartialBackorder(order) && !alasan.includes("sebagian_menunggu_stok") && !alasan.includes("menunggu_stok");
       const qc = kabarQcPesanan(order);   // GQ-1 — barangnya menunggu hasil QC
       return (
-        <span title={[...alasan.map(subStatusLabel), sebagian && subStatusLabel("sebagian_menunggu_stok"), qc?.teks].filter(Boolean).join(" · ") || undefined}>
+        <span title={[...alasan.map((k) => labelAlasan(order, k)), sebagian && subStatusLabel("sebagian_menunggu_stok"), qc?.teks].filter(Boolean).join(" · ") || undefined}>
           <StagePill order={order} testId={`order-status-${order.id}`} />
           {/* Yang menahan pesanan disebut dulu: kolomnya satu baris, jadi keterangan biasa yang terpotong bila tidak muat. */}
           {qc && <span data-testid={`order-qc-${order.id}`} className={`ml-1.5 text-fs-12 ${qc.kelas}`}>{qc.singkat}</span>}
           {sebagian && <span data-testid={`order-partial-stock-chip-${order.id}`} className="ml-1.5 text-fs-12 text-kn-warning-text">{subStatusLabel("sebagian_menunggu_stok")}</span>}
           {/* R5 — "Pending (menunggu barang)" hanya untuk status Menunggu stok. */}
           <span data-testid={isBackorderSo(order) ? `order-backorder-chip-${order.id}` : undefined}>
-            <SubStatusChips subs={alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
+            <SubStatusChips order={order} subs={alasan} testIdPrefix={`order-row-substatus-${order.id}`} sebaris />
           </span>
         </span>
       );

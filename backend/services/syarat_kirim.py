@@ -7,6 +7,11 @@ HITUNGANNYA BUKAN DI SINI. CBD dan DP: `dispatch_payment_gate.evaluate`. Menungg
 `ar.overdue_block_days`, sama dengan saat pesanan dibuat). Pesanan contoh: gerbang bayar Meja Sample. Berkas ini menggabungkan
 jawabannya, menandai yang tertahan, dan menurunkan tugasnya begitu syaratnya terpenuhi.
 
+PP-28 — GERBANG YANG SAMA UNTUK SEMUA PEMICU. Selain syarat bayar, di titik lepas ke gudang juga dinilai (`putusan`): pesanannya sedang
+diajukan batal atau tutup sisa, dan masih ada persetujuan (nilai, harga khusus, kredit) yang belum diputus atau ditolak. Dulu pesanan khusus
+masuk gudang tanpa melihat keduanya begitu barangnya diterima, dan sisa pesanan tetap turun selagi pembatalannya diputus. Pesanan yang
+belum menahan barang sama sekali juga tidak masuk gudang (`BelumAdaBarang`): dulu ia berstatus dilepas dengan nol tugas.
+
 PEMANGGILNYA
   pastikan_lepas    `so_lifecycle_service.lepas_ke_gudang`: pesanan masuk gudang (biasa, contoh, khusus, stok yang baru tiba)
   tahan_tugas       `fulfillment_status.create_outbound_tasks_for_order`: tugas susulan pesanan yang sudah di gudang (sisa pesanan,
@@ -34,6 +39,9 @@ from db import db
 
 logger = logging.getLogger(__name__)
 BAYAR, KREDIT, CONTOH = "bayar", "kredit", "contoh"
+BATAL, PERSETUJUAN = "batal", "persetujuan"
+#: Menunggu keputusan orang dalam, bukan uang: pesanannya tidak dinaikkan statusnya dan tidak ditandai menunggu bayar.
+MENUNGGU_PUTUSAN = (BATAL, PERSETUJUAN)
 SISTEM = {"id": "", "name": "Sistem", "role": "system"}
 MATI = ("cancelled", "expired", "rejected", "done")
 #: Pesanan yang masih bisa melahirkan tugas gudang. Yang sisanya sudah ditutup (`closed_short`) tidak menunggu apa pun lagi walau statusnya "terkirim",
@@ -44,20 +52,34 @@ LANJUT, TERTAHAN = "lepas_lanjut", "tugas_tertahan"
 
 #: Yang dibaca orang gudang: sebab dan jalannya, tanpa angka uang.
 JUDUL = {BAYAR: "Belum dibayar", CONTOH: "Contoh belum dibayar", "TELAT": "Pelanggan menunggak", "LEWAT_PLAFON": "Batas kredit pelanggan terlampaui",
-         "BLOKIR_MANUAL": "Pelanggan sedang diblokir", KREDIT: "Ditahan kredit"}
+         "BLOKIR_MANUAL": "Pelanggan sedang diblokir", KREDIT: "Ditahan kredit",
+         BATAL: "Sedang diajukan batal", PERSETUJUAN: "Belum disetujui"}
 #: Lencana di baris daftar: pendek supaya tidak terpotong di layar 1100 (sebab lengkapnya di rincian tugasnya).
-LENCANA = {BAYAR: "Belum dibayar", CONTOH: "Belum dibayar", "TELAT": "Menunggak", "LEWAT_PLAFON": "Lewat batas", "BLOKIR_MANUAL": "Diblokir", KREDIT: "Ditahan kredit"}
+LENCANA = {BAYAR: "Belum dibayar", CONTOH: "Belum dibayar", "TELAT": "Menunggak", "LEWAT_PLAFON": "Lewat batas", "BLOKIR_MANUAL": "Diblokir", KREDIT: "Ditahan kredit",
+           BATAL: "Diajukan batal", PERSETUJUAN: "Belum disetujui"}
 KALIMAT = {
     BAYAR: "Pesanan ini belum dibayar sesuai syarat bayarnya. Tunggu Finance mencatat pembayarannya, atau minta Finance memberi izin kirim tanpa lunas.",
     CONTOH: "Pembayaran contoh ini belum disetujui Finance atau Admin Sample.",
     "TELAT": "Pelanggan ini punya tagihan telat {hari} hari. Tunggu pembayarannya dicatat, atau minta Finance memberi izin kredit untuk pesanan ini.",
     "LEWAT_PLAFON": "Batas kredit pelanggan ini terlampaui. Tunggu pembayarannya dicatat, atau minta Finance memberi izin kredit untuk pesanan ini.",
     "BLOKIR_MANUAL": "Pelanggan ini sedang diblokir. Minta Finance atau Manajer membuka blokirnya di Meja Kredit.",
-    KREDIT: "Pesanan ini ditahan kredit. Minta Finance memeriksanya di Meja Kredit."}
+    KREDIT: "Pesanan ini ditahan kredit. Minta Finance memeriksanya di Meja Kredit.",
+    BATAL: "Pesanan ini sedang diajukan batal atau tutup sisa. Barangnya disiapkan bila permintaannya ditolak atau ditarik.",
+    PERSETUJUAN: "Pesanan ini masih menunggu keputusan persetujuan. Barangnya disiapkan begitu disetujui."}
+
+
+class BelumAdaBarang(HTTPException):
+    """409: semua barangnya masih Pending, jadi belum ada yang bisa diambil gudang. Ditangkap "Periksa & lepas" (bukan galat): pesanannya
+    dilepas sendiri begitu barangnya ditahan."""
+
+    def __init__(self, order: Dict[str, Any]) -> None:
+        super().__init__(status_code=409, detail=(
+            f"Barang pesanan {order.get('number') or 'ini'} belum ada yang ditahan, jadi belum bisa dilepas ke gudang. Tunggu barangnya "
+            "datang, atau tekan Pesan ulang barangnya di rincian pesanan."))
 
 
 class Tertahan(HTTPException):
-    """409 berisi sebab dan jalannya. `sebab` = daftar kode (`bayar`, `kredit`, `contoh`)."""
+    """409 berisi sebab dan jalannya. `sebab` = daftar kode (`bayar`, `kredit`, `contoh`, `batal`, `persetujuan`)."""
 
     def __init__(self, sebab: List[str], pesan: str) -> None:
         super().__init__(status_code=409, detail=pesan)
@@ -65,6 +87,32 @@ class Tertahan(HTTPException):
 
 
 # ── penilaian ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def putusan(order: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """PP-28 — keputusan orang dalam yang belum memperbolehkan pesanan ini ke gudang. Persetujuannya dinilai selama pesanannya belum
+    masuk gudang; sesudah itu perubahan nilainya punya persetujuannya sendiri."""
+    from services import so_approvals
+    from services.fulfillment_status import PRE_FULFILL
+    from services.so_cancel_service import MESSAGE_HELD
+    out = []
+    if (order.get("cancel_request") or {}).get("status") == "pending":
+        out.append({"kode": BATAL, "pesan": MESSAGE_HELD, "order": order})
+    if order.get("status") in PRE_FULFILL and not so_approvals.all_approved(order):
+        ditolak = so_approvals.summarize(order)["has_rejected"]
+        out.append({"kode": PERSETUJUAN, "order": order, "pesan": (
+            f"Pesanan {order.get('number') or ''} belum bisa dilepas ke gudang: " + (
+                "ada permintaan persetujuan yang ditolak. Ajukan ulang atau lanjut harga normal di rincian pesanan." if ditolak
+                else "masih ada persetujuan yang belum diputus. Putuskan di Pusat Persetujuan."))})
+    return out
+
+
+def barang_ada(order: Dict[str, Any]) -> bool:
+    """Ada yang bisa diambil gudang, atau barangnya tidak sedang ditunggu (pesanan lama tanpa catatan pembagian, contoh, barang antar-PT)."""
+    from services.fulfillment_status import open_backorder_qty
+    return bool(order.get("order_type") == "sample" or any(float(a.get("quantity") or 0) > 0.01 for a in order.get("allocations") or [])
+                or any(i.get("is_sample") or float(i.get("intercompany_pending_qty") or 0) > 0.01 for i in order.get("items") or [])
+                or open_backorder_qty(order) <= 0.01)
+
+
 async def periksa(order: Optional[Dict[str, Any]], titik: str, actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """`[]` = boleh. Selain itu `[{kode, pesan, order}]`; yang gagal di gerbang kredit sekaligus ditandai `credit_hold`."""
     from services import credit_gate as cg
@@ -78,9 +126,9 @@ async def periksa(order: Optional[Dict[str, Any]], titik: str, actor: Optional[D
             "Sample tertahan: tagihan berubah melewati toleransi sesudah dipotong — menunggu persetujuan ulang pembayaran oleh "
             "Finance/Admin Sample (Meja Sample)." if order.get("sample_payment_status") == "reapproval_required" else
             f"{order.get('number')} sample berbayar — pembayaran belum disetujui Finance/Admin Sample.")}]
+    out = putusan(order) if titik == cg.LEPAS_GUDANG else []
     if contoh and titik == cg.LEPAS_GUDANG:
-        return []
-    out = []
+        return out
     st = await dpg.evaluate(order)
     if st["blocked"]:
         out.append({"kode": BAYAR, "pesan": st["message"], "order": order})
@@ -126,6 +174,13 @@ async def pastikan_lepas(order_id: str, dari: List[str], actor: Dict[str, Any]) 
     if order.get("status") not in dari:   # transisinya yang menolak, dengan kalimatnya sendiri
         return
     sebab = {s["kode"]: s for s in await periksa(order, LEPAS_GUDANG, actor)}
+    if BATAL in sebab:   # ditangkap "Periksa & lepas": ditunda sampai permintaannya diputus
+        from services.so_cancel_service import DiajukanBatal
+        raise DiajukanBatal()
+    if PERSETUJUAN in sebab:
+        raise Tertahan(list(sebab), sebab[PERSETUJUAN]["pesan"])
+    if not barang_ada(order):
+        raise BelumAdaBarang(order)
     if not sebab:
         return
     if BAYAR in sebab:
@@ -157,7 +212,7 @@ async def pastikan_tugas(order: Dict[str, Any], actor: Dict[str, Any]) -> None:
         return
     kode = [s["kode"] for s in sebab]
     await tandai(order["id"], kode, [])
-    g = untuk_gudang(sebab[-1]["order"], kode)
+    g = untuk_gudang(sebab[-1]["order"], kode)   # yang terakhir: tanda kreditnya, bila ada, sudah tertulis di sana
     raise Tertahan(kode, f"Tugas ambil {order.get('number') or ''} belum bisa dibuat. {g['kalimat']}".replace("  ", " "))
 
 
@@ -187,10 +242,11 @@ def berakhir(order: Dict[str, Any]) -> bool:
 
 async def cabut_bila_berakhir(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
     """Isi tulisan pesanan, ditambah pencabutan semua tanda tahannya bila tulisan itu mengakhiri pesanannya (dibatalkan, kedaluwarsa, sisanya
-    ditutup, selesai). Dipanggil `alokasi_pesanan.simpan_pesanan`, pintu semua akhir itu: satu tulisan, jadi tidak ada tanda yang tertinggal."""
+    ditutup, selesai). Dipanggil `alokasi_pesanan.simpan_pesanan`, pintu semua akhir itu: satu tulisan, jadi tidak ada tanda yang tertinggal.
+    PP-28 — yang belum berakhir: batas tahannya ikut (`_batas_ikut`)."""
     isi = ubah.get("$set") or {}
     if not berakhir(isi):
-        return ubah
+        return await _batas_ikut(saring, ubah)
     so = await db.sales_orders.find_one(saring, {"_id": 0, "credit_hold": 1, "credit_hold_info": 1, TERTAHAN: 1, LANJUT: 1}) or {}
     cabut = {k: "" for k in (TERTAHAN, LANJUT) if so.get(k) is not None}
     out = {**ubah, **({"$unset": {**(ubah.get("$unset") or {}), **cabut}} if cabut else {})}
@@ -200,6 +256,29 @@ async def cabut_bila_berakhir(saring: Dict[str, Any], ubah: Dict[str, Any]) -> D
         out["$set"] = {**isi, "credit_hold": False, "credit_hold_info": None}
         out["$push"] = {**(ubah.get("$push") or {}), "credit_hold_history": riwayat}
     return out
+
+
+async def _batas_ikut(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
+    """PP-28 — batas waktu yang berganti karena tulisan ini, di tulisan yang sama:
+      * barangnya mulai ditahan (pesanan Pending terisi, draf dihidupkan), atau mulai dan selesai menunggu manajer: `masa_tahan.ubahan`;
+      * pesanan yang sudah disetujui tidak memegang apa pun lalu mendapat barang: batas bayarnya mulai sekarang, dan lepas otomatisnya
+        diteruskan sesaat sesudahnya (tandanya `lepas_lanjut`, jadi server yang mati di antaranya diteruskan `sapu`)."""
+    from services import masa_tahan
+    isi, dapat = ubah.get("$set") or {}, "allocations" in (ubah.get("$push") or {})
+    if not (dapat or isi.get("status") in masa_tahan.BERBATAS or ("pending_approvals" in isi and "status" not in isi)):
+        return ubah
+    lama = await db.sales_orders.find_one(saring, {"_id": 0, "id": 1, "status": 1, "entity_id": 1, "order_type": 1, "pending_approvals": 1, "pay_hold": 1,
+                                                   "reservation_expires_at": 1, "allocations.quantity": 1, "source_special_order_id": 1})
+    if not lama:
+        return ubah
+    ikut: Dict[str, Any] = await masa_tahan.ubahan(lama, {**lama, **isi})
+    if dapat and lama.get("status") == "approved" and not any(float(a.get("quantity") or 0) > 0.01 for a in lama.get("allocations") or []):
+        ikut.update(tanda_lanjut("barangnya sudah ditahan"))
+        if (lama.get("pay_hold") or {}).get("since") and not lama["pay_hold"].get("due_at") and not lama.get("source_special_order_id"):
+            from services.pay_hold_service import due_at
+            ikut["pay_hold.due_at"] = (await due_at(lama.get("entity_id"))).isoformat()
+        menyusul(lambda oid: lanjutkan_aman(oid, SISTEM, "barangnya sudah ditahan"), [lama["id"]])
+    return {**ubah, "$set": {**isi, **ikut}} if ikut else ubah
 
 
 async def _segarkan(order_id: str) -> None:
@@ -287,6 +366,9 @@ async def lanjutkan(order_id: str, actor: Optional[Dict[str, Any]], why: str) ->
     try:
         if so["status"] in PRE_FULFILL:   # pesanan khusus: barangnya sudah dipesan, pesanannya belum masuk gudang
             from services.special_order_phase2 import lanjut_kirim
+            if so["status"] == "approved":   # PP-28 — server mati sesudah disetujui, sebelum roll dan saldonya mengikuti
+                from services.roll_service import set_order_rolls_status
+                await set_order_rolls_status(order_id, "committed")
             return await lanjut_kirim(so)
         return bool(await lahirkan_tugas(order_id, pelaku))
     except Tertahan:           # syarat yang lain masih menahan
@@ -308,6 +390,8 @@ async def nilai_ulang(so: Dict[str, Any]) -> bool:
     from services import credit_gate as cg
     from services import pay_hold_service as phs
     from services.fulfillment_status import PRE_FULFILL
+    if so.get(TERTAHAN) and putusan(so):   # menunggu keputusan orang dalam: yang memutusnya yang meneruskan
+        return False
     if so.get(TERTAHAN) and so["status"] in PRE_FULFILL and (so["status"] != "approved" or not so[TERTAHAN].get("lengkap")):
         return await lanjutkan_aman(so["id"], SISTEM, "meneruskan yang terputus selagi menahannya")
     if so.get("credit_hold"):
@@ -321,7 +405,12 @@ async def nilai_ulang(so: Dict[str, Any]) -> bool:
 async def sapu() -> int:
     """Penyapu berkala (`niat.sapu`): pesanan yang syaratnya sudah terpenuhi tetapi tugasnya belum turun, karena servernya mati di antaranya
     atau syaratnya berubah tanpa kabar. Yang masih tertahan hanya dibaca. → yang turun."""
+    from services import lepas_reservasi
     n = 0
+    try:
+        n += await lepas_reservasi.teruskan_pesan_ulang()   # PP-28 — "Pesan ulang barangnya" yang servernya mati sebelum barangnya dibagikan
+    except Exception as exc:  # noqa: BLE001 — dicoba lagi putaran berikutnya
+        logger.warning("[PP-28] pesan ulang belum bisa diteruskan: %s", getattr(exc, "detail", exc))
     q = {**BISA_KIRIM, "$or": [{LANJUT: {"$ne": None}}, {TERTAHAN: {"$ne": None}}, {"credit_hold": True},
                                {"status": "approved", "pay_hold": {"$ne": None}}]}
     for so in await db.sales_orders.find(q, {"_id": 0}).to_list(None):

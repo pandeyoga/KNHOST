@@ -2848,6 +2848,10 @@
    "penjualan",
    "alur-pesanan"
   ],
+  "sales.tahan_tunggu_putusan_hari": [
+   "penjualan",
+   "alur-pesanan"
+  ],
   "sales.batas_bayar_hari": [
    "penjualan",
    "alur-pesanan"

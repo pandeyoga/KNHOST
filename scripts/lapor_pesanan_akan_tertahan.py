@@ -60,7 +60,8 @@ async def lapor(pt: str = "", semua: bool = False) -> List[Dict[str, Any]]:
         pasangan = (so.get("customer_id") or "", so.get("entity_id") or "")
         if pasangan not in saldo:
             saldo[pasangan] = cbs.with_days(await cbs.compute(*pasangan)) or {}
-        bayar = (await dpg.evaluate(so, cache))["blocked"]
+        st = await dpg.evaluate(so, cache)
+        bayar, giro = st["blocked"], bool(st["blocked"] and st["shortfall"] <= st["paid_giro_pending"] + dpg.EPS)   # PP-28 (C19) — tertahan hanya karena gironya belum cair
         kredit = await cg.evaluate(customer_id=pasangan[0], entity_id=pasangan[1], checkpoint=cg.LEPAS_GUDANG if belum else cg.SURAT_JALAN, order=so,
                                    saldo=saldo[pasangan])
         alasan = [r["code"] for r in kredit["reasons"] if r["result"] in (cg.TAHAN, cg.TOLAK)] if kredit["result"] in (cg.TAHAN, cg.TOLAK) else []
@@ -69,13 +70,13 @@ async def lapor(pt: str = "", semua: bool = False) -> List[Dict[str, Any]]:
         if not bayar and not alasan:
             continue
         # Hari ini: pesanan CBD/DP biasa sudah menunggu bayar sebelum ke gudang, dan surat jalannya sudah ditahan; pesanan khusus langsung disiapkan.
-        baru = bool(alasan and not so.get("credit_hold")) or bool(bayar and belum and so.get("source_special_order_id"))
+        baru = bool(alasan and not so.get("credit_hold")) or bool(bayar and belum and so.get("source_special_order_id")) or giro
         if not baru and not semua:
             continue
-        jalan = (["pesanan ini dibayar, atau izin kirim tanpa lunas"] if bayar else []) + (
+        jalan = (["gironya cair, atau izin kirim tanpa lunas" if giro else "pesanan ini dibayar, atau izin kirim tanpa lunas"] if bayar else []) + (
             ["blokirnya dibuka"] if "BLOKIR_MANUAL" in alasan else ["tagihan telatnya dibayar, atau izin kredit"] if alasan else [])
         out.append({"nomor": so.get("number") or so["id"], "pelanggan": so.get("customer_name") or "", "pt": nama_pt.get(pasangan[1], pasangan[1]),
-                    "sebab": ", ".join(([SEBAB[BAYAR]] if bayar else []) + [SEBAB.get(k, SEBAB[KREDIT]) for k in alasan]),
+                    "sebab": ", ".join((["Giro belum cair" if giro else SEBAB[BAYAR]] if bayar else []) + [SEBAB.get(k, SEBAB[KREDIT]) for k in alasan]),
                     "telat_hari": kredit["overdue"].get("days", 0) if "TELAT" in alasan else 0,
                     "di_gudang": "belum, menunggu barang" if so["status"] == "waiting_stock" else "belum" if belum else DI_GUDANG[so["status"]],
                     "jalan_keluar": "; ".join(jalan), "baru": "ya" if baru else "tidak"})

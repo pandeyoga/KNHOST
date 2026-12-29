@@ -23,6 +23,8 @@ export default function PasokanPesanan({ order, testId = "order-pasokan" }) {
     return () => { hidup = false; };
   }, [perlu, order?.id, order?.status, kunci, ulang]);
   if (!perlu) return null;
+  // PP-28 — rollnya baru dilepas orang: stoknya bisa jadi masih ada, jadi tidak disebut "perlu dibeli" sebelum dipesan ulang
+  const dilepas = (pid) => (order.backorders || []).some((b) => b.product_id === pid && b.stok_sejak && b.status !== "fulfilled");
   if (keadaan.galat) return <ErrorNotice message={keadaan.galat} onRetry={() => setUlang((n) => n + 1)} testId={`${testId}-galat`} />;
   if (!keadaan.pasokan) return <div data-testid={`${testId}-memuat`} className="h-10 animate-pulse rounded bg-kn-neutral-soft" />;
   return (
@@ -40,8 +42,9 @@ export default function PasokanPesanan({ order, testId = "order-pasokan" }) {
             <p className="tabular-nums text-kn-text-2">{formatQty(p.ditahan_lot)} {p.unit} ditahan dari lot lain, menunggu persetujuan toko</p>
           )}
           {p.belum_ada_pasokan > 0 && (
-            <p data-testid={`${testId}-kosong-${p.product_id}`} className="tabular-nums text-kn-danger-text">
-              {formatQty(p.belum_ada_pasokan)} {p.unit} belum ada pasokannya (perlu dibeli, atau dipindah dari PT atau kota lain)
+            <p data-testid={`${testId}-kosong-${p.product_id}`} className={`tabular-nums ${dilepas(p.product_id) ? "text-kn-text-2" : "text-kn-danger-text"}`}>
+              {formatQty(p.belum_ada_pasokan)} {p.unit} {dilepas(p.product_id) ? "belum ditahan lagi sejak rollnya dilepas"
+                : "belum ada pasokannya (perlu dibeli, atau dipindah dari PT atau kota lain)"}
             </p>
           )}
         </div>

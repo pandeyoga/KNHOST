@@ -399,7 +399,9 @@ STATIK=(
   "guard:pesanan_ke_gudang (INV-KE-GUDANG-01, lepas ke gudang + terima pindah + saldo satu pintu)|python scripts/guardrails/verify_pesanan_ke_gudang.py"
   # C5 (catatan pemilik 28 Des 2026) — INV-SYARAT-KIRIM-01. Tugas gudang atau surat jalan yang lahir tanpa `services/syarat_kirim.py`
   # (CBD lunas, DP masuk, tidak menunggak) = MERAH, di jalur mana pun.
-  "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 19 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
+  "guard:jalan_pesanan SELF-TEST (bukti-merah dua arah, 11 kasus)|python scripts/guardrails/verify_jalan_pesanan.py --self-test"
+  "guard:jalan_pesanan (INV-JALAN-PESANAN-01, tiap keadaan pesanan punya jalan maju dan jalan batal)|python scripts/guardrails/verify_jalan_pesanan.py"
+  "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 22 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
   "guard:syarat_kirim (INV-SYARAT-KIRIM-01, syarat bayar sebelum tugas gudang dan surat jalan)|python scripts/guardrails/verify_syarat_kirim.py"
   # PP-08/PP-09 — INV-HARGA-JUAL-01. Harga jual yang ditulis di luar pintunya, urutan harga kedua, atau pengganti harga yang menulis pesanan = MERAH.
   "guard:harga_jual SELF-TEST (bukti-merah dua arah, 12 kasus)|python scripts/guardrails/verify_harga_jual.py --self-test"

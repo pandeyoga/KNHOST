@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db
+from services.lepas_reservasi import BISA as BISA_DILEPAS, bisa_dipesan_ulang   # satu daftar dengan pintunya
 from services.so_release_service import OPEN_FOR_REVIEW
 from services.so_status import sudah_diverifikasi
 
@@ -32,8 +33,6 @@ BELUM_JALAN = ("draft", "reserved", "waiting_approval", "pending_approval", "app
 SUDAH_JALAN = ("confirmed", "partially_picked", "picked", "partially_shipped")
 #: Pesanan yang masih boleh berstatus "belum diverifikasi".
 BISA_DIVERIFIKASI = (*BELUM_JALAN, "confirmed")
-#: Status yang barangnya bisa dilepas (sama dengan pintu `release-reservation`).
-BISA_DILEPAS = ("reserved", "waiting_approval", "approved", "waiting_stock")
 ROLL_DITAHAN = ("reserved", "committed", "in_transit_transfer")
 BATAS_PESAN, BATAS_BAYAR = "pesan", "bayar"
 
@@ -203,6 +202,7 @@ def _baris(o: Dict[str, Any], batas: Dict[str, int], sekarang: datetime) -> Dict
             "belum_verifikasi": belum_diverifikasi(o),
             # Yang masuk akal menurut keadaan pesanannya; izin orangnya diperiksa layar dan pintunya sendiri. "Jadikan
             # pesanan jalan" = diajukan (sales) atau diperiksa lalu dilepas ke gudang (Admin Sales).
+            "pesan_ulang": bisa_dipesan_ulang(o),   # PP-28 — barangnya dilepas orang, atau pesanan draf lama: bisa ditahan lagi
             "bisa": {"perpanjang": jenis == BATAS_PESAN, "lepas": o.get("status") in BISA_DILEPAS,
                      "ajukan": o.get("status") in ("reserved", "waiting_stock") and o.get("order_type") != "sample",
                      "lepas_gudang": o.get("status") in OPEN_FOR_REVIEW and o.get("order_type") != "sample"}}
@@ -322,6 +322,15 @@ async def perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama
         raise HTTPException(status_code=409, detail=f"Batasnya sudah diubah orang lain menjadi {_jam(lama)}. Muat ulang untuk melihatnya.")
     sekarang = datetime.now(timezone.utc)
     baru = await reservation_expires_at(order.get("entity_id"), sekarang)
+    from services import masa_tahan
+    if masa_tahan.menunggu(order):   # PP-28 (C32) — selama menunggu manajer ada batasnya sendiri; tidak bisa dilewati dengan memperpanjang
+        paling_lama = await masa_tahan.batas_menunggu(order)
+        akhir = _waktu(lama)
+        if baru > paling_lama and (paling_lama <= sekarang or (akhir and akhir >= paling_lama - timedelta(minutes=1))):
+            raise HTTPException(status_code=409, detail=(
+                f"Pesanan ini menunggu keputusan manajer, jadi barangnya ditahan paling lama sampai {_jam(lama)}. Minta keputusannya lebih dulu. "
+                "Bila batasnya lewat, barangnya dilepas tetapi pesanannya tetap ada dan bisa dipesan ulang."))
+        baru = min(baru, paling_lama)
     umur = int(await np.nilai("sales.keep_max_age_days", order.get("entity_id")))
     dibuat = _waktu(order.get("created_at"))
     if umur and dibuat and not lewat_umur:

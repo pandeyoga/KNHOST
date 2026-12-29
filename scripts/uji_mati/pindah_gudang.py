@@ -354,8 +354,8 @@ def _kejadian(c, apa):
         a, b_, bebas = [q for q in rolls(c) if q["length_remaining"] == 30] + [q for q in rolls(c) if q["length_remaining"] == 40]
         a = next((q for q in (a, b_) if q["status"] != "in_transit_transfer"), a)      # yang sudah tiba dipertahankan
         r = post(f"/sales-orders/{c['so']}/items/{c['pid']}/reallocate", {"roll_lines": [{"roll_id": a["id"], "take_qty": 30}, {"roll_id": bebas["id"], "take_qty": 30}]})
-    elif apa == "lepas reservasi":      # pesanannya kembali ke draf
-        r = post(f"/sales-orders/{c['so']}/release-reservation", {}, key="l" + c["so"])
+    elif apa == "lepas semua roll":      # pesanannya tetap ada sebagai Pending (PP-28)
+        r = post(f"/sales-orders/{c['so']}/items/semua/release-rolls", {"roll_ids": [], "reason": "toko menunda"}, key="l" + c["so"])
     else:
         r = post(f"/sales-orders/{c['so']}/cancel", {"reason": "toko batal pesan"}, key="b" + c["so"])
     return r[0], pendek(r[1].get("detail") or "", 200) if r[0] != 200 else mdb.sales_orders.find_one({"id": c["so"]})["status"]
@@ -364,7 +364,7 @@ def _kejadian(c, apa):
 def batal():
     buruk = 0
     tahap = {"waiting_approval": (), "approved": ("approved",), "staging": ("approved", "picking", "staging"), "dispatched": ("approved", "picking", "staging", "dispatched"), "diterima sebagian": ("approved", "picking", "staging", "dispatched")}
-    for apa, k in (("batal", {"so": True}), ("batal, ada roll lain", {"so": True, "campur": True}), ("tukar", {"so": True, "lepas": False}), ("lepas reservasi", {"so": True, "lepas": False})):
+    for apa, k in (("batal", {"so": True}), ("batal, ada roll lain", {"so": True, "campur": True}), ("tukar", {"so": True, "lepas": False}), ("lepas semua roll", {"so": True, "lepas": False})):
         for nama, ke in tahap.items():
             if PILIH and nama not in PILIH and apa.split(",")[0] not in PILIH:
                 continue

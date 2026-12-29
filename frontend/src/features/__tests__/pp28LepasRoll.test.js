@@ -1,0 +1,110 @@
+// PP-28 — Lepas semua roll dan Pesan ulang barangnya: siapa yang melihat tombolnya, kalimatnya, dan status pesanan tanpa roll.
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+
+const mockPost = jest.fn(), mockAlasan = jest.fn(), mockGet = jest.fn();
+jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { post: (...a) => mockPost(...a), get: (...a) => mockGet(...a), defaults: { headers: { common: {} } } } }));
+jest.mock("../../services/confirmService", () => ({ __esModule: true, askReason: (...a) => mockAlasan(...a), askConfirm: jest.fn() }));
+jest.mock("../../utils/feedback", () => ({ notifySuccess: jest.fn(), notifyError: jest.fn() }));
+
+import TombolRoll, { CatatanDilepas } from "../orders/TombolRoll";
+import { notifySuccess } from "../../utils/feedback";
+import { deriveStageSub, getSubStatus, labelAlasan, masaPesanBerjalan, menungguPutusan, subStatusLabel } from "../../utils/soStatus";
+import { kalimatKekurangan, namaKekurangan } from "../orders/soStatusView";
+import PasokanPesanan from "../orders/PasokanPesanan";
+import { GateSummary, tungguCair } from "../orders/DispatchPaymentGatePanel";
+
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+const klik = async (el) => { await act(async () => { el.click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+let root;
+async function mount(el) {
+  const host = document.createElement("div"); document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => { root.render(el); });
+}
+afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; document.body.innerHTML = ""; [mockPost, mockAlasan, mockGet, notifySuccess].forEach((m) => m.mockReset()); });
+
+const SALES = { order: ["view", "update"] }, ADMIN_SALES = { order: ["view", "update"], inventory: ["pegging"] };
+const ADA = { id: "s1", number: "SO-1", customer_name: "Toko A", status: "reserved", allocations: [{ quantity: 60 }], backorders: [] };
+const KOSONG = { ...ADA, status: "waiting_stock", has_backorder: true, allocations: [], backorders: [{ backorder_qty: 60, status: "waiting_stock", stok_sejak: "2026-12-29T01:00:00+00:00" }],
+  reservation_releases: [{ by: "Dewi", at: "2026-12-29T01:00:00+00:00", reason: "toko menunda" }] };
+
+test("yang memegang roll: hanya pemegang izin pemenuhan melihat Lepas semua roll, dan alasannya ditanyakan", async () => {
+  await mount(<TombolRoll order={ADA} perms={SALES} />);
+  expect(q("lepas-semua-tombol-s1")).toBeNull();
+  await act(async () => { root.unmount(); });
+  const selesai = jest.fn();
+  await mount(<TombolRoll order={ADA} perms={ADMIN_SALES} onDone={selesai} />);
+  mockAlasan.mockResolvedValueOnce(null);
+  await klik(q("lepas-semua-tombol-s1"));
+  expect(mockPost).not.toHaveBeenCalled(); expect(selesai).not.toHaveBeenCalled();
+  mockAlasan.mockResolvedValueOnce("toko menunda"); mockPost.mockResolvedValueOnce({ data: { status: "waiting_stock" } });
+  await klik(q("lepas-semua-tombol-s1"));
+  expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/s1/items/semua/release-rolls", { roll_ids: [], reason: "toko menunda" });
+  expect(selesai).toHaveBeenCalledTimes(1);
+});
+
+test("ditolak: kalimat server tetap tampil dan pesanannya dimuat ulang", async () => {
+  const selesai = jest.fn();
+  await mount(<TombolRoll order={ADA} perms={ADMIN_SALES} onDone={selesai} />);
+  mockAlasan.mockResolvedValueOnce("toko menunda");
+  mockPost.mockRejectedValueOnce({ response: { status: 409, data: { detail: "Roll hanya bisa dilepas sebelum pesanannya dikonfirmasi atau diambil gudang." } } });
+  await klik(q("lepas-semua-tombol-s1"));
+  expect(q("tombol-roll-error").textContent).toMatch(/sebelum pesanannya dikonfirmasi/);
+  expect(selesai).toHaveBeenCalledTimes(1);
+});
+
+test("sudah dilepas: sales bisa memesan ulang; siapa dan alasannya tertulis; jumlahnya disebut jujur", async () => {
+  await mount(<><CatatanDilepas order={KOSONG} /><TombolRoll order={KOSONG} perms={SALES} /></>);
+  expect(q("order-barang-dilepas").textContent).toMatch(/dilepas oleh Dewi .*alasannya: toko menunda/);
+  mockPost.mockResolvedValueOnce({ data: { ditahan: 40, kurang: 20, status: "reserved" } });
+  await klik(q("pesan-ulang-tombol-s1"));
+  expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/s1/extend-reservation", { pesan_ulang: true });
+  expect(notifySuccess.mock.calls[0][1]).toMatch(/Ditahan 40, masih ditunggu 20/);
+});
+
+test("draf lama: tertulis barangnya sudah dilepas, bukan Siap disahkan, tanpa batas waktu", async () => {
+  const draf = { ...ADA, status: "draft", allocations: [], sub_status: ["siap_disahkan"], reservation_expires_at: "2026-12-30T01:00:00+00:00" };
+  expect(getSubStatus(draf).map(subStatusLabel)).toEqual(["Barangnya sudah dilepas"]);
+  expect(deriveStageSub(draf)[1]).toEqual(["barang_dilepas"]);
+  expect(masaPesanBerjalan(draf)).toBe(false);
+  await mount(<><CatatanDilepas order={draf} /><TombolRoll order={draf} perms={ADMIN_SALES} /></>);
+  expect(q("order-barang-dilepas").textContent).toMatch(/Pesan ulang barangnya.*Batal/);
+  expect(q("pesan-ulang-tombol-s1")).not.toBeNull(); expect(q("lepas-semua-tombol-s1")).toBeNull();
+});
+
+test("disetujui tanpa satu roll pun = Pending, bukan Sebagian Pending; menunggu manajer dikenali", () => {
+  const o = { ...KOSONG, status: "approved" };
+  expect(deriveStageSub(o)).toEqual(["Approved", ["menunggu_stok"]]);
+  expect(getSubStatus({ ...o, sub_status: ["menunggu_stok"] })).toEqual(["menunggu_stok"]);
+  expect(namaKekurangan(o)).toBe("Pending (menunggu barang)");
+  expect(namaKekurangan({ ...o, allocations: [{ quantity: 10 }] })).toBe("Sebagian Pending");
+  expect(menungguPutusan({ status: "reserved", pending_approvals: [{ status: "pending", type: "special_price" }] })).toBe(true);
+  expect(menungguPutusan({ status: "waiting_approval", pending_approvals: [{ status: "pending", type: "pembayaran_sampel" }] })).toBe(false);
+});
+
+test("rollnya baru dilepas: tidak disebut perlu dibeli, karena stoknya bisa jadi masih ada", async () => {
+  const o = { ...KOSONG, backorders: [{ ...KOSONG.backorders[0], product_id: "p1" }] };
+  mockGet.mockResolvedValue({ data: { pasokan: [{ product_id: "p1", product_name: "Denim", unit: "meter", kurang: 60, kedatangan: [], belum_ada_pasokan: 60 }] } });
+  await mount(<PasokanPesanan order={o} testId="pas" />);
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(q("pas-kosong-p1").textContent).toMatch(/belum ditahan lagi sejak rollnya dilepas/);
+  expect(q("pas-kosong-p1").textContent).not.toMatch(/perlu dibeli/);
+  expect(kalimatKekurangan(o)).toMatch(/sebelum dipesan ulang atau ada kedatangan baru/);
+  expect(kalimatKekurangan({ backorders: [{ backorder_qty: 5 }] })).toMatch(/menunggu barang masuk/);
+});
+
+test("giro belum cair: tertulis menunggu cair dan jalannya, bukan belum dibayar (C19)", async () => {
+  const gate = { applies: true, blocked: true, released: null, required: 1000000, paid: 0, shortfall: 1000000, paid_giro_pending: 1000000, dp_percent: 100, term_name: "CBD" };
+  await mount(<GateSummary gate={gate} held />);
+  expect(q("gate-state").textContent).toMatch(/menunggu giro cair/);
+  expect(q("gate-hint").textContent).toMatch(/cocok dengan mutasi bank, atau pemegang izin .* alasan/);
+  expect(tungguCair({ ...gate, paid_giro_pending: 400000 })).toBe(false);
+  expect(tungguCair({ ...gate, blocked: false })).toBe(false);
+  const o = { status: "approved", grand_total: 1000000, paid_total: 1000000, pay_hold: {}, payments: [{ method: "giro", amount: 1000000 }] };
+  expect(labelAlasan(o, "menunggu_bayar")).toBe("Menunggu giro cair");
+  expect(labelAlasan({ ...o, paid_total: 400000 }, "menunggu_bayar")).toBe("Menunggu bayar");
+  expect(labelAlasan({ ...o, payments: [{ method: "transfer", amount: 1000000 }] }, "menunggu_bayar")).toBe("Menunggu bayar");
+});

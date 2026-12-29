@@ -82,7 +82,6 @@
 "POST /api/stock/hold": "POST /api/stock/hold mengubah gerak stok, roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/stock/hold/{hold_id}/release": "POST /api/stock/hold/{hold_id}/release mengubah gerak stok, roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/supplier-prepayments/{ump_id}/forfeit": "POST /api/supplier-prepayments/{ump_id}/forfeit mengubah jurnal, tetapi cara membatalkannya belum dijawab.",
-"POST /api/transfers": "POST /api/transfers mengubah gerak stok, roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/transfers/{transfer_id}/approve": "POST /api/transfers/{transfer_id}/approve mengubah gerak stok, roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/transfers/{transfer_id}/reject": "POST /api/transfers/{transfer_id}/reject mengubah gerak stok, tetapi cara membatalkannya belum dijawab.",
 "POST /api/vendor-bills/{bill_id}/submit": "POST /api/vendor-bills/{bill_id}/submit mengubah roll, tetapi cara membatalkannya belum dijawab."

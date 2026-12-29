@@ -134,7 +134,9 @@ async def start(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -
         return None
     mulai = datetime.now(timezone.utc)
     hold = {"since": mulai.isoformat(), "required": st["required"], "basis": st["basis"]}
-    if not so.get("source_special_order_id"):   # C5 — pesanan khusus tidak pernah gugur sendiri karena belum dibayar
+    from services.syarat_kirim import barang_ada
+    berbatas = not so.get("source_special_order_id") and barang_ada(so)   # C5 — pesanan khusus tidak pernah gugur sendiri karena belum
+    if berbatas:   # dibayar; PP-28 — yang semua barangnya masih Pending juga tidak: batasnya mulai begitu barangnya ditahan
         hold["due_at"] = (await due_at(so.get("entity_id"), mulai)).isoformat()
     res = await db.sales_orders.update_one(
         {"id": oid, "status": "approved", "$or": [{"pay_hold": {"$exists": False}}, {"pay_hold": None}]},
@@ -147,6 +149,9 @@ async def start(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -
     else:
         await db.sales_orders.update_one({"id": oid, "status": "approved", "pay_hold.since": {"$exists": True}},
                                          {"$set": {"pay_hold.required": st["required"], "pay_hold.basis": st["basis"]}})
+        if berbatas:   # PP-28 — sempat berhenti karena rollnya dilepas semua (biasanya sudah mulai lagi di `syarat_kirim._batas_ikut`)
+            await db.sales_orders.update_one({"id": oid, "status": "approved", "pay_hold.since": {"$exists": True}, "pay_hold.due_at": None},
+                                             {"$set": {"pay_hold.due_at": hold["due_at"]}})
     so = await _segarkan_tahap(oid)
     # B1 — kode bayar sejak disetujui (Konfirmasi Pesanan/Faktur Komersial memuat instruksi bayar). Gagal = dicatat;
     # tahan tetap berlaku (penanda sudah tertulis) dan `confirm_core` mencoba lagi.
@@ -282,6 +287,10 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
 NASIB_KEDALUWARSA, NASIB_BUKA, NASIB_CEK_BANK = "kedaluwarsa", "buka", "cek_bank"
 #: G1-A (10-CC-01) — uang tercatat sudah cukup, tetapi sebagian masih tunai di tangan sales (titipan belum disetor).
 NASIB_TUNGGU_SETOR = "tunggu_setor"
+#: PP-28 (C19) — uang tercatat sudah cukup, tetapi sebagian masih berupa giro yang belum cair.
+NASIB_TUNGGU_CAIR = "tunggu_cair"
+#: Pelanggannya sudah membayar dan yang terlambat pekerjaan di sini: tidak digugurkan, yang bisa bertindak dikabari.
+NASIB_TETAP_HIDUP = (NASIB_CEK_BANK, NASIB_TUNGGU_SETOR, NASIB_TUNGGU_CAIR)
 
 
 async def nasib_lewat_batas(order: Dict[str, Any]) -> str:
@@ -294,7 +303,8 @@ async def nasib_lewat_batas(order: Dict[str, Any]) -> str:
     * `cek_bank` — dasar `terverifikasi` dan uang tercatat sudah cukup, hanya belum cocok mutasi bank: yang terlambat
       pengecekan Finance, bukan pelanggan (§7-2) → tidak dikedaluwarsakan, Finance diberi tahu;
     * `tunggu_setor` (G1-A, 10-CC-01) — uang tercatat sudah cukup dan kekurangannya tertutup tunai titipan yang belum
-      disetor: pelanggan sudah membayar ke sales, yang terlambat setorannya → tidak dikedaluwarsakan, diberi tahu."""
+      disetor: pelanggan sudah membayar ke sales, yang terlambat setorannya → tidak dikedaluwarsakan, diberi tahu;
+    * `tunggu_cair` (PP-28) — kekurangannya tertutup giro yang belum cair: gironya sudah di tangan kita → idem."""
     st = await _status_gerbang(order)
     if not (st and st["applies"] and st["blocked"]):
         return NASIB_BUKA
@@ -303,6 +313,9 @@ async def nasib_lewat_batas(order: Dict[str, Any]) -> str:
     if titipan > EPS and st["required"] - st["paid_recorded"] <= EPS \
             and st["required"] - (st["paid"] + titipan) <= EPS:
         return NASIB_TUNGGU_SETOR
+    giro = float(st.get("paid_giro_pending") or 0)
+    if giro > EPS and st["required"] - st["paid_recorded"] <= EPS and st["required"] - (st["paid"] + giro + titipan) <= EPS:
+        return NASIB_TUNGGU_CAIR
     if st["basis"] == "terverifikasi" and st["required"] - st["paid_recorded"] <= EPS:
         return NASIB_CEK_BANK
     return NASIB_KEDALUWARSA

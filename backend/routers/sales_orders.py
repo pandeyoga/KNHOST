@@ -893,6 +893,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     }
     # F4 — derive stage + sub_status (SSOT 2-level) dari status awal + konteks backorder/approval.
     order.update(stage_fields(order))
+    from services import masa_tahan
+    order.update(await masa_tahan.ubahan({}, order))   # PP-28 (C32) — yang lahir menunggu keputusan manajer ditahan lebih lama
     # KN-E01 — nama sales diisi SERVER (PIC tim → user login), bukan dari payload.
     _pic = next((m for m in (order.get("sales_team") or []) if m.get("role") == "pic"), None)
     order["sales_name"] = ((_pic or {}).get("name") or actor.get("name") or "").strip()
