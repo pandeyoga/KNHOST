@@ -151,3 +151,6 @@
 | W17 | Nomor lot pemasok yang sama datang lagi di kiriman lain? | "Setuju keduanya" (usul: lot baru) | Lot baru, dan layar menyebut kapan nomor itu pernah datang. |
 | W18 | Hitungan impor beda dengan packing list, siapa yang memutus? | "Setuju keduanya" (usul: MD) | MD yang memutus; Admin Gudang mencatat yang ada. |
 | W19 | Packing list PDF boleh dibaca layanan AI di luar server? | "Setuju keduanya" (usul: boleh tanpa harga) | PDF hanya untuk packing list tanpa harga. Excel dibaca di server sendiri. |
+| W20 | Roll tanpa tag tetap tidak boleh berangkat? | "Setuju ketiganya" (usul: tetap, sama seperti versi terpasang) | Ditolak saat Berangkat dan disebut sejak Siap dimuat. Jalan keluarnya cetak label, atau izin beralasan. |
+| W21 | Kiriman ekspedisi ditandai sampai oleh siapa? | "Setuju ketiganya" (usul: admin logistik) | Pemegang izin atur pengiriman menekan Tandai sampai, tanpa foto. Lewat perkiraan harinya, ia diingatkan. |
+| W22 | Mengetik nomor roll dihitung sah saat cek muat? | "Setuju ketiganya" (usul: ya) | Nomor yang diketik, QR, dan alat RFID dihitung sama, dan caranya tercatat. Mengganti K-B3b-02 (keputusan koordinator 9 Nov) untuk cek per roll. |
