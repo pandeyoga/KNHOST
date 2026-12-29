@@ -489,6 +489,7 @@ ANGKA_BUKAN_UANG: Dict[str, frozenset] = {
     "urutan, halaman, dan versi": frozenset({
         "page", "page_size", "version", "level", "depth", "order", "line", "line_no", "grn_line_no", "pr_line_no", "source_pr_line_nos", "approval_level_current",
         "approval_levels_total", "levels", "sort", "seq", "bytes", "attachments.size", "weekdays.value", "step_seq"}),
+    "aturan isian": frozenset({"aksi_tahan.minimal"}),   # PP-06 — berapa huruf alasan menahan atau melepas roll
 }
 #: Isian berupa peta (nama kuncinya id, satuan, atau status dokumen): isinya jumlah barang atau banyaknya dokumen.
 PETA_BUKAN_UANG = frozenset({"roll_qtys", "billed_qty_map", "quarantine_by_unit", "source_pr_lines", "by_status", "by_payment", "counts", "locale_votes", "board.summary"})
