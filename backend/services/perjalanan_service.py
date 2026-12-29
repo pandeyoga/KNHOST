@@ -592,6 +592,18 @@ async def keluarkan(order_id: str, rencana_id: str, actor: Dict[str, Any], sebab
     return out
 
 
+async def keluarkan_pesanan(order_id: str, actor: Dict[str, Any], sebab: str) -> int:
+    """Pesanannya tidak jadi: semua kirimannya keluar dari pengiriman yang belum berangkat. Pengiriman yang jadi kosong ikut batal. → banyaknya."""
+    n = 0
+    for p in await db[COLL].find({"status": "disusun", "muatan.order_id": order_id}, {"_id": 0}).to_list(None):
+        for m in p["muatan"]:
+            if m["order_id"] == order_id and not m.get("surat_lama"):
+                n += len(await keluarkan(order_id, m["rencana_id"], actor, sebab))
+        await pintu_status.tulis(COLL, {"id": p["id"], "status": "disusun", "muatan": [], "jemput": {"$in": [None, []]}}, {
+            "$set": {"status": "batal", "alasan_batal": sebab, "updated_at": now_iso()}, "$inc": {"versi": 1}, "$push": {"timeline": _acara("batal", actor, sebab)}})
+    return n
+
+
 async def rencana_berubah(order: Dict[str, Any], rencana_ids: Iterable[str], actor: Dict[str, Any]) -> None:
     """Sales mengubah kiriman yang sudah ditetapkan logistik: keluar dari perjalanan dan logistik diberi tahu."""
     nomor: List[str] = []

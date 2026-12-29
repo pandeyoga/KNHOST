@@ -110,3 +110,33 @@ async def gerbang(db, d, gudang: str, roll_id: str, arah: str = "out") -> str:
     v = await ge.evaluate(arah, d["w"][gudang], r)
     warna = v.get("verdict") or v.get("color") or v.get("result")
     return "hijau" if warna == "green" else v.get("code") or v.get("reason_code") or str(v)
+
+
+# ── pengiriman ──────────────────────────────────────────────────────────────────────────────────────────────────────
+TRUK = {"mode": "own_fleet", "vehicle_plate": "D 8800 AK", "driver_name": "Pak Udin", "alasan": "Ikut jadwal truk"}
+FOTO = {"id": "f1", "kind": "load", "filename": "muat.jpg", "at": "2026-01-01", "by": "uji", "path": "x"}
+
+
+def muat(k: Dict[str, Any], ids: Any = None) -> Dict[str, Any]:
+    """Satu baris Siap dimuat → satu muatan di Buat pengiriman."""
+    if k.get("surat_lama"):
+        return {"order_id": k["order_id"], "rencana_id": k["rencana_id"], "surat_lama": k["surat_lama"]["shipment_no"]}
+    return {"order_id": k["order_id"], "rencana_id": k["rencana_id"], "versi": k["versi"], "roll_ids": ids if ids is not None else [r["roll_id"] for r in k["rolls"]]}
+
+
+async def buat_pengiriman(klien, d, muatan: List[Dict[str, Any]], *, tempat: str = "transit", pid: str = "", status: int = 200, foto: bool = True, db=None, **isi) -> Dict[str, Any]:
+    from tests_mem.pembantu_kirim import hari
+    r = await getattr(klien, "put" if pid else "post")("/api/logistics/perjalanan" + (f"/{pid}" if pid else ""), headers=d["h_log"], json={
+        "warehouse_id": d["w"][tempat], "tanggal": hari(0), **TRUK, **isi, "muatan": muatan})
+    assert r.status_code == status, r.text
+    if status != 200:
+        return r.json()["detail"]
+    if foto and db is not None:
+        await db.perjalanan_kirim.update_one({"id": r.json()["id"]}, {"$set": {"photos": [FOTO]}})
+    return r.json()
+
+
+async def tekan(klien, d, pid: str, *, aksi: str = "berangkat", siapa=None, status: int = 200, **isi) -> Dict[str, Any]:
+    r = await klien.post(f"/api/logistics/perjalanan/{pid}/{aksi}", headers=siapa or d["h_log"], json=isi)
+    assert r.status_code == status, r.text
+    return r.json() if status == 200 else r.json()["detail"]

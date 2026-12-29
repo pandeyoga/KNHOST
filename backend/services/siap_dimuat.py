@@ -153,7 +153,8 @@ async def _baris(kel: Dict[Kunci, List[Dict[str, Any]]], pesanan: Dict[str, Dict
 async def _surat_lama(scope: Dict[str, Any], cari: str) -> List[Dict[str, Any]]:
     from services import logistics_service as lg
     from services.work_labels import entity_names
-    rows, _n = await lg.halaman_belum_diangkut(scope, cari=cari)
+    dibawa = await db.perjalanan_kirim.distinct("muatan.surat_lama.shipment_no", {"status": "disusun", "muatan.surat_lama": {"$exists": True}})
+    rows, _n = await lg.halaman_belum_diangkut({**scope, "shipment_no": {"$nin": dibawa}} if dibawa else scope, cari=cari)
     ids = [i for r in rows for i in r["shipment_ids"]]
     per = {s["id"]: s async for s in db.shipments.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "rolls": 1, "product_name": 1, "product_id": 1, "ref_order_id": 1, "warehouse_id": 1})}
     no = {r["id"]: r.get("roll_no") or "" async for r in db.inventory_rolls.find({"id": {"$in": [x.get("roll_id") for s in per.values() for x in s.get("rolls") or []]}}, {"_id": 0, "id": 1, "roll_no": 1})}

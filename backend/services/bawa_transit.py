@@ -431,7 +431,18 @@ async def pesanan_batal(order_id: str, alasan: str, actor: Dict[str, Any]) -> in
             await _kabari_asal(t)
         except HTTPException as exc:      # baru saja tiba: rollnya bebas di Transit dan masuk draf Perintah simpan
             logger.info("[bawa] %s tidak dipulangkan: %s", t["code"], exc.detail)
+    await _simpan_lagi(order_id, actor)
     return n
+
+
+async def _simpan_lagi(order_id: str, actor: Dict[str, Any]) -> None:
+    """Roll pesanan batal yang sudah berdiri di Transit: bebas dijual, dan langsung masuk draf Perintah simpan supaya tidak menumpuk di sana."""
+    from services.inbound_qc_common import auto_draft_after_release
+    transit = [w["id"] async for w in db.warehouses.find({"roles": jalur_kirim.TRANSIT}, {"_id": 0, "id": 1})]
+    ids = await db.inventory_rolls.distinct("id", {"return_to_rack.order_id": order_id, "status": "available", "warehouse_id": {"$in": transit}, "journey.putaway_order_id": {"$in": [None, ""]}})
+    if ids:
+        await db.inventory_rolls.update_many({"id": {"$in": ids}, "status": "available"}, {"$set": {"journey.stage": "received_transit", "journey.routing": "store", "updated_at": now_iso()}})
+        await auto_draft_after_release(ids, {"type": "sales_order_cancel", "id": order_id, "number": ""}, actor.get("name", ""))
 
 
 # ── kabar ───────────────────────────────────────────────────────────────────────────────────────────────────────────
