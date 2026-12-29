@@ -119,7 +119,12 @@ async def test_roll_bebas_hanya_sesudah_semua_tahanan_lepas(klien, uji, db, pert
     assert r["status"] == "blocked" and r["tahanan_aktif"] == [rh.MD, rh.QC] and "Warna" in r["hold"]["reason"] and "4-point" in r["hold"]["reason"], "kedua alasan disebut"
     lepas_md = lambda: klien.post(f"/api/inspections/{md['id']}/lines/{_baris(md, rid)['id']}/release-hold", headers=uji["md"], json={"reason": "Warna diterima pelanggan"})  # noqa: E731
     lepas_qc = lambda: klien.post(f"/api/inventory/rolls/{rid}/release", headers=uji["gudang"], json={"note": "Tepi yang rusak sudah dipotong"})  # noqa: E731
-    langkah = [(lepas_md, [rh.QC]), (lepas_qc, [])] if pertama == "md" else [(lepas_qc, [rh.MD]), (lepas_md, [])]
+    # selagi MD Quality masih menahan, tahanan QC lepas dari SPK-nya sendiri oleh yang berizin; kartu roll tidak ikut membukanya
+    lepas_qc_spk = lambda: klien.post(f"/api/inspections/{qc['id']}/lines/{_baris(qc, rid)['id']}/release-hold", headers=uji["admin"], json={"reason": "Tepi yang rusak sudah dipotong"})  # noqa: E731
+    if pertama == "qc":
+        x = await lepas_qc()
+        assert x.status_code == 400 and "MD Quality dan QC 4 poin" in x.text and (await _r(db, rid))["tahanan_aktif"] == [rh.MD, rh.QC], x.text
+    langkah = [(lepas_md, [rh.QC]), (lepas_qc, [])] if pertama == "md" else [(lepas_qc_spk, [rh.MD]), (lepas_md, [])]
     for kerja, sisa in langkah:
         _ok(await kerja())
         r = await _r(db, rid)

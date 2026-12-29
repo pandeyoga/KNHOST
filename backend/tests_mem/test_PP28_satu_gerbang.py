@@ -580,7 +580,7 @@ async def test_skrip_menyebut_pesanan_terjebak_tanpa_mengubahnya(klien, db, siap
     nomor = {k: sebelum[v]["number"] for k, v in {"draf": draf, "tugas": tanpa_tugas, "gantung": gantung, "sehat": sehat, "giro": giro}.items()}
     rows = {r["nomor"]: r for r in await terjebak.lapor(KSC)}
     assert rows[nomor["draf"]]["terkunci"] == 30 and "Pesan ulang" in rows[nomor["draf"]]["jalan_keluar"]
-    assert "Buat tugas ambil" in rows[nomor["tugas"]]["jalan_keluar"] and "Pusat Persetujuan" in rows[nomor["gantung"]]["jalan_keluar"]
+    assert "Ubah pesanan" in rows[nomor["tugas"]]["jalan_keluar"] and rows[nomor["tugas"]]["id"] == tanpa_tugas and "Pusat Persetujuan" in rows[nomor["gantung"]]["jalan_keluar"]
     assert nomor["sehat"] not in rows
     semua = {r["nomor"]: r for r in await tertahan.lapor(KSC)}
     g, a = semua[nomor["giro"]], semua[sebelum[andai]["number"]]
