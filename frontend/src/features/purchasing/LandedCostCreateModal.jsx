@@ -2,7 +2,7 @@
  * LandedCostCreateModal — buat biaya masuk dari satu PO atau lebih.
  * Pembagian ke roll di sini hanya perkiraan; angka akhirnya dihitung server saat disetujui.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
@@ -12,6 +12,9 @@ import SearchInput from "../../components/SearchInput";
 import FormModal from "../../components/FormModal";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import useAcuan from "../../hooks/useAcuan";
 import useIntentKey from "../../hooks/useIntentKey";
 import MoneyInput from "../../components/MoneyInput";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -54,13 +57,14 @@ function previewAllocation(rolls, totalCost, basis) {
   return { basis: eff, allocations };
 }
 
-export default function LandedCostCreateModal({ open, pos, selectedEntity, onClose, onCreated, onError }) {
+export default function LandedCostCreateModal({ open, pos, galatPo = "", onMuatPo, selectedEntity, onClose, onCreated, onError }) {
   const [selectedPoIds, setSelectedPoIds] = useState([]);
   const [poQ, setPoQ] = useState("");   // G4-26 — cari PO (dulu daftar centang 140 px tanpa cari)
   const [rolls, setRolls] = useState([]);
   const [loadingCtx, setLoadingCtx] = useState(false);
   const [provider, setProvider] = useState("");
-  const [penyedia, setPenyedia] = useState([]);      // pemasok non-produk (ekspedisi, bea cukai, asuransi)
+  const acuan = useAcuan({ penyedia: [open ? "/expense-vendors" : "", "Daftar penyedia jasa"] });      // pemasok non-produk (ekspedisi, bea cukai, asuransi)
+  const { penyedia } = acuan.isi;
   const [supplierId, setSupplierId] = useState("");  // terpilih dari data: NPWP, status PKP, dan terminnya ikut
   const [ppn, setPpn] = useState("");                // PPN di faktur penyedia (PG-531): tidak masuk harga pokok barang
   const [invNo, setInvNo] = useState("");
@@ -71,6 +75,8 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
   const [lines, setLines] = useState([{ category: "freight", description: "", amount: "" }]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [galatRoll, setGalatRoll] = useState("");
+  const giliranRoll = useRef(0);
   // G4-26 — PO yang sudah dicentang selalu tampil walau tidak cocok dengan kata cari.
   const shownPos = useMemo(() => {
     const t = poQ.trim().toLowerCase();
@@ -81,15 +87,14 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
   const fail = (m) => { setErr(m); onError?.(m); };
 
   useEffect(() => {
-    if (!open) { reset(); return; }
-    axios.get(`${API}/expense-vendors`).then((r) => setPenyedia(Array.isArray(r.data) ? r.data : [])).catch(() => setPenyedia([]));
+    if (!open) reset();
   }, [open]);
 
   function reset() {
     setSelectedPoIds([]); setPoQ(""); setRolls([]); setProvider(""); setSupplierId(""); setPpn(""); setInvNo("");
     setBasis("value"); setVoucherDate(""); setDueDate(""); setNotes("");
     setLines([{ category: "freight", description: "", amount: "" }]);
-    setErr("");
+    setErr(""); setGalatRoll(""); giliranRoll.current += 1;
   }
 
   async function togglePo(id) {
@@ -99,11 +104,14 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
   }
 
   async function loadRolls(poIds) {
-    if (!poIds.length) { setRolls([]); return; }
+    const ini = (giliranRoll.current += 1);      // centang berikutnya mengalahkan muatan yang masih berjalan
+    setGalatRoll(""); setRolls([]);      // roll pilihan sebelumnya tidak ikut dibagi selama yang baru dimuat, atau bila gagal
+    if (!poIds.length) { setLoadingCtx(false); return; }
     setLoadingCtx(true);
     try {
-      const results = await Promise.all(
-        poIds.map((id) => axios.get(`${API}/purchase-orders/${id}/landed-cost-context`).then((r) => r.data).catch(() => null)));
+      // Satu PO gagal = semuanya belum bisa dibagi. Dulu PO itu dilewati diam-diam, jadi biayanya jatuh ke roll PO yang lain saja.
+      const results = await Promise.all(poIds.map((id) => axios.get(`${API}/purchase-orders/${id}/landed-cost-context`).then((r) => r.data)));
+      if (ini !== giliranRoll.current) return;
       const merged = [];
       for (const ctx of results) {
         if (ctx && Array.isArray(ctx.rolls)) {
@@ -112,8 +120,8 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
       }
       setRolls(merged);
     } catch (e) {
-      fail(apiErrorText(e, "Roll PO tidak bisa dimuat."));
-    } finally { setLoadingCtx(false); }
+      if (ini === giliranRoll.current) setGalatRoll(apiErrorText(e, "Roll PO yang dipilih tidak bisa dimuat."));
+    } finally { if (ini === giliranRoll.current) setLoadingCtx(false); }
   }
 
   const totalCost = useMemo(() => round2(lines.reduce((s, l) => s + (Number(l.amount) || 0), 0)), [lines]);
@@ -130,6 +138,8 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
     const costLines = lines.filter((l) => Number(l.amount) > 0)
       .map((l) => ({ category: l.category, description: l.description, amount: Number(l.amount) }));
     if (!costLines.length) { fail("Isi paling sedikit satu biaya dengan nilai lebih dari 0."); return; }
+    if (loadingCtx) { fail("Roll PO yang dipilih masih dimuat. Tunggu sebentar."); return; }
+    if (galatRoll) { fail(galatRoll); return; }
     if (!rolls.length) { fail("Barang PO yang dipilih belum diterima, jadi biayanya belum bisa dibagi."); return; }
     setErr("");
     setBusy(true);
@@ -170,10 +180,14 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
         <Button jenis="utama" testId="lc-submit-now" onClick={() => submit(true)} sibuk={busy}>Kirim untuk disetujui</Button>
       </div>}>
       <div className="space-y-4">
+        <ErrorNotice message={acuan.galat} onRetry={acuan.muat} testId="lc-acuan-galat" />
+        <ErrorNotice message={galatPo} onRetry={onMuatPo} testId="lc-po-galat" />
+        <ErrorNotice message={galatRoll} onRetry={() => loadRolls(selectedPoIds)} testId="lc-roll-galat" />
         <Bagian judul="PO yang menanggung biaya" kanan={selectedPoIds.length > 0 && <span className="text-fs-14 text-kn-text-2">{selectedPoIds.length} dipilih</span>}>
-          {pos.length > 6 && <SearchInput testId="lc-po-search" className="mb-1.5 w-full" value={poQ} onChange={setPoQ} placeholder="Cari nomor PO atau pemasok" ariaLabel="Cari PO" />}
+          {pos?.length > 6 && <SearchInput testId="lc-po-search" className="mb-1.5 w-full" value={poQ} onChange={setPoQ} placeholder="Cari nomor PO atau pemasok" ariaLabel="Cari PO" />}
           <div className="max-h-[220px] overflow-y-auto rounded-md border border-kn-row p-1" data-testid="lc-po-list">
-            {shownPos.length === 0 && <p className="px-2 py-2 text-fs-14 text-kn-text-2">{pos.length === 0 ? "Belum ada PO yang barangnya sudah diterima." : `Tidak ada PO yang cocok dengan “${poQ.trim()}”.`}</p>}
+            {!pos && !galatPo && <EmptyState compact kind="loading" what="PO" />}
+            {pos && shownPos.length === 0 && <EmptyState compact kind={pos.length ? "filtered" : "empty"} title={pos.length ? `Tidak ada PO yang cocok dengan “${poQ.trim()}”.` : "Belum ada PO yang barangnya sudah diterima."} testId="lc-po-kosong" />}
             {shownPos.map((p) => (
               <label key={p.id} data-testid={`lc-po-option-${p.id}`} className="flex min-h-8 cursor-pointer items-center gap-2 rounded px-2 text-fs-14 hover:bg-kn-neutral-soft max-sm:min-h-11">
                 <input type="checkbox" className="h-4 w-4 shrink-0 accent-kn-action" checked={selectedPoIds.includes(p.id)} onChange={() => togglePo(p.id)} />
@@ -203,7 +217,7 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
           </div>
         </Bagian>
         {loadingCtx && <p className="text-fs-14 text-kn-text-2">Memuat roll…</p>}
-        {!loadingCtx && selectedPoIds.length > 0 && (
+        {!loadingCtx && !galatRoll && selectedPoIds.length > 0 && (
           <Bagian testId="lc-alloc-preview" judul={`Perkiraan pembagian ke ${rolls.length} roll`}
             kanan={<span className="text-fs-14 text-kn-text-2">{preview.basis === "quantity" ? "Menurut panjang" : "Menurut nilai"}, nilai barang {formatCurrency(totalBaseValue)}</span>}>
             <ResponsiveTable testId="lc-alloc" rows={preview.allocations} rowKey="roll_id" columns={KOLOM_ROLL} rowTestId={(_, i) => `lc-alloc-row-${i}`}

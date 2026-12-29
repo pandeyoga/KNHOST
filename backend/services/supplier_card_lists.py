@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from core_utils import safe_doc
 from db import db
 from pagination import build_search, envelope, fetch_page, merge_query
+from services.book_date import tanggal_buku
 from services.cari_dokumen import saring_cari
 
 Izin = Tuple[str, str]
@@ -141,7 +142,7 @@ async def daftar_kontrabon(sid, scope_ids, actor, ctx, *, state, page, page_size
     if bill_ids:   # satu kueri tanggal faktur untuk satu halaman
         async for b in db.vendor_bills.find({"id": {"$in": bill_ids}}, {"_id": 0, "id": 1, "bill_date": 1,
                                                                           "created_at": 1, "supplier_invoice_no": 1}):
-            tgl[b["id"]] = (b.get("bill_date") or str(b.get("created_at") or "")[:10], b.get("supplier_invoice_no") or "")
+            tgl[b["id"]] = (b.get("bill_date") or (tanggal_buku(b["created_at"]) if b.get("created_at") else ""), b.get("supplier_invoice_no") or "")
     for c in out:
         c["bills"] = [{"bill_id": b.get("bill_id", ""), "bill_number": b.get("bill_number", ""),
                        "bill_date": (tgl.get(b.get("bill_id")) or ("", ""))[0],

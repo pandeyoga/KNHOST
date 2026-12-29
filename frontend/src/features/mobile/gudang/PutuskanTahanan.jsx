@@ -44,18 +44,18 @@ export default function PutuskanTahanan({ id, lepas, onClose }) {
       {baris === null && !galat && <EmptyState kind="loading" what="roll" compact testId="hp-putus-tahanan-memuat" />}
       {baris?.length === 0 && <EmptyState compact title="Tidak ada lagi roll yang menunggu keputusan di pemeriksaan ini." testId="hp-putus-tahanan-kosong" />}
       {baris?.length > 0 && (
-        <div className="grid gap-3 text-fs-14">
+        <div className="grid gap-3 kn-hp-info">
           <p>Tandai roll yang {lepas ? "boleh dilepas" : "ditolak"}. Yang tidak ditandai tetap ditahan.</p>
-          {baris.length > 1 && <label className="flex min-h-11 items-center gap-3 font-semibold"><input type="checkbox" className="h-5 w-5" data-testid="hp-putus-tahanan-semua" checked={semua} onChange={() => setPilih(semua ? [] : baris.map((l) => l.id))} />Semua roll</label>}
+          {baris.length > 1 && <label className="flex min-h-touch items-center gap-3 px-3 font-semibold"><input type="checkbox" className="h-6 w-6 shrink-0" data-testid="hp-putus-tahanan-semua" checked={semua} onChange={() => setPilih(semua ? [] : baris.map((l) => l.id))} />Semua roll</label>}
           <ul className="divide-y divide-kn-divider rounded-md border border-kn-divider">
             {baris.map((l) => (
-              <li key={l.id}><label className="flex min-h-12 items-center gap-3 px-3 py-2">
-                <input type="checkbox" className="h-5 w-5 shrink-0" data-testid={`hp-putus-tahanan-${l.id}`} checked={pilih.includes(l.id)} onChange={() => setPilih((p) => (p.includes(l.id) ? p.filter((x) => x !== l.id) : [...p, l.id]))} />
-                <span className="min-w-0"><b>{l.roll_no || l.sku}</b> <span className="text-kn-text-2">{l.article || l.product_name}</span>{l.hold_reason && <span className="block text-fs-13 text-kn-text-2">{l.hold_reason}</span>}</span></label></li>
+              <li key={l.id}><label className="flex min-h-touch items-center gap-3 px-3 py-2">
+                <input type="checkbox" className="h-6 w-6 shrink-0" data-testid={`hp-putus-tahanan-${l.id}`} checked={pilih.includes(l.id)} onChange={() => setPilih((p) => (p.includes(l.id) ? p.filter((x) => x !== l.id) : [...p, l.id]))} />
+                <span className="min-w-0"><b>{l.roll_no || l.sku}</b> <span className="text-kn-text-2">{l.article || l.product_name}</span>{l.hold_reason && <span className="block kn-hp-support">{l.hold_reason}</span>}</span></label></li>
             ))}
           </ul>
           <label className="grid gap-1"><span className="font-semibold">{lepas ? "Kenapa boleh dilepas?" : "Kenapa ditolak?"} (minimal {minimal} huruf)</span>
-            <textarea className="field" rows={3} data-testid="hp-putus-tahanan-alasan" value={alasan} onChange={(e) => setAlasan(e.target.value)} /></label>
+            <textarea className="field kn-input-touch" rows={3} data-testid="hp-putus-tahanan-alasan" value={alasan} onChange={(e) => setAlasan(e.target.value)} /></label>
         </div>
       )}
     </FormModal>

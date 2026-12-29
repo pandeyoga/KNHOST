@@ -178,7 +178,7 @@ export function LedgerTab({ accounts, refreshKey, code, setCode, onError, range 
             { key: "credit", header: "Kredit", align: "right", render: (l) => (l.credit > 0 ? formatCurrency(l.credit) : "—") },
             { key: "running_balance", header: "Saldo", align: "right", mobile: "amount", render: (l) => <b>{formatCurrency(l.running_balance)}</b> },
           ]}
-          footer={hasOpening && lines.length === 0 && (
+          footer={hasOpening && (ledger.lines || []).length === 0 && (
             <p className="px-3 py-3 text-center text-fs-13 text-kn-text-2" data-testid="gl-ledger-empty">Tidak ada mutasi pada rentang ini.</p>
           )} />
       )}

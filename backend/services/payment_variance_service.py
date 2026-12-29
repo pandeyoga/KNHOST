@@ -273,7 +273,7 @@ async def _order_due_now(order: Dict[str, Any], outstanding: float, as_of: str, 
     if sisa_gudang is not None:
         return {"plan_id": "", "plan_number": "", "due_now": min(sisa_gudang, outstanding),
                 "basis": BASIS_SEBELUM_GUDANG, "due_lines": [],
-                "next_due_date": str(((penuh or {}).get("pay_hold") or {}).get("due_at") or "")[:10]}
+                "next_due_date": tanggal_buku(batas) if (batas := ((penuh or {}).get("pay_hold") or {}).get("due_at")) else ""}
     plan = bahan["rencana"].get(order.get("id") or "")   # CR-T2 — rencana orang, bukan jadwal mesin
     if plan:
         due_now = plans.due_now_amount(plan, as_of)

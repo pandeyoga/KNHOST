@@ -42,6 +42,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services.book_date import tanggal_buku
 
 EPS = 0.01
 # PK-31 — "belum dijual ulang" tidak lagi dibaca dari status/pemilik roll HARI INI (KN-D10 `ACTIVE_ROLL_STATUS`): roll
@@ -167,7 +168,7 @@ async def pair_margin(seller: Dict[str, Any], as_of: str = "",
         "buyer_entity_id": seller.get("buyer_entity_id"),
         "buyer_entity_name": seller.get("buyer_entity_name", ""),
         "status": seller.get("status"),
-        "doc_date": (seller.get("doc_date") or seller.get("created_at") or "")[:10],
+        "doc_date": tanggal_buku(tgl) if (tgl := seller.get("doc_date") or seller.get("created_at")) else "",
         "subtotal": subtotal,
         "cost": cost,
         "margin": margin,

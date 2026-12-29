@@ -51,3 +51,9 @@ test("pemilik 22 Des — kode baru dicetak utuh tanpa kode lama", async () => {
   expect(html).not.toContain("WP9999");
   expect(html).not.toContain("Grade");
 });
+
+test("label yang ditempel di kain tidak pernah memuat kode sistem: gudang tanpa nama dilewati, barang tanpa nama disebut", async () => {
+  const html = await ambilHtml({ product_id: "prd_9f2c", warehouse_id: "wh_ba26a6c240bc", po_number: "KSC/PO-1" }, [{ roll_no: "R-1", length: 10, unit: "yard", grade: "A", lot: "L1" }]);
+  expect(html).not.toMatch(/wh_|prd_/); expect(html).toContain("Barang tanpa nama"); expect(html).toMatch(/<div class="small">KSC\/PO-1 · \d/);
+  expect(await ambilHtml({ product_name: "Katun", warehouse_name: "Gudang Woven" }, [{ roll_no: "R-1", length: 10, unit: "yard", lot: "L1" }])).toContain('<div class="small">Gudang Woven · ');
+});

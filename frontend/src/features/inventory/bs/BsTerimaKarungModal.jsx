@@ -100,7 +100,7 @@ export default function BsTerimaKarungModal({ open, onClose, entityId = "", onDo
           {sumber === "makloon" && (
             <label className="grid gap-1 text-fs-12">SPK makloon
               <KNSelect value={mko} onValueChange={setMko} searchable placeholder="Pilih SPK…" data-testid="bs-karung-spk"
-                options={spk.map((s) => ({ value: s.id, label: `${s.mko_number || s.id}${s.makloon_name ? ` · ${s.makloon_name}` : ""}` }))} />
+                options={spk.map((s) => ({ value: s.id, label: `${s.mko_number || "SPK tanpa nomor"}${s.makloon_name ? ` · ${s.makloon_name}` : ""}` }))} />
             </label>)}
           {sumber !== "makloon" && <PemilikBarang pemilik={pemilik} testId="bs-karung-pemilik" className="grid gap-1 text-fs-12" labelClassName="" />}
           <label className="grid gap-1 text-fs-12">Gudang
