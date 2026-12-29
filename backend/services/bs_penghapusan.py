@@ -129,12 +129,15 @@ def _barang(roll: Dict[str, Any]) -> Dict[str, Any]:
 async def _lepas_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str, alasan: str) -> None:
     """Barang yang masih ditahan dokumen ini → kembali ke `status_sebelum`; barang yang sudah lepas lewat jalur lain
     hanya dibersihkan penandanya (supaya bisa diproses lagi). Idempoten."""
-    ok = await roll_state.transition(
-        it["roll_id"], it["status_sebelum"], from_="hold", reason=alasan, actor=nama, action="bs_hapus_dilepas",
-        ref={"type": COLL, "id": doc["id"]}, extra_filter={"bs_hapus_id": doc["id"]}, unset=["bs_hapus_id"])
-    if not ok:
+    for _ in range(3):      # penandanya dibuang hanya dari roll yang tidak ditahan: `hold` tanpa rujukan = tidak ada yang bisa melepasnya
+        if await roll_state.transition(
+                it["roll_id"], it["status_sebelum"], from_="hold", reason=alasan, actor=nama, action="bs_hapus_dilepas",
+                ref={"type": COLL, "id": doc["id"]}, extra_filter={"bs_hapus_id": doc["id"]}, unset=["bs_hapus_id"]):
+            return
         await db.inventory_rolls.update_one({"id": it["roll_id"], "bs_hapus_id": doc["id"],
-                                             "status": {"$ne": "consumed"}}, {"$unset": {"bs_hapus_id": ""}})
+                                             "status": {"$nin": ["consumed", "hold"]}}, {"$unset": {"bs_hapus_id": ""}})
+        if not await db.inventory_rolls.count_documents({"id": it["roll_id"], "bs_hapus_id": doc["id"], "status": "hold"}):
+            return
 
 
 async def _tahan(doc: Dict[str, Any], nama: str, *, baru: bool) -> None:
@@ -346,7 +349,10 @@ async def sapu(sejak: str, basi: str) -> int:
                 await _tahan(doc, (doc.get("diajukan_oleh") or {}).get("name") or "Sistem", baru=False)
                 n += 1
             except HTTPException:
-                continue
+                pass
+            kini = await _ambil(doc["id"]) or {}
+            if kini.get("status") == "ditolak":      # ditolak orang selagi penyapu menahan sisanya: yang baru saja ditahan ikut dilepas
+                await _lepas_semua(kini)
     return n
 
 

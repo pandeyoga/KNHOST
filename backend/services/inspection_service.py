@@ -1180,19 +1180,24 @@ async def _tahan_saat_disimpan(doc: Dict[str, Any], line_id: str, actor: Dict[st
     return doc
 
 
+async def gagal_belum_ditahan(sejak: str, basi: str) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """[(SPK, baris)] hasil tolak SPK QC 4 poin yang masih terbuka dan rollnya belum ditahan. Dipakai penyapu dan pemeriksa sebelum pemasangan
+    (`scripts/cek_data_2026_12_29_gagal_qc_belum_ditahan.py`), jadi yang disebut skripnya sama dengan yang akan ditahan."""
+    belum = {"decision": "tolak", "roll_id": {"$gt": ""}, "hold": {"$ne": True}, "qc4_result": {"$in": [None, ""]}}
+    spk = await db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "updated_at": {"$gt": sejak, "$lt": basi}, "lines": {"$elemMatch": belum}},
+                              {"_id": 0, "id": 1, "number": 1, "lines": 1, "updated_at": 1}).sort("updated_at", 1).to_list(None)
+    return [(d, ln) for d in spk for ln in d["lines"] if ln.get("decision") == "tolak" and ln.get("roll_id") and not ln.get("hold")
+            and not ln.get("qc4_result") and not ln.get("hold_released_at")]
+
+
 async def sapu_tahan(sejak: str, basi: str) -> int:
     """PP-06 — penyapu berkala (`niat.sapu`): hasil tolak SPK QC 4 poin tersimpan tetapi servernya mati sebelum rollnya ditahan. → jumlah roll."""
     from services.kunci_pesanan import kunci_pesanan
-    belum = {"decision": "tolak", "roll_id": {"$gt": ""}, "hold": {"$ne": True}, "qc4_result": {"$in": [None, ""]}}
-    n = 0
-    async for d in db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "updated_at": {"$gt": sejak, "$lt": basi}, "lines": {"$elemMatch": belum}},
-                                 {"_id": 0, "id": 1, "lines": 1}):
-        for ln in d["lines"]:
-            if ln.get("decision") == "tolak" and ln.get("roll_id") and not ln.get("hold") and not ln.get("qc4_result") and not ln.get("hold_released_at"):
-                async with kunci_pesanan(f"baris_spk:{d['id']}:{ln['id']}", "menahan roll yang gagal", sebutan="Roll ini"):
-                    await _tahan_saat_disimpan(await _load(d["id"]), ln["id"], {"name": ln.get("qc_by") or "QC"})
-                n += 1
-    return n
+    baris = await gagal_belum_ditahan(sejak, basi)
+    for d, ln in baris:
+        async with kunci_pesanan(f"baris_spk:{d['id']}:{ln['id']}", "menahan roll yang gagal", sebutan="Roll ini"):
+            await _tahan_saat_disimpan(await _load(d["id"]), ln["id"], {"name": ln.get("qc_by") or "QC"})
+    return len(baris)
 
 
 def _bagian_isi(doc: Dict[str, Any], payload: Dict[str, Any]) -> str:

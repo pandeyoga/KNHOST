@@ -503,7 +503,7 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 >   pemilik (`md_quality`, `qc`, `periksa_acak`, `gudang`, `transfer`), hanya ditulis `roll_hold_service`; `hold` = ringkasannya.
 >   `tahanan.qc.lain[]` (PP-06) = tahanan QC dari SPK lain di roll yang sama. `inspections.lines[].hold_released_by/_at/hold_release_reason` = yang
 >   melepas tahanannya. `purchase_returns.panjang_disesuaikan[]` = roll yang panjangnya berubah sebelum sempat ditahan. `bucket_ref.type = turun_bs` =
->   roll yang sedang diturunkan ke karung.
+>   roll yang sedang diturunkan ke karung; isiannya di `niat_transaksi` jenis `turun_bs`.
 > * Jurnal baru: `subcon_invoice_variance` (per tagihan), `makloon_susut_abnormal` (`<SPK>:<langkah>`),
 >   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman), `subcon_tutup_kiriman` (`<SPK>:<langkah>`, langkah per
 >   kiriman ditutup tanpa hasil tambahan: Dr 1-1300 porsi roll di gudang / Dr 1-1350 porsi roll di mitra / Dr HPP

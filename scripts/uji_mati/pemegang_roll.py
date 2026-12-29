@@ -5,7 +5,7 @@
     pemegang_roll.py qc                     dua petugas QC dengan SPK masing-masing atas satu roll
     pemegang_roll.py mati  [langkah …] [n]  server mati sebelum tiap tulisan, menyala lagi, ditekan lagi
 Pintu: pesanan pesanan_roll sisihkan tahan perbaikan retur_beli pindah makloon produksi bs karung contoh hapus_bs opname lot
-Langkah: produksi retur_ajukan retur_tolak perbaikan_qc lot_pisah tahan_pesanan lepas_lama tahan lepas gagal_qc hapus_ajukan hapus_tolak bs_hapus
+Langkah: produksi retur_ajukan retur_tolak perbaikan_qc lot_pisah tahan_pesanan lepas_lama tahan lepas gagal_qc hapus_ajukan hapus_tolak bs_hapus karung
 Sesudah tiap percobaan diperiksa: paling banyak satu pemegang (penilaian yang sama dengan `cek_data_2026_12_29_roll_dua_pemegang.py`), yang dijawab
 berhasil memang memegang rollnya, jumlah dan nilai stok per PT tetap, dan saldo gudang = rollnya."""
 import importlib.util
@@ -150,9 +150,9 @@ def p_hapus_bs(c, kunci=""):
     return "POST", "/bs/penghapusan", {"roll_ids": c["roll"], "alasan": ALASAN, "entity_id": PT, "kunci": kunci or uid("k")}
 
 
-def p_karung(c):
+def p_karung(c, kunci=""):
     jenis = mdb.products.find_one({"sku": "BSK-CAMPUR"})
-    return "POST", "/bs/turunkan", {"roll_ids": [c["roll"][0]], "hasil": "karung", "alasan": ALASAN, "kunci": uid("k"), "warehouse_id": GUDANG, "karung": [{"berat_kg": 12, "product_id": jenis["id"]}]}
+    return "POST", "/bs/turunkan", {"roll_ids": [c["roll"][0]], "hasil": "karung", "alasan": ALASAN, "kunci": kunci or uid("k"), "warehouse_id": GUDANG, "karung": [{"berat_kg": 12, "product_id": jenis["id"]}]}
 
 
 PINTU = {
@@ -362,6 +362,8 @@ def lihat(c):
             "pesanan": (so.get("status"), sum(a["quantity"] for a in so.get("allocations") or []), sum(b.get("backorder_qty") or 0 for b in so.get("backorders") or []), "saga_lock" in so),
             "tahanan": sorted((r["product_id"] == c["pid"], sorted(r.get("tahanan_aktif") or [])) for r in r_),
             "spk": [(x["status"], [(ln.get("decision"), ln.get("hold"), ln.get("qc4_result")) for ln in x["lines"]]) for x in mdb.inspections.find({"id": (c.get("spk") or {}).get("id") or "-"})],
+            "karung": [(k["length_remaining"], k.get("bentuk"), k["status"]) for k in mdb.inventory_rolls.find({"id": {"$regex": f"^krg_krg{c['pid']}_"}})],
+            "turun": sorted((d["selisih"], d["gl_status"], mdb.journal_entries.count_documents({"source_id": d["id"]})) for d in mdb.bs_penurunan_nilai.find({"roll_id": {"$in": c["roll"]}})),
             "usulan": [(d["status"], [i.get("hasil") for i in d["items"]]) for d in mdb.bs_penghapusan.find({"items.product_id": c["pid"]})]}
 
 
@@ -458,6 +460,7 @@ LANGKAH = {
     "tahan": (lambda: dgn_lot(bahan()), lambda c: ("POST", f"/inventory/rolls/{c['roll'][0]}/hold", {"reason": ALASAN})),
     "lepas": (siap_tahan, lambda c: ("POST", f"/inventory/rolls/{c['roll'][0]}/release", {"note": "Sudah dilihat, kainnya baik"})),
     "gagal_qc": (siap_spk, a_tolak),
+    "karung": (lambda: dgn_lot(bahan()), lambda c: p_karung(c, "krg" + c["pid"])),
     "hapus_ajukan": (siap_hapus, lambda c: p_hapus_bs(c, "hbs" + c["pid"])),
     "hapus_tolak": (lambda: siap_hapus(True), lambda c: ("POST", f"/bs/penghapusan/{c['hbs']}/putuskan", {"setuju": False, "alasan": ALASAN})),
     "bs_hapus": (lambda: siap_hapus(True), lambda c: ("POST", f"/bs/penghapusan/{c['hbs']}/putuskan", {"setuju": True, "alasan": ALASAN})),

@@ -425,15 +425,19 @@ async def tandai_aksi(rolls: Iterable[Dict[str, Any]]) -> None:
 
 def cara_lama(roll: Dict[str, Any]) -> bool:
     """Roll yang ditahan atau "diproses" menurut jumlah di Stok terinci sebelum cara itu ditutup (PP-06). Bukan `wip` milik perbaikan, bukan `hold`
-    penghapusan BS atau potongan retur."""
-    return roll.get("status") in ("hold", "wip") and (roll.get("bucket_ref") or {}).get("type") == roll.get("status") and not roll.get("repair_open")
+    penghapusan BS atau potongan retur. Juga `hold` yang tidak menunjuk siapa pun: tanpa ini tidak ada layar yang bisa melepasnya."""
+    st, ember = roll.get("status"), (roll.get("bucket_ref") or {}).get("type")
+    if st == "hold" and not ember:
+        from services import pemegang_roll
+        return not any(c["jenis"] != "tahanan" for c in pemegang_roll.catatan(roll))
+    return st in ("hold", "wip") and ember == st and not roll.get("repair_open")
 
 
 async def _lepas_cara_lama(roll: Dict[str, Any], note: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    ember, st = roll["bucket_ref"], roll["status"]
-    if not await _rs.transition(roll["id"], "available", from_=st, reason=f"dilepas dari {'tahanan' if st == 'hold' else 'proses'} menurut jumlah: {note}",
+    ember, st = roll.get("bucket_ref") or {}, roll["status"]
+    if not await _rs.transition(roll["id"], "available", from_=st, reason=f"dilepas dari {'tahanan' if st == 'hold' else 'proses'}{' menurut jumlah' if ember else ' yang tidak menunjuk dokumen'}: {note}",
                                 actor=actor.get("name", ""), action="hold_release" if st == "hold" else "wip_complete", ref={"type": st, "id": ember.get("id") or ""},
-                                extra_filter={"bucket_ref.id": ember.get("id"), "repair_open": {"$in": [None, ""]}}, extra_set={"bucket_ref": None}):
+                                extra_filter={"bucket_ref.id": ember.get("id"), "repair_open": {"$in": [None, ""]}, "bs_hapus_id": {"$exists": False}}, extra_set={"bucket_ref": None}):
         raise ValueError("Roll ini baru saja diubah orang lain. Muat ulang lalu coba lagi.")
     await hak_roll.sesudah_fakta([roll])
     return safe_doc(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))

@@ -129,8 +129,8 @@ async def insert_child_roll(child: Dict[str, Any], parent: Dict[str, Any],
     doc = lahirkan(doc)   # potongan roll yang masih ditahan ikut ditahan
     doc["status_history"] = [_rs.history_entry(doc["status"], "", reason=(
         f"potongan dari roll {parent.get('roll_no') or parent.get('id') or ''}").strip(), action="split")]
-    if doc.get("status") not in ("available", "blocked"):
-        doc["earmarked_for"] = None  # pegging hanya bermakna pada roll tersedia, atau yang menunggu tahanannya lepas (INV roll-pegging)
+    if doc.get("status") not in ("available", "blocked") and (doc.get("reserved_ref") or {}).get("type") != "wh_transfer":
+        doc["earmarked_for"] = None  # pegging hanya bermakna pada roll tersedia, yang menunggu tahanannya lepas, atau yang pindah gudang (PP-06)
     doc["roll_no"] = await child_roll_no(parent.get("roll_no") or "")
     # P-1 (INV-RFID-01) — potongan adalah BENDA FISIK BARU: tidak mewarisi tag RFID induk.
     # Ia muncul di /rfid/untagged-rolls sampai gudang menempel tag sendiri.
