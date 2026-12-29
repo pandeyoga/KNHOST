@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from db import db
 from services.notification_service import create_notification, generate_system_notifications
@@ -69,29 +69,45 @@ async def _active_entities() -> List[str]:
 
 
 # ═══ JOB 1 — AR (piutang) jatuh tempo ════════════════════════════════════════
-async def _penagih_lewat_tempo() -> Dict[str, Dict[str, Dict[str, int]]]:
-    """PLG-AKHIR (R-T14d, O1-6) — `customer_id` → penanggung jawab tagih → `{sen, orders, hari}` atas pesanan LEWAT
-    TEMPO toko itu (`piutang_per_pesanan`: pemuat & rumus `aging_report` semua PT; `penanggung_tagih.Penilai`)."""
-    from services.ar_aging_service import piutang_per_pesanan
+async def _penagih_lewat_tempo() -> Tuple[Dict[str, Dict[str, Dict[str, int]]], Dict[str, Dict[str, int]]]:
+    """PLG-AKHIR (R-T14d, O1-6) — `customer_id` → penanggung jawab tagih → `{sen, tunai, orders, hari}` atas pesanan LEWAT
+    TEMPO toko itu (`piutang_per_pesanan`: pemuat & rumus `aging_report` semua PT; `penanggung_tagih.Penilai`), dan jumlah
+    yang sama per toko. Pesanan tunai yang masih dalam jedanya (`ar.jeda_ingat_tunai_hari`) belum dihitung."""
+    from services.ar_aging_service import dalam_jeda_tunai, pembaca_jeda_tunai, piutang_per_pesanan
     from services.penanggung_tagih import Penilai
-    rows = [p for p in await piutang_per_pesanan(None) if p["overdue"] > 0]
+    jeda = pembaca_jeda_tunai()
+    rows = [p for p in await piutang_per_pesanan(None) if p["overdue"] > 0
+            and not await dalam_jeda_tunai(p.get("tunai"), p.get("entity_id"), p["hari_lewat"], jeda)]
     penilai = Penilai()
     await penilai.muat(rows)
     out: Dict[str, Dict[str, Dict[str, int]]] = {}
+    toko: Dict[str, Dict[str, int]] = {}
     for p in rows:
         sid = penilai.penanggung_jawab(p)
-        if not sid:
-            continue
-        v = out.setdefault(p["customer_id"], {}).setdefault(sid, {"sen": 0, "orders": 0, "hari": 0})
-        v["sen"], v["orders"], v["hari"] = v["sen"] + p["overdue"], v["orders"] + 1, max(v["hari"], p["hari_lewat"])
-    return out
+        wadah = [toko.setdefault(p["customer_id"], {"sen": 0, "tunai": 0, "orders": 0, "hari": 0})]
+        if sid:
+            wadah.append(out.setdefault(p["customer_id"], {}).setdefault(sid, {"sen": 0, "tunai": 0, "orders": 0, "hari": 0}))
+        for v in wadah:
+            v["sen"], v["orders"], v["hari"] = v["sen"] + p["overdue"], v["orders"] + 1, max(v["hari"], p["hari_lewat"])
+            v["tunai"] += p["overdue"] if p.get("tunai") else 0
+    return out, toko
 
 
 async def job_ar_overdue() -> Dict[str, Any]:
-    from services.ar_aging_service import aging_report
+    from services.ar_aging_service import CATAT_DULU, aging_report, sebut_tunai
     report = await aging_report()
     rows = [r for r in (report.get("customers") or []) if float(r.get("overdue", 0) or 0) > 0]
-    penagih = await _penagih_lewat_tempo() if rows else {}
+    penagih, toko = await _penagih_lewat_tempo() if rows else ({}, {})
+    siap = []
+    for r in rows:   # toko tanpa pesanan tunai: persis laporan Umur Piutang
+        if float(r.get("tunai") or 0) > 0:   # yang masih dalam jeda belum dihitung; tidak ada sisanya = belum diingatkan
+            v = toko.get(r.get("customer_id") or "")
+            if not v:
+                continue
+            r = {**r, "overdue": from_cents(v["sen"]), "oldest_days": v["hari"], "orders": v["orders"],
+                 "_sebut": sebut_tunai(v["tunai"], v["sen"], _rp(from_cents(v["tunai"])))}
+        siap.append(r)
+    rows = siap
     rows.sort(key=lambda r: float(r.get("overdue", 0) or 0), reverse=True)
     created = 0
     maks = int(await policy.threshold("notif.max_alerts_per_run"))
@@ -101,8 +117,9 @@ async def job_ar_overdue() -> Dict[str, Any]:
         # G2-D (4a, audit 05-A2-5) — "kritis" bila telat lebih dari `notif.ar_overdue_critical_days` (bawaan 30).
         kritis = int(await policy.threshold("notif.ar_overdue_critical_days", r.get("entity_id") or ""))
         sev = "critical" if days > kritis else "warning"
-        body = (f"{_rp(overdue)} lewat jatuh tempo (tertua {days} hari) dari "
-                f"{r.get('orders', 0)} order. Segera tagih / follow-up.")
+        sebut = r.get("_sebut") or ""
+        body = (f"{_rp(overdue)}{sebut} lewat jatuh tempo (tertua {days} hari) dari "
+                f"{r.get('orders', 0)} order. Segera tagih / follow-up." + (f" {CATAT_DULU}" if sebut else ""))
         created += len(await policy.notify(
             "ar_overdue", None,
             notif_type="ar_overdue", ref=f"ar_overdue:{r.get('customer_id')}",
@@ -120,8 +137,8 @@ async def job_ar_overdue() -> Dict[str, Any]:
                 notif_type="ar_overdue",
                 ref=f"ar_overdue_sales:{r.get('customer_id')}" + (f"#{sid}" if len(pj) > 1 else ""),
                 title=f"Tagih piutang: {r.get('customer_name', '-')}",
-                body=(f"{_rp(from_cents(v['sen']))} lewat jatuh tempo (tertua {hari} hari) dari {v['orders']} order "
-                      "yang Anda tagih. Segera tagih / follow-up."),
+                body=(f"{_rp(from_cents(v['sen']))}{sebut_tunai(v['tunai'], v['sen'], _rp(from_cents(v['tunai'])))} lewat jatuh tempo (tertua {hari} hari) "
+                      f"dari {v['orders']} order yang Anda tagih. Segera tagih / follow-up." + (f" {CATAT_DULU}" if v["tunai"] else "")),
                 severity="critical" if hari > kritis else "warning", link="ar-aging",
                 # FASE N (K2): salinan untuk penagih — bukan siaran.
                 recipient_role="",
@@ -130,7 +147,7 @@ async def job_ar_overdue() -> Dict[str, Any]:
             if note2:
                 created += 1
     return {"created": created, "scanned": len(rows),
-            "detail": f"{len(rows)} pelanggan overdue · total {_rp(report.get('totals', {}).get('overdue'))}"}
+            "detail": f"{len(rows)} pelanggan overdue · total {_rp(sum(float(r.get('overdue') or 0) for r in rows))}"}
 
 
 # ═══ JOB 2 — AP (hutang supplier) jatuh tempo ════════════════════════════════

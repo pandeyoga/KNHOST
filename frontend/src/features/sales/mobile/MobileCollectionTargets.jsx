@@ -60,8 +60,8 @@ function Collection({ selectedEntity }) {
     ar: sumMoney((rows || []).map((r) => r.outstanding)),
     overdue: sumMoney((rows || []).filter((r) => r.overdue).map((r) => r.overdue_amount)),
     // Yang bisa ditindak dari layar ini: tagihan sendiri yang belum diingatkan. Lewat tempo dan segera jatuh tempo dihitung terpisah.
-    need: (rows || []).filter((r) => r.overdue && !r.reminded && r.peran_tagih !== "co_sales").length,
-    segera: (rows || []).filter((r) => r.due_soon && !r.overdue && !r.reminded && r.peran_tagih !== "co_sales").length,
+    need: (rows || []).filter((r) => r.overdue && !r.reminded && !r.dalam_jeda && r.peran_tagih !== "co_sales").length,
+    segera: (rows || []).filter((r) => r.due_soon && !r.overdue && !r.reminded && !r.dalam_jeda && r.peran_tagih !== "co_sales").length,
   }), [rows]);
   const mark = async (r) => {
     setBusy(r.order_id); setMsg(null);
