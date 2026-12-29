@@ -765,6 +765,14 @@
    "penjualan",
    "harga"
   ],
+  "pricelist.ingat_harga_pt_hari": [
+   "penjualan",
+   "harga"
+  ],
+  "pricelist.batas_ubahan_wajar_pct": [
+   "penjualan",
+   "harga"
+  ],
   "commission.strategy": [
    "penjualan",
    "komisi"
@@ -2894,6 +2902,10 @@
    "alur-pesanan"
   ],
   "sales.special_order_margin_pct": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
+  "sales.special_order_uang_muka_persen": [
    "penjualan",
    "pesanan-khusus"
   ],

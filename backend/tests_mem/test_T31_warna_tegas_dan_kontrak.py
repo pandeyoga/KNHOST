@@ -28,7 +28,7 @@ async def _labdip_lama(db, d, s, warna, **isi):
     """Labdip lain di spesifikasi yang sama, yang sudah ACC."""
     snap = {"supplier_id": d["a"], "supplier_name": "Pencelup A", "partner_kind": "makloon"}
     i = uid("smp")
-    await db.md_samples.insert_one({"id": i, "number": f"KSC/SMP-{i[-4:]}", "title": "Labdip lain", "entity_id": KSC, "status": "in_progress", "sample_types": ["labdip"],
+    await db.md_samples.insert_one({"id": i, "number": f"KSC/SMP-{i[-8:]}", "title": "Labdip lain", "entity_id": KSC, "status": "in_progress", "sample_types": ["labdip"],
                                     "spec_id": s["spec"], "unit": "yard", "timeline": [], "color_target": warna, "participants": [{**snap, "status": "invited", "rounds": 1}],
                                     "rounds": [{"id": uid("rnd"), "round_no": 1, **snap, "type_code": "labdip", "status": "assessed", "result": "acc"}],
                                     "created_at": "2099-01-01T00:00:00+00:00", **isi})

@@ -48,6 +48,13 @@ async def generate_product_label(payload: LabelGenerateRequest, request: Request
         if warehouse:
             warehouse_name = f"{warehouse.get('name', '')} ({warehouse.get('code', '')})"
     
+    # PG-766 — harga dan kepala label milik PT yang sedang dipakai; yang tidak boleh melihat harga jual mencetak label tanpa harga.
+    from entity_scope import entity_ctx
+    from services import nominal, pricelist_service
+    eid = (await entity_ctx(request)).active_entity_id
+    pt = safe_doc(await db.business_entities.find_one({"id": eid}, {"_id": 0, "short_name": 1, "legal_name": 1})) or {}
+    harga = 0.0 if "harga_jual" in await nominal.tersembunyi_untuk(actor) else (
+        await pricelist_service.resolve_sell_price(eid, product["id"], product))["price"]
     # Generate label
     try:
         result = generate_label(
@@ -55,7 +62,8 @@ async def generate_product_label(payload: LabelGenerateRequest, request: Request
             sku=product.get("sku", ""),
             product_name=product.get("name", ""),
             warehouse=warehouse_name,
-            price=product.get("price", 0),
+            price=harga,
+            kepala=pt.get("short_name") or pt.get("legal_name") or "",
             barcode_value=payload.barcode_value or product.get("sku", ""),
             qty=payload.qty
         )

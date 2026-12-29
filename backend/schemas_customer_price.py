@@ -15,6 +15,7 @@ class CustomerPriceCreate(BaseModel):
     valid_until: str = ""        # kosong = tanpa kadaluarsa
     is_listed: bool = True
     note: str = ""
+    alasan: str = ""             # C16 — wajib bila harganya di bawah harga pokok dan penjagaan persetujuannya dimatikan
 
 
 class CustomerPriceImportRow(BaseModel):

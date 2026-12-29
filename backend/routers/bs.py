@@ -116,11 +116,11 @@ async def jenis_bs(request: Request) -> List[Dict[str, Any]]:
 
 
 @router.get("/harga")
-async def harga_bs(request: Request, customer_id: str = "", product_ids: str = "",
+async def harga_bs(request: Request, customer_id: str = "", product_ids: str = "", jumlah: str = "", satuan: str = "",
                    entity_id: Optional[str] = None) -> Dict[str, Any]:
-    """Harga jual BS (per kg kiloan / per yard roll BS) dari Daftar Harga PT untuk pelanggan ini. `product_ids` =
-    daftar id dipisah koma. Izin `order.create` (jual BS)."""
-    await require_permission(request, "order", "create")
+    """Harga jual BS (per kg kiloan / per yard roll BS) untuk pelanggan ini. `product_ids`, `jumlah`, dan `satuan` = daftar dipisah koma,
+    urutannya sama. Izin `order.create` (jual BS)."""
+    actor = await require_permission(request, "order", "create")
     ctx = await entity_ctx(request)
     ent = resolve_requested_entity(ctx, entity_id)
     cust = await db.customers.find_one({"id": customer_id}, {"_id": 0, "id": 1, "entity_id": 1}) if customer_id else None
@@ -128,8 +128,11 @@ async def harga_bs(request: Request, customer_id: str = "", product_ids: str = "
         raise HTTPException(status_code=404, detail={"code": "PELANGGAN_TIDAK_DITEMUKAN",
                                                      "message": "Pelanggan tidak ditemukan."})
     assert_entity_access(cust, "customers", ctx)
+    from services import owner_scope
+    await owner_scope.pagari_pelanggan(actor, cust["id"])
+    from services.baris_harga import urai
     ids = [p.strip() for p in (product_ids or "").split(",") if p.strip()][:200]
-    return await bs_penjualan.harga_bs(ent, cust["id"], ids)
+    return await bs_penjualan.harga_bs(ent, cust["id"], ids, urai(product_ids, jumlah, satuan))
 
 
 @router.post("/jenis", status_code=201)
@@ -239,6 +242,7 @@ class AjukanHapusIn(BaseModel):
 class PutuskanHapusIn(BaseModel):
     setuju: bool
     alasan: str = Field("", max_length=1000)
+    sisihan_dilihat: List[str] = Field(default_factory=list, max_length=500)   # PP-06 — barang sisihan yang sudah disebut ke penyetujunya
 
 
 _BARANG_HAPUS = ("roll_id", "roll_no", "bentuk", "product_id", "qty", "unit", "status_sebelum", "hasil")
@@ -264,7 +268,11 @@ async def _hapus_rinci(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, An
     pids = list({it.get("product_id") for it in d.get("items") or [] if it.get("product_id")})
     produk = {p["id"]: p.get("name", "") for p in await db.products.find(
         {"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(pids) + 1)}
-    return _hapus(d, await has_permission(actor, "costing", "view"), await whscope.entity_name_map(), produk)
+    out = _hapus(d, await has_permission(actor, "costing", "view"), await whscope.entity_name_map(), produk)
+    sisih = await bs_penghapusan.disisihkan(d) if d.get("status") == "menunggu" else {}      # PP-06 — penyetuju melihat untuk siapa barangnya disisihkan
+    for it in out["items"]:
+        it["disisihkan_untuk"] = sisih.get(it["roll_id"], "")
+    return out
 
 
 @router.post("/penghapusan")
@@ -316,7 +324,8 @@ async def rinci_hapus(doc_id: str, request: Request) -> Dict[str, Any]:
 async def putuskan_hapus(doc_id: str, payload: PutuskanHapusIn, request: Request) -> Dict[str, Any]:
     """Setujui (barang habis, beban penghapusan bila bernilai) atau tolak (alasan wajib, barang kembali)."""
     actor = await require_permission(request, "bs", "approve")
-    doc = await bs_penghapusan.putuskan(doc_id, setuju=payload.setuju, alasan=payload.alasan, actor=actor)
+    doc = await bs_penghapusan.putuskan(doc_id, setuju=payload.setuju, alasan=payload.alasan, actor=actor,
+                                         sisihan_dilihat=payload.sisihan_dilihat)
     await audit(actor.get("name", ""), "bs_hapus_disetujui" if payload.setuju else "bs_hapus_ditolak", "bs_penghapusan",
                 doc_id, {"number": doc.get("number"), "status": doc.get("status"), "gl_status": doc.get("gl_status")},
                 reason=payload.alasan, scope_entity_id=doc.get("entity_id") or "")

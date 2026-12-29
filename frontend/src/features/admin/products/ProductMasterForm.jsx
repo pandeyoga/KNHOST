@@ -11,7 +11,6 @@
  * Props: product, setProduct, editingProductId, productError, saving,
  *        categoryOptions, onSave, onCancel, addConv, updateConv, removeConv
  */
-import MoneyInput from "../../../components/MoneyInput";
 import { AlertTriangle, CheckCircle2, Info, Plus, Save, XCircle } from "lucide-react";
 import DecimalInput from "../../../components/DecimalInput";
 import KNSelect from "../../../components/KNSelect";
@@ -21,9 +20,10 @@ import useUomConversions from "../../../hooks/useUomConversions";    // FASE U
 import { uomSelectOptions } from "../../../utils/uomCatalog";        // FASE U
 import useCatalogMasters from "../../../hooks/useCatalogMasters";
 import { parseDecimal } from "../../../utils/decimalInput";
-import { formatDecimal } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import HargaPokok from "../../catalog/HargaPokok";   // G1-H
+import GantiHargaBarang from "../../sales/GantiHargaBarang";
 import ScopedRulesSection from "../../settings/config/ScopedRulesSection";   // KF-T5
 import Button, { IconButton } from "../../../components/Button";
 
@@ -33,13 +33,9 @@ const TEXT_FIELDS = [
 ];
 // Motif & pemasok dipilih dari master (Master Desain/motif terpakai; Master Supplier) — bukan ketik bebas.
 const MASTER_SELECT_FIELDS = [["motif", "Motif", "motifOptions"], ["supplier", "Pabrik / pemasok", "supplierOptions"]];
-const MONEY_FIELDS = [
-  ["price", "Harga jual dasar (per satuan dasar)", "Harga acuan untuk pesanan/penawaran BARU. Pesanan yang sudah dibuat tetap memakai harga saat dibuat. Harga per badan usaha & per pelanggan diatur di tab Harga."],
-];
-
 export default function ProductMasterForm({
   product, setProduct, editingProductId, productError, saving = false,
-  categoryOptions = [], salesOwners = [], onSave, onCancel, addConv, updateConv, removeConv, lihatAturan = false,
+  categoryOptions = [], salesOwners = [], onSave, onCancel, addConv, updateConv, removeConv, lihatAturan = false, permissions, onHarga,
 }) {
   const { loading, error: enumError, options, labelOf, fieldRules, fieldLabels } = useDomainEnums();
   const { selectedEntity } = useEntityScope();   // KF-T5 — "aturan PT" pada aturan khusus barang = PT yang dipilih
@@ -109,12 +105,10 @@ export default function ProductMasterForm({
             value={product.base_unit ?? "meter"} placeholder="Satuan Dasar"
             onValueChange={(v) => set({ base_unit: v })} options={baseUnitOptions} />
           <span className="text-fs-12 font-normal text-kn-text-2">Satuan kendali stok, PO, SO & POS untuk produk ini.</span></label>
-        {MONEY_FIELDS.map(([key, ph, hint]) => (
-          <label key={key} className="grid gap-1 text-fs-12 font-semibold text-kn-neutral"><span>{ph}</span>
-            <MoneyInput testId={`admin-product-${key}-input`} placeholder="0"
-              value={product[key] ?? ""} onChange={(v) => set({ [key]: v })} />
-            <span className="text-fs-12 font-normal text-kn-text-2">{hint}</span></label>
-        ))}
+        {/* PP-08 (A13) — harga barang yang sudah ada hanya diganti di Harga per PT (satu PT atau semua PT) */}
+        <div className="grid gap-1 text-fs-12 font-semibold text-kn-neutral"><span>Harga jual per {product.base_unit || "satuan"}</span>
+          <p className="flex min-h-9 flex-wrap items-center gap-2 text-fs-14 font-normal" data-testid="admin-product-price-tetap">{Number(product.price) > 0 ? formatCurrency(product.price) : "Belum diisi"}
+            {editingProductId && <GantiHargaBarang productId={editingProductId} permissions={permissions} testId="admin-product-ganti-harga" onSaved={onHarga} />}</p></div>
       </div>
       {editingProductId && <HargaPokok productId={editingProductId} nilai={product.hpp_perkiraan} onChange={(v) => set({ hpp_perkiraan: v })} />}
 

@@ -30,7 +30,7 @@ ALASAN: Dict[str, str] = {
     "services/repair_order_service.py._ganti_barang": KUNCI,
     "services/repair_order_service.py._terapkan_hasil": KUNCI,
     "services/return_cutloss_split_service.py._potongan": KUNCI,
-    "services/return_disposition_service.py._dispose": "roll yang rencana buangnya sudah dipotret (`_claim_dispose`, bersyarat harga) tidak bisa diisi",
+    "services/roll_service.py.buang_roll": "roll retur yang dibuang: rencananya sudah dipotret (`_claim_dispose`), atau harganya dinolkan di tulisan yang sama (`_buang`)",
     "services/return_qc2_nasib.py._adjust": KUNCI,
     "services/roll_service.py.lanjutkan_belah": "potongannya lahir dari harga yang dititipkan tulisan pertamanya (`tanda_belah`)",
     "services/roll_service.py.lahirkan_potongan": "potongannya lahir dari harga yang dititipkan tulisan pertamanya (`tanda_belah`)",

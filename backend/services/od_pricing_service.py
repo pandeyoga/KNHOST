@@ -78,6 +78,16 @@ async def parent_reference(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"product": pick, "how": "Grade A induk (harga tertinggi sekeluarga)"}
 
 
+async def _jumlah_dasar(p: Dict[str, Any], item: Dict[str, Any], factors: Dict[str, float]) -> float:
+    """Jumlah pesanan dalam satuan dasar SKU acuan, untuk syarat minimum harga khusus. Satuannya tidak bisa dikonversi → 0: yang bersyarat tidak dipakai."""
+    from fastapi import HTTPException
+    from services.uom_service import to_base
+    try:
+        return to_base(p, float((item or {}).get("quantity") or 0), (item or {}).get("unit") or p.get("base_unit") or "", factors)
+    except HTTPException:
+        return 0.0
+
+
 async def parent_price(od: Dict[str, Any], item: Dict[str, Any], target: Optional[Dict[str, Any]],
                        factors: Dict[str, float]) -> Optional[Dict[str, Any]]:
     """Harga Grade A induk per SATUAN DASAR produk hasil (rantai harga pelanggan). None = tanpa induk."""
@@ -88,7 +98,7 @@ async def parent_price(od: Dict[str, Any], item: Dict[str, Any], target: Optiona
     if not p:
         return {"error": ref.get("why", "")}
     from services import customer_price_service as cps
-    res = (await cps.resolve_many(od.get("entity_id"), od.get("customer_id"), [p["id"]], {p["id"]: p})).get(p["id"]) or {}
+    res = (await cps.untuk_pesanan(od.get("entity_id"), od.get("customer_id"), {p["id"]: await _jumlah_dasar(p, item, factors)}, {p["id"]: p}))[p["id"]]   # PG-767
     ref_price = float(res.get("price") or p.get("price") or 0)
     if ref_price <= 0:
         return {"error": f"SKU Grade A acuan {p.get('sku')} belum punya harga jual — harga diisi PIC"}

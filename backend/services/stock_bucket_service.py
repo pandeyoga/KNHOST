@@ -2,9 +2,10 @@
 
 ADDITIVE di atas engine roll-as-SSOT (roll_service). Bucket WIP & Hold sudah
 didukung rebuild_balance (status roll 'wip'/'hold' → wip_qty/hold_qty). Service ini
-menambah OPERASI transisi roll (FEFO + split) + papan ringkasan per produk:
-  - Hold: available → hold (soft hold / tahan untuk Pending SO). Release: hold → available.
-  - WIP:  available → wip (mulai proses). Complete: wip → available.
+menambah OPERASI transisi roll (FEFO + split) + papan ringkasan per produk.
+PP-06 (keputusan pemilik A04, 28 Des 2026) — menahan dan memproses menurut jumlah sudah ditutup: ia membelah roll yang kainnya masih utuh, dan
+tombol Selesainya mengembalikan roll yang masih di bengkel ke stok jual. Menahan = per roll (`roll_hold_service`), mengerjakan = dokumen
+Perbaikan atau perintah kerja. Sisa cara lama dilepas dari kartu rollnya (`roll_hold_service.release_roll`).
 
 Catatan ATP: hold & wip = bucket FISIK (masuk on_hand) tapi BUKAN available →
 otomatis keluar dari ATP (atp = available + incoming). SSOT-safe (tanpa $inc balance).
@@ -78,7 +79,7 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
     qty = round(float(qty), 2)
     if qty <= 0:
         raise HTTPException(status_code=400, detail="Qty harus lebih dari 0")
-    bebas = _rs.TIDAK_DITAHAN if from_status == "available" else {}   # G3-C — yang ditahan siapa pun tidak diambil
+    bebas = _rs.BEBAS if from_status == "available" else {}   # G3-C, PP-06 — yang ditahan atau disisihkan siapa pun tidak diambil
     found = await db.inventory_rolls.find(
         {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
          "status": from_status, **bebas, "length_remaining": {"$gt": 0}}, {"_id": 0}).to_list(None)
@@ -267,39 +268,6 @@ async def split_off_from_ref(ref_id: str, roll_id: str, take: float, to_status: 
     return child
 
 
-# ── Operasi tingkat tinggi ───────────────────────────────────────────────────
-
-async def hold_stock(data: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
-    hold_id = new_id("hold")
-    ref = {"type": "hold", "id": hold_id, "reason": (data.get("reason") or "").strip(),
-           "hold_type": (data.get("hold_type") or "general").strip() or "general",
-           "ref_type": data.get("ref_type") or "", "ref_id": data.get("ref_id") or "",
-           "expires_at": data.get("expires_at") or "", "created_by": actor_name,
-           "created_at": now_iso()}
-    res = await move_rolls_by_qty(
-        data["product_id"], data["warehouse_id"], data["owner_entity_id"],
-        data["quantity"], "available", "hold", ref, movement_type="hold")
-    return {**res, "hold_id": hold_id, "ref": ref}
-
-
-async def release_hold(hold_id: str) -> Dict[str, Any]:
-    return await move_rolls_by_ref(hold_id, "available", movement_type="hold_release")
-
-
-async def start_wip(data: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
-    wip_id = new_id("wip")
-    ref = {"type": "wip", "id": wip_id, "note": (data.get("note") or "").strip(),
-           "created_by": actor_name, "created_at": now_iso()}
-    res = await move_rolls_by_qty(
-        data["product_id"], data["warehouse_id"], data["owner_entity_id"],
-        data["quantity"], "available", "wip", ref, movement_type="wip_start")
-    return {**res, "wip_id": wip_id, "ref": ref}
-
-
-async def complete_wip(wip_id: str) -> Dict[str, Any]:
-    return await move_rolls_by_ref(wip_id, "available", movement_type="wip_complete")
-
-
 # ── M2 (Makloon/Subcon) — WIP-at-vendor bucket ───────────────────────────────
 
 async def _value_of_moved(moved: List[Dict[str, Any]]) -> float:
@@ -416,7 +384,7 @@ async def move_specific_rolls(rolls: List[Dict[str, Any]], from_status: str, to_
     for r in rolls:
         cas = {"id": r["id"], "status": from_status, "length_remaining": r["length_remaining"],
                "reserved_ref": {"$in": [None, ""]}, "length_reserved": {"$not": {"$gt": 0}},
-               "active_movement": None, "repair_open": {"$in": [None, ""]}, **(_rs.TIDAK_DITAHAN if from_status == "available" else {})}
+               "active_movement": None, "repair_open": {"$in": [None, ""]}, **(_rs.BEBAS if from_status == "available" else {})}
         unlock: Dict[str, Any] = {}
         if own and _mlk.roll_locks(r, own) and _mlk.foreign_reserved(r, own) <= 0.001:
             # FIX-9 — roll dikunci cadangan MKO ini sendiri: boleh dikirim; kunci dilepas di tulisan CAS yang sama.
@@ -588,16 +556,31 @@ async def bucket_board(scope: Dict[str, Any], product_id: Optional[str] = None) 
     return out
 
 
+#: PP-06 — kantong "Ditahan" di layar: ditahan dari kartu roll, QC, atau MD Quality (`blocked`), ditahan dokumen (`hold`), dan yang sedang berpindah rak.
+#: Sama dengan `hold_qty` + `blocked_qty` di saldo, jadi jumlah daftarnya sama dengan judulnya.
+DITAHAN: Dict[str, Any] = {"$or": [{"status": {"$in": ["hold", "blocked"]}}, {"status": "available", "active_movement.id": {"$gt": ""}}]}
+
+
+def _keterangan(roll: Dict[str, Any], isi: str) -> str:
+    """Untuk daftar Ditahan dan Diproses: dokumen yang memegangnya, atau cara melepasnya bila masih memakai cara lama (PP-06)."""
+    from services.roll_hold_service import cara_lama
+    ref = roll.get("bucket_ref") or {}
+    kata = [f"Perbaikan {ref['number']}" if ref.get("type") == "repair" and ref.get("number") else "", isi,
+            "cara lama, lepas dari kartu rollnya" if cara_lama(roll) else ""]
+    return ", ".join(k for k in kata if k)
+
+
 async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[str, Any]]:
-    """Daftar roll aktif pada bucket tertentu (hold/wip) ter-scope owner."""
-    q = dict(scope or {})
-    q["status"] = status
+    """Daftar roll aktif pada bucket tertentu (hold/wip) ter-scope owner. "hold" = semua yang ditahan (`DITAHAN`)."""
+    from services import pemegang_roll
+    q = {"$and": [dict(scope or {}), DITAHAN if status == "hold" else {"status": status}]}
     rolls = await db.inventory_rolls.find(q, {"_id": 0}).sort("updated_at", -1).to_list(None)
+    sebab = await pemegang_roll.sebab_ditahan(rolls) if status == "hold" else {}
     warehouses, products, entities = await _enrich_maps(rolls)
     # Group per bucket_ref.id (1 hold/wip = banyak roll)
     grouped: Dict[str, Dict[str, Any]] = {}
     for r in rolls:
-        ref = r.get("bucket_ref") or {}
+        ref = (r.get("bucket_ref") or {}) if r.get("status") == status else {}      # sisa rujukan lama di roll yang ditahan dari kartunya
         rid = ref.get("id") or r["id"]
         p = products.get(r.get("product_id"), {})
         wh = warehouses.get(r.get("warehouse_id"), {})
@@ -609,7 +592,7 @@ async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[
             "owner_entity_id": r.get("owner_entity_id"),
             "owner_entity_name": ent.get("short_name") or ent.get("legal_name", r.get("owner_entity_id", "")),
             "unit": r.get("unit", "meter"), "quantity": 0.0, "roll_count": 0,
-            "reason": ref.get("reason", ""), "note": ref.get("note", ""),
+            "reason": _keterangan(r, ", ".join(x for x in (ref.get("reason") or "", sebab.get(r["id"], "")) if x)), "note": _keterangan(r, ref.get("note") or ""),
             "hold_type": ref.get("hold_type", "general"),
             "ref_type": ref.get("ref_type", ""), "ref_doc_id": ref.get("ref_id", ""),
             "expires_at": ref.get("expires_at", ""), "created_by": ref.get("created_by", ""),
@@ -617,6 +600,7 @@ async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[
         })
         g["quantity"] = round(g["quantity"] + float(r.get("length_remaining", 0) or 0), 2)
         g["roll_count"] += 1
+        g["roll_nos"] = [*g.get("roll_nos", []), r.get("roll_no") or r["id"]]
     out = list(grouped.values())
     out.sort(key=lambda x: x.get("created_at", ""), reverse=True)
     return out

@@ -66,14 +66,18 @@ async def put_sample_price(template_id: str, payload: SamplePriceIn, request: Re
 
 
 @router.get("/sample-quote")
-async def sample_quote(request: Request, product_id: str, length: float) -> Dict[str, Any]:
+async def sample_quote(request: Request, product_id: str, length: float, customer_id: str = "", entity_id: str = "") -> Dict[str, Any]:
     """POS: harga sample per satuan + saran roll FIFO untuk baris 'Jual sebagai sample'."""
-    await require_permission(request, "order", "view")
+    actor = await require_permission(request, "order", "view")
     ctx = await entity_ctx(request)
+    eid = entity_id if entity_id in ctx.allowed_entity_ids else ctx.active_entity_id
+    if customer_id:
+        from services import owner_scope
+        await owner_scope.pagari_pelanggan(actor, customer_id)
     product = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
-    price = await svc.sample_price_for(product)
+    price = await svc.sample_price_for(product, eid, customer_id, length)
     sug = await svc.suggest_roll(product_id, float(length), resolve_scope_ids(ctx, None)) if length > 0 else None
     return {**price, "length": length, "amount": round(float(length) * price["price_per_unit"], 2),
             "suggested_roll": {k: sug.get(k) for k in ("id", "roll_no", "warehouse_id", "length_remaining", "rfid_tag_id")} if sug else None}

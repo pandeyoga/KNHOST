@@ -8,7 +8,7 @@ import { PosFBT } from "../../pos/PosFBT";
 import CheckoutDrawer from "../../pos/CheckoutDrawer";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { onImageError, productImage } from "../../../utils/productImage";
-import { useEffectivePrices, pickPrice, sourceMeta } from "../../../hooks/useEffectivePrices";
+import { hargaBaris, useEffectivePrices, sourceMeta } from "../../../hooks/useEffectivePrices";
 import { clampSampleQty, isSampleCart } from "../../../utils/sampleOrder";
 import { alamatUtama } from "../../../utils/alamatPelanggan";
 import MobileCustomerBar, { useCreditStatus } from "./MobileCustomerBar";
@@ -30,8 +30,8 @@ export default function MobileCart({
     enabled: cart.length > 0 && !!selectedCustomer?.id,
   });
   const linePrices = {};
-  cart.forEach((i) => { linePrices[i.product.id] = i.is_sample ? null : pickPrice(priceMap[i.product.id], i.quantity); });
-  const unitPrice = (it) => Number(linePrices[it.product.id]?.price ?? it.product?.price ?? 0);
+  cart.forEach((i) => { linePrices[i.product.id] = i.is_sample ? null : hargaBaris(i, priceMap).entry; });
+  const unitPrice = (it) => (it.is_sample ? Number(it.product?.price ?? 0) : hargaBaris(it, priceMap).harga);
   const lineTotal = (it) => unitPrice(it) * Number(it.quantity || 0);
   const subtotal = cart.reduce((s, it) => s + lineTotal(it), 0);
   const setQty = (it, qv) => setCart((cur) => cur.map((x) => x.product.id === it.product.id

@@ -161,7 +161,7 @@ async def test_KMT2_U1_andi_oktober(klien, kepala_admin, f2):
         "terkirim", "uang_masuk", "sales_pesanan", "daftar_pt"), d
     assert d["version"] >= 1 and d["labels"] and j["facts_as_of"]
     # angka per sales tercocokkan dengan pembukuan (jurnal & kas fixture diterbitkan fungsi asli)
-    assert j["reconciliation"] == {"omzet_ok": True, "omzet_diff": 0, "pencairan_ok": True, "pencairan_diff": 0}, \
+    assert j["reconciliation"] == {"omzet_ok": True, "omzet_diff": 0, "capaian_diff": 0, "pencairan_ok": True, "pencairan_diff": 0}, \
         j["reconciliation"]
     # D5 — total = Σ baris (uang dalam rupiah bulat)
     for k in ("omzet", "retur", "omzet_bersih", "uang_masuk", "target_sales", "target_collection"):

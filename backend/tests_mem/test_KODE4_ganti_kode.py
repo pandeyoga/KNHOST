@@ -898,7 +898,7 @@ async def test_impor_harga_lewat_kode_lama(db, master, tmp_path):
     a = await _varian(db, tpl, "NVY")
     f, _ = await _berkas(tmp_path, tpl)
     await kms.terapkan(f, backup_ok=True)
-    hasil = await pricelist_service.import_rows(KANDA, [{"sku": a["sku"].lower(), "sell_price": 31000}], "Uji K4")
+    hasil = await pricelist_service.import_rows(KANDA, [{"sku": a["sku"].lower(), "sell_price": 31000}], "Uji K4", tetap_lanjut=True)   # PP-08: jauh dari harga umumnya
     assert (hasil["applied"], hasil["errors"]) == (1, []), hasil
     ep = await db.entity_prices.find_one({"product_id": a["id"], "sell_price": 31000.0}, {"_id": 0})
     assert ep and ep["sku"] == "KF-QP09000001-L-ABC-001-A", ep

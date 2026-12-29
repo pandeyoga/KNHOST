@@ -1188,7 +1188,7 @@ async def _kabari_harga_kosong(ids: List[str], token: str, berkas: str) -> None:
             permission=("product", "update"), notif_type=NOTIF_HARGA_KOSONG, ref=token, dedupe_scope="ever",
             title=f"{len(kosong)} barang impor belum ada harga jual",
             body=(f"Dari impor {berkas[:80]}: {contoh}{' dan lainnya' if len(kosong) > 3 else ''}. Barang ini belum bisa "
-                  "dipesan sampai harganya diisi di Data SKU atau Daftar Harga.")[:400],
+                  "dipesan sampai harganya diisi di Harga per PT.")[:400],
             severity="warning", link="products-pricing")
     except Exception:  # noqa: BLE001 — pemberitahuan tidak boleh menggagalkan impor
         logger.exception("[bmm_impor] pemberitahuan harga kosong gagal dibuat (%s)", token)

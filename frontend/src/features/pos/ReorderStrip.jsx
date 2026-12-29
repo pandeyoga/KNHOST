@@ -5,7 +5,7 @@ import { Kotak, Pesan } from "../../components/Kotak";
 import axios, { API } from "../../services/apiClient";
 import { usePosHighlights } from "./posApi";
 import { useBarangPerId } from "../../hooks/useKatalog";
-import { useEffectivePrices } from "../../hooks/useEffectivePrices";
+import { pickPrice, useEffectivePrices } from "../../hooks/useEffectivePrices";
 import { formatCurrency } from "../../utils/formatters";
 import { onImageError, productImage } from "../../utils/productImage";
 
@@ -47,7 +47,7 @@ export function ReorderStrip({ customer, onAdd, entityId = "" }) {
                   <p className="truncate text-fs-13 font-semibold">{live.name}</p>
                   {/* F1b — harga efektif pelanggan (harga langganan/khusus) bila ada. */}
                   <p className="text-fs-12 text-kn-text-2 tabular-nums">
-                    {formatCurrency(priceMap[live.id]?.price != null ? priceMap[live.id].price : live.price)}/{live.base_unit}, {it.reorder_count} kali
+                    {formatCurrency(pickPrice(priceMap[live.id], 1)?.price ?? live.price)}/{live.base_unit}, {it.reorder_count} kali
                   </p>
                 </div>
                 <IconButton icon={Plus} kecil label={`Tambah ${live.name}`} testId={`reorder-add-${it.id}`} onClick={() => onAdd(live, 1, unit)} />

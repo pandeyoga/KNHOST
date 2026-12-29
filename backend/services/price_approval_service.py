@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from core_utils import new_id, now_iso, rupiah
 from db import db
+from services import pintu_status
 from services.baca_tanggal import batas_berlaku
 from services.notification_service import create_notification
 
@@ -160,8 +161,9 @@ async def notify_pending(doc: Dict[str, Any], *, why: str = "") -> None:
 async def open_for_customer_price(*, customer_price: Dict[str, Any],
                                   customer: Dict[str, Any], product: Dict[str, Any],
                                   guard: Dict[str, Any],
-                                  requester: Dict[str, Any]) -> Dict[str, Any]:
-    """Buka pengajuan Harga Khusus untuk satu record Daftar Harga per Pelanggan.
+                                  requester: Dict[str, Any], harga_toko: Optional[float] = None,
+                                  draf: bool = False) -> Dict[str, Any]:
+    """Buka pengajuan Harga Khusus untuk satu record Daftar Harga per Pelanggan. `draf` = menunggu bukti dari pengajunya (`/submit`).
 
     Sengaja MEMAKAI koleksi & layar persetujuan yang sudah ada: manajer tidak perlu
     belajar antrean baru, dan jejak keputusan harga tetap di satu tempat.
@@ -172,11 +174,11 @@ async def open_for_customer_price(*, customer_price: Dict[str, Any],
         customer=customer, product=product, entity_id=customer_price.get("entity_id", ""),
         requested_price=customer_price.get("sell_price", 0),
         requester=requester,
-        normal_price=guard.get("floor") or guard.get("entity_reference") or 0,
+        normal_price=harga_toko if harga_toko is not None else guard.get("entity_reference") or 0,   # PG-014 — yang dibayar toko itu sekarang
         reason=(f"Harga langganan pelanggan. {reason}".strip()
                 if reason else "Harga langganan pelanggan."),
         valid_until=(customer_price.get("valid_until") or ""),
-        status="pending", scope=SCOPE_STANDING, source=SOURCE_PRICELIST,
+        status="draft" if draf else "pending", scope=SCOPE_STANDING, source=SOURCE_PRICELIST,
         extra={
             "customer_price_id": customer_price.get("id", ""),
             "guard": {k: guard.get(k) for k in
@@ -188,13 +190,14 @@ async def open_for_customer_price(*, customer_price: Dict[str, Any],
         },
     )
     await insert(doc)
-    await notify_pending(doc, why=why)
+    if not draf:
+        await notify_pending(doc, why=why)
     return doc
 
 
 async def pending_for_customer_price(cp_id: str) -> Optional[Dict[str, Any]]:
     return await db[COLL].find_one(
-        {"customer_price_id": cp_id, "status": "pending"}, {"_id": 0})
+        {"customer_price_id": cp_id, "status": {"$in": sorted(EDITABLE_STATUSES)}}, {"_id": 0})
 
 
 async def cancel_for_customer_price(cp_id: str, actor_name: str = "") -> int:
@@ -204,7 +207,7 @@ async def cancel_for_customer_price(cp_id: str, actor_name: str = "") -> int:
     menuduh manajer menolak sesuatu yang sebenarnya ditarik pengajunya.
     """
     res = await db[COLL].update_many(
-        {"customer_price_id": cp_id, "status": "pending"},
+        {"customer_price_id": cp_id, "status": {"$in": sorted(EDITABLE_STATUSES)}},
         {"$set": {"status": "cancelled", "decision_notes": f"Dibatalkan oleh {actor_name}".strip(),
                   "decided_at": now_iso(), "updated_at": now_iso()}})
     return res.modified_count
@@ -214,6 +217,83 @@ async def putusan_harga_pelanggan(cp_id: str) -> Optional[Dict[str, Any]]:
     """Putusan manajer (disetujui/ditolak) atas pengajuan harga langganan ini; None = belum atau tidak pernah diputus."""
     return await db[COLL].find_one({"customer_price_id": cp_id, "status": {"$in": ["approved", "rejected"]}}, {"_id": 0},
                                    sort=[("decided_at", -1)])
+
+
+# ─── Aturan lama digantikan, lalu hidup lagi bila penggantinya dibatalkan ──────────
+async def gantikan_aturan(entity_id: str, customer_id: str, product_id: str, *, oleh: str, mulai: str, harga: float, pelaku: str,
+                          kecuali: str = "") -> int:
+    """PP-08 (PG-087, A14) — satu harga tetap per toko dan barang: harga baru yang berlaku menggantikan harga khusus yang masih berjalan, disetujui
+    manajer atau langsung berlaku. Harga baru yang terjadwal: harga khusus lama berlaku sampai sehari sebelumnya. Pengajunya dikabari."""
+    from datetime import date, timedelta
+
+    from services.harga_masa import AKHIR_HARI, belum_mulai, hari_buku
+    kini = now_iso()
+    saring = {"id": {"$ne": kecuali}, "status": "approved", "scope": {"$ne": SCOPE_ORDER}, "entity_id": entity_id,
+              "customer_id": customer_id, "product_id": product_id}
+    rows = await db[COLL].find(saring, {"_id": 0}).to_list(None)
+    nanti = belum_mulai(mulai, kini)
+    batas = (date.fromisoformat(hari_buku(mulai)) - timedelta(days=1)).isoformat() + AKHIR_HARI if nanti else ""
+    n = 0
+    for r in rows:
+        ubah = ({"valid_until": batas} if nanti else {"status": "superseded", "superseded_at": kini})
+        if nanti and (r.get("valid_until") or batas) < batas:   # berakhir sendiri lebih dulu
+            continue
+        n += (await db[COLL].update_one({"id": r["id"], "status": "approved"}, {"$set": {
+            **ubah, "superseded_by": oleh, "valid_until_semula": r.get("valid_until_semula", r.get("valid_until") or ""), "updated_at": kini}})).modified_count
+        await _kabari_diganti(r, oleh, harga, pelaku)
+    return n
+
+
+async def hidupkan_yang_digantikan(oleh: str) -> int:
+    """Penggantinya dibatalkan → harga khusus yang digantikannya berlaku lagi sampai batas akhirnya semula."""
+    n = 0
+    async for r in db[COLL].find({"superseded_by": oleh, "status": {"$in": ["superseded", "approved"]}, "valid_until_semula": {"$exists": True}}, {"_id": 0}):
+        n += (await db[COLL].update_one({"id": r["id"], "superseded_by": oleh}, {
+            "$set": {"status": "approved", "valid_until": r["valid_until_semula"], "updated_at": now_iso()},
+            "$unset": {"superseded_by": "", "superseded_at": "", "valid_until_semula": ""}})).modified_count
+    return n
+
+
+async def _kabari_diganti(lama: Dict[str, Any], oleh: str, harga: float, pelaku: str) -> None:
+    pemilik = (lama.get("requested_by") or "").strip()
+    if not pemilik:
+        return
+    dulu, unit = float(lama.get("requested_price") or 0), lama.get("unit") or "meter"
+    beda = (harga - dulu) / dulu * 100.0 if dulu else 0.0
+    panah = "↓" if harga < dulu else ("↑" if harga > dulu else "→")
+    barang = lama.get("product_name") or lama.get("sku") or ""
+    await create_notification(
+        notif_type="price_approval_superseded", ref=f"pra_superseded:{lama.get('id', '')}", title=f"Aturan harga Anda diganti: {barang}",
+        body=(f"Aturan Anda untuk {lama.get('customer_name') or ''} · {barang} digantikan harga baru yang ditetapkan {pelaku or 'manajer'}. "
+              f"Harga: {rupiah(dulu)}/{unit} {panah} {rupiah(harga)}/{unit} (Δ {beda:+.1f}%)."),
+        severity="warning", link="price-approvals", entity_id=lama.get("entity_id"),
+        recipient_role="", recipient_user=pemilik,   # FASE N (K2): hanya untuk pengajunya
+        action_type="price_approval_view", action_id=oleh if oleh.startswith(PREFIX) else lama.get("id", ""), action_role="sales")
+
+
+async def akhiri_dari_harga_pelanggan(cp_id: str, pelaku: Dict[str, Any], alasan: str) -> None:
+    """PG-107 — harga pelanggannya dinonaktifkan → persetujuannya ikut "Diakhiri" dan pengajunya dikabari, sama dengan tombol Akhiri aturan."""
+    r = await db[COLL].find_one({"customer_price_id": cp_id, "status": "approved"}, {"_id": 0})
+    if not r:
+        return
+    ubah = {"status": "revoked", "revoked_by": pelaku.get("id"), "revoked_by_name": pelaku.get("name", ""), "revoked_at": now_iso(),
+            "decision_notes": alasan, "updated_at": now_iso()}
+    if (await pintu_status.tulis(COLL, {"id": r["id"], "status": "approved"}, {"$set": ubah})).matched_count:
+        await kabari_diakhiri(r, pelaku, alasan)
+
+
+async def kabari_diakhiri(doc: Dict[str, Any], pelaku: Dict[str, Any], alasan: str) -> None:
+    pemilik = (doc.get("requested_by") or "").strip()
+    if not pemilik or pemilik == pelaku.get("id"):
+        return
+    await create_notification(
+        notif_type="price_approval_revoked", ref=f"pra_revoked:{doc.get('id', '')}",
+        title=f"Harga khusus diakhiri: {doc.get('product_name') or doc.get('sku')}",
+        body=(f"{doc.get('customer_name', '')} · {rupiah(doc.get('requested_price') or 0)}/{doc.get('unit', 'meter')} tidak berlaku lagi "
+              f"(diakhiri {pelaku.get('name', '')}). Alasan: {alasan}"),
+        severity="warning", link="price-approvals", entity_id=doc.get("entity_id"),
+        recipient_role="", recipient_user=pemilik,   # FASE N (K2): pemberitahuan pribadi ke pengaju, bukan ke semua sales
+        action_type="price_approval_view", action_id=doc.get("id", ""), action_role="sales")
 
 
 # ─── Efek lanjutan keputusan ──────────────────────────────────────
@@ -241,9 +321,10 @@ STANDING: Dict[str, Any] = {
 
 async def standing_for(entity_id: str, customer_id: str, product_ids: List[str],
                        as_of: Optional[str] = None,
-                       quantity_map: Optional[Dict[str, float]] = None,
+                       quantity_map: Optional[Dict[str, float]] = None, hanya_id: str = "",
                        ) -> Dict[str, Dict[str, Any]]:
-    """Aturan STANDING yang disetujui & berlaku per produk (1 query).
+    """Aturan STANDING yang disetujui & berlaku per produk (1 query). PP-08 (PG-041) — satu-satunya pemilih harga khusus: keranjang, checkout,
+    Ubah pesanan, dan pesanan khusus. `hanya_id` = hanya pengajuan itu. Jumlah di `quantity_map` memakai satuan dasar barangnya.
 
     Dipakai resolver harga supaya angka di layar POS SAMA dengan angka yang
     tersimpan di pesanan — dulu layar memanggil endpoint ini satu-satu per produk.
@@ -258,8 +339,8 @@ async def standing_for(entity_id: str, customer_id: str, product_ids: List[str],
     if not (entity_id and customer_id and ids):
         return {}
     async def ambil(cari: List[str]) -> List[Dict[str, Any]]:
-        return await db[COLL].find({**STANDING, "entity_id": entity_id, "customer_id": customer_id, "product_id": {"$in": cari}},
-                                   {"_id": 0}).sort("decided_at", -1).to_list(None)
+        return await db[COLL].find({**STANDING, "entity_id": entity_id, "customer_id": customer_id, "product_id": {"$in": cari},
+                                    **({"id": hanya_id} if hanya_id else {})}, {"_id": 0}).sort("decided_at", -1).to_list(None)
     rows = await ambil(ids)
     now = as_of or now_iso()
     qty_map = quantity_map or {}

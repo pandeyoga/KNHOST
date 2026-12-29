@@ -20,7 +20,7 @@ export function CheckoutItemCard({
   item, sp, notice, allowItemDiscount = false, selectedCustomer,
   onRemove, onUpdateQty, onUpdateDiscount, onRequestSpecial,
   allocationLine, allocationLoading = false, reqStatus, onRequestTransfer, stockEntityName = "",
-  onToggleSample, onUpdateSample, sampleBilling = "",
+  onToggleSample, onUpdateSample, sampleBilling = "", customerId = "", entityId = "",
 }) {
   const pid = item.product.id;
   const isSample = !!item.is_sample;
@@ -87,7 +87,7 @@ export function CheckoutItemCard({
           <p data-testid={`cart-item-pasokan-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatPasokan(bagi, al.unit || baseUnit)}</p>
         )}
       </div>
-      {isSample && <SampleLineFields item={item} onUpdateSample={onUpdateSample} billing={sampleBilling} onToggleSample={onToggleSample} />}
+      {isSample && <SampleLineFields item={item} onUpdateSample={onUpdateSample} billing={sampleBilling} onToggleSample={onToggleSample} customerId={customerId} entityId={entityId} />}
       {/* Shortcut Harga Khusus — ajukan tanpa pindah menu. Notice tetap tampil
           walau isSpecial (approve path) agar feedback 'diterapkan/menunggu'
           tidak hilang saat badge muncul. */}

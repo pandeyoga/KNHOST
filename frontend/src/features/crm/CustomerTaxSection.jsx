@@ -14,7 +14,7 @@ const PKP_OPTIONS = [{ value: "", label: "Belum diisi" }, { value: "pkp", label:
 const DIGIT_LAZIM = { NPWP: [15, 16], NIK: [16] };
 
 export const TAX_FORM_BLANK = {
-  id_type: "npwp", nik: "", tax_name: "", tax_address: "", tax_pkp: "", kode_transaksi: "", always_tax_invoice: false,
+  id_type: "npwp", nik: "", tax_name: "", tax_address: "", tax_pkp: "", kode_transaksi: "", always_tax_invoice: false, tanpa_ppn: false, tanpa_ppn_alasan: "",
 };
 
 /** Peringatan bentuk nomor NPWP/NIK ("" bila wajar). */
@@ -33,7 +33,7 @@ export function taxFormFromProfile(tp) {
   return {
     id_type: p.id_type || "npwp", nik: p.nik || "", tax_name: p.tax_name || "", tax_address: p.tax_address || "",
     tax_pkp: p.is_pkp === true ? "pkp" : p.is_pkp === false ? "bukan" : "",
-    kode_transaksi: p.kode_transaksi || "", always_tax_invoice: !!p.always_tax_invoice,
+    kode_transaksi: p.kode_transaksi || "", always_tax_invoice: !!p.always_tax_invoice, tanpa_ppn: !!p.tanpa_ppn, tanpa_ppn_alasan: p.tanpa_ppn_alasan || "",
   };
 }
 
@@ -44,6 +44,7 @@ export function taxProfileFromForm(f) {
     tax_name: String(f.tax_name || "").trim(), tax_address: String(f.tax_address || "").trim(),
     is_pkp: f.tax_pkp === "pkp" ? true : f.tax_pkp === "bukan" ? false : null,
     kode_transaksi: f.kode_transaksi || "", always_tax_invoice: !!f.always_tax_invoice,
+    ...(f.tanpa_ppn ? { tanpa_ppn: true, tanpa_ppn_alasan: String(f.tanpa_ppn_alasan || "").trim() } : {}),
   };
 }
 
@@ -59,7 +60,7 @@ function Field({ label, req = false, optional = false, hint = "", children }) {
   );
 }
 
-export default function CustomerTaxSection({ number, f, set, kodePt = [], defaultOpen = false }) {
+export default function CustomerTaxSection({ number, f, set, kodePt = [], defaultOpen = false, bolehTanpaPpn = false }) {
   const npwpWarn = f.id_type === "nik" ? "" : taxIdWarning("NPWP", f.npwp);
   const nikWarn = f.id_type === "nik" ? taxIdWarning("NIK", f.nik) : "";
   const kodeOptions = [{ value: "", label: "Ikut PT" },
@@ -68,7 +69,7 @@ export default function CustomerTaxSection({ number, f, set, kodePt = [], defaul
     f.id_type === "nik" ? (f.nik ? `NIK ${f.nik}` : "NIK belum diisi") : (f.npwp ? `NPWP ${f.npwp}` : "tanpa NPWP"),
     (PKP_OPTIONS.find((o) => o.value === f.tax_pkp) || PKP_OPTIONS[0]).label,
     f.kode_transaksi ? `kode ${f.kode_transaksi}` : "kode ikut PT",
-    f.always_tax_invoice ? "selalu minta faktur" : "",
+    f.always_tax_invoice ? "selalu minta faktur" : "", f.tanpa_ppn ? "tanpa PPN" : "",
   ].filter(Boolean).join(" · ");
   return (
     <FormSection number={number} title="Data pajak" testId="customer-section-tax"
@@ -112,6 +113,18 @@ export default function CustomerTaxSection({ number, f, set, kodePt = [], defaul
           <input type="checkbox" checked={!!f.always_tax_invoice} onChange={(e) => set("always_tax_invoice", e.target.checked)} />
           Selalu minta faktur pajak
         </label>
+        {/* PP-10 — ikut ke semua pesanan baru toko ini, dari layar mana pun; diubah pemegang izin pesanan tanpa PPN */}
+        {(bolehTanpaPpn || f.tanpa_ppn) && (
+          <div className="space-y-2 sm:col-span-2">
+            <label className="flex items-start gap-2 text-fs-13" data-testid="customer-tax-tanpa-ppn">
+              <input type="checkbox" className="mt-0.5" checked={!!f.tanpa_ppn} disabled={!bolehTanpaPpn} onChange={(e) => set("tanpa_ppn", e.target.checked)} />
+              <span>Pesanan toko ini tanpa PPN<span className="block text-fs-12 text-kn-text-2">Contoh: kawasan berikat. Berlaku untuk pesanan baru; pesanan yang sudah ada tidak berubah.</span></span>
+            </label>
+            {f.tanpa_ppn && <Field label="Alasan tanpa PPN" req>
+              <input data-testid="customer-tax-tanpa-ppn-alasan" className="field" value={f.tanpa_ppn_alasan} disabled={!bolehTanpaPpn} onChange={(e) => set("tanpa_ppn_alasan", e.target.value)} placeholder="Contoh: pelanggan kawasan berikat" />
+            </Field>}
+          </div>
+        )}
       </div>
     </FormSection>
   );

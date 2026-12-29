@@ -116,7 +116,8 @@ async def _klaim(grn: Dict[str, Any], rolls: List[Dict[str, Any]], po_id: str, a
                 r["id"], "quarantine", from_="available", reason=ALASAN_KARANTINA,
                 actor=(actor or {}).get("name") or "Sistem", action="bs_po_klaim",
                 ref={"type": "goods_receipt", "id": grn["id"], "no": grn.get("number", "")},
-                extra_set={"bs_po": tanda}, extra_filter={"bs_po.keputusan": {"$ne": "klaim"}}):
+                extra_set={"bs_po": tanda, "earmarked_for": None}, extra_filter={"bs_po.keputusan": {"$ne": "klaim"}},
+                sisihan=[(r.get("earmarked_for") or {}).get("id")]):   # PP-06 — barang cacat yang diklaim tidak lagi disisihkan untuk siapa pun
             continue
         # Sudah karantina (QC kedatangan) atau berubah di sela → keputusan tetap dicatat (roll tidak bisa dijual).
         await tandai([r["id"]], "klaim", grn_id=grn["id"], po_id=po_id, actor=actor, alasan=alasan)

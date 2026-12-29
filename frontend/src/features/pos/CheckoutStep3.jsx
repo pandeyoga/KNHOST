@@ -12,7 +12,7 @@ import { Row } from "./CheckoutItemCard";
 import TitikWarna from "../../components/TitikWarna";
 import CreditOverrideRequest from "./CreditOverrideRequest";
 import CreditGateBox from "./CreditGateBox";   // CR-T3 — hasil satu mesin gerbang kredit
-import CheckoutNonPpn from "./CheckoutNonPpn";
+import { PajakPesanan } from "./SyaratPesanan";
 import TempatAmbil from "./TempatAmbil";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 import Button from "../../components/Button";
@@ -25,7 +25,7 @@ export default function CheckoutStep3({
   selectedCustomer, selectedAddress, setSelectedAddress, setSelectedCustomer, p, cart, pricedCart, paymentTerm,
   needsTaxInvoice, setNeedsTaxInvoice, credit, creditBlocked, spReq = {}, requestedGrand = null,
   hasBackorderLine, allowBackorder, requiresLotConfirmation, mixedLotLines, sampleCount = 0,
-  sampleMode = false, sampleBilling = "", termInfo = null, nonPpn = null, entityId = "", onRecheckCredit = null, barisKurang = [],
+  sampleMode = false, sampleBilling = "", termInfo = null, syarat = null, entityId = "", onRecheckCredit = null, barisKurang = [],
   kirim = null,   // G4-A — {kurir, setKurir, ongkir, setOngkir, ekspedisi, barang, kiriman, setKiriman, kurang, mulai, gabung, bisaPecah}
 }) {
   const today = todayWib();   // batas bawah tanggal ambil/kirim = hari ini WIB (bukan zona perangkat)
@@ -124,7 +124,7 @@ export default function CheckoutStep3({
           <Row label="Subtotal (bruto)" value={money(p.gross)} />
           {p.discountTotal > 0 && <Row label="Diskon" value={`- ${formatCurrency(p.discountTotal)}`} />}
           {p.ppn > 0 && <Row label={`PPN ${formatDecimal(p.ppnRate)}%${p.dppNilaiLain ? ` (DPP ${p.dppFactorLabel})` : ""}`} value={formatCurrency(p.ppn)} />}
-          {p.isPkp === false && <Row label="PPN" value={nonPpn?.on ? "Tanpa PPN (0)" : "Non-PKP (0)"} muted />}
+          {p.isPkp === false && <Row label="PPN" value={syarat?.tanpaPpn ? "Tanpa PPN (0)" : "Non-PKP (0)"} muted />}
           <Row label="Termin" value={termInfo?.name || paymentTerm || "Bawaan"} />
         </div>
         {/* G5-B — yang dipesan melebihi stok: dari kedatangan berapa, dan berapa yang belum ada pasokannya. */}
@@ -159,8 +159,8 @@ export default function CheckoutStep3({
         </div>
       )}
 
-      {/* TX-T1 (K-33) — pesanan tanpa PPN: pemegang izin di PT PKP; ringkasan di atas langsung tanpa PPN. */}
-      <CheckoutNonPpn value={nonPpn} />
+      {/* TX-T1 (K-33), PP-10 — tanpa PPN: dari kartu toko, atau diputus pemegang izin; ringkasan di atas langsung tanpa PPN. */}
+      {syarat && (syarat.bolehPpn || syarat.tanpaPpn) && !(sampleMode && sampleBilling === "free") && <Kotak><PajakPesanan s={syarat} /></Kotak>}
 
       {/* F6 — Faktur Pajak per-order: hanya relevan bila entitas PKP (kena PPN) */}
       {p.isPkp !== false ? (
@@ -173,7 +173,7 @@ export default function CheckoutStep3({
         </label>
       ) : (
         <p data-testid="checkout-tax-nonpkp-note" className="px-1 text-fs-13 text-kn-text-2">
-          {nonPpn?.on ? <>Pesanan <b>tanpa PPN</b>, jadi faktur pajak tidak diterbitkan.</> : <>PT ini <b>non-PKP</b>: tanpa PPN dan tanpa faktur pajak.</>}
+          {syarat?.tanpaPpn ? <>Pesanan <b>tanpa PPN</b>, jadi faktur pajak tidak diterbitkan.</> : <>PT ini <b>non-PKP</b>: tanpa PPN dan tanpa faktur pajak.</>}
         </p>
       )}
 

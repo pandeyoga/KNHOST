@@ -106,16 +106,15 @@ export const EntitiesAccessView = lazy(() => import("./features/settings/entitie
 // isi gudang per pemilik stok, dan pagar agar barang tidak terkurung.
 export const WarehouseMasterView = lazy(() => import("./features/wms/warehouses/WarehouseMasterView"));
 // FASE G-0 — Pusat Pengaturan (satu pintu semua konfigurasi: cari, penjelasan,
-// simulator "coba dulu", jejak lapisan, riwayat, berlaku-sejak, Daftar Dampak).
+// simulator "coba dulu", jejak lapisan, riwayat, berlaku-sejak).
 export const SettingsHub = lazy(() => import("./features/settings/config/SettingsHub"));
-// Fase 3 · P2 (P16-K1) — Pengaturan per domain (`settings-cfg-*`), Perangkat gabungan (D-29), Koreksi Harga,
+// Fase 3 · P2 (P16-K1) — Pengaturan per domain (`settings-cfg-*`), Perangkat gabungan (D-29),
 // Template Dokumen (D-01: Template PDF + Template Dokumen Dasar).
 export const SettingsGroupView = lazy(() => import("./features/settings/cfg/SettingsGroupView"));
 export const SettingsLinkCards = lazy(() => import("./features/settings/cfg/SettingsLinkCards"));   // KP-T9 — tautan KP-29
 export const DualControlView = lazy(() => import("./features/settings/kontrol/DualControlView"));   // KF-T6
 export const DocNumberingView = lazy(() => import("./features/settings/docnumbering/DocNumberingView"));   // KP-T5
 export const DevicesView = lazy(() => import("./features/settings/devices/DevicesView"));
-export const PriceCorrectionsView = lazy(() => import("./features/settings/config/PriceCorrectionsView"));
 export const DocTemplatesView = lazy(() => import("./features/pdf/DocTemplatesView"));
 export const SuppliersView = lazy(() => import("./features/purchasing/SuppliersView"));
 export const MakloonsView = lazy(() => import("./features/purchasing/MakloonsView"));

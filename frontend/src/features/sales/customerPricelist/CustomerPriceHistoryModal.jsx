@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { notifySuccess } from "../../../utils/feedback";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
@@ -65,7 +66,8 @@ export default function CustomerPriceHistoryModal({
 
   const deactivate = async (id, dilihat) => {
     try {
-      await axios.delete(`${API}/customer-prices/${id}`, { params: { dilihat } });
+      const r = await axios.delete(`${API}/customer-prices/${id}`, { params: { dilihat } });
+      if (r.data?.berikutnya) notifySuccess(`Harga dinonaktifkan. Yang dipakai toko ini sekarang ${formatCurrency(r.data.berikutnya.price)}.`);
       await load();
       onChanged();
     } catch (e) {

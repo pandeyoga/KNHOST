@@ -62,7 +62,7 @@ const TABS = [
 export default function LotDetailPanel({
   lot, loading, genealogy, genealogyLoading, recall, recallLoading,
   tab, setTab, onClose, onOpenLot, canEdit, labelOf, warehouses = [],
-  onSaveIdentity, onSplit, onMerge, onRework, onStatus, onLabel, savingIdentity,
+  onSaveIdentity, onSplit, onMerge, onStatus, onLabel, savingIdentity,
   error = "", onDismissError,
 }) {
   const [draft, setDraft] = useState({ supplier_lot: "", dye_lot: "", shade_ref: "", note: "", internal_alias: "", reason: "" });
@@ -115,7 +115,6 @@ export default function LotDetailPanel({
         <RowMenu testId="lot-aksi" label="Aksi lain" items={[
           { key: "split", label: "Pisahkan sebagian roll", testId: "lot-action-split", disabled: rolls.length < 2, title: rolls.length < 2 ? "Butuh paling sedikit 2 roll" : undefined, onClick: onSplit },
           { key: "merge", label: "Gabungkan dengan lot lain", testId: "lot-action-merge", onClick: onMerge },
-          { key: "rework", label: "Buat lot hasil proses ulang", testId: "lot-action-rework", onClick: onRework },
         ]} />
       )}
     </>

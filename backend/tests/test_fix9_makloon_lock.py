@@ -417,9 +417,8 @@ def test_pemilih_roll_dan_so_menolak_panjang_terkunci_menyebut_mko():
     e = _err(roll_service.reserve_specific_rolls([{"roll_id": r1["id"], "take_qty": 0}],
                                                  {"type": "transfer", "id": f"trf_{TAG}"}, product_id=P))
     assert e.status_code == 409 and mko["mko_number"] in _text(e)
-    # tahan/WIP (jalur jumlah) tidak mengambil roll terkunci
-    e = _err(sb.hold_stock({"product_id": P, "warehouse_id": WH_A, "owner_entity_id": ENT, "quantity": 20},
-                           "uji"))
+    # jalur jumlah (bahan makloon lain) tidak mengambil roll terkunci
+    e = _err(sb.move_rolls_by_qty(P, WH_A, ENT, 20, "available", "subcon", {"type": "makloon", "id": f"mko_lain_{TAG}"}))
     assert e.status_code == 409 and mko["mko_number"] in _text(e)
     assert _r(r1["id"])["status"] == "available"
     # pengambilan: roll terkunci dipindai untuk SO → ditolak menyebut MKO

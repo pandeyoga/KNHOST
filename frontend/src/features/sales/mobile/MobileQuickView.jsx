@@ -55,13 +55,13 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const stok = useAngkaStok(selected, { city, customerId, entityId });
 
   if (!group || !variants.length) return null;
-  const special = selected ? pickPrice(specialMap[selected.id], qty) : null;
+  const special = selected ? pickPrice(specialMap[selected.id], qty, convFactor(selected, unit) ?? 1) : null;
   const isSpecial = !!(special && special.has_special);
   const baseUnit = selected?.base_unit || "";
   const factor = selected ? (convFactor(selected, unit) ?? 1) : 1;
   // F1b — harga dasar = harga EFEKTIF pelanggan, bukan harga umum produk.
   const effBase = special && special.price != null ? Number(special.price) : Number(selected?.price || 0);
-  const unitPrice = isSpecial ? Number(special.price) : Math.round(effBase * factor * 100) / 100;
+  const unitPrice = Math.round(effBase * factor * 100) / 100;
   const baseUnitPrice = effBase;
   const avail = Number(selected?.available_qty || 0);
   const rollCount = Number(selected?.roll_count || 0);

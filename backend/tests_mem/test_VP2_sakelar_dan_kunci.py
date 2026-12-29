@@ -124,11 +124,15 @@ async def sesi_tertutup(akun, sesi, peran_tanpa_acuan):
 async def test_kunci_varian_hanya_untuk_yang_berhak(klien, kepala_admin, db, master, sesi_tertutup):  # noqa: F811
     t = await _artikel(klien, kepala_admin, "VP1 A", axes=[_warna("HITAM"), _grade("A", "B")])
     a = list((await _varian(klien, kepala_admin, t["id"], supplier_id="sup_vp1_gst")).values())[0]
-    r = await klien.patch(f"/api/products/{a['id']}", headers=kepala_admin, json={"data": {"price": 61000}, "dilihat": {"price": a["price"]}})
+    # Satu perubahan supaya riwayatnya berisi barang ini. Dulu harganya; sejak PP-08 (A13) harga diganti di Harga per PT, bukan di kartu barang.
+    r = await klien.patch(f"/api/products/{a['id']}", headers=kepala_admin, json={"data": {"gramasi": 175}, "dilihat": {"gramasi": a.get("gramasi")}})
     assert r.status_code == 200, r.text
     alamat = (f"/api/product-templates/{t['id']}", f"/api/product-templates/{t['id']}/summary", "/api/product-templates", "/api/products", f"/api/products?template_id={t['id']}",
               "/api/products?page=1&page_size=100", "/api/products/katalog", f"/api/products/{a['id']}", f"/api/products/{a['id']}/stock-breakdown", f"/api/audit-logs?q={a['id']}")
-    assert (await klien.get(alamat[0], headers=kepala_admin)).json()["variants"][0]["variant_key"], "yang berhak tetap menerimanya"
+    for url in alamat:   # yang berhak tetap menerimanya; daftar artikel dan riwayat tidak pernah memuatnya, tetapi riwayatnya memang berisi barang ini
+        r = await klien.get(url, headers=kepala_admin)
+        assert bool(_kunci_di(r.json(), "variant_key")) == (url not in ("/api/product-templates", alamat[-1])), url
+    assert "gramasi" in r.text and a["id"] in r.text, r.text
     for peran, tutup, h in sesi_tertutup:
         for url in alamat:
             r = await klien.get(url, headers=h)

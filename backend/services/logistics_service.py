@@ -743,6 +743,8 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
             raise ValueError("Isi NOMOR RESI ekspedisi sebelum berangkat.")
         if doc.get("mode") == "own_fleet" and not (doc.get("vehicle_plate") and doc.get("driver_name")):
             raise ValueError("Pilih kendaraan dan sopirnya dulu sebelum berangkat.")
+        from services import roll_ditolak_pesanan   # PP-06 (PG-911) — roll yang ditahan tidak ikut jalan
+        await roll_ditolak_pesanan.periksa_berangkat(doc.get("shipment_ids") or [])
         upd["departed_at"] = now_iso()
     elif to == "delivered":
         # L-4 — satu pesan lengkap: sebut SEMUA yang kurang.

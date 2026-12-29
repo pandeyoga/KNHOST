@@ -342,6 +342,8 @@ VP1_TIDAK_DIPAKAI = 1
 MEJA_PERAN_KUNCI = 2
 # TAMPILAN-2 (U04, 28 Des) — `ui.menu_produksi_sendiri` (izin `settings.manage`): menu produksi sendiri tampil atau tidak.
 TPL2_KUNCI = 1
+#: PP-08 dan PP-10 — `pricelist.ingat_harga_pt_hari`, `pricelist.batas_ubahan_wajar_pct`, dan `sales.special_order_uang_muka_persen`, berizin `settings.manage`.
+PP08_KUNCI = 3
 #: G2-D — `allocation.allow_intercompany` dan `allocation.allow_partial` tidak pernah dibaca mesin: ditandai tidak dipakai.
 GB2D_TIDAK_DIPAKAI = 2
 
@@ -390,7 +392,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
         + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
         + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI \
-        + GB2C_KUNCI - GB2D_TIDAK_DIPAKAI + GQ1_KUNCI + PP12_KUNCI + PP13_KUNCI + PP14_KUNCI + PP15_KUNCI + VP1_KUNCI - VP1_TIDAK_DIPAKAI + MEJA_PERAN_KUNCI + TPL2_KUNCI
+        + GB2C_KUNCI - GB2D_TIDAK_DIPAKAI + GQ1_KUNCI + PP12_KUNCI + PP13_KUNCI + PP14_KUNCI + PP15_KUNCI + VP1_KUNCI - VP1_TIDAK_DIPAKAI + MEJA_PERAN_KUNCI + TPL2_KUNCI + PP08_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -440,7 +442,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + RQC_KUNCI \
         + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
         + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + G9A_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI + GB2C_KUNCI + GB4B_KUNCI \
-        + GBP1A_KUNCI + GQ1_KUNCI + PP12_KUNCI + PP13_KUNCI + PP14_KUNCI + PP15_KUNCI + VP1_KUNCI + MEJA_PERAN_KUNCI + TPL2_KUNCI
+        + GBP1A_KUNCI + GQ1_KUNCI + PP12_KUNCI + PP13_KUNCI + PP14_KUNCI + PP15_KUNCI + VP1_KUNCI + MEJA_PERAN_KUNCI + TPL2_KUNCI + PP08_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

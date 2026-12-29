@@ -35,14 +35,12 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "description": "Master produk & varian, kategori, pustaka warna, satuan, dan template dokumen.",
      "resources": ["product", "product_route", "uom", "color", "template"],
      "nav": ["penjualan", "products-pricing", "md-products", "product-templates", "client-dataset-import",
-             "md-categories", "color-library", "md-uoms",
-             # Fase 3 · P8 (P16-K1) — Koreksi Harga (dulu tab Pusat Pengaturan): server pratinjau product.view,
-             # terapkan product.update — karena itu modul Produk (bukan Harga).
-             "price-corrections"]},
+             "md-categories", "color-library", "md-uoms"]},
     {"id": "pricing", "group": "Penjualan", "label": "Harga & Persetujuan Harga",
      "description": "Daftar harga per PT, harga per pelanggan, dan persetujuan harga khusus.",
      "resources": ["pricelist", "price_approval"],
-     "nav": ["penjualan", "products-pricing", "pricelist", "cs-price-list",
+     # PP-09 (PG-753) — Koreksi Harga = jalan pintas ke Harga per PT: menunya mengikuti izin yang dipakai menerapkannya.
+     "nav": ["penjualan", "products-pricing", "pricelist", "price-corrections", "cs-price-list",
              "approval-inbox", "price-approvals",
              "settings-hub", "settings-sales", "settings-cfg-sales"]},   # fase 3 · P8 — aturan harga & diskon
     {"id": "purchasing", "group": "Pembelian", "label": "Pembelian & Pengadaan",

@@ -97,7 +97,8 @@ class Kelompok:
         return next(iter(self.barang.values())).get("base_unit") or ""
 
 
-_ISI_KUNCI = {"_id": 0, "id": 1, "sku": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1}
+#: Kolom barang yang dibaca `kunci` dan `kelompok_jual`; pembaca barang yang harganya dihitung per warna menggabungkannya ke kolomnya sendiri.
+KOLOM_KUNCI = {"_id": 0, "id": 1, "sku": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1}
 
 
 async def nomor_versi(ids: Iterable[str]) -> Dict[str, int]:
@@ -108,10 +109,10 @@ async def nomor_versi(ids: Iterable[str]) -> Dict[str, int]:
 async def versi_lain(ids: Iterable[str]) -> Dict[str, List[str]]:
     """{barang: versi lain dari warna dan mutu yang sama, urut nomor versi} — hanya yang punya. Untuk harga yang dibaca per warna."""
     ids = sorted({i for i in ids if i})
-    punya = await db.products.find({"id": {"$in": ids}, "kelompok_jual": {"$gt": ""}}, _ISI_KUNCI).to_list(None) if ids else []
+    punya = await db.products.find({"id": {"$in": ids}, "kelompok_jual": {"$gt": ""}}, KOLOM_KUNCI).to_list(None) if ids else []
     if not punya:
         return {}
-    kel = _susun(await db.products.find({"kelompok_jual": {"$in": sorted({p["kelompok_jual"] for p in punya})}}, _ISI_KUNCI).to_list(None), True)
+    kel = _susun(await db.products.find({"kelompok_jual": {"$in": sorted({p["kelompok_jual"] for p in punya})}}, KOLOM_KUNCI).to_list(None), True)
     return {p["id"]: [x["id"] for n, ps in sorted(kel[kunci(p)].versi.items()) if n != nomor(p) for x in ps] for p in punya if kunci(p) in kel}
 
 
@@ -541,12 +542,6 @@ class Hasil:
     def sisa_menunggu(self, product_id: str) -> bool:
         return (self.kunci in (*DIBAGI, TUNGGU) and product_id in self.menunggu) or product_id in self.kurang
 
-    def jumlah_warna(self, items: Iterable[Any], it: Any) -> float:
-        """Jumlah untuk syarat minimum harga khusus: semua baris warna itu yang memakai persetujuan harga yang sama, apa pun versinya."""
-        g = next((g for g in self.kelompok.values() if it.product_id in g.barang), None)
-        sama = [x for x in items if g and x.product_id in g.barang and x.unit == it.unit and x.price_approval_id == it.price_approval_id]
-        return round(sum(float(x.quantity or 0) for x in sama), 4) if len(sama) > 1 else it.quantity
-
     def isi_pesanan(self) -> Dict[str, Any]:
         return {"versi_approvals": self.setuju} if self.setuju else {}
 
@@ -772,7 +767,10 @@ async def layar(payload: Any, *, customer: Optional[Dict[str, Any]], entity_id: 
     from services.warna_varian import pasang_warna
     faktor, ctx = await load_fixed_factors(), await _konteks(payload, customer, entity_id)
     semua = {pid: p for g in kel.values() for pid, p in g.barang.items()}
-    harga = await customer_price_service.resolve_many(entity_id, cid, list(semua), semua)
+    # harga tiap versi untuk JUMLAH yang dipesan, sama dengan saat pesanannya disimpan (syarat minimum harga khusus)
+    dipesan = customer_price_service.jumlah_dasar([(it.product_id, it.quantity, it.unit) for it in baris], prods, faktor)
+    harga = await customer_price_service.untuk_pesanan(entity_id, cid, {
+        p: sum(dipesan.get(x, 0.0) for x in g.barang) for g in kel.values() for p in g.barang}, semua)
     await pasang_warna(list(semua.values()))
     lines, masalah = [], []
     for g in kel.values():

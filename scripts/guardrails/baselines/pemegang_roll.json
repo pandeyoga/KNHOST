@@ -1,0 +1,14 @@
+{
+  "tidak_ditahan": {
+    "services/roll_service.py::confirm_cut": "memotong bagian yang sudah dipegang pesanannya sendiri; penyisihan tidak menghalangi pemilik cadangannya",
+    "services/roll_service.py::list_available_rolls": "daftar pemilih roll: penyisihan disembunyikan atau ditandai per baris, pengambilannya dijaga reserve_specific_rolls",
+    "services/roll_service.py::reserve_rolls_for_wh_transfer": "roll sisihan boleh pindah gudang (keputusan PP-06): pemilik dan penyisihannya tetap, hanya gudangnya yang berganti",
+  "services/roll_service.py::roll_mentah": "bahan alokasi pesanan: penyisihan dinilai per pelanggan di _untuk_pesanan, supaya pesanan pemiliknya tetap mendapat rollnya"
+  },
+  "sisihan": {
+    "services/backorder_service.py::_tahan_untuk_pesanan": "menyisihkan roll bebas untuk pesanan yang menunggu; syarat tulisnya BEBAS, jadi milik orang tidak tertimpa",
+    "services/lepas_reservasi.py::_bebaskan": "roll yang dilepas pesanan langsung disisihkan untuk penggantinya; $ifNull menjaga penyisihan yang sudah ada",
+    "services/pemegang_roll.py::sisihkan": "pintunya sendiri: roll yang dipegang siapa pun ditolak di tulisan yang sama",
+    "services/roll_service.py::_rollback_reserved": "pengurungan cadangan mengembalikan penyisihan yang tadi terambil; $ifNull menjaga yang baru"
+  }
+}

@@ -140,18 +140,23 @@ async def tangani(roll_id: str, actor: Optional[Dict[str, Any]] = None, *, tungg
 
 async def tahan_gagal_qc(roll_id: str, note: str, actor: Dict[str, Any], spk: str, pesanan: str = "") -> str:
     """Satu roll tidak lolos QC (SPK QC 4 poin, atau SPK QC `pesanan`): tersedia, disisihkan, atau dipegang pesanan → ditahan dan
-    pemakainya diurus; masih karantina → ditahan saat karantinanya dilepas; sudah berangkat → sales dan MD Quality dikabari; status
-    lain → ditandai gagal untuk diputus orang. → kalimat hasilnya untuk baris SPK. Aman diulang."""
+    pemakainya diurus; masih karantina → ditahan saat karantinanya dilepas; surat jalannya terbit tetapi truknya belum jalan (PP-06, PG-911) →
+    tahanannya dipasang juga, jadi truknya tidak bisa berangkat dan rollnya tetap ditahan sesudah surat jalannya dibatalkan; sudah
+    berangkat → sales dan MD Quality dikabari, dan tahanannya menempel sampai rollnya pulang; status lain → ditandai gagal untuk diputus
+    orang. → kalimat hasilnya untuk baris SPK. Aman diulang."""
     from services.roll_service import RELEASABLE_HELD_STATUSES
 
     def bisa(roll: Dict[str, Any]) -> None:
-        if roll.get("status") not in (*rh.HOLDABLE_STATUSES, rh.HOLD_STATUS, *RELEASABLE_HELD_STATUSES):
+        if roll.get("status") not in (*rh.HOLDABLE_STATUSES, rh.HOLD_STATUS, *RELEASABLE_HELD_STATUSES, "in_transit_sales"):
             raise ValueError(roll.get("status") or "-")
     awal = _awalan_pesanan(spk) if pesanan else f"{rh.QC4_HOLD_PREFIX} — SPK {spk}"
     reason = awal + (f": {note}" if note else "")
     try:
         roll = await rh.pasang(roll_id, rh.QC, reason, actor, spk, bisa, pesanan)
-        return "ditahan saat lepas karantina" if roll.get("status") == "quarantine" else "ditahan"
+        if roll.get("status") != "in_transit_sales":
+            return "ditahan saat lepas karantina" if roll.get("status") == "quarantine" else "ditahan"
+        sj = await _sj_belum_jalan((roll.get("reserved_ref") or {}).get("id") or "", roll_id)
+        return f"ditahan — surat jalan {sj} belum boleh berangkat" if sj else "gagal — roll sudah dikirim, sales dan MD Quality dikabari"
     except ValueError as exc:
         await db.inventory_rolls.update_one({"id": roll_id}, {"$set": {"qc_failed": {"reason": reason, "spk": spk, "at": now_iso()}}})
         if str(exc) not in BERANGKAT:
@@ -207,7 +212,7 @@ async def _satu_kali(order_id: str, roll_id: str, actor: Dict[str, Any], ganti: 
         return None
     rencana = _rencana(order, roll, bagian)
     tugas = await _tugas(order_id, roll, rencana, ganti)
-    if tugas is None and not ganti and any(v.get("pesanan") == order_id for v in rh.aktif(roll).values()):
+    if tugas is None and not ganti and any(v.get("pesanan") == order_id for _, v in rh.semua(roll)):
         ganti = True      # GQ-1 — tidak lolos QC pesanan ini sendiri: gantinya tidak menunggu gudang menekan Ganti roll
         tugas = await _tugas(order_id, roll, rencana, ganti)
     if tugas is None:
@@ -488,7 +493,7 @@ async def izinkan(order_id: str, roll_id: str, reason: str, actor: Dict[str, Any
     async with kunci_pesanan(order_id, "mengizinkan roll dikirim"):
         roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or {}
         order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
-        t = tanda(roll, order_id) if roll and order and _bagian(roll, order_id) else None
+        t = tanda(roll, order_id) if roll and order and (_bagian(roll, order_id) or await _di_atas_truk(roll, order_id)) else None
         if not t:
             raise HTTPException(status_code=409, detail="Roll ini tidak sedang ditahan untuk pesanan ini. Muat ulang daftarnya.")
         izin = {"order_id": order_id, "rev": roll.get("tahanan_rev"), "by": actor.get("name") or "", "by_id": actor.get("id") or "", "at": now_iso(), "reason": alasan}
@@ -551,7 +556,7 @@ def _angka(x: Any) -> str:
 
 def _sejak(roll: Dict[str, Any]) -> str:
     """Penanda satu masa tahanan: tahanan lain yang menyusul tidak membuat kabar kedua, tahanan baru sesudah lepas membuatnya."""
-    return min((str(v.get("at") or "") for v in rh.aktif(roll).values()), default="")
+    return min((str(v.get("at") or "") for _, v in rh.semua(roll)), default="")
 
 
 async def _kabar(ref: str, **kw: Any) -> None:
@@ -644,6 +649,33 @@ async def kabari_berangkat(roll: Dict[str, Any], sebab: str = "", alasan: str = 
                  entity_id=order.get("entity_id"), recipient_role="md_quality", doc_type="sales_order", doc_id=order["id"])
 
 
+async def _di_atas_truk(roll: Dict[str, Any], order_id: str) -> bool:
+    """Rollnya sudah keluar di surat jalan pesanan ini, tetapi truknya belum tercatat jalan: masih bisa diizinkan atau diturunkan."""
+    return roll.get("status") == "in_transit_sales" and (roll.get("reserved_ref") or {}).get("id") == order_id \
+        and bool(await _sj_belum_jalan(order_id, roll["id"]))
+
+
+async def periksa_berangkat(shipment_ids: Iterable[str]) -> None:
+    """PP-06 (PG-911) — 409 bila surat jalan di truk ini membawa roll yang sedang ditahan dan belum diizinkan. Dibaca tepat sebelum truknya
+    dicatat jalan, dari pintu mana pun (perjalanan atau pengiriman satuan)."""
+    from services.shipment_load_service import INACTIVE
+    kena: Dict[str, List[str]] = {}
+    async for s in db.shipments.find({"id": {"$in": [x for x in shipment_ids if x]}, "status": {"$nin": list(INACTIVE)}},
+                                     {"_id": 0, "order_id": 1, "shipment_no": 1, "rolls.roll_id": 1}):
+        for t in (await _tertahan(s.get("order_id") or "", [r.get("roll_id") for r in s.get("rolls") or []])):
+            kena.setdefault(s.get("shipment_no") or "", []).append(t)
+    if kena:
+        raise HTTPException(status_code=409, detail={"code": "ROLL_DITOLAK", "message": (
+            "Truk belum bisa berangkat: " + "; ".join(f"{', '.join(v[:4])}{f' dan {len(v) - 4} roll lain' if len(v) > 4 else ''} di surat jalan {k}" for k, v in kena.items())
+            + ". Batalkan surat jalan itu lalu ganti rollnya, atau minta orang yang berizin melepas tahanan mengizinkannya dikirim dengan alasan.")})
+
+
+async def _tertahan(order_id: str, roll_ids: Iterable[Optional[str]]) -> List[str]:
+    """`["RL-1 (Gagal QC 4 poin)"]` roll bertahanan di daftar ini yang belum diizinkan dikirim untuk pesanan ini."""
+    return [f"{r.get('roll_no') or r['id']} ({t['label']})" async for r in db.inventory_rolls.find(
+        {"id": {"$in": [x for x in roll_ids if x]}, "$or": _rs.ADA_TAHANAN}, KOLOM) if (t := tanda(r, order_id)) and not t["izin"]]
+
+
 async def _sj_belum_jalan(order_id: str, roll_id: str) -> str:
     """Nomor surat jalan yang membawa roll ini selama truknya belum tercatat berangkat; "" = sudah jalan atau tidak diketahui."""
     from services.shipment_load_service import INACTIVE, stage_of
@@ -651,18 +683,24 @@ async def _sj_belum_jalan(order_id: str, roll_id: str) -> str:
     return (s.get("shipment_no") or "") if s and stage_of(s) in ("", "prepared", "loaded") else ""
 
 
-async def _kabari_penyisih(roll: Dict[str, Any]) -> None:
+async def kabari_sisihan_habis(roll: Dict[str, Any], sebab: str) -> None:
+    """PP-06 — roll sisihan keluar dari stok atas keputusan orang (mis. penghapusan BS): sales pemilik sisihannya tahu."""
+    await _kabari_penyisih(roll, (roll.get("roll_no") or roll["id"], sebab, ""), "habis", " Sisihkan roll lain bila barangnya masih dibutuhkan.")
+
+
+async def _kabari_penyisih(roll: Dict[str, Any], bahan: Optional[Tuple[str, str, str]] = None, masa: str = "", ekor: str = (
+        " Sisihannya tetap tercatat, tetapi rollnya belum bisa dipakai sampai tahanannya dilepas. Sisihkan roll lain bila barangnya mendesak.")) -> None:
     """Sales pemilik sisihan: pesanan atau pelanggan yang untuknya roll ini disisihkan."""
     from services.alert_ops_service import _sales_owner, _sales_pesanan
     ear = roll["earmarked_for"]
-    no, sebab, alasan = _bahan(roll)
+    no, sebab, alasan = bahan or _bahan(roll)
     if ear.get("type") == "order":
         order = await db.sales_orders.find_one({"id": ear.get("id")}, {"_id": 0}) or {}
         ids, dok = await _sales_pesanan(order) if order else [], {"doc_type": "sales_order", "doc_id": ear.get("id") or "", "link": "orders"}
     else:
         ids, dok = [x for x in [(await _sales_owner(ear.get("id") or "")).get("id")] if x], {"link": "customers"}
     for uid in ids:
-        await _kabar(f"sisihan_ditolak:{roll['id']}:{_sejak(roll)}#{uid}", title=f"Roll sisihan untuk {ear.get('name') or 'pelanggan'} {sebab}",
+        await _kabar(f"sisihan_ditolak:{roll['id']}:{masa or _sejak(roll)}#{uid}", title=f"Roll sisihan untuk {ear.get('name') or 'pelanggan'} {sebab}",
                      body=_titik(f"Roll {no} ({await _barang(roll)}) {sebab}" + (f": {alasan}" if alasan else ""))
-                     + " Sisihannya tetap tercatat, tetapi rollnya belum bisa dipakai sampai tahanannya dilepas. Sisihkan roll lain bila barangnya mendesak.",
+                     + ekor,
                      entity_id=roll.get("owner_entity_id"), recipient_role="", recipient_user=uid, **dok)

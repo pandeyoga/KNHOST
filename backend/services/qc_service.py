@@ -386,6 +386,8 @@ async def process_qc_decision(
     if reject_qty > 0.01 and reject_disposition == "return" and task.get("source_type") == "makloon_order":
         raise ValueError("Hasil makloon yang ditolak dicatat sebagai barang rusak — tuntutan ke mitra lewat Klaim "
                          "Selisih di Order Makloon. Retur ke supplier (Nota Debit) hanya untuk barang PO.")
+    if reject_qty > 0.01 and reject_disposition == "return" and task.get("source_type") == "work_order":   # PP-06
+        raise ValueError("Hasil produksi sendiri tidak punya pemasok untuk diretur. Catat yang ditolak sebagai barang rusak.")
     remedy = None
     if reject_qty > 0.01 and reject_disposition == "return":
         from services import purchase_return_remedy as _prr

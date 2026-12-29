@@ -302,7 +302,7 @@ async def _tahan_kembali(returner: Dict[str, Any], baru: str, dulu: List[Dict[st
             await roll_state.transition(
                 b["roll_id"], "reserved", from_="available", reason="tugas gudang retur antar-PT gugur, rollnya tetap untuk retur itu",
                 action="reserve", ref=ref, return_doc=True, extra_set={"reserved_ref": ref, "earmarked_for": None},
-                extra_filter={"owner_entity_id": returner["buyer_entity_id"], **roll_state.TIDAK_DITAHAN,
+                extra_filter={"owner_entity_id": returner["buyer_entity_id"], **roll_state.BEBAS,
                               "length_reserved": NO_LENGTH_RESERVED, "active_movement": None})
         if not r:
             await lepas(baru)

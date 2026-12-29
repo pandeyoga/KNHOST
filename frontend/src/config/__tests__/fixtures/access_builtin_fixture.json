@@ -3490,6 +3490,10 @@
     "create"
    ],
    [
+    "credit_override",
+    "approve"
+   ],
+   [
     "payment_report",
     "decide"
    ],
@@ -3546,6 +3550,10 @@
    [
     "ar_receipt",
     "create"
+   ],
+   [
+    "credit_override",
+    "approve"
    ],
    [
     "payment_report",
@@ -5501,11 +5509,8 @@
    "pricelist"
   ],
   "price-corrections": [
-   "color",
-   "product",
-   "product_route",
-   "template",
-   "uom"
+   "price_approval",
+   "pricelist"
   ],
   "pricelist": [
    "price_approval",

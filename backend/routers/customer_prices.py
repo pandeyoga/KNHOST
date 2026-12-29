@@ -11,8 +11,8 @@
   PATCH  /api/customer-prices/{price_id}                       — ubah harga/masa berlaku
   DELETE /api/customer-prices/{price_id}                       — nonaktifkan (histori tetap)
 
-Akses: permission `pricelist` — admin/manager `manage`, sales `view` (sales perlu tahu
-harga langganan pelanggannya, tetapi tidak boleh mengubahnya).
+Akses: permission `pricelist` — `manage` menetapkan, `view` melihat. PP-08 (A14) — pemegang `price_approval.create` (sales, Admin Sales)
+mengajukan harga dari layar yang sama; selalu diputus manajer.
 
 Penjagaan harga: harga di bawah batas bawah (harga PT/HPP) TIDAK langsung berlaku —
 router hanya menyimpan record `pending_approval`; keputusannya diambil di layar
@@ -138,13 +138,15 @@ async def customer_purchase_history(request: Request, customer_id: str = Query(.
 async def customer_price_quote(request: Request, customer_id: str = Query(...),
                                product_ids: str = Query(""),
                                quantity: Optional[float] = Query(None),
+                               quantities: str = Query(""), units: str = Query(""),
                                include_special: bool = Query(True),
                                entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     """Harga efektif (harga khusus → pelanggan → PT → global) untuk banyak produk.
 
     Dipakai POS/keranjang dalam SATU panggilan (dulu satu panggilan per produk ke
     `/price-approvals/effective`) supaya harga di layar SAMA dengan harga yang
-    disimpan pesanan.
+    disimpan pesanan. `quantities` dan `units` (urutannya sama dengan `product_ids`) = isi keranjang: harganya dihitung untuk jumlah
+    dan satuan itu, `harga_satuan` = harga baris pesanannya.
     """
     actor = await require_permission(request, "pricelist", "view")
     await owner_scope.pagari_pelanggan(actor, customer_id)
@@ -158,9 +160,10 @@ async def customer_price_quote(request: Request, customer_id: str = Query(...),
     from db import db
     prods = await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(len(ids) + 1)
     pmap = {p["id"]: p for p in prods}
-    prices = await svc.resolve_many(eid, customer_id, ids, pmap,
-                                    include_special=include_special,
-                                    quantity=quantity)
+    from services.baris_harga import urai
+    baris = [b for b in urai(product_ids, quantities, units) if b[0] in pmap]
+    prices = await svc.harga_baris(eid, customer_id, baris, pmap) if baris else await svc.resolve_many(
+        eid, customer_id, ids, pmap, include_special=include_special, quantity=quantity)
     return {"customer_id": customer_id, "entity_id": eid, "prices": prices,
             "count": sum(1 for v in prices.values() if v.get("source") == "customer"),
             "special_count": sum(1 for v in prices.values()
@@ -206,16 +209,28 @@ async def customer_price_export(request: Request, customer_id: str = Query(...),
                     headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
+async def _penetap(request: Request) -> "tuple[Dict[str, Any], bool]":
+    """A14 — (pelaku, hanya mengajukan). Pemegang `pricelist.manage` menetapkan; pemegang `price_approval.create` mengajukan dari layar yang
+    sama: alasannya wajib, buktinya dilampirkan sebelum masuk antrean (`/price-approvals/{id}/submit`), dan selalu diputus manajer."""
+    from dependencies import current_user, has_permission
+    if await has_permission(await current_user(request), "pricelist", "manage"):
+        return await require_permission(request, "pricelist", "manage"), False
+    return await require_permission(request, "price_approval", "create"), True
+
+
 @router.post("/customer-prices")
 async def create_customer_price(payload: CustomerPriceCreate, request: Request,
                                 dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
-    actor = await require_permission(request, "pricelist", "manage")
+    actor, diajukan = await _penetap(request)
     ctx = await entity_ctx(request)
     eid = (payload.entity_id or "").strip() or ctx.active_entity_id
     _assert_entity(eid, ctx)
     await owner_scope.pagari_pelanggan(actor, payload.customer_id, ubah=True)
+    if diajukan:   # A14 — syarat yang dulu berlaku di Pengajuan Harga Khusus
+        from input_rules import require_reason
+        require_reason(payload.note, label="Alasan harga khusus")
     try:
-        rec = await svc.create_price(payload.model_dump(), eid, actor, dilihat=dilihat)
+        rec = await svc.create_price(payload.model_dump(), eid, actor, dilihat=dilihat, diajukan=diajukan)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "customer_price_created", "customer_price", rec["id"],
@@ -258,12 +273,14 @@ async def import_customer_prices(payload: CustomerPriceImportIn,
 @router.delete("/customer-prices/{price_id}")
 async def delete_customer_price(price_id: str, request: Request, dilihat: str = "") -> Dict[str, Any]:
     """`dilihat` (G2-C) = status harga di layar saat tombolnya ditekan; sudah diputus manajer di antaranya → 409."""
-    actor = await require_permission(request, "pricelist", "manage")
+    actor, pengaju = await _penetap(request)
     ctx = await entity_ctx(request)
     rec = await svc.get_record(price_id)
     if not rec:
         raise HTTPException(status_code=404, detail="Harga pelanggan tidak ditemukan")
     await owner_scope.pagari(rec, "customer_prices", ctx)
+    if pengaju and not (rec.get("status") == svc.STATUS_PENDING and rec.get("created_by_id") == actor.get("id")):   # hanya pengajuannya sendiri
+        await require_permission(request, "pricelist", "manage")
     try:
         res = await svc.deactivate_price(price_id, actor, dilihat)
     except ValueError as e:

@@ -238,13 +238,13 @@ def test_hold_release_qc06_write_history_once():
 def test_bucket_hold_and_release_history():
     from services import stock_bucket_service as sb
     r = _roll(15.0, wh=WH_C)   # gudang khusus: FEFO tidak memilih roll uji lain
-    res = run(sb.hold_stock({"product_id": P, "warehouse_id": WH_C, "owner_entity_id": ENT, "quantity": 15.0,
-                             "reason": "tahan SO pending"}, "Admin Uji"))
-    assert _get(r["id"])["status"] == "hold"
-    run(sb.release_hold(res["hold_id"]))
+    ref = {"type": "makloon", "id": f"mko_TEST_FIX10_{TAG}"}   # PP-06 — tahan menurut jumlah sudah ditutup; mesin embernya tinggal dipakai makloon
+    run(sb.move_rolls_by_qty(P, WH_C, ENT, 15.0, "available", "subcon", ref, "subcon_issue"))
+    assert _get(r["id"])["status"] == "subcon"
+    run(sb.move_rolls_by_ref(ref["id"], "available", "subcon_return"))
     doc = _get(r["id"])
     assert doc["status"] == "available"
-    assert [h["status"] for h in doc["status_history"]][-2:] == ["hold", "available"]
+    assert [h["status"] for h in doc["status_history"]][-2:] == ["subcon", "available"]
 
 
 def test_release_by_ref_never_releases_shipped_roll():

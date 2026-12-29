@@ -26,7 +26,7 @@ async def _sample(db, d, *, satuan="yard", sku=True):
                                   "created_at": now_iso()})
     snap = {"supplier_id": d["a"], "supplier_name": "Pencelup A", "partner_kind": "makloon"}
     await db.md_samples.insert_one({
-        "id": smp, "number": f"KSC/SMP-{smp[-4:]}", "title": "Labdip uji", "entity_id": KSC, "status": "in_progress",
+        "id": smp, "number": f"KSC/SMP-{smp[-8:]}", "title": "Labdip uji", "entity_id": KSC, "status": "in_progress",
         "sample_types": ["labdip"], "spec_id": spec, "unit": satuan, "timeline": [], "participants": [{**snap, "status": "invited", "rounds": 1}],
         "rounds": [{"id": uid("rnd"), "round_no": 1, **snap, "type_code": "labdip", "status": "assessed", "result": "acc", "score": 90}],
         "created_at": now_iso()})

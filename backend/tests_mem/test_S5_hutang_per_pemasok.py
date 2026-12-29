@@ -148,8 +148,11 @@ async def test_S5_U4_izin(klien, data, akun, sesi, peran_tanpa_acuan):
 
 async def test_S5_U5_bayar_beberapa_lewat_pintu_yang_ada(klien, kepala_admin, db, data):
     h0 = await saldo_akun("2-1100", KSC)
-    body = {"paid_at": now_iso()[:10], "bank_account_id": "rek_s5", "method": "transfer",
-            "notes": "Bayar beberapa tagihan sekaligus"}
+    from services.book_date import tanggal_buku
+    # PP-13 — pemasoknya punya nota debit ND-S5: membayar tanpa memotongnya wajib beralasan. Tanggalnya tanggal buku (WIB), supaya notanya
+    # selalu sudah berlaku, jam berapa pun ujinya jalan.
+    body = {"paid_at": str(tanggal_buku()), "bank_account_id": "rek_s5", "method": "transfer",
+            "notes": "Bayar beberapa tagihan sekaligus", "alasan_potongan": "Notanya untuk tagihan bulan depan"}
     kunci = {data["T1"]: "vbpay-s5-t1", data["T2"]: "vbpay-s5-t2"}
     for bid, nominal in ((data["T1"], 4 * JT), (data["T2"], 1 * JT)):
         r = await klien.post(f"/api/vendor-bills/{bid}/pay", json={**body, "amount": nominal},

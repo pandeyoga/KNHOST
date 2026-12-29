@@ -29,14 +29,14 @@ async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_fo
     bisa langsung berganti pemilik) beserta lokasinya; roll di gudang khusus penjual harus dipindah dulu.
     T-43 — daftarnya = yang dihitung di angkanya: tanpa BS dan gudang retur; `bs` (baris Barang BS) = roll BS saja."""
     from services.bs_nilai import GRADE_BS
-    from services.roll_state import TIDAK_DITAHAN
+    from services.roll_state import BEBAS
     from services.stock_figures import counted_warehouse_ids
     retur = set() if bs else set(await db.warehouses.distinct("id", {"roles": "return"}))
     rows = await db.inventory_rolls.find(
-        {"product_id": product_id, "owner_entity_id": entity_id, "status": "available", **TIDAK_DITAHAN,
+        {"product_id": product_id, "owner_entity_id": entity_id, "status": "available", **BEBAS,
          "grade": GRADE_BS if bs else {"$ne": GRADE_BS},
          "active_movement": None, "warehouse_id": {"$in": sorted(set(await counted_warehouse_ids()) - retur)},   # G1-D (SO-01)
-         "earmarked_for": {"$in": [None, ""]}, "length_remaining": {"$gt": EPS}},
+         "length_remaining": {"$gt": EPS}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "grade": 1, "length_remaining": 1, "length_reserved": 1,
          "warehouse_id": 1, "unit": 1, "received_date": 1, "created_at": 1},
     ).sort([("received_date", 1), ("created_at", 1)]).to_list(limit)

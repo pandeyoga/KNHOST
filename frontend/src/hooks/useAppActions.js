@@ -3,7 +3,7 @@ import axios, { API, setAuthToken, setActiveEntity, setLocationScope } from "../
 import { forgetDocEntities } from "../services/docEntityRegistry";
 import { defaultViewForRole, defaultNavIdForRole } from "../config/navigationConfig";
 import { can, registerDynamicRoles } from "../config/roles";
-import { formatQty } from "../utils/formatters";
+import { formatCurrency, formatQty } from "../utils/formatters";
 import { formatUnitTotals } from "../utils/qtyByUnit";
 import { offlinePost } from "../utils/offlineQueue";
 import { blocksOrder, isOrderable, notOrderableReason } from "../utils/lifecycle";
@@ -428,6 +428,7 @@ export function useAppActions(state) {
         needs_tax_invoice: Boolean(extra.needs_tax_invoice),
         tax_override: extra.tax_override || "",
         tax_override_reason: extra.tax_override_reason || "",   // PK-45/TX-T1 — alasan pesanan tanpa PPN
+        ...(extra.syarat_dilihat ? { syarat_dilihat: extra.syarat_dilihat } : {}),   // PP-10 — termin dan PPN yang tampil; berubah → 409 SYARAT_BERUBAH
         // REVISI SAMPEL — jenis pesanan & skema bayar sample (SOS-, meja Admin Sample)
         order_type: extra.order_type || (isi.length > 0 && isi.every((i) => i.is_sample) ? "sample" : "regular"),
         sample_billing: extra.sample_billing || "",
@@ -438,6 +439,8 @@ export function useAppActions(state) {
             product_id: item.product.id, quantity: item.quantity, unit: item.unit,
             discount_percent: 0,
             price_approval_id: sp && sp.has_special ? (sp.price_approval_id || "") : "",
+            // PP-08 (PG-770) — harga yang dilihat pemesannya; sudah berubah → server bertanya dulu (409 HARGA_BERUBAH)
+            ...(extra.harga_tampil?.[item.product.id] != null ? { harga_dilihat: Number(extra.harga_disetujui?.[item.product.id] ?? extra.harga_tampil[item.product.id]) } : {}),
             ...(req && !item.is_sample ? { requested_price: Number(req.price), special_price_reason: req.reason } : {}),
           };
           // §3-C — baris sample: harga master sample / manual, dipenuhi lewat permintaan potong gudang.
@@ -495,6 +498,16 @@ export function useAppActions(state) {
         });
         if (ok) return submitOrder({ ...extra, confirm_makloon_override: true });
         return { ok: false, error: "Pesanan belum dibuat: stoknya dicadangkan untuk makloon." };
+      }
+      if (["HARGA_BERUBAH", "SYARAT_BERUBAH"].includes(detail?.code)) {   // harga, termin, dan PPN ditanyakan sekaligus
+        const harga = detail.items || [];
+        const ok = await askConfirm({
+          title: harga.length ? "Harga sudah berubah" : "Termin atau PPN sudah berubah", confirmLabel: harga.length ? "Pesan dengan harga baru" : "Pesan dengan syarat baru", testId: "harga-berubah",
+          message: [...harga.map((h) => `${h.nama}: ${formatCurrency(h.lama)} menjadi ${formatCurrency(h.baru)} per ${h.unit}${h.khusus_berakhir ? " (harga khususnya sudah berakhir)" : ""}.`), detail.syarat?.kalimat].filter(Boolean).join(" "),
+        });
+        if (ok) return submitOrder({ ...extra, harga_disetujui: { ...extra.harga_disetujui, ...Object.fromEntries(harga.map((h) => [h.product_id, h.baru])) },
+          ...(detail.syarat ? { syarat_dilihat: { payment_term_code: detail.syarat.payment_term_code, tanpa_ppn: detail.syarat.tanpa_ppn } } : {}) });
+        return { ok: false, error: "Pesanan belum dibuat. Tutup lalu buka lagi keranjangnya untuk melihat yang baru." };
       }
       // G1-D — aturan "wajib satu lot": tanya pilihannya (stok bisa berubah sesudah layar checkout dibuka), lalu kirim ulang.
       if (["SINGLE_LOT_NOT_ENOUGH", "LOT_NEEDS_APPROVAL"].includes(detail?.code) && detail.options?.length) {

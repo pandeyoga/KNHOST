@@ -7,6 +7,7 @@ import { accountText, PESAN_REKENING_KOSONG } from "../../pos/CheckoutPaymentDes
 import { daftarKota } from "../../../components/KotaSelect";
 import { useSites } from "../../../components/SiteSelect";
 import TempatAmbil from "../../pos/TempatAmbil";
+import { HURUF_ALASAN_PPN, jumlahHuruf } from "../../../hooks/useSyaratPesanan";
 import { PERINGATAN_TERMIN_LONGGAR, PETUNJUK_TERMIN_MATI, terminLebihLonggar } from "./termin";
 
 /** Semua lokasi boleh dipilih, lokasi di kota pesanan lebih dulu; kota pesanan yang hanya punya satu lokasi terisi sendiri. */
@@ -29,6 +30,7 @@ export function kepalaBerubah(order, isian, siteId, pelanggan) {
     const lama = k === "fulfillment_method" ? order[k] || "kirim" : order[k] ?? "";
     if ((v ?? "") !== lama) out[k] = v ?? "";
   });
+  if (out.tax_override === undefined) delete out.tax_override_reason;   // alasannya hanya berarti bersama perubahannya
   if (ambil) { delete out.shipping_address_id; delete out.delivery_date; } else { delete out.pickup_date; delete out.fulfillment_site_id; }
   if (ambil && siteId && siteId !== (order.fulfillment_site_id || "")) out.fulfillment_site_id = siteId;
   // alamat pesanan yang baru dilengkapi di sini ikut dikirim walau pilihannya sama
@@ -96,6 +98,28 @@ export function PembayaranUbah({ order, isian, setIsian, konteks, termin }) {
             : rekening.length === 0 ? <p className="text-fs-12 text-kn-warning-text" data-testid="ubah-rekening-kosong">{PESAN_REKENING_KOSONG}</p>
               : <KNSelect className="field" data-testid="ubah-rekening" value={nilai("receiving_account_id")} placeholder="Pilih rekening tujuan"
                 onValueChange={(v) => setIsian((x) => ({ ...x, receiving_account_id: v }))} options={rekening.map((a) => ({ value: a.id, label: accountText(a) }))} />}</div>
+      </div>
+    </section>
+  );
+}
+
+/** PP-10 — pesanan diganti menjadi tanpa PPN atau kembali memakai PPN; hanya pemegang izin `order.tax_override` di PT PKP. */
+export function PajakUbah({ order, isian, setIsian, faktur }) {
+  if (order.is_pkp === false && order.tax_override !== "non_ppn") return null;
+  const kini = isian.tax_override ?? order.tax_override ?? "";
+  const jadiTanpa = kini === "non_ppn" && order.tax_override !== "non_ppn";
+  const alasan = isian.tax_override_reason ?? "";
+  return (
+    <section data-testid="ubah-pajak" aria-labelledby="ubah-pajak-judul">
+      <h4 id="ubah-pajak-judul" className="mb-2 text-fs-14 font-semibold text-kn-text">PPN</h4>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block"><span className="field-label">PPN pesanan ini</span>
+          <KNSelect className="field" data-testid="ubah-ppn" value={kini || "ppn"} disabled={Boolean(faktur)} onValueChange={(v) => setIsian((x) => ({ ...x, tax_override: v === "ppn" ? "" : v }))}
+            options={[{ value: "ppn", label: "Memakai PPN" }, { value: "non_ppn", label: "Tanpa PPN" }]} />
+          {faktur && <span className="mt-1 block text-fs-12 text-kn-text-2" data-testid="ubah-ppn-terkunci">Faktur pajak {faktur} sudah terbit, jadi PPN-nya tidak bisa diubah.</span>}</label>
+        {jadiTanpa && <label className="block"><span className="field-label">Alasan tanpa PPN *</span>
+          <input className="field" data-testid="ubah-ppn-alasan" value={alasan} placeholder="Contoh: pelanggan kawasan berikat" onChange={(e) => setIsian((x) => ({ ...x, tax_override_reason: e.target.value }))} />
+          <span className="mt-1 block text-fs-12 text-kn-text-2">Paling sedikit {HURUF_ALASAN_PPN} huruf (sekarang {jumlahHuruf(alasan)}).</span></label>}
       </div>
     </section>
   );

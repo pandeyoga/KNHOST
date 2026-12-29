@@ -64,6 +64,12 @@ export default function InspectionLinesTable({
       )}
     </>
   );
+  // PP-06 — roll gagal yang tahanannya dilepas orang: SPK ini tidak menahannya lagi, jadi pembacanya perlu tahu siapa dan kenapa.
+  const dilepas = [...lines.filter((ln) => !ln.hold && ln.decision === "tolak" && ln.hold_released_at).reduce((m, ln) => {
+    const k = `${ln.hold_released_by}|${ln.hold_release_reason}`;
+    m.set(k, [ln.hold_released_by || "orang lain", ln.hold_release_reason, [...(m.get(k)?.[2] || []), ln.roll_no || ln.sku || "Roll"]]);
+    return m;
+  }, new Map()).values()];
   const adaTombol = lines.some((ln) => ln.hold) || (open && doc.status !== "draft" && (canMdq || canInspectAll || canQc));
 
   return (
@@ -89,6 +95,11 @@ export default function InspectionLinesTable({
           { key: "oleh", header: "Diperiksa oleh", render: (ln) => [ln.md_quality_by && `${ln.md_quality_by} (MDQ)`, ln.qc_by && `${ln.qc_by} (QC)`].filter(Boolean).join(", ") },
         ]}
         actions={adaTombol ? tombol : undefined} stickyActions />
+      {dilepas.length > 0 && (
+        <ul data-testid="ins-hold-released" className="mt-1.5 grid gap-0.5 text-fs-13">
+          {dilepas.map(([oleh, alasan, nomor]) => <li key={`${oleh}|${alasan}`}><b>{nomor.join(", ")}</b> gagal, tahanannya sudah dilepas {oleh}{alasan ? `: ${alasan}` : ""}</li>)}
+        </ul>
+      )}
       {lines.some((l) => l.hold) && (
         <p data-testid="ins-hold-explainer" className="mt-1.5 text-fs-12 text-kn-text-2">
           {isRandom ? "Roll cek acak ditahan selama diperiksa. Saat SPK diputuskan, yang lulus dilepas dan yang ditolak tetap ditahan."

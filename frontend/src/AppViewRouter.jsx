@@ -48,7 +48,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, LeadsPipeline, Omnich
   SampleAdminDesk, SampleOrdersView, DocumentCenter, DocTraceView, PaymentPlansView, RndSpecsView,
   RndSamplesView, SampleTypeGalleryView, RndDesignsView, RndReportsView, DesignerKpiView, ContentCalendar,
   MktCampaigns, MarketingAnalytics, SocialAccounts, DivisionsView,
-  SettingsGroupView, SettingsLinkCards, DevicesView, PriceCorrectionsView, DocTemplatesView, DualControlView, DocNumberingView,
+  SettingsGroupView, SettingsLinkCards, DevicesView, DocTemplatesView, DualControlView, DocNumberingView,
   CollectionWorklist, CustomerCreditView, PettyCashView,
   CashHoldingsView, CreditDeskView, FundTransfersView, AkunPerRekeningView,
   CashCountsView, UangMukaPemasokView,
@@ -320,7 +320,8 @@ export default function AppViewRouter(props) {
       {activeView === "return-policies" && <ReturnPoliciesView currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "amendments" && <AmendmentCenterView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "special-orders" && <SpecialOrders currentUser={user} focusDoc={focusDoc?.focus_type === "special_order" ? focusDoc : null} onClearFocus={() => setFocusDoc(null)} />}
-      {activeView === "pricelist" && <PricelistView entities={entities} selectedEntity={selectedEntity} currentUser={user} />}
+      {/* PP-09 (A13) — Koreksi Harga = Harga per PT; alamat lamanya tetap jalan */}
+      {(activeView === "pricelist" || activeView === "price-corrections") && <PricelistView entities={entities} selectedEntity={selectedEntity} currentUser={user} />}
       {/* F1b — Daftar Harga per Pelanggan: harga langganan (pelanggan → PT → umum) */}
       {activeView === "cs-price-list" && (
         <CustomerPricelistView entities={entities} selectedEntity={selectedEntity} currentUser={user}
@@ -366,7 +367,6 @@ export default function AppViewRouter(props) {
       {/* KP-T9 — layar Perangkat dipecah: Perangkat RFID (Sistem) dan Mesin Absen (SDM). */}
       {activeView === "settings-devices" && <DevicesView currentUser={user} selectedEntity={selectedEntity} only="rfid" />}
       {activeView === "settings-attendance-devices" && <DevicesView currentUser={user} selectedEntity={selectedEntity} only="absen" />}
-      {activeView === "price-corrections" && <PriceCorrectionsView currentUser={user} selectedEntity={selectedEntity} />}
       {/* G7-L2 — `po-board` (alias) = daftar yang sama; tahap per lini kini saringan & bagian jendela PO. */}
       {(activeView === "purchasing" || activeView === "po-board") && <PurchaseOrderManagement user={user} selectedEntity={selectedEntity} onApprovePO={approvePurchaseOrder} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} onSwitchEntity={props.onSelectEntity} buyerEntities={props.switcherEntities || entities} />}
       {activeView === "blanket-po" && <BlanketPOView currentUser={user} selectedEntity={selectedEntity} />}
