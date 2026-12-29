@@ -21,10 +21,10 @@ import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import { cetakDaftarAmbil } from "../../logistics/rencana/rencanaApi";
 import { ditolakRoll, nadaPl, sudahRoll } from "../../wms/alur/alurKirim";
-import usePickingList, { rollDitolak } from "../../wms/alur/usePickingList";
+import usePickingList from "../../wms/alur/usePickingList";
 import AksiRollAmbil, { laporTidakKetemu } from "../../wms/muat/AksiRollAmbil";
 import { KabarPickingList } from "../../wms/outbound/PickingListRinci";
-import RollDitolak, { TandaDitolak } from "../../wms/RollDitolak";
+import RollDitolak, { TandaDitolak, dariDaftar } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import { ChipSaring, Keadaan, Kemajuan, Rinci, Subhalaman, TombolBawah } from "./bagian";
 
@@ -83,7 +83,7 @@ export default function Ambil({ baris, user, kodeAwal, onTutup, onBerubah, onPot
         </section>)}
       <ErrorNotice message={pl.galat} onDismiss={() => pl.setGalat("")} testId="hp-ambil-galat" />
       {d && <KabarPickingList hp d={d} onSegar={pl.segar} onGalat={pl.setGalat} />}
-      <RollDitolak hp rolls={rollDitolak(rolls)} orderId={h.order_id} onBerubah={pl.segar} testId="hp-ambil-ditolak" />
+      <RollDitolak hp rolls={dariDaftar(rolls)} orderId={h.order_id} onBerubah={pl.segar} testId="hp-ambil-ditolak" />
       {perluPotong.length > 0 && (
         <div className="notice-bar warning space-y-2" data-testid="hp-ambil-potong">
           <p className="flex items-start gap-2"><Scissors size={18} className="mt-0.5 shrink-0" aria-hidden="true" /><span>Potong dulu: {perluPotong.map((r) => r.roll_no).join(", ")}.</span></p>

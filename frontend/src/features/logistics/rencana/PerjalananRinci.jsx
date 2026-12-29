@@ -36,7 +36,7 @@ const menungguUlang = (m) => m.hasil?.keadaan === "gagal" && !m.hasil.lanjutan;
 const sebutSurat = (s) => (s.pindah ? "Surat jalan ini sekarang dibawa truk lain." : s.dikirim_ulang ? "Gagal kirim sebelumnya, dibawa lagi dengan surat jalan yang sama." : "");
 
 /** Surat jalan yang sudah disiapkan: bisa dicetak dan dibawa sopir, berlaku saat Berangkat. */
-function SuratSiap({ m, onGalat }) {
+function SuratSiap({ m, tahap, onGalat }) {
   const [sibuk, setSibuk] = useState(false);
   const [buka, setBuka] = useState(false);
   const s = m.surat;
@@ -45,7 +45,7 @@ function SuratSiap({ m, onGalat }) {
   const naik = rolls.filter((r) => r.dipindai).length;
   return (
     <div className="grid gap-1.5 rounded-lg bg-kn-neutral-soft p-2.5 text-fs-13" data-testid={`rinci-surat-${m.urut}`}>
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><b>{s.nomor}</b>{s.cetakan > 1 && <span className="text-kn-text-2">cetakan ke-{s.cetakan}</span>}<StatusBadge tone={s.berlaku ? "success" : "neutral"} label={s.berlaku ? "Berlaku" : s.lama ? "Surat lama, sudah tercatat" : "Berlaku saat berangkat"} /></p>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><b>{s.nomor}</b>{s.cetakan > 1 && <span className="text-kn-text-2">cetakan ke-{s.cetakan}</span>}<StatusBadge tone={s.berlaku ? "success" : "neutral"} label={s.berlaku ? "Berlaku" : s.lama ? "Surat lama, sudah tercatat" : tahap === "surat_jalan" ? "Berlaku sesudah diterbitkan" : tahap === "serahkan" ? "Berlaku saat diserahkan" : "Berlaku saat berangkat"} /></p>
       <p className="tabular-nums"><b>{s.roll} roll</b>{s.jumlah?.length ? `, ${ukuran(s.jumlah)}` : ""}{naik > 0 && !s.berlaku ? `. ${naik} dari ${rolls.length} roll sudah dicek naik truk` : ""}</p>
       {buka && <ul className="grid gap-0.5" data-testid={`rinci-roll-${m.urut}`}>{perBarang(rolls, new Set()).map((k) => <li key={k.pid}><span className="font-medium">{k.nama}:</span> {k.rolls.map((r) => `${r.roll_no} (${formatQty(r.panjang)} ${r.satuan})`).join(", ")}</li>)}</ul>}
       {!s.berlaku && rolls.some((r) => r.dimuat === false) && <p className="text-kn-warning-text">{rolls.filter((r) => r.dimuat === false).map((r) => r.roll_no).join(", ")} dipilih tetapi tidak naik truk.</p>}
@@ -74,7 +74,7 @@ function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, 
       {m.ada === false && <p className="text-fs-13 text-kn-warning-text">Kiriman ini sudah diubah sales. Keluarkan dari pengiriman ini.</p>}
       {m.tahan && <p className="notice-bar danger" data-testid={`rinci-tahan-${m.urut}`}><span><b>Ditahan.</b> {m.tahan.kalimat}</span></p>}
       {m.hasil?.keadaan === "gagal" && <p className="text-fs-13 text-kn-danger-text" data-testid={`rinci-gagal-${m.urut}`}>{[`Gagal kirim: ${m.hasil.alasan || "tanpa alasan"}`, m.hasil.lanjutan].filter(Boolean).join(". ").replace(/\.\.$/, ".")}</p>}
-      {m.surat && !lama.length ? <SuratSiap m={m} onGalat={onGalat} /> : !lama.length ? <p className="text-fs-13 text-kn-text">{barangTeks(m.barang)}{disusun && <span className="block text-kn-warning-text">Rollnya belum dipilih. Tekan Ubah pengiriman sesudah barangnya tiba.</span>}</p> : lama.map((s) => (
+      {m.surat && !lama.length ? <SuratSiap m={m} tahap={p.tombol?.aksi} onGalat={onGalat} /> : !lama.length ? <p className="text-fs-13 text-kn-text">{barangTeks(m.barang)}{disusun && <span className="block text-kn-warning-text">Rollnya belum dipilih. Tekan Ubah pengiriman sesudah barangnya tiba.</span>}</p> : lama.map((s) => (
         <div key={s.id} className="grid gap-1.5 rounded-lg bg-kn-neutral-soft p-2.5" data-testid={`rinci-sj-${s.id}`}>
           <p className="text-fs-13 text-kn-text"><b>{s.shipment_no}</b>, {s.qty_text}{s.qty_rolls ? `, ${formatQty(s.qty_rolls)} roll` : ""}</p>
           {(s.barang || []).length > 1 && <p className="text-fs-12 text-kn-text-2">{barangTeks(s.barang)}</p>}

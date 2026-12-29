@@ -22,9 +22,9 @@ import { cetakDaftarAmbil } from "../../logistics/rencana/rencanaApi";
 import JendelaKendala, { terhenti, teruskanTerhenti } from "../../manager/JendelaKendala";
 import KotakPindai from "../../mobile/pindai/KotakPindai";
 import { nadaPl, siapkanSekarang, sudahRoll, ukuranRoll } from "../alur/alurKirim";
-import usePickingList, { rollDitolak, tugasBarang } from "../alur/usePickingList";
+import usePickingList, { tugasBarang } from "../alur/usePickingList";
 import AksiRollAmbil from "../muat/AksiRollAmbil";
-import RollDitolak, { TandaDitolak } from "../RollDitolak";
+import RollDitolak, { TandaDitolak, dariDaftar } from "../RollDitolak";
 import KabarQc, { KabarVersi } from "./KabarQc";
 
 const KEADAAN = { belum_diambil: ["neutral", "Belum diambil", "circle"], diambil: ["success", "Sudah diambil", "check"], dibawa: ["info", "Dibawa ke Transit", "truck"], tiba: ["success", "Sudah di Transit", "check"] };
@@ -41,7 +41,7 @@ export function KabarPickingList({ d, onSegar, onGalat, hp = false }) {
   const tombol = hp ? "btn-touch" : "";
   return (
     <>
-      {d.tahan && <p className="notice-bar danger" data-testid="pl-tahan"><span><b>Ditahan.</b> {d.tahan.kalimat}{d.tahan.kode === "perubahan" ? "" : " Barangnya boleh disiapkan, berangkatnya menunggu."}</span></p>}
+      {d.tahan && <p className="notice-bar danger" data-testid="pl-tahan"><span><b>Ditahan.</b> {d.tahan.kalimat}{d.tahan.bayar || d.tahan.kode === "bayar" ? " Barangnya boleh disiapkan, berangkatnya menunggu." : ""}</span></p>}
       {d.terjadwal && (
         <div className="notice-bar warning flex-wrap" data-testid="pl-terjadwal"><span className="min-w-0 flex-1">Barangnya disiapkan mulai {d.terjadwal.mulai ? formatDateId(d.terjadwal.mulai) : "tanggal kirimnya"}.</span>
           {canCurrent("wms", "update") && <Button kecil={!hp} className={tombol} sibuk={sibuk} testId="pl-siapkan" onClick={() => jalan(async () => { for (const b of d.barang) await siapkanSekarang(b.task_id); notifySuccess("Boleh diambil sekarang"); }, "Belum bisa disiapkan. Coba lagi.")}>Siapkan sekarang</Button>}</div>)}
@@ -85,7 +85,7 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
         <ErrorNotice message={pl.galat} onDismiss={() => pl.setGalat("")} testId="pl-galat" />
         {d.aksi?.bawa?.boleh === false && d.aksi.bawa.sebab && d.roll.diambil > 0 && <p className="text-fs-13 text-kn-warning-text" data-testid="pl-bawa-sebab">{d.aksi.bawa.sebab}</p>}
         <KabarPickingList d={d} onSegar={pl.segar} onGalat={pl.setGalat} />
-        <RollDitolak rolls={rollDitolak(rolls)} orderId={d.order_id} onBerubah={pl.segar} testId="pl-ditolak" />
+        <RollDitolak rolls={dariDaftar(rolls)} orderId={d.order_id} onBerubah={pl.segar} testId="pl-ditolak" />
         {boleh && belum.length > 0 && <KotakPindai testId="pl-pindai" komputer terus lengket={false} placeholder="Pindai label atau ketik nomor roll, lalu Enter" onKode={pl.pindai.terima} sibuk={pl.pindai.sibuk} hasil={pl.pindai.hasil} />}
         {!transit && !belum.length && siap.length > 0 && (
           <div className="notice-bar success flex-wrap" data-testid="pl-siap-muat"><span className="min-w-0 flex-1">Semua roll sudah diambil. Barangnya tampil di Pengiriman, Siap dimuat.</span>

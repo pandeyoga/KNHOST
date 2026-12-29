@@ -237,7 +237,7 @@ test("gudang bergerbang: surat jalan diterbitkan dulu, baru truknya berangkat", 
   jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, lewat_gerbang: true, muatan, tombol: { aksi: "surat_jalan", label: "Terbitkan surat jalan", boleh: true, sebab: "" } };
   axios.post.mockResolvedValue({ data: {} }); askConfirm.mockResolvedValue(true);
   await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
-  expect(q("rinci-surat-1").textContent).toMatch(/SJ-1.*Berlaku saat.*2 roll/); await klik("rinci-lihat-roll-1"); expect(q("rinci-roll-1").textContent).toMatch(/RL-1.*RL-2/);
+  expect(q("rinci-surat-1").textContent).toMatch(/SJ-1.*Berlaku sesudah diterbitkan.*2 roll/); await klik("rinci-lihat-roll-1"); expect(q("rinci-roll-1").textContent).toMatch(/RL-1.*RL-2/);
   expect(q("perjalanan-berangkat").textContent).toBe("Terbitkan surat jalan"); expect(q("perjalanan-foto")).toBeNull();
   await klik("perjalanan-berangkat"); await wait(20);
   expect(axios.post).toHaveBeenCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { tahap: "surat_jalan", setuju_kurang: false });

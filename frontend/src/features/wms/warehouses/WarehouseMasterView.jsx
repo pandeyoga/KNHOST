@@ -32,7 +32,7 @@ import WarehouseModeDrawer from "./WarehouseModeDrawer";
 import WarehouseProfileDrawer from "./WarehouseProfileDrawer";
 import WarehouseSites from "./WarehouseSites";
 
-const ROLE_LABELS = { ...Object.fromEntries(WH_ROLES.map((r) => [r.key, r.label])), staging: "Staging, tidak dipakai lagi" };
+const ROLE_LABELS = Object.fromEntries(WH_ROLES.map((r) => [r.key, r.label]));
 const CEK_MUAT = { optional: "Opsional", required: "Wajib sebelum kirim" };
 
 // PREP-C (K-GDG-07) — semua gedung dipakai bersama semua PT: bawaan form kini "bersama" (mode khusus tetap bisa dipilih).

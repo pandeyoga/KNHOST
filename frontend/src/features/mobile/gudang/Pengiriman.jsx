@@ -54,7 +54,7 @@ export default function Pengiriman({ user, muatan, selesaiMuatan }) {
       lencana={<StatusBadge status={s.status} domain="delivery" label={statusLabelOf(s)} />} keterangan={[carrierText(s), [...new Set(s.shipment_nos || [])].join(", "), s.eta && `Perkiraan sampai ${formatDate(s.eta)}`, s.number]} />);
   return (
     <div className="space-y-3" data-testid="hp-pengiriman">
-      <SearchInput value={q} onChange={setQ} placeholder="Cari pelanggan, pesanan, atau surat jalan" ariaLabel="Cari pengiriman" testId="hp-pengiriman-cari" className="kn-search-touch" />
+      <SearchInput value={q} onChange={setQ} placeholder="Cari pesanan atau toko" ariaLabel="Cari pengiriman" testId="hp-pengiriman-cari" className="kn-search-touch" />
       <ChipSaring testId="hp-pengiriman-bagian" nilai={aktif} onPilih={setBagian} pilihan={[
         { key: "tiba", label: "Barang tiba", n: bawaan.baris.length }, { key: "siap", label: "Siap dimuat", n: nSiap }, { key: "muat", label: "Muat", n: susun.total + lama.length },
         { key: "jalan", label: "Sedang diantar", n: per("jalan").length }, { key: "selesai", label: "Sudah sampai" }]} />

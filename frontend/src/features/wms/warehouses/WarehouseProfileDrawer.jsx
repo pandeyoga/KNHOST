@@ -95,8 +95,6 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
         </div>
         <KelompokCentang judul="Fungsi gudang (boleh lebih dari satu)" items={WH_ROLES} nilai={roles} onToggle={toggle(roles, setRoles)} testIdOf={(k) => `wh-profile-role-${k}`}
           testId="wh-profile-roles" />
-        {roles.includes("staging") && (<p data-testid="wh-profile-staging" className="text-fs-13 text-kn-text-2">Fungsi Staging tidak dipakai lagi.{" "}
-          <Button jenis="teks" kecil className="!px-0" onClick={() => toggle(roles, setRoles)("staging")}>Hapus dari gudang ini</Button></p>)}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="wh-profile-jalur">
           {iniTransit ? <p className="text-fs-13 text-kn-text-2 sm:col-span-2">Barang pesanan dari gudang lain berkumpul di sini, lalu dimuat ke truk.</p> : (<>
             {isian("Barang pesanan dikirim lewat", <KNSelect data-testid="wh-profile-jalur-kirim" value={jalur} onValueChange={setJalur} options={JALUR} className="field w-full" />)}

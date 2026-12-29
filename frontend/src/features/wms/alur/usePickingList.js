@@ -21,8 +21,6 @@ import { TOPIK_PL, alamatPl, ditolakRoll, sebutRoll, ukuranRoll } from "./alurKi
 /** Barang picking list → tugas untuk jendela keputusan kendala (`JendelaKendala`). */
 export const tugasBarang = (d, b) => ({ id: b.task_id, task_type: "outbound", quantity: b.qty, picked_qty: b.picked_qty ?? b.diambil ?? 0, shipped_qty: b.shipped_qty || 0, unit: b.unit, status: b.status || "escalated",
   product_name: b.product_name, sku: b.sku, order_number: d.order_number, customer_name: d.customer_name, escalation: b.escalation });
-/** Isi `RollDitolak` dari roll picking list. */
-export const rollDitolak = (rolls) => rolls.filter((r) => r.ditolak).map((r) => ({ ...r.ditolak, roll_id: r.roll_id, roll_no: r.roll_no }));
 
 export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
   const jalur = baris ? alamatPl(baris) : "";

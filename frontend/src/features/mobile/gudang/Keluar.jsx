@@ -77,7 +77,7 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
   const reset = () => { setQ(""); kerja.kosongkan(); };
   return (
     <div className="space-y-3" data-testid="hp-keluar">
-      <SearchInput value={q} onChange={setQ} placeholder="Cari barang, pesanan, atau pelanggan" ariaLabel="Cari barang keluar" testId="hp-keluar-cari" className="kn-search-touch" />
+      <SearchInput value={q} onChange={setQ} placeholder="Cari pesanan atau toko" ariaLabel="Cari barang keluar" testId="hp-keluar-cari" className="kn-search-touch" />
       <ChipSaring testId="mw-keluar-tabs" nilai={aktif} onPilih={setBagian} pilihan={[
         { key: "ambil", label: "Picking list", n: ambil.length }, { key: "bawaan", label: "Dibawa", n: bawaan.baris.length },
         { key: "potong", label: "Potong", n: potongSample.length + antrePotong.baris.length }, tunggu.length > 0 && { key: "tunggu", label: "Menunggu keputusan", n: tunggu.length },

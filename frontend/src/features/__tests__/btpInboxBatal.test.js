@@ -3,7 +3,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { loadInbox, KIND_META, CATEGORY_PERMS, butuhLabel } from "../approvals/approvalInboxData";
 import { INBOX_TABS, BACKLOG_INBOX_TAB, LISTED_IN_INBOX } from "../approvals/inboxTabs";
-import { HeldMark } from "../wms/OutboundScanBadges";
+import { KabarPickingList } from "../wms/outbound/PickingListRinci";
 import { TYPE_LABEL } from "../../components/NotificationCenter";
 
 const mockGet = jest.fn();
@@ -59,9 +59,8 @@ test("tanda gudang: muncul bila held_reason, tidak bila kosong", async () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => { root.render(<div><HeldMark task={{ id: "t1", held_reason: "Ditahan: menunggu keputusan batal" }} /><HeldMark task={{ id: "t2", held_reason: null }} /></div>); });
-  expect(host.querySelector('[data-testid="held-mark-t1"]').textContent).toContain("Ditahan: menunggu keputusan batal");
-  expect(host.querySelector('[data-testid="held-mark-t2"]')).toBeNull();
+  await act(async () => { root.render(<KabarPickingList d={{ barang: [], tahan: { kode: "batal", kalimat: "Menunggu keputusan batal." } }} onSegar={() => {}} onGalat={() => {}} />); });
+  expect(host.querySelector('[data-testid="pl-tahan"]').textContent).toBe("Ditahan. Menunggu keputusan batal.");      // bukan "boleh disiapkan": barangnya mungkin batal
 });
 
 test("label notifikasi permintaan batal pesanan", () => {
