@@ -319,6 +319,8 @@ async def create_work_order(payload: Dict[str, Any], entity_id: str,
     if not wh:
         raise ValueError("Gudang produksi tidak ditemukan.")
     await _gudang_siap(warehouse_id, entity_id)
+    from services.placement_rules import tolak_bila_melanggar   # ATURAN-GUDANG — hasilnya lahir di gudang ini, jadi dinilai sebelum perintah kerjanya dibuat
+    await tolak_bila_melanggar(warehouse_id, [{"product_id": bom["output_product_id"], "owner_entity_id": entity_id}], saran="Pilih gudang lain.")
     plan = await _material_plan(bom, planned_qty, warehouse_id, entity_id)
     doc = {
         "id": new_id("wo"),

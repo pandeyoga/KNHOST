@@ -162,6 +162,7 @@ async def _normalisasi(body: Dict[str, Any], entity_id: str, *, lama: Optional[D
     if total_roll > MAKS_ROLL:
         raise _galat(400, "ROLL_TERLALU_BANYAK", f"Satu dokumen paling banyak {MAKS_ROLL} roll (batas cetak label per "
                                                  "dokumen) — pecah jadi dua dokumen.")
+    await placement_rules.tolak_bila_melanggar(wh["id"], ({**ln, "owner_entity_id": entity_id} for ln in lines), saran="Pilih gudang lain di dokumen ini.")
     return {"warehouse_id": wh["id"], "date": tanggal, "supplier_id": sup_id, "supplier_name": sup_name,
             "supplier_dn_number": str(body.get("supplier_dn_number") or "").strip(),
             "note": str(body.get("note") or "").strip(), "lines": lines, "line_count": len(lines),

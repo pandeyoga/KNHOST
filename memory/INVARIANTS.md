@@ -679,6 +679,11 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   "Tersedia" di semua layar = yang bisa dipesan tanpa memilih roll: roll itu dipisah satu kali di `stock_figures.segments` (`stok_pilih_roll.pisahkan`) dan disebut dengan satu kalimat
   (`PilihRoll.jsx`); stok fisiknya tetap. Pembaca angka stok tidak menguranginya lagi. Turun ke grade yang belum punya persen harga ditolak.
   Penjaga: `scripts/guardrails/verify_mutu_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP17_mutu_roll.py` (`test_tersedia_satu_arti_di_semua_layar`), `scripts/uji_mati/pemegang_roll.py mati perbaikan_mutu`.
+- **INV-ATURAN-GUDANG-01 — gudang yang diatur menolak barang lain di semua jalan masuk, lewat satu pemeriksa** (pemilik, 29 Des 2026). `services/placement_rules.py`:
+  `tolak_bila_melanggar` sebelum apa pun ditulis, `sebab_ditolak` untuk peringatan dini. Tidak ada daftar aturan atau pemeriksa kedua. Bawaan semua gudang: semua barang; aturan yang
+  dipilih tanpa isi tidak bisa disimpan. Transit, penerimaan, dan inspeksi hanya disinggahi; barang yang sudah ada, pulang ke gudang asalnya, atau dokumennya sudah berjalan tidak ditahan.
+  Penjaga: `scripts/guardrails/verify_aturan_gudang.py` (+ `--self-test`, alasannya di `baselines/aturan_gudang.json`). Uji: `tests_mem/test_ATURAN_GUDANG.py`. Cek data (hanya membaca):
+  `scripts/cek_data_2026_12_29_aturan_gudang.py`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
   lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu

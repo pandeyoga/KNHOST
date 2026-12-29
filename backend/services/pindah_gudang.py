@@ -210,9 +210,10 @@ async def _lahirkan(isi: Dict[str, Any], b: Dict[str, Any], actor: Dict[str, Any
         # P02 DEV-G04 — gudang tujuan wajib lolos rules gudang (AND) untuk SETIAP roll yang dipindah
         from services import placement_rules as _pr
         for r in dipegang:
-            langgar = await _pr.warehouse_violations(dest, r, prod)
+            langgar = await _pr.warehouse_violations(dest, r, prod, attrs=False)
             if langgar:
                 raise HTTPException(status_code=400, detail=f"Roll {r.get('roll_no')}: {langgar[0]}")
+        await _pr.tolak_bila_melanggar(dest, dipegang, saran="Pilih gudang lain.")   # ATURAN-GUDANG
         panjang = round(sum(float(r.get("length_remaining", 0) or 0) for r in dipegang), 2)
         baris.append({
             **item, "qty": panjang if pilih else float(item["qty"]), "unit": prod.get("base_unit") or prod.get("unit") or "meter",   # satuan dari master
