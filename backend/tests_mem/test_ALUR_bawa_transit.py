@@ -6,7 +6,7 @@ import pytest
 
 from tests_mem import pembantu_alur as pa
 from tests_mem.pembantu_alur import ambil, barang, bawa, buka, gerbang, ke_transit, rolls, siap, tiba
-from tests_mem.pembantu_kirim import pesan, so_kini
+from tests_mem.pembantu_kirim import KANDA, KSC, pesan, so_kini
 
 pytestmark = pytest.mark.anyio
 
@@ -66,7 +66,7 @@ async def test_staf_gudang_tidak_membuka_pesanan_yang_barangnya_di_gudang_lain(k
     baca = [f"/api/sales-orders/{lain['id']}", f"/api/outbound/so/{lain['id']}/loading-check", f"/api/pdf/render/picking_list/{lain['id']}?format=html", f"/api/pdf/render/sales_order/{lain['id']}?format=html"]
     for url in baca:
         r = await klien.get(url, headers=d["h"]["woven"], params={"warehouse_id": d["w"]["knitting"]} if "loading" in url else None)
-        assert r.status_code == 404 and nomor not in r.text, (url, r.status_code, r.text[:200])
+        assert r.status_code == 403 and "Gudang Knitting" in r.text and nomor not in r.text, (url, r.status_code, r.text[:200])
     for url in ("/api/desks/so-tracker", "/api/sales-orders"):
         r = await klien.get(url, headers=d["h"]["woven"])
         assert r.status_code in (200, 403) and lain["id"] not in r.text, (url, r.text[:200])
@@ -80,6 +80,20 @@ async def test_staf_gudang_tidak_membuka_pesanan_yang_barangnya_di_gudang_lain(k
     # begitu dibawa ke Transit, petugas Transit boleh membukanya, dan gudang asalnya tetap
     await bawa(klien, d, "woven", so, await ambil(klien, d, "woven", so))
     assert [(await klien.get(f"/api/sales-orders/{so['id']}", headers=d["h"][g])).status_code for g in ("transit", "woven")] == [200, 200]
+
+
+async def test_staf_satu_pt_mengerjakan_pesanan_pt_lain_di_gudangnya(klien, db, d, akun, sesi):
+    """Gudang bukan milik satu PT: staf yang ditugaskan di satu PT tetap membuka, memindai, dan membawa pesanan PT lain yang barangnya di gudangnya."""
+    u = await akun("warehouse", entitas=(KSC,))
+    await db.users.update_one({"id": u["id"]}, {"$set": {"location_warehouse_ids": [d["w"]["woven"]]}})
+    satu = {**d, "h": {**d["h"], "satu": await sesi(u)}}
+    a = await barang(db, d, "PT Lain", "woven", rol=(50,), ent=KANDA)
+    so = await pesan(klien, db, d, [(a, 50)], ent=KANDA)
+    p = await buka(klien, satu, "woven", so, siapa="satu")
+    r = await klien.post(f"/api/outbound/tasks/{p['rolls'][0]['task_id']}/scan-pick", headers=satu["h"]["satu"], params={"roll_id": p["rolls"][0]["roll_no"]})
+    assert r.status_code == 200, r.text
+    y = await bawa(klien, satu, "woven", so, [p["rolls"][0]["roll_id"]], siapa="satu")
+    assert y["status"] == "dibawa" and (await klien.get(f"/api/sales-orders/{so['id']}", headers=satu["h"]["satu"])).status_code == 200
 
 
 async def test_akun_tanpa_gudang_tugas_dan_penugasan_per_lokasi(klien, db, d, akun, sesi):

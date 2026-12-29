@@ -5,7 +5,7 @@
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
 * Jenis nomor di katalog: **89** · dicetak lewat registri: **37** · tidak dicetak: **33** · ditunda: **19**.
-* Jenis cetak di registri (`DOC_REGISTRY`): **37**.
+* Jenis cetak di registri (`DOC_REGISTRY`): **38**.
 
 ## 1. Jenis nomor × cetakan
 
@@ -122,6 +122,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `picking_list` | Surat Pengambilan Barang | `sales_orders` | `wms` | tidak | turunan: Surat Pengambilan Barang: turunan pesanan. |
 | `delivery_note` | Rekap Pengiriman | `sales_orders` | `order` | tidak | turunan: Rekap Pengiriman: turunan pesanan (G1-E). |
 | `shipment` | Surat Jalan | `shipments` | `wms` | ya | `sj` |
+| `surat_jalan_siap` | Surat Jalan (disiapkan) (memakai templat `shipment`) | `perjalanan_kirim` | `logistics` | tidak | turunan: Surat Jalan yang dicetak sebelum truknya berangkat: turunan pengiriman, nomornya dipakai surat jalan yang berlaku kemudian. |
 | `manual_issue` | Surat Jalan Barang Keluar Manual (memakai templat `shipment`) | `manual_issues` | `inventory` | ya | `bkl` |
 | `delivery_manifest` | Manifest Kendaraan | `logistics_deliveries` | `logistics` | ya | `lg` |
 | `trip_recap` | Surat Rekap Perjalanan | `perjalanan_kirim` | `logistics` | ya | `jln` |

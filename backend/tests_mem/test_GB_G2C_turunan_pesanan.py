@@ -59,8 +59,8 @@ async def test_SKM16_aman_diulang_dan_dipakai_kedaluwarsa(aplikasi, db):
     from services import inventory_service, so_close_remaining_service, turunan_pesanan
     d = await _dunia(db, "expired")
     aktor = {"id": "", "name": "Sistem"}
-    assert await turunan_pesanan.tutup(d["so"]["id"], aktor, "Reservasi kedaluwarsa") == {"inspections": 2, "rfid_verify_sessions": 1}
+    assert await turunan_pesanan.tutup(d["so"]["id"], aktor, "Reservasi kedaluwarsa") == {"inspections": 2, "rfid_verify_sessions": 1, "perjalanan_kirim": 0}
     await _periksa(db, d, "Reservasi kedaluwarsa")
-    assert await turunan_pesanan.tutup(d["so"]["id"], aktor, "Reservasi kedaluwarsa") == {"inspections": 0, "rfid_verify_sessions": 0}
+    assert await turunan_pesanan.tutup(d["so"]["id"], aktor, "Reservasi kedaluwarsa") == {"inspections": 0, "rfid_verify_sessions": 0, "perjalanan_kirim": 0}
     for modul in (inventory_service, so_close_remaining_service):   # tiap jalur yang mematikan pesanan memanggilnya
         assert "turunan_pesanan.tutup(" in inspect.getsource(modul), modul.__name__

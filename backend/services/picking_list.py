@@ -22,7 +22,7 @@ KOSONG = "-"                       # penanda kiriman tanpa id di alamat
 HARI_SELESAI = 14                  # yang selesai ditampilkan sejauh ini
 LABEL = {"belum_diambil": "Belum diambil", "sebagian": "Sebagian diambil", "diambil": "Siap dibawa", "dibawa": "Dibawa ke Transit", "selesai": "Selesai"}
 #: tugas ambil di gudang penyimpanan; barang bawaan di Transit bukan picking list
-TUGAS = {"flow_type": "outbound", "source_type": "sales_order", "asal_bawaan": {"$in": [None, []]}}
+TUGAS = {"flow_type": "outbound", "source_type": {"$in": ["sales_order", None, ""]}, "asal_bawaan": {"$in": [None, []]}}
 Kunci = Tuple[str, str, str]       # (gudang, pesanan, kiriman)
 
 

@@ -10,9 +10,9 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, has_permission, require_permission
-from entity_scope import cakupan_daftar, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_work_scope
+from entity_scope import cakupan_daftar, entity_ctx, proyeksi_pagar, resolve_work_scope
 from schemas_kirim import AlasanIn
-from services import bawa_transit, picking_list, siap_dimuat
+from services import bawa_transit, owner_scope, picking_list, siap_dimuat
 from services import saringan_gudang as sg
 from services.lingkup_gudang import gudang_dilihat, lingkup_gudang, wajib_di_gudang
 
@@ -33,7 +33,7 @@ async def _milik(warehouse_id: str, order_id: str, request: Request, aksi: str) 
     so = await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number"))
     if not so:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
-    await pastikan_akses(so, "sales_orders", ctx)
+    await owner_scope.pagari(so, "sales_orders", ctx)
     return ctx
 
 

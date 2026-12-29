@@ -695,6 +695,17 @@ async def migrate_pp02_catalog() -> Dict[str, Any]:
         alasan="PP-02 — jalan lama yang memeriksa hak ini sudah ditutup")
 
 
+ALUR_KIRIM_MIGRATION_ID = "alur-kirim:jalan-lama"
+
+
+async def migrate_alur_kirim_catalog() -> Dict[str, Any]:
+    """ALUR-KIRIM — sekali jalan (`alur-kirim:jalan-lama`), sama seperti PP-02: `wms.create` hanya diperiksa "Buat tugas ambil" yang sudah ditutup."""
+    from permissions_config import ALUR_KIRIM_REMOVED_PAIRS
+    return await _buang_pasangan_tersimpan(
+        ALUR_KIRIM_MIGRATION_ID, ALUR_KIRIM_REMOVED_PAIRS, (), pelaku="Sistem (migrasi ALUR-KIRIM)",
+        alasan="ALUR-KIRIM — tugas ambil tidak lagi dibuat dengan tangan, jadi hak ini tidak menentukan apa pun")
+
+
 PK22_MIGRATION_ID = "pk22:izin-penggajian"
 
 

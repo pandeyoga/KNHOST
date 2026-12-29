@@ -481,7 +481,9 @@ async def test_PMT3_U11_tahan_kirim_menunggu_verifikasi_bank(klien, db, siap):
         kas = await db.cash_transactions.find_one({"ref_type": "ar_receipt", "ref_id": r.json()["id"]}, {"_id": 0})
         with pytest.raises(HTTPException) as e:
             await lcs.dispatch_guard(so["id"])
-        assert e.value.status_code == 409 and "kurang Rp 2.000.000" in e.value.detail, e.value.detail
+        assert e.value.status_code == 409 and "belum cocok dengan mutasi bank" in e.value.detail and "Rp" not in e.value.detail, "yang ditunggu disebut tanpa angkanya"
+        from services import dispatch_payment_gate as dpg
+        assert "kurang Rp 2.000.000" in (await dpg.evaluate(await db.sales_orders.find_one({"id": so["id"]}, dpg.PROJ)))["message"]
         lid = await _impor(klien, siap["h"], siap["A"], _hari(0), 2_000_000, "TRSF KN-6P7Q8 TOKO MAJU")
         r = await klien.post(f"{BASE_REC}/lines/{lid}/match", headers=siap["h"], json={"txn_id": kas["id"]})
         assert r.status_code == 200, r.text

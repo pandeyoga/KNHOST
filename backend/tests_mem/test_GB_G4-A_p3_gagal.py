@@ -51,7 +51,7 @@ async def _post(klien, h, url, status=200, **isi):
     return r.json()
 
 
-async def _truk(klien, db, d, *so_barang, ditanggung="kn", i=0, berangkat=True, muat=None, pindai=True):
+async def _truk(klien, db, d, *so_barang, ditanggung="kn", i=0, berangkat=True, muat=None, pindai=True, **angkut):
     """Perjalanan bersopir dengan surat jalan; `berangkat` = benar-benar jalan. `muat` = jumlah per barang yang ikut. `pindai=False` =
     rollnya sudah diambil gudang untuk truk sebelumnya."""
     muatan = []
@@ -61,7 +61,7 @@ async def _truk(klien, db, d, *so_barang, ditanggung="kn", i=0, berangkat=True, 
             r = await _post(klien, d["h_log"], f"/api/logistics/rencana/{so['id']}/{r['id']}/tetapkan", versi=r["versi"],
                             ongkir={"perkiraan": 0, "ditanggung": ditanggung}, alasan="Sesuai kesepakatan toko")
         muatan.append({"order_id": so["id"], "rencana_id": r.get("id") or r["rencana_id"], "versi": r["versi"], **({"baris": muat} if muat else {})})
-    p = await pk.perjalanan(klien, d, armada(d, i), muatan)
+    p = await pk.perjalanan(klien, d, armada(d, i, **angkut), muatan)
     for so in so_barang if pindai else ():
         await ambil_semua(klien, db, d, so["id"])
     await pk.isi_sesuai_jatah(klien, d, p["id"])
@@ -221,8 +221,8 @@ async def test_satu_truk_gagal_truk_lain_masih_di_jalan(klien, db, d):
     a = await barang(db, d, "Gagal Satu Truk")
     so = await pesan(klien, db, d, [(a, 100)])
     p1 = await _truk(klien, db, d, so, muat=[{"line_id": a, "qty": 50}])
+    p2 = await _truk(klien, db, d, so, muat=[{"line_id": a, "qty": 50}], i=1, pindai=False, driver_user_id="", driver_name="Pak Umar")      # dua truk berangkat, lalu truk pertama gagal
     await _hasil(klien, d, p1, "failed")
-    p2 = await _truk(klien, db, d, so, muat=[{"line_id": a, "qty": 50}], i=1, pindai=False)
     papan = await _papan(klien, d, so)
     assert set(papan) == {"jalan", "gagal"} and _qty(papan["jalan"]["baris"]) == [(50, "meter")] and not papan["jalan"]["bisa_dimuat"]
     assert _qty(papan["gagal"]["gagal"]["baris"]) == [(50, "meter")] and papan["gagal"]["gagal"]["lain"] == [] and papan["gagal"]["bisa_dimuat"]

@@ -929,7 +929,10 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    await pastikan_akses(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
+    ctx = await entity_ctx(request)
+    await pastikan_akses(order, "sales_orders", ctx)  # S#074 IDOR
+    from services.lingkup_gudang import pagari_baca_pesanan
+    await pagari_baca_pesanan(ctx, order)
     # FASE E-8 (E8.4 · US11) — pagar PEMILIK. Tanpa ini pembatasan daftar hanya kosmetik:
     # nomor pesanan mudah diterka (`SO-0009`) dan detail pesanan rekan (termasuk harga
     # negosiasinya) tetap bisa dibuka langsung lewat URL/API. G2-B (O1-6) — + penanggung jawab tagih.
