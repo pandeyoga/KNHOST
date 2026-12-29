@@ -268,7 +268,7 @@ async def _enrich_supplier_names(tasks: List[Dict[str, Any]], items: List[Dict[s
     warna supplier (`supplier_items` dan `products.supplier_colors` dari ACC R&D), dan warna internal KN."""
     pids = list({t["product_id"] for t in tasks})
     prods = {p["id"]: p for p in await db.products.find(
-        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "color": 1, "color_name": 1, "supplier_colors": 1}).to_list(len(pids) + 1)}
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "color": 1, "color_name": 1, "supplier_colors": 1, "template_id": 1}).to_list(len(pids) + 1)}
     for t in tasks:
         p = prods.get(t["product_id"]) or {}
         t["supplier_names"] = [i["supplier_item_name"] for i in items if i["product_id"] == t["product_id"]
@@ -277,7 +277,7 @@ async def _enrich_supplier_names(tasks: List[Dict[str, Any]], items: List[Dict[s
                                 or v.get("supplier_id") == supplier_id] + [
             {"supplier_color_name": i.get("supplier_color") or "", "supplier_color_code": i.get("supplier_color_code") or ""} for i in items
             if i["product_id"] == t["product_id"] and (i.get("supplier_color") or i.get("supplier_color_code"))]
-        t["internal_color"] = p.get("color_name") or p.get("color") or ""
+        t["internal_color"], t["artikel"] = p.get("color_name") or p.get("color") or "", p.get("template_id") or ""
 
 
 def _target_ref(grn: Dict[str, Any], task_id: str) -> Any:

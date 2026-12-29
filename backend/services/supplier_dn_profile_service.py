@@ -83,6 +83,7 @@ def _item_learnings(grn: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             lama = out.get(key) or {}
             ragu = bool(lama) and (lama.get("ragu") or lama["product_id"] != tgt["product_id"])
             out[key] = {"product_id": tgt["product_id"], "product_name": tgt.get("product_name", ""), **({"ragu": True} if ragu else {}),
+                        **({"nama": ln["read"]["description"][:120]} if key.startswith("desc:") and ln["read"].get("color") and ln["read"].get("description") else {}),
                         "text": " ".join(filter(None, [ln["read"].get("item_code") or ln["read"].get("description"), ln["read"].get("color")]))[:120]}
     return out
 
