@@ -11,7 +11,7 @@ pytestmark = pytest.mark.anyio
 
 async def _sample(db, warna):
     smp = uid("smp")
-    await db.md_samples.insert_one({"id": smp, "number": f"KSC/SMP-{smp[-4:]}", "title": "Labdip uji", "entity_id": KSC, "status": "draft",
+    await db.md_samples.insert_one({"id": smp, "number": f"KSC/SMP-{smp[-8:]}", "title": "Labdip uji", "entity_id": KSC, "status": "draft",
                                     "sample_types": ["labdip"], "unit": "yard", "color_target": warna, "timeline": [], "created_at": now_iso()})
     return smp
 

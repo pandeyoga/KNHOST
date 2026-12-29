@@ -28,7 +28,7 @@ async def d(db):
 async def _sample(db, warna, **kw):
     smp = uid("smp")
     await db.md_samples.insert_one({
-        "id": smp, "number": f"KSC/SMP-{smp[-4:]}", "title": "Labdip uji", "entity_id": KSC, "status": "draft",
+        "id": smp, "number": f"KSC/SMP-{smp[-8:]}", "title": "Labdip uji", "entity_id": KSC, "status": "draft",
         "sample_types": ["labdip"], "unit": "yard", "color_target": warna, "customer_id": "x", "participants": [], "rounds": [],
         "timeline": [], "created_at": now_iso(), **kw})
     return smp
