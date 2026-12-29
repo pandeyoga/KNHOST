@@ -46,7 +46,7 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
     from services.bs_regrade import _tolak as tolak_bs
     from services.repair_order_service import ELIGIBLE_STATUSES
     from services import pemegang_roll
-    from services.roll_hold_service import PESAN_MILIK_MD, bisa_ditahan, boleh_lepas_mutu, cara_lama, yang_bisa_dilepas
+    from services.roll_hold_service import PESAN_MILIK_MD, bisa_ditahan, boleh_lepas_mutu, tertahan, yang_bisa_dilepas
     from services.roll_service import ORDER_HELD_STATUSES
     from services.roll_correction_service import ATURAN as ATURAN_KOREKSI
     izin = {k: await has_permission(actor, *k) for k in (
@@ -56,7 +56,7 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
     dipesan = st in ORDER_HELD_STATUSES or float(roll.get("length_reserved") or 0) > 0
     sebab_pesan = await _nomor_pemesan(roll, tugas) if dipesan else ""
     dipegang = (await pemegang_roll.kalimat([roll], abaikan=("tahanan", "qc_datang"))).get(roll["id"], "")   # PP-06 — kalimat yang sama di semua layar
-    ditahan = st == "blocked" or cara_lama(roll) or ((roll.get("inspection") or {}).get("hold") or {}).get("held")
+    ditahan = tertahan(roll)
     out: List[Dict[str, Any]] = []
 
     def tambah(key: str, label: str, boleh: bool = True, alasan: str = "", ref: Optional[Dict[str, Any]] = None) -> None:

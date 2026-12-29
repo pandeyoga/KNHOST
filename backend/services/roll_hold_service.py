@@ -423,8 +423,7 @@ async def tandai_aksi(rolls: Iterable[Dict[str, Any]]) -> None:
     for r in rolls:
         if r.get("id") in dihitung:
             r["opname"] = dihitung[r["id"]]
-        tertahan = r.get("status") == HOLD_STATUS or _hold_md(r).get("held") or cara_lama(r)
-        aksi = "release" if tertahan else "hold" if bisa_ditahan(r) else ""
+        aksi = "release" if tertahan(r) else "hold" if bisa_ditahan(r) else ""
         r["aksi_tahan"] = {"aksi": aksi, "minimal": lepas if aksi == "release" else MIN_REASON_LETTERS}
 
 
@@ -448,13 +447,20 @@ async def _lepas_cara_lama(roll: Dict[str, Any], note: str, actor: Dict[str, Any
     return safe_doc(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
 
 
+def tertahan(roll: Dict[str, Any]) -> bool:
+    """Kartu roll (komputer dan HP) menawarkan Lepas, bukan Tahan. Roll pesanan yang ditahan gudang tidak berganti status, jadi dibaca dari tahanannya."""
+    return roll.get("status") == HOLD_STATUS or bool(_hold_md(roll).get("held")) or cara_lama(roll) or GUDANG in aktif(roll)
+
+
 def yang_bisa_dilepas(roll: Dict[str, Any], boleh_mutu: bool) -> List[str]:
-    """Pemilik tahanan yang boleh dilepas dari kartu roll. `boleh_mutu` = pelakunya berhak melepas tahanan MD Quality."""
+    """Pemilik tahanan yang boleh dilepas dari kartu roll. `boleh_mutu` = pelakunya berhak melepas tahanan MD Quality. Roll yang tidak berganti status saat
+    ditahan (dipesan, sudah diambil, di truk): yang dipasang dari kartu ini saja; tahanan mutunya lepas dari SPK-nya."""
     if cara_lama(roll):
         return [GUDANG]
+    ada = aktif(roll)
     if roll.get("status") != HOLD_STATUS and not ((roll.get("hold") or {}).get("held") or _hold_md(roll).get("held")):
-        return []
-    return [p for p in aktif(roll) if p != MD or boleh_mutu]
+        return [GUDANG] if GUDANG in ada else []
+    return [p for p in ada if p != MD or boleh_mutu]
 
 
 async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], boleh_mutu: bool = True) -> Dict[str, Any]:
@@ -469,7 +475,9 @@ async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], b
     bisa = yang_bisa_dilepas(roll, boleh_mutu)
     if not bisa:
         await _segarkan_saldo(roll)
-        raise ValueError(PESAN_MILIK_MD if MD in aktif(roll) else "Roll tidak sedang ditahan.")
+        ada = aktif(roll)
+        raise ValueError(PESAN_MILIK_MD if MD in ada else f"Roll ini ditahan {' dan '.join(PEMILIK[p] for p in ada)}, bukan dari kartu rollnya. Lepaskan dari SPK "
+                         "inspeksinya." if ada else "Roll tidak sedang ditahan.")
     if ACAK in bisa and (spk := await db.inspections.find_one({"kind": KIND_RANDOM_CHECK, "status": {"$in": list(OPEN_STATUSES)}, "lines.roll_id": roll["id"]},
                                                               {"_id": 0, "number": 1})):
         bisa = [p for p in bisa if p != ACAK]   # PG-316 — sama dengan di SPK: lepasnya bersama putusan SPK-nya

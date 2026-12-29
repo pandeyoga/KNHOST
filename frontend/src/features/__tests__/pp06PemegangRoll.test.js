@@ -80,6 +80,16 @@ test("tombol tahan mengikuti kata server, juga untuk roll yang sudah dipesan", a
   expect(q("roll-release-submit").disabled).toBe(false);
 });
 
+test("roll pesanan yang ditahan gudang: Lepas menyebut alasannya, dan rollnya kembali ke pesanannya", async () => {
+  await mount(<RollHoldControl roll={{ id: "r1", roll_no: "RL-1", status: "committed", reserved_ref: { id: "so1" }, hold: null,
+    tahanan: { gudang: { reason: "kena air di rak" } }, aksi_tahan: { aksi: "release", minimal: 15 } }} />);
+  await klik("roll-release-btn-r1");
+  const info = q("roll-hold-dialog-info").textContent;
+  expect(info).toContain("kena air di rak");
+  expect(info).toContain("dikirim lagi untuk pesanannya");
+  expect(info).not.toContain("dijual lagi");
+});
+
 test("HP: hanya roll yang ditandai yang dilepas", async () => {
   const lines = [{ id: "l1", hold: true, roll_no: "RL-1" }, { id: "l2", hold: true, roll_no: "RL-2" }, { id: "l3", hold: true, roll_no: "RL-3", md_quality_decision: { action: "reject" } }];
   mockGet.mockImplementation((u) => Promise.resolve({ data: u.endsWith("/meta") ? { policy: { min_reason_length: 15 } } : { lines } }));
