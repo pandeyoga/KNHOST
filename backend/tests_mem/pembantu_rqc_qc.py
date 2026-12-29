@@ -55,7 +55,7 @@ async def retur_lama_disetujui(db, dunia: Dict[str, Any], kode: str = "RX", qty:
     roll, so = dunia["rolls"][kode], dunia["so"]["lain"]
     sr = uid("sr")
     await db.sales_returns.insert_one({
-        "id": sr, "number": f"RJ/RQC7/{sr[-6:]}", "entity_id": dunia["entity_id"], "status": "approved",
+        "id": sr, "number": f"RJ/RQC7/{sr[-8:]}", "entity_id": dunia["entity_id"], "status": "approved",
         "order_id": so["id"], "order_number": so["number"], "customer_id": dunia["lain"]["id"],
         "customer_name": "Toko Lain", "attachments": [{"id": "att_rqc7", "name": "foto.jpg"}], "created_at": now_iso(),
         "roll_locations": {roll["id"]: {"stage": "received", "warehouse_id": dunia["gdj"], "is_qc_area": False}},

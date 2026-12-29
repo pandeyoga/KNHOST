@@ -236,7 +236,7 @@ async def test_PK32_U14_skrip_migrasi_nota_debit_menunggu(db, dunia, capsys):
     keluar = capsys.readouterr().out
     with capsys.disabled():   # cetakan untuk laporan (pytest -s)
         print("\n=== CETAKAN SKRIP MIGRASI PK-32 (baca-saja) ===\n" + keluar)
-    assert re.search(rf"Nota debit DN-PK32-LAMA-{dn[-4:]} · pesanan {re.escape(so['number'])} · PT {KSC} · "
+    assert re.search(rf"Nota debit DN-PK32-LAMA-{dn[-8:]} · pesanan {re.escape(so['number'])} · PT {KSC} · "
                      r"open_amount 100\.000", keluar), keluar
     assert "Ringkasan: 1 nota debit menunggu ditagih · total 100.000" in keluar, keluar
     assert (await db.credit_notes.find_one({"id": dn}))["billing_status"] == "awaiting_billing_rule"   # baca-saja

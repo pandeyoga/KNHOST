@@ -45,7 +45,7 @@ async def barang(db, *, dasar: str = "yard", jual: float = 95000, pokok: float =
 
 async def kontrak(db, d, pid: str, *, harga: float, per: str, termin: str = "", moq: float = 0, **isi) -> str:
     cid = uid("sct")
-    await db.supplier_contracts.insert_one({"id": cid, "contract_number": f"KSC/SCT-{cid[-6:]}", "contract_type": "purchase", "partner_kind": "supplier", "partner_id": d["sup"],
+    await db.supplier_contracts.insert_one({"id": cid, "contract_number": f"KSC/SCT-{cid[-8:]}", "contract_type": "purchase", "partner_kind": "supplier", "partner_id": d["sup"],
                                             "product_id": pid, "tariff_basis": per, "tariff_rate": harga, "status": "active", "entity_id": d["pt"], "currency": "IDR",
                                             "payment_term_code": termin, "moq": moq, "lead_time_days": 0, "created_at": now_iso(), **isi})
     return cid

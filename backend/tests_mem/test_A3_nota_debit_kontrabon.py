@@ -26,7 +26,7 @@ async def test_A3_nota_debit_ditawarkan_dpp_plus_ppn(db):
     from services import contra_bon_service as cbs
     await _nota_debit(db, "pret_a3_0001", "sup_a3_1", 1_160_000, 127_600)
     (dn,) = (await cbs.available_credits("sup_a3_1", KSC))["purchase_returns"]
-    assert (dn["amount"], dn["total_amount"], dn["ref_number"]) == (1_287_600, 1_287_600, "DN-0001")
+    assert (dn["amount"], dn["total_amount"], dn["ref_number"]) == (1_287_600, 1_287_600, "DN-_a3_0001")
 
 
 async def test_A3_sisa_nota_debit_sesudah_dipotong_sebagian(db):
