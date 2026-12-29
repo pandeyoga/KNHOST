@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 1c4167b0 pada 2026-12-29 -->
+<!-- Dihasilkan dari commit: cb6f8dc2 pada 2026-12-29 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -807,7 +807,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `nominal.py` | 907 | G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; keputusan M36–M42). |
 | `nota_debit_service.py` | 220 | PP-13 — NOTA DEBIT retur beli yang memotong hutang: satu pembaca yang masih tersedia, dan satu catatan pemakai |
 | `notification_audience.py` | 239 | notification_audience — SATU penyelesai "siapa yang harus diberi tahu". |
-| `notification_doc_ref.py` | 241 | notification_doc_ref — DOKUMEN yang dituju sebuah notifikasi (bukan hanya layarnya). |
+| `notification_doc_ref.py` | 244 | notification_doc_ref — DOKUMEN yang dituju sebuah notifikasi (bukan hanya layarnya). |
 | `notification_read.py` | 35 | Status DIBACA per orang. |
 | `notification_scope.py` | 56 | notification_scope — SATU aturan "notifikasi mana yang relevan untuk pengguna ini". |
 | `notification_service.py` | 944 | Notification service — pembuatan notifikasi + generator dari event REAL. |
@@ -1193,7 +1193,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `sales_admin` | 18 | 2811 |
 | `samples` | 12 | 1136 |
 | `settings` | 81 | 13667 |
-| `stok` | 9 | 1171 |
+| `stok` | 9 | 1172 |
 | `tanya` | 27 | 2401 |
 | `todo` | 5 | 508 |
 | `transfers` | 1 | 18 |

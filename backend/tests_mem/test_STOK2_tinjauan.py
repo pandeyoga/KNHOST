@@ -101,3 +101,17 @@ async def test_ditunggu_pesanan_yang_gudangnya_belum_ditentukan(klien, db, d):
                                       "items": [{"product_id": pid, "quantity": 300, "unit": "yard"}], "backorders": [{"product_id": pid, "backorder_qty": 300, "status": "open"}]})
     r, = await baca(klien, d.h["gudang"], "/inventory/status-board", product_id=pid)
     assert r["siap"]["tanpa_gudang"]["menunggu"]["qty"] > 0 and r["siap"]["tanpa_gudang"]["menunggu"]["rolls"] > 0
+
+
+async def test_kabar_gudang_membuka_layar_pekerjaannya(klien, db, d):
+    """"Siapkan barang" membuka Barang Keluar, penerimaan membuka Barang Masuk; juga kabar yang tersimpan sebelum tautannya dibetulkan."""
+    from services import turn_notification_service as tns
+    from services.lingkup_gudang import LAYAR_KABAR
+    from services.notification_doc_ref import attach_doc_refs
+    for status in ("confirmed", "picked", "partially_shipped"):
+        assert tns.TURN_MAP["sales_orders"][status]["link"] == "wms-outbound"
+    assert {tns.TURN_MAP["purchase_orders"][s]["link"] for s in ("pending", "receiving")} == {"goods-receipts"}
+    assert {"wms-outbound", "goods-receipts"} <= set(LAYAR_KABAR), "petugas gudang tetap menerimanya untuk PT mana pun"
+    lama = await attach_doc_refs([{"type": "turn", "link": "operations", "ref": "turn:sales_orders:so_1:confirmed#u1"}, {"type": "turn", "link": "operations", "ref": "turn:purchase_orders:po_1:pending"},
+                                  {"type": "printer_stuck", "link": "operations", "ref": "printer_stuck:wh_1"}])
+    assert [n["link"] for n in lama] == ["wms-outbound", "goods-receipts", "operations"]

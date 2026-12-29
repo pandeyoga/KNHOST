@@ -124,7 +124,8 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
                 <ResponsiveTable testId={`${testId}-roll`} rows={rolls.items} columns={kolomRoll({ rak, nilai })} what="roll" loading={rolls.loading} error={rolls.error || null} onRetry={rolls.refresh}
                   filtered={Boolean(keadaan || cari.trim())} onReset={() => { setKeadaan(""); setCari(""); }} empty="Belum ada rollnya." onRowClick={rak && canCurrent("inventory", "view") ? (r) => setRoll(r.id) : undefined} activeKey={roll || rolls.items.find((r) => r.roll_no === barang.cariRoll)?.id}
                   footer={<PaginationBar {...propHalaman(rolls)} pageSizeOptions={[20, 50, 100]} label="roll" testId={`${testId}-halaman`}
-                    exportSpec={rak ? { dataset: "inventory_rolls", label: "roll", locationView: true, entityId: pt || undefined, filters: [["product_id", "eq", id], ["length_remaining", "gt", 0]] } : null} />} />
+                    exportSpec={rak ? { dataset: "inventory_rolls", label: "roll", locationView: true, entityId: pt || undefined, filters: [["product_id", "eq", id], ["length_remaining", "gt", 0]], search: cari,
+                      unsupported: keadaan ? "Saringan keadaan belum bisa diikuti berkasnya. Pilih Semua keadaan, lalu unduh." : "" } : null} />} />
                 {rak && canCurrent("inventory", "view") && (
                   <p className="text-fs-12 text-kn-text-2">Tekan satu roll untuk kartunya.
                     {canOpen("stock-rolls") && <> Menahan dan menyisihkan roll ada di bagian Roll. <Button jenis="teks" kecil testId={`${testId}-ke-roll`}
