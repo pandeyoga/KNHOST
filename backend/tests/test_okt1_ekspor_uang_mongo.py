@@ -18,11 +18,15 @@ SANDI = re.search(r"admin@kainnusantara\.id` / `([^`]+)`", (Path(__file__).resol
 MATI = ("cancelled", "draft", "expired", "rejected")
 
 
+def masuk(nama, pt="all"):
+    r = requests.post(f"{BASE}/auth/login", json={"email": f"{nama}@kainnusantara.id", "password": SANDI}, timeout=60)
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}", "X-Entity-Id": pt}
+
+
 @pytest.fixture(scope="module")
 def h():
-    r = requests.post(f"{BASE}/auth/login", json={"email": "admin@kainnusantara.id", "password": SANDI}, timeout=60)
-    assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['token']}", "X-Entity-Id": "all"}
+    return masuk("admin")
 
 
 def baris(h, dataset, **isi):
@@ -114,3 +118,26 @@ def test_kolom_nilai_dan_nomor_tidak_kosong(h, dataset):
         pytest.skip("belum ada dokumennya di data contoh")
     rows = baris(h, dataset)
     assert rows and all(r[kolom] not in (None, "", 0) for r in rows), rows[:2]
+
+
+def test_berkas_kontrabon_mengikuti_izin_layarnya(h):
+    """Berkasnya ditulis dari salinan sementara: samarannya harus sama dengan pratinjau dan layarnya."""
+    kolom = ["number", "total_amount", "net_payable"]
+
+    def berkas(kepala):
+        r = requests.post(f"{BASE}/export-center/quick", headers=kepala, timeout=120, json={"dataset": "contra_bons", "columns": kolom, "format": "csv", "entity_scope": "active"})
+        assert r.status_code == 200, r.text
+        return [b for b in r.content.decode("utf-8-sig").splitlines() if "/CB-" in b]
+    if not DB.contra_bons.count_documents({"entity_id": "ent_ksc", "totals.net_payable": {"$gt": 0}}):
+        pytest.skip("data contoh ini belum punya kontrabon")
+    gudang, admin = berkas(masuk("wh.admin", "ent_ksc")), berkas({**h, "X-Entity-Id": "ent_ksc"})
+    assert len(gudang) == len(admin) > 0 and all(b.count("••••") == 2 for b in gudang) and not any("••••" in b for b in admin), gudang[:2]
+
+
+def test_angka_piutang_tidak_ikut_untuk_yang_tidak_membuka_layarnya():
+    md = masuk("md", "ent_ksc")
+    assert requests.get(f"{BASE}/ar/aging", headers=md, timeout=60).status_code == 403
+    r = requests.post(f"{BASE}/export-center/preview", headers=md, timeout=60, json={"dataset": "sales_finance", "limit": 5})
+    assert r.status_code == 200 and not {"invoiced_value", "cash_received", "open_amount"} & set(r.json()["rows"][0]), r.text[:300]
+    r = requests.post(f"{BASE}/export-center/preview", headers=md, timeout=60, json={"dataset": "sales_finance", "columns": ["number", "open_amount"], "limit": 5})
+    assert r.status_code == 403, r.text[:300]

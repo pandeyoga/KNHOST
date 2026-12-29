@@ -2,6 +2,7 @@
 from typing import Any, Dict, List
 
 from services import retur_tanpa_harga
+from services.ar_aging_service import IZIN_BACA as IZIN_UMUR_PIUTANG
 from services.credit_note_service import SUMBER_RETUR
 from services.definisi_penjualan import NILAI_BARIS, NILAI_PESANAN, RASIO_BARIS, saring_pesanan
 from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, J, PRODUCT_JOIN, SUPPLIER_JOIN, WAREHOUSE_JOIN
@@ -80,11 +81,20 @@ _FIN_COLS = ("number:No. SO|status:Status|customer_name:Pelanggan|sales_name:Sal
              "|net_sales:Penjualan bersih (dipesan − retur):m|cash_received:Kas diterima (alokasi AR):m"
              "|open_amount:Sisa tagihan:m|created_at:Tanggal pesanan:t|entity_id:ID badan usaha")
 
+#: Angka tagihan dan kas per pesanan: izin layar umur piutang, atau izin melihat kwitansi (sales untuk pesanannya sendiri).
+IZIN_PIUTANG = [*IZIN_UMUR_PIUTANG, ("ar_receipt", "view")]
+
+
+def _berizin(ds: Dict[str, Any], perm: list, *kolom: str) -> Dict[str, Any]:
+    return {**ds, "columns": [{**c, "perm": perm} if c["key"] in kolom else c for c in ds["columns"]]}
+
+
 FINANCE = [
-    S("sales_finance", "Analitik Penjualan → Kas per SO", "Analitik Keuangan", "sales_orders", ("order", "view"), _FIN_COLS,
+    _berizin(S("sales_finance", "Analitik Penjualan → Kas per SO", "Analitik Keuangan", "sales_orders", ("order", "view"), _FIN_COLS,
       "created_at:Tanggal pesanan (basis order)|delivered_at:Tanggal terkirim (basis kirim):t",
       [CUSTOMER_JOIN, ENTITY_JOIN()], owner_scope="sales_orders", stages=FIN_STAGES,
       grain=f"1 baris = 1 SO, {_BUKAN_PENJUALAN}; kirim/tagih/retur/kas diagregasi per SO dulu (tidak dikalikan)"),
+      IZIN_PIUTANG, "invoiced_value", "cash_received", "open_amount"),
     S("cash_allocations", "Kas Diterima per Alokasi SO", "Analitik Keuangan", "ar_receipts", ("ar_receipt", "view"),
       "number:No. kwitansi|customer_name:Pelanggan|order_number:No. SO|applied:Dialokasikan:m|method:Metode"
       "|receipt_date:Tanggal terima uang:t|entity_id:ID badan usaha",
@@ -110,7 +120,7 @@ _JUMLAH_BARANG = {"$addFields": {
     "qty_lain": _baris_bersatuan({"$not": [{"$in": [_SATUAN, list(SATUAN_RAPOR)]}]},
                                  {"$concat": [{"$toString": {"$round": [{"$multiply": [_PANJANG, _SHARE]}, 2]}}, " ", _SATUAN]})}}
 STAFF = [
-    S("sales_report", "Rapor Sales (atribusi split)", "Rapor Staf", "sales_orders", ("order", "view"),
+    _berizin(S("sales_report", "Rapor Sales (atribusi split)", "Rapor Staf", "sales_orders", ("order", "view"),
       "person:Sales:s|role_in_team:Peran di tim|share_pct:Porsi %:n|number:No. SO|status:Status SO|customer_name:Pelanggan"
       "|qty_yard:Jumlah (yard):n|qty_meter:Jumlah (meter):n|qty_kg:Jumlah (kg):n|qty_lain:Jumlah satuan lain"
       "|attributed_net:Penjualan teratribusi:m|attributed_returns:Retur teratribusi:m|attributed_net_after_returns:Bersih teratribusi:m"
@@ -127,7 +137,7 @@ STAFF = [
                          "attributed_net_after_returns": {"$multiply": [{"$subtract": ["$net_subtotal", "$returned_value"]}, _SHARE]},
                          "attributed_cash": {"$multiply": ["$cash_received", _SHARE]}, "so_count": _SHARE}}],
       grain=f"1 baris = 1 SO × anggota tim sales (porsi split; tanpa tim = 100% sales SO), {_BUKAN_PENJUALAN}",
-      summary_by=["person"], agg={"share_pct": "none"}),
+      summary_by=["person"], agg={"share_pct": "none"}), IZIN_PIUTANG, "attributed_cash"),
     S("designer_report", "Rapor Designer (per versi)", "Rapor Staf", "design_gallery", ("design_request", "view"),
       "author:Penanggung jawab versi|code:Kode desain|title:Judul|design_type:Tujuan / jenis|status:Status desain"
       "|version_no:Versi:n|version_at:Tanggal versi:t|created_by:Pembuat desain|score:Skor desain (0–2):n"
@@ -202,7 +212,8 @@ MORE = [
       owner_scope="credit_notes"),
     S("contra_bons", "Kontrabon", "Keuangan", "contra_bons", ("contra_bon", "view"),
       "number:No.|supplier_name:Pemasok|total_amount:Total tagihan:m:totals.bills_total|deductions_total:Potongan:m:totals.deductions_total"
-      "|net_payable:Harus dibayar:m:totals.net_payable|paid_total:Sudah dibayar:m:totals.paid_total|status:Status|entity_id:ID badan usaha"),
+      "|net_payable:Harus dibayar:m:totals.net_payable|paid_total:Sudah dibayar:m:totals.paid_total|status:Status|entity_id:ID badan usaha",
+      nominal_dok="contra_bon", hook_paths=["ap_ledger"]),   # nilainya menurut jenis hutangnya, sama dengan layarnya
     S("landed_cost_vouchers", "Landed Cost", "Keuangan", "landed_cost_vouchers", ("landed_cost", "view"),
       "number:No.:s:voucher_number|provider_name:Penyedia jasa|total_amount:Total biaya:m:total_cost|status:Status|entity_id:ID badan usaha"),
     S("bank_accounts", "Rekening Kas & Bank", "Keuangan", "bank_accounts", ("cash", "view"),

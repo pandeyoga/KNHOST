@@ -37,6 +37,8 @@ from services import report_basis as rb
 from services import customer_deposit_service as _cds   # G5-A T1 (M1) — titipan per PT
 
 EPS = 0.01
+#: Izin membuka layar umur piutang (salah satunya cukup); dipakai rutenya dan kolom piutang di Pusat Export.
+IZIN_BACA = [("accounting", "view"), ("penalty", "issue")]
 BUCKET_KEYS = ["current", "b1_30", "b31_60", "b61_90", "b90_plus"]
 # KF-T7 (CR-03) — ambang peringatan & blokir kredit (dulu konstanta 0,8 dan 14 hari, salinan kedua dari
 # `customer_service`) dibaca `customer_service.credit_thresholds` per PT pelanggan. CR-T1 — plafon, hari blokir, dan
