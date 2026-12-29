@@ -199,7 +199,10 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
     } },
     ...cols.map((b, i) => ({ key: b.key, header: <span className="inline-block max-w-[84px] whitespace-normal leading-tight" data-testid={`ar-aging-col-${b.key}`}>{b.label}</span>, align: "right",
       priority: i, render: (c) => <Angka v={c[b.key]} nada={NADA_UMUR[b.key]} /> })),
-    { key: "outstanding", header: "Belum lunas (Rp)", mobileLabel: "Belum lunas", align: "right", mobile: "amount", render: (c) => <Angka v={c.outstanding} tebal /> },
+    { key: "outstanding", header: "Belum lunas (Rp)", mobileLabel: "Belum lunas", align: "right", mobile: "amount", render: (c) => (<>
+      <Angka v={c.outstanding} tebal />
+      {c.tunai > 0.005 && <span className="block text-fs-12 text-kn-text-2" data-testid={`ar-aging-tunai-${c.customer_id}`}>tunai {formatCurrency(c.tunai)}</span>}
+    </>) },
     { key: "denda", header: "Denda", align: "right", priority: 9, render: (c) => <DendaSel c={c} sibuk={accruing === c.customer_id} onBuat={canAccrue ? accrue : undefined} /> },
   ];
 
@@ -213,7 +216,7 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
         </div>
       )}
       <MetricRow testId="ar-kpi" items={[
-        { label: "Belum lunas", value: formatCurrency(totals.total), hint: `${totals.customers || 0} pelanggan · ${totals.orders || 0} pesanan`,
+        { label: "Belum lunas", value: formatCurrency(totals.total), hint: `${totals.customers || 0} pelanggan · ${totals.orders || 0} pesanan${totals.tunai > 0.005 ? ` · termasuk tunai ${formatCurrency(totals.tunai)}` : ""}`,
           testId: "ar-kpi-total", onClick: () => setKartu("semua"), active: kartu === "semua" },
         { label: "Lewat jatuh tempo", value: formatCurrency(totals.overdue), hint: `${persenLewat(totals.overdue, totals.total)}% dari belum lunas`,
           tone: "var(--kn-danger-text)", testId: "ar-kpi-overdue", onClick: pilih("lewat"), active: kartu === "lewat" },
@@ -269,11 +272,12 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
               { header: "Kredit", get: (c) => (KREDIT[c.credit_status] || KREDIT.active)[0] },
               { header: "Telat terlama (hari)", get: (c) => c.oldest_days || 0, type: "num" },
               ...cols.map((b) => ({ key: b.key, header: b.label, type: "num" })),
-              { key: "outstanding", header: "Belum lunas", type: "num" }, { key: "penalty_actual", header: "Nota denda", type: "num" },
+              { key: "outstanding", header: "Belum lunas", type: "num" },
+              { header: "Di antaranya tunai", get: (c) => c.tunai || 0, type: "num" }, { key: "penalty_actual", header: "Nota denda", type: "num" },
               { key: "denda", header: "Taksiran denda", type: "num" }],
             ...h.unduh, filename: "piutang-pelanggan" }} />
         </>) : null} />
-      <p className="mt-2 text-fs-12 text-kn-text-2">Angka dalam rupiah. Umur dihitung per surat jalan: tanggal kirim ditambah termin.</p>
+      <p className="mt-2 text-fs-12 text-kn-text-2">Angka dalam rupiah. Umur dihitung per surat jalan: tanggal kirim ditambah termin. Pesanan tunai jatuh tempo pada hari surat jalannya.</p>
 
       {cocok && (
         <DetailPopup open onClose={() => setCocok(false)} title="Cocokkan buku besar" subtitle={data?.entity_name || ""} testId="ar-aging-reconcile-modal">

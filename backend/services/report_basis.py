@@ -133,6 +133,20 @@ def pesanan_piutang(o: Dict[str, Any]) -> bool:
     return o.get("status") not in DEAD_STATUSES and order_payment_method(o) not in NON_AR_METHODS
 
 
+def pesanan_tunai(o: Dict[str, Any]) -> bool:
+    """Pesanan hidup bertermin tunai. Bukan bagian batas kredit, tahan kirim, dan denda (`pesanan_piutang`), tetapi barang yang sudah dikirim dan
+    belum dibayar tetap piutang di buku besar, jadi ikut umur piutang dan daftar tagih (`baris_tagihan`)."""
+    from services.customer_service import DEAD_STATUSES, NON_AR_METHODS, order_payment_method
+    return o.get("status") not in DEAD_STATUSES and order_payment_method(o) in NON_AR_METHODS
+
+
+def _baris_tunai(b: Dict[str, Any], per: str) -> Dict[str, Any]:
+    """Baris pesanan tunai: sisanya sebesar yang terjurnal, jatuh tempo pada hari surat jalannya berlaku (termin yang tertinggal di pesanan atau
+    profil pelanggannya tidak dipakai). Baris rencana cicilan memakai tanggal yang disepakati."""
+    due = b["jatuh_tempo"] if b["sumber"] in (SUMBER_RENCANA, SUMBER_BELUM_DIKIRIM) else b["tanggal"] or b["jatuh_tempo"]
+    return {**b, "sisa": b["tercatat"], "jatuh_tempo": due, "hari_lewat": hari_antara(due, per) if due else 0, "tunai": True}
+
+
 async def _kode_piutang(entity_id: str, cache: Dict[str, set]) -> set:
     from services.gl_mapping_service import known_codes
     if entity_id not in cache:
@@ -192,7 +206,7 @@ def _sumber_baris(r: Dict[str, Any]) -> str:
 
 async def baris_tagihan(orders: List[Dict[str, Any]], customers: Dict[str, Dict[str, Any]], *,
                         per: Any) -> Dict[str, List[Dict[str, Any]]]:
-    """Per pesanan piutang (`pesanan_piutang`), daftar baris tagihan posisi tanggal `per` (kosong = hari ini WIB):
+    """Per pesanan piutang (`pesanan_piutang`, dan pesanan tunai yang sudah terjurnal), daftar baris tagihan posisi tanggal `per` (kosong = hari ini WIB):
 
     `{sumber, ref_id, ref_number, tanggal, jatuh_tempo, nilai, terbayar, sisa, hari_lewat, jurnal_id, jurnal_number,
     tercatat}` (+ CR-T2: `line_id`, `plan_id`, `kind`, `label`).
@@ -211,11 +225,13 @@ async def baris_tagihan(orders: List[Dict[str, Any]], customers: Dict[str, Dict[
        piutang ≤ `per` − terbayar)) dibagi ke baris mulai jatuh tempo tertua (baris belum dikirim terakhir). Untuk
        pesanan tanpa uang muka/rencana sama dengan sisa baris surat jalan (perilaku PK-41).
     4. `hari_lewat = hari_antara(jatuh_tempo, per)`; baris bersisa ≤ 0,01 dibuang (daftar boleh kosong = lunas).
+    5. Pesanan tunai (`pesanan_tunai`): hanya bagian yang `tercatat`, bertanda `tunai` (`_baris_tunai`). Belum ada yang terjurnal = tidak ada di
+       jawaban. Pembaca yang menghitung kredit atau denda melewati baris bertanda itu.
     """
     from services import billing_schedule_service as bss
     from services.customer_service import _order_grand_total
     per_tgl = tanggal_buku(per)
-    hidup = [o for o in orders if o.get("id") and pesanan_piutang(o)]
+    hidup = [o for o in orders if o.get("id") and (pesanan_piutang(o) or pesanan_tunai(o))]
     jadwal = await bss.lines_for_orders(hidup, customers, per=per_tgl)
     jurnal = await _jurnal_pendapatan([o["id"] for o in hidup])
     kode_cache: Dict[str, set] = {}
@@ -255,6 +271,10 @@ async def baris_tagihan(orders: List[Dict[str, Any]], customers: Dict[str, Dict[
             bagian = min(to_cents(b["sisa"]), tercatat)
             b["tercatat"] = from_cents(bagian)
             tercatat -= bagian
+        if pesanan_tunai(o):
+            baris = [_baris_tunai(b, per_tgl) for b in baris if b["tercatat"] > EPS]
+            if not baris:
+                continue
         out[o["id"]] = baris
     return out
 

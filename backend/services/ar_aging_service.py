@@ -14,6 +14,8 @@ CR-T2 (b) — baris tagihan kini dibaca dari JADWAL TAGIHAN tersimpan (`billing_
 `report_basis.baris_tagihan`): baris uang muka (termin ber-DP) dan baris rencana cicilan ikut menentukan kelompok umur;
 piutang tercatat/belum dikirim dari bagian `tercatat` tiap baris.
 Pelanggan dan pesanan dibaca dengan kursor tanpa batas (`02` D4); jawaban membawa pencocokan ke saldo akun piutang.
+Pesanan tunai yang sudah dikirim tetapi belum dibayar ikut sebesar jurnalnya, bertanda `tunai` (`report_basis.pesanan_tunai`): tidak mengubah status
+kredit, sisa plafon, dan taksiran denda. Dengan itu `reconciliation.difference` hanya berisi jurnal di luar pesanan.
 PLG-T9 (KP-6) — `piutang_per_pesanan` (angka piutang per sales menurut atribusi pesanan) memakai pemuat dan rumus per
 pesanan yang SAMA dengan `aging_report` (`_pesanan_berpiutang`, `_hitung_pesanan`).
 
@@ -281,6 +283,8 @@ AR_DEFINITIONS = {
     "ar_ledger": "Piutang tercatat = nilai surat jalan yang sudah dijurnal − pembayaran yang dialokasikan ke surat jalan "
                  "itu; pembanding saldo akun piutang ada di `reconciliation`.",
     "exposure": "Belum dikirim = nilai pesanan yang belum dikirim/diakui; belum masuk buku besar piutang.",
+    "tunai": "Tunai = pesanan bertermin tunai yang sudah dikirim tetapi belum dibayar; jatuh tempo pada hari surat jalannya. "
+             "Tidak dihitung ke batas kredit dan tidak kena denda.",
 }
 
 
@@ -351,7 +355,7 @@ def _line_out(r: Dict[str, Any], edges: List[int], cfg: Dict[str, Any],
               order_out: Optional[float] = None) -> Dict[str, Any]:
     """Baris tagihan untuk jawaban (rincian pelanggan): baris `report_basis` + kelompok umur + estimasi denda."""
     return {**r, "bucket": _bucket(r["hari_lewat"], edges),
-            "denda_estimate": _denda_estimate(r["sisa"], r["hari_lewat"], cfg, order_out)}
+            "denda_estimate": 0.0 if r.get("tunai") else _denda_estimate(r["sisa"], r["hari_lewat"], cfg, order_out)}
 
 
 def _sum_lines(acc: Dict[str, Any], lines: List[Dict[str, Any]], edges: Optional[List[int]],
@@ -363,6 +367,8 @@ def _sum_lines(acc: Dict[str, Any], lines: List[Dict[str, Any]], edges: Optional
     order_out = _sisa_pesanan(lines)
     for r in lines:
         sen = to_cents(r["sisa"])
+        if r.get("tunai"):   # disebut sendiri supaya tidak tercampur dengan yang bertempo
+            acc["_sen"]["tunai"] = acc["_sen"].get("tunai", 0) + sen
         b = _bucket(r["hari_lewat"], edges)
         acc["_sen"][b] = acc["_sen"].get(b, 0) + sen
         acc["_sen"]["total"] = acc["_sen"].get("total", 0) + sen
@@ -374,7 +380,7 @@ def _sum_lines(acc: Dict[str, Any], lines: List[Dict[str, Any]], edges: Optional
             acc["_sen"]["overdue"] = acc["_sen"].get("overdue", 0) + sen
             if "oldest_days" in acc:
                 acc["oldest_days"] = max(acc["oldest_days"], r["hari_lewat"])
-        if cfg is not None:
+        if cfg is not None and not r.get("tunai"):   # nota denda tidak dibuat untuk pesanan tunai (`penalty_service`)
             denda += _denda_estimate(r["sisa"], r["hari_lewat"], cfg, order_out)
     denda = round(denda, 2)
     acc["denda"] = round(acc["denda"] + denda, 2)
@@ -401,7 +407,7 @@ def _tambah_pesanan(target: Dict[str, Any], hasil: Dict[str, Any]) -> None:
     target["denda"] = round(target["denda"] + hasil["denda"], 2)
 
 
-_SEN_KEYS = (*BUCKET_KEYS, "total", "overdue", "ar_ledger", "exposure")
+_SEN_KEYS = (*BUCKET_KEYS, "total", "overdue", "ar_ledger", "exposure", "tunai")
 
 
 def _close(acc: Dict[str, Any], total_key: str = "total") -> None:
@@ -471,8 +477,8 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
               "ar_ledger": 0.0, "exposure": 0.0, "_sen": {}}
 
     penuh: Dict[str, List[int]] = {}   # R-T14d — posisi PELANGGAN, semua pesanan termuat (status kredit, bukan porsi)
-    for o in open_orders:
-        h, pn = _hitung_pesanan(lines_by_order[o["id"]], None, None), penuh.setdefault(o.get("customer_id"), [0, 0])
+    for o in open_orders:   # pesanan tunai tidak ikut batas kredit (perilaku yang sama dengan `compute_customer_credit`)
+        h, pn = _hitung_pesanan([r for r in lines_by_order[o["id"]] if not r.get("tunai")], None, None), penuh.setdefault(o.get("customer_id"), [0, 0])
         pn[0], pn[1] = pn[0] + h["_sen"].get("total", 0), max(pn[1], h["oldest_days"])
     from services import credit_profile_service as _cps
     kc = pt_cache["profil"] = _cps.cache_baru()   # KF-T7/CR-T1 — ambang & plafon bawaan sekali per PT; profil kredit satu kueri
@@ -607,7 +613,7 @@ async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = N
                               sales_id: str = "", kelompok: bool = False, pelanggan: Optional[Any] = None,
                               tempo: bool = False) -> List[Dict[str, Any]]:
     """PLG-T9 (KP-6) — piutang PER PESANAN untuk angka per sales (Capaian, KPI, beranda) dan papan tagih beranda:
-    `{order_id, customer_id, entity_id, created_at, sales_id, sales_team, outstanding, overdue, ar_ledger, atribusi}`
+    `{order_id, number, tunai, customer_id, entity_id, created_at, sales_id, sales_team, outstanding, overdue, ar_ledger, atribusi}`
     (`sales_id`/`sales_team` pesanan = masukan aturan penanggung jawab tagih O1-6, `penanggung_tagih.Penilai`).
 
     * Cakupan pelanggan, pesanan, baris tagihan, dan rumus = `aging_report` (`_pesanan_berpiutang` +
@@ -639,7 +645,7 @@ async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = N
             batas[pt] = (await get_ar_config(pt, today=per)).get("aging_buckets")
         hasil = _hitung_pesanan(lines_by_order[o["id"]], batas.get(pt), None)
         sen = hasil["_sen"]
-        out.append({"order_id": o["id"], "customer_id": o.get("customer_id") or "",
+        out.append({"order_id": o["id"], "number": o.get("number") or "", "customer_id": o.get("customer_id") or "", "tunai": rb.pesanan_tunai(o),
                     "merged_from_customer_id": o.get("merged_from_customer_id") or "",
                     "entity_id": o.get("entity_id") or "", "created_at": o.get("created_at"),
                     "sales_id": o.get("sales_id") or "", "sales_team": o.get("sales_team") or [],
@@ -649,6 +655,26 @@ async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = N
                     **({"kelompok": {b: sen.get(b, 0) for b in BUCKET_KEYS}} if kelompok else {}),
                     **({"tempo": sorted({b["jatuh_tempo"] for b in lines_by_order[o["id"]] if b["hari_lewat"] > 0})} if tempo else {})})
     return out
+
+
+def pembaca_jeda_tunai():
+    """Jeda hari sejak surat jalan sebelum pesanan tunai diingatkan atau dijadikan tugas tagih, dibaca sekali per PT. Hanya untuk pengingat, tugas, dan
+    kartu jatuh tempo di meja; umur piutang dan jatuh temponya tidak memakainya."""
+    from services.reminder_policy import per_pt
+    return per_pt("ar.jeda_ingat_tunai_hari")
+
+
+async def dalam_jeda_tunai(tunai: bool, entity_id: Any, hari_lewat: int, jeda: Any) -> bool:
+    return bool(tunai) and hari_lewat < int(await jeda(entity_id) or 0)
+
+
+#: Kalimat pengingat dan tugas untuk pesanan tunai: uangnya sering sudah diterima di kasir.
+CATAT_DULU = "Bila uang tunainya sudah diterima, catat dulu penerimaannya."
+
+
+def sebut_tunai(tunai: int, semua: int, nominal: str = "") -> str:
+    """" (tunai)" bila semuanya tunai, " (termasuk tunai …)" bila sebagian, kosong bila tidak ada."""
+    return "" if tunai <= 0 else " (tunai)" if tunai >= semua else f" (termasuk tunai{' ' + nominal if nominal else ''})"
 
 
 async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
@@ -665,6 +691,9 @@ async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
 
     PLG-AKHIR (R-T14d, O1-6) — penerima = `penanggung_jawab_id` (`penanggung_tagih.Penilai`), bukan pemegang toko kini
     (`assigned_sales_*`, info); `sales_id` = hanya pesanan yang penanggung jawabnya sales itu.
+
+    Pesanan tunai: harinya dihitung sesudah jeda PT-nya (`pembaca_jeda_tunai`) dan tidak pernah sebelumnya. `offset_ingat` (hanya pesanan tunai) =
+    hari yang dicocokkan dengan pengaturan hari pengingat; `offset` tetap hari terhadap jatuh temponya.
     """
     from services.penanggung_tagih import Penilai
     wanted = {int(o) for o in (offsets or [])}
@@ -684,11 +713,13 @@ async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
     lines_by_order = await rb.baris_tagihan(orders, cmap, per=per)
 
     rows: List[Dict[str, Any]] = []
+    jeda = pembaca_jeda_tunai()
     for o in orders:
         cust = cmap.get(o.get("customer_id"), {})
         per_due: Dict[str, int] = {}
+        tunggu = int(await jeda(o.get("entity_id")) or 0) if rb.pesanan_tunai(o) else 0
         for r in lines_by_order.get(o["id"]) or []:
-            if r["sumber"] == rb.SUMBER_BELUM_DIKIRIM or r["hari_lewat"] not in wanted:
+            if r["sumber"] == rb.SUMBER_BELUM_DIKIRIM or r["hari_lewat"] - tunggu not in wanted or (r.get("tunai") and r["hari_lewat"] < tunggu):
                 continue
             per_due[r["jatuh_tempo"]] = per_due.get(r["jatuh_tempo"], 0) + to_cents(r["sisa"])
         for due, sen in per_due.items():
@@ -702,7 +733,8 @@ async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
                 "entity_id": o.get("entity_id"),
                 "outstanding": from_cents(sen),
                 "due_date": due,
-                "offset": rb.hari_antara(due, per),
+                "offset": rb.hari_antara(due, per), "tunai": rb.pesanan_tunai(o),
+                **({"offset_ingat": rb.hari_antara(due, per) - tunggu} if rb.pesanan_tunai(o) else {}),
             })
     rows.sort(key=lambda r: (-r["offset"], -r["outstanding"]))
     return rows
@@ -814,7 +846,7 @@ async def customer_aging_detail(customer_id: str, as_of: Optional[str] = None,
             "status": o.get("status"),
             "due_date": sm["due_date"] or "",
             "due_basis": "per_sj" if sm["due_date"] else "not_shipped",
-            "days_late": days_late,
+            "days_late": days_late, "tunai": rb.pesanan_tunai(o),
             "bucket": _bucket(days_late, edges),
             "overdue": days_late > 0,
             "overdue_amount": sm["overdue"],

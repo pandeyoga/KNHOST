@@ -33,7 +33,7 @@ import { namaPenanggung } from "../../../utils/rencanaKirim";
 import PerjalananForm, { kurirKini } from "./PerjalananForm";
 import { LangkahEkspedisi, ResiSurat, SampaiForm } from "./ekspedisiKirim";
 import useLangkah, { belumDimuat, isiPengiriman, kalimatCatat, KurangMuat, suratMuatan } from "./berangkat";
-import { barangTeks, batalkanSJ, rollTampil, satuPerjalanan, serahkanAmbil, tanggal } from "./rencanaApi";
+import { barangTeks, batalkanSJ, mengunci, rollTampil, satuPerjalanan, serahkanAmbil, tanggal } from "./rencanaApi";
 
 /** Gagal di truk ini dan belum diteruskan: barangnya masih di sopir atau sudah dibawa kembali. */
 const menungguUlang = (m) => m.hasil?.keadaan === "gagal" && !m.hasil.lanjutan;
@@ -72,7 +72,7 @@ function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, 
         {!disusun && <StatusBadge domain="kiriman" status={m.keadaan || "batal"} />}
         <span className="ml-auto flex items-center gap-1">
           {bolehCek && disusun && m.surat && !m.surat.lama && !m.cek && <Button kecil icon={ScanLine} testId={`rinci-cek-${m.urut}`} onClick={() => onCek(m)}>Cek muat</Button>}
-          {canManage && disusun && !m.surat?.berlaku && p.muatan.length + (p.jemput || []).length > 1 && <Button kecil jenis="teks" disabled={sibuk} testId={`rinci-keluarkan-${m.urut}`} onClick={() => onKeluarkan(m)}>Keluarkan</Button>}
+          {canManage && disusun && !mengunci(m) && p.muatan.length + (p.jemput || []).length > 1 && <Button kecil jenis="teks" disabled={sibuk} testId={`rinci-keluarkan-${m.urut}`} onClick={() => onKeluarkan(m)}>Keluarkan</Button>}
         </span>
       </div>
       <p className="text-fs-12 text-kn-text-2">{[m.order_number, m.dari > 1 ? `kiriman ${m.ke} dari ${m.dari}` : "", m.entity_name, m.alamat_ringkas || m.tujuan].filter(Boolean).join(", ")}</p>
@@ -147,7 +147,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
   const belumSampai = suratKurir.filter((k) => k.status === "in_transit");
   const petugas = canUpdate && categoryOf(currentUser?.role) !== "sopir";      // Berangkat ditekan Transit atau logistik, bukan sopir
   const bolehCek = Boolean(p?.warehouse_id) && can(currentUser?.permissions || {}, "wms", "update");
-  const berlaku = (p?.muatan || []).some((m) => m.surat?.berlaku);
+  const berlaku = (p?.muatan || []).some(mengunci);
   const adaSJ = (p?.muatan || []).some((m) => (m.surat_jalan || []).length > 0);
   const menu = [
     disusun && canManage && !ambil && { key: "ubah", label: "Ubah pengiriman", disabled: berlaku, title: berlaku ? "Surat jalannya sudah berlaku." : "", onClick: () => setUbah(true), testId: "perjalanan-ubah" },
@@ -170,8 +170,8 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
       {!p && !galatMuat && <LoadingLine />}
       {p && (
         <div className="grid grid-cols-1 gap-4">
-          {l.ditahan.length > 0 && <ul className="grid gap-2" data-testid="perjalanan-ditahan">{l.ditahan.map((x) => { const m = p.muatan.find((y) => y.id === x.muatan_id); return (
-            <li key={x.muatan_id}><Ditahan x={x} m={m} l={l} bolehCek={bolehCek} bolehKeluar={canManage} onCek={setCek} onBerubah={muat} testId={`perjalanan-ditahan-${m?.urut || x.muatan_id}`} keluarTestId={`perjalanan-keluarkan-${m?.urut}`} /></li>); })}</ul>}
+          {l.ditahan.length > 0 && <ul className="grid gap-2" data-testid="perjalanan-ditahan">{l.ditahan.map((x, i) => { const m = p.muatan.find((y) => y.id === x.muatan_id); return (
+            <li key={x.muatan_id}><Ditahan x={x} m={m} l={l} bolehCek={bolehCek} bolehKeluar={canManage} onCek={setCek} onBerubah={muat} testId={`perjalanan-ditahan-${m?.urut || i + 1}`} keluarTestId={`perjalanan-keluarkan-${m?.urut}`} /></li>); })}</ul>}
           {ekspedisi && p.status !== "batal" && <LangkahEkspedisi diserahkan={p.berangkat_pada} surat={suratKurir} testId="perjalanan-langkah" />}
           <p className="text-fs-13 text-kn-text" data-testid="perjalanan-gudang">{[p.gudang_asal && `Dimuat di ${p.gudang_asal}`, isiPengiriman(p), ekspedisi && penyerah && `Diserahkan ${penyerah}`].filter(Boolean).join(". ")}</p>
           {disusun && p.peringatan_gerbang && <p className="notice-bar warning" data-testid="perjalanan-peringatan-gerbang"><span>{p.peringatan_gerbang}</span></p>}

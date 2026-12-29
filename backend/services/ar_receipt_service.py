@@ -1056,6 +1056,8 @@ async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, An
     if use_deposit_amount > EPS and await _cds.sudah_langkah(customer_id, f"{receipt_id}:pakai"):
         await _adjust_deposit(customer_id, use_deposit_amount, entity_id, sekali=f"{receipt_id}:kembali")
     if r:   # G7-T — dihapus PALING AKHIR: selama barisnya ada, pembatalan yang terputus masih bisa diulang
+        from services import doc_refs_service as _refs
+        await _refs.safe_unlink_all("ar_receipt", receipt_id)   # INV-REF-04 — pesanannya sudah ditautkan ke kwitansi ini
         await db.ar_receipts.delete_one({"id": receipt_id, "effects_done": False})
 
 

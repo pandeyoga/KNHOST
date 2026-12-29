@@ -147,7 +147,7 @@ async def layer2_db_invariants(db):
     bals = await db.inventory_balances.find({}, {"_id": 0}).to_list(5000)
     cons_viol, neg_viol = [], []
     PHYS = ["available_qty", "reserved_qty", "committed_qty", "picked_qty",
-            "packed_qty", "quarantine_qty", "blocked_qty", "damaged_qty"]
+            "packed_qty", "hold_qty", "wip_qty", "quarantine_qty", "blocked_qty", "damaged_qty"]   # = `roll_service.PHYSICAL_STATUS_TO_BUCKET`
     for b in bals:
         oh = float(b.get("on_hand_qty", 0))
         phys_sum = sum(float(b.get(k, 0) or 0) for k in PHYS)
@@ -591,6 +591,8 @@ async def layer_roll_invariants(db):
     for r in rolls:
         key = (r.get("product_id"), r.get("warehouse_id"), r.get("owner_entity_id"))
         length = float(r.get("length_remaining", 0) or 0)
+        if r.get("status") == "available" and (r.get("active_movement") or {}).get("id"):
+            continue   # sedang diklaim perpindahan: fisik ada, masuk `hold_qty`, tidak tersedia dijual (`roll_service.rebuild_balance`)
         if r.get("status") == "available":
             # WM-02 — panjang yang dipesan (belum dipotong) di roll induk masuk bucket reservasinya
             for x in r.get("length_reservations") or []:
@@ -675,13 +677,15 @@ async def layer_roll_invariants(db):
         line("PASS", G, "order: has_mixed_lot ⟺ satu barang dipenuhi dari >1 lot — Sub-fase 1.7")
 
     # INV-PEG (Pegging/Earmark): roll yang di-pegging WAJIB berstatus 'available', atau 'blocked' selama ada yang menahannya (G3-C), atau sedang
-    # pindah gudang (PP-06: sisihannya tetap milik toko itu selama perjalanan).
+    # pindah gudang (PP-06: sisihannya tetap milik toko itu selama perjalanan), atau menunggu putusan hapus barang BS (penyetujunya diberi tahu
+    # untuk siapa barangnya disisihkan: `bs_penghapusan.disisihkan`).
     peg_viol = [r.get("roll_no", r.get("id")) for r in rolls
                 if r.get("earmarked_for") and r.get("status") not in ("available", "blocked")
+                and not (r.get("status") == "hold" and r.get("bs_hapus_id"))
                 and not (r.get("status") in ("reserved", "in_transit_transfer") and (r.get("reserved_ref") or {}).get("type") == "wh_transfer")]
     if peg_viol:
         results["fail"] += 1
-        line("FAIL", R, f"roll: {len(peg_viol)} roll di-pegging tapi bukan Tersedia, Ditahan, atau pindah gudang", str(peg_viol[:5]))
+        line("FAIL", R, f"roll: {len(peg_viol)} roll di-pegging tapi bukan Tersedia, Ditahan, pindah gudang, atau menunggu putusan hapus BS", str(peg_viol[:5]))
     else:
         results["pass"] += 1
         line("PASS", G, "roll: earmarked_for terisi ⟹ status 'available', 'blocked', atau pindah gudang (Pegging) — konsisten")
@@ -2165,9 +2169,11 @@ async def layer_scheduler_invariants(db):
     ganda = [p for p, c in parents_seen.items() if c > 1]
     if ganda:
         bad5.append(f"eskalasi ganda untuk induk: {ganda[:3]}")
-    # Induk bertanda escalation_level=1 wajib punya notifikasi eskalasi.
+    # Induk bertanda escalation_level=1 wajib punya notifikasi eskalasi. Salinan per orang dari sumber yang sama digabung ke satu eskalasi
+    # (`escalation_service._mark_escalated`): salinannya menunjuk eskalasi itu lewat `escalation_notif_id`, yang wajib masih ada.
+    hidup = {e.get("id") for e in escals}
     for n in notifs:
-        if int(n.get("escalation_level", 0) or 0) == 1 and n.get("id") not in parents_seen:
+        if int(n.get("escalation_level", 0) or 0) == 1 and n.get("id") not in parents_seen and n.get("escalation_notif_id") not in hidup:
             bad5.append(f"{n.get('id')}(ditandai tereskalasi tapi notifikasi eskalasi hilang)")
     if bad5:
         results["fail"] += 1

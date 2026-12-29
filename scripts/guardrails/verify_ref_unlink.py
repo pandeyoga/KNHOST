@@ -39,6 +39,8 @@ S2. Nama koleksi wajib bisa DIPASTIKAN secara statik (literal, atau konstanta
     modul — termasuk lintas-modul seperti `db[cs.COLL]`). Yang tidak bisa
     dipastikan harus terdaftar eksplisit di `DYNAMIC_OK` beserta alasannya,
     supaya "tidak bisa dibaca mesin" tidak menjadi tempat sembunyi.
+    Nama dari perulangan atas daftar tetap (`for name in (SHIP, COLL)`, `for name, rows in ((SHIP, a), (COLL, b))`)
+    bisa dipastikan: SEMUA anggotanya diperiksa.
 S3. `doc_refs_service` sendiri WAJIB menyediakan `unlink_all` **dan**
     `safe_unlink_all` — penjaga yang menuntut pemakaian fungsi yang tidak ada
     hanya akan membuat orang mematikan penjaganya.
@@ -63,14 +65,14 @@ ROOT = Path(__file__).resolve().parents[2]
 BE = ROOT / "backend"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import B, C, G, R, X, Y, Guard  # noqa: E402
+from _common import B, C, G, R, X, Y, Guard, tanpa_basis_data  # noqa: E402
 
 #: Token yang membuktikan sapuan tautan dilakukan.
 UNLINK_TOKENS = ("unlink_all", "safe_unlink_all")
 
 #: Berkas yang BUKAN kode produksi (uji/seed/skrip sekali pakai).
 SKIP_PARTS = ("__pycache__", "/tests/", "test_", "backend_test", "_smoke", "seed_",
-              "_fase_t_snapshot", "/scripts/")
+              "_fase_t_snapshot", "/scripts/", "tests_mem/")
 
 #: Koleksi yang namanya tidak bisa dipastikan statik — WAJIB berikut alasannya.
 #: Bukan pembebasan buta: tiap baris menyatakan kenapa koleksinya mustahil ber-refs.
@@ -164,6 +166,26 @@ def _resolve_collection(node: ast.AST, consts: Dict[str, str],
     return "", ""  # bukan operasi pada `db` sama sekali
 
 
+def _dari_perulangan(nama: str, induk: List[ast.AST], consts: Dict[str, str]) -> Optional[List[str]]:
+    """Semua koleksi yang mungkin untuk `nama` yang diisi `for … in (<daftar tetap>)`; None = tidak bisa dipastikan. `induk` = dari yang terdekat:
+    perulangan terdekat yang mengisi nama itu yang berlaku."""
+    def nilai(x: ast.AST) -> Optional[str]:
+        return x.value if isinstance(x, ast.Constant) and isinstance(x.value, str) else consts.get(x.id) if isinstance(x, ast.Name) else None
+    for f in induk:
+        if not isinstance(f, (ast.For, ast.AsyncFor)):
+            continue
+        urut = [t.id if isinstance(t, ast.Name) else "" for t in (f.target.elts if isinstance(f.target, ast.Tuple) else [f.target])]
+        if nama not in urut:
+            continue
+        if not isinstance(f.iter, (ast.Tuple, ast.List)) or not f.iter.elts:
+            return None
+        k = urut.index(nama)
+        isi = [nilai(e) if not isinstance(f.target, ast.Tuple) else nilai(e.elts[k]) if isinstance(e, (ast.Tuple, ast.List)) and len(e.elts) > k else None
+               for e in f.iter.elts]
+        return isi if all(isi) else None   # type: ignore[return-value]
+    return None
+
+
 def _has_unlink(fn: ast.AST) -> bool:
     for n in ast.walk(fn):
         if isinstance(n, ast.Call):
@@ -190,13 +212,15 @@ def scan_source(label: str, src: str, ref_colls: Set[str],
         for child in ast.iter_child_nodes(node):
             parent[id(child)] = node
 
-    def enclosing_functions(node: ast.AST) -> List[ast.AST]:
+    def induk(node: ast.AST) -> List[ast.AST]:
         out, cur = [], parent.get(id(node))
         while cur is not None:
-            if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                out.append(cur)
+            out.append(cur)
             cur = parent.get(id(cur))
         return out
+
+    def enclosing_functions(node: ast.AST) -> List[ast.AST]:
+        return [x for x in induk(node) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))]
 
     bad: List[str] = []
     for node in ast.walk(tree):
@@ -206,6 +230,10 @@ def scan_source(label: str, src: str, ref_colls: Set[str],
         coll, txt = _resolve_collection(node.func.value, consts, aliases)
         if coll == "":
             continue                      # bukan `db.*`
+        if coll is None and isinstance(node.func.value, ast.Subscript) and isinstance(node.func.value.slice, ast.Name):
+            mungkin = _dari_perulangan(node.func.value.slice.id, induk(node), consts)
+            if mungkin:   # satu saja ber-refs = diperlakukan sebagai yang itu
+                coll = next((c for c in mungkin if c in ref_colls), mungkin[0])
         if coll is None:
             if label in DYNAMIC_OK:
                 continue
@@ -231,6 +259,7 @@ def scan_source(label: str, src: str, ref_colls: Set[str],
 
 def _ref_collections() -> Set[str]:
     sys.path.insert(0, str(BE))
+    tanpa_basis_data()
     from services import doc_refs_service as refs  # noqa: PLC0415
     return {m["collection"] for m in refs.DOC_TYPES.values()}
 
@@ -299,6 +328,21 @@ _CASES: List[Tuple[str, str, bool]] = [
     ("kata 'unlink_all' hanya di KOMENTAR tidak menolong",
      "from db import db\nasync def f(i):\n    # TODO: unlink_all nanti\n"
      "    await db.shipments.delete_one({'id': i})\n",
+     True),
+    ("perulangan atas daftar tetap: salah satunya ber-refs",
+     "from db import db\nA, B = 'x', 'y'\nSHIP = 'fakta_kirim'\nRB = 'purchase_returns'\n"
+     "async def f(i):\n    for name, isi in ((SHIP, 1), (RB, 2)):\n        await db[name].delete_many({'id': i})\n",
+     True),
+    ("perulangan atas daftar tetap: tidak ada yang ber-refs",
+     "from db import db\nSHIP, = ('x',)\nCOLL = 'fakta_uang'\nKIRIM = 'fakta_kirim'\n"
+     "async def f(i):\n    for name in (KIRIM, COLL):\n        await db[name].delete_many({'id': i})\n",
+     False),
+    ("perulangan atas daftar yang tidak diketahui tetap pelanggaran",
+     "from db import db\nasync def f(i, daftar):\n    for name in daftar:\n        await db[name].delete_many({'id': i})\n",
+     True),
+    ("perulangan terdekat yang berlaku, bukan yang di luarnya",
+     "from db import db\nK = 'fakta_kirim'\nasync def f(i, daftar):\n    for name in (K,):\n        for name in daftar:\n"
+     "            await db[name].delete_many({'id': i})\n",
      True),
 ]
 

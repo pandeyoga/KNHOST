@@ -20,7 +20,6 @@ from services.cash_flow_service import CASH_CODES
 
 EPS = 0.005
 DEAD_SO = {"cancelled", "draft", "rejected", "expired"}
-NON_AR_METHODS = {"tunai", "cash"}
 
 BUCKETS = [
     ("overdue", "Lewat jatuh tempo", -10**9, -1),
@@ -63,7 +62,7 @@ async def cashflow_forecast(scope: Optional[Dict[str, Any]] = None,
     ar_items: List[Dict[str, Any]] = []
     ap_items: List[Dict[str, Any]] = []
 
-    # ── INFLOW (AR) ── G3 D4-FIN-02 — basis AR & termin = AR kanonis: metode tunai dikecualikan, termin dari snapshot SO
+    # ── INFLOW (AR) ── G3 D4-FIN-02 — basis AR & termin = AR kanonis: pesanan tunai hanya yang sudah dikirim, termin dari snapshot SO
     # (payment_term_days) dulu, termin 0 tetap 0. PK-41 — per baris tagihan (surat jalan) posisi hari ini.
     soq: Dict[str, Any] = {**(scope or {}), "status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": {"$ne": "paid"}}
     orders = [o async for o in db.sales_orders.find(soq, {"_id": 0})]
@@ -88,7 +87,7 @@ async def cashflow_forecast(scope: Optional[Dict[str, Any]] = None,
             buckets[bk]["inflow"] = round(buckets[bk]["inflow"] + ln["sisa"], 2)
             ar_items.append({"number": o.get("number"), "party": o.get("customer_name", ""),
                              "ref_number": ln["ref_number"], "amount": ln["sisa"], "due_date": due,
-                             "days_to_due": days, "bucket": bk, "due_basis": basis})
+                             "days_to_due": days, "bucket": bk, "due_basis": basis, **({"tunai": True} if ln.get("tunai") else {})})
 
     # ── OUTFLOW (AP) ──
     for x in await open_payables(scope or {}):   # PP-22 — satu daftar hutang, termasuk biaya masuk; yang dijadwalkan kontrabon di minggu bayarnya

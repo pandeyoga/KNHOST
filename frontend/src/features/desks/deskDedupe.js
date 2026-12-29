@@ -10,10 +10,15 @@ const nilai = (r) => Number(r?.value) || 0;
  * Meja Keuangan: pesanan lewat jatuh tempo ada di "Uang masuk" dan "Piutang lewat jatuh tempo" — tampilkan hanya di
  * Piutang; baris Piutang itu mendapat aksi tambahan "Terima pembayaran" (baris uang masuknya) di pop-up.
  * Dipanggil SETELAH penyaringan izin: tanpa salah satu kartu, tidak ada yang berubah. Masukan tidak diubah.
+ * Pesanan tunai (`tunai_belum_dicatat`) tetap di KEDUA kartu dan saling menyebut: uangnya mungkin sudah diterima di kasir dan tinggal dicatat, mungkin
+ * juga memang harus ditagih. Selama masih dalam jedanya server hanya mengirimnya di "Uang masuk".
  * F1 — baris mutasi bank (`ref_type` `bank_statement_line`, antrean `mutasi_berkode`) membawa `order_id` pesanan kode
  * bayarnya, tetapi BUKAN baris "Terima pembayaran" pelanggan: tidak ikut dipindah ke Piutang.
  */
 const ikutDedupe = (r) => r?.ref_type !== "bank_statement_line";
+const JUGA_PIUTANG = "juga di Piutang lewat jatuh tempo", JUGA_MASUK = "juga di Uang masuk, catat dulu bila uangnya sudah diterima";
+/** `_ket` = tulisan di baris kartunya; `subtitle` = di rinciannya. */
+const sebut = (r, teks) => ({ ...r, _ket: `Tunai, ${teks}`, subtitle: [r.subtitle, teks].filter(Boolean).join(" · ") });
 export function dedupeFinanceGroups(groups) {
   const list = Array.isArray(groups) ? groups : [];
   const piutang = list.find((g) => g.id === "piutang_lewat_tempo");
@@ -27,7 +32,9 @@ export function dedupeFinanceGroups(groups) {
   }
   if (kembar.size === 0) return list;
 
-  const sisa = (masuk.rows || []).filter((r) => !(ikutDedupe(r) && r.order_id && idPiutang.has(r.order_id)));
+  const keduanya = (r) => ikutDedupe(r) && r.order_id && idPiutang.has(r.order_id);
+  const sisa = (masuk.rows || []).filter((r) => !keduanya(r) || r.tunai_belum_dicatat)
+    .map((r) => (keduanya(r) ? sebut(r, JUGA_PIUTANG) : r));
   const terhapus = (masuk.rows || []).length - sisa.length;
   const masukBaru = {
     ...masuk, rows: sisa, shown: sisa.length,
@@ -39,7 +46,9 @@ export function dedupeFinanceGroups(groups) {
     ...piutang,
     rows: (piutang.rows || []).map((r) => {
       const pasangan = kembar.get(r.order_id || r.ref_id);
-      return pasangan ? { ...r, _moreActions: [...(r._moreActions || []), { label: "Terima pembayaran", row: pasangan }] } : r;
+      if (!pasangan) return r;
+      const baris = pasangan.tunai_belum_dicatat ? sebut(r, JUGA_MASUK) : r;
+      return { ...baris, _moreActions: [...(r._moreActions || []), { label: "Terima pembayaran", row: pasangan }] };
     }),
   };
   return list

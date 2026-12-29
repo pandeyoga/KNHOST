@@ -65,9 +65,11 @@ AKUN = {
 EXPECT = {
     # Fase 4 · R5 — SO mati (batal/kedaluwarsa/ditolak/void/selesai) dengan entri `pending_approvals` basi
     # tidak menunggu siapa pun (data acuan: KANDA/SO-00001, KSC/SOS-00003, KSC/SOS-00013).
+    # 24 Des — pesanan yang permintaan harganya sudah DITOLAK dan tidak ada lagi yang menunggu = giliran sales, bukan pemutus.
     "sales_order": ("sales_orders", {"status": {"$nin": ["cancelled", "expired", "rejected", "void", "done"]},
-                                     "$or": [{"status": "waiting_approval"},
-                                             {"pending_approvals.status": "pending"}]}),
+                                     "$or": [{"pending_approvals.status": "pending"},
+                                             {"status": "waiting_approval",
+                                              "pending_approvals": {"$not": {"$elemMatch": {"status": "rejected"}}}}]}),
     # 25 Nov (gate pohon akhir Meja gelombang 1) — antrean persetujuan batal/tutup sisa pesanan: permintaan yang
     # diajukan (`so_cancel_service.submit`) dan belum diputus. Ditulis ulang, bukan dibaca dari QUEUES.
     "so_cancel": ("sales_orders", {"cancel_request.status": "pending"}),

@@ -12,6 +12,7 @@ Diadaptasi dari metodologi 'Guardrail v2' proyek Rahaza Travel
 `require_permission` / `require_role` / `current_user` / `entity_ctx` /
 `assert_entity_access` + registry `entity_scope.SCOPED_COLLECTIONS`.
 """
+import os
 import re
 from pathlib import Path
 
@@ -20,6 +21,14 @@ BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
 
 G = "\033[92m"; R = "\033[91m"; Y = "\033[93m"; C = "\033[96m"; B = "\033[1m"; X = "\033[0m"
+
+
+def tanpa_basis_data() -> None:
+    """Dipanggil penjaga STATIK sebelum memuat modul backend (registry pengaturan, jenis dokumen). `backend/db.py` menuntut `MONGO_URL` dan `DB_NAME`
+    saat dimuat, jadi di mesin tanpa MongoDB (termasuk `gate.sh --quick`) penjaganya dulu runtuh dan pelanggarannya tidak terlihat. Alamatnya sengaja
+    tidak ada: penjaga ini tidak membaca data. JANGAN dipakai penjaga yang membaca atau menulis basis data."""
+    os.environ.setdefault("MONGO_URL", "mongodb://127.0.0.1:1")
+    os.environ.setdefault("DB_NAME", "tidak_dipakai")
 
 
 class Guard:

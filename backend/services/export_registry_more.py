@@ -5,7 +5,7 @@ from services import retur_tanpa_harga
 from services.ar_aging_service import IZIN_BACA as IZIN_UMUR_PIUTANG
 from services.credit_note_service import SUMBER_RETUR
 from services.definisi_penjualan import NILAI_BARIS, NILAI_PESANAN, RASIO_BARIS, saring_pesanan
-from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, PRODUCT_JOIN, WAREHOUSE_JOIN
+from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, J, PRODUCT_JOIN, WAREHOUSE_JOIN
 
 _T = {"s": "string", "n": "number", "m": "money", "d": "date", "t": "datetime", "b": "bool"}
 
@@ -462,7 +462,8 @@ MORE += [
       "|delivered_at:Terkirim:t|entity_id:ID badan usaha",
       "created_at:Tanggal dibuat:t|delivered_at:Tanggal terkirim:t", location_clause="delivery",
       search_fields=["number", "order_number", "customer_name", "tracking_no", "courier_name", "vehicle_plate",
-                     "driver_name", "shipment_nos"]),   # = logistics_service.list_deliveries `q`
+                     "driver_name", "shipment_nos"], search_trip_paths=["perjalanan_id"],   # = logistics_service.history `q`
+      joins=[ENTITY_JOIN(), J("perjalanan", "Pengiriman", "perjalanan_kirim", "perjalanan_id", [C("number", "No. pengiriman")])]),
     S("po_variance_tasks", "Tugas Selisih Penerimaan PO", "Pembelian", "po_variance_tasks", ("purchase_order", "view"),
       "po_number:No. PO|supplier_name:Supplier|product_name:Produk|ordered_qty:Dipesan|received_qty:Diterima|short_qty:Kurang|"
       "unit:Satuan|status:Status|assignee_name:Penanggung jawab|entity_id:ID badan usaha"),

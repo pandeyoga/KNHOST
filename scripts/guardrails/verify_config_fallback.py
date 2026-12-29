@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import ROOT, G, R, X, Guard  # noqa: E402
+from _common import ROOT, G, R, X, Guard, tanpa_basis_data  # noqa: E402
 
 ALLOW_FILE = Path(__file__).resolve().parent / "config_fallback_allow.json"
 MODE_BAWAAN, MODE_ENTITY = "bawaan", "entity"
@@ -49,6 +49,7 @@ def load_registry(root: Path) -> List[Dict[str, Any]]:
     backend = str(root / "backend")
     if backend not in sys.path:
         sys.path.insert(0, backend)
+    tanpa_basis_data()
     import config_registry as reg  # noqa: WPS433 — memuat seluruh katalog
     return [copy.deepcopy(e) for e in reg.all_entries()]
 

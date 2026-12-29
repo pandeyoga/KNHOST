@@ -55,3 +55,39 @@ async def test_tugas_yang_pindah_ke_transit_bukan_dibatalkan(so):
     label = {r["doc_id"]: r.get("status_label", "") for r in rows if r["doc_type"] == "picking_task"}
     assert label == {f"asal_{t}": "Dibawa ke Transit", f"batal_{t}": ""}
     assert [r["doc_number"] for r in rows if r["doc_type"] == "shipment"] == [f"SJ-{t}"]
+
+
+async def test_nominal_jadwal_disamarkan_tanpa_menghapus_isiannya(klien, db, so, kepala_admin, akun, sesi):
+    """Akun tanpa akses harga jual tetap tahu tagihannya ada dan kapan jatuh temponya; angkanya tertutup, juga di rencana buatan orang."""
+    from nominal_registry import MASK
+    from tests_mem.test_G3C_FX_M5_sapuan_semua_get import _peran_tanpa_harga
+    u = await akun(await _peran_tanpa_harga(klien, kepala_admin, f"AS tanpa harga {so['t']}"), entitas=(KSC,))
+    h = {**await sesi(u, entitas=KSC), "X-Entity-Id": KSC}
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"sales_id": u["id"], "created_by_id": u["id"]}})
+
+    async def buka():
+        r = await klien.get(f"/api/payment-plans/by-doc/sales_order/{so['id']}", headers=h)
+        assert r.status_code == 200, r.text
+        return r.json()
+    x, = (await buka())["tagihan"]
+    assert (x["label"], x["due_date"], x["amount"], x["paid_amount"], x["outstanding"]) == (f"Surat jalan SJ-{so['t']}", "2027-01-28", MASK, MASK, MASK)
+    rencana = f"pp_orang_{so['t']}"
+    await db.payment_plans.update_one({"id": f"pp_{so['t']}"}, {"$set": {"status": "void"}})
+    await db.payment_plans.insert_one({"id": rencana, "number": "RPB-1", "doc_type": "sales_order", "doc_id": so["id"], "entity_id": KSC, "origin": "manual", "status": "active", "mode": "milestone",
+                                       "total_amount": 900000, "paid_total": 0, "created_at": now_iso(),
+                                       "lines": [{"seq": 1, "label": "Lunas akhir bulan", "amount": 900000, "paid_amount": 0, "due_date": "2027-01-31", "status": "open"}]})
+    d = await buka()
+    assert "900000" not in str(d) and d["plan"]["total_amount"] == d["plan"]["lines"][0]["amount"] == d["next_due"]["amount"] == MASK
+    assert d["plan"]["lines"][0]["due_date"] == "2027-01-31" and d["plan"]["lines"][0]["label"] == "Lunas akhir bulan"
+
+
+def test_jumlah_barang_di_posisi_pesanan_tidak_ikut_tertutup():
+    """`posisi` hanya memuat jumlah barang: penyamar harga tidak menutupnya di jalur mana pun yang membawanya."""
+    from nominal_registry import FLAG
+    from services import nominal
+    from tests_mem.test_C6_posisi_kirim import _hitung, _sj, _so
+    barang = {"product_id": "p", "product_name": "Katun", "quantity": 300, "base_quantity": 300, "unit": "yard", "base_unit": "yard"}
+    x = {"posisi": _hitung(_so(items=[barang]), sj=[_sj("s1", [("r1", 50)])])}
+    for jenis in ("dokumen_penjualan", "kartu_pesanan"):
+        assert {k: v for k, v in nominal.samarkan(x, jenis, frozenset({"harga_jual", "piutang"})).items() if k != FLAG} == x, jenis
+    assert nominal.samarkan_gudang(x, "/api/logistics/shipments/s1") == x

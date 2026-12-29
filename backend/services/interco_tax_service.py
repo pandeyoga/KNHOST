@@ -376,6 +376,8 @@ async def _kembalikan(out_baru_id: str, replaces: Optional[Dict[str, Any]], out_
     kembalikan faktur asli dan faktur masukan lama ke keadaan aktifnya."""
     try:
         if out_baru_id:
+            from services import doc_refs_service as _refs
+            await _refs.safe_unlink_all("tax_invoice", out_baru_id)   # INV-REF-04 (tautannya dibuat sesudah pasangannya jadi)
             await db[COLL_OUT].delete_one({"id": out_baru_id})
         if replaces:
             await pintu_status.tulis(COLL_OUT, {"id": replaces["id"], "replaced_by_id": out_id},

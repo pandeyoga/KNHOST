@@ -208,10 +208,10 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
                 { key: "timestamp", header: "Waktu", render: (r) => fmtTime(r.timestamp) },
                 { key: "result", header: "Hasil", mobile: "badge", render: (r) => <StatusBadge tone={NADA_HASIL[r.result] || "info"} label={HASIL[r.result] || "Info"} /> },
                 { key: "roll_no", header: "Roll", mobile: "title", render: (r) => <b>{r.roll_no || "Tag tidak dikenal"}</b> },
-                { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 260 },
+                { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 170 },
                 { key: "dokumen", header: "Dokumen", wrap: true, mobileWrap: true, lebar: 190, render: (r) => barisDokumen(r.movement?.dokumen || r.movement?.number) },
-                { key: "device_name", header: "Gerbang" },
-                { key: "action", header: "Tindakan", wrap: true, mobileWrap: true, lebar: 260, render: (r) => (r.result === "red" && r.action ? <span className="text-kn-danger-text">{r.action}</span> : r.action || null) },
+                { key: "device_name", header: "Gerbang", lebar: 150, tetap: true },
+                { key: "action", header: "Tindakan", wrap: true, mobileWrap: true, lebar: 260, render: (r) => (r.action ? <span className={`block sm:min-w-[170px] ${r.result === "red" ? "text-kn-danger-text" : ""}`.trim()}>{r.action}</span> : null) },
               ]} />
           </section>
 

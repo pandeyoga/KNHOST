@@ -29,6 +29,9 @@ import useFocusDoc from "../../hooks/useFocusDoc";
 import { markReminded, TEKS_CO_SALES } from "./collectionMark";   // satu jalur tandai-diingatkan (juga Meja Keuangan & HP)
 import { PromiseFields, promiseError } from "./promiseUi";   // CR-T5 — janji bayar wajib bertanggal & bernominal
 
+/** Pesanan tunai yang masih dalam jedanya (`ar.jeda_ingat_tunai_hari`) belum waktunya diingatkan. */
+const perluDiingatkan = (r) => (r.overdue || r.due_soon) && !r.reminded && !r.dalam_jeda;
+
 /** Collection worklist + reminder (KN_17 §7 / owner 4b). */
 export default function CollectionWorklist({ currentUser, selectedEntity, focusDoc, onClearFocus }) {
   // FASE E-8 (E8.2) — mencatat UANG MASUK adalah wewenang peran `finance`. Dulu
@@ -88,7 +91,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
     .map((n) => ({ key: n, label: n })), [rows]);
   const view = useMemo(() => {
     const kata = q.trim().toLowerCase();
-    return rows.filter((r) => (mode !== "lewat" || r.overdue) && (mode !== "ingatkan" || ((r.overdue || r.due_soon) && !r.reminded))
+    return rows.filter((r) => (mode !== "lewat" || r.overdue) && (mode !== "ingatkan" || perluDiingatkan(r))
       && (!sales || r.sales_name === sales) && (!kata || `${r.customer_name} ${r.order_number}`.toLowerCase().includes(kata)));
   }, [rows, mode, q, sales]);
   const h = useHalaman(view);
@@ -97,7 +100,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
     // Putaran susulan tinjauan G3 (M36 d) — sisa per pesanan tersamar ("••••") → total "Rp ••••", bukan "Rp 0" dari NaN.
     outstanding: sumMoney(rows.map((r) => r.outstanding)),
     overdue: sumMoney(rows.filter((r) => r.overdue).map((r) => r.overdue_amount)),
-    needReminder: rows.filter((r) => (r.overdue || r.due_soon) && !r.reminded).length,
+    needReminder: rows.filter(perluDiingatkan).length,
   }), [rows]);
 
   return (
@@ -136,9 +139,10 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
           { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 215, render: (r) => (
             <CustomerCardLink id={r.customer_id} name={r.customer_name} perms={currentUser?.permissions}
               testId={`collection-card-${r.order_id}`} />) },
-          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => (
+          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => (<>
             <DocLink docType="sales_order" docId={r.order_id} number={r.order_number} entityId={r.entity_id}
-              perms={currentUser?.permissions} testId={`collection-order-${r.order_id}`} />) },
+              perms={currentUser?.permissions} testId={`collection-order-${r.order_id}`} />
+            {r.tunai && <span className="ml-1 text-fs-12 text-kn-text-2" data-testid={`collection-tunai-${r.order_id}`}>(tunai)</span>}</>) },
           { key: "sales_name", header: "Sales", priority: 2, lebar: 125 },
           { key: "due_date", header: "Jatuh tempo", priority: 1, render: (r) => fmtDate(r.due_date) },
           { key: "telat", header: "Umur", mobile: "badge", render: (r) => (r.overdue
@@ -148,7 +152,9 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
             render: (r) => <Angka v={r.outstanding} tebal /> },
           { key: "ingat", header: "Pengingat", priority: 3, render: (r) => (r.peran_tagih === "co_sales"
             ? <span className="text-kn-text-2" title={TEKS_CO_SALES} data-testid={`collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</span>
-            : r.reminded ? <span data-testid={`collection-reminded-${r.order_id}`}>Sudah</span> : "Belum") },
+            : r.reminded ? <span data-testid={`collection-reminded-${r.order_id}`}>Sudah</span>
+              : r.dalam_jeda ? <span className="text-kn-text-2" title="Pesanan tunai yang baru dikirim: uangnya mungkin sudah diterima di kasir, tinggal dicatat"
+                data-testid={`collection-jeda-${r.order_id}`}>Belum waktunya</span> : "Belum") },
         ]}
         actions={canTakeMoney || canFollowUp ? (r) => (
           <div className="flex flex-wrap justify-end gap-2 sm:flex-nowrap">
@@ -166,7 +172,8 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
           </div>
         ) : undefined}
         footer={view.length > 0 ? <PaginationBar {...h.bar} testId="collection-pager" label="tagihan" exportConfig={{ columns: [
-          { key: "customer_name", header: "Pelanggan" }, { key: "order_number", header: "Pesanan" }, { key: "sales_name", header: "Sales" },
+          { key: "customer_name", header: "Pelanggan" }, { key: "order_number", header: "Pesanan" }, { header: "Termin", get: (r) => (r.tunai ? "Tunai" : "Tempo") },
+          { key: "sales_name", header: "Sales" },
           { key: "due_date", header: "Jatuh tempo", type: "date" }, { header: "Telat (hari)", get: (r) => (r.overdue ? r.days_late : 0), type: "num" },
           { key: "outstanding", header: "Belum lunas", type: "num" }, { header: "Sudah diingatkan", get: (r) => (r.reminded ? "Ya" : "Belum") }],
         ...h.unduh, filename: "penagihan" }} /> : null} />

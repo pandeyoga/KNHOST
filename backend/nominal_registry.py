@@ -487,7 +487,7 @@ ANGKA_BUKAN_UANG: Dict[str, frozenset] = {
         "grn_with_issue", "not_arrived", "over_remaining", "rolls_mismatch", "short_lines", "changes", "items", "bills",
         "bills_count", "same_product_lines", "reversal_jes"}),
     "urutan, halaman, dan versi": frozenset({
-        "page", "page_size", "version", "level", "depth", "order", "line", "line_no", "grn_line_no", "pr_line_no", "source_pr_line_nos", "approval_level_current",
+        "page", "page_size", "version", "hitung_ke", "level", "depth", "order", "line", "line_no", "grn_line_no", "pr_line_no", "source_pr_line_nos", "approval_level_current",
         "approval_levels_total", "levels", "sort", "seq", "bytes", "attachments.size", "weekdays.value", "step_seq"}),
     "aturan isian": frozenset({"aksi_tahan.minimal"}),   # PP-06 — berapa huruf alasan menahan atau melepas roll
 }
@@ -645,6 +645,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # = objek ber-`kind` ini dibiarkan utuh. Selain itu seluruh respons dijalani (gagal-tertutup).
     "piutang_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True,
                         "teks": True},
+    # Rencana dan tagihan satu pesanan di rinciannya. Nota denda (`penalties`) tetap kelompok `piutang`, sama dengan kartu pelanggan.
+    "jadwal_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True, "teks": True,
+                       "di": frozenset({"plan", "tagihan", "next_due", "overdue"})},
     "meja_kredit": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True,
                     "teks": True, "kecuali": MEJA_KREDIT_ISIAN_PELANGGAN,
                     "baris_bebas_kind": MEJA_KREDIT_BARIS_PELANGGAN},
@@ -652,6 +655,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "capaian_sumber": {"kelompok": ("harga_jual",), "kunci": frozenset({"amount", "sum"}), "pola": True,
                        "teks": True},
     "kalimat_piutang_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset(), "pola": False, "teks": True},
+    # Tunai yang belum dibayar per toko: satu pesanan tunai saja sudah sama dengan nilai pesanannya, jadi ikut rantai pesanan.
+    "tunai_toko": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset({"tunai_belum_dibayar"}), "pola": False, "teks": False},
     "capaian_piutang": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset({"sisa_piutang", "lewat_tempo"}),
                         "pola": False, "teks": False},
     "aset_tetap": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_ASET_TETAP, "pola": True, "teks": True},
@@ -722,6 +727,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
+    (r"^/api/customers$", "tunai_toko"),
     # G5-A (Kartu Bagian 2) — rekening koran gabungan (rantai pesanan), posisi bersih kepala kartu (per pelanggan),
     # rekening koran & posisi bersih pemasok.
     (r"^/api/customers/[^/]+/statement/combined$", "rk_gabungan"),
@@ -732,6 +738,9 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/customers/[^/]+/payment-reports$", "kartu_piutang"),
     # Putaran susulan (M36 d) — angka PER PESANAN di rantai piutang (per pelanggan tetap `piutang`, lihat atas).
     (r"^/api/customers/[^/]+/(statement|reminder-text|billing-schedule)$", "piutang_pesanan"),
+    (r"^/api/payment-plans/by-doc/", "jadwal_pesanan"),                          # panel jadwal di rincian pesanan
+    # Daftar, rincian, dan jawaban ubah/batal rencana. `preview` tidak: yang menyusun jadwal bekerja dengan angkanya; `accrue` = nota denda.
+    (r"^/api/payment-plans(?!/(preview|meta|[^/]+/accrue)$)(/|$)", "piutang_pesanan"),
     (r"^/api/collection-(worklist|reminders)$", "piutang_pesanan"),              # baris = satu pesanan
     (r"^/api/credit-desk$", "meja_kredit"),                                      # `lines[]` + baris per pesanan
     (r"^/api/customers/[^/]+/credit-status$", "kalimat_piutang_pesanan"),        # "… senilai Rp …"

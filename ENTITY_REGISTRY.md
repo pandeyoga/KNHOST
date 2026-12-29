@@ -3355,16 +3355,16 @@ Pengaturan: `finance.potong_uang_muka_pemasok` (bawaan ya; per PT) · `kontrol.u
   ("2") / `.batas_nominal` · F8 `kas.batas_biaya_tanpa_tagihan` (kas keluar manual berakun beban di PT bertagihan biaya).
 ```
 
-rekening_terakhir  [PP-14] (id `<suppliers|hr_employees>:<id dokumen>`; SHARED; uq_id)
+`rekening_terakhir`  [PP-14] (id `<suppliers|hr_employees>:<id dokumen>`; SHARED; uq_id)
   bank · nomor · pemilik · at: rekening yang terakhir berlaku, ditulis sebelum rekeningnya berubah (`rekening_diganti.tanda`), pembanding saat
   rekeningnya diisi lagi. Nomornya utuh, jadi koleksi ini TIDAK dibuka lewat layar, unduhan, atau laporan.
 
-uang_keluar_hari  [PP-14] (id `<aksi>|<PT>|<pemasok>|<tanggal>`; SCOPED; uq_id · (pihak, tanggal))
+`uang_keluar_hari`  [PP-14] (id `<aksi>|<PT>|<pemasok>|<tanggal>`; SCOPED; uq_id · (pihak, tanggal))
   Jumlah nilai dokumen ke satu pemasok hari itu, hanya ditulis bila `kontrol.batas_dihitung = pemasok_hari`. aksi · entity_id · pihak · tanggal ·
   butir{} {kunci, nominal, oleh, at, rujukan, batal}: satu butir per dokumen atau niat bayar, ditulis sebelum uangnya keluar dalam satu tulisan. Butir yang
   dokumennya batal langsung tidak dihitung; yang prosesnya mati dibuang sesudah 2 menit. Tidak pernah dibaca laporan.
 
-nota_debit_pemakaian  [PP-13] (id tetap per niat bayar `ndp_<hash niat>`; SCOPED; uq_id · (sumber.id, status) · dokumen_id)
+`nota_debit_pemakaian`  [PP-13] (id tetap per niat bayar `ndp_<hash niat>`; SCOPED; uq_id · (sumber.id, status) · dokumen_id)
   Nota debit retur beli yang memotong tagihan saat dibayar LANGSUNG. entity_id · supplier_id · dokumen_id · dokumen_nomor · nominal ·
   sumber[] {id retur, nomor, nominal} · tanggal · status dipesan → diterapkan | batal · payment_intent_id · alasan. Tanpa jurnal: returnya sudah
   mendebit hutang. Potongan lewat kontrabon tetap di `contra_bons.deductions`; keduanya hanya dibaca bersama lewat

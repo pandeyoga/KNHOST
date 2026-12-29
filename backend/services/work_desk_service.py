@@ -433,14 +433,14 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     tagih = await collection_reminders(actor, days_ahead=await jendela_tagih(),
                                        entity_id=entity_ids[0] if len(entity_ids) == 1 else None,
                                        entity_ids=entity_ids)
-    tagih = await _tanpa_sisa_pembulatan(tagih)
+    tagih = [r for r in await _tanpa_sisa_pembulatan(tagih) if not r.get("dalam_jeda")]
     queues.append(_queue(
         "jatuh_tempo", "Jatuh tempo & pengingat",
         "Tagihan lewat/nyaris jatuh tempo. Pencatatan uangnya di Meja Keuangan.",
         [_row(ref_type="sales_order", ref_id=r["order_id"], number=r["order_number"],
               title=r.get("customer_name", "—"),
-              subtitle=(f"lewat {r['days_late']} hari" if r.get("overdue")
-                        else f"jatuh tempo {abs(r['days_late'])} hari lagi"),
+              subtitle=("tunai · " if r.get("tunai") else "") + (f"lewat {r['days_late']} hari" if r.get("overdue")
+                                                                 else f"jatuh tempo {abs(r['days_late'])} hari lagi"),
               value=r.get("outstanding") or 0,
               age_days=max(0, int(r.get("days_late") or 0)),
               at=(r.get("due_date") or "") if r.get("overdue") else "",
@@ -725,8 +725,11 @@ async def _keu_uang_masuk(actor: Dict[str, Any], scope: Dict[str, Any], entity_i
     tagih = await collection_reminders(actor, days_ahead=await jendela_tagih(),
                                        entity_id=entity_ids[0] if len(entity_ids) == 1 else None,
                                        entity_ids=entity_ids)
-    # Cek UI UAT v3 (S3) — pesanan TUNAI dianggap lunas di kasir sehingga tidak masuk daftar tagih; pesanan tunai
-    # yang sudah dikirim/diambil tetapi belum dibayar dulu tidak terlihat Finance sama sekali.
+    # Cek UI UAT v3 (S3) — pesanan TUNAI yang sudah dikirim ikut daftar tagih sebesar jurnalnya; di meja ini tetap ditandai "tinggal dicatat"
+    # karena uangnya sering sudah diterima di kasir. Di bawah: yang barangnya keluar tetapi jurnalnya belum terbit.
+    for r in tagih:
+        if r.get("tunai"):
+            r["cash_unrecorded"] = True
     from services.customer_service import NON_AR_METHODS, order_payment_method, _order_grand_total, _order_paid
     _seen = {r["order_id"] for r in tagih}
     # G2-C2 — pintu meja kini salah satu izin antrean (M43 b): pemegang izin kwitansi bercakupan "milik sendiri"
@@ -758,8 +761,8 @@ async def _keu_uang_masuk(actor: Dict[str, Any], scope: Dict[str, Any], entity_i
               value=r.get("outstanding") or 0,
               age_days=max(0, int(r.get("days_late") or 0)),
               at=(r.get("due_date") or "") if r.get("overdue") else "",
-              age_kind="overdue" if r.get("overdue") else "wait",
-              badge="lewat" if r.get("overdue") else "segera",
+              age_kind="overdue" if r.get("overdue") and not r.get("dalam_jeda") else "wait",
+              badge="lewat" if r.get("overdue") and not r.get("dalam_jeda") else "segera",
               action="Catat kwitansi", action_kind="receipt",
               extra={"order_id": r["order_id"], "row_key": r["order_id"],
                      # G7-L4 — tunai yang barangnya sudah keluar = sudah dibayar, tinggal dicatat (kartu "Uang masuk").
@@ -959,19 +962,20 @@ async def _keu_selisih_denda(scope: Dict[str, Any], entity_ids: List[str]) -> Li
 
 def _keu_jatuh_tempo(tagih: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     queues: List[Dict[str, Any]] = []
-    lewat = [r for r in tagih if r.get("overdue")]
+    # pesanan tunai yang masih dalam jedanya cukup di "Uang masuk"; sesudahnya di kedua kartu, saling menyebut (`deskDedupe.js`)
+    lewat = [r for r in tagih if r.get("overdue") and not r.get("dalam_jeda")]
     queues.append(_queue(
         "jatuh_tempo", "Jatuh tempo (sudah lewat)",
         "Tagihan yang sudah melewati tanggal jatuh tempo.",
         [_row(ref_type="sales_order", ref_id=r["order_id"], number=r["order_number"],
               title=r.get("customer_name", "—"),
-              subtitle=f"lewat {r['days_late']} hari · sales {r.get('sales_name') or '—'}",
+              subtitle=f"{'tunai · ' if r.get('tunai') else ''}lewat {r['days_late']} hari · sales {r.get('sales_name') or '—'}",
               value=r.get("outstanding") or 0, age_days=int(r.get("days_late") or 0),
               at=r.get("due_date") or "", age_kind="overdue",
               badge="sudah diingatkan" if r.get("reminded") else "lewat", action="Tagih", action_kind="open",
               # Meja gelombang 2 (Task 7) — `reminded` = ada tindak lanjut "diingatkan" dalam masa tenang tagih
               # (`ar.followup_cooldown_days`, G2-D); meja tidak menawarkan catat ulang.
-              extra={"customer_id": r.get("customer_id", ""), "order_id": r.get("order_id"),
+              extra={"customer_id": r.get("customer_id", ""), "order_id": r.get("order_id"), **({"tunai": True} if r.get("tunai") else {}),
                      "reminded": bool(r.get("reminded"))}, entity_id=r.get("entity_id", "")) for r in lewat],
         action_label="Tagih", owner="finance"))
     return queues

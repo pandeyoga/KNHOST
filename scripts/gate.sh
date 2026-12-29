@@ -507,7 +507,7 @@ STATIK=(
   # gagal. Gejalanya muncul lewat residu POC E-7 (`audit_doc_refs --strict` MERAH
   # "Tautan menggantung: 2 temuan") — dan hanya pada gate BERIKUTNYA, karena audit
   # data berjalan SEBELUM POC. Penjaga statik ini menutup SUMBERNYA.
-  "guard:ref_unlink SELF-TEST (bukti-merah dua arah, 8 kasus)|python scripts/guardrails/verify_ref_unlink.py --self-test"
+  "guard:ref_unlink SELF-TEST (bukti-merah dua arah, 12 kasus)|python scripts/guardrails/verify_ref_unlink.py --self-test"
   "guard:ref_unlink (INV-REF-04, hapus dokumen wajib sapu tautan balik)|python scripts/guardrails/verify_ref_unlink.py"
   # FASE N — INV-NOTIF-02. Dua kelas cacat alamat notifikasi, keduanya SENYAP:
   #  (K1) peristiwa ber-PEMILIK JELAS disiarkan ke `recipient_role="all"` — terukur

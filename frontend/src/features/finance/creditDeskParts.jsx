@@ -162,7 +162,7 @@ export function RincianAntrean({ queue, row, ctx }) {
       {r.plan_void && <p className="notice-bar warning text-fs-13">{TEKS_JADWAL_DIGANTI}</p>}
       {queue === "jatuh_tempo" && (r.lines || []).length > 0 && (
         <ResponsiveTable testId={`credit-desk-lines-table-${r.id}`} rows={r.lines} rowKey={(ln) => `${ln.order_id}:${ln.line_id}`} columns={[
-          { key: "order_number", header: "Pesanan", mobile: "title" },
+          { key: "order_number", header: "Pesanan", mobile: "title", render: (ln) => `${ln.order_number}${ln.tunai ? " (tunai)" : ""}` },
           { key: "label", header: "Tagihan", mobile: "subtitle", render: (ln) => ln.label || "Tagihan" },
           { key: "due_date", header: "Jatuh tempo", render: (ln) => formatDate(ln.due_date) },
           { key: "outstanding", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (ln) => <Angka v={ln.outstanding} tebal /> },
