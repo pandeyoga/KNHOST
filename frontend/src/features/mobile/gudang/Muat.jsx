@@ -38,6 +38,7 @@ export default function Muat({ id, user, onTutup, onBerubah }) {
             <div className="flex items-start justify-between gap-2"><p className="kn-hp-title min-w-0 break-words">{p.armada || p.mode_label}</p><StatusBadge domain="perjalanan" status={p.status} label={p.status_label} testId="hp-muat-status" /></div>
             <Rinci isi={[["Berangkat", tanggal(p.tanggal)], ["Dimuat di", p.gudang_asal], ["Isi", isiPengiriman(p)], ["Catatan", p.catatan]]} />
           </div>
+          {disusun && p.peringatan_gerbang && <p className="notice-bar warning" data-testid="hp-muat-peringatan-gerbang">{p.peringatan_gerbang}</p>}
           <ErrorNotice message={l.galat} onDismiss={() => l.setGalat("")} testId="hp-muat-galat" />
           {l.ditahan.map((x) => { const y = p.muatan.find((z) => z.id === x.muatan_id); return (
             <div key={x.muatan_id} className="notice-bar danger space-y-2" data-testid={`hp-muat-ditahan-${x.muatan_id}`}><p><b>{x.order_number} ditahan.</b> {x.sebab}</p>{y && izin("manage") && <Button className="btn-touch w-full" onClick={() => l.keluarkan(y)}>Keluarkan dari pengiriman</Button>}</div>); })}

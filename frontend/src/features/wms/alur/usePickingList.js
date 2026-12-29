@@ -32,8 +32,9 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
   const segar = async () => { await muat.muat({ quiet: true }); await onBerubah?.(); };
   const belum = rolls.filter((r) => r.keadaan === "belum_diambil");
   const bisa = d?.aksi?.bawa?.roll_ids;      // yang boleh dibawa menurut server; gudang yang mengirim langsung menilainya di Siap dimuat
-  // Barang yang belum boleh diambil: menunggu keputusan Admin Gudang, atau baru disiapkan mendekati tanggal kirimnya.
-  const terkunci = new Set((d?.barang || []).filter((b) => b.terhenti || b.status === "scheduled").map((b) => b.task_id));
+  // Barang yang belum boleh diambil: menunggu keputusan Admin Gudang, sedang diminta toko diubah, atau baru disiapkan mendekati tanggal kirimnya.
+  const diubah = d?.tahan?.kode === "perubahan" ? d.tahan.barang || [] : [];
+  const terkunci = new Set((d?.barang || []).filter((b) => b.terhenti || b.status === "scheduled" || diubah.includes(b.product_name)).map((b) => b.task_id));
   const bisaAmbil = (r) => r.keadaan === "belum_diambil" && !r.potong && !terkunci.has(r.task_id) && !ditolakRoll(r);
   const siap = rolls.filter((r) => r.keadaan === "diambil" && (bisa ? bisa.includes(r.roll_id) : !ditolakRoll(r)));
   const pindai = usePindai({

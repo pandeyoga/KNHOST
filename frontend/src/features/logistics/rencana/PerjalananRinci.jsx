@@ -155,6 +155,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
           {l.ditahan.length > 0 && <ul className="grid gap-2" data-testid="perjalanan-ditahan">{l.ditahan.map((x) => { const m = p.muatan.find((y) => y.id === x.muatan_id); return (
             <li key={x.muatan_id} className="notice-bar danger flex-wrap"><span className="min-w-0 flex-1"><b>{x.order_number} ditahan.</b> {x.sebab}</span>{m && canManage && <Button kecil disabled={Boolean(l.sibuk)} onClick={() => l.keluarkan(m)} testId={`perjalanan-keluarkan-${m.urut}`}>Keluarkan dari pengiriman</Button>}</li>); })}</ul>}
           <p className="text-fs-13 text-kn-text" data-testid="perjalanan-gudang">{[p.gudang_asal && `Dimuat di ${p.gudang_asal}`, isiPengiriman(p)].filter(Boolean).join(". ")}</p>
+          {disusun && p.peringatan_gerbang && <p className="notice-bar warning" data-testid="perjalanan-peringatan-gerbang"><span>{p.peringatan_gerbang}</span></p>}
           {p.catatan && <p className="text-fs-13 text-kn-text">Catatan: {p.catatan}</p>}
           {ambil && disusun && <SerahDenganKode p={p} l={l} canUpdate={petugas} canManage={canManage} onSelesai={async (pesan) => { notifySuccess(pesan); await muat(); onChanged?.(); }} />}
           {ambil && disusun && l.sebab && <p className="text-fs-13 text-kn-warning-text" role="status" data-testid="perjalanan-sebab">{l.sebab}</p>}

@@ -101,6 +101,7 @@ export default function WarehouseProfileDrawer({ warehouse, sites = [], categori
             {jalur === "transit" && isian("Gedung Transit", <KNSelect data-testid="wh-profile-transit" value={transitId} onValueChange={setTransitId} placeholder="Pilih gedung Transit" className="field w-full"
               options={[{ value: "", label: "Yang di lokasi yang sama" }, ...transit.filter((t) => t.id !== warehouse.id).map((t) => ({ value: t.id, label: t.name }))]} />)}
             {jalur === "" && kini && <p className="text-fs-13 text-kn-text-2 sm:col-span-2" data-testid="wh-profile-jalur-kini">Sekarang {kini.cara === "transit" ? `lewat ${kini.transit_nama}` : "langsung dari gudang ini"}. {kini.sebab}.</p>}
+            {kini?.peringatan && jalur !== "transit" && <p className="notice-bar warning sm:col-span-2" data-testid="wh-profile-jalur-peringatan"><span>{kini.peringatan}</span></p>}
             {jalur === "langsung" && <p className="text-fs-13 text-kn-text-2 sm:col-span-2">Barang yang sudah diambil langsung tampil di Siap dimuat gudang ini.</p>}
           </>)}
         </section>
