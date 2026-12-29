@@ -13,8 +13,7 @@ pytestmark = pytest.mark.anyio
 
 @pytest.fixture(scope="module")
 async def d(db, akun, sesi, kepala_admin):
-    async with pa.pagar_gudang():
-        yield await pa.buat_dunia(db, akun, sesi, kepala_admin)
+    return await pa.buat_dunia(db, akun, sesi, kepala_admin)      # pengaturan pagar gudang dibiarkan bawaannya
 
 
 async def _dua_gudang(klien, db, d, nama, *, woven=(50, 51, 52), knit=(30, 31)):
@@ -50,6 +49,28 @@ async def test_satu_picking_list_per_gudang_dan_staf_hanya_melihat_miliknya(klie
     # roll woven dipindai di picking list knitting oleh staf knitting: ditolak dan disebut
     x = await klien.post(pa.alamat(d, "knitting", so, "/pindai"), headers=d["h"]["knitting"], json={"kode": (await rolls(db, a))[0]["roll_no"]})
     assert x.status_code == 409 and x.json()["detail"]["code"] == "BUKAN_ISINYA"
+
+
+async def test_akun_tanpa_gudang_tugas_dan_penugasan_per_lokasi(klien, db, d, akun, sesi):
+    """W5 — yang punya gudang tugas selalu dipagari. Yang belum punya tetap bekerja sampai `wms.location_scope_enforced` dinyalakan."""
+    so, _a, _b = await _dua_gudang(klien, db, d, "Tanpa Tugas")
+    baru = await akun("warehouse", entitas=("ent_ksc", "ent_kanda"))
+    d["h"]["baru"] = await sesi(baru)
+    await buka(klien, d, "woven", so, siapa="baru")
+    await buka(klien, d, "knitting", so, siapa="baru")
+    # ditugaskan ke lokasi tanpa menyebut gudang: semua gudang di lokasi itu, tetap terpisah per gudang
+    lokasi = (await db.warehouses.find_one({"id": d["w"]["woven"]}))["site_id"]
+    await db.users.update_one({"id": baru["id"]}, {"$set": {"location_site_ids": [lokasi]}})
+    g = (await klien.get("/api/picking-list", headers=d["h"]["baru"])).json()["gudang"]
+    assert [x["gudang"] for x in g] == ["Gudang Knitting", "Gudang Woven"]
+    a = await barang(db, d, "Di Soreang", "soreang")
+    lain = await pesan(klien, db, d, [(a, 100)])
+    await buka(klien, d, "soreang", lain, siapa="baru", status=403)
+    await db.users.update_one({"id": baru["id"]}, {"$set": {"location_site_ids": []}})
+    async with pa.pagar_gudang():
+        await buka(klien, d, "woven", so, siapa="baru", status=403)
+        await buka(klien, d, "woven", so)
+    await buka(klien, d, "woven", so, siapa="baru")
 
 
 async def test_contoh_pemilik_dua_gudang_ke_transit(klien, db, d):
@@ -169,3 +190,15 @@ async def test_pengaturan_jalur_kirim_dan_pintu_pindah_gudang(klien, db, d):
     assert r.status_code == 200 and r.json() == []
     r = await klien.delete(f"/api/transfers/{w['id']}", headers=d["adm"], params={"reason": "coba dari pintu lama"})
     assert r.status_code == 409 and "Picking list" in r.text
+
+
+async def test_laporan_akun_gudang_tanpa_tugas_tanpa_data_pribadi(db, d, akun):
+    import importlib.util
+    from pathlib import Path
+    spek = importlib.util.spec_from_file_location("lapor", Path(__file__).resolve().parents[2] / "scripts" / "lapor_akun_gudang_tanpa_tugas.py")
+    m = importlib.util.module_from_spec(spek)
+    spek.loader.exec_module(m)
+    u = await akun("warehouse")
+    h = await m.kumpulkan()
+    assert u["name"] in {x["nama"] for x in h["tanpa"]} and d["staf"]["woven"]["name"] not in {x["nama"] for x in h["tanpa"]} and h["punya"] >= 5
+    assert u["name"] in m.kalimat(h) and "@" not in m.kalimat(h) and u["id"] not in m.kalimat(h)

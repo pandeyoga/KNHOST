@@ -22,8 +22,7 @@ def _berkas_sementara(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 async def d(db, akun, sesi, kepala_admin):
-    async with pa.pagar_gudang():
-        yield await pa.buat_dunia(db, akun, sesi, kepala_admin)
+    return await pa.buat_dunia(db, akun, sesi, kepala_admin)
 
 
 async def _siap(klien, db, d, nama, *rol, gudang="woven", ent=KSC, **kw):

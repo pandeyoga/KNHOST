@@ -14,7 +14,7 @@ GERBANG = {"has_gate": True, "confirm_mode": "gate", "pairs": []}
 
 @asynccontextmanager
 async def pagar_gudang():
-    """Pagar gudang dinyalakan selama uji (`wms.location_scope_enforced`), seperti pemasangannya: staf hanya mengerjakan gudang tugasnya."""
+    """`wms.location_scope_enforced` dinyalakan: akun gudang yang belum punya gudang tugas tidak melihat apa pun."""
     from services import location_scope
     from services.config_resolver import set_value
     await set_value(location_scope.SETTING_KEY, True, scope_type="global", actor="Uji", reason="uji alur kirim")
