@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 4c4b828a pada 2026-12-29 -->
+<!-- Dihasilkan dari commit: 667b2390 pada 2026-12-29 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -715,7 +715,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `kendala_ambil.py` | 404 | G6-B putaran 4 — putusan atas kendala ambil barang di gudang (barang kurang, rol cacat), yang bisa diteruskan  |
 | `kendala_gudang.py` | 46 | P1-E (G-9) — kabar barang datang yang tidak sesuai: ke yang boleh memutus saat dilaporkan, ke pelapornya saat  |
 | `kendaraan_service.py` | 129 | G4-A — SATU pembaca kendaraan untuk dua daftar yang sudah ada. |
-| `kirim_ekspedisi.py` | 201 | C4 — kiriman yang dibawa ekspedisi, sesudah diserahkan ke kurir: nomor resi per surat jalan, tanda sampai, dan |
+| `kirim_ekspedisi.py` | 203 | C4 — kiriman yang dibawa ekspedisi, sesudah diserahkan ke kurir: nomor resi per surat jalan, tanda sampai, dan |
 | `kirim_ulang.py` | 101 | G4-A — barang yang gagal kirim dibawa truk lain dengan surat jalan yang SAMA. |
 | `kode_cacat.py` | 42 | Bentuk kode cacat kain (G3-C): SATU aturan untuk Pengaturan, Lembar Inspect, HP, dan cetakan. |
 | `kode_migrasi_service.py` | 1560 | KODE Task 4 (spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md` §5.6; ruling R-3, R-4, R-5, R |
@@ -1181,7 +1181,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `orders` | 47 | 5878 |
 | `pdf` | 5 | 1026 |
 | `pettycash` | 17 | 4446 |
-| `pos` | 33 | 3248 |
+| `pos` | 33 | 3250 |
 | `pricing` | 2 | 151 |
 | `production` | 4 | 673 |
 | `purchasing` | 148 | 22359 |
