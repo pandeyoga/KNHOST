@@ -66,10 +66,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
                      "services/supplier_prepayment_service.py:bayar"),
     "uang_keluar_langsung": ("services/marketing_cost_service.py:record_cost", "services/fixed_asset_service.py:create_asset",
                              "routers/gl.py:create_journal"),
-    "setor_pajak": ("services/tax_remittance_service.py:posting", "services/hr_remittance_service.py:create_remittance"),
-    "uang_antar_pt": ("services/interco_service.py:create_settlement", "services/interco_service.py:create_refund",
-                      "services/interco_loan_service.py:disburse", "services/interco_loan_service.py:repay",
-                      "services/interco_charge_service.py:settle", "services/fixed_asset_transfer_service.py:settle_transfer"),
+    "setor_pajak": ("services/tax_remittance_service.py:periksa_orang_kedua", "services/hr_remittance_service.py:periksa_orang_kedua"),
+    "uang_antar_pt": ("services/uang_keluar.py:periksa_antar_pt",),   # dipanggil penyelesaian, pinjaman, tagihan bersama, dan pindah aset antar-PT
     "ubah_rekening": ("services/bank_account_change_service.py:_dua_orang",
                       "services/bank_account_change_service.py:putuskan"),   # PM-T1
     "ubah_profil_kredit": ("services/credit_profile_service.py:decide",),   # CR-T1
@@ -493,7 +491,7 @@ E("kontrol.pengubah_po_dihitung", group="persetujuan", section="dua-orang-uang-k
   help="Ya: orang yang mengubah PO tidak menyetujui perubahannya sendiri. Tidak: hanya pembuat PO yang tidak boleh menyetujuinya.",
   impact="Bila Ya, perubahan harga atau pemasok PO selalu dilihat orang selain pengubahnya.",
   example="Manajer menaikkan PO dari Rp 21,9 juta ke Rp 36 juta lalu menyetujuinya sendiri → ditolak bila Ya",
-  edit_at=_EDIT_AT, consumers=("routers/purchase_orders.py:approve_purchase_order",), related=(kunci_min_orang("setujui_po"),))
+  edit_at=_EDIT_AT, consumers=("routers/purchase_orders.py:_pengubah_dihitung",), related=(kunci_min_orang("setujui_po"),))
 # PP-14 (C08, C42) — rekening pemasok atau gaji yang diganti langsung berlaku; form bayar dan daftar transfer gaji menandainya selama ini.
 E("kontrol.rekening_baru_hari", group="persetujuan", section="dua-orang-uang-keluar", type="int", default=30, min=0, max=365, step=1, unit="hari",
   scopes=G, permission=("settings", "manage"), bertanggal=False, risk="high", requires_reason=True,

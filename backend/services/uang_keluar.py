@@ -24,7 +24,8 @@ from core_utils import now_iso, rupiah
 from db import db
 
 COLL = "uang_keluar_hari"
-K_DIHITUNG, PER_HARI = "kontrol.batas_dihitung", "pemasok_hari"
+K_DIHITUNG = "kontrol.batas_dihitung"
+PER_HARI = "pemasok_hari"
 #: Butir yang dokumennya belum ada dianggap sedang diproses selama ini; sesudahnya prosesnya mati.
 MENIT_PROSES = 2
 

@@ -301,8 +301,10 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
                       + "Berlaku untuk kontrabon, bayar hutang, tagihan biaya, dan persetujuan PO."}
                       testId="dual-hitung-help" label="Tentang cara batas dihitung" />
                   </span>
-                  <KNSelect value={draft.batas_dihitung ?? data.batas_dihitung} options={OPSI_HITUNG} disabled={!canEdit || busy} aria-label="Batas nominal dihitung"
-                    onValueChange={(v) => { setOk(""); setDraft((d) => ({ ...d, batas_dihitung: v })); }} className="field cfg-select-sm" data-testid="dual-batas-dihitung" />
+                  <span className="w-full shrink-0 sm:w-56">
+                    <KNSelect value={draft.batas_dihitung ?? data.batas_dihitung} options={OPSI_HITUNG} disabled={!canEdit || busy} aria-label="Batas nominal dihitung"
+                      onValueChange={(v) => { setOk(""); setDraft((d) => ({ ...d, batas_dihitung: v })); }} className="field cfg-select-sm" data-testid="dual-batas-dihitung" />
+                  </span>
                 </div>
                 <div className="cfg-row">
                   <span className="cfg-row-name">
