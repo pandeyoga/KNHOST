@@ -88,7 +88,8 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
       </header>
       <div className="grid gap-3 px-3.5 py-3">
         <Pasangan testId="pl-untuk" kelas="min-[1280px]:grid-cols-2 min-[1280px]:gap-y-1" isi={[{ nama: "Gudang", nilai: d.gudang }, { nama: transit ? "Dibawa ke" : "Dimuat di", nilai: transit ? pl.tujuan : d.gudang },
-          { nama: d.cara === "ambil" ? "Diambil" : "Kirim", nilai: d.tanggal ? formatDateId(d.tanggal) : "Belum ditentukan" }, { nama: "Kirim lewat", nilai: d.cara === "ambil" ? "Diambil sendiri" : d.kurir }]} />
+          { nama: d.cara === "ambil" ? "Diambil" : "Kirim", nilai: d.tanggal ? formatDateId(d.tanggal) : "Belum ditentukan" }, { nama: "Kirim lewat", nilai: d.cara === "ambil" ? "Diambil sendiri" : d.kurir },
+          ...(d.dikerjakan_oleh ? [{ nama: "Dikerjakan oleh", nilai: d.dikerjakan_oleh }] : [])]} />
         {d.menunggu_lain?.length > 0 && <p className="text-fs-13 text-kn-text-2" data-testid="pl-gudang-lain">Barang lain pesanan ini disiapkan {d.menunggu_lain.map((g) => gudangDekat(g, d.gudang)).join(" dan ")}. Semuanya berkumpul di {transit ? pl.tujuan : "Pengiriman"}.</p>}
         <ErrorNotice message={pl.galat} onDismiss={() => pl.setGalat("")} testId="pl-galat" />
         {d.aksi?.bawa?.boleh === false && d.aksi.bawa.sebab && d.roll.diambil > 0 && <p className="text-fs-13 text-kn-warning-text" data-testid="pl-bawa-sebab">{d.aksi.bawa.sebab}</p>}

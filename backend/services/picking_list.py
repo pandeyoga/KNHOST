@@ -145,6 +145,7 @@ async def _rapikan(kel: Dict[Kunci, Dict[str, Any]], jalur: Dict[str, Dict[str, 
                     "terjadwal": {"mulai": min(t.get("hold_until") or t.get("pickup_date") or "" for t in jadwal)} if jadwal else None,
                     "tahan": _tahan(b["tugas"], oid in batal, ubah, tahan.get(oid)), "terakhir": _terakhir(b["tugas"]) if st == "sebagian" else None,
                     "ditolak": sum(1 for t in b["tugas"] for i in picked_roll_ids(t) if ditolak.get(i) and not ditolak[i].get("izin")), "terhenti": sum(1 for t in b["tugas"] if t.get("status") == "escalated"),
+                    "dikerjakan_oleh": ", ".join(sorted({t["assigned_to_name"] for t in b["tugas"] if t.get("assigned_to_name")})),      # nama saja, dari Ambil alih atau penugasan
                     "menunggu_potong": any(t.get("task_subtype") == "sample_cut" and not t.get("roll_id") for t in b["tugas"]),
                     "menunggu_lain": sorted((jalur.get(w) or {}).get("gudang", "") for w in gudang[(oid, rid)] - {wid})})
     return sorted(out, key=lambda x: (x["tanggal"] or "9999", x["order_number"], x["kiriman_ke"]))

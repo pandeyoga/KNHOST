@@ -122,6 +122,18 @@ async def test_kendala_dikurangi_selagi_rollnya_di_jalan(klien, db, d):
     assert r.status_code == 200 and await _dipegang(db, so, a) == 50 == (await so_kini(db, so["id"]))["items"][0]["quantity"], r.text
 
 
+async def test_ambil_alih_menyebut_yang_mengerjakan(klien, db, d, akun, sesi):
+    so, _a, _b = await _pesanan(klien, db, d, "Ambil Alih")
+    p = await buka(klien, d, "woven", so)
+    assert p["dikerjakan_oleh"] == ""
+    admin = await akun("warehouse_admin", entitas=(KSC,))
+    r = await klien.post(f"/api/wms/tasks/{p['rolls'][0]['task_id']}/takeover", headers=await sesi(admin), json={"reason": "Stafnya sakit hari ini"})
+    assert r.status_code == 200, r.text
+    assert (await buka(klien, d, "woven", so))["dikerjakan_oleh"] == admin["name"]
+    r = await klien.get("/api/picking-list", headers=d["h"]["woven"])
+    assert [x["dikerjakan_oleh"] for g in r.json()["gudang"] for x in g["picking_list"] if x["order_id"] == so["id"]] == [admin["name"]]
+
+
 async def test_diajukan_batal_tampil_di_picking_list(klien, db, d):
     so, _a, _b = await _pesanan(klien, db, d, "Ajukan Batal")
     await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"cancel_request": {"status": "pending", "reason": "toko ragu"}}})
