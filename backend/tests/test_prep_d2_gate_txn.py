@@ -459,13 +459,13 @@ def test_loading_check_required_policy_satisfied_by_gate():
         "v2_telemetry": {"radio_state": "running"}}})
     with pytest.raises(HTTPException) as e0:
         run(lcs.dispatch_guard(so, WH_GATE))
-    assert "mewajibkan Final Loading Check" in str(e0.value.detail)
+    assert "mewajibkan cek muat" in str(e0.value.detail)
     assert "WAJIB" in run(lcs.status_for_order(so, WH_GATE))["gate_out_reason"]
     DB.rfid_devices.update_one({"id": DEV["out"]}, {"$set": {"v2_telemetry_at": datetime.now(timezone.utc).isoformat()}})
     run(lcs.dispatch_guard(so, WH_GATE))                     # gate OUT tertaut & sehat → tidak wajib cek muat handheld
     with pytest.raises(HTTPException) as e:
         run(lcs.dispatch_guard(so, WH_HH))                   # gedung handheld → aturan lama tetap
-    assert "mewajibkan Final Loading Check" in str(e.value.detail)
+    assert "mewajibkan cek muat" in str(e.value.detail)
     assert run(lcs.status_for_order(so, WH_GATE))["gate_out_primary"] is True
 
 

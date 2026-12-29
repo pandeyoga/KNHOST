@@ -330,10 +330,12 @@ async def _session_for(ctx: HandheldCtx, kind: str, doc_id: str, session_id: Opt
     want = SESSION_KIND[kind]
     if not sess or (sess.get("kind") or ("print_verify" if sess.get("print_job_id") else "")) != want:
         raise err(404, "SESSION_NOT_FOUND", "Sesi tidak ditemukan untuk dokumen ini.")
-    owner_doc = {"loading_check": lambda s: f"{s.get('order_id')}~{s.get('warehouse_id')}",
-                 "cycle_count": lambda s: s.get("warehouse_id"), "print_verify": lambda s: s.get("print_job_id")}[want](sess)
-    if owner_doc != doc_id and not (want == "loading_check" and sess.get("warehouse_id") is None
-                                    and doc_id.startswith(f"{sess.get('order_id')}~")):
+    if want == "loading_check":      # sesi lama boleh tidak menyebut gudang, truk, atau kirimannya
+        punya = (sess.get("order_id"), sess.get("warehouse_id"), sess.get("perjalanan_id") or "", sess.get("rencana_id") or "")
+        cocok = all(not s or not d or s == d for s, d in zip(punya, tasks.split_doc(doc_id))) and punya[0] == doc_id.split("~", 1)[0]
+    else:
+        cocok = {"cycle_count": sess.get("warehouse_id"), "print_verify": sess.get("print_job_id")}[want] == doc_id
+    if not cocok:
         raise err(409, "SESSION_MISMATCH", "Sesi ini milik dokumen lain.")
     return sess
 
@@ -378,7 +380,7 @@ async def _session_labels(ctx: HandheldCtx, sess: Dict[str, Any], kind: str, lab
     if kind not in ("outbound_so", "outbound_sample"):
         return [_item(c, "rejected", "Label tidak dipakai di jenis tugas ini — baca tag RFID.", True) for c in labels]
     if not await has_permission(ctx.user, "wms", "untagged_override"):
-        return [_item(c, "needs_override", "Roll tanpa tag butuh pengecualian supervisor (izin wms.untagged_override).", True)
+        return [_item(c, "needs_override", "Roll tanpa tag hanya boleh dimuat dengan izin Kepala Gudang.", True)
                 for c in labels]
     out = []
     for c in labels:

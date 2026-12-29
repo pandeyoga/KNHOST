@@ -186,6 +186,7 @@ async def set_vehicle_status(vehicle_id: str, payload: VehicleStatusIn, request:
 class KirimanIn(BaseModel):
     order_id: str
     rencana_id: str = ""
+    perjalanan_id: str = ""      # cek siap untuk satu truk: roll di daftar truk itu saja
 
 
 class TripOrdersIn(BaseModel):

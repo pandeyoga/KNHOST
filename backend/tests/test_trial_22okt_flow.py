@@ -22,6 +22,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import test_f10_cbd_dp_dispatch_gate as base  # noqa: E402
+from kirim_muatan import kirim_muatan  # noqa: E402 — PP-03 (A08)
 
 if os.environ.get("DB_NAME") != "kn_test_trial":
     pytest.skip("hanya untuk DB salinan kn_test_trial (tes ini membuat pesanan)", allow_module_level=True)
@@ -167,8 +168,9 @@ def test_a2_kirim_semua_tugas_pesanan_satu_nomor_sj(g):
     wh = ready[0]["warehouse_id"]
     g["whadm"].call("POST", f"/outbound/so/{so['id']}/loading-check/override",
                     {"reason": "uji trial 22 okt — tanpa perangkat RFID, validasi manual"})
-    c, r = g["wh"].call("POST", f"/outbound/so/{so['id']}/dispatch-batch", params={"warehouse_id": wh})
-    assert c == 200, r
+    r = kirim_muatan(base.BASE, g["wh"].h, so["id"], wh)
+    assert r.status_code == 200, r.text
+    r = r.json()
     nums = {s["shipment_no"] for s in DB.shipments.find({"batch_id": r["batch_id"]}, {"_id": 0, "shipment_no": 1})}
     assert nums == {r["shipment_no"]} and r["lines"] == len([t for t in ready if t["warehouse_id"] == wh])
 

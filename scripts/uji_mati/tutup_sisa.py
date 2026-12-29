@@ -57,7 +57,7 @@ def siap():
     rolls = list(mdb.inventory_rolls.find({"reserved_ref.id": oid}).sort("id", 1))
     [wajib(pindai(t, r), "ambil") for r in rolls[:2]]
     lewati_cek_muat(oid)
-    wajib(post(f"/outbound/tasks/{t['id']}/dispatch", {}), "kirim")
+    terbit(oid)
     if JENIS == "koreksi":
         a = wajib(post(f"/sales-orders/{oid}/changes", {"lines": [{"product_id": merah, "price": 9000}], "note": "uji titik mati"}), "harga")
         if a["status"] == "pending_approval":
@@ -126,7 +126,12 @@ def balap(n):
     global JENIS
     JENIS, buruk, dua = "koreksi", 0, [Server(), Server()]
     tok("admin")
-    lawan = {"kirim": lambda c: (f"/outbound/tasks/{c['tugas']}/dispatch", {}, None),
+    def kirim_sisa(c):
+        mdb.perjalanan_kirim.update_many({"muatan.order_id": c["so"], "status": "disusun"}, {"$set": {"status": "selesai"}})
+        p = susun_truk(c["so"])
+        return f"/outbound/so/{c['so']}/dispatch-batch", {"roll_ids": [x["id"] for m in isi_truk(p)["muatan"] for x in [{"id": i} for i in m["roll_ids"]]]}, {
+            "warehouse_id": mdb.wms_tasks.find_one({"id": c["tugas"]})["warehouse_id"], "perjalanan_id": p}
+    lawan = {"kirim": kirim_sisa,
              "pindai-ambil": lambda c: (f"/outbound/tasks/{c['tugas']}/scan-pick", {}, {"roll_id": mdb.inventory_rolls.find_one({"id": c["roll"][3]})["roll_no"]}),
              "tutup sisa": lambda c: (*aksi(c)[1:3], None)}
     for nama, isi in lawan.items():

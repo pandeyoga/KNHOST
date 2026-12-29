@@ -696,6 +696,17 @@ class TransferReject(BaseModel):
 class TransferStatusUpdate(BaseModel):
     status: str  # picking, staging, dispatched, completed
     updated_by: str = "Warehouse User"
+    # PP-03 — saat `dispatched`: roll yang tampil dimuat di layar penekannya. Yang tidak disebut tetap di gudang asal.
+    roll_ids: Optional[List[str]] = Field(None, max_length=5000)
+    setuju_kurang: bool = False
+
+
+class TransferMuatIn(BaseModel):
+    """Roll yang naik atau turun dari truk pindah gudang (nomor roll, tag RFID, atau id)."""
+    tambah: List[str] = Field(default_factory=list, max_length=5000)
+    lepas: List[str] = Field(default_factory=list, max_length=5000)
+    kosongkan: bool = False
+    cara: str = Field("pilih", pattern="^(pilih|pindai)$")
 
 
 # ─── Purchasing / Procurement Schemas — DIPINDAH ke schemas_purchasing.py (re-export di header) ─

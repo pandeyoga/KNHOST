@@ -1638,6 +1638,7 @@ BSK_INDEXES: List[Dict[str, Any]] = [
     # G7-T — proses terhenti (penyapu tiap 10 menit, panel Posting Gagal), kunci kirim ulangnya, dan potongan roll yang
     # belum lahir (hanya roll yang sedang dibelah masuk indeks).
     {"collection": "niat_transaksi", "name": "ix_niat_status", "keys": [("gl_status", A), ("updated_at", A)]},
+    {"collection": "niat_transaksi", "name": "ix_niat_pesanan", "keys": [("isi.order_id", A), ("gl_status", A)], "partial": {"isi.order_id": {"$gt": ""}}},   # PP-03, dibaca setiap pesanan dikunci
     {"collection": "niat_transaksi", "name": "ix_niat_kunci", "keys": [("kunci", A)], "partial": {"kunci": {"$gt": ""}}},
     {"collection": "inventory_rolls", "name": "ix_belah_tertunda", "keys": [("belah_tertunda.at", A)],
      "partial": {"belah_tertunda.at": {"$exists": True}}},

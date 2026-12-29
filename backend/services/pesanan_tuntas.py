@@ -28,19 +28,34 @@ logger = logging.getLogger(__name__)
 #: perbuatan yang mengubah nilai pesanan dan meninggalkan niat bila prosesnya mati: (koleksi, isian pesanannya, aksi, sebutannya)
 NIAT = (("doc_amendments", "doc_id", "amendment_apply", "Perubahan"),
         ("wms_tasks", "order_id", "outbound_escalation_resolve", "Putusan barang kurang di gudang untuk"),
-        ("sales_orders", "id", "order_close_remaining", "Tutup sisa"))   # G7-T2, sejak nota penarikannya terbit nilainya sudah lain
+        ("sales_orders", "id", "order_close_remaining", "Tutup sisa"),   # G7-T2, sejak nota penarikannya terbit nilainya sudah lain
+        ("sales_orders", "id", "rencana_ubah", "Rencana kirim"))   # PP-03 — tombol Kirim yang mati selagi menetapkan truknya tidak menahan pembatal
 
 
 @asynccontextmanager
-async def kunci_pesanan(order_ids: Union[str, Iterable[str]], aksi: str, *, kecuali: str = "", **kw: Any):
+async def kunci_pesanan(order_ids: Union[str, Iterable[str]], aksi: str, *, kecuali: str = "", terbit: bool = True, **kw: Any):
     """`services.kunci_pesanan.kunci_pesanan`, lalu koreksi yang menggantung pada pesanan-pesanan itu dituntaskan. `kecuali` = niat
-    milik pemanggil sendiri (dokumen permintaan atau tugas yang sedang diputus)."""
+    milik pemanggil sendiri (dokumen permintaan atau tugas yang sedang diputus). `terbit` = surat jalan yang penerbitannya terhenti ikut
+    dituntaskan; dimatikan hanya oleh `terbit_sj` (mengurusnya sendiri) dan `batal_sj` (menolak selama belum tuntas)."""
     diminta = [order_ids] if isinstance(order_ids, str) else list(order_ids)
     baru = sorted({o for o in diminta if o and not dipegang(o)})
     async with _kunci(diminta, aksi, **kw):
         for oid in baru:
+            if terbit:
+                await _tuntaskan_terbit(oid)
             await tuntaskan_menggantung(oid, kecuali=kecuali)
         yield
+
+
+async def _tuntaskan_terbit(order_id: str) -> None:
+    """PP-03 — surat jalan yang servernya mati di tengah: rollnya mungkin sudah keluar. Dituntaskan dulu; yang belum menggerakkan satu
+    roll pun dibatalkan. Jadi pembatalan pesanan, pindaian, sisa, atau truknya tidak pernah berjalan di atas roll yang tak bersurat jalan."""
+    from services import niat, terbit_sj
+    try:
+        await terbit_sj.bereskan(order_id)
+    except HTTPException as exc:
+        logger.warning("[PP-03] surat jalan pesanan %s belum tuntas: %s", order_id, niat._pesan(exc))
+        raise _belum_tuntas("Surat jalan pesanan ini", exc)
 
 
 async def tuntaskan_menggantung(order_id: str, *, kecuali: str = "") -> int:

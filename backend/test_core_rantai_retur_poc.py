@@ -609,9 +609,13 @@ def step3c_delivery(adm_a, mgr_a):
     if ro.status_code not in (200, 201):
         bad(f"Override loading check gagal ({ro.status_code} {ro.text[:200]})")
         return False
-    sj = ""
+    from tests.kirim_muatan import _Jawaban, kirim_muatan
+    sj, sudah = "", set()
     for t in tasks:
-        d = adm_a.post(f"{API}/outbound/tasks/{t['id']}/dispatch", timeout=60)
+        if t["id"] in sudah:
+            continue
+        d = _Jawaban(kirim_muatan(API, dict(adm_a.headers), so["id"], t["warehouse_id"]))      # PP-03 (A08): satu muatan per gudang
+        sudah |= {x["id"] for x in tasks if x.get("warehouse_id") == t.get("warehouse_id")}
         if d.status_code != 200:
             bad(f"Dispatch gagal ({d.status_code} {d.text[:250]})")
             return False

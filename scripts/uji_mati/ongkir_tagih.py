@@ -50,7 +50,7 @@ def pesanan_berangkat():
     r = wajib(get(f"/sales-orders/{so}/rencana-kirim"), "rencana")["rencana"][0]
     p = wajib(post("/logistics/perjalanan", {"mode": "expedition", "ekspedisi_id": eks["id"], "tracking_no": "RESI-T", "tanggal": hari(2), "alasan": "lewat ekspedisi",
                                              "muatan": [{"order_id": so, "rencana_id": r["id"], "versi": r["versi"]}]}, **LOG), "perjalanan")["id"]
-    wajib(post(f"/logistics/perjalanan/{p}/surat-jalan", {}, **LOG), "surat jalan")
+    wajib(post(f"/logistics/perjalanan/{p}/surat-jalan", isi_truk(p), **LOG), "surat jalan")
     return so, p
 
 

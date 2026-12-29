@@ -88,7 +88,7 @@ URUTAN_JENIS = ("po", "grn", "manual_receipt", "registration", "cycle_count", "s
 _PT_FIELDS = ("entity_id", "owner_entity_id", "seller_entity_id", "buyer_entity_id", "source_entity_id",
               "dest_entity_id")
 _EXTRA_PROJ = {"cycle_count_sessions": ("mode",), "warehouse_transfers": ("transfer_kind", "interco_pair_id"),
-               "sales_orders": ("loading_check", "loading_checks_kiriman"), "inventory_rolls": ("length_remaining", "unit"),
+               "sales_orders": ("loading_check", "loading_checks_kiriman", "loading_checks_truk"), "inventory_rolls": ("length_remaining", "unit"),
                "goods_receipts": ("created_at",)}
 PT_LAIN = "dokumen PT lain"
 #: rujukan yang tidak bisa dibaca (id teknis tanpa awalan terdaftar, kode status, jenis rujukan tak dikenal): label
@@ -600,7 +600,8 @@ def _ev_muat(roll: Dict[str, Any], rj: _Rujukan):
     key = ("sales_order", ref["id"])
     so = rj.doc.get(key) or {}
     # P1-B — hasil yang memuat roll ini, bukan hasil kiriman lain pesanan yang sama
-    semua = [x for w in (so.get("loading_checks_kiriman") or {}).values() for x in w.values()] + [so.get("loading_check") or {}]
+    semua = [x for w in (so.get("loading_checks_truk") or {}).values() for t in w.values() for x in t.values()]      # PP-03 — per truk
+    semua += [x for w in (so.get("loading_checks_kiriman") or {}).values() for x in w.values()] + [so.get("loading_check") or {}]
     semua = [x for x in semua if x and (x.get("manifest") is None or roll.get("id") in {m.get("roll_id") for m in x["manifest"]})]
     lc = max(semua, key=lambda x: str(x.get("checked_at") or ""), default=None)
     if not lc or not rj.dalam_pt(key):
@@ -610,7 +611,7 @@ def _ev_muat(roll: Dict[str, Any], rj: _Rujukan):
     # DS-FR4 (K-RFID-12) — pengecualian yang ditolak ERP dihitung roll asing (hasil tidak bersih).
     ex += f" · {lc['rejected_exclusion_count']} pengecualian ditolak ERP" if lc.get("rejected_exclusion_count") else ""
     return [_ev(lc.get("checked_at"), "loading",
-                f"Final Loading Check: {'BERSIH' if lc.get('result') == 'clean' else 'ADA SELISIH'}{ex} "
+                f"Cek muat: {'BERSIH' if lc.get('result') == 'clean' else 'ADA SELISIH'}{ex} "
                 f"({lc.get('matched')}/{lc.get('expected')})", doc_number=rj.nomor(key))]
 
 

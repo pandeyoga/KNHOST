@@ -32,5 +32,5 @@ test.each([
   await mount(<LoadingCheckPanel orderId="so_1" soNumber="KSC/SO-00110" warehouseId="wh_1" />);
   expect(!!q("lc-override")).toBe(tampil);
   expect(!!q("lc-override-reason")).toBe(tampil);
-  expect(!!q("lc-override-hint")).toBe(!tampil);
+  expect(!!q("lc-minta-izin-tombol")).toBe(!tampil);      // PP-03 — yang tidak berwenang meminta izinnya lewat tombol
 });

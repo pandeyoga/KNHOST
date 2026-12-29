@@ -10,6 +10,7 @@ import os
 import sys
 
 import requests
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from dotenv import dotenv_values
 from pymongo import MongoClient
 
@@ -82,8 +83,7 @@ def seed():
                                {"_id": 0, "id": 1, "quantity": 1}):
         requests.post(f"{BASE}/outbound/tasks/{t['id']}/scan-pick", headers=h,
                       params={"actual_qty": t["quantity"]}, json={}, timeout=120).raise_for_status()
-        r = requests.post(f"{BASE}/outbound/tasks/{t['id']}/dispatch", headers=h,
-                          params={"ship_qty": 8.0}, json={}, timeout=120)
+        r = kirim_tugas(db, BASE, h, t["id"], sebagian=8.0)
         r.raise_for_status()
     st = db.sales_orders.find_one({"id": oid_a}, {"_id": 0, "status": 1})["status"]
     print(f"A parsial: {num_a} status={st}")

@@ -3,7 +3,7 @@
  * jendela kerjanya (`outbound/PanelAmbilKirim`). Ambil melebihi pesanan ditandai jingga.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Send } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
 import DetailPopup from "../../components/DetailPopup";
@@ -12,14 +12,15 @@ import FilterSelect from "../../components/FilterSelect";
 import SaringanGudang from "../../components/SaringanGudang";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
-import { parseDecimal } from "../../utils/decimalInput";
 import { notifySuccess } from "../../utils/feedback";
 import { askConfirm } from "../../services/confirmService";
 import FormModal from "../../components/FormModal";
 import { formatDateShort, formatQty } from "../../utils/formatters";
 import { QcTugas } from "../../components/QcStatusBadge";
 import { Badge, HeldMark } from "./OutboundScanBadges";
-import PanelAmbilKirim from "./outbound/PanelAmbilKirim";
+import Button from "../../components/Button";
+import KirimMuatan from "./muat/KirimMuatan";
+import PanelAmbilKirim, { siapKirim } from "./outbound/PanelAmbilKirim";
 import { PitaBelumTurun } from "./outbound/TahanKirim";   // C5 — barang yang tugasnya menunggu syarat bayar
 import { useLocationScope } from "./LocationScopeBadge";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
@@ -37,7 +38,7 @@ import { ROLE_OPTIONS } from "../../config/roles";
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3b LST-01)
 import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
-import SaringanKerja, { kirimanTugas, ringkasKirim, useSaringanKerja } from "./SaringanKerja";   // G3-A — tanggal kirim, kota, pengantar
+import SaringanKerja, { ringkasKirim, useSaringanKerja } from "./SaringanKerja";   // G3-A — tanggal kirim, kota, pengantar
 
 const HELP = "Klik satu tugas, pindai roll yang disebut, lalu kirim. Surat jalan terbit sendiri. Potong contoh dan potong roll ada di tab "
   + "Cutting; contoh muncul di sini sesudah diterima Admin Cutting.";
@@ -108,8 +109,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   // ia tertutup pop-up itu sendiri dan operator hanya melihat tombol yang "tidak jalan".
   const [escalateError, setEscalateError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [shipQty, setShipQty] = useState("");          // Sub-fase 1.8 — qty kirim parsial
   const [lastShipment, setLastShipment] = useState(null);
+  const [kirimBuka, setKirimBuka] = useState(false);   // PP-03 — jendela tombol Kirim untuk tugas yang sedang dibuka
 
   useEffect(() => { fetchTasks(); }, [filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -213,49 +214,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     finally { setSubmitting(false); }
   };
 
-  const handleDispatch = async (partial = false) => {
-    if (!selectedTask) return;
-    const picked = Number(selectedTask.picked_qty || 0);
-    const shipped = Number(selectedTask.shipped_qty || 0);
-    const maxShip = Math.round((Math.min(picked, selectedTask.quantity) - shipped) * 100) / 100;
-    if (maxShip <= 0) {
-      setError("Belum ada barang yang sudah diambil. Catat pengambilannya dulu sebelum mengirim.");
-      return;
-    }
-    let qty = maxShip;
-    if (partial) {
-      qty = parseDecimal(shipQty);
-      if (!qty || qty <= 0 || qty > maxShip + 0.01) {
-        setError(`Jumlah kirim harus antara 1 dan ${formatQty(maxShip)} ${selectedTask.unit || ""}.`);
-        return;
-      }
-    }
-    const ok = await askConfirm({
-      title: `Kirim ${formatQty(qty)} ${selectedTask.unit || ""}?`,
-      message: `Surat jalan diterbitkan dan stok keluar dari ${selectedTask.warehouse_name || "gudang"}`
-        + `${qty < maxShip - 0.001 ? ". Sisanya bisa dikirim menyusul" : ""}.`,
-      confirmLabel: "Kirim sekarang",
-      testId: "outbound-dispatch-confirm",
-    });
-    if (!ok) return;
-    setSubmitting(true);
-    try {
-      const res = await axios.post(`${API}/outbound/tasks/${selectedTask.id}/dispatch`, null,
-        qty < maxShip - 0.001 ? { params: { ship_qty: qty } } : {});
-      const sj = res.data?.shipment?.shipment_no;
-      setShipQty("");
-      setLastShipment(res.data?.shipment || null);
-      await fetchTasks();
-      setSelectedTask((cur) => withEnrichment(cur, res.data?.task || null));
-      setError("");
-      notifySuccess("Barang terkirim", sj ? `Surat jalan ${sj}` : "Surat jalan sudah diterbitkan.");
-    } catch (e) { setError(apiErrorText(e, "Gagal mengirim barang.")); }
-    finally { setSubmitting(false); }
-  };
-
   // Trial 22 Okt (F1) — potong sample/catalogue dikerjakan di tab Cutting; paket sample baru tampil di sini setelah
   // hasil potong DITERIMA Admin Cutting (siap kirim). Dulu tugas potong bercampur dengan tugas ambil SO.
-  const readyToShip = (t) => Math.round((Math.min(Number(t.picked_qty || 0), Number(t.quantity || 0)) - Number(t.shipped_qty || 0)) * 100) / 100 > 0;
   const visibleTasks = useMemo(() => {
     const term = q.toLowerCase().trim();
     return (tasks || []).filter((t) => {
@@ -269,29 +229,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     });
   }, [tasks, q, kind, whFilter]);
   const warehousesInList = useMemo(() => warehouseOptions(tasks, whFilter), [tasks, whFilter]);
-  // Trial 22 Okt (A2) — semua tugas kiriman ini di gudang ini yang siap kirim → SATU Surat Jalan.
-  // G1-E (SJ-2, keputusan O13-1) — itulah SATU MUATAN: semua barang yang dipindai untuk truk ini → satu nomor SJ.
-  const siblingsReady = selectedTask ? (tasks || []).filter((t) => t.order_id === selectedTask.order_id
-    && t.warehouse_id === selectedTask.warehouse_id && kirimanTugas(t) === kirimanTugas(selectedTask) && !["dispatched", "cancelled", "escalated"].includes(t.status) && readyToShip(t)) : [];
-  const handleDispatchBatch = async () => {
-    const ok = await askConfirm({
-      title: `Kirim satu muatan ${selectedTask.order_number}?`,
-      message: `${siblingsReady.length} barang yang sudah dipindai di ${selectedTask.warehouse_name || "gudang ini"} naik satu kendaraan`
-        + " dengan satu nomor surat jalan. Daftar rollnya menjadi lampiran.",
-      confirmLabel: "Kirim sekarang", testId: "outbound-dispatch-batch-confirm",
-    });
-    if (!ok) return;
-    setSubmitting(true);
-    try {
-      const { data } = await axios.post(`${API}/outbound/so/${selectedTask.order_id}/dispatch-batch`, null, { params: {
-        warehouse_id: selectedTask.warehouse_id, ...(kirimanTugas(selectedTask) ? { rencana_id: kirimanTugas(selectedTask) } : {}) } });
-      setLastShipment((data.shipments || [])[0] || null);
-      await fetchTasks();
-      setError("");
-      notifySuccess("Barang terkirim", `Surat jalan ${data.shipment_no}, ${data.lines} barang, ${formatQty(data.qty)} ${data.unit || ""}`);
-    } catch (e) { setError(apiErrorText(e, "Gagal mengirim barang.")); }
-    finally { setSubmitting(false); }
-  };
+  // PP-03 — nama barang satu kiriman di gudang ini, untuk kepala kelompok rollnya.
+  const namaBarang = Object.fromEntries((selectedTask ? (tasks || []).filter((t) => t.order_id === selectedTask.order_id) : []).map((t) => [t.product_id, t.product_name || t.sku]));
 
   const handleRelease = async () => {
     if (!selectedTask) return;
@@ -339,7 +278,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   const kosongkan = () => { setFilterStatus("all"); setKind("all"); setWhFilter(""); setQ(""); kerja.kosongkan(); };
   const { pageRows, pager, setPage } = usePagedRows(visibleTasks, { testId: "outbound-pager" });
   useEffect(() => { setPage(1); }, [q, kind, whFilter, filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const tutup = () => { stopCamera(); setSelectedTask(null); };
+  const tutup = () => { stopCamera(); setSelectedTask(null); setKirimBuka(false); setLastShipment(null); };
   const lebih = (t) => Number(t.picked_qty || 0) > Number(t.quantity || 0) + 0.001;
   const pesan = <ErrorNotice message={error} onRetry={selectedTask ? undefined : fetchTasks} onDismiss={() => setError("")} testId="outbound-scan-error" />;
 
@@ -408,15 +347,15 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
             </span>) },
         ]} />
 
-      {selectedTask && !showEscalateModal && (
+      {selectedTask && !showEscalateModal && !kirimBuka && (
         <DetailPopup open onClose={tutup} testId="outbound-panel" maxWidth="max-w-3xl" title={selectedTask.order_number} badges={<Badge status={selectedTask.status} />}
-          subtitle={[selectedTask.customer_name, selectedTask.warehouse_name].filter(Boolean).join(" · ")}>
+          subtitle={[selectedTask.customer_name, selectedTask.warehouse_name].filter(Boolean).join(" · ")}
+          footer={siapKirim(selectedTask) > 0 ? <Button jenis="utama" icon={Send} disabled={submitting} onClick={() => { stopCamera(); setKirimBuka(true); }} testId={`kirim-${selectedTask.id}`}>Kirim</Button> : null}>
           <div data-testid="outbound-task-panel" className="grid gap-4 text-fs-14">
             {pesan}
-            <PanelAmbilKirim task={selectedTask} user={user} locScope={locScope} submitting={submitting} siblingsReady={siblingsReady} lastShipment={lastShipment}
+            <PanelAmbilKirim key={selectedTask.id} task={selectedTask} user={user} locScope={locScope} submitting={submitting} lastShipment={lastShipment}
               scan={{ code: rollCode, setCode: setRollCode, info: rollInfo, resolve: resolveRoll, camera: cameraActive, startCamera, stopCamera }}
-              shipQty={shipQty} setShipQty={setShipQty}
-              onReload={fetchTasks} onPick={handleScanPick} onDispatch={handleDispatch} onDispatchBatch={handleDispatchBatch} onRelease={handleRelease}
+              onReload={fetchTasks} onPick={handleScanPick} onRelease={handleRelease}
               onEscalate={() => { stopCamera(); setEscalateError(""); setShowEscalateModal(true); }}
               onSampleCut={(t) => { setTasks((prev) => prev.map((x) => (x.id === t.id ? withEnrichment(x, t) : x))); setSelectedTask((cur) => withEnrichment(cur, t)); loadTurn.dropQuiet(); }}
               onGate={(g) => {
@@ -426,6 +365,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
           </div>
         </DetailPopup>
       )}
+
+      {selectedTask && kirimBuka && <KirimMuatan task={selectedTask} user={user} namaBarang={namaBarang} onClose={() => setKirimBuka(false)} onSelesai={tutup} onTerkirim={(d) => { setLastShipment((d.shipments || [])[0] || null); setError(""); fetchTasks({ quiet: true }); }} />}
 
       <FormModal open={showEscalateModal} onClose={() => setShowEscalateModal(false)} size="sm" icon={AlertTriangle}
         title="Laporkan kendala ke manajer" testId="outbound-escalate-modal" onSubmit={handleEscalate} busy={submitting}

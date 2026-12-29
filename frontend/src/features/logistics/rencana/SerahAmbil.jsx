@@ -14,6 +14,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import PickupHandoverPanel from "../PickupHandoverPanel";
 import { createDelivery, getDelivery } from "../logisticsApi";
+import { lihatMuat, idRollNaik } from "../../wms/muat/muatTruk";
 import { cekSiap, satuRencana, terbitkanKiriman } from "./rencanaApi";
 import { KesiapanKiriman } from "./DaftarAmbil";
 
@@ -38,7 +39,7 @@ export default function SerahAmbil({ baris, canManage = false, canUpdate = false
   const siapkan = async () => {
     setSibuk(true); setGalat("");
     try {
-      for (const g of siap) await terbitkanKiriman(r, g.warehouse_id);
+      for (const g of siap) await terbitkanKiriman(r, g.warehouse_id, idRollNaik(await lihatMuat(r.order_id, { warehouse_id: g.warehouse_id, rencana_id: r.rencana_id })));
       const d = siap.length ? await satuRencana(baris) : r;
       const sj = (d.surat_jalan || []).filter((s) => !s.logistics_id).flatMap((s) => s.shipment_ids);
       if (sj.length) await createDelivery({ mode: "self_pickup", shipment_ids: sj });

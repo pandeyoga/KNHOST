@@ -116,13 +116,20 @@ async def info_kirim(order_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
                 antar[oid] = nama
                 antar_kiriman[(oid, d.get("rencana_id") or "")] = nama
     # G4-A — kendaraan/ekspedisi yang sudah ditetapkan logistik terlihat gudang sebelum surat jalannya terbit
-    async for p in db.perjalanan_kirim.find({"muatan.order_id": {"$in": ids}, "status": "disusun"},
-                                            {"_id": 0, "courier_name": 1, "vehicle_plate": 1, "muatan": 1}):
-        nama = _nama_pengantar(p)
+    truk: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    async for p in db.perjalanan_kirim.find({"muatan.order_id": {"$in": ids}, "status": {"$ne": "batal"}},
+                                            {"_id": 0, "id": 1, "number": 1, "tanggal": 1, "status": 1, "mode": 1, "courier_name": 1, "service_level": 1, "vehicle_plate": 1,
+                                             "driver_name": 1, "muatan.order_id": 1, "muatan.rencana_id": 1, "muatan.baris": 1}).sort("number", 1):
         for m in p.get("muatan") or []:
-            if nama and m["order_id"] in ids:
-                antar.setdefault(m["order_id"], nama)
-                antar_kiriman.setdefault((m["order_id"], m["rencana_id"]), nama)
+            if m["order_id"] in ids:
+                truk.setdefault((m["order_id"], m["rencana_id"]), []).append({**{k: p.get(k) or "" for k in ("number", "tanggal", "status")}, "perjalanan_id": p["id"],
+                                                                              "kunci": _nama_pengantar(p), "baris": m.get("baris") or [], "gudang_terbit": set()})
+    pj = {t["perjalanan_id"]: [x for xs in truk.values() for x in xs if x["perjalanan_id"] == t["perjalanan_id"]] for xs in truk.values() for t in xs if t["status"] == "disusun"}
+    async for s in db.shipments.find({"perjalanan_id": {"$in": list(pj)}, "daftar_truk": True, "status": {"$nin": ["cancelled", "void"]}} if pj else {"id": "__none__"},
+                                     {"_id": 0, "perjalanan_id": 1, "order_id": 1, "rencana_id": 1, "warehouse_id": 1}):
+        for t in truk.get((s["order_id"], s.get("rencana_id") or ""), []):
+            if t["perjalanan_id"] == s["perjalanan_id"]:
+                t["gudang_terbit"].add(s.get("warehouse_id"))
     from services import qc_pesanan   # GQ-1 — QC yang diminta sales ikut di setiap daftar tugas (komputer dan HP)
     out: Dict[str, Dict[str, Any]] = {}
     async for o in db.sales_orders.find(
@@ -130,6 +137,7 @@ async def info_kirim(order_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
             {"_id": 0, "id": 1, "customer_name": 1, "fulfillment_method": 1, "delivery_date": 1, "pickup_date": 1,
              "shipping_city": 1, "shipping_address": 1, "customer_city": 1, "rencana_kirim": 1, "items": 1, "qc_request": 1}):
         kiriman = rencana_kirim.semua_tujuan(o)
+        rencana = rencana_kirim.baca(o)
         ambil = str(o.get("fulfillment_method") or "kirim").strip().lower() == "ambil"
         out[o["id"]] = {
             "cara_kirim": "ambil" if ambil else "kirim",
@@ -137,14 +145,35 @@ async def info_kirim(order_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
             "kota_tujuan": "" if ambil else str(o.get("shipping_city") or (o.get("shipping_address") or {}).get("city")
                                                 or o.get("customer_city") or "").strip(),
             "pengantar": "ambil" if ambil else antar.get(o["id"], "belum"), "customer_name": o.get("customer_name") or "",
-            "qc": qc_pesanan.ringkas_simpanan(o), **_ke_siapa(kiriman[0])}
+            "qc": qc_pesanan.ringkas_simpanan(o), "truk": _truk_kiriman(truk, o["id"], rencana[0]) if len(rencana) == 1 else [], **_ke_siapa(kiriman[0])}
         if rencana_kirim.dipecah(o):   # G4-A — tiap tugas mengikuti kirimannya sendiri
             out[o["id"]]["per_kiriman"] = {r["id"]: {
                 "cara_kirim": r["cara"], "tanggal_kirim": _tgl(r["tanggal"]), "kota_tujuan": "" if r["cara"] == "ambil" else r["kota"],
                 "pengantar": "ambil" if r["cara"] == "ambil" else antar_kiriman.get((o["id"], r["id"]), "belum"),
-                "customer_name": o.get("customer_name") or "", "kiriman_ke": i, "rencana_id": r["id"], "qc": out[o["id"]]["qc"], **_ke_siapa(kiriman[i - 1])}
-                for i, r in enumerate(rencana_kirim.baca(o), 1)}
+                "customer_name": o.get("customer_name") or "", "kiriman_ke": i, "rencana_id": r["id"], "qc": out[o["id"]]["qc"],
+                "truk": _truk_kiriman(truk, o["id"], r), **_ke_siapa(kiriman[i - 1])}
+                for i, r in enumerate(rencana, 1)}
     return out
+
+
+def _truk_kiriman(truk: Dict[Tuple[str, str], List[Dict[str, Any]]], order_id: str, r: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Truk kiriman ini + jumlah tiap barang yang dibawanya (`jatah` None = semuanya)."""
+    from services.daftar_muat import jatah
+    return [{**{k: t[k] for k in ("perjalanan_id", "number", "tanggal", "status", "kunci", "gudang_terbit")}, "jatah": jatah(r, t["baris"]) if t["baris"] else None}
+            for t in truk.get((order_id, r["id"]), [])]
+
+
+def truk_barang(i: Dict[str, Any], product_id: str) -> List[Dict[str, Any]]:
+    """PP-03 (PG-1426) — truk yang memang membawa barang ini: yang masih dimuat, atau bila sudah tidak ada, yang sudah berangkat."""
+    bawa = [t for t in i.get("truk") or [] if t["jatah"] is None or product_id in t["jatah"]]
+    return [t for t in bawa if t["status"] == "disusun"] or bawa
+
+
+def pengantar_barang(i: Dict[str, Any], product_id: str) -> List[str]:
+    """Kunci pengantar satu tugas (untuk saringan); beberapa bila barangnya dibagi ke beberapa truk."""
+    if i.get("cara_kirim") == "ambil":
+        return ["ambil"]
+    return list(dict.fromkeys(t["kunci"] for t in truk_barang(i, product_id) if t["kunci"])) or [i.get("pengantar") or "belum"]
 
 
 def _ke_siapa(t: Dict[str, Any]) -> Dict[str, str]:
@@ -168,18 +197,34 @@ def tujuan_kiriman(info: Dict[str, Dict[str, Any]], order_id: str, rencana_id: s
     i = info_tugas(info, {"order_id": order_id, "rencana_id": rencana_id})
     return {"rencana_id": i.get("rencana_id") or rencana_id, "kiriman_ke": i.get("kiriman_ke") or 0, "cara": i.get("cara_kirim") or "kirim",
             "alamat_tujuan": i.get("alamat_tujuan") or "", "penerima": i.get("penerima") or "", "tanggal": i.get("tanggal_kirim") or "",
-            "kurir": _label_antar(i) or i.get("kurir_rencana") or ""}
+            "kurir": _semua_truk(i) or _label_antar(i) or i.get("kurir_rencana") or ""}
+
+
+def _semua_truk(i: Dict[str, Any]) -> str:
+    """Semua truk yang masih akan membawa kiriman ini (PG-1428: dulu hanya satu yang tercetak)."""
+    return ", ".join(dict.fromkeys(label_pengantar(t["kunci"]) for t in i.get("truk") or [] if t["status"] == "disusun" and t["kunci"]))
 
 
 def _label_antar(i: Dict[str, Any]) -> str:
     return label_pengantar(i["pengantar"]) if i.get("pengantar", "belum") not in ("ambil", "belum") else ""
 
 
+def _sebut_truk(truk: List[Dict[str, Any]], product_id: str, unit: str) -> str:
+    """Satu truk: namanya. Beberapa: tiap truk dengan jumlah barang ini yang dibawanya."""
+    from core_utils import qty_num_id
+    nama = [(label_pengantar(t["kunci"]) or t["number"], (t["jatah"] or {}).get(product_id)) for t in truk]
+    return nama[0][0] if len(nama) == 1 else ", ".join(f"{n} ({qty_num_id(q)} {unit})".replace(" )", ")") if q else n for n, q in nama)
+
+
 def _lengkap(task: Dict[str, Any], info: Optional[Dict[str, Any]], kini: str) -> Dict[str, Any]:
     i = info or {}
+    pid = task.get("product_id") or ""
+    truk = truk_barang(i, pid)
     tgl = i.get("tanggal_kirim") or ""
     task.update({"tanggal_kirim": tgl, "cara_kirim": i.get("cara_kirim") or "kirim", "kota_tujuan": i.get("kota_tujuan") or "",
-                 "pengantar": _label_antar(i), "kurir_rencana": i.get("kurir_rencana") or "",
+                 "pengantar": _sebut_truk(truk, pid, task.get("unit") or "") if truk else _label_antar(i), "kurir_rencana": i.get("kurir_rencana") or "",
+                 "truk": [{"perjalanan_id": t["perjalanan_id"], "number": t["number"], "tanggal": t["tanggal"], "armada": label_pengantar(t["kunci"]) if t["kunci"] else "",
+                           "jatah": (t["jatah"] or {}).get(pid), "terbit": task.get("warehouse_id") in t["gudang_terbit"]} for t in truk if t["status"] == "disusun"],
                  "alamat_tujuan": i.get("alamat_tujuan") or "", "penerima": i.get("penerima") or "",
                  "qc": i.get("qc"),
                  "terlambat": bool(tgl and tgl < kini and task.get("status") not in SELESAI_KELUAR),
@@ -227,7 +272,7 @@ async def saring_kirim(query: Dict[str, Any], s: SaringKirim) -> Optional[List[s
             continue
         if s.kota and (i.get("kota_tujuan") or "").lower() != s.kota.strip().lower():
             continue
-        if s.pengantar and (i.get("pengantar") or "belum") != s.pengantar:
+        if s.pengantar and s.pengantar not in pengantar_barang(i, t.get("product_id") or ""):
             continue
         if not _cocok_kata(s.cari, t.get("order_number"), i.get("customer_name"), t.get("product_name"), t.get("sku"),
                            t.get("warehouse_name"), i.get("kota_tujuan")):
@@ -241,7 +286,7 @@ async def saring_kirim(query: Dict[str, Any], s: SaringKirim) -> Optional[List[s
 async def pilihan_kirim(query: Dict[str, Any]) -> Dict[str, Any]:
     """Isi saringan "barang mau dikirim" + jumlah tugasnya (hanya tugas yang belum selesai)."""
     q = {"$and": [query, {"status": {"$nin": list(SELESAI_KELUAR)}}]}
-    tasks = await db.wms_tasks.find(q, {"_id": 0, "order_id": 1, "status": 1, "rencana_id": 1}).to_list(None)
+    tasks = await db.wms_tasks.find(q, {"_id": 0, "order_id": 1, "status": 1, "rencana_id": 1, "product_id": 1}).to_list(None)
     info, kini = await info_kirim(t.get("order_id") for t in tasks), hari_ini()
     kota: Dict[str, int] = {}
     antar: Dict[str, int] = {}
@@ -250,8 +295,8 @@ async def pilihan_kirim(query: Dict[str, Any]) -> Dict[str, Any]:
         i = info_tugas(info, t)
         if i.get("kota_tujuan"):
             kota[i["kota_tujuan"]] = kota.get(i["kota_tujuan"], 0) + 1
-        a = i.get("pengantar") or "belum"
-        antar[a] = antar.get(a, 0) + 1
+        for a in pengantar_barang(i, t.get("product_id") or ""):
+            antar[a] = antar.get(a, 0) + 1
         for k in KAPAN:
             kapan[k] += cocok_tanggal(i.get("tanggal_kirim") or "", k, kini=kini)
     return {"total": len(tasks), "hari_ini": kini, "kapan": _pilihan_kapan(kapan),

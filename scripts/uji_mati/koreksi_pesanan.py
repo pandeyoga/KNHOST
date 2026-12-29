@@ -59,8 +59,7 @@ def siap():
         ambil(oid)
     if JENIS == "terkirim":
         lewati_cek_muat(oid)
-        for t in tugas(oid):
-            wajib(post(f"/outbound/tasks/{t['id']}/dispatch", {}), "kirim")
+        terbit(oid)
     h = {"so": oid, "kain": k}
     if JENIS == "baris":
         mdb.sales_orders.update_one({"id": oid, "items.product_id": k["linen"]}, {"$set": {"items.$.special_order_item_id": "odi_" + oid}})

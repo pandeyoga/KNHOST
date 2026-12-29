@@ -22,7 +22,7 @@ def selisih_saldo(roll_ids):
 def siap():
     so, rolls, t = siap_kirim(N)
     ids = [r["id"] for r in rolls]
-    return {"so": so["id"], "rolls": ids, "tugas": t["id"], "selisih": selisih_saldo(ids)}
+    return {"so": so["id"], "rolls": ids, "tugas": t["id"], "gudang": t["warehouse_id"], "pjl": susun_truk(so["id"]), "selisih": selisih_saldo(ids)}
 
 
 def lihat(c):
@@ -40,4 +40,8 @@ def lihat(c):
             "rencana": [(x.get("billing_status"), bool(x.get("lines"))) for x in mdb.payment_plans.find({"doc_id": c["so"]})]}
 
 
-sys.exit(bool(tiap_titik("kirim", siap, lambda c: ("POST", f"/outbound/tasks/{c['tugas']}/dispatch", {}, {}), lihat)))
+def pintu(c):
+    return "POST", f"/outbound/so/{c['so']}/dispatch-batch", {"roll_ids": c["rolls"]}, {"params": {"warehouse_id": c["gudang"], "perjalanan_id": c["pjl"]}}
+
+
+sys.exit(bool(tiap_titik("kirim", siap, pintu, lihat)))

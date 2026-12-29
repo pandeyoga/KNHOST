@@ -61,6 +61,7 @@ export default function PerjalananForm({ kiriman = [], perjalanan = null, alasan
   const p = perjalanan;
   const [f, setF] = useState(() => ({ mode: p?.mode || (kiriman[0]?.kurir?.jenis === "ekspedisi" ? "expedition" : "own_fleet"),
     tanggal: p?.tanggal || kiriman.map((k) => k.tanggal).filter((x) => x >= todayWib()).sort()[0] || todayWib(), vehicle_id: p?.vehicle_id || "", driver_user_id: p?.driver_user_id || "",
+    vehicle_plate: p?.vehicle_plate || "", driver_name: p?.driver_name || "",
     ekspedisi_id: p?.ekspedisi_id || kiriman[0]?.kurir?.ekspedisi_id || "", service_level: p?.service_level || kiriman[0]?.kurir?.layanan || "", tracking_no: p?.tracking_no || "",
     catatan: p?.catatan || "", alasan: alasanAwal }));
   const [muatan, setMuatan] = useState(() => (p ? p.muatan.map((m) => keMuatan({ ...m, muatan_id: m.id, baris: m.semua_barang || m.barang,
@@ -111,11 +112,14 @@ export default function PerjalananForm({ kiriman = [], perjalanan = null, alasan
             <KNDatePicker value={f.tanggal} min={p?.tanggal && p.tanggal < todayWib() ? p.tanggal : todayWib()} clearable={false} onChange={ubah("tanggal")} data-testid="perjalanan-tanggal" /></label>
           {f.mode === "own_fleet" ? (<>
             <label className="block"><span className="field-label">Kendaraan</span>
-              <KNSelect className="field" value={f.vehicle_id} onValueChange={ubah("vehicle_id")} data-testid="perjalanan-kendaraan" unknownLabel={() => p?.vehicle_plate || "Kendaraan lama"}
-                options={[{ value: "", label: "Tentukan nanti" }, ...pilihanKendaraan(armada.kendaraan)]} /></label>
+              <KNSelect className="field" value={f.vehicle_id} onValueChange={(v) => setF((x) => ({ ...x, vehicle_id: v, vehicle_plate: "" }))} data-testid="perjalanan-kendaraan" unknownLabel={() => p?.vehicle_plate || "Kendaraan lama"}
+                options={[{ value: "", label: "Tentukan nanti, atau ketik platnya" }, ...pilihanKendaraan(armada.kendaraan)]} />
+              {!f.vehicle_id && <input className="field mt-1" value={f.vehicle_plate} maxLength={20} aria-label="Plat truk sewaan" placeholder="Plat, bila truknya sewaan" data-testid="perjalanan-plat" onChange={(e) => ubah("vehicle_plate")(e.target.value)} />}</label>
             <label className="block"><span className="field-label">Sopir</span>
-              <KNSelect className="field" value={f.driver_user_id} onValueChange={ubah("driver_user_id")} data-testid="perjalanan-sopir" unknownLabel={() => p?.driver_name || "Sopir lama"}
-                options={[{ value: "", label: "Tentukan nanti" }, ...pilihanSopir(armada.sopir)]} /></label>
+              <KNSelect className="field" value={f.driver_user_id} onValueChange={(v) => setF((x) => ({ ...x, driver_user_id: v, driver_name: "" }))} data-testid="perjalanan-sopir" unknownLabel={() => p?.driver_name || "Sopir lama"}
+                options={[{ value: "", label: "Tentukan nanti, atau ketik namanya" }, ...pilihanSopir(armada.sopir)]} />
+              {!f.driver_user_id && <input className="field mt-1" value={f.driver_name} maxLength={80} aria-label="Nama sopir tanpa akun" placeholder="Nama sopir, bila tidak punya akun" data-testid="perjalanan-nama-sopir" onChange={(e) => ubah("driver_name")(e.target.value)} />}</label>
+            {!f.driver_user_id && f.driver_name.trim() && <p className="text-fs-13 text-kn-text-2 sm:col-span-2" data-testid="perjalanan-tanpa-akun">Tanpa akun, perjalanan ini tidak muncul di HP sopirnya. Gudang atau logistik yang menekan Berangkat.</p>}
             {bentrok && <p className="text-fs-13 text-kn-warning-text sm:col-span-2" role="status" data-testid="perjalanan-bentrok">{bentrok}</p>}
           </>) : (<>
             <label className="block"><span className="field-label">Ekspedisi *</span>

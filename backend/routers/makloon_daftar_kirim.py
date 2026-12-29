@@ -101,6 +101,19 @@ async def issue_plan_check_cancel_ep(mko_id: str, seq: int, payload: AlasanIn, r
     return {"plan": await cm.batal_cek(mko_id, seq, alasan=payload.alasan, actor_name=actor.get("name") or "")}
 
 
+@router.post("/makloon-orders/{mko_id}/steps/{seq}/issue-plan/check/override")
+async def issue_plan_check_override_ep(mko_id: str, seq: int, payload: SetujuiIn, request: Request) -> Dict[str, Any]:
+    """PP-03 — kirim tanpa cek muat (izin `wms.approve`, alasan wajib), sama dengan pesanan. Untuk roll di daftar ini saja."""
+    actor = await require_permission(request, "wms", "approve")
+    ctx = await entity_ctx(request)
+    await assert_akses_spk(mko_id, ctx)
+    from services import makloon_daftar_kirim as dk
+    plan = await dk.aktif_untuk(mko_id, seq)
+    if plan and plan.get("warehouse_id"):
+        await _gudang_boleh(plan["warehouse_id"], ctx)
+    return {"plan": await dk.izinkan_tanpa_cek(mko_id, seq, alasan=payload.alasan, actor=actor, rev=payload.rev)}
+
+
 @router.post("/makloon-orders/{mko_id}/steps/{seq}/issue-plan/approve")
 async def issue_plan_approve_ep(mko_id: str, seq: int, payload: SetujuiIn, request: Request) -> Dict[str, Any]:
     """Setujui selisih daftar di luar toleransi (izin `makloon_order.approve_issue_deviation`, alasan wajib)."""

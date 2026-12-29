@@ -7,6 +7,7 @@ import sys
 
 import requests
 from pymongo import MongoClient
+from tests.kirim_muatan import kirim_tugas  # PP-03 (A08): kirim per barang ditutup
 
 API = os.environ.get("API_URL", "http://localhost:8001").rstrip("/") + "/api"
 db = MongoClient("mongodb://localhost:27017")["test_database"]
@@ -122,7 +123,7 @@ if so6.get("status") == "reserved":
     tasks = list(db.wms_tasks.find({"order_id": "so_006", "flow_type": "outbound"}, {"_id": 0, "id": 1, "quantity": 1, "status": 1}))
     for t in tasks:
         r = admin.post(f"{API}/outbound/tasks/{t['id']}/scan-pick", params={"actual_qty": t["quantity"]})
-        r2 = admin.post(f"{API}/outbound/tasks/{t['id']}/dispatch")
+        r2 = kirim_tugas(db, API, dict(admin.headers), t["id"])
         print(f"  task {t['id']}: pick {r.status_code} dispatch {r2.status_code} {r2.text[:100] if r2.status_code >= 400 else ''}")
     so6 = db.sales_orders.find_one({"id": "so_006"}, {"_id": 0, "status": 1})
     je = db.journal_entries.find_one({"source_type": "sales_order", "source_id": "so_006", "status": {"$ne": "void"}}, {"_id": 0, "number": 1})

@@ -1,4 +1,4 @@
-"""Outbound Picking router (extra): daftar shipment, Surat Jalan per muatan, dan pengalihan cetakan SJ lama.
+"""Outbound Picking router (extra): daftar shipment, Surat Jalan per muatan, pengalihan cetakan SJ lama, dan kabar barang siap ke logistik.
 
 Dipisah dari `routers/outbound_picking.py` agar file router di bawah batas guardrail.
 Semua endpoint memakai prefix /api yang sama; tidak ada konflik path dengan router utama.
@@ -6,9 +6,10 @@ Semua endpoint memakai prefix /api yang sama; tidak ada konflik path dengan rout
 from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 from db import db
 from dependencies import require_permission
-from entity_scope import entity_ctx, pastikan_akses, resolve_list_scope
+from entity_scope import entity_ctx, pastikan_akses, proyeksi_pagar, resolve_list_scope
 from core_utils import safe_doc
 
 router = APIRouter(prefix="/api")
@@ -76,3 +77,46 @@ async def generate_surat_jalan(order_id: str, request: Request, warehouse_id: st
         raise HTTPException(status_code=404, detail="Sales Order tidak ditemukan")
     await pastikan_akses(order, "sales_orders", await entity_ctx(request))
     return RedirectResponse(f"/api/pdf/render/delivery_note/{order_id}?format=html&download=false", status_code=307)
+
+
+class MintaIzinIn(BaseModel):
+    warehouse_id: str = Field("", max_length=100)
+    rencana_id: str = Field("", max_length=100)
+    perjalanan_id: str = Field("", max_length=100)
+    roll_ids: List[str] = Field(..., min_length=1, max_length=5000)
+
+
+@router.post("/outbound/so/{order_id}/loading-check/minta-izin")
+async def minta_izin_muat(order_id: str, payload: MintaIzinIn, request: Request) -> Dict[str, Any]:
+    """PP-03 — orang gudang tanpa wewenang meminta izin mengirim roll yang belum bertag atau belum dicek muat. Izinnya sendiri tetap lewat
+    `loading-check/override`."""
+    actor = await require_permission(request, "wms", "update")
+    so = await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number"))
+    if not so:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
+    ctx = await entity_ctx(request)
+    await pastikan_akses(so, "sales_orders", ctx)
+    from routers.outbound_picking import _gudang_muat
+    wid = await _gudang_muat(ctx, payload.warehouse_id, order_id=order_id, aksi="memuat barang dari gudang ini") or ""
+    from services import izin_muat
+    return await izin_muat.minta(order_id, wid, payload.rencana_id, payload.perjalanan_id, payload.roll_ids, actor)
+
+
+class KabarSiapIn(BaseModel):
+    warehouse_id: str = Field("", max_length=100)
+    rencana_id: str = Field("", max_length=100)
+
+
+@router.post("/outbound/so/{order_id}/kabari-logistik")
+async def kabari_logistik(order_id: str, payload: KabarSiapIn, request: Request) -> Dict[str, Any]:
+    """PP-03 — barangnya siap tetapi penekan tombolnya tidak berwenang menyusun perjalanan: bagian logistik dikabari, dan kabarnya tampil."""
+    actor = await require_permission(request, "wms", "update")
+    so = await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number"))
+    if not so:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
+    ctx = await entity_ctx(request)
+    await pastikan_akses(so, "sales_orders", ctx)
+    from routers.outbound_picking import _gudang_muat
+    wid = await _gudang_muat(ctx, payload.warehouse_id, order_id=order_id, aksi="memuat barang dari gudang ini") or ""
+    from services import kabar_siap
+    return await kabar_siap.kabari(order_id, wid, payload.rencana_id, actor)

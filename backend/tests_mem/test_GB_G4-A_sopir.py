@@ -58,7 +58,7 @@ async def test_antar_dan_jemput_retur_dalam_satu_perjalanan(klien, db, d):
     p = await pk.perjalanan(klien, d, {**armada(d), "versi": p["versi"]}, [{**muat[0], "versi": r["versi"]}], pid=p["id"])
     assert len(p["jemput"]) == 1
     await ambil_semua(klien, db, d, so["id"])
-    assert (await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h_log"])).status_code == 200
+    assert (await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)).status_code == 200
     h = d["h_sopir"]
     # sopir melihat perjalanannya sendiri, dengan muatan per surat jalan
     daftar = (await klien.get(PJ, headers=h)).json()["items"]
@@ -124,8 +124,7 @@ async def test_sopir_melihat_semua_kirimannya_untuk_pt_mana_pun(klien, db, d, ak
         a = await barang(db, d, f"Katun Antar {ent}", ent=ent)
         so = await pesan(klien, db, d, [(a, 50)], ent=ent)
         await ambil_semua(klien, db, d, so["id"])
-        x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
-        assert x.status_code == 200, x.text
+        await pk.sj_tanpa_truk(d, so["id"])
         s, = await sj(db, so["id"])
         x = await klien.post("/api/logistics/deliveries", headers=d["h_log"], json={
             "mode": "own_fleet", "shipment_ids": [s["id"]], "vehicle_id": d["mobil"][1], "driver_user_id": d["sopir"]["id"]})

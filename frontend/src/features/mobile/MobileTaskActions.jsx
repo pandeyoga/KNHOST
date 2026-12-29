@@ -166,7 +166,6 @@ export function InboundActions({ task, onDone, onCompleted }) {
 // supervisor (izin wms.approve) dengan alasan ≥ 5 huruf — tercatat di riwayat tugas. Tugas yang dieskalasi tidak
 // menampilkan aksi (menunggu keputusan supervisor).
 const PICKABLE = ["pending", "created", "picking", "in_progress", "released", "partially_shipped"];
-const SHIPPABLE = ["picking", "picked", "packing", "packed", "ready", "staging", "partially_shipped"];
 
 export function OutboundActions({ task, onDone, currentUser }) {
   const [code, setCode] = useState("");
@@ -178,9 +177,8 @@ export function OutboundActions({ task, onDone, currentUser }) {
   const pick = () => run(() => offlinePost(`${API}/outbound/tasks/${task.id}/scan-pick`, null, {
     params: emergency ? { actual_qty: parseDecimal(qty) || 0, reason } : { roll_id: code.trim() },
     label: emergency ? `Ambil darurat ${task.product_name || task.sku || "tugas"} ${tampilAngka(qty)}` : `Ambil roll ${code.trim()}` }),
-  "Roll diambil. Lanjut pindai roll berikutnya atau Berangkatkan.");
-  const dispatch = () => run(() => offlinePost(`${API}/outbound/tasks/${task.id}/dispatch`, null, { label: `Berangkatkan ${task.order_number || "tugas"}` }), "Diberangkatkan — surat jalan dibuat.");
-  const picked = Number(task.picked_qty || 0); const shipped = Number(task.shipped_qty || 0); const total = Number(task.quantity || 0);
+  "Roll diambil. Lanjut pindai roll berikutnya. Berangkatnya dari tab Siap dimuat.");
+  const picked = Number(task.picked_qty || 0); const total = Number(task.quantity || 0);
   if (task.status === "escalated") {
     return (
       <div className="mt-2 space-y-2" data-testid={`mw-outbound-actions-${task.id}`}>
@@ -213,9 +211,6 @@ export function OutboundActions({ task, onDone, currentUser }) {
             {emergency ? "Kembali ke pindai roll" : "Tidak bisa memindai? Jalur darurat supervisor"}
           </button>
         </div>
-      )}
-      {SHIPPABLE.includes(task.status) && picked - shipped > 0.001 && (
-        <button className="secondary-button btn-touch w-full" disabled={busy} onClick={dispatch} data-testid={`mw-dispatch-btn-${task.id}`}>Berangkatkan</button>
       )}
       <ReprintRollButton task={task} />
       {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"}`} data-testid={`mw-action-msg-${task.id}`}>{msg.text}</div>}

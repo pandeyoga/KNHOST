@@ -95,7 +95,10 @@ def aksi(c):
     if JENIS == "pending":
         return "POST", f"/sales-orders/{c['lama']}/items/{c['kain']}/release-rolls", {
             "roll_ids": c["rolls"], "reason": "uji titik mati", "untuk_pesanan": c["so"]}, {"key": "k" + c["so"]}
-    return "POST", f"/outbound/tasks/{c['tugas']}/dispatch", {}, {}
+    t = mdb.wms_tasks.find_one({"id": c["tugas"]})
+    pjl = c.get("pjl") or c.setdefault("pjl", susun_truk(c["so"]))
+    roll = [e["roll_id"] for e in t["scan_log"] if e["scan_type"] == "pick"]
+    return "POST", f"/outbound/so/{c['so']}/dispatch-batch", {"roll_ids": roll}, {"params": {"warehouse_id": t["warehouse_id"], "perjalanan_id": pjl}}
 
 
 if __name__ == "__main__":

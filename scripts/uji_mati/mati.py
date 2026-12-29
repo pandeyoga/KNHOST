@@ -13,6 +13,7 @@ import re
 import signal
 import sys
 import tempfile
+import threading
 import time
 
 AKAR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -48,7 +49,7 @@ ABAIKAN = {"audit_logs", "notifications", "sessions", "activity_logs", "login_at
            "order_work_locks"}   # kunci pendek per pesanan: lepas sendiri 60 detik sesudah prosesnya mati
 TULIS = ("insert_one", "insert_many", "update_one", "update_many", "delete_one", "delete_many", "replace_one",
          "find_one_and_update", "find_one_and_replace", "find_one_and_delete", "bulk_write")
-_hitung = {"aktif": False, "n": 0, "k": 0, "log": None}
+_hitung = {"aktif": False, "n": 0, "k": 0, "log": None, "sinyal": signal.SIGKILL}
 _ekor = []
 
 
@@ -71,7 +72,7 @@ def _pasang() -> None:
                 with open(_hitung["log"], "a") as f:
                     f.write(f"{self.name}.{_nama}\n")
                 if _hitung["n"] == _hitung["k"]:
-                    os.kill(os.getpid(), signal.SIGKILL)
+                    os.kill(os.getpid(), _hitung["sinyal"])
             return _asli(self, *a, **kw)
         setattr(C, nama, bungkus)
 
@@ -85,9 +86,10 @@ def _sandi() -> str:
 
 
 class Server:
-    """Satu proses server (anak `fork`). `k` > 0 = bunuh diri sebelum tulisan ke-k permintaan yang ditandai."""
+    """Satu proses server (anak `fork`). `k` > 0 = bunuh diri sebelum tulisan ke-k permintaan yang ditandai; `beku` = membeku di sana
+    (SIGSTOP) sampai dibangunkan (`bekukan`)."""
 
-    def __init__(self, k: int = 0, startup: bool = False):
+    def __init__(self, k: int = 0, startup: bool = False, beku: bool = False):
         self.dir = tempfile.mkdtemp(prefix="mati_")
         self.sok, self.log = os.path.join(self.dir, "s"), os.path.join(self.dir, "log")
         open(self.log, "w").close()
@@ -107,7 +109,7 @@ class Server:
                     await grade_master_service.load()
                     await fabric_type_master_service.load()
                 if scope["type"] == "http" and any(n == b"x-uji-mati" for n, _ in scope["headers"]):
-                    _hitung.update(aktif=True, n=0, k=k, log=self.log)
+                    _hitung.update(aktif=True, n=0, k=k, log=self.log, sinyal=signal.SIGSTOP if beku else signal.SIGKILL)
                     _ekor.clear()
                 await server.app(scope, receive, send)
             dn = os.open(os.devnull, os.O_WRONLY)
@@ -187,6 +189,26 @@ def bunuh(k, m, p, body=None, **kw):
     r = s(m, p, body, tandai=True, **kw)
     log = s.tulisan()
     return s.tutup(putus=r[0] == 0) == 9, r, log
+
+
+def bekukan(k, sela, m, p, body=None, **kw):
+    """Seperti `bunuh`, tetapi servernya hanya membeku sebelum tulisan ke-k: `sela()` (perbuatan orang lain) dijalankan, lalu ia dibangunkan
+    dan meneruskan. → (sempat membeku?, jawaban `sela`, jawaban permintaannya, daftar tulisan)."""
+    tok(kw.get("u", "admin"))
+    s, hasil = Server(k, beku=True), {}
+    th = threading.Thread(target=lambda: hasil.update(r=s(m, p, body, tandai=True, **kw)))
+    th.start()
+    beku = False
+    while th.is_alive() and not beku:
+        beku = open(f"/proc/{s.pid}/stat").read().rsplit(")", 1)[1].split()[0] == "T"
+        time.sleep(0.02)
+    log = s.tulisan()
+    y = sela() if beku else None
+    if beku:
+        os.kill(s.pid, signal.SIGCONT)
+    th.join()
+    s.tutup()
+    return beku, y, hasil["r"], log
 
 
 def pendek(x, n=160) -> str:

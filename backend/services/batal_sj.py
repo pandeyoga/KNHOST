@@ -121,7 +121,7 @@ async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict
     if not satu:
         raise HTTPException(status_code=404, detail="Surat jalan tidak ditemukan.")
     order_id, nomor = satu["order_id"], satu["shipment_no"]
-    async with kunci_pesanan(order_id, "membatalkan surat jalan"):
+    async with kunci_pesanan(order_id, "membatalkan surat jalan", terbit=False):      # penerbitan yang terhenti menolaknya (`_tahan_terbit`), bukan dituntaskan lalu dibatalkan
         terhenti = await db[_niat.COLL].find_one({"jenis": JENIS, "isi.order_id": order_id, "isi.shipment_no": nomor,
                                                   "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "id": 1})
         if terhenti:   # kunci pesanan di tangan: proses sebelumnya sudah mati, yang itu diteruskan
@@ -176,6 +176,8 @@ async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
             aktor=actor, catatan=isi["alasan"])
         await _kembalikan_roll(s, isi)
         await _mundurkan_tugas(s, isi, actor)
+    from services.daftar_muat import lepas_sj_batal
+    await lepas_sj_batal(order_id, baris)
     # 4. jurnal, uang muka, tagihan, draf pajak
     await _balik_uang(order_id, baris, n, actor)
     # 5. keadaan pesanan
@@ -203,23 +205,15 @@ async def _pesanan_khusus(order_id: str, nomor: str, actor: Dict[str, Any]) -> N
         aktor=actor, catatan=f"{nomor} dibatalkan")
 
 
-def _status_asal(roll: Dict[str, Any]) -> str:
-    """Status roll tepat sebelum surat jalannya terbit, dari jejak statusnya sendiri."""
-    for e in reversed(roll.get("status_history") or []):
-        if e.get("status") == "in_transit_sales":
-            return e["from"] if e.get("from") in ("reserved", "committed", "picked", "packed") else "committed"
-    return "committed"
-
-
 async def _kembalikan_roll(s: Dict[str, Any], isi: Dict[str, Any]) -> None:
     """Roll surat jalan ini kembali ke gudang asalnya, tetap dicadangkan untuk pesanannya."""
     from services import roll_state as rs
-    from services.roll_service import rebuild_balance
+    from services.roll_service import rebuild_balance, status_sebelum_kirim
     ref = {"type": "sales_order", "id": s["order_id"]}
     segmen = set()
     async for r in db.inventory_rolls.find({"id": {"$in": _roll([s])}}, {"_id": 0}):
         if r.get("status") == "in_transit_sales" and r.get("ship_ref") in (s["id"], None, ""):
-            ok = await rs.transition(r["id"], _status_asal(r), from_="in_transit_sales", action="ship_cancelled", ref=ref,
+            ok = await rs.transition(r["id"], status_sebelum_kirim(r), from_="in_transit_sales", action="ship_cancelled", ref=ref,
                                      reason=f"{s['shipment_no']} dibatalkan: {isi['alasan']}", unset=["shipped_at", "ship_ref"], rebuild=False)
             if not ok:
                 raise rk.galat("ROLL_BERUBAH", f"Roll {r.get('roll_no') or r['id']} baru saja berubah. Coba batalkan lagi.", 409)

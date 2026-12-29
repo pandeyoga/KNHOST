@@ -9,6 +9,7 @@ Cakupan:
 import os
 import pytest
 import requests
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from dotenv import dotenv_values
 from pymongo import MongoClient
 
@@ -145,8 +146,7 @@ class TestOutboundToLogisticsBridge:
             for task in tasks:
                 requests.post(f"{BASE}/outbound/tasks/{task['id']}/scan-pick?actual_qty={task.get('quantity')}",
                               headers=admin_hdr, json={}, timeout=120)
-                r = requests.post(f"{BASE}/outbound/tasks/{task['id']}/dispatch",
-                                  headers=admin_hdr, json={}, timeout=120)
+                r = kirim_tugas(db, BASE, admin_hdr, task["id"])
                 print("dispatch", task["id"], r.status_code, r.text[:160])
                 if r.status_code == 200:
                     ok = task

@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 import pytest
 from fastapi import HTTPException
 
-from pembantu_grg import KSC, dunia_grg, produk_baru, roll, spk  # noqa: F401 — `dunia_grg` = fixture modul
+from pembantu_grg import kirim_lewat_jalan_lama, KSC, dunia_grg, produk_baru, roll, spk  # noqa: F401 — `dunia_grg` = fixture modul
 
 PANJANG = (250, 180, 170, 130)
 OLEH = "Operator Uji GRG4"
@@ -361,9 +361,8 @@ async def test_GRG4_U11_mulai_daftar_basi(klien, kepala_admin, db, dunia_grg):
     `LANGKAH_SUDAH_DIKIRIM`, daftar `cancelled`, tidak ada sesi. SPK dibatalkan → 404 `DAFTAR_KIRIM_TIDAK_ADA`."""
     d, rr, o, plan = await _siapkan(db, klien, kepala_admin, dunia_grg)
     r240 = await roll(db, d, 240)
-    r = await klien.post(f"/api/makloon-orders/{o['id']}/issue", headers=kepala_admin, json={
+    await kirim_lewat_jalan_lama(klien, kepala_admin, o, {
         "step_seq": 1, "from_warehouse_id": d["wh"], "roll_ids": [r240["id"], rr[180]["id"], rr[170]["id"]]})
-    assert r.status_code == 200, r.text
     with pytest.raises(HTTPException) as exc:
         await _mulai(plan["id"])
     assert (exc.value.status_code, exc.value.detail["code"]) == (409, "LANGKAH_SUDAH_DIKIRIM"), exc.value.detail

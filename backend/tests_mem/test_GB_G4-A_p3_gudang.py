@@ -78,7 +78,7 @@ async def test_terisi_saat_surat_jalan_terbit_dan_kosong_lagi_bila_dibatalkan(kl
     p = await pk.perjalanan(klien, d, armada(d), await _muat(klien, d, so))
     assert await _asal(klien, db, d, p["id"]) == ("", "", "")
     assert all([await _terlihat(klien, d, p["id"], w) for w in d["h"]])        # belum punya gudang: semua petugas gudang melihatnya
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h"][d["wid"]])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h"][d["wid"]], status=None)
     assert x.status_code == 200 and len(x.json()["terbit"]) == 1, x.text
     assert x.json()["perjalanan"]["gudang_asal"] == "Gudang Kopo A"
     assert await _asal(klien, db, d, p["id"]) == (d["wid"], d["wid"], "Gudang Kopo A")
@@ -87,9 +87,8 @@ async def test_terisi_saat_surat_jalan_terbit_dan_kosong_lagi_bila_dibatalkan(kl
     x = await klien.post(f"{LG}/surat-jalan/{s['id']}/batal", headers=d["h_log"], json={"alasan": "Salah susun truk"})
     assert x.status_code == 200, x.text
     assert await _asal(klien, db, d, p["id"]) == ("", "", "")
-    # terbit lagi, kali ini dari papan Rencana kirim: tetap terisi
-    r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
-    x = await klien.post(f"{LG}/surat-jalan/{so['id']}/terbit", headers=d["h"][d["wid"]], json={"warehouse_id": d["wid"], "rencana_id": r["id"]})
+    # terbit lagi, kali ini dari layar Barang Keluar: tetap terisi
+    x = await pk.kirim_muatan(klien, d, so["id"], pj=p["id"], h=d["h"][d["wid"]])
     assert x.status_code == 200, x.text
     assert (await _asal(klien, db, d, p["id"]))[0] == d["wid"]
 
@@ -98,7 +97,7 @@ async def test_dua_gudang_tidak_saling_mengunci(klien, db, d):
     """Gudang kedua lebih dulu menerbitkan surat jalannya. Petugas gudang pertama tetap bisa membuka, menerbitkan, dan mengubah truknya."""
     a, b = await _siap(klien, db, d, "Dua Satu", KSC, d["wid"]), await _siap(klien, db, d, "Dua Dua", KANDA, d["lain"])
     p = await pk.perjalanan(klien, d, armada(d, 1), await _muat(klien, d, a, b))
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h"][d["lain"]])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h"][d["lain"]], status=None)
     assert x.status_code == 200 and len(x.json()["terbit"]) == 1, x.text
     assert (await _asal(klien, db, d, p["id"]))[0] == d["lain"]
     assert [await _terlihat(klien, d, p["id"], w) for w in (d["wid"], d["lain"], d["jauh"])] == [True, True, False]
@@ -107,7 +106,7 @@ async def test_dua_gudang_tidak_saling_mengunci(klien, db, d):
     assert (await klien.put(f"{PJ}/{p['id']}", headers=d["h"][d["jauh"]], json=ubah)).status_code == 403
     x = await klien.put(f"{PJ}/{p['id']}", headers=d["h"][d["wid"]], json=ubah)
     assert x.status_code == 200 and x.json()["catatan"] == "Bawa terpal", x.text
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h"][d["wid"]])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h"][d["wid"]], status=None)
     assert x.status_code == 200 and len(x.json()["terbit"]) == 1, x.text
     assert (await _asal(klien, db, d, p["id"]))[0] == d["lain"]        # yang pertama terbit tetap gudang asalnya
     for w in (d["wid"], d["lain"]):               # ongkir truk bersama: kedua gudang tetap bisa membukanya
@@ -118,7 +117,7 @@ async def test_dua_gudang_tidak_saling_mengunci(klien, db, d):
 async def test_gudang_yang_dipilih_orang_tidak_diganti(klien, db, d):
     a, b = await _siap(klien, db, d, "Pilih Satu", KSC, d["wid"]), await _siap(klien, db, d, "Pilih Dua", KANDA, d["lain"])
     p = await pk.perjalanan(klien, d, armada(d, warehouse_id=d["wid"], tanggal=hari(3)), await _muat(klien, d, a, b))
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h"][d["lain"]])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h"][d["lain"]], status=None)
     assert x.status_code == 200 and len(x.json()["terbit"]) == 1, x.text
     assert (await _asal(klien, db, d, p["id"]))[0] == d["wid"]
     versi = (await klien.get(f"{PJ}/{p['id']}", headers=d["h_log"])).json()["versi"]
@@ -129,7 +128,7 @@ async def test_gudang_yang_dipilih_orang_tidak_diganti(klien, db, d):
 async def test_perjalanan_lama_dibaca_dari_surat_jalannya_tanpa_diubah(klien, db, d):
     so = await _siap(klien, db, d, "Lama Satu", KSC, d["lain"])
     p = await pk.perjalanan(klien, d, armada(d, 1, tanggal=hari(5)), await _muat(klien, d, so))
-    assert (await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h"][d["lain"]])).status_code == 200
+    assert (await pk.terbit_truk(klien, d, p['id'], h=d["h"][d["lain"]], status=None)).status_code == 200
     # bentuk data sebelum gudang asal diisi otomatis
     await db.perjalanan_kirim.update_one({"id": p["id"]}, {"$set": {"warehouse_id": ""}, "$unset": {"gudang_otomatis": "", "gudang_ids": ""}})
     semula = await db.perjalanan_kirim.find_one({"id": p["id"]})
@@ -146,7 +145,7 @@ async def test_kirim_ulang_langsung_menyebut_gudangnya(klien, db, d):
     """Surat jalannya sudah ada sejak truk pertama gagal: gudang asal truk kedua terisi saat perjalanannya dibuat."""
     so = await _siap(klien, db, d, "Ulang Satu", KSC, d["wid"])
     p = await pk.perjalanan(klien, d, armada(d, tanggal=hari(6)), await _muat(klien, d, so))
-    assert (await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h_log"])).status_code == 200
+    assert (await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)).status_code == 200
     await klien.post(f"{PJ}/{p['id']}/foto", headers=d["h_log"], files={"file": ("muat.png", pk.PNG, "image/png")})
     x = await klien.post(f"{PJ}/{p['id']}/berangkat", headers=d["h_log"])
     assert x.status_code == 200, x.text

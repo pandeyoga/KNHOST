@@ -284,7 +284,7 @@ async def _siap(klien, db, d, rol=(50, 50, 50), qty=100) -> tuple:
 
 
 async def _kirim(klien, d, oid: str):
-    return await klien.post(f"/api/outbound/so/{oid}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
+    return await pk.kirim_muatan(klien, d, oid)
 
 
 async def test_roll_yang_sudah_disiapkan_bertanda_dan_surat_jalannya_tertahan(klien, db, d):
@@ -299,8 +299,10 @@ async def test_roll_yang_sudah_disiapkan_bertanda_dan_surat_jalannya_tertahan(kl
     assert {x["id"]: (x["ditolak"] or {}).get("label") for x in daftar}[r1] == "Ditolak MD Quality" and sum(bool(x["ditolak"]) for x in daftar) == 1
     muat = (await klien.get(f"/api/outbound/so/{so['id']}/loading-check", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})).json()["ditolak"]
     assert [(x["roll_id"], x["label"], x["alasan"], x["izin"]) for x in muat] == [(r1, "Ditolak MD Quality", "Warna turun", None)]
-    for jalan in (await _kirim(klien, d, so["id"]), await klien.post(f"/api/outbound/tasks/{t['id']}/dispatch", headers=d["h_gdg"])):
-        assert jalan.status_code == 409 and jalan.json()["detail"]["code"] == "ROLL_DITOLAK" and r["roll_no"] in jalan.text, jalan.text
+    jalan = await _kirim(klien, d, so["id"])
+    assert jalan.status_code == 409 and jalan.json()["detail"]["code"] == "ROLL_DITOLAK" and r["roll_no"] in jalan.text, jalan.text
+    jalan = await klien.post(f"/api/outbound/tasks/{t['id']}/dispatch", headers=d["h_gdg"])
+    assert jalan.status_code in (404, 405, 410), "PP-03 (A08): kirim per barang ditutup"
     from services.roll_service import ship_order_rolls
     with pytest.raises(HTTPException) as e:                # penentu terakhir, di tulisan rollnya
         await ship_order_rolls(so["id"], pid, d["wid"], 50, roll_ids=[r1])
@@ -369,7 +371,7 @@ async def test_surat_jalan_per_armada_juga_tertahan(klien, db, d):
     r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
     p = await pk.perjalanan(klien, d, pk.armada(d), [{"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"]}])
     await tolak(r1)
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/surat-jalan", headers=d["h_log"])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)
     assert "Ditolak MD Quality" in x.text and await sj(db, so["id"]) == [], x.text
 
 

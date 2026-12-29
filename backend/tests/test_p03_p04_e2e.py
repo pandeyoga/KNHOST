@@ -10,6 +10,7 @@ Preview URL from REACT_APP_BACKEND_URL. Fresh DB state as of test request:
 import os
 import pytest
 import requests
+from tests.kirim_muatan import kirim_muatan  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 
 BASE = os.environ.get("REACT_APP_BACKEND_URL", "https://knhost-erp.preview.emergentagent.com").rstrip("/")
 ENT = "ent_kanda"
@@ -232,11 +233,11 @@ class TestP03JakartaDispatch:
         r = requests.post(f"{BASE}/api/outbound/so/{SO_03}/loading-check/override",
                           headers=mgr, json={"reason": "Uji alur Jakarta: roll belum bertag RFID"}, timeout=30)
         assert r.status_code in (200, 201), f"override: {r.status_code} {r.text}"
-        d = requests.post(f"{BASE}/api/outbound/tasks/{TASK_ID}/dispatch", headers=wh, timeout=60)
+        d = kirim_muatan(f"{BASE}/api", wh, SO_03, "wh_ea274533ff2a")
         assert d.status_code == 200, f"dispatch: {d.status_code} {d.text}"
         body = d.json()
         # shipment present
-        ship = body.get("shipment") or {}
+        ship = (body.get("shipments") or [{}])[0]
         num = ship.get("shipment_no") or ship.get("number") or ""
         assert num.startswith("KANDA/SJ-"), f"shipment number: {ship}"
         pytest.shipment_id = ship.get("id") or body.get("shipment_id")

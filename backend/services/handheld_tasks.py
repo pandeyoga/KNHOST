@@ -4,7 +4,7 @@ Semua daftar disaring ke gudang efektif `HandheldCtx.warehouse_ids` (perangkat �
 dalam penugasan pengguna. Isi "yang diharapkan" diambil dari mesin yang SUDAH ADA (tidak ada logika kembar):
   putaway_in      → item Putaway Order (status tiba per roll)          · `putaway_orders.items`
   transfer_in     → ringkasan penerimaan transfer per roll             · `transfer_receipt_service.summary`
-  outbound_so/_sample → sesi Final Loading Check SO × gudang          · `loading_check_service.start` (idempoten)
+  outbound_so/_sample → sesi Final Loading Check satu truk            · `loading_check_service.start` (idempoten)
   cycle_count     → sesi opname RFID per gudang                        · `cycle_count_service.start` (idempoten)
   print_verify    → sesi verifikasi print job                          · `rfid_print_service.start_verify` (idempoten)
   cutting         → tugas potong sampel + roll calon (EPC) untuk identifikasi
@@ -56,12 +56,17 @@ async def epc_map(roll_ids: List[str]) -> Dict[str, str]:
     return {r["id"]: tags[r["rfid_tag_id"]] for r in rolls if r["rfid_tag_id"] in tags}
 
 
-def split_doc(doc_id: str) -> Tuple[str, str]:
-    """Dokumen cek muat = SO × gudang: `<order_id>~<warehouse_id>`."""
+def split_doc(doc_id: str) -> Tuple[str, str, str, str]:
+    """Dokumen cek muat = SATU TRUK: `<order_id>~<warehouse_id>[~<perjalanan_id>~<rencana_id>]` → (pesanan, gudang, truk, kiriman).
+    Bentuk dua bagian (tersimpan di alat dari versi lama) = pesanan satu kiriman yang belum punya truk."""
     if "~" not in (doc_id or ""):
         raise err(400, "DOC_ID_INVALID", "ID dokumen cek muat harus berbentuk <order_id>~<warehouse_id>.")
-    a, b = doc_id.split("~", 1)
-    return a, b
+    a, b, c, d = (*doc_id.split("~"), "", "")[:4]
+    return a, b, c, d
+
+
+def gabung_doc(order_id: str, warehouse_id: str, perjalanan_id: str = "", rencana_id: str = "") -> str:
+    return "~".join((order_id, warehouse_id, perjalanan_id, rencana_id) if perjalanan_id or rencana_id else (order_id, warehouse_id))
 
 
 def _task(kind: str, doc_id: str, number: str, title: str, warehouse_id: str, status: str, ctx: HandheldCtx,
@@ -147,6 +152,9 @@ async def wh_names(ids: List[Optional[str]]) -> Dict[str, str]:
 
 
 async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
+    """PP-03 (PG-359) — satu tugas = satu TRUK (pesanan × gudang × kiriman × perjalanan), sama dengan cek muat di komputer dan HP."""
+    from services import daftar_muat as dm
+    from services import rencana_kirim as rk
     from services.loading_check_service import roll_siap
     q: Dict[str, Any] = {"flow_type": "outbound", "warehouse_id": {"$in": ctx.warehouse_ids},
                          "entity_id": {"$in": ctx.entity_ids}, "status": {"$nin": DONE_TASK + ["scheduled"]}}
@@ -155,30 +163,34 @@ async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[s
     else:
         q["task_subtype"] = {"$ne": "sample_cut"}
         q["order_type"] = {"$ne": "sample"}
-    groups: Dict[str, Dict[str, Any]] = {}
-    async for t in db.wms_tasks.find(q, {"_id": 0, "order_id": 1, "order_number": 1, "warehouse_id": 1, "status": 1,
-                                         "customer_name": 1, "product_name": 1}).sort("created_at", -1).limit(limit * 6):
-        if not t.get("order_id"):
-            continue
-        g = groups.setdefault(f"{t['order_id']}~{t['warehouse_id']}", {"t": t, "statuses": set(), "lines": 0})
-        g["statuses"].add(t.get("status"))
-        g["lines"] += 1
-    sos = {s["id"]: s async for s in db.sales_orders.find(
-        {"id": {"$in": [g["t"]["order_id"] for g in groups.values()]}}, {"_id": 0, "id": 1, "delivery_date": 1})}
+    tugas = await db.wms_tasks.find(q, {"_id": 0, "order_id": 1, "order_number": 1, "warehouse_id": 1, "status": 1, "customer_name": 1, "product_name": 1,
+                                        "product_id": 1, "rencana_id": 1}).sort("created_at", -1).limit(limit * 6).to_list(None)
+    sos = {s["id"]: s async for s in db.sales_orders.find({"id": {"$in": list({t["order_id"] for t in tugas if t.get("order_id")})}}, {"_id": 0})}
+    groups: Dict[tuple, List[Dict[str, Any]]] = {}
+    for t in tugas:
+        if t.get("order_id"):
+            groups.setdefault((t["order_id"], t["warehouse_id"], rk.id_kiriman(sos.get(t["order_id"]) or {}, t) if sos.get(t["order_id"]) else ""), []).append(t)
     out = []
-    for doc_id, g in groups.items():
-        t = g["t"]
-        expected = len(await roll_siap(t["order_id"], t["warehouse_id"], so={}))   # P1-B — hitungan yang sama dengan cek muatnya
-        st = set(g["statuses"] - {None})
-        sess = await db.rfid_verify_sessions.find_one(
-            {"kind": "loading_check", "order_id": t["order_id"], "status": "open", "warehouse_id": {"$in": [t["warehouse_id"], None]}},
-            {"_id": 0, "expected": 1, "scanned_epcs": 1}, sort=[("created_at", -1)])
-        done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or []))
-        code, text, ready = loading_readiness(st, expected > 0)
-        out.append(_task(kind, doc_id, t.get("order_number"), t.get("customer_name") or t.get("product_name") or "",
-                         t["warehouse_id"], code, ctx, expected, done, subtitle=f"{g['lines']} baris · {expected} roll sudah diambil",
-                         order_id=t["order_id"], ready=ready, status_label=text,
-                         ship_date=(sos.get(t["order_id"]) or {}).get("delivery_date") or ""))
+    for (oid, wid, rid), isi in groups.items():
+        so = sos.get(oid) or {}
+        r = rk.satu(so, rid) if so.get("items") else None
+        siap = await roll_siap(oid, wid, rid, so=so)
+        truk = [t for t in await dm.truk(so, r["id"], wid) if not t["terbit"]] if r else []      # yang surat jalannya sudah terbit tidak dimuati lagi
+        ke = next((i for i, x in enumerate(rk.baca(so), 1) if x["id"] == rid), 0) if rid else 0
+        for t in truk or [None]:
+            muat = await dm.isi(so, r, wid, t["perjalanan_id"], siap=siap) if t else {"rolls": siap, "sumber": dm.SEMUA, "jatah": {}, "calon": siap}
+            punya = [x for x in isi if not muat["jatah"] or x.get("product_id") in muat["jatah"]] or isi
+            pilih = muat["sumber"] == dm.BELUM      # rollnya ditentukan bacaan alat
+            expected = len([x for x in muat["calon"] if not muat["jatah"] or x["product_id"] in muat["jatah"]] if pilih else muat["rolls"])
+            pj = t["perjalanan_id"] if t else ""
+            sess = await find_session(ctx, kind, doc := gabung_doc(oid, wid, pj, rid))
+            done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or []))
+            code, text, ready = loading_readiness({x.get("status") for x in punya} - {None}, expected > 0)
+            sub = [f"Truk {t['armada'] or t['number']}" if t else "", f"kiriman {ke}" if ke else "", f"{len(punya)} baris",
+                   f"{expected} roll sudah diambil, baca yang naik truk ini" if pilih else f"{expected} roll sudah diambil"]
+            out.append(_task(kind, doc, isi[0].get("order_number"), isi[0].get("customer_name") or isi[0].get("product_name") or "", wid, code, ctx, expected, done,
+                             subtitle=" · ".join(x for x in sub if x), order_id=oid, perjalanan_id=pj, ready=ready, status_label=text,
+                             ship_date=(t or {}).get("tanggal") or (r or {}).get("tanggal") or so.get("delivery_date") or ""))
     # Yang siap muat & paling mendesak di atas (dulu: terbaru dulu, tanpa tanda siap).
     out.sort(key=lambda r: (not r["ready"], r["ship_date"] or "9999", r["number"] or ""))
     return out[:limit]
@@ -437,8 +449,9 @@ async def cycle_entities(ctx: HandheldCtx, warehouse_id: str) -> List[str]:
 async def find_session(ctx: HandheldCtx, kind: str, doc_id: str) -> Optional[Dict[str, Any]]:
     """Sesi TERBUKA dokumen ini (tanpa membuat). `None` = belum ada / sudah selesai."""
     if kind in ("outbound_so", "outbound_sample"):
-        order_id, wid = split_doc(doc_id)
-        q: Dict[str, Any] = {"kind": "loading_check", "order_id": order_id, "status": "open", "warehouse_id": {"$in": [wid, None]}}
+        from services.loading_check_service import _open_q
+        order_id, wid, pj, rid = split_doc(doc_id)
+        q: Dict[str, Any] = _open_q(order_id, wid, rid, pj)
     elif kind == "cycle_count":
         q = {"kind": "cycle_count", "warehouse_id": doc_id, "status": "open", "scope_entity_ids": await cycle_entities(ctx, doc_id)}
     elif kind == "print_verify":
@@ -452,9 +465,9 @@ async def start_session(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, A
     """Buat/ambil sesi lewat layanan asal (idempoten: sesi terbuka yang ada dikembalikan)."""
     if kind in ("outbound_so", "outbound_sample"):
         from services import loading_check_service as lc
-        order_id, wid = split_doc(doc_id)
+        order_id, wid, pj, rid = split_doc(doc_id)
         ctx.assert_warehouse(wid, "gudang pengiriman ini")
-        return await lc.start(order_id, ctx.entity_ids, ctx.actor_name, wid)
+        return await lc.start(order_id, ctx.entity_ids, ctx.actor_name, wid, rid, pj)
     if kind == "cycle_count":
         from services import cycle_count_service as cc
         from services import warehouse_scope_service as whscope
@@ -473,13 +486,15 @@ async def start_session(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, A
 async def doc_guard(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, Any]:
     """Penjaga dokumen sesi tanpa efek samping: judul, gudang, hasil terakhir."""
     if kind in ("outbound_so", "outbound_sample"):
-        order_id, wid = split_doc(doc_id)
+        order_id, wid, pj, rid = split_doc(doc_id)
         ctx.assert_warehouse(wid, "gudang pengiriman ini")
-        so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "entity_id": 1, "number": 1, "loading_checks": 1})
+        so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "entity_id": 1, "number": 1, "loading_checks": 1, "loading_checks_truk": 1})
         if not so or (so.get("entity_id") and so["entity_id"] not in ctx.entity_ids):
             raise err(404, "DOC_NOT_FOUND", "SO tidak ditemukan.")
-        last = (so.get("loading_checks") or {}).get(wid) or {}
-        return {"number": so.get("number"), "title": f"Cek muat {so.get('number')}", "warehouse_id": wid,
+        last = (((so.get("loading_checks_truk") or {}).get(wid) or {}).get(pj, {}).get(rid or "satu") if pj else (so.get("loading_checks") or {}).get(wid)) or {}
+        p = await db.perjalanan_kirim.find_one({"id": pj}, {"_id": 0, "number": 1, "vehicle_plate": 1, "courier_name": 1}) if pj else None
+        truk = f" · {p.get('vehicle_plate') or p.get('courier_name') or p.get('number')}" if p else ""
+        return {"number": so.get("number"), "title": f"Cek muat {so.get('number')}{truk}", "warehouse_id": wid,
                 "last_result": {**{k: last.get(k) for k in ("result", "matched", "expected", "checked_at")},
                                 "missing": len(last.get("missing") or []), "extra": len(last.get("extra") or [])} if last else None}
     if kind == "cycle_count":
@@ -673,7 +688,7 @@ async def dalam_jangkauan(ctx: HandheldCtx, kind: str, doc_id: str, pemilik: Lis
     if not set(pemilik) & set(ctx.entity_ids):
         return False
     if kind in ("outbound_so", "outbound_sample"):
-        return doc_id.rpartition("~")[2] in ctx.warehouse_ids
+        return split_doc(doc_id)[1] in ctx.warehouse_ids
     if kind == "cycle_count":
         return doc_id in ctx.warehouse_ids
     coll, kolom = ("makloon_issue_plans" if kind == "outbound_makloon" else _OWNER_FIELDS[kind][0]), _WAREHOUSE_FIELD.get(kind, "warehouse_id")

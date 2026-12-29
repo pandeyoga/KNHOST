@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import itertools
 import uuid
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Optional
 
 from core_utils import now_iso
 
@@ -151,6 +151,112 @@ async def perjalanan(klien, d, isi: Dict[str, Any], muatan: List[Dict[str, Any]]
     return r.json()
 
 
+# ── PP-03: satu truk, satu daftar roll ──────────────────────────────────────────────────────────────────────────────
+async def layar_muat(klien, d, oid: str, *, rid: str = "", pj: str = "", wid: str = "", h=None) -> Dict[str, Any]:
+    """Yang dilihat petugas di layar Muat: truknya, daftar rollnya, dan hasil ceknya."""
+    r = await klien.get(f"/api/outbound/so/{oid}/loading-check", headers=h or d["h_gdg"],
+                        params={"warehouse_id": wid or d["wid"], "rencana_id": rid, "perjalanan_id": pj})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def kiriman(klien, d, oid: str) -> List[Dict[str, Any]]:
+    return (await rencana(klien, d, oid))["rencana"]
+
+
+async def susun_truk(klien, d, oid: str, r: Dict[str, Any], *, status: int = 200, **kw) -> Dict[str, Any]:
+    """Perjalanan untuk satu kiriman; kendaraan dan sopirnya "Tentukan nanti" kecuali disebut."""
+    baris = kw.pop("baris", None)
+    tgl = r.get("tanggal") if (r.get("tanggal") or "") >= hari(0) else hari(0)
+    eks = r.get("kurir") or {}
+    angkut = {"mode": "expedition", "ekspedisi_id": eks.get("ekspedisi_id"), "service_level": eks.get("layanan") or ""} if eks.get("jenis") == "ekspedisi" else {"mode": "own_fleet"}
+    return await perjalanan(klien, d, {**angkut, "tanggal": tgl, "alasan": "Ikut jadwal truk", **kw}, [
+        {"order_id": oid, "rencana_id": r["id"], "versi": r["versi"], **({"baris": baris} if baris else {})}], status=status)
+
+
+async def kirim_muatan(klien, d, oid: str, *, rid: str = "", pj: str = "", wid: str = "", roll_ids=None, h=None):
+    """Tekan Berangkatkan dengan daftar roll yang tampil di layar → jawaban mentah. Kiriman yang diantar dan belum punya truk disusunkan
+    perjalanannya dulu, seperti yang harus dilakukan orangnya."""
+    lihat = await layar_muat(klien, d, oid, rid=rid, pj=pj, wid=wid, h=h)
+    if lihat["perlu_truk"]:
+        r = next(x for x in await kiriman(klien, d, oid) if not rid or x["id"] == rid)
+        pj = (await susun_truk(klien, d, oid, r))["id"]
+        lihat = await layar_muat(klien, d, oid, rid=rid, pj=pj, wid=wid, h=h)
+    roll = roll_ids if roll_ids is not None else [x["id"] for x in lihat["rolls"] or lihat["calon"]]
+    return await klien.post(f"/api/outbound/so/{oid}/dispatch-batch", headers=h or d["h_gdg"], json={"roll_ids": roll}, params={
+        "warehouse_id": wid or d["wid"], **({"rencana_id": rid} if rid else {}), **({"perjalanan_id": lihat["perjalanan_id"]} if lihat["perjalanan_id"] else {})})
+
+
+async def kirim_semua(klien, d, oid: str, *, wid: str = "", h=None) -> List[Any]:
+    """Semua kiriman pesanan ini yang barangnya sudah diambil di gudang itu, satu per satu."""
+    ks = await kiriman(klien, d, oid)
+    out = []
+    for r in ks:
+        rid = r["id"] if len(ks) > 1 else ""
+        if (await layar_muat(klien, d, oid, rid=rid, wid=wid, h=h))["rolls"]:
+            out.append(await kirim_muatan(klien, d, oid, rid=rid, wid=wid, h=h))
+    return out
+
+
+async def terbit_truk(klien, d, pid: str, *, h=None, status: Optional[int] = 200):
+    """Tekan "Terbitkan surat jalan" di rincian perjalanan: roll yang tampil di layar itu ikut dikirim. `status` None = jawaban mentah;
+    yang tidak boleh melihat perjalanannya memakai daftar yang dilihat logistik (alamatnya dipanggil langsung)."""
+    h = h or d["h_log"]
+    p = await klien.get(f"/api/logistics/perjalanan/{pid}", headers=h)
+    if p.status_code != 200 and status is None:
+        p = await klien.get(f"/api/logistics/perjalanan/{pid}", headers=d["h_log"])
+    assert p.status_code == 200, p.text
+    muatan = [{"order_id": m["order_id"], "rencana_id": m["rencana_id"], "warehouse_id": g["warehouse_id"], "roll_ids": [x["id"] for x in g["rolls"]]}
+              for m in p.json()["muatan"] for g in m["isi_truk"]]
+    r = await klien.post(f"/api/logistics/perjalanan/{pid}/surat-jalan", headers=h, json={"muatan": muatan})
+    assert status is None or r.status_code == status, r.text
+    return r
+
+
+async def isi_sesuai_jatah(klien, d, pid: str, *, h=None) -> None:
+    """Gudang memilih roll untuk truk yang jatahnya sebagian: roll utuh yang pas dengan jumlah tiap barang di perjalanannya."""
+    p = (await klien.get(f"/api/logistics/perjalanan/{pid}", headers=h or d["h_log"])).json()
+    for m in p["muatan"]:
+        for g in m["isi_truk"]:
+            if g["sumber"] != "belum_dipilih":
+                continue
+            rid = m["rencana_id"] if m.get("dari", 1) > 1 else ""
+            lihat = await layar_muat(klien, d, m["order_id"], rid=rid, pj=pid, wid=g["warehouse_id"], h=h)
+            sisa, ids = dict(lihat["jatah"]), []
+            for x in sorted(lihat["calon"], key=lambda x: -x["panjang"]):
+                if sisa.get(x["product_id"], 0) >= x["panjang"] - 0.01:
+                    sisa[x["product_id"]] -= x["panjang"]
+                    ids.append(x["id"])
+            assert not any(v > 0.01 for v in sisa.values()), (sisa, lihat["calon"])
+            await pilih_roll(klien, d, m["order_id"], pid, rid=rid, wid=g["warehouse_id"], h=h, tambah=ids)
+
+
+async def pilih_roll(klien, d, oid: str, pj: str, *, rid: str = "", wid: str = "", h=None, status: int = 200, **kw) -> Dict[str, Any]:
+    r = await klien.post(f"/api/outbound/so/{oid}/loading-check/rolls", headers=h or d["h_gdg"], json={
+        "warehouse_id": wid or d["wid"], "rencana_id": rid, "perjalanan_id": pj, **kw})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+async def sj_tanpa_truk(d, oid: str, *, wid: str = "") -> Dict[str, Any]:
+    """FIXTURE: surat jalan yang tidak menunjuk perjalanan. Sejak PP-03 kiriman yang diantar selalu lewat truknya, jadi bentuk ini tinggal ada
+    pada surat jalan dari sebelumnya (dan yang dibawa kurir pelanggan); pengirimannya masih dicatat dengan "Buat pengiriman"."""
+    from services import terbit_sj
+    return await terbit_sj.terbitkan(oid, wid or d["wid"], d["gdg"])
+
+
+async def muat_truk(klien, d, oid: str, isi: Dict[str, List[float]], *, rid: str = "", wid: str = "", h=None) -> None:
+    """Gudang memilih roll tiap truk menurut panjangnya: `isi` = {id perjalanan: [panjang roll, …]}."""
+    for pj, panjang in isi.items():
+        lihat = await layar_muat(klien, d, oid, rid=rid, pj=pj, wid=wid, h=h)
+        calon = [*lihat["rolls"], *lihat["calon"]]
+        ids = []
+        for p in panjang:
+            x = next(c for c in calon if float(c["panjang"]) == float(p) and c["id"] not in ids)
+            ids.append(x["id"])
+        await pilih_roll(klien, d, oid, pj, rid=rid, wid=wid, h=h, tambah=ids)
+
+
 async def sj(db, oid: str, *, hidup: bool = True) -> List[Dict[str, Any]]:
     return [s async for s in db.shipments.find({"order_id": oid, **({"status": {"$ne": "cancelled"}} if hidup else {})}, {"_id": 0}).sort(
         [("created_at", 1), ("shipment_no", 1)])]
@@ -174,8 +280,8 @@ async def kirim(klien, db, d, *so_barang, ditanggung="kn", i=0):
         muatan.append({"order_id": so["id"], "rencana_id": r["id"], "versi": x.json()["versi"]})
         await ambil_semua(klien, db, d, so["id"])
     p = await perjalanan(klien, d, armada(d, i, driver_user_id=""), muatan)
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/surat-jalan", headers=d["h_log"])
-    assert x.status_code == 200 and not x.json()["belum"], x.text
+    x = await terbit_truk(klien, d, p["id"])
+    assert not x.json()["belum"], x.text
     return p
 
 

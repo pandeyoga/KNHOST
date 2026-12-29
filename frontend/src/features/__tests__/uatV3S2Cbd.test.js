@@ -77,7 +77,8 @@ test("Barang Keluar: setelah [Kirim Pengambilan] nama pelanggan & status Tertaha
   expect(axios.post).toHaveBeenCalledWith("/api/outbound/tasks/t1/scan-pick", null, expect.anything());
   expect(q(document.body, "outbound-panel").textContent).toMatch(/Toko Kain Sejahtera/);                        // dulu: nama kosong
   expect(q(document.body, "outbound-gate-summary").textContent).toMatch(/Tertahan/);                 // dulu: panel hilang
-  expect([...document.body.querySelectorAll("button")].find((b) => /Kirim semua/.test(b.textContent)).disabled).toBe(true);
+  await act(async () => { q(document.body, "kirim-t1").click(); });      // PP-03 (A08): satu tombol kirim untuk seluruh muatan, di jendela Kirim
+  expect(q(document.body, "dispatch-batch-t1").disabled).toBe(true);
   await act(async () => { root.unmount(); });
 });
 

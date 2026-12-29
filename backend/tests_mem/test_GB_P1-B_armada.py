@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests_mem.pembantu_kirim import PNG, ambil_semua, armada, barang, buat_dunia, hari, pesan, perjalanan, rencana, sj, uid
+from tests_mem.pembantu_kirim import PNG, ambil_semua, armada, barang, buat_dunia, hari, kirim_muatan, perjalanan, pesan, rencana, sj, sj_tanpa_truk, uid
 
 LG = "/api/logistics/deliveries"
 
@@ -30,8 +30,7 @@ async def d(db, akun, sesi, kepala_admin):
 async def surat_jalan(klien, db, d):
     so = await pesan(klien, db, d, [(await barang(db, d, "Katun Jalan", rol=(50,)), 50)])
     await ambil_semua(klien, db, d, so["id"])
-    r = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
-    assert r.status_code == 200, r.text
+    await sj_tanpa_truk(d, so["id"])
     return (await sj(db, so["id"]))[0]["id"]
 
 
@@ -245,7 +244,7 @@ async def test_perjalanan_dan_kiriman_bersamaan_memakai_truk_yang_sama(klien, db
     so = await pesan(klien, db, d, [(await barang(db, d, "Katun Jalan Bareng", rol=(50,)), 50)])
     p = await perjalanan(klien, d, armada(d, tanggal=hari(0)), [{"order_id": so["id"], "rencana_id": (await rencana(klien, d, so["id"]))["rencana"][0]["id"]}])
     await ambil_semua(klien, db, d, so["id"])
-    assert (await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})).status_code == 200
+    assert (await kirim_muatan(klien, d, so['id'])).status_code == 200
     await klien.post(f"/api/logistics/perjalanan/{p['id']}/foto", headers=d["h_log"], files={"file": ("a.png", PNG, "image/png")})
     r = await _bersamaan(monkeypatch)(klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"], json={}),
                                       klien.post(f"{LG}/{b['id']}/transition", headers=d["h_log"], json={"to": "in_transit"}))

@@ -8,6 +8,7 @@ import os
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_muatan  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from pymongo import MongoClient
 
 BASE = (os.environ.get("REACT_APP_BACKEND_URL") or "http://localhost:8001").rstrip("/") + "/api"
@@ -77,7 +78,7 @@ def test_sample_line_end_to_end(ctx):
     assert so2["items"][0]["quantity"] == 1.4 and so2["items"][0]["sample_cut_status"] == "cut" and so2["grand_total"] < so["grand_total"]
     assert requests.post(f"{BASE}/outbound/tasks/{tid}/cut-sample", json={"epc": ctx["epc"]}, headers=ctx["wh"], timeout=15).status_code == 409
 
-    r = requests.post(f"{BASE}/outbound/tasks/{tid}/dispatch", headers=ctx["wh"], timeout=30)
+    r = kirim_muatan(BASE, ctx["wh"], oid, task["warehouse_id"])
     assert r.status_code == 200, r.text
     assert db.sales_orders.find_one({"id": oid}, {"_id": 0, "status": 1})["status"] == "shipped"
     assert db.inventory_rolls.find_one({"id": cut["child_roll_id"]}, {"_id": 0, "status": 1})["status"] == "in_transit_sales"

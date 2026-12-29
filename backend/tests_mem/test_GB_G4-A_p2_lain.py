@@ -42,7 +42,7 @@ async def _truk(klien, db, d, *so, i=0):
     p = await pk.perjalanan(klien, d, armada(d, i), await _muatan(klien, d, *so))
     for s in so:
         await ambil_semua(klien, db, d, s["id"])
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h_log"])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)
     assert x.status_code == 200 and not x.json()["belum"], x.text
     return p
 
@@ -174,7 +174,8 @@ async def test_ambil_sendiri_dari_papan_sampai_serah_terima(klien, db, d):
                     if r["order_id"] == so["id"])
     r = await baris()
     assert r["cara"] == "ambil" and r["keadaan"] == "siap" and r["gudang"][0]["id"] == d["wid"]
-    x = await klien.post(f"{LG}/surat-jalan/{so['id']}/terbit", headers=d["h_gdg"], json={"warehouse_id": d["wid"], "rencana_id": r["rencana_id"]})
+    x = await klien.post(f"{LG}/surat-jalan/{so['id']}/terbit", headers=d["h_gdg"], json={
+        "warehouse_id": d["wid"], "rencana_id": r["rencana_id"], "roll_ids": [y["id"] for y in (await pk.layar_muat(klien, d, so["id"]))["rolls"]]})
     assert x.status_code == 200, x.text
     r = await baris()
     s, = r["surat_jalan"]
@@ -220,7 +221,7 @@ async def test_pesanan_sample_di_papan_dan_dimuat(klien, db, d):
                                     async for i, r_ in _nomori(db.inventory_rolls.find({"product_id": k, "is_sample_cut": True}, {"_id": 0, "id": 1}))])
     async for r_ in db.inventory_rolls.find({"product_id": k, "is_sample_cut": True}, {"_id": 0, "id": 1}):
         await db.inventory_rolls.update_one({"id": r_["id"]}, {"$set": {"rfid_tag_id": f"tag_{r_['id']}"}})
-    x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h_log"])
+    x = await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)
     assert x.status_code == 200 and not x.json()["belum"] and len(x.json()["terbit"]) == 1, x.text
     assert [round(s["qty"], 2) for s in await sj(db, oid)] == [1.0]
 

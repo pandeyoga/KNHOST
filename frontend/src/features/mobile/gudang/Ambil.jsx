@@ -21,6 +21,7 @@ import JendelaKendala, { terhenti } from "../../manager/JendelaKendala";
 import { rincianKirim } from "../../wms/SaringanKerja";
 import { TandaQcRoll } from "../../../components/QcStatusBadge";
 import KabarQc, { KabarVersi } from "../../wms/outbound/KabarQc";   // GQ-1
+import AksiRollAmbil from "../../wms/muat/AksiRollAmbil";
 import RollDitolak, { TandaDitolak, dariDaftar } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -107,7 +108,8 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
         <div className="m-card px-3" data-testid="hp-ambil-rolls">
           {tampil.length === 0 && <EmptyState compact title={bagian === "belum" ? "Semua roll sudah diambil." : "Belum ada yang diambil."} testId="hp-ambil-kosong" />}
           {tampil.map((r) => { const s = tanda(r); const tahan = r.ditolak && !r.ditolak.izin; return (
-            <button key={r.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" disabled={!bisa || s !== "belum" || Boolean(tahan)} onClick={() => pindai.terima(r.roll_no)}
+            <div key={r.id} className="m-list-row min-h-touch">
+            <button type="button" className="m-press flex min-h-touch min-w-0 flex-1 items-center gap-3 text-left" disabled={!bisa || s !== "belum" || Boolean(tahan)} onClick={() => pindai.terima(r.roll_no)}
               data-testid={`hp-ambil-roll-${r.roll_no}`} data-tanda={s}>
               {s === "sudah" ? <CheckCircle2 size={24} className="shrink-0 text-kn-success-text" aria-hidden="true" /> : s === "antre" ? <CloudUpload size={24} className="shrink-0 text-kn-warning-text" aria-hidden="true" />
                 : <Circle size={24} className="shrink-0 text-kn-text-2" aria-hidden="true" />}
@@ -115,7 +117,9 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
                 <span className="block kn-hp-support">{[(r.bin_code || r.location_code) ? `rak ${r.bin_code || r.location_code}` : "belum punya rak", r.lot && `lot ${r.lot}`, s === "antre" && "belum terkirim"].filter(Boolean).join(" · ")}</span>
                 <TandaDitolak ditolak={r.ditolak} testId={`hp-ambil-tanda-${r.roll_no}`} />{!r.ditolak && <TandaQcRoll qc={r.qc} testId={`hp-ambil-qc-${r.roll_no}`} />}</span>
               <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.length_remaining)} {r.unit || satuan}</span>
-            </button>); })}
+            </button>
+              <AksiRollAmbil hp r={r} task={task} satuan={satuan} onGalat={setGalat} onBerubah={() => { daftar.muat({ quiet: true }); onBerubah?.(); }} testId="hp-ambil-aksi" />
+            </div>); })}
         </div>
       </Keadaan>
       {bisa && nSudah < rolls.length && <Button className="btn-touch w-full" onClick={lapor} testId="hp-ambil-lapor">Roll tidak ketemu</Button>}

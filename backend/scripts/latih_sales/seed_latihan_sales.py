@@ -44,7 +44,7 @@ load_dotenv(ROOT / ".env")
 
 from core_utils import new_id, now_iso  # noqa: E402
 from db import db  # noqa: E402
-from scripts.demo_api import ApiError, Session  # noqa: E402
+from scripts.demo_api import ApiError, Session, kirim_muatan  # noqa: E402
 
 KSC = "ent_ksc"
 AYU = "user_sales_01"
@@ -381,13 +381,11 @@ class Ctx:
             # Roll latihan belum bertag RFID → Final Loading Check lewat pengecualian berizin (tercatat audit).
             await mgr.post(f"/outbound/so/{oid}/loading-check/override",
                            {"reason": "Data latihan sales: roll belum bertag RFID, muatan dicek manual"}, entity=KSC)
-            for t in await db.wms_tasks.find({"order_id": oid, "flow_type": "outbound"}, {"_id": 0}).to_list(50):
-                if float(t.get("picked_qty") or 0) <= 0.01 or t.get("status") in ("dispatched", "done", "completed"):
-                    continue
+            for wid in sorted(await db.wms_tasks.distinct("warehouse_id", {"order_id": oid, "flow_type": "outbound"})):      # satu muatan per gudang
                 try:
-                    await wh.post(f"/outbound/tasks/{t['id']}/dispatch", {}, entity=KSC)
+                    await kirim_muatan(wh, oid, wid, KSC)
                 except ApiError as e:
-                    log(f"      (kirim tugas {t.get('id')}: {str(e.detail)[:160]})")
+                    log(f"      (kirim muatan {wid}: {str(e.detail)[:160]})")
             so = await self.so(oid)
         if sampai == "diterima" and so["status"] == "shipped":
             await sa.post(f"/sales-orders/{oid}/mark-delivered", {}, entity=KSC)

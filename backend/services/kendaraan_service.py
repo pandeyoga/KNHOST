@@ -61,6 +61,15 @@ async def pegang_armada(vehicle_id: Any = "", driver_user_id: Any = ""):
         yield
 
 
+@asynccontextmanager
+async def pegang_truk(warehouse_id: str, tanggal: str, plat: Any):
+    """PP-03 — satu truk di satu gudang pada satu hari, dari mencari perjalanannya sampai kirimannya tertulis di sana: dua orang yang menekan
+    Kirim bersamaan untuk truk yang sama menghasilkan satu perjalanan."""
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(f"truk:{warehouse_id}:{tanggal}:{kunci_plat(plat)}", "menyusun perjalanan truk ini", tunggu=45.0, sebutan="Truk ini"):
+        yield
+
+
 def sambil_pegang_armada(simpan: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     """Untuk pintu yang mengganti armada satu kiriman: `simpan(id, isian, …)` berjalan sambil memegang kendaraan dan sopir di isiannya."""
     @wraps(simpan)

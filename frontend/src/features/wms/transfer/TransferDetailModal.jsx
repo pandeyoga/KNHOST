@@ -5,6 +5,8 @@ import axios, { API } from "../../../services/apiClient";
 import { formatQty, formatCurrency } from "../../../utils/formatters";
 import { StatusBadge } from "./transferConstants";
 import TransferReceiptPanel from "./TransferReceiptPanel";
+import MuatanTransfer, { rollDimuat, rollTransfer } from "./MuatanTransfer";
+import { askConfirm } from "../../../services/confirmService";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import ErrorNotice from "../../../components/ErrorNotice";
 import Button from "../../../components/Button";
@@ -29,6 +31,19 @@ export default function TransferDetailModal({ transfer, user, onClose, onApprove
     axios.get(`${API}/transfers/${transfer.id}`).then((r) => setRuleCheck(r.data?.dest_rule_check || [])).catch(() => {});
   }, [isIC, transfer.id, transfer.status]);
   const st = transfer.status;
+  const semuaRoll = rollTransfer(transfer);
+  const [dimuat, setDimuat] = useState(null);        // hasil centang di jendela ini; null = catatan dokumennya
+  useEffect(() => { setDimuat(null); }, [transfer.id, transfer.muat?.updated_at]);
+  const naik = dimuat || rollDimuat(transfer, semuaRoll);
+  const siapMuat = !isIC && ["approved", "picking", "staging"].includes(st) && semuaRoll.length > 0;
+  // PP-03 (PG-918) — hanya roll yang tercatat dimuat yang berangkat; yang tertinggal disebut sebelum petugas memutuskan.
+  const lanjut = async (status) => {
+    if (status !== "dispatched" || isIC || !semuaRoll.length) { onUpdateStatus(transfer.id, status); return; }
+    const sisa = semuaRoll.filter((r) => !naik.includes(r.roll_id));
+    if (sisa.length && !(await askConfirm({ title: `Berangkatkan ${naik.length} roll saja?`, message: `${sisa.length} roll belum dimuat: ${sisa.slice(0, 6).map((r) => r.roll_no).join(", ")}${sisa.length > 6 ? `, dan ${sisa.length - 6} lagi` : ""}. Roll itu tetap di ${transfer.source_warehouse_name || "gudang asal"}.`,
+      confirmLabel: `Berangkatkan ${naik.length} roll`, testId: "transfer-kurang-muat" }))) return;
+    onUpdateStatus(transfer.id, status, { roll_ids: naik, setuju_kurang: sisa.length > 0 });
+  };
   const menunggu = st === "waiting_approval";
   const bolehBatal = !["completed", "rejected", "cancelled", "partially_received", "returning", "returned"].includes(st);
   const LANJUT = {
@@ -52,7 +67,7 @@ export default function TransferDetailModal({ transfer, user, onClose, onApprove
     menunggu && canApproveTransfer && (
       <Button key="setuju" jenis="utama" testId="approve-transfer-button" onClick={() => onApprove(transfer.id, ruleReason)}>
         {isIC ? "Setujui dan pindahkan kepemilikan" : "Setujui"}</Button>),
-    LANJUT && <Button key="lanjut" jenis="utama" testId={LANJUT[0]} onClick={() => onUpdateStatus(transfer.id, LANJUT[1])}>{LANJUT[2]}</Button>,
+    LANJUT && <Button key="lanjut" jenis="utama" testId={LANJUT[0]} disabled={siapMuat && st === "staging" && !naik.length} onClick={() => lanjut(LANJUT[1])}>{LANJUT[2]}</Button>,
   ].filter(Boolean);
   // Fase 3 · P5 (D-16) — satu jendela untuk transfer antar gudang dan antar PT; aksinya mengikuti jenis dan statusnya.
   return (
@@ -83,6 +98,8 @@ export default function TransferDetailModal({ transfer, user, onClose, onApprove
               <input data-testid="transfer-approve-rule-reason" value={ruleReason} onChange={(e) => setRuleReason(e.target.value)} className="field" /></label>
           </div>
         )}
+        {siapMuat && <MuatanTransfer transfer={transfer} dimuat={naik} boleh={can(user?.permissions, "transfer", "update")} onUbah={setDimuat} />}
+        {(transfer.tertinggal || []).length > 0 && <p data-testid="transfer-tertinggal">{transfer.tertinggal.length} roll tidak ikut dimuat dan tetap di {transfer.source_warehouse_name || "gudang asal"}: {transfer.tertinggal.map((r) => r.roll_no).join(", ")}.</p>}
         {showReceipt && <TransferReceiptPanel transfer={transfer} user={user} onChanged={onReceiptChanged} />}
         <section className="grid gap-2">
           <h4 className="font-bold">Barang</h4>

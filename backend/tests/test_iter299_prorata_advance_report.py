@@ -16,6 +16,7 @@ import os
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from dotenv import dotenv_values
 from pymongo import MongoClient
 
@@ -167,8 +168,7 @@ class TestPartialDispatchProrata:
         oid = STATE["oid"]
         tasks = _pick_full(hdr, oid)
         STATE["task_id"] = tasks[0]["id"]
-        r = requests.post(f"{BASE}/outbound/tasks/{tasks[0]['id']}/dispatch", headers=hdr,
-                          params={"ship_qty": PART}, json={}, timeout=120)
+        r = kirim_tugas(db, BASE, hdr, tasks[0]["id"], sebagian=PART)
         assert r.status_code == 200, f"dispatch parsial -> {r.status_code}: {r.text[:400]}"
         o = db.sales_orders.find_one({"id": oid}, {"_id": 0, "status": 1})
         print("status setelah dispatch parsial:", o["status"])
@@ -222,8 +222,7 @@ class TestPartialDispatchProrata:
 # ==================================================== C. surat jalan penutup
 class TestClosingShipment:
     def test_07_dispatch_remainder(self, hdr):
-        r = requests.post(f"{BASE}/outbound/tasks/{STATE['task_id']}/dispatch", headers=hdr,
-                          json={}, timeout=120)
+        r = kirim_tugas(db, BASE, hdr, STATE["task_id"])
         assert r.status_code == 200, f"dispatch sisa -> {r.status_code}: {r.text[:400]}"
         o = db.sales_orders.find_one({"id": STATE["oid"]}, {"_id": 0, "status": 1})
         print("status setelah penutup:", o["status"])

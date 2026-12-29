@@ -152,12 +152,13 @@ async def test_ongkir_di_antara_dua_surat_jalan_tidak_menjadi_penjualan(klien, d
     p2 = await pk.perjalanan(klien, d, armada(d, 1, driver_user_id=""), [{"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"],
                                                                          "baris": [{"line_id": a, "qty": 50}]}])
     await ambil_semua(klien, db, d, so["id"])
-    assert (await klien.post(f"/api/logistics/perjalanan/{p1['id']}/surat-jalan", headers=d["h_log"])).status_code == 200
+    await pk.muat_truk(klien, d, so["id"], {p1["id"]: [50], p2["id"]: [50]})
+    assert (await pk.terbit_truk(klien, d, p1['id'], h=d["h_log"], status=None)).status_code == 200
     draf = (await klien.get(f"{OK}/rancang", headers=d["h_log"], params={"jenis": "perjalanan", "sumber_id": p1["id"]})).json()["baris"][0]
     catatan, = await _catat(klien, d, p1, 80000, bagi=[{"id": draf["id"], "amount": 80000, "ditanggung": "pelanggan"}])
     x = await klien.post(f"{OK}/{catatan['id']}/tagih", headers=d["adm"], json={"baris_id": draf["id"]})
     assert x.status_code == 200, x.text
-    assert (await klien.post(f"/api/logistics/perjalanan/{p2['id']}/surat-jalan", headers=d["h_log"])).status_code == 200
+    assert (await pk.terbit_truk(klien, d, p2['id'], h=d["h_log"], status=None)).status_code == 200
     kini = await so_kini(db, so["id"])
     akhir = await gl.order_revenue_recognized(so["id"])
     assert (kini["status"], round(akhir["revenue"] + akhir["ppn"], 2)) == ("shipped", kini["grand_total"])

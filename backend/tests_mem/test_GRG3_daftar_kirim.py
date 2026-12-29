@@ -15,7 +15,7 @@ import mongomock.collection as _mc
 import pytest
 from pymongo.errors import DuplicateKeyError
 
-from pembantu_grg import KSC, dunia_grg, produk_baru, roll, spk  # noqa: F401 — `dunia_grg` = fixture modul
+from pembantu_grg import kirim_lewat_jalan_lama, KSC, dunia_grg, produk_baru, roll, spk  # noqa: F401 — `dunia_grg` = fixture modul
 
 KUNCI = "makloon.toleransi_kirim_pct"
 PANJANG = (250, 240, 180, 170, 130)
@@ -302,9 +302,8 @@ async def test_GRG3_U8_sinkron_basi(klien, kepala_admin, db, dunia_grg):
     `cancelled` alasan "jalur lain". SPK dibatalkan → sama."""
     d, rr, o = await _siapkan(db, klien, kepala_admin, dunia_grg)
     assert (await _simpan(klien, kepala_admin, d, o, [rr[250], rr[180], rr[170]])).status_code == 200
-    r = await klien.post(f"/api/makloon-orders/{o['id']}/issue", headers=kepala_admin, json={
+    await kirim_lewat_jalan_lama(klien, kepala_admin, o, {
         "step_seq": 1, "from_warehouse_id": d["wh"], "roll_ids": [rr[240]["id"], rr[180]["id"], rr[170]["id"]]})
-    assert r.status_code == 200, r.text
     g = await klien.get(_url(o), headers=kepala_admin)
     assert g.status_code == 200, g.text
     p = g.json()["plan"]
@@ -439,9 +438,8 @@ async def test_GRG3_U14_tulisan_akhir_cas_status(klien, kepala_admin, db, dunia_
     # (a) sinkron: langkah dikirim lewat /issue lama, potret daftar dibaca (draft, tanpa sesi), lalu sesi dimulai
     d, rr, o = await _siapkan(db, klien, kepala_admin, dunia_grg)
     assert (await _simpan(klien, kepala_admin, d, o, [rr[250], rr[180], rr[170]])).status_code == 200
-    r = await klien.post(f"/api/makloon-orders/{o['id']}/issue", headers=kepala_admin, json={
+    await kirim_lewat_jalan_lama(klien, kepala_admin, o, {
         "step_seq": 1, "from_warehouse_id": d["wh"], "roll_ids": [rr[240]["id"], rr[180]["id"], rr[170]["id"]]})
-    assert r.status_code == 200, r.text
     basi = await dk.aktif_untuk(o["id"], 1)
     assert (basi["status"], basi["session_id"]) == ("draft", None)
     await _mulai_sesi_palsu(db, basi["id"], "rvs_grg3_u14a")

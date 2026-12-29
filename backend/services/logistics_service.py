@@ -804,7 +804,8 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
         await fleet.mark_on_trip(doc.get("vehicle_id", ""), pj or delivery_id)
     elif to in ("delivered", "failed", "completed", "prepared") and not (pj and await perjalanan_service.masih_di_jalan(pj)):
         await fleet.release(pj or delivery_id)
-    if pj and to in ("delivered", "failed", "completed"):
+    if pj and to in ("in_transit", "delivered", "failed", "completed"):
+        await perjalanan_service.ikut_berangkat(pj, actor_name)
         await perjalanan_service.segarkan(pj)
     if to in ("delivered", "failed"):
         await _notify_sales(doc, to, note, actor_name)
