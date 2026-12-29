@@ -385,13 +385,13 @@ async def job_ar_due_soon() -> Dict[str, Any]:
     Sumber angka: `ar_aging_service.orders_due_soon` (SSOT AR yang sama dengan
     laporan aging & credit gate) — bukan hitungan sendiri (R3).
     """
-    from services.ar_aging_service import orders_due_soon
+    from services.ar_aging_service import CATAT_DULU, orders_due_soon
     # KP-T7 — hari pengingat per PT pesanan: kueri memakai gabungan hari grup + PT aktif, lalu tiap baris disaring dengan
     # hari PT-nya (bawaan semua [-3, -1, 0, 1] → kueri & hasil sama dengan sebelum unit ini).
     hari = policy.per_pt("notif.ar_due_soon_offsets")
     semua = await policy.union_over_entities("notif.ar_due_soon_offsets", hari)
     rows = [r for r in await orders_due_soon(semua)
-            if int(r.get("offset", 0)) in {int(o) for o in (await hari(r.get("entity_id")) or [])}]
+            if int(r.get("offset_ingat", r.get("offset", 0))) in {int(o) for o in (await hari(r.get("entity_id")) or [])}]
     created = 0
     maks = int(await policy.threshold("notif.max_alerts_per_run"))
     for r in rows[:maks]:
@@ -406,7 +406,7 @@ async def job_ar_due_soon() -> Dict[str, Any]:
             when, sev = f"LEWAT jatuh tempo {offset} hari", "critical"
         body = (f"{r.get('customer_name', '')} · order {r.get('number', '')}{' (tunai)' if r.get('tunai') else ''} · "
                 f"{_rp(outstanding)} · {when} (tanggal {due}). "
-                "Hubungi pelanggan / siapkan penagihan.")
+                "Hubungi pelanggan / siapkan penagihan." + (f" {CATAT_DULU}" if r.get("tunai") else ""))
         note = await create_notification(
             notif_type="ar_due_soon",
             ref=f"ar_due:{r.get('order_id')}:H{offset:+d}",

@@ -61,8 +61,11 @@ test("Rincian pelanggan dan daftar tagih: pesanannya bertanda tunai", async () =
   await act(async () => root.unmount());
   mockGet.mockImplementation((u) => Promise.resolve({ data: String(u).includes("collection-reminders") ? [
     { order_id: "o1", order_number: "O1", customer_id: "c1", customer_name: "Toko", outstanding: 50000, overdue_amount: 50000, overdue: true, days_late: 6, due_date: "2026-12-23", tunai: true },
+    { order_id: "o3", order_number: "O3", customer_id: "c1", customer_name: "Toko", outstanding: 10000, overdue_amount: 10000, overdue: true, days_late: 1, due_date: "2026-12-28", tunai: true, dalam_jeda: true },
     { order_id: "o2", order_number: "O2", customer_id: "c1", customer_name: "Toko", outstanding: 70000, overdue_amount: 0, overdue: false, days_late: -3, due_date: "2027-01-01", tunai: false }] : [] }));
   await pasang(<CollectionWorklist currentUser={USER} selectedEntity="ent_ksc" />);
   expect(isi("collection-tunai-o1")).toBe("(tunai)");
   expect(q("collection-tunai-o2")).toBeNull();
+  expect(isi("collection-jeda-o3")).toBe("Belum waktunya");
+  expect(isi("collection-need-reminder")).toContain("1");       // o1 saja: o3 masih dalam jeda, o2 belum jatuh tempo
 });

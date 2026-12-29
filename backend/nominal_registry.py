@@ -655,6 +655,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "capaian_sumber": {"kelompok": ("harga_jual",), "kunci": frozenset({"amount", "sum"}), "pola": True,
                        "teks": True},
     "kalimat_piutang_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset(), "pola": False, "teks": True},
+    # Tunai yang belum dibayar per toko: satu pesanan tunai saja sudah sama dengan nilai pesanannya, jadi ikut rantai pesanan.
+    "tunai_toko": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset({"tunai_belum_dibayar"}), "pola": False, "teks": False},
     "capaian_piutang": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset({"sisa_piutang", "lewat_tempo"}),
                         "pola": False, "teks": False},
     "aset_tetap": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_ASET_TETAP, "pola": True, "teks": True},
@@ -725,6 +727,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
+    (r"^/api/customers$", "tunai_toko"),
     # G5-A (Kartu Bagian 2) — rekening koran gabungan (rantai pesanan), posisi bersih kepala kartu (per pelanggan),
     # rekening koran & posisi bersih pemasok.
     (r"^/api/customers/[^/]+/statement/combined$", "rk_gabungan"),

@@ -276,11 +276,18 @@ async def _retur_diperiksa(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
 
 async def _faktur_lewat_tempo(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
     """Per toko per PT per penanggung jawab tagih (aturan yang sama dengan papan tagih). Tanpa nominal di tugasnya. `cakup` =
-    tagihan yang lewat tempo sekarang (pesanan + jatuh temponya)."""
-    from services.ar_aging_service import piutang_per_pesanan
+    tagihan yang lewat tempo sekarang (pesanan + jatuh temponya). Pesanan tunai menunggu jedanya dulu (`ar.jeda_ingat_tunai_hari`), kecuali yang
+    tugasnya sudah berjalan: jeda yang diperpanjang belakangan tidak berarti sudah dibayar."""
+    from services.ar_aging_service import CATAT_DULU, dalam_jeda_tunai, pembaca_jeda_tunai, piutang_per_pesanan, sebut_tunai
     from services.penanggung_tagih import Penilai
     baris = [p for p in await piutang_per_pesanan(None, pelanggan=ids, tempo=True)
              if p["overdue"] > 0 and (ids is None or p["customer_id"] in ids)]
+    jeda = pembaca_jeda_tunai()
+    muda = {p["order_id"]: p["customer_id"] for p in baris if await dalam_jeda_tunai(p.get("tunai"), p.get("entity_id"), int(p.get("hari_lewat") or 0), jeda)}
+    if muda:
+        berjalan = {c.split("|", 1)[0] for t in await _aktif_pemicu("faktur_lewat_tempo", set(muda.values())) for c in t.get("cakup") or []}
+        baris = [p for p in baris if p["order_id"] not in muda or p["order_id"] in berjalan]
+    tunai = {p["order_id"]: p.get("number") or "" for p in baris if p.get("tunai")}
     penilai = Penilai()
     await penilai.muat(baris)
     hari_ini = date.fromisoformat(_hari_ini())
@@ -296,9 +303,12 @@ async def _faktur_lewat_tempo(ids: Optional[Set[str]]) -> List[Dict[str, Any]]:
     for (cid, ent, uid), tagihan in kelompok.items():
         c = toko.get(cid)
         if c:
-            b = _butuh({"id": cid, "entity_id": ent or c.get("entity_id"), "customer_id": cid, "customer_name": c.get("name")},
+            uang = sorted(tunai[o] for o in tagihan if o in tunai)
+            b = _butuh({"id": cid, "entity_id": ent or c.get("entity_id"), "customer_id": cid,
+                        "customer_name": (c.get("name") or "") + sebut_tunai(len(uang), len(tagihan))},
                        "customer", f"{ent}|{uid}", min(t for x in tagihan.values() for t in x), nomor=c.get("name") or "", orang=uid)
-            out.append({**b, "cakup": sorted(f"{o}|{t}" for o, x in tagihan.items() for t in x)})
+            out.append({**b, "cakup": sorted(f"{o}|{t}" for o, x in tagihan.items() for t in x),
+                        "catatan": f"Pesanan tunai {', '.join(uang)}. {CATAT_DULU}" if uang else ""})
     return out
 
 
@@ -446,7 +456,7 @@ async def _lahirkan(pemicu: str, aturan: Dict[str, Any], b: Dict[str, Any], oran
     t = td.dokumen_tugas(
         tid=_id_tugas(pemicu, b, len(lama)), entity_id=b["entity_id"],
         judul=str(b.get("judul") or "")[:200] or _isi_teks(aturan["tugas"], b["isian"]) or label_pemicu(pemicu),
-        catatan=(f"Alasan: {b['isian']['alasan']}" if b["isian"].get("alasan") else "")[:td.BATAS_CATATAN], tenggat=tenggat,
+        catatan=(b.get("catatan") or (f"Alasan: {b['isian']['alasan']}" if b["isian"].get("alasan") else ""))[:td.BATAS_CATATAN], tenggat=tenggat,
         pemberi=SISTEM, sumber=td.OTOMATIS, aturan=pemicu, aturan_label=label_pemicu(pemicu), sasaran=b["sasaran"],
         doc_ref={"type": b["doc_type"], "id": b["doc_id"], "number": b["nomor"]}, gudang_id=b["gudang"], gudang_nama=b["gudang_nama"],
         kerjakan=b["kerjakan"], izin_kerja=aturan["izin"] if aturan["penerima"] != SALES_TOKO else "",
@@ -508,11 +518,12 @@ async def _akhir_dokumen(tugas: List[Dict[str, Any]]) -> Dict[tuple, str]:
 async def _aktif_pemicu(pemicu: str, ids: Optional[Set[str]] = None, **saring: Any) -> List[Dict[str, Any]]:
     from services import todo_service as td
     return [t async for t in db.todo_tasks.find({"aturan": pemicu, "status": {"$in": list(td.AKTIF)}, **_pilih(ids, "doc_ref.id"), **saring}, {
-        "_id": 0, "id": 1, "entity_id": 1, "doc_ref": 1, "sasaran": 1, "selesai_otomatis": 1, "assignee_id": 1, "cakup": 1})]
+        "_id": 0, "id": 1, "entity_id": 1, "doc_ref": 1, "sasaran": 1, "selesai_otomatis": 1, "assignee_id": 1, "cakup": 1, "note": 1})]
 
 
 async def selaras(pemicu: str, ids: Optional[Iterable[str]] = None) -> Dict[str, int]:
     """Samakan tugas satu pemicu dengan pekerjaan yang ada (semua dokumen, atau hanya `ids`)."""
+    from services import todo_service as td
     ids = {str(i) for i in ids if i} if ids is not None else None
     if ids is not None and not ids:
         return {"dibuat": 0, "ditutup": 0}
@@ -546,7 +557,10 @@ async def selaras(pemicu: str, ids: Optional[Iterable[str]] = None) -> Dict[str,
         for t in aktif:   # tugas menagih yang masih berjalan mencakup tagihan yang lewat tempo sekarang
             b = perlu.get((t["doc_ref"]["id"], t.get("sasaran")))
             if b and b.get("cakup") and b["cakup"] != t.get("cakup"):
-                await db.todo_tasks.update_one({"id": t["id"]}, {"$set": {"cakup": b["cakup"]}})
+                # pesanan tunai masuk atau keluar dari cakupannya: judul dan catatannya ikut menyebut atau berhenti menyebut
+                sebut = {"title": _isi_teks((await berlaku(b["entity_id"]))["tugas"], b["isian"]), "note": b["catatan"][:td.BATAS_CATATAN]} \
+                    if b.get("catatan") or t.get("note") else {}
+                await db.todo_tasks.update_one({"id": t["id"]}, {"$set": {"cakup": b["cakup"], **sebut}})
     return {"dibuat": dibuat, "ditutup": ditutup}
 
 

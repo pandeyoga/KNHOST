@@ -574,7 +574,7 @@ async def exposure(customer: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     ]
     tunai = to_cents(bal.get("cash_term_amount") or 0)
     catatan = [] if tunai_ikut else ["Pesanan bertermin tunai tidak dihitung dalam eksposur" + (
-        f": {rupiah(from_cents(tunai))} sudah dikirim dan belum dibayar." if tunai > 0 else ".")]
+        ". Ada yang sudah dikirim dan belum dibayar, lihat Umur Piutang." if tunai > 0 else ".")]
     if tunggu > 0:
         catatan.append(f"Titipan {rupiah(from_cents(tunggu))} menunggu kepastian (tunai belum disetor, giro belum cair, "
                        "atau transfer belum cocok mutasi bank) belum mengurangi eksposur.")

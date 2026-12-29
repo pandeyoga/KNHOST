@@ -181,7 +181,7 @@ async def credit_thresholds(entity_id: Optional[str],
 
 
 async def compute_customer_credit(customer: Dict[str, Any], entity_id: Optional[str] = None,
-                                  cache: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                                  cache: Optional[Dict[str, Any]] = None, *, tunai: bool = False) -> Dict[str, Any]:
     """AR outstanding, overdue, dan status kredit (active|warning|blocked).
     `entity_id` (opsional) membatasi AR ke SO badan usaha itu (KPI per entitas = AR Aging).
     CR-T1 — plafon, hari blokir, dan blokir manual dari profil kredit (pelanggan, PT) yang BERLAKU
@@ -217,8 +217,9 @@ async def compute_customer_credit(customer: Dict[str, Any], entity_id: Optional[
         "ar_outstanding": ar,
         "ar_ledger": ledger,
         "exposure": from_cents(to_cents(ar) - to_cents(ledger)),
-        # Pesanan tunai yang sudah dikirim tetapi belum dibayar: disebut (sama dengan Umur Piutang), tidak dihitung ke batas kredit.
-        "tunai_belum_dibayar": from_cents(to_cents(tot["cash_term_amount"])),
+        # Pesanan tunai yang sudah dikirim tetapi belum dibayar (sama dengan Umur Piutang): tidak dihitung ke batas kredit. Hanya daftar pelanggan yang
+        # memintanya (`tunai`), dan jalurnya terdaftar di `nominal_registry.JALUR`.
+        **({"tunai_belum_dibayar": from_cents(to_cents(tot["cash_term_amount"]))} if tunai else {}),
         "overdue_amount": overdue,
         "max_overdue_days": max_overdue_days,
         "open_orders": open_orders,
@@ -254,13 +255,13 @@ async def siapkan_kredit(customers: List[Dict[str, Any]], entity_id: Optional[st
 
 
 async def enrich_banyak(customers: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """`enrich_customer` (dengan kredit) untuk daftar — kueri massal, hasil sama dengan satu per satu."""
+    """`enrich_customer` (dengan kredit) untuk daftar — kueri massal, hasil sama dengan satu per satu (+ `tunai_belum_dibayar`)."""
     cache = await siapkan_kredit(customers)
-    return [await enrich_customer(c, cache=cache) for c in customers]
+    return [await enrich_customer(c, cache=cache, tunai=True) for c in customers]
 
 
 async def enrich_customer(customer: Dict[str, Any], with_credit: bool = True,
-                          cache: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                          cache: Optional[Dict[str, Any]] = None, *, tunai: bool = False) -> Dict[str, Any]:
     """Tambah assigned_sales_name + ringkasan kredit ke dokumen customer. `cache` = lihat `siapkan_kredit`."""
     c = safe_doc(customer)
     if c.get("assigned_sales_id") and not c.get("assigned_sales_name"):
@@ -274,7 +275,7 @@ async def enrich_customer(customer: Dict[str, Any], with_credit: bool = True,
                 nm = await _nama_akun(pic["sales_id"], cache)
             c["assigned_sales_name"] = nm
     if with_credit:
-        c["credit"] = await compute_customer_credit(c, cache=cache)
+        c["credit"] = await compute_customer_credit(c, cache=cache, tunai=tunai)
     return c
 
 
@@ -632,6 +633,8 @@ async def collection_reminders(
     # G2-D (4a, audit 05-A2-8) — masa tenang sesudah "sudah ditagih" = `ar.followup_cooldown_days` PT pesanan (bawaan 7).
     from services.nilai_pengaturan import nilai
     tenang = {e: int(await nilai("ar.followup_cooldown_days", e)) for e in {r.get("entity_id") or "" for r in sel}}
+    from services.ar_aging_service import dalam_jeda_tunai, pembaca_jeda_tunai
+    jeda = pembaca_jeda_tunai()
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=max(tenang.values(), default=0))).isoformat()
     fus = await db.collection_followups.find(
@@ -645,4 +648,6 @@ async def collection_reminders(
         batas = (now - timedelta(days=tenang.get(r.get("entity_id") or "", 0))).isoformat()
         r["reminded"] = terakhir.get(r["order_id"], "") >= batas if r["order_id"] in terakhir else False
         r["due_soon"] = (not r["overdue"]) and r["days_late"] >= -span
+        # Pesanan tunai yang baru dikirim: tetap di daftar tagih, belum waktunya diingatkan (uangnya sering sudah di kasir).
+        r["dalam_jeda"] = await dalam_jeda_tunai(r.get("tunai"), r.get("entity_id"), r["days_late"], jeda)
     return sel

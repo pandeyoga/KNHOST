@@ -332,6 +332,7 @@ function QueueRow({ row, kind, busy, label, pt, testPrefix, onOpen, onAction }) 
           title={typeof kedua === "string" ? (row._judulUtuh || kedua) : undefined}>
           {kedua}
         </span>
+        {row._ket && <span data-testid={`${tp}-ket-${rk}`} className="block text-fs-12 text-kn-text-2">{row._ket}</span>}
       </div>
       <div className="min-w-0">
         {row.badge && (

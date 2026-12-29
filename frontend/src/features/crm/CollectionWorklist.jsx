@@ -29,6 +29,9 @@ import useFocusDoc from "../../hooks/useFocusDoc";
 import { markReminded, TEKS_CO_SALES } from "./collectionMark";   // satu jalur tandai-diingatkan (juga Meja Keuangan & HP)
 import { PromiseFields, promiseError } from "./promiseUi";   // CR-T5 — janji bayar wajib bertanggal & bernominal
 
+/** Pesanan tunai yang masih dalam jedanya (`ar.jeda_ingat_tunai_hari`) belum waktunya diingatkan. */
+const perluDiingatkan = (r) => (r.overdue || r.due_soon) && !r.reminded && !r.dalam_jeda;
+
 /** Collection worklist + reminder (KN_17 §7 / owner 4b). */
 export default function CollectionWorklist({ currentUser, selectedEntity, focusDoc, onClearFocus }) {
   // FASE E-8 (E8.2) — mencatat UANG MASUK adalah wewenang peran `finance`. Dulu
@@ -88,7 +91,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
     .map((n) => ({ key: n, label: n })), [rows]);
   const view = useMemo(() => {
     const kata = q.trim().toLowerCase();
-    return rows.filter((r) => (mode !== "lewat" || r.overdue) && (mode !== "ingatkan" || ((r.overdue || r.due_soon) && !r.reminded))
+    return rows.filter((r) => (mode !== "lewat" || r.overdue) && (mode !== "ingatkan" || perluDiingatkan(r))
       && (!sales || r.sales_name === sales) && (!kata || `${r.customer_name} ${r.order_number}`.toLowerCase().includes(kata)));
   }, [rows, mode, q, sales]);
   const h = useHalaman(view);
@@ -97,7 +100,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
     // Putaran susulan tinjauan G3 (M36 d) — sisa per pesanan tersamar ("••••") → total "Rp ••••", bukan "Rp 0" dari NaN.
     outstanding: sumMoney(rows.map((r) => r.outstanding)),
     overdue: sumMoney(rows.filter((r) => r.overdue).map((r) => r.overdue_amount)),
-    needReminder: rows.filter((r) => (r.overdue || r.due_soon) && !r.reminded).length,
+    needReminder: rows.filter(perluDiingatkan).length,
   }), [rows]);
 
   return (
@@ -149,7 +152,9 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
             render: (r) => <Angka v={r.outstanding} tebal /> },
           { key: "ingat", header: "Pengingat", priority: 3, render: (r) => (r.peran_tagih === "co_sales"
             ? <span className="text-kn-text-2" title={TEKS_CO_SALES} data-testid={`collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</span>
-            : r.reminded ? <span data-testid={`collection-reminded-${r.order_id}`}>Sudah</span> : "Belum") },
+            : r.reminded ? <span data-testid={`collection-reminded-${r.order_id}`}>Sudah</span>
+              : r.dalam_jeda ? <span className="text-kn-text-2" title="Pesanan tunai yang baru dikirim: uangnya mungkin sudah diterima di kasir, tinggal dicatat"
+                data-testid={`collection-jeda-${r.order_id}`}>Belum waktunya</span> : "Belum") },
         ]}
         actions={canTakeMoney || canFollowUp ? (r) => (
           <div className="flex flex-wrap justify-end gap-2 sm:flex-nowrap">

@@ -404,6 +404,16 @@ E("ar.followup_cooldown_days", group="pembayaran-pelanggan", section="penagihan"
   example="7 → ditagih 1 Desember, ditawarkan lagi mulai 8 Desember",
   consumers=("services/customer_service.py:collection_reminders",), risk="low")
 
+E("ar.jeda_ingat_tunai_hari", group="pembayaran-pelanggan", section="penagihan", type="duration", default=3, min=0,
+  max=30, step=1, unit="hari", scopes=_GE, **_TIDAK_BERTANGGAL, **_P,
+  label="Ingatkan pesanan tunai sesudah (hari)",
+  help="Pesanan tunai yang sudah dikirim baru diingatkan atau dijadikan tugas tagih sesudah sekian hari sejak surat jalannya, karena uangnya "
+       "sering sudah diterima di kasir tetapi belum dicatat. 0 = langsung.",
+  impact="Notifikasi piutang, tugas \"Tagih toko\", dan kartu jatuh tempo di Meja Keuangan dan Meja Admin Sales menunggu jeda ini. Umur Piutang "
+         "dan jatuh temponya tidak berubah.",
+  example="3 → surat jalan 1 Desember dan belum tercatat dibayar, diingatkan mulai 4 Desember",
+  consumers=("services/ar_aging_service.py:pembaca_jeda_tunai",), risk="low")
+
 E("ar.collection_horizon_days", group="pembayaran-pelanggan", section="penagihan", type="duration", default=30, min=0,
   max=365, step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
   label="Meja: tagihan jatuh tempo dalam (hari)",

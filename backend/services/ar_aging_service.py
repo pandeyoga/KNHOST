@@ -613,7 +613,7 @@ async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = N
                               sales_id: str = "", kelompok: bool = False, pelanggan: Optional[Any] = None,
                               tempo: bool = False) -> List[Dict[str, Any]]:
     """PLG-T9 (KP-6) — piutang PER PESANAN untuk angka per sales (Capaian, KPI, beranda) dan papan tagih beranda:
-    `{order_id, customer_id, entity_id, created_at, sales_id, sales_team, outstanding, overdue, ar_ledger, atribusi}`
+    `{order_id, number, tunai, customer_id, entity_id, created_at, sales_id, sales_team, outstanding, overdue, ar_ledger, atribusi}`
     (`sales_id`/`sales_team` pesanan = masukan aturan penanggung jawab tagih O1-6, `penanggung_tagih.Penilai`).
 
     * Cakupan pelanggan, pesanan, baris tagihan, dan rumus = `aging_report` (`_pesanan_berpiutang` +
@@ -645,7 +645,7 @@ async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = N
             batas[pt] = (await get_ar_config(pt, today=per)).get("aging_buckets")
         hasil = _hitung_pesanan(lines_by_order[o["id"]], batas.get(pt), None)
         sen = hasil["_sen"]
-        out.append({"order_id": o["id"], "customer_id": o.get("customer_id") or "",
+        out.append({"order_id": o["id"], "number": o.get("number") or "", "customer_id": o.get("customer_id") or "", "tunai": rb.pesanan_tunai(o),
                     "merged_from_customer_id": o.get("merged_from_customer_id") or "",
                     "entity_id": o.get("entity_id") or "", "created_at": o.get("created_at"),
                     "sales_id": o.get("sales_id") or "", "sales_team": o.get("sales_team") or [],
@@ -655,6 +655,26 @@ async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = N
                     **({"kelompok": {b: sen.get(b, 0) for b in BUCKET_KEYS}} if kelompok else {}),
                     **({"tempo": sorted({b["jatuh_tempo"] for b in lines_by_order[o["id"]] if b["hari_lewat"] > 0})} if tempo else {})})
     return out
+
+
+def pembaca_jeda_tunai():
+    """Jeda hari sejak surat jalan sebelum pesanan tunai diingatkan atau dijadikan tugas tagih, dibaca sekali per PT. Hanya untuk pengingat, tugas, dan
+    kartu jatuh tempo di meja; umur piutang dan jatuh temponya tidak memakainya."""
+    from services.reminder_policy import per_pt
+    return per_pt("ar.jeda_ingat_tunai_hari")
+
+
+async def dalam_jeda_tunai(tunai: bool, entity_id: Any, hari_lewat: int, jeda: Any) -> bool:
+    return bool(tunai) and hari_lewat < int(await jeda(entity_id) or 0)
+
+
+#: Kalimat pengingat dan tugas untuk pesanan tunai: uangnya sering sudah diterima di kasir.
+CATAT_DULU = "Bila uang tunainya sudah diterima, catat dulu penerimaannya."
+
+
+def sebut_tunai(tunai: int, semua: int, nominal: str = "") -> str:
+    """" (tunai)" bila semuanya tunai, " (termasuk tunai …)" bila sebagian, kosong bila tidak ada."""
+    return "" if tunai <= 0 else " (tunai)" if tunai >= semua else f" (termasuk tunai{' ' + nominal if nominal else ''})"
 
 
 async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
@@ -671,6 +691,9 @@ async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
 
     PLG-AKHIR (R-T14d, O1-6) — penerima = `penanggung_jawab_id` (`penanggung_tagih.Penilai`), bukan pemegang toko kini
     (`assigned_sales_*`, info); `sales_id` = hanya pesanan yang penanggung jawabnya sales itu.
+
+    Pesanan tunai: harinya dihitung sesudah jeda PT-nya (`pembaca_jeda_tunai`) dan tidak pernah sebelumnya. `offset_ingat` (hanya pesanan tunai) =
+    hari yang dicocokkan dengan pengaturan hari pengingat; `offset` tetap hari terhadap jatuh temponya.
     """
     from services.penanggung_tagih import Penilai
     wanted = {int(o) for o in (offsets or [])}
@@ -690,11 +713,13 @@ async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
     lines_by_order = await rb.baris_tagihan(orders, cmap, per=per)
 
     rows: List[Dict[str, Any]] = []
+    jeda = pembaca_jeda_tunai()
     for o in orders:
         cust = cmap.get(o.get("customer_id"), {})
         per_due: Dict[str, int] = {}
+        tunggu = int(await jeda(o.get("entity_id")) or 0) if rb.pesanan_tunai(o) else 0
         for r in lines_by_order.get(o["id"]) or []:
-            if r["sumber"] == rb.SUMBER_BELUM_DIKIRIM or r["hari_lewat"] not in wanted:
+            if r["sumber"] == rb.SUMBER_BELUM_DIKIRIM or r["hari_lewat"] - tunggu not in wanted or (r.get("tunai") and r["hari_lewat"] < tunggu):
                 continue
             per_due[r["jatuh_tempo"]] = per_due.get(r["jatuh_tempo"], 0) + to_cents(r["sisa"])
         for due, sen in per_due.items():
@@ -709,6 +734,7 @@ async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
                 "outstanding": from_cents(sen),
                 "due_date": due,
                 "offset": rb.hari_antara(due, per), "tunai": rb.pesanan_tunai(o),
+                **({"offset_ingat": rb.hari_antara(due, per) - tunggu} if rb.pesanan_tunai(o) else {}),
             })
     rows.sort(key=lambda r: (-r["offset"], -r["outstanding"]))
     return rows

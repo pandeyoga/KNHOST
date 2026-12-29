@@ -112,6 +112,16 @@ test("FinanceDesk: pop-up Piutang menawarkan Terima pembayaran → ReceivePaymen
   expect(teks(q("rpm-stub"))).toBe("so1");
 });
 
+test("FinanceDesk: pesanan tunai lewat jeda tampil di dua kartu dengan penunjuk ke kartu satunya", async () => {
+  const tanpaQueue = ({ _queue, ...r }) => r;
+  routeGet({ "/finance/desk": { queues: [
+    { id: "uang_masuk", count: 1, rows: [tanpaQueue(UM("so1", true, { tunai_belum_dicatat: true }))] },
+    { id: "jatuh_tempo", count: 1, rows: [tanpaQueue(JT("so1"))] }], not_my_desk: [] } });
+  await mount(<FinanceDesk currentUser={{ permissions: { payment_variance: ["decide"], ar_receipt: ["create"], accounting: ["view"] } }} selectedEntity="ent_ksc" />);
+  expect(teks(q("fin-desk-uang_masuk-ket-so1"))).toBe("Tunai, juga di Piutang lewat jatuh tempo");
+  expect(teks(q("fin-desk-piutang_lewat_tempo-ket-so1"))).toBe("Tunai, juga di Uang masuk, catat dulu bila uangnya sudah diterima");
+});
+
 test("RoleDesk: satu dokumen hanya sekali", async () => {
   routeGet({ "/desks/me": { queues: [
     { id: "giliran_saya", label: "Giliran saya", count: 1, value_kind: "count", rows: [{ ref_type: "sales_order", ref_id: "so_1", number: "SO-1", title: "G", age_days: 0, action: "Buka" }] },
@@ -122,4 +132,20 @@ test("RoleDesk: satu dokumen hanya sekali", async () => {
   expect(q("my-desk-queue-so_acc").getAttribute("aria-current")).toBe("true");
   expect(q("my-desk-queue-giliran_saya")).toBeNull();
   expect(q("my-desk-kosong").textContent).toContain("1 antrean kosong");
+});
+
+test("pesanan tunai lewat jeda: tetap di kedua kartu dan saling menyebut; yang bertempo tetap hanya di Piutang", () => {
+  const TUNAI = { ...UM("so1", true), tunai_belum_dicatat: true, subtitle: "tunai — barang sudah keluar, pembayaran belum dicatat" };
+  const out = dedupeFinanceGroups([G("uang_masuk", [TUNAI, UM("so2", true)]), G("piutang_lewat_tempo", [{ ...JT("so1"), subtitle: "tunai · lewat 5 hari" }, JT("so2")])]);
+  const [masuk, piutang] = ["uang_masuk", "piutang_lewat_tempo"].map((id) => out.find((g) => g.id === id));
+  expect(masuk.rows.map((r) => r.order_id)).toEqual(["so1"]);
+  expect(masuk).toMatchObject({ count: 1, shown: 1 });
+  expect(masuk.rows[0].subtitle).toContain("juga di Piutang lewat jatuh tempo");
+  expect(piutang.rows[0].subtitle).toContain("juga di Uang masuk, catat dulu bila uangnya sudah diterima");
+  expect([masuk.rows[0]._ket, piutang.rows[0]._ket, piutang.rows[1]._ket]).toEqual(["Tunai, juga di Piutang lewat jatuh tempo",
+    "Tunai, juga di Uang masuk, catat dulu bila uangnya sudah diterima", undefined]);
+  expect(piutang.rows[0]._moreActions).toHaveLength(1);
+  expect(piutang.rows[1].subtitle || "").not.toContain("juga di");
+  // yang masih dalam jeda tidak dikirim server ke kartu Piutang: tidak ada yang disebut
+  expect(dedupeFinanceGroups([G("uang_masuk", [TUNAI]), G("piutang_lewat_tempo", [JT("so9")])])[0].rows[0].subtitle).not.toContain("juga di");
 });
