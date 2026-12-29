@@ -399,6 +399,8 @@ app.include_router(_design_studio.router)
 from routers import logistics as _logistics_router   # noqa: E402
 from routers import logistik_rencana as _logistik_rencana   # noqa: E402 — G4-A papan rencana kirim, perjalanan, batal SJ
 app.include_router(_logistik_rencana.router)
+from routers import alur_kirim as _alur_kirim   # noqa: E402 — ALUR-KIRIM picking list, bawaan ke Transit, siap dimuat
+app.include_router(_alur_kirim.router)
 from routers import logistik_ongkir as _logistik_ongkir   # noqa: E402 — G4-A ongkos kirim nyata dan penanggungnya
 app.include_router(_logistik_ongkir.router)
 app.include_router(_logistics_router.router)  # FB-02 — Modul Logistik (pengiriman, foto muat/POD, posisi)

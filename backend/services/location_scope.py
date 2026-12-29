@@ -3,13 +3,13 @@
 Berbeda dari pemilik stok (`owner_entity_id`) dan hak pakai gudang shared/dedicated
 (`warehouse_scope_service`). Penugasan: `users.location_site_ids` (semua gudang di site)
 dipersempit opsional oleh `users.location_warehouse_ids`. Operator tanpa penugasan
-tidak melihat pekerjaan gudang mana pun saat pembatasan aktif. Supervisor (DEC-09)
+tidak melihat pekerjaan gudang mana pun saat pengaturannya menyala. Supervisor (DEC-09)
 melihat semua lokasi dan boleh mengambil alih tugas dengan alasan tercatat.
 
 FIX-1 (audit WMS-RFID 9 Nov 2026, K-B1-01) — DUA lapis yang sengaja dipisah:
-  * **Pagar keras** (`warehouse_ids_for`) — hanya kategori kerja "gudang" (PR-T4; bawaan peran `warehouse`) saat setelan
-    `wms.location_scope_enforced` aktif. Dipakai SEMUA pemeriksa akses (daftar, detail,
-    aksi tulis). Tidak bisa dilepas pengguna.
+  * **Pagar keras** (`warehouse_ids_for`) — hanya kategori kerja "gudang" (PR-T4; bawaan peran `warehouse`). Yang punya gudang tugas SELALU
+    dipagari (W5, 29 Des 2026); setelan `wms.location_scope_enforced` hanya menentukan akun yang belum punya gudang tugas.
+    Dipakai SEMUA pemeriksa akses (daftar, detail, aksi tulis). Tidak bisa dilepas pengguna.
   * **Saringan tampilan** (`view_for`) — SEMUA akun yang punya lokasi kerja: daftar tugas &
     tampilan stok/roll WMS-RFID bawaannya = gedung di lokasi kerja. Supervisor & peran
     non-gudang boleh memilih "Semua lokasi" / lokasi lain lewat header `X-Location-Scope`
@@ -74,12 +74,18 @@ def is_supervisor(user: Dict[str, Any]) -> bool:
 
 
 async def warehouse_ids_for(user: Dict[str, Any]) -> Optional[List[str]]:
-    """None = tanpa batas lokasi; [] = tidak ada lokasi; selain itu daftar gudang."""
+    """None = tanpa batas lokasi; [] = tidak ada lokasi; selain itu daftar gudang.
+
+    W5 (keputusan pemilik: tugas "harus dipisah tidak menyatu, terfilter sesuai gudang") — akun gudang yang PUNYA gudang tugas selalu dipagari ke
+    sana, tidak bergantung pengaturan apa pun. Pengaturannya hanya menentukan akun yang BELUM punya: menyala = tidak melihat apa pun sampai
+    ditugaskan, mati = masih melihat semua, supaya tidak ada yang tiba-tiba kehilangan antreannya."""
     from role_registry import category_of
-    if category_of((user or {}).get("role")) != SCOPED_CATEGORY or not await enforced():
+    if category_of((user or {}).get("role")) != SCOPED_CATEGORY:
         return None
     sites = user.get("location_site_ids") or []
     whs = user.get("location_warehouse_ids") or []
+    if not sites and not whs and not await enforced():
+        return None
     if not sites:
         return list(whs)
     ids = [w["id"] async for w in db.warehouses.find({"site_id": {"$in": sites}}, {"_id": 0, "id": 1})]

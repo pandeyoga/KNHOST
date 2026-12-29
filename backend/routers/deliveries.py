@@ -83,9 +83,9 @@ async def _pagari_sumber(request: Request, user: dict, doc_type: str, source_id:
     reg = ds.DOC_REGISTRY.get(doc_type)
     if not reg:
         return
-    from db import db
     from entity_scope import guard_doc
-    src = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
+    from services.pdf_service import ambil_sumber
+    src = await ambil_sumber(doc_type, source_id)
     await ds.pastikan_izin(user, doc_type, src)
     await guard_doc(request, reg["collection"], src, strict=False, not_found="Dokumen sumber tidak ditemukan")
     await ds.pastikan_cakupan(user, doc_type, src)

@@ -36,6 +36,8 @@ class MuatanIn(BaseModel):
     rencana_id: str
     versi: Optional[int] = None
     baris: List[BarisMuatanIn] = Field(default_factory=list, max_length=200)   # kosong = seluruh sisa kiriman itu
+    roll_ids: Optional[List[str]] = Field(None, max_length=5000)   # roll yang dipilih di Siap dimuat; null = tidak berubah (atau belum dipilih)
+    surat_lama: str = Field("", max_length=60)   # nomor surat jalan versi lama yang belum diangkut
 
 
 class PerjalananIn(BaseModel):
@@ -61,27 +63,19 @@ class AlasanIn(BaseModel):
 
 
 class BerangkatIn(BaseModel):
-    """`setuju_kurang` = petugas sudah melihat daftar barang yang tidak ikut dan tetap memberangkatkan truknya."""
+    """`setuju_kurang` = petugas sudah melihat daftar barang yang tidak ikut dan tetap memberangkatkan truknya. `tahap` = tombol yang ditekan:
+    `surat_jalan` hanya di gudang langsung yang bergerbang."""
     setuju_kurang: bool = False
+    tahap: str = Field("berangkat", pattern="^(berangkat|surat_jalan)$")
 
 
-class TerbitSJIn(BaseModel):
-    """Menyerahkan barang yang diambil sendiri. `roll_ids` = roll yang tampil di layar penekannya."""
-    warehouse_id: str
-    rencana_id: str = ""
-    roll_ids: Optional[List[str]] = Field(None, max_length=5000)
-
-
-class MuatanSJIn(BaseModel):
-    order_id: str
-    rencana_id: str
-    warehouse_id: str
-    roll_ids: List[str] = Field(default_factory=list, max_length=5000)
-
-
-class TerbitTrukIn(BaseModel):
-    """Menerbitkan surat jalan satu truk: roll tiap muatan yang tampil di layar penekannya."""
-    muatan: List[MuatanSJIn] = Field(default_factory=list, max_length=240)
+class SerahkanIn(BaseModel):
+    """Barang yang diambil pelanggan diserahkan ke orang yang menunjukkan kodenya."""
+    kode: str = Field("", max_length=20)
+    nama_pengambil: str = Field("", max_length=80)
+    no_identitas: str = Field("", max_length=60)
+    catatan: str = Field("", max_length=300)
+    tahap: str = Field("serahkan", pattern="^(serahkan|surat_jalan)$")
 
 
 class EkspedisiIn(BaseModel):

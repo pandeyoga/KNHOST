@@ -766,7 +766,7 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
             "rolls": [_ringkas_roll(r) for r in rolls], "roll_susulan": roll_susulan(last, rolls),
             # PP-03 — truk yang dimuat, dari mana daftar rollnya, dan roll yang sudah diambil tetapi belum di truk mana pun
             "perjalanan_id": m["pj"], "rencana_id": (m["r"] or {}).get("id") or "", "truk": dm.ringkas_truk(m["truk"]), "sumber": m["sumber"], "jatah": m["jatah"], "sj_terbit": sorted(set(terbit)),
-            "perlu_truk": perlu, "susun": await _isian_truk(so, m, warehouse_id, pts) if tanpa_truk else None, "wajib_cek": wajib, "centang": _centang(m, last, wajib), "pilih_truk": len(terbuka) > 1 and not m["pj"],
+            "perlu_truk": perlu, "wajib_cek": wajib, "centang": _centang(m, last, wajib), "pilih_truk": len(terbuka) > 1 and not m["pj"],
             "calon": [_ringkas_roll(r) for r in _calon_truk(m) if r["id"] not in {x["id"] for x in rolls}],
             "minta_izin": _minta_izin(so, warehouse_id, m),
             "terhenti": await _terhenti(order_id, warehouse_id, m),      # surat jalan yang servernya mati di tengah: tombolnya melanjutkan
@@ -796,18 +796,6 @@ def _centang(m: Dict[str, Any], last: Optional[Dict[str, Any]], wajib: bool) -> 
         return [r["id"] for r in m["rolls"]]
     dicek = {x["roll_id"] for x in (last or {}).get("manifest") or []} if (last or {}).get("result") in LOLOS else set()
     return [r["id"] for r in m["rolls"] if r["id"] in dicek]
-
-
-async def _isian_truk(so: Dict[str, Any], m: Dict[str, Any], warehouse_id: Optional[str], pts: Optional[Iterable[str]]) -> Dict[str, Any]:
-    """Isian awal di tombol Kirim: truk dan sopir yang terakhir dipakai gudang ini, perjalanan hari ini yang belum berangkat (kirimannya ikut
-    ke sana bila truk dan sopirnya sama), kurir yang direncanakan, dan kabar ke logistik."""
-    from services import kabar_siap, perjalanan_service
-    from services.book_date import tanggal_buku
-    r = m["r"]
-    return {"terakhir": await perjalanan_service.truk_terakhir(warehouse_id or ""), "kurir": r.get("kurir") or {}, "tanggal": r.get("tanggal") or "", "hari_ini": tanggal_buku(),
-            "kabar": kabar_siap.terkirim(so, warehouse_id, r["id"]),
-            "perjalanan": [{**{k: p.get(k) or "" for k in ("id", "number", "vehicle_plate", "driver_user_id", "driver_name")}, "pesanan": len({x["order_id"] for x in p["muatan"]} - {so["id"]}),
-                            "pesanan_ini": any(x["order_id"] == so["id"] for x in p["muatan"])} for p in await perjalanan_service.belum_berangkat(warehouse_id or "", tanggal_buku(), pts)]}
 
 
 async def _terhenti(order_id: str, warehouse_id: Optional[str], m: Dict[str, Any]) -> Optional[Dict[str, Any]]:

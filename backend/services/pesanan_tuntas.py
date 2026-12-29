@@ -22,6 +22,7 @@ from fastapi import HTTPException
 
 from db import db
 from services import atomic_claim as saga
+from services import bawa_transit
 from services.kunci_pesanan import dipegang, kunci_pesanan as _kunci
 
 logger = logging.getLogger(__name__)
@@ -38,11 +39,15 @@ async def kunci_pesanan(order_ids: Union[str, Iterable[str]], aksi: str, *, kecu
     milik pemanggil sendiri (dokumen permintaan atau tugas yang sedang diputus). `terbit` = surat jalan yang penerbitannya terhenti ikut
     dituntaskan; dimatikan hanya oleh `terbit_sj` (mengurusnya sendiri) dan `batal_sj` (menolak selama belum tuntas)."""
     diminta = [order_ids] if isinstance(order_ids, str) else list(order_ids)
+    if terbit:      # ALUR-KIRIM — truknya terhenti di tengah: pesanan lain di truk itu ikut dikunci, supaya bisa dituntaskan utuh
+        from services import terbit_sj
+        diminta = await terbit_sj.satu_truk(diminta)
     baru = sorted({o for o in diminta if o and not dipegang(o)})
     async with _kunci(diminta, aksi, **kw):
         for oid in baru:
             if terbit:
                 await _tuntaskan_terbit(oid)
+            await bawa_transit.bereskan(oid, kecuali)      # ALUR-KIRIM — barang yang sedang dibawa ke Transit saat servernya mati
             await tuntaskan_menggantung(oid, kecuali=kecuali)
         yield
 

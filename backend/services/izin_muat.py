@@ -79,3 +79,36 @@ async def diberikan(order: Dict[str, Any], warehouse_id: Optional[str], rencana_
         await notif.create_notification(
             notif_type="izin_muat_diberikan", title=f"Izin kirim diberikan: {order.get('number', '')}", body=f"{oleh} mengizinkan {n} roll dikirim: {alasan}. Buka muatannya, lalu tekan Kirim.",
             severity="info", link="wms-outbound", entity_id=order.get("entity_id"), recipient_role="", recipient_user=m["oleh_id"], ref=f"{order['id']}:izin_diberikan:{m['pada']}", doc_type="sales_order", doc_id=order["id"])
+
+
+# ── ALUR-KIRIM: yang menahan bukan rollnya, tetapi bayarnya ─────────────────────────────────────────────────────────
+#: pemutusnya sudah ada (`dispatch-payment-release` untuk CBD dan DP, izin kredit untuk yang menunggak); ini hanya mengabari orangnya
+IZIN_BAYAR = {"bayar": ("order", "release_unpaid"), "kredit": ("credit_override", "approve")}
+
+
+def bayar_diminta(order: Optional[Dict[str, Any]], warehouse_id: Optional[str], rencana_id: str) -> Optional[Dict[str, Any]]:
+    """Permintaan izin bayar terakhir untuk kiriman ini: `{pada, oleh, penerima}`."""
+    return (((order or {}).get("izin_bayar_diminta") or {}).get(warehouse_id or "") or {}).get(rencana_id or "") or None
+
+
+async def minta_bayar(order_id: str, warehouse_id: str, rencana_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Barangnya sudah di tempat muat tetapi ditahan syarat bayar: pemegang wewenang pengecualiannya di PT itu dikabari. Isinya kalimat gudang
+    (tanpa angka uang); yang memutuskan melihat angkanya di pesanannya."""
+    from services import notification_service as notif
+    from services import syarat_kirim
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    r = rk.satu(order, rencana_id) if order else None
+    if not r:
+        raise rk.galat("KIRIMAN_HILANG", "Kiriman ini sudah berubah. Muat ulang daftarnya.", 409)
+    tahan = (await syarat_kirim.tanda_kirim([order_id])).get(order_id)
+    if not tahan:
+        raise rk.galat("TIDAK_DITAHAN", "Kiriman ini tidak lagi ditahan. Muat ulang daftarnya.", 409)
+    gudang = await db.warehouses.find_one({"id": warehouse_id}, {"_id": 0, "name": 1}) or {}
+    kini = now_iso()
+    kirim = await notif.create_addressed(
+        permission=IZIN_BAYAR["bayar" if tahan["bayar"] else "kredit"], exclude_users=(actor.get("id") or "",), entity_id=order.get("entity_id"), notif_type="izin_bayar_diminta",
+        title=f"Izin kirim diminta: {order.get('number', '')}", body=f"Barang {order.get('customer_name', '')} sudah menunggu di {gudang.get('name', 'gudang')}. {tahan['kalimat']} Diminta {actor.get('name', 'petugas')}.",
+        severity="warning", link="orders", ref=f"{order_id}:{r['id']}:izin_bayar:{kini[:13]}", doc_type="sales_order", doc_id=order_id)
+    catat = {"pada": kini, "oleh": actor.get("name", ""), "penerima": len(kirim) or (bayar_diminta(order, warehouse_id, r["id"]) or {}).get("penerima", 0)}
+    await db.sales_orders.update_one({"id": order_id}, {"$set": {f"izin_bayar_diminta.{warehouse_id}.{r['id']}": catat}})
+    return catat

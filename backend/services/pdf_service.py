@@ -768,7 +768,7 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     reg = DOC_REGISTRY.get(doc_type)
     if not reg:
         raise ValueError(f"doc_type '{doc_type}' tidak dikenal")
-    source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
+    source = await ambil_sumber(doc_type, source_id)
     if not source:
         raise LookupError(f"Dokumen sumber {doc_type}/{source_id} tidak ditemukan")
     # G1-fix (Z-M2) — SJ dicetak lewat id anggota (kartu Jejak Dokumen) = SJ kepala: blok tanda tangan & rujukan kepala.
@@ -912,6 +912,14 @@ async def canonical_source(doc_type: str, source: dict | None) -> dict | None:
     if not source or not hook:
         return source
     return await hook(source) or source
+
+
+async def ambil_sumber(doc_type: str, source_id: str) -> dict | None:
+    """Dokumen sumber satu jenis cetak. `DOC_REGISTRY[jenis]["sumber"]` = pembacanya sendiri, untuk yang bukan satu dokumen utuh di koleksinya."""
+    reg = DOC_REGISTRY.get(doc_type) or {}
+    if not reg:
+        return None
+    return await reg["sumber"](source_id) if reg.get("sumber") else await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
 
 
 async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:

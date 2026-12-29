@@ -144,8 +144,8 @@ async def batalkan(shipment_id: str, alasan: str, actor: Dict[str, Any]) -> Dict
 async def _tahan_terbit(order_id: str, nomor: str) -> None:
     """Surat jalan yang penerbitannya sendiri belum tuntas tidak dibatalkan di tengahnya."""
     from services import niat as _niat
-    from services.terbit_sj import JENIS as TERBIT
-    if await db[_niat.COLL].find_one({"jenis": TERBIT, "isi.order_id": order_id, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 1}):
+    from services.terbit_sj import _menyangkut
+    if await db[_niat.COLL].find_one(_menyangkut([order_id]), {"_id": 1}):
         raise rk.galat("MASIH_DIPROSES", f"Penerbitan surat jalan pesanan ini belum selesai. Selesaikan dulu, baru batalkan {nomor}.", 409)
 
 
@@ -178,6 +178,7 @@ async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
         await _mundurkan_tugas(s, isi, actor)
     from services.daftar_muat import lepas_sj_batal
     await lepas_sj_batal(order_id, baris)
+    await perjalanan_service.surat_dibatalkan(baris, isi)
     # 4. jurnal, uang muka, tagihan, draf pajak
     await _balik_uang(order_id, baris, n, actor)
     # 5. keadaan pesanan

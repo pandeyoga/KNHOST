@@ -46,7 +46,9 @@ async def truk(order: Dict[str, Any], rencana_id: str, warehouse_id: str = "") -
     out = []
     async for p in db.perjalanan_kirim.find({"status": "disusun", "muatan": {"$elemMatch": {"order_id": order["id"], "rencana_id": rencana_id}}},
                                             {"_id": 0, "timeline": 0, "photos": 0}).sort("number", 1):
-        m = next(x for x in p["muatan"] if x["order_id"] == order["id"] and x["rencana_id"] == rencana_id)
+        m = next((x for x in p["muatan"] if x["order_id"] == order["id"] and x["rencana_id"] == rencana_id and not x.get("surat_lama")), None)      # surat lama sudah berlaku: bukan tempat memuat roll baru
+        if not m:
+            continue
         out.append({"perjalanan_id": p["id"], "number": p["number"], "armada": sebut(p), "plat": p.get("vehicle_plate") or "", "pengemudi": p.get("driver_name") or p.get("courier_name") or "", "tanggal": p.get("tanggal") or "", "baris": m.get("baris") or [],
                     "roll": m.get("roll") or {}, "kirim_ulang": m.get("kirim_ulang") or [], "terbit": False})
     if warehouse_id and out:

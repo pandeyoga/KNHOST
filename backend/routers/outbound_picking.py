@@ -549,53 +549,6 @@ async def reopen_outbound_escalation(task_id: str, request: Request) -> Dict[str
 
 
 
-class TrukKirimIn(BaseModel):
-    """Pengangkut yang dipilih di tombol Kirim: truk dan sopir, ekspedisi, atau diambil pelanggan. Tanpa id = truk sewaan atau sopir tanpa
-    akun, diketik (A07). `ikut` = perjalanan truk itu hari ini yang tampil di layar; `baru` = penekannya minta perjalanan sendiri."""
-    mode: str = Field("own_fleet", pattern="^(own_fleet|expedition|diambil)$")
-    ikut: str = Field("", max_length=100)
-    baru: bool = False
-    vehicle_id: str = Field("", max_length=100)
-    vehicle_plate: str = Field("", max_length=20)
-    driver_user_id: str = Field("", max_length=100)
-    driver_name: str = Field("", max_length=80)
-    ekspedisi_id: str = Field("", max_length=100)
-    service_level: str = Field("", max_length=100)
-    tracking_no: str = Field("", max_length=60)
-
-
-class MuatanBerangkatIn(BaseModel):
-    """Roll yang tampil di layar penekan tombol. Surat jalannya memuat roll itu persis; bila daftarnya sudah berubah, ditolak. `truk` hanya
-    dipakai bila kirimannya belum masuk perjalanan: perjalanannya disusun di tekanan yang sama."""
-    roll_ids: Optional[List[str]] = Field(None, max_length=5000)
-    truk: Optional[TrukKirimIn] = None
-
-
-@router.post("/outbound/so/{order_id}/dispatch-batch")
-async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: str, rencana_id: str = "", perjalanan_id: str = "",
-                               payload: Optional[MuatanBerangkatIn] = None) -> Dict[str, Any]:
-    """Kirim satu muatan = isi SATU truk (`perjalanan_id`) dengan satu nomor Surat Jalan, atau barang yang diambil sendiri. Gerbangnya
-    (bayar, QC, serah potong, cek muat) dinilai `terbit_sj` di dalam kunci pesanan, atas `roll_ids` yang dilihat penekannya."""
-    actor = await require_permission(request, "wms", "update")
-    order = safe_doc(await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number")))
-    if not order:
-        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    ctx = await entity_ctx(request)
-    await pastikan_akses(order, "sales_orders", ctx)
-    warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id, aksi="mengirim barang dari gudang ini") or ""
-    truk = payload.truk.model_dump() if payload and payload.truk and not perjalanan_id else None
-    if truk:
-        await require_permission(request, "logistics", "manage")      # menyusun perjalanan tetap wewenang logistik, juga lewat tombol Kirim
-    from services.shipment_service import dispatch_order_batch as _batch
-    out = await _batch(order_id, warehouse_id, actor["name"], rencana_id, perjalanan_id=perjalanan_id, roll_ids=payload.roll_ids if payload else None, cek_muat=True, truk=truk, actor=actor)
-    perjalanan_id = perjalanan_id or next((s["perjalanan_id"] for s in out["surat_jalan"] if s["perjalanan_id"]), "")
-    if truk and perjalanan_id:
-        await audit(actor["name"], "trip_joined" if out["surat_jalan"][0].get("ikut") else "trip_created", "perjalanan_kirim", perjalanan_id, {"order_id": order_id, "shipment_no": out["shipment_no"], "armada": truk.get("vehicle_plate") or truk["mode"]})
-    await audit(actor["name"], "outbound_dispatched_batch", "sales_order", order_id,
-                {"shipment_no": out["shipment_no"], "lines": out["lines"], "qty": out["qty"], "perjalanan_id": perjalanan_id})
-    return out
-
-
 # ─── FASE R4 — Final Loading Check (handheld vs manifest SO sebelum naik mobil) ──
 from entity_scope import resolve_scope_ids as _resolve_scope_ids
 from services import loading_check_service as _lc

@@ -11,7 +11,7 @@ Catatan: alokasi penuh (configurable policy + mixed-lot confirmation UI +
 inter-company transfer) adalah Fase 1. Di sini fondasi: owner-scoped + FEFO +
 single-warehouse preference + split roll saat reservasi parsial.
 """
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Set, Tuple
 import asyncio
 import random
 import re
@@ -2238,18 +2238,22 @@ async def _coba_berangkat(order_id: str, plan: List[Dict[str, Any]]) -> List[Dic
     return []
 
 
-async def angkat_roll(order_id: str, baris: List[Dict[str, Any]], sebelum: Optional[Callable[[], Awaitable[None]]] = None) -> None:
-    """PP-03 (PG-981) — seluruh isi satu truk keluar gudang bersama-sama, sebelum surat jalan pertamanya ditulis. `baris` =
-    `[{product_id, warehouse_id, qty, roll_ids, shipment_id}]`. Semua barang diperiksa dulu; satu yang belum boleh jalan → tidak ada
-    satu roll pun yang bergerak. Aman diulang: roll yang sudah berangkat dengan surat jalannya dilewati, dan `ship_order_rolls`
+async def angkat_roll(per_pesanan: Dict[str, List[Dict[str, Any]]], sebelum: Optional[Callable[[], Awaitable[None]]] = None) -> None:
+    """PP-03 (PG-981), ALUR-KIRIM — seluruh isi satu truk keluar gudang bersama-sama, sebelum surat jalan pertamanya ditulis. `per_pesanan` =
+    `{pesanan: [{product_id, warehouse_id, qty, roll_ids, shipment_id}]}`. Semua barang semua pesanan diperiksa dulu; satu yang belum boleh jalan →
+    tidak ada satu roll pun yang bergerak. Aman diulang: roll yang sudah berangkat dengan surat jalannya dilewati, dan `ship_order_rolls`
     menuntaskan mutasi serta saldonya. `sebelum` = dijalankan sesudah semuanya lolos, tepat sebelum roll pertama bergerak."""
-    plan: List[Dict[str, Any]] = []
-    for b in baris:
-        plan += [{**r, "_sj": b["shipment_id"]} for r in await _rencana_kirim(
-            order_id, b["product_id"], b["warehouse_id"], round(float(b["qty"]), 2), b["roll_ids"], b["shipment_id"])]
+    rencana: List[Tuple[str, List[Dict[str, Any]]]] = []
+    for order_id, baris in per_pesanan.items():
+        plan: List[Dict[str, Any]] = []
+        for b in baris:
+            plan += [{**r, "_sj": b["shipment_id"]} for r in await _rencana_kirim(
+                order_id, b["product_id"], b["warehouse_id"], round(float(b["qty"]), 2), b["roll_ids"], b["shipment_id"])]
+        rencana.append((order_id, plan))
     if sebelum:
         await sebelum()
-    await _berangkatkan(order_id, plan)
+    for order_id, plan in rencana:
+        await _berangkatkan(order_id, plan)
 
 
 def status_sebelum_kirim(roll: Dict[str, Any]) -> str:
@@ -2896,11 +2900,11 @@ async def so_still_open(so_id: str) -> bool:
     return bool(so) and so.get("status") not in SO_CLOSED_STATUSES
 
 
-async def dispatch_wh_transfer_rolls(transfer_id: str, source_document: str = "", lanjut: bool = False) -> Dict[str, Any]:
+async def dispatch_wh_transfer_rolls(transfer_id: str, source_document: str = "", lanjut: bool = False, status: Iterable[str] = ("reserved", "committed")) -> Dict[str, Any]:
     """Kirim: roll reserved milik transfer → in_transit_transfer (komitmen SO tetap). Movement transfer_out. `lanjut` (G7-T2) =
     diteruskan sesudah server mati: roll yang sudah berangkat dilengkapi mutasi dan saldonya."""
     # Cek UI UAT v3 (S10) — roll SO terkonfirmasi ("committed") ikut; status asal disimpan untuk dipulihkan saat tiba.
-    held = await transfer_held_rolls(transfer_id, ["reserved", "committed"])
+    held = await transfer_held_rolls(transfer_id, list(status))
     jalan = {r["id"]: r for r in (await _sudah_pindah(transfer_id, "transfer_dispatch") if lanjut else [])}
     segments = set()
     moved = 0.0

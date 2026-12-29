@@ -311,12 +311,3 @@ async def _sesudah_kirim(shipment: Dict[str, Any], actor_name: str) -> None:
     # Posting Gagal), surat jalan tetap sah.
     from services import billing_schedule_service as _bss
     shipment["billing_status"] = await _bss.after_shipment_journal(shipment)
-
-
-async def dispatch_order_batch(order_id: str, warehouse_id: str, actor_name: str, rencana_id: str = "", *, perjalanan_id: str = "",
-                               roll_ids: Optional[List[str]] = None, cek_muat: bool = False, truk: Optional[Dict[str, Any]] = None,
-                               actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Satu muatan = satu nomor Surat Jalan (`terbit_sj`). Dari layar (`cek_muat=True`) truk dan daftar rollnya wajib disebut. `truk` = truk
-    dan sopir yang dipilih di tombol Kirim untuk kiriman yang belum masuk perjalanan."""
-    from services.terbit_sj import terbitkan
-    return await terbitkan(order_id, warehouse_id, actor or {"name": actor_name}, rencana_id=rencana_id, perjalanan_id=perjalanan_id, roll_ids=roll_ids, cek_muat=cek_muat, susun=truk)
