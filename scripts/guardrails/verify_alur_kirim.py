@@ -13,7 +13,8 @@ APA YANG DIPERIKSA (statik), di `backend/services` dan `backend/routers`:
   INV-KIRIM-02, barang pesanan hanya sampai di Transit lewat picking list gudangnya:
     4. `bawa` (bawa_transit) hanya dipanggil `routers/alur_kirim.py`;
     5. dokumen `jenis: bawa_transit` dan tanda `asal_bawaan` hanya ditulis `bawa_transit`;
-    6. gudang asal bawaan tidak bisa dibuatkan pengiriman: `perjalanan_service.simpan` menanyakan `jalur_kirim` (`periksa_tempat`).
+    6. Pindah Gudang menolak barang pesanan yang tujuannya Transit gudang itu (`pindah_gudang.buat`);
+    7. gudang asal bawaan tidak bisa dibuatkan pengiriman: `perjalanan_service.simpan` menanyakan `jalur_kirim` (`periksa_tempat`).
 
 Pakai: python scripts/guardrails/verify_alur_kirim.py [--self-test]
 """
@@ -108,6 +109,8 @@ def pintu(baca) -> List[str]:
     pj = baca("services/perjalanan_service.py")
     if "terbit_sj.berlakukan(" not in pj:
         out.append("INV-KIRIM-01 services/perjalanan_service.py tidak lagi memberlakukan surat jalan: namanya berubah, sesuaikan pemeriksa ini")
+    if "_bukan_ke_transitnya(" not in baca("services/pindah_gudang.py").split("async def buat(", 1)[-1].split("\nasync def ", 1)[0]:
+        out.append("INV-KIRIM-02 pindah_gudang.buat tidak menolak barang pesanan ke Transitnya: ada jalan kedua ke Transit di luar picking list")
     if "periksa_tempat(" not in pj.split("async def simpan(", 1)[-1].split("\nasync def ", 1)[0]:
         out.append("INV-KIRIM-02 perjalanan_service.simpan tidak menanyakan tempat muatnya: barang gudang penyimpanan bisa naik truk tanpa lewat Transit")
     if "bawa_transit.bawa(" not in baca("routers/alur_kirim.py"):
@@ -136,8 +139,8 @@ def self_test() -> int:
         ("routers/alur_kirim.py", "from services import bawa_transit\nawait bawa_transit.bawa(w, o, r, ids, aktor)"),
         ("services/pindah_gudang.py", "await db.warehouse_transfers.insert_one(dict(doc))")]
     gagal = [f"tidak tertangkap: {s}" for n, s in merah if not periksa(n, s)] + [f"salah tuduh: {s} → {p}" for n, s in hijau if (p := periksa(n, s))]
-    sungguhan = {n: (BACKEND / n).read_text(encoding="utf-8") for n in ("alamat_ditutup.py", "services/perjalanan_service.py", "routers/alur_kirim.py")}
-    rusak = [("services/perjalanan_service.py", "periksa_tempat("), ("alamat_ditutup.py", "dispatch-batch"), ("routers/alur_kirim.py", "bawa_transit.bawa(")]
+    sungguhan = {n: (BACKEND / n).read_text(encoding="utf-8") for n in ("alamat_ditutup.py", "services/perjalanan_service.py", "services/pindah_gudang.py", "routers/alur_kirim.py")}
+    rusak = [("services/pindah_gudang.py", "_bukan_ke_transitnya("), ("services/perjalanan_service.py", "periksa_tempat("), ("alamat_ditutup.py", "dispatch-batch"), ("routers/alur_kirim.py", "bawa_transit.bawa(")]
     gagal += [f"tidak tertangkap: {n} tanpa {x}" for n, x in rusak if not pintu(lambda b, n=n, x=x: sungguhan[b].replace(x, "_") if b == n else sungguhan[b])]
     for g in gagal:
         print(f"{R}✗{X} {g}")

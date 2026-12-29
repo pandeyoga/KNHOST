@@ -196,6 +196,13 @@ async def test_pengaturan_jalur_kirim_dan_pintu_pindah_gudang(klien, db, d):
     assert r.status_code == 200 and r.json() == []
     r = await klien.delete(f"/api/transfers/{w['id']}", headers=d["adm"], params={"reason": "coba dari pintu lama"})
     assert r.status_code == 409 and "Picking list" in r.text
+    # Pindah Gudang bukan jalan kedua ke Transit; ke gudang lain tetap bisa
+    so, a, _b = await _dua_gudang(klien, db, d, "Jalan Kedua")
+    isi = {"source_warehouse_id": d["w"]["woven"], "sales_order_id": so["id"], "items": [{"product_id": a, "qty": 0, "roll_ids": [x["id"] for x in await rolls(db, a)]}]}
+    r = await klien.post("/api/transfers", headers=d["adm"], json={**isi, "dest_warehouse_id": d["w"]["transit"]})
+    assert r.status_code == 409 and "picking list" in r.text and "Bawa ke Transit" in r.text and not await db.warehouse_transfers.count_documents({"sales_order_id": so["id"]}), r.text
+    r = await klien.post("/api/transfers", headers=d["adm"], json={**isi, "dest_warehouse_id": d["w"]["soreang"]})
+    assert r.status_code == 200, r.text
 
 
 async def test_laporan_akun_gudang_tanpa_tugas_tanpa_data_pribadi(db, d, akun):
