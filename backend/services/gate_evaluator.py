@@ -214,8 +214,21 @@ def action_for(code: Optional[str]) -> str:
 def _v(result: str, code: str, reason: str, mv: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     out = {"result": result, "code": code, "reason": reason, "action": action_for(code)}
     if mv:
-        out["movement"] = {k: mv.get(k) for k in ("type", "id", "number", "source_wh", "dest_wh")}
+        out["movement"] = {**{k: mv.get(k) for k in ("type", "id", "number", "source_wh", "dest_wh")}, "dokumen": dokumen(mv)}
     return out
+
+
+def dokumen(mv: Dict[str, Any]) -> str:
+    """Nomor dokumen untuk layar gerbang. Barang kiriman pelanggan disebut dengan nomor surat jalannya, sama dengan di layar pengiriman."""
+    sj = (mv.get("shipment") or {}).get("shipment_no") if mv.get("type") == "sales_order" else ""
+    return f"{sj}, pesanan {mv.get('number')}" if sj else str(mv.get("number") or "")
+
+
+def _sebut(mv: Dict[str, Any]) -> str:
+    if mv.get("type") != "sales_order":
+        return str(mv.get("number"))
+    sj = (mv.get("shipment") or {}).get("shipment_no")
+    return f"surat jalan {sj} (pesanan {mv.get('number')})" if sj else f"pesanan {mv.get('number')}"
 
 
 async def resolve_movement(roll: Dict[str, Any], ctx: Optional[GateLookup] = None) -> Optional[Dict[str, Any]]:
@@ -324,24 +337,24 @@ async def evaluate(direction: str, warehouse_id: Optional[str], roll: Dict[str, 
         return _v("red", "ALREADY_OUT", f"Roll berstatus {status} — tidak boleh keluar lagi.")
     passed = roll.get("gate_exit") or {}
     if mv and passed.get("movement_id") == mv.get("id"):
-        return _v("red", "REPLAY_EXIT", f"Roll sudah keluar untuk {mv.get('number')} ({passed.get('at')}) — keluar ulang ditahan.", mv)
+        return _v("red", "REPLAY_EXIT", f"Roll sudah keluar untuk {_sebut(mv)} ({passed.get('at')}) — keluar ulang ditahan.", mv)
     if not mv:
         if status == "available":
             return _v("red", "NO_DOCUMENT", "Roll masih AVAILABLE — tidak ada dokumen keluar (SO/transfer/PA). Keluar tak sah.")
         return _v("red", "NO_DOCUMENT", f"Status {status} tanpa dokumen keluar aktif — keluar tak sah.")
     if mv["type"] == "sales_order" and mv.get("so_dead"):
-        return _v("red", "SO_CANCELLED", f"SO {mv.get('number')} berstatus {mv.get('status')} — keluar ditahan.", mv)
+        return _v("red", "SO_CANCELLED", f"Barang {_sebut(mv)} berstatus {mv.get('status')} — keluar ditahan.", mv)
     if mv.get("cancelled"):
         return _v("red", "DOC_CANCELLED", f"{mv.get('number')} sudah DIBATALKAN — barang tidak boleh keluar atas dokumen ini.", mv)
     if mv.get("source_wh") != warehouse_id:
-        return _v("red", "WRONG_WAREHOUSE", f"{mv.get('number')} berangkat dari gudang lain, bukan gudang ini.", mv)
+        return _v("red", "WRONG_WAREHOUSE", f"Barang {_sebut(mv)} berangkat dari gudang lain, bukan gudang ini.", mv)
     if not mv.get("member"):
-        return _v("red", "NOT_IN_MANIFEST", f"Roll tidak tercantum di surat jalan/dokumen {mv.get('number')}.", mv)
+        return _v("red", "NOT_IN_MANIFEST", f"Roll tidak tercantum di surat jalan/dokumen {_sebut(mv)}.", mv)
     if not mv.get("active"):
         return _v("red", "NOT_RELEASED", mv.get("inactive_reason")
-                  or f"{mv.get('number')} belum di-dispatch di sistem (status {status}) — tahan.", mv)
+                  or f"Barang {_sebut(mv)} belum di-dispatch di sistem (status {status}) — tahan.", mv)
     to = f" → {mv['partner']}" if mv.get("partner") and mv["type"] in ("makloon_order", "repair_order") else ""
-    return _v("green", "MOVEMENT_OUT", f"Keluar ter-otorisasi untuk {mv.get('number')}{to}.", mv)
+    return _v("green", "MOVEMENT_OUT", f"Keluar ter-otorisasi untuk {_sebut(mv)}{to}.", mv)
 
 
 async def stamp_exit(roll_id: str, decision: Dict[str, Any], device: Dict[str, Any], at: str) -> None:

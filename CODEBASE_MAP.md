@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 2ba8edaa pada 2026-12-29 -->
+<!-- Dihasilkan dari commit: 3195c193 pada 2026-12-29 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -13,7 +13,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | Ukuran | Nilai |
 |---|---:|
 | Router (`backend/routers/*.py`) | 233 |
-| Endpoint (`@router.<method>`) | 2374 |
+| Endpoint (`@router.<method>`) | 2375 |
 | Service (`backend/services/*.py`) | 767 |
 | Koleksi MongoDB disentuh kode produksi | 252 |
 | Direktori fitur frontend (`src/features/*`) | 43 |
@@ -238,7 +238,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `hr_tracking.py` | 12 | 272 | `/hr/field-tracks`, `/hr/field-tracks/latest`, `/hr/visits`, `/hr/visits/check-in`, `/hr/visits/me`, `/hr/visits/mine` … |
 | `inbound_receiving.py` | 6 | 367 | `/inbound/filter-options`, `/inbound/tasks`, `/inbound/tasks/{task_id}/complete`, `/inbound/tasks/{task_id}/escalate`, `/inbound/tasks/{task_id}/resolve-escalation`, `/inbound/tasks/{task_id}/scan-receive` |
 | `inbound_receiving_extra.py` | 7 | 339 | `/inbound/po/{po_id}/receiving-goods-document`, `/inbound/qc/queue`, `/inbound/tasks/{task_id}/inspection-request`, `/inbound/tasks/{task_id}/preview-uom`, `/inbound/tasks/{task_id}/qc-decision`, `/inbound/tasks/{task_id}/uom-options` … |
-| `inbound_scan_label.py` | 9 | 255 | `/inbound/rolls/{roll_id}/confirm-measure`, `/inbound/rolls/{roll_id}/putaway`, `/inbound/rolls/{roll_id}/scan`, `/inbound/rolls/{roll_id}/tag`, `/inbound/scan-label/stats`, `/inbound/tasks/{task_id}/scan-label` … |
+| `inbound_scan_label.py` | 9 | 261 | `/inbound/rolls/{roll_id}/confirm-measure`, `/inbound/rolls/{roll_id}/putaway`, `/inbound/rolls/{roll_id}/scan`, `/inbound/rolls/{roll_id}/tag`, `/inbound/scan-label/stats`, `/inbound/tasks/{task_id}/scan-label` … |
 | `incentive.py` | 28 | 559 | `/achievement`, `/achievement/export`, `/achievement/sources`, `/components`, `/components/{component_id}`, `/definitions/current` … |
 | `incentive_rates.py` | 13 | 317 | `/incentive-rates`, `/incentive-rates/articles`, `/incentive-rates/articles/{template_id}/variants`, `/incentive-rates/bulk`, `/incentive-rates/categories`, `/incentive-rates/export` … |
 | `initial_registration.py` | 22 | 357 | `/registration/freeze`, `/registration/sessions`, `/registration/sessions/{sid}`, `/registration/sessions/{sid}/approve`, `/registration/sessions/{sid}/approve-count`, `/registration/sessions/{sid}/bins` … |
@@ -277,7 +277,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `notifications.py` | 5 | 125 | `/notifications`, `/notifications/generate`, `/notifications/read-all`, `/notifications/unread-count`, `/notifications/{notification_id}/read` |
 | `ocr_samples.py` | 7 | 89 | `/from-grn/{grn_id}`, `/runs`, `/runs/{run_id}`, `/{sample_id}`, `/{sample_id}/files/{page}` |
 | `order_changes.py` | 6 | 93 | `/sales-orders/{order_id}/change-context`, `/sales-orders/{order_id}/change-preview`, `/sales-orders/{order_id}/changes`, `/sales-orders/{order_id}/versi`, `/sales-orders/{order_id}/versi-approval`, `/sales-orders/{order_id}/versi-approval/{approval_id}/cabut` |
-| `outbound_picking.py` | 21 | 785 | `/outbound/filter-options`, `/outbound/loading-check/{session_id}/cancel`, `/outbound/loading-check/{session_id}/complete`, `/outbound/loading-check/{session_id}/scan`, `/outbound/loading-check/{session_id}/scan-label`, `/outbound/so/{order_id}/loading-check` … |
+| `outbound_picking.py` | 22 | 799 | `/outbound/filter-options`, `/outbound/loading-check/{session_id}/cancel`, `/outbound/loading-check/{session_id}/complete`, `/outbound/loading-check/{session_id}/scan`, `/outbound/loading-check/{session_id}/scan-label`, `/outbound/loading-check/{session_id}/scan-roll` … |
 | `outbound_picking_extra.py` | 5 | 102 | `/outbound/so/{order_id}/loading-check/minta-izin`, `/outbound/so/{order_id}/surat-jalan`, `/shipments`, `/shipments/loads`, `/shipments/{shipment_id}/surat-jalan` |
 | `payment_methods.py` | 2 | 47 | `/payment-methods`, `/sales-orders/{order_id}/payment-instruction` |
 | `payment_plans.py` | 15 | 355 | `/customers/{customer_id}/penalty-policy`, `/payment-plans`, `/payment-plans/by-doc/{doc_type}/{doc_id}`, `/payment-plans/meta`, `/payment-plans/preview`, `/payment-plans/{plan_id}` … |
@@ -605,7 +605,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `fulfillment_wizard_service.py` | 181 | FASE R7 — FULFILLMENT WIZARD: matriks skenario S1–S8 menjadi aksi terpandu. |
 | `fund_transfer_service.py` | 722 | Kas & Bank bagian 1 (D2) — dokumen **Pindah Dana** (`fund_transfers`, nomor `PDN-`): uang pindah antar dua rek |
 | `gate_doc_movements.py` | 87 | Gate (P09) — dokumen keluar/masuk SELAIN putaway / transfer gudang / surat jalan SO: Order Makloon & Perbaikan |
-| `gate_evaluator.py` | 352 | P09 — SATU evaluator gate (ingest perangkat, simulator, kiosk). Keputusan berbasis MOVEMENT aktif |
+| `gate_evaluator.py` | 365 | P09 — SATU evaluator gate (ingest perangkat, simulator, kiosk). Keputusan berbasis MOVEMENT aktif |
 | `gate_review_actions.py` | 377 | PREP-D2 — tindakan antrean periksa gate V2 (AUD-MW-10) + koreksi klaim crossing beraudit (AUD-MW-08 pemulihan) |
 | `gate_review_service.py` | 316 | PREP-D2 — antrean periksa admin gudang untuk gate V2 (AUD-MW-10, K-RFID-09/10, K-GDG-02). |
 | `gate_txn_service.py` | 728 | PREP-D2 — lintasan gate V2 → transaksi gudang (K-GDG-02/03, K-RFID-09/10, K-OPN-03 — keputusan pemilik 8 Nov 2 |
@@ -615,7 +615,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `gl_service.py` | 6784 | EPIC7-C — General Ledger & Chart of Accounts (akuntansi inti). |
 | `goods_receipt_close_service.py` | 670 | GRN Fase 2 — rekonsiliasi (§4.4), penyelesaian selisih, penutupan (§4.5), sisa PO, tolak & batal. |
 | `goods_receipt_ocr_service.py` | 614 | GRN Fase 4 — baca surat jalan dengan OpenAI: praproses, panggil, pembaca kedua, log biaya, rem anggaran, pemet |
-| `goods_receipt_service.py` | 1478 | GRN Fase 2 — Kedatangan Barang (satu surat jalan · satu mitra): buat, berkas, kepala SJ, baris, hitung. |
+| `goods_receipt_service.py` | 1482 | GRN Fase 2 — Kedatangan Barang (satu surat jalan · satu mitra): buat, berkas, kepala SJ, baris, hitung. |
 | `grade_master_service.py` | 179 | L01 LN-012 — MASTER GRADE (`md_grades`): tambah, ubah, aktif/nonaktif tanpa ubah kode. |
 | `grade_service.py` | 282 | Grade governance service — Fase A · PS-09 · D-01/D-19/D-23. |
 | `grade_variant_service.py` | 707 | KODE Task 7 (keputusan pemilik 22 Des, P-12/P-13) — grade hanya lewat kode: GANTI GRADE ROLL = PINDAH VARIAN G |
@@ -639,7 +639,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `harga_pokok_roll.py` | 527 | GUDANG-1 (T-36, U08) — SATU pintu mengisi harga pokok roll yang belum punya harga pokok: per PT, per artikel d |
 | `harga_roll.py` | 61 | GUDANG-1 — harga pokok roll dan panjangnya berubah bersama, atau tidak sama sekali. |
 | `hasil_baris.py` | 131 | Hasil satu baris SPK inspeksi (G3-C): satu simpan = satu hasil utuh dari satu orang. |
-| `hitung_lantai.py` | 82 | BM-1 — "Ada berapa roll di lantai?": satu hitungan akhir sebelum hitungan barang datang selesai. |
+| `hitung_lantai.py` | 112 | BM-1 — "Ada berapa roll di lantai?": satu hitungan akhir sebelum hitungan barang datang selesai. |
 | `home_service.py` | 658 | EPIC 1 — Agregasi Home/landing per role (Control Tower / Performa Saya). |
 | `hp_gudang.py` | 195 | HP GUDANG — kartu roll hasil pindai dan jumlah pekerjaan di menu (G3-B). |
 | `hp_mutu.py` | 101 | HP MUTU (G3-C) — data untuk aplikasi HP QC dan MD Quality di atas SPK inspeksi yang sudah ada. |
@@ -742,7 +742,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `live_signal.py` | 110 | DS-T3 — penentuan PT pemilik sinyal (spec §5.4a) dan penerbitan sinyal tulis 2xx (§5.2-1). |
 | `live_stream.py` | 194 | Saluran SSE "data seketika" (DS-T4, spec §5.1, §5.4, §5.5) — format event, generator per koneksi, jawaban HTTP |
 | `live_topics.py` | 154 | DS-T2 — peta topik dampak sinyal data seketika (spec §5.3). |
-| `loading_check_service.py` | 847 | FASE R4 — FINAL LOADING CHECK: sweep handheld vs manifest SO sebelum naik mobil. |
+| `loading_check_service.py` | 989 | FASE R4 — FINAL LOADING CHECK: sweep handheld vs manifest SO sebelum naik mobil. |
 | `location_scope.py` | 399 | IMP-20 (P01) — cakupan LOKASI KERJA pengguna gudang (site → gudang). |
 | `location_service.py` | 686 | Location (Zona → Lemari/Rak → Tingkat → Bin) & Putaway — Fase 5, diperkuat P02. |
 | `location_stock_tree.py` | 171 | L10 LN-100/LN-102 — stok per alamat fisik (Lokasi → Gudang → Zona → Lemari → Rak → Bin). |
@@ -861,7 +861,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `penyimpanan_jenis.py` | 54 | G9-A — jenis berkas yang disimpan aplikasi: awalan path → nama sehari-hari. |
 | `period_unlock_service.py` | 309 | FASE G-5 — UNLOCK PERIODE BEROTORITAS ("wajib dua orang & menutup sendiri"). |
 | `periodic_posting.py` | 64 | PK-22 (FY-02, keputusan K-13) — tanggal buku jurnal PERIODIK: gaji, penyusutan aset, dan akrual insentif. |
-| `perjalanan_service.py` | 1307 | G4-A — perjalanan: satu truk (atau satu serahan ke ekspedisi) yang membawa beberapa kiriman, boleh dari bebera |
+| `perjalanan_service.py` | 1324 | G4-A — perjalanan: satu truk (atau satu serahan ke ekspedisi) yang membawa beberapa kiriman, boleh dari bebera |
 | `permintaan_perubahan_service.py` | 1539 | G6-B (gelombang besar, keputusan pemilik 6) — SATU pintu "Permintaan perubahan" pesanan penjualan. |
 | `persediaan_berjalan.py` | 129 | G7-T3 — saldo awal persediaan tidak dihitung selagi ada barang yang stoknya sudah berubah tetapi jurnalnya bel |
 | `pesanan_ganti_kota.py` | 177 | G1-D (gelombang besar, tinjauan 3) — pesanan yang diubah jadi AMBIL SENDIRI tidak boleh memegang roll kota lai |
@@ -916,7 +916,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `qc_pesanan.py` | 658 | GQ-1 — QC yang diminta sales untuk satu pesanan: satu pintu dari permintaan sampai barangnya boleh berangkat. |
 | `qc_service.py` | 713 | Depth #3a — QC Hold / Quarantine saat Goods Receipt. |
 | `receiving_mode_service.py` | 84 | GRN Fase 7 — beralih penuh: mode penerimaan per badan usaha (`receiving.mode` = legacy | grn). |
-| `receiving_roll_service.py` | 620 | Kelahiran roll `receiving` saat penerimaan (GRN Fase 1: dipindah dari `routers/inbound_scan_label.py`). |
+| `receiving_roll_service.py` | 644 | Kelahiran roll `receiving` saat penerimaan (GRN Fase 1: dipindah dari `routers/inbound_scan_label.py`). |
 | `receiving_uom_service.py` | 518 | FASE F-1 — PENERIMAAN BERBASIS **SATUAN SUPPLIER** (lanjutan Fase B & Fase E). |
 | `recurring_template_service.py` | 484 | G6-A (VB-3; rancangan `docs/superpowers/specs/2026-11-29-vendor-biaya-design.md` §5.7; keputusan F7 "lahir dra |
 | `redaksi_respons.py` | 219 | G3-C — SATU middleware redaksi respons JSON (12-NM-07; audit 07 §5.2): atribut stok (L01 `field_visibility`),  |
@@ -982,13 +982,13 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `rfid_print_ulang.py` | 195 | G1-B (pemilik 23 Des) — CETAK ULANG label: satu roll atau beberapa roll terpilih, ke printer mana pun. |
 | `rfid_printer_protocol.py` | 687 | PREP-F — protokol perangkat printer label RFID (connector PC gudang ↔ ERP), kontrak `kn-printer-1`. |
 | `rfid_printer_tujuan.py` | 220 | G1-B (keputusan pemilik 23 Des) — PRINTER TUJUAN label, terpisah dari gudang roll. |
-| `rfid_service.py` | 638 | RFID service (Fase 5 — SIMULATOR). |
+| `rfid_service.py` | 652 | RFID service (Fase 5 — SIMULATOR). |
 | `rfid_v2_common.py` | 47 | Utilitas bersama protokol gate U300 V2 (dipakai rfid_v2_service & modul pendukungnya). |
 | `rfid_v2_core.py` | 560 | Inti protokol gate U300 V2: kontrak 2.1, profil commissioning berversi, gate, lintasan, binding manual, protok |
 | `rfid_v2_envelope.py` | 113 | PREP-D1 — pembangun envelope kontrak 2.1 (MURNI: tanpa DB/HTTP) untuk simulator lintasan, skrip |
 | `rfid_v2_health.py` | 106 | PREP-D1 — aturan kesehatan reader U300 V2 → notifikasi (AUD-MW-17). |
 | `rfid_v2_ingest.py` | 190 | Penerimaan bukti lintasan V2: event mentah (0.4), ringkasan TagSummary & tepi photo-eye GpiEdge (2.1). |
-| `rfid_v2_kiosk.py` | 86 | PREP-D2 — status kios / layar monitor gate untuk reader V2 (bentuk sama dengan `/rfid/gate/{id}/status` lama)  |
+| `rfid_v2_kiosk.py` | 87 | PREP-D2 — status kios / layar monitor gate untuk reader V2 (bentuk sama dengan `/rfid/gate/{id}/status` lama)  |
 | `rfid_v2_latch.py` | 118 | PREP-D1 — SATU kunci per gate (K-RFID-09 / AUD-MW-03). |
 | `rfid_v2_params.py` | 96 | PREP-D1 — parameter lintasan per gate di profil commissioning BERVERSI (bukan konstanta kode). |
 | `rfid_v2_policy.py` | 329 | PREP-D1 — kebijakan keputusan lintasan gate V2 (aturan bisnis tetap di `gate_evaluator`). |
@@ -1042,7 +1042,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `serempak.py` | 47 | G5-D — beberapa pekerjaan yang tidak saling menunggu dijalankan bersamaan, hasilnya tetap berurutan. |
 | `shipment_load_service.py` | 295 | G1-E (SJ-1 + SJ-2) — **MUATAN**: satu nomor Surat Jalan = satu SO × satu gudang × satu kendaraan. |
 | `shipment_service.py` | 306 | Shipment service (Sub-fase 1.8) — partial/multi shipment, SSOT-safe. |
-| `siap_dimuat.py` | 214 | ALUR-KIRIM (C1, C3) — barang yang sudah ada di tempat muatnya dan menunggu dibuatkan pengiriman. |
+| `siap_dimuat.py` | 220 | ALUR-KIRIM (C1, C3) — barang yang sudah ada di tempat muatnya dan menunggu dibuatkan pengiriman. |
 | `simpan_usang.py` | 247 | P1-C — satu pintu untuk "layar ini sudah usang": simpanan orang lain tidak tertimpa diam-diam. |
 | `site_receiving_service.py` | 121 | UAT 24 Okt (P9, fase F1) — LOKASI (site) sebagai tujuan kirim & konteks kerja. |
 | `site_stock_service.py` | 68 | UAT 24 Okt (P8, fase F1) — stok per LOKASI untuk katalog POS / HP. |
@@ -1153,7 +1153,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 396 | 65694 |
+| `__tests__` | 397 | 65812 |
 | `admin` | 54 | 7089 |
 | `approvals` | 14 | 1874 |
 | `catalog` | 46 | 4630 |
@@ -1174,10 +1174,10 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `inventory` | 32 | 4652 |
 | `kerja` | 11 | 1170 |
 | `kunjungan` | 15 | 1350 |
-| `logistics` | 35 | 3790 |
+| `logistics` | 35 | 3800 |
 | `manager` | 3 | 386 |
 | `marketing` | 13 | 1403 |
-| `mobile` | 92 | 9367 |
+| `mobile` | 92 | 9380 |
 | `notifications` | 1 | 70 |
 | `orders` | 47 | 5880 |
 | `pdf` | 5 | 1026 |
@@ -1186,7 +1186,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pricing` | 2 | 151 |
 | `production` | 4 | 673 |
 | `purchasing` | 148 | 22359 |
-| `rfid` | 51 | 9207 |
+| `rfid` | 51 | 9227 |
 | `rnd` | 69 | 6543 |
 | `sales` | 162 | 19527 |
 | `sales_admin` | 18 | 2803 |
@@ -1195,7 +1195,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `tanya` | 27 | 2401 |
 | `todo` | 5 | 508 |
 | `transfers` | 1 | 18 |
-| `wms` | 173 | 21275 |
+| `wms` | 174 | 21369 |
 
 **Komponen bersama (`src/components/*.jsx`, 145):** `AlasanTombolMati.jsx`, `ArchivedReadOnlyBanner.jsx`, `AskKnButton.jsx`, `AttachmentThumb.jsx`, `AturanList.jsx`, `AuditHistoryPanel.jsx`, `BackToOriginBar.jsx`, `BaseFabricPicker.jsx`, `BatalkanUang.jsx`, `BentrokIsian.jsx`, `BinSelect.jsx`, `BudgetCheckNotice.jsx`, `Button.jsx`, `CashAccountField.jsx`, `CommandPalette.jsx`, `ConfirmHost.jsx`, `ConfirmModal.jsx`, `CoreWidgets.jsx`, `DaftarRincian.jsx`, `DateRangeFilter.jsx`, `DecimalInput.jsx`, `DesktopOnlyNotice.jsx`, `DetailDrawer.jsx`, `DetailModal.jsx`, `DetailParts.jsx`, `DetailPopup.jsx`, `DocNumber.jsx`, `DrafPerbaikan.jsx`, `DualName.jsx`, `EmptyState.jsx`, `EntityBadge.jsx`, `EntityGatedButton.jsx`, `EntityRequiredNotice.jsx`, `EntityScopeBanner.jsx`, `EntitySwitcher.jsx`, `ErrorBoundary.jsx`, `ErrorNotice.jsx`, `ExportMenu.jsx`, `FilterChips.jsx`, `FilterSelect.jsx`, `FocusNotice.jsx`, `FormModal.jsx`, `FormSection.jsx`, `FulfillmentInfo.jsx`, `GantiSandi.jsx`, `Grafik.jsx`, `GroupEntityBadge.jsx`, `GuidedTour.jsx`, `HasilImpor.jsx`, `HelpTip.jsx`, `HubTabs.jsx`, `JanjiTerdampak.jsx`, `JendelaPortal.jsx`, `JournalStatusBadge.jsx`, `KNDatePicker.jsx`, `KNDateTimePicker.jsx`, `KNMonthPicker.jsx`, `KNMultiSelect.jsx`, `KNPager.jsx`, `KNSelect.jsx`, `KNTimePicker.jsx`, `Kalender.jsx`, `KotaSelect.jsx`, `Kotak.jsx`, `LabelPrinterModal.jsx`, `LangkahList.jsx`, `LencanaStok.jsx`, `LineFilter.jsx`, `LinkCard.jsx`, `ListControls.jsx`, `ListPageParts.jsx`, `ListToolbar.jsx`, `LiveStatusDot.jsx`, `LoadingLine.jsx`, `LocationFields.jsx`, `LocationScopeBar.jsx`, `LoginScreen.jsx`, `MakloonLockBadge.jsx`, `MakloonSelect.jsx`, `MediaLightbox.jsx`, `MetricRow.jsx`, `MixedLotConfirmModal.jsx`, `MoneyInput.jsx`, `NotificationCenter.jsx`, `OkNotice.jsx`, `OpeningCostBanner.jsx`, `OrderBrief.jsx`, `PageTabs.jsx`, `PagedRows.jsx`, `PaginationBar.jsx`, `PantoneFinder.jsx`, `Papan.jsx`, `PaymentBadge.jsx`, `PeggingModal.jsx`, `PemilikBarang.jsx`, `PeringatanTerpotong.jsx`, `PeriodUnlockBanner.jsx`, `PeriodUnlockCard.jsx`, `PerkiraanSelesai.jsx`, `PilihRoll.jsx`, `PosisiRetur.jsx`, `PrinterStatusWidget.jsx`, `ProductColorChip.jsx`, `ProductColorTriad.jsx`, `ProductGallery.jsx`, `ProductQuickView.jsx`, `ProductSelect.jsx`, `QcRequestPicker.jsx`, `QcStatusBadge.jsx`, `QtyDual.jsx`, `ResponsiveTable.jsx`, `ReturnPolicyEditor.jsx`, `ReturnTimeline.jsx`, `RevisionProgress.jsx`, `RollCheckChips.jsx`, `RollLabelActions.jsx`, `RollPicker.jsx`, `RollReconcileSheet.jsx`, `RowMenu.jsx`, `SalesStockSummary.jsx`, `SampleKindChooser.jsx`, `SaringHp.jsx`, `SaringanGudang.jsx`, `SaringanPt.jsx`, `SavedViewsMenu.jsx`, `ScopeReadOnlyBanner.jsx`, `SearchInput.jsx`, `SeeAllModal.jsx`, `SiteSelect.jsx`, `SoStatusBadges.jsx`, `StatusBadge.jsx`, `StockFigures.jsx`, `StokSales.jsx`, `StoreCreditBadge.jsx`, `SupersedeHint.jsx`, `TableFilter.jsx`, `TandaJanjiRoll.jsx`, `TitikWarna.jsx`, `TourMenu.jsx`, `TreeCell.jsx`, `UomConvertHint.jsx`, `UomInputConvert.jsx`, `VariantAxisPicker.jsx`, `VersiWarna.jsx`, `WaitingQueueBoard.jsx`
 

@@ -726,7 +726,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   pernah memakai nomor lot lain di penerimaan yang sama. Mencatat roll bernomor urut, diukur atau dari label, memegang kunci pendek nomor itu dan membaca rollnya. Roll baru terhitung sesudah masuk ke
   tugasnya (`receiving_roll_service.roll_di_tugasnya`); yang tertinggal karena server mati dibuang sebelum hitungan ditutup. Label pemasok dianggap sama bila nomor dan lotnya sama. Label yang cocok
   dengan roll yang sudah diukur tanpa label, dan ukuran yang cocok dengan roll yang sudah dicatat dari labelnya, tidak dicatat sebelum orangnya menjawab (409 `ROLL_TADI`; kapan ditanya:
-  `goods_receipt_service._perlu_ditanya`). Kedatangan atau tugas terima yang rollnya dicatat dengan dua cara tidak bisa selesai dihitung sebelum jumlah roll di lantai sama dengan yang tercatat
+  `goods_receipt_service._perlu_ditanya`). Kedatangan atau tugas terima yang rollnya dicatat dengan dua cara, atau oleh lebih dari satu orang, tidak bisa selesai dihitung sebelum jumlah roll di lantai sama dengan yang tercatat
   (`services/hitung_lantai.periksa`). Yang dibandingkan hanya lot yang tertulis (`hitung_lantai.lot_tertulis`), bukan cadangan dari surat jalan. Hasil ukur mengganti ukuran label hanya lewat `receiving_roll_service.konfirmasi_ukuran`. Kode pemasok dikenali
   bersama warnanya (`dn_rules.desc_key`), dibandingkan utuh; yang ragu tidak pernah "exact" dan membawa `match.alasan` ke layar. Uji: `tests_mem/test_BM1_barang_masuk.py`,
   `scripts/uji_mati/terima.py sama`. Cek data (hanya membaca): `scripts/cek_data_2026_12_29_lot_pemasok.py`.
@@ -745,3 +745,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   dan satu perakit kalimatnya (`rincian_potong`, untuk daftar lewat `tandai_potong`), dipakai Cutting, Meja Cutting, HP, C5, picking list, Surat Pengambilan, dan label. Selama belum dipotong dibaca dari
   pesanannya; begitu dipotong dibekukan di `wms_tasks.sample_potong`. Baris pesanannya dikenali `wms_tasks.sample_line`, jadi satu barang dengan dua jenis tidak tertukar. Uji:
   `tests_mem/test_SAMPLE_jenis_potong.py`, `frontend/src/features/__tests__/jenisSamplePotong.test.js`.
+- **INV-CEK-ROLL-01 — roll yang naik truk dihitung dari nomor yang diketik, QR labelnya, atau tagnya, dengan aturan yang sama di HP, komputer, dan alat RFID** (COBA-1, 29 Des 2026; menggantikan
+  K-B3b-02 untuk cek per roll, kode tag yang ditempel sekaligus tetap bukan bukti). Satu pintu: `loading_check_service.cek_roll` (alat: `rfid_print_service.scan_session`); caranya tersimpan per roll dan di
+  hasilnya (`cara`). Roll yang bukan isinya ditolak dengan sebab dan tidak dicatat. Ceknya bisa sampai Berangkat, juga sesudah surat jalan terbit di gudang bergerbang (`pastikan_naik`); hasil sesudah
+  terbit hanya menahan truknya, tidak mengubah yang dibaca gerbang. Yang menahan Berangkat (cek berjalan, roll tanpa tag) tertulis lebih dulu (`untuk_pengiriman`, `siap_dimuat`), kalimatnya sama dengan
+  penolakannya. Uji: `tests_mem/test_COBA1_cek_muat.py`, `frontend/src/features/__tests__/coba1CekMuat.test.js`.

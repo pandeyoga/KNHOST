@@ -29,6 +29,7 @@ class ConfirmMeasureIn(BaseModel):
     actual_weight_kg: Optional[float] = Field(None, ge=0)
     grade: str = ""
     defects: List[str] = []
+    satukan_dari: str = ""                # BM-1 — ukurannya diambil dari roll ini, lalu roll ini dibatalkan
 
 
 class PutawayIn(BaseModel):

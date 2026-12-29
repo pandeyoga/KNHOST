@@ -7,8 +7,8 @@ import { formatQty } from "../../../utils/formatters";
 
 export const TOPIK_PL = ["outbound", "wms", "transfers", "ar-receipts", "payment-reports", "bank-reconciliation", "credit-overrides"];
 export const TOPIK_BAWAAN = ["transfers", "outbound"];
-export const TOPIK_SIAP = ["logistics", "transfers", "outbound", "ar-receipts", "payment-reports", "credit-overrides"];
-export const TOPIK_JALAN = ["logistics", "outbound", "transfers"];
+export const TOPIK_SIAP = ["logistics", "transfers", "outbound", "rfid", "ar-receipts", "payment-reports", "credit-overrides"];
+export const TOPIK_JALAN = ["logistics", "outbound", "transfers", "rfid"];
 
 const isi = (p) => p.then((r) => r.data);
 /** Alamat satu picking list = satu gudang untuk satu kiriman pesanan. */

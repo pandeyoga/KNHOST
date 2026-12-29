@@ -69,23 +69,25 @@ test("HP: barang yang menunggu keputusan tidak bisa diambil", async () => {
   expect(q(host, "hp-ambil-roll-RL-0007").disabled).toBe(true); expect(q(host, "hp-ambil-berikut")).toBeNull();
 });
 
-test("cek muat: hasil EPC manual bukan bukti, reader gate tidak sehat tampil, sesi bisa dibatalkan", async () => {
+test("cek muat: EPC yang ditempel bukan bukti, alat pintu mati disebut satu kalimat, nomor yang diketik menghitung, sesi bisa dibatalkan", async () => {
   axios.get.mockImplementation(() => Promise.resolve({ data: {
     open_session: null, last_result: { result: "manual_unverified", matched: 1, expected: 1 }, last_scan_log: [],
     by_warehouse: [], rfid_simulation: false, untagged_rolls: [], gate_out_primary: false,
-    gate_out_reason: "Reader gate OUT tidak sehat (DEV-1: Laporan terakhir 900 detik lalu) — cek muat handheld kembali WAJIB." } }));
+    wajib_cek: true, kalimat_cek: "Alat baca di pintu sedang tidak jalan. Cek muat wajib di gudang ini, selesaikan sebelum berangkat." } }));
   const host = await mount(<LoadingCheckPanel orderId="so1" warehouseId="wh1" soNumber="SO-1" />);
-  expect(q(host, "lc-last-result").textContent).toContain("hanya diketik");
+  expect(q(host, "lc-last-result").textContent).toContain("hanya ditempel");
   expect(q(host, "lc-last-result").textContent).toContain("Belum terbukti");
-  expect(q(host, "lc-gate-unhealthy").textContent).toContain("WAJIB");
+  expect(q(host, "lc-kalimat").textContent).toBe("Alat baca di pintu sedang tidak jalan. Cek muat wajib di gudang ini, selesaikan sebelum berangkat.");
   axios.post.mockImplementation(() => Promise.resolve({ data: { id: "rvs1", expected: [], untagged: [], status: "open" } }));
   await act(async () => { q(host, "lc-start").click(); });
   await flush();
-  expect(q(host, "lc-scan").textContent).toContain("Catat kode tag");
-  await typeInto(q(host, "lc-input"), "TAG1");   // kode yang diketik dikirim sebagai "manual", bukan sebagai pindaian alat
+  axios.post.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/scan-roll") ? { roll_no: "RL-1", sudah: false, dicek: 1, dari: 2, session: { id: "rvs1", matched_count: 1, expected_count: 2, untagged: [], status: "open",
+    scanned_epcs: ["E1"], expected: [{ epc: "E1", roll_no: "RL-1" }, { epc: "E2", roll_no: "RL-2" }] } } : {} }));
+  await typeInto(q(host, "lc-input"), "RL-1");   // COBA-1 — yang diketik dihitung, sama dengan pindaian alat
   await act(async () => { q(host, "lc-scan").click(); });
   await flush();
-  expect(axios.post.mock.calls.some(([url, body]) => url.includes("/rvs1/") && body?.source === "manual")).toBe(true);
+  expect(axios.post.mock.calls.some(([url, body]) => url.endsWith("/rvs1/scan-roll") && body?.code === "RL-1" && body.cara === "ketik")).toBe(true);
+  expect(q(host, "lc-progress").textContent).toContain("1 dari 2 roll"); expect(q(host, "lc-belum").textContent).toBe("Belum dicek: RL-2");
   const cancelBtn = q(host, "lc-cancel");
   expect(cancelBtn.disabled).toBe(true);
   await typeInto(q(host, "lc-cancel-reason"), "salah mulai sesi");

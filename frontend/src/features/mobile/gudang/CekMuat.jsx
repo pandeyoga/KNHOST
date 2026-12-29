@@ -1,6 +1,6 @@
 /**
- * CekMuat — roll satu surat jalan dicek saat naik truk. Buktinya dari alat pembaca label; HP memastikan rollnya benar dan mencatat roll tanpa label
- * dengan alasan. Isi suratnya sudah ditentukan saat pengirimannya dibuat, jadi di sini tidak ada roll yang ditambah atau dikurangi.
+ * CekMuat — roll satu surat jalan dicek saat naik truk: nomornya diketik, QR labelnya dipindai, atau tagnya dibaca alat RFID. Ketiganya menghitung.
+ * Roll yang bukan isinya ditolak server beserta sebabnya; roll tanpa tag dicatat dengan alasan. Isi suratnya sudah ditentukan saat pengirimannya dibuat, jadi di sini tidak ada roll yang ditambah atau dikurangi.
  */
 import { useState } from "react";
 import { CheckCircle2, Circle, ScanLine } from "lucide-react";
@@ -14,8 +14,9 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
+import { kodeGalat } from "../../wms/alur/alurKirim";
 import MintaIzin from "../../wms/muat/MintaIzin";
-import { izinkanMuat, lingkupMuat } from "../../wms/muat/muatTruk";
+import { batalkanCekMuat, cekRollMuat, izinkanMuat, lingkupMuat } from "../../wms/muat/muatTruk";
 import RollDitolak, { TandaDitolak } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import { samaKode } from "../pindai/usePindai";
@@ -29,11 +30,11 @@ export function kalimatCek(h, simulasi = false, susulan = []) {
   if (!h) return null;
   if (["clean", "override", "simulated"].includes(h.result) && susulan.length) return { baik: false, teks: `${susulan.length} roll diambil sesudah cek muat dan izinnya: ${sebut(susulan)}. Cek muat lagi, atau minta izin baru.` };
   const n = (k) => h[k]?.length || 0;
-  if (h.result === "clean") return { baik: true, teks: `Cek muat cocok: ${h.manifest?.length || h.expected || 0} roll.` };
+  if (h.result === "clean") return { baik: true, teks: `Cek muat cocok: ${h.manifest?.length || h.expected || 0} roll${h.cara?.ketik ? `, ${h.cara.ketik} di antaranya diketik nomornya` : ""}.` };
   if (h.result === "override") return { baik: true, teks: `Boleh berangkat tanpa cek muat, disetujui ${h.by || "atasan"}: ${h.reason || ""}` };
   if (h.result === "simulated" && simulasi && !n("missing") && !n("extra") && !n("untagged_unresolved")) return { baik: true, teks: "Cek muat cocok (mode latihan)." };
   if (h.result === "simulated") return { baik: false, teks: "Cek muat ini hanya latihan, belum bisa dipakai berangkat." };
-  if (h.result === "manual_unverified") return { baik: false, teks: "Rollnya baru dicatat dengan tangan. Pindai dengan alat pembaca label, atau minta persetujuan atasan." };
+  if (h.result === "manual_unverified") return { baik: false, teks: "Kode tagnya hanya ditempel, belum dicek per roll. Cek rollnya satu per satu, atau minta persetujuan atasan." };
   return { baik: false, teks: [n("missing") && `${n("missing")} roll belum terbaca`, n("extra") && `${n("extra")} roll bukan milik pesanan ini`, n("untagged_unresolved") && `${n("untagged_unresolved")} roll tanpa label RFID`]
     .filter(Boolean).join(", ") || "Cek muat belum cocok." };
 }
@@ -56,12 +57,19 @@ export default function CekMuat({ m, p, user, onTutup, onBerubah }) {
   const baris = !sesi ? [] : [...(sesi.expected || []).map((e) => ({ id: e.epc, roll_no: e.roll_no, epc: e.epc, ada: terbaca.has(e.epc) })), ...(sesi.untagged || []).map((u) => ({ id: u.roll_id, roll_no: u.roll_no, tanpa: true, ada: beres.has(u.roll_id) }))];
   const nAda = baris.filter((b) => b.ada).length;
   const kabar = (jenis, teks, rinci) => { tandaPindai(jenis === "cocok"); setHasil({ jenis, teks, rinci }); };
-  const pindai = async (kode) => {
+  const pindai = async (kode, cara) => {
     const b = baris.find((x) => samaKode(x.roll_no, kode) || samaKode(x.epc, kode));
-    if (!b) return kabar("gagal", `${kode} bukan isi surat jalan ini`, "Turunkan dari truk.");
-    if (b.ada) return kabar("ganda", `${b.roll_no} sudah dicek`);
-    // Roll berlabel RFID: tanda ceknya dari alat pembaca label, bukan dari kamera HP. HP hanya memastikan rollnya benar.
-    if (!b.tanpa) return kabar("cocok", `${b.roll_no} isi surat jalan ini`, "Tanda ceknya terisi saat dibaca alat pembaca label.");
+    if (b?.ada) return kabar("ganda", `${b.roll_no} sudah dicek`);
+    setSibuk("pindai"); setGalat("");
+    try {
+      const r = await cekRollMuat(sesi.id, kode, cara);
+      kabar(r.sudah ? "ganda" : "cocok", r.sudah ? `${r.roll_no} sudah dicek` : `${r.roll_no} dicek`, `${r.dicek} dari ${r.dari} roll`);
+      await segar();
+      return setSibuk("");
+    } catch (e) {
+      setSibuk("");
+      if (!b?.tanpa || kodeGalat(e) !== "BELUM_BERTAG") return kabar("gagal", apiErrorText(e, "Belum tercatat. Coba lagi."));
+    }
     if (!izin("untagged_override")) return kabar("gagal", `${b.roll_no} belum bertag`, "Cetak labelnya dulu, atau minta Admin Gudang.");
     const sebab = alasan || await askReason({ title: "Roll ini belum bertag", message: "Roll boleh dimuat dengan alasan. Alasan ini dipakai untuk roll berikutnya juga.", reasonLabel: "Kenapa dimuat tanpa label RFID?", confirmLabel: "Muat" });
     if (!sebab) return null;
@@ -75,7 +83,7 @@ export default function CekMuat({ m, p, user, onTutup, onBerubah }) {
     if (kurang && !(await askConfirm({ title: `${kurang} roll belum dicek`, message: "Bila diselesaikan sekarang, surat jalan ini belum boleh berangkat.", confirmLabel: "Selesaikan" }))) return;
     await jalan("selesai", () => axios.post(`${API}/outbound/loading-check/${sesi.id}/complete`)); setHasil(null);
   };
-  const batal = async () => { const reason = await askReason({ title: "Batalkan cek muat?", reasonLabel: "Kenapa dibatalkan?", confirmLabel: "Batalkan cek" }); if (reason) await jalan("batal", () => axios.post(`${API}/outbound/loading-check/${sesi.id}/cancel`, { reason })); };
+  const batal = async () => { const reason = await askReason({ title: "Batalkan cek muat?", reasonLabel: "Kenapa dibatalkan?", confirmLabel: "Batalkan cek" }); if (reason) await jalan("batal", () => batalkanCekMuat(sesi.id, reason)); };
   const setujui = async () => {
     const roll = d.rolls?.length ? d.rolls : rolls.map((r) => ({ id: r.roll_id, roll_no: r.roll_no }));
     const reason = await askReason({ title: "Berangkat tanpa cek muat?", message: `Persetujuan ini hanya untuk ${roll.length} roll: ${sebut(roll.map((r) => r.roll_no), 20)}.`, reasonLabel: "Kenapa?", confirmLabel: "Setujui" });
@@ -90,7 +98,7 @@ export default function CekMuat({ m, p, user, onTutup, onBerubah }) {
   const belumBaik = !terakhir?.baik;
   return (
     <Subhalaman judul="Cek muat" onTutup={onTutup} testId="hp-cek">
-      {sesi && <KotakPindai testId="hp-muat-pindai" terus onKode={pindai} sibuk={sibuk === "pindai"} hasil={hasil} />}
+      {sesi && <KotakPindai testId="hp-muat-pindai" terus sebutCara onKode={pindai} sibuk={sibuk === "pindai"} hasil={hasil} />}
       <div className="m-card space-y-3 p-3"><p className="kn-hp-title">{m.customer_name}</p><Rinci isi={[["Surat jalan", m.surat?.nomor], ["Pesanan", m.order_number], ["Isi", `${rolls.length} roll`]]} /></div>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-muat-galat" />
       {qc && <section className="space-y-2" data-testid="hp-muat-qc"><p className="notice-bar warning"><span>{qc} Barang bisa dimuat begitu petugas QC mengirim hasilnya.</span></p>
@@ -109,8 +117,7 @@ export default function CekMuat({ m, p, user, onTutup, onBerubah }) {
       ) : cek.data && (<>
         <section className="m-card space-y-3 p-3" data-testid="hp-muat-siap">
           {terakhir ? <p className={`notice-bar ${terakhir.baik ? "success" : "warning"}`} data-testid="hp-muat-hasil">{terakhir.teks}</p>
-            : <p className="kn-hp-info" data-testid="hp-muat-wajib">{d.wajib_cek ? "Gudang ini mewajibkan cek muat sebelum berangkat." : "Cek muat tidak wajib di gudang ini, tetapi mencegah roll tertukar."}</p>}
-          {d.gate_out_reason && <p className="notice-bar warning">Alat baca di pintu sedang tidak jalan. Cek muat wajib dipakai.</p>}
+            : <p className="kn-hp-info" data-testid="hp-muat-wajib">{d.kalimat_cek}</p>}
           {belumTag.length > 0 && belumBaik && <p className="kn-hp-info" data-testid="hp-muat-belum-tag">{belumTag.length} roll belum bertag: {sebut(belumTag)}. Cetak labelnya, atau minta izin kirim.</p>}
           {idBelumTag.length > 0 && belumBaik && <PrintRfidButton rollIds={idBelumTag} lastJob={null} label={`Cetak label ${idBelumTag.length} roll`} title="Cetak label roll muatan" className="secondary-button btn-touch w-full" testId="hp-muat-label" onCreated={segar} />}
           {d.rfid_simulation && belumTag.length > 0 && <Button className="btn-touch w-full" sibuk={sibuk === "tag"} onClick={() => jalan("tag", () => axios.post(`${API}${dasar}/simulate-tags`, { warehouse_id: p.warehouse_id }))} testId="hp-muat-tag-latihan">Buat label latihan</Button>}

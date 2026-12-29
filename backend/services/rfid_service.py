@@ -9,6 +9,7 @@ Prinsip:
   `rfid_devices` (reader/gate — infra per-gudang, SHARED), `rfid_reads` (event log).
 - Gate memutuskan HIJAU/MERAH berbasis status roll (kontrol keluar-masuk).
 """
+import re
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -377,23 +378,36 @@ async def delete_device(device_id: str) -> Dict[str, Any]:
 
 
 async def seed_default_devices(actor_name: str = "System") -> Dict[str, Any]:
-    """Idempotent: buat gate masuk/keluar + fixed reader untuk tiap gudang."""
-    created = 0
-    whs = await db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1, "code": 1}).to_list(100)
+    """Gerbang masuk, gerbang keluar, dan satu pembaca tetap untuk tiap gudang yang belum punya; aman diulang. Kodenya memuat kode gudangnya
+    utuh (dulu tiga huruf pertama, jadi RCM-WOVEN dan RCM-KNIT dianggap satu gudang dan dilewati). Hasilnya per gudang, termasuk yang dilewati."""
+    created, per = 0, []
+    whs = await db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1, "code": 1}).sort("name", 1).to_list(None)
+    punya: Dict[str, Dict[tuple, str]] = {}
+    async for x in db.rfid_devices.find({"type": {"$in": ["gate", "fixed_reader"]}}, {"_id": 0, "code": 1, "type": 1, "direction": 1, "warehouse_id": 1}):
+        punya.setdefault(x.get("warehouse_id") or "", {}).setdefault((x["type"], x.get("direction") if x["type"] == "gate" else "n/a"), x.get("code") or "")
     for wh in whs:
-        prefix = (wh.get("code") or wh["id"]).replace("WH-", "").replace("wh_", "").upper()[:3]
+        prefix = re.sub(r"[^A-Z0-9]+", "-", re.sub(r"^WH[-_]", "", str(wh.get("code") or wh["id"]).upper())).strip("-") or wh["id"].upper()
+        baris: Dict[str, Any] = {"warehouse_id": wh["id"], "nama": wh.get("name", ""), "dibuat": [], "sudah_ada": []}
+        per.append(baris)
         specs = [
             {"code": f"GATE-{prefix}-IN", "name": f"Gate Masuk {wh.get('name','')}", "type": "gate", "direction": "in", "location": "Dock Masuk"},
             {"code": f"GATE-{prefix}-OUT", "name": f"Gate Keluar {wh.get('name','')}", "type": "gate", "direction": "out", "location": "Dock Kirim"},
             {"code": f"RDR-{prefix}-01", "name": f"Fixed Reader {wh.get('name','')}", "type": "fixed_reader", "direction": "n/a", "location": "Zone A"},
         ]
         for s in specs:
-            if await db.rfid_devices.find_one({"code": s["code"]}):
+            ada = punya.get(wh["id"], {}).get((s["type"], s["direction"]))
+            if ada is not None:
+                baris["sudah_ada"].append(ada)
                 continue
+            dasar, n = s["code"], 1
+            while await db.rfid_devices.find_one({"code": s["code"]}, {"_id": 1}):      # dipakai gudang lain yang kodenya sama
+                n += 1
+                s["code"] = f"{dasar}-{n}"
             s["warehouse_id"] = wh["id"]
             await create_device(s, actor_name)
+            baris["dibuat"].append(s["code"])
             created += 1
-    return {"created": created, "devices": await list_devices()}
+    return {"created": created, "gudang": per, "devices": await list_devices()}
 
 
 # ─── Reads / Gate / Scan ─────────────────────────────────────────────────────

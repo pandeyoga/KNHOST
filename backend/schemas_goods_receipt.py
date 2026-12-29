@@ -137,6 +137,7 @@ class GRNCountRollIn(BaseModel):
     grade: str = "A"
     expected_seq: Optional[int] = None       # Fase 6 — roll packing list yang sedang diukur
     roll_tadi: str = ""                      # BM-1 — sama dengan di GRNScanIn
+    satukan_dari: str = ""                   # BM-1 — bersama `roll_tadi`: ukurannya diambil dari roll ini, lalu roll ini dibatalkan
     roll_lain: str = ""
     expected_version: Optional[int] = None
 

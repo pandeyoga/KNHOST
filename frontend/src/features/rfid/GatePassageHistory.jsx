@@ -15,6 +15,15 @@ import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17: data seke
 
 const HASIL = { red: "Ditahan", green: "Lolos", yellow: "Perlu diperiksa" };
 
+/** Nomor dokumen rombongan ini, sama dengan di layar pengiriman; roll tanpa dokumen tidak disebut. */
+export function dokumenLintasan(reads) {
+  const nomor = [...new Set((reads || []).map((r) => r.movement?.dokumen || r.movement?.number).filter(Boolean))];
+  return nomor.slice(0, 2).join("; ") + (nomor.length > 2 ? `; dan ${nomor.length - 2} dokumen lagi` : "");
+}
+
+/** Satu nomor satu baris, supaya nomornya tidak patah di tengah. */
+export const barisDokumen = (teks) => String(teks || "").split(/[,;] /).filter(Boolean).map((x) => <span key={x} className="block whitespace-nowrap">{x}</span>);
+
 export default function GatePassageHistory({ gateId, whId, refreshKey }) {
   const [rows, setRows] = useState([]);
   const [next, setNext] = useState(null);
@@ -71,6 +80,7 @@ export default function GatePassageHistory({ gateId, whId, refreshKey }) {
           { key: "started_at", header: "Waktu", render: (p) => <b>{fmtTime(p.started_at)}</b> },
           { key: "device_name", header: "Gerbang", mobile: "subtitle", render: (p) => p.device_name || "Alat tanpa nama" },
           { key: "verdict", header: "Hasil", mobile: "badge", render: (p) => lencana(p.verdict) },
+          { key: "dokumen", header: "Dokumen", wrap: true, mobileWrap: true, lebar: 200, value: (p) => dokumenLintasan(p.reads), render: (p) => barisDokumen(dokumenLintasan(p.reads)) },
           { key: "n", header: "Roll", align: "right", mobile: "amount", render: (p) => p.reads?.length || 0 },
           { key: "red_count", header: "Ditahan", align: "right", render: (p) => p.red_count || 0 },
           { key: "green_count", header: "Lolos", align: "right", render: (p) => p.green_count || 0 },
@@ -84,6 +94,7 @@ export default function GatePassageHistory({ gateId, whId, refreshKey }) {
           <ResponsiveTable testId="rfid-passage-rolls" rows={terbuka.reads || []} rowKey="id" what="roll" empty="Tidak ada roll terbaca." columns={[
             { key: "roll_no", header: "Roll", render: (r) => <b>{r.roll_no || r.epc}</b> },
             { key: "result", header: "Hasil", mobile: "badge", render: (r) => lencana(r.result) },
+            { key: "dokumen", header: "Dokumen", wrap: true, mobileWrap: true, lebar: 190, render: (r) => barisDokumen(r.movement?.dokumen || r.movement?.number) },
             { key: "reason", header: "Keterangan", wrap: true, mobileWrap: true, lebar: 380, render: (r) => r.action || r.reason },
           ]} />
         </DetailPopup>

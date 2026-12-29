@@ -21,13 +21,12 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
   const unitChoices = [...new Set([t.unit, t.base_unit].filter((u) => u && u.toLowerCase() !== "kg"))];
   const [lenUnit, setLenUnit] = useState(unitChoices[0] || "");
   const intent = useIntentKey(`grn-${grn.id}-${ln.line_no}`);
-  const kirim = (jenis, ujung) => (body) => intent.send({ [jenis]: body }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/${ujung}`, body, k));
   const scan = async () => {
-    if (raw.trim() && await run(() => kirimSambilTanya(kirim("scan", "scan-label"), { raw: raw.trim() }))) setRaw("");
+    if (raw.trim() && await run(() => kirimSambilTanya((scan) => intent.send({ scan }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/scan-label`, scan, k)), { raw: raw.trim() }))) setRaw("");
   };
   const add = async () => {
     const body = { length: Number(m.length || 0), length_unit: sisa ? "" : lenUnit, weight_kg: Number(m.weight_kg || 0), lot: m.lot, grade: m.grade, expected_seq: seq };
-    const ok = await run(() => kirimSambilTanya(kirim("roll", "rolls"), body));
+    const ok = await run(() => kirimSambilTanya((roll) => intent.send({ roll }, (k) => grnApi.catatRoll(grn.id, ln.line_no, roll, k)), body));
     if (ok) { setM((x) => ({ ...x, length: "", weight_kg: "" })); setSeq(null); }
   };
   const editable = canCount && grn.status === "counting";

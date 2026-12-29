@@ -16,14 +16,15 @@ import { canCurrent } from "../../config/roles";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import MintaIzin from "./muat/MintaIzin";
-import { izinkanMuat, lingkupMuat } from "./muat/muatTruk";
+import { batalkanCekMuat, cekRollMuat, izinkanMuat, lingkupMuat } from "./muat/muatTruk";
 import RollDitolak from "./RollDitolak";   // G3-C — roll yang ditolak MD Quality/QC sesudah disiapkan
 import LoadingCheckRadio, { excludedCount, rejectedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
 export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = "", perjalananId = "", versi = 0, naik = null, onStatus }) => {
   const [session, setSession] = useState(null);
   const [lastResult, setLastResult] = useState(null);
-  const [epcInput, setEpcInput] = useState("");
+  const [kode, setKode] = useState("");      // nomor roll atau kode tag yang diketik atau dipindai
+  const [kabar, setKabar] = useState(null);   // { baik, teks } roll terakhir
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [labelInput, setLabelInput] = useState("");
@@ -37,7 +38,6 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
   const [ditolak, setDitolak] = useState([]);
   const [qc, setQc] = useState(null);   // GQ-1 — QC yang diminta sales; belum lulus = cek muat ikut menunggu
   const [gateOut, setGateOut] = useState(false);   // PREP-D2 — gedung bergate: cek muat handheld = cadangan
-  const [gateReason, setGateReason] = useState("");   // FIX-3b (RFID-12) — reader OUT tidak sehat → cek muat wajib
   const [cancelReason, setCancelReason] = useState("");
   const [simMsg, setSimMsg] = useState("");
   const [exOpen, setExOpen] = useState(false);   // DS-FR3 (I2) — rincian bacaan yang dikeluarkan operator C5
@@ -68,7 +68,6 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
       setRolls(r.data.rolls || []);
       setSusulan(r.data.roll_susulan || []);
       setGateOut(!!r.data.gate_out_primary);
-      setGateReason(r.data.gate_out_reason || "");
     } catch { /* noop */ } finally { turn.end(); }
   };
   const simulateTags = () => run(async () => {
@@ -99,17 +98,28 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
     const r = await axios.post(`${API}/outbound/so/${orderId}/loading-check/start`, null, whParams);
     setSession(r.data);
   });
-  const scan = (epcs, source = "manual") => run(async () => {
-    const r = await axios.post(`${API}/outbound/loading-check/${session.id}/scan`, { epcs, source });
-    setSession(r.data); setEpcInput("");
+  const simulasi = () => run(async () => {
+    const r = await axios.post(`${API}/outbound/loading-check/${session.id}/scan`, { epcs: (session.expected || []).map((e) => e.epc), source: "simulated" });
+    setSession(r.data);
   });
+  // Diketik atau dipindai di komputer dihitung sama dengan HP dan alat RFID. Yang bukan isi surat jalan ini ditolak beserta sebabnya.
+  const cekRoll = async (e) => {
+    e?.preventDefault();
+    if (!kode.trim() || busy) return;
+    loadTurn(); setBusy(true); setError("");
+    try {
+      const r = await cekRollMuat(session.id, kode.trim(), "ketik");
+      setSession(r.session); setKabar({ baik: true, teks: r.sudah ? `${r.roll_no} sudah dicek.` : `${r.roll_no} dicek.` }); setKode("");
+    } catch (x) { setKabar({ baik: false, teks: apiErrorText(x, "Belum tercatat. Coba lagi.") }); }
+    setBusy(false);
+  };
   const complete = () => run(async () => {
     await axios.post(`${API}/outbound/loading-check/${session.id}/complete`);
     setSession(null); setLastResult(null); await loadStatus();
   });
   // FIX-3b (FLW-OUT-6) — sesi yang salah mulai / muatan berubah bisa dibatalkan (alasan ≥ 5 huruf).
   const cancelSession = () => run(async () => {
-    await axios.post(`${API}/outbound/loading-check/${session.id}/cancel`, { reason: cancelReason });
+    await batalkanCekMuat(session.id, cancelReason);
     setSession(null); setCancelReason(""); await loadStatus();
   });
   const scanLabel = () => run(async () => {
@@ -124,6 +134,8 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
   const diminta = naik?.length ? naik : rolls;      // izin tanpa cek muat hanya untuk roll yang tercentang di layar Kirim
   const untagged = session?.untagged || [];
   const resolved = new Set(session?.untagged_resolved || []);
+  const terbaca = new Set(session?.scanned_epcs || []);
+  const belumDicek = (session?.expected || []).filter((e) => !terbaca.has(e.epc)).map((e) => e.roll_no || e.epc);
   // DS-FR3 (ulasan akhir I2) — "cocok" karena petugas mengeluarkan bacaan merah harus terbaca beda dari cocok murni.
   const exLast = lastResult ? excludedCount(lastResult) : 0;
   const exWh = byWarehouse.reduce((n, w) => n + (Number(w.excluded_count) || 0), 0);
@@ -137,7 +149,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
       {rjLast > 0 ? `${rjLast} ` : ""}pengecualian tidak diterima{lastResult?.rejected_exclusions_overflow ? ", lebih dari yang tampil" : ""}</Button>);
 
   if (!orderId) return null;
-  const tanpaMuatan = !session && (st?.pilih_truk || st?.sj_terbit?.length > 0);      // beberapa truk: tidak ada yang bisa dicek sebelum truknya dipilih
+  const tanpaMuatan = !session && st?.pilih_truk;      // beberapa truk: tidak ada yang bisa dicek sebelum truknya dipilih
   if (tanpaMuatan) return null;
   const terbuka = Boolean(session?.terbuka);      // truknya belum punya daftar roll: yang terbaca itulah isinya
   const lolos = byWarehouse.filter((w) => ["clean", "override", ...(simMode ? ["simulated"] : [])].includes(w.result)).length;   // B5 — sama dengan gerbang kirim di server
@@ -147,7 +159,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
     : susulan.length && ["clean", "override", "simulated"].includes(lastResult.result) ? ["warning", "Ada roll baru", `${susulan.length} roll diambil sesudah cek muat dan izinnya: ${susulan.slice(0, 5).join(", ")}${susulan.length > 5 ? " dan lainnya" : ""}. Cek muat lagi, atau minta izin baru.`]
     : lastResult.result === "clean" ? ["success", "Cocok", `${lastResult.matched} dari ${lastResult.expected} roll. Boleh dikirim selama rollnya tidak berubah.`]
       : lastResult.result === "override" ? ["warning", "Diizinkan", `Oleh ${lastResult.by}: ${lastResult.reason}. Berlaku untuk ${lastResult.manifest?.length || 0} roll saat ini.`]
-        : lastResult.result === "manual_unverified" ? ["danger", "Belum terbukti", "Kode tagnya hanya diketik. Pindai dengan alat, atau minta izin."]
+        : lastResult.result === "manual_unverified" ? ["danger", "Belum terbukti", "Kode tagnya hanya ditempel, belum dicek per roll. Cek rollnya satu per satu, atau minta izin."]
           : lastResult.result === "simulated" ? (simMode && lengkap
             ? ["success", "Cocok, percobaan", `${lastResult.matched} dari ${lastResult.expected} roll. Dianggap sah selama mode percobaan menyala.`]
             : ["danger", "Hanya percobaan", "Belum membuktikan barangnya. Pindai dengan alat, atau minta izin."])
@@ -159,8 +171,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
           {lolos} dari {byWarehouse.length} gudang sudah cocok{exWh > 0 ? `, ${exWh} bacaan dikeluarkan petugas` : ""}{rjWh > 0 ? `, ${rjWh} pengecualian tidak diterima` : ""}.
         </p>
       )}
-      {gateOut && <p data-testid="lc-gate-primary" className="text-fs-13 text-kn-text-2">Gerbang keluar memeriksa muatan sesudah surat jalan terbit. Cek muat di sini hanya cadangan, tetapi hasilnya tetap berlaku bila dijalankan.</p>}
-      {!gateOut && gateReason && <p data-testid="lc-gate-unhealthy" className="text-kn-warning-text">{gateReason}</p>}
+      {hasil?.[0] !== "success" && st?.kalimat_cek && <p data-testid={gateOut ? "lc-gate-primary" : "lc-kalimat"} className={`text-fs-13 ${st.wajib_cek ? "text-kn-warning-text" : "text-kn-text-2"}`}>{st.kalimat_cek}</p>}
       <RollDitolak rolls={ditolak} orderId={orderId} onBerubah={loadStatus} testId="lc-ditolak" />
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="lc-error" />
       {simMode && (
@@ -221,11 +232,14 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
               </div>
             </div>
           )}
-          <textarea data-testid="lc-input" className="field h-16 w-full" aria-label="Catatan kode tag"
-            placeholder="Catatan kode tag yang diketik. Hanya catatan; bukti sah berasal dari alat pindai." value={epcInput} onChange={(e) => setEpcInput(e.target.value)} />
+          <form className="flex flex-wrap items-center gap-2" onSubmit={cekRoll}>
+            <input data-testid="lc-input" className="field min-w-[200px] flex-1" aria-label="Nomor roll yang naik truk" autoComplete="off" placeholder="Ketik atau pindai nomor roll" value={kode} onChange={(e) => setKode(e.target.value)} />
+            <Button type="submit" testId="lc-scan" sibuk={busy} disabled={!kode.trim()}>Cek roll</Button>
+          </form>
+          {kabar && <p role="status" data-testid="lc-kabar" className={kabar.baik ? "text-kn-success-text" : "text-kn-danger-text"}>{kabar.teks}</p>}
+          {belumDicek.length > 0 && <p data-testid="lc-belum" className="text-fs-13 text-kn-text-2">Belum dicek: {belumDicek.slice(0, 12).join(", ")}{belumDicek.length > 12 ? `, dan ${belumDicek.length - 12} lagi` : ""}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button testId="lc-scan" disabled={busy || !epcInput.trim()} onClick={() => scan(epcInput.split(/[\s,;]+/).filter(Boolean))}>Catat kode tag</Button>
-            <Button testId="lc-simulate" disabled={busy} onClick={() => scan((session.expected || []).map((e) => e.epc), "simulated")}
+            <Button testId="lc-simulate" disabled={busy} onClick={simulasi}
               title={simMode ? "Mode percobaan menyala, pindai percobaan yang lengkap dianggap sah" : "Pindai percobaan tidak membuka pengiriman"}>Pindai percobaan</Button>
             <Button testId="lc-complete" sibuk={busy} onClick={complete}>Selesai cek muat</Button>
           </div>
@@ -239,7 +253,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
   );
 };
 
-const SUMBER = { device: ["Alat pindai", "success"], manual: ["Diketik", "info"], simulated: ["Percobaan", "danger"] };
+const SUMBER = { device: ["Alat pindai", "success"], ketik: ["Nomor diketik", "success"], qr: ["Label dipindai", "success"], manual: ["Kode tag ditempel", "info"], simulated: ["Percobaan", "danger"] };
 
 const ScanHistory = ({ log }) => {
   const [open, setOpen] = useState(false);

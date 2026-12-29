@@ -68,7 +68,18 @@ async def _muatan(so: Dict[str, Any], order_id: str, warehouse_id: Optional[str]
         return {"rid": rid, "pj": "", "rolls": rolls, "sumber": dm.SEMUA, "calon": rolls, "truk": [], "jatah": {}, "ini": None, "r": r}
     semua = await dm.truk(so, r["id"], warehouse_id)
     pj = dm.pilih_truk(r, semua, perjalanan_id, wajib=wajib and sum(not t["terbit"] for t in semua) > 1)
+    if any(t["perjalanan_id"] == pj and t["terbit"] for t in semua):      # gudang bergerbang: suratnya sudah terbit, barangnya sedang naik truk
+        rolls = await _roll_terbit(order_id, r["id"], pj, warehouse_id, rid)
+        return {"rid": rid, "pj": pj, "r": r, "rolls": rolls, "calon": rolls, "sumber": dm.SEMUA, "truk": semua, "jatah": {}, "ini": next(t for t in semua if t["perjalanan_id"] == pj), "terbit": True}
     return {"rid": rid, "pj": pj, "r": r, **await dm.isi(so, r, warehouse_id, pj, siap=await roll_siap(order_id, warehouse_id, rid, so=so))}
+
+
+async def _roll_terbit(order_id: str, kiriman_id: str, perjalanan_id: str, warehouse_id: str, rid: str) -> List[Dict[str, Any]]:
+    """Isi surat jalan yang sudah terbit untuk truk ini, bentuknya sama dengan `roll_siap`. Isinya tidak berubah lagi, jadi ceknya hanya mencocokkan."""
+    from services import daftar_muat as dm
+    ids = [x["roll_id"] for s in await dm.terbit(order_id, kiriman_id, [perjalanan_id]) if s.get("daftar_truk") and s.get("warehouse_id") == warehouse_id for x in s.get("rolls") or []]
+    rows = await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1, "rfid_tag_id": 1, "product_id": 1, "status": 1, "length_remaining": 1, "warehouse_id": 1, "unit": 1, "lot": 1}).sort("roll_no", 1).to_list(None)
+    return [{**r, "rencana_id": rid, "task_id": "", "diambil": "", "pasti": True} for r in rows]
 
 
 def _kiriman(so: Dict[str, Any], rencana_id: str) -> str:
@@ -115,11 +126,15 @@ def hasil_truk(so: Optional[Dict[str, Any]], warehouse_id: Optional[str], rencan
     return lama
 
 
-async def _save_result(order_id: str, warehouse_id: Optional[str], lc: Dict[str, Any], kiriman: Iterable[str] = ()) -> None:
+async def _save_result(order_id: str, warehouse_id: Optional[str], lc: Dict[str, Any], kiriman: Iterable[str] = (), *, terbit: bool = False) -> None:
     """`loading_check` = hasil terakhir. Hasil per gudang dan per kiriman dibaca gerbang RFID saat surat jalan satu truk ditutup, jadi
-    manifest-nya memuat roll semua truk yang sudah lolos, dan cek truk lain yang belum cocok tidak menghapus yang sudah lolos."""
+    manifest-nya memuat roll semua truk yang sudah lolos, dan cek truk lain yang belum cocok tidak menghapus yang sudah lolos.
+    `terbit` = dicek sesudah surat jalannya terbit: hanya menentukan boleh tidaknya truk itu berangkat, yang dibaca gerbang tidak berubah."""
     s: Dict[str, Any] = {"loading_check": lc}
     pj, gd = lc.get("perjalanan_id") or "", warehouse_id or "semua"
+    if terbit:
+        await db.sales_orders.update_one({"id": order_id}, {"$set": {f"loading_checks_truk.{gd}.{pj}.{(list(kiriman) or ['satu'])[0]}": lc}})
+        return
     lama = await _pesanan(order_id) if pj else {}
 
     def gabung(dulu: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -272,16 +287,18 @@ async def _mulai(order_id: str, scope_ids: List[str], actor_name: str, warehouse
     rid, pj = m["rid"], m["pj"]
     existing = await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id, rid, pj), {"_id": 0}, sort=[("created_at", -1)])
     if existing:
-        return safe_doc(existing)
-    if pj:
+        return await sesi_kini(existing["id"])
+    terbit = bool(m.get("terbit"))
+    if pj and not terbit:
         await dm.pastikan_belum_terbit(order_id, m["r"]["id"], pj, warehouse_id or "")
     # Gudang yang wajib cek muat, kirimannya belum punya truk (dipilih saat Kirim): yang dipindai saat memuat itulah isinya
     terbuka = m["sumber"] == dm.BELUM or bool(not pj and m["r"] and dm.perlu_truk(m["r"]) and await wajib_cek(warehouse_id))
     rolls = _calon_truk(m) if terbuka else m["rolls"]
-    from services import qc_pesanan
-    await qc_pesanan.pastikan_muat(order_id, warehouse_id, rencana_id, rolls=rolls)   # GQ-1
-    # WM-02 + G3 V3-WMS-02 — potong & tag anak hanya diperiksa untuk gudang pengiriman ini
-    await _potong_beres(order_id, warehouse_id, rolls)
+    if not terbit:      # yang suratnya sudah terbit sudah dinilai saat terbit
+        from services import qc_pesanan
+        await qc_pesanan.pastikan_muat(order_id, warehouse_id, rencana_id, rolls=rolls)   # GQ-1
+        # WM-02 + G3 V3-WMS-02 — potong & tag anak hanya diperiksa untuk gudang pengiriman ini
+        await _potong_beres(order_id, warehouse_id, rolls)
     if not rolls:
         raise HTTPException(status_code=400, detail=BELUM_DIAMBIL)
     snap = await _snapshot(rolls)
@@ -300,7 +317,20 @@ async def _mulai(order_id: str, scope_ids: List[str], actor_name: str, warehouse
         "completed_at": None,
     }
     await db.rfid_verify_sessions.insert_one(dict(sess))
-    return safe_doc(sess)
+    return await sesi_kini(sess["id"])
+
+
+async def sesi_kini(session_id: str) -> Dict[str, Any]:
+    """Sesi cek beserta hitungannya sekarang (`matched_count`, `expected_count`), sama untuk komputer dan HP."""
+    from services.rfid_print_service import _verify_progress
+    return safe_doc(await _verify_progress(session_id))
+
+
+def hitung(sess: Dict[str, Any]) -> Dict[str, int]:
+    """Roll yang sudah dicek dari semua yang harus dicek, termasuk roll tanpa tag yang dikecualikan."""
+    epc = {e["epc"] for e in sess.get("expected") or []}
+    return {"dicek": len(epc & set(sess.get("scanned_epcs") or [])) + len(set(sess.get("untagged_resolved") or []) & {u["roll_id"] for u in sess.get("untagged") or []}),
+            "dari": len(epc) + len(sess.get("untagged") or [])}
 
 
 def _calon_truk(m: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -377,9 +407,10 @@ async def _selesai(session_id: str, prog: Dict[str, Any]) -> Dict[str, Any]:
     unresolved = [u for u in prog.get("untagged", []) if u["roll_id"] not in beres]
     # FIX-3b (K-B3b-02) — EPC yang hanya DITEMPEL/diketik (sumber manual) bukan bukti fisik: dihitung belum terbaca.
     raw = await db.rfid_verify_sessions.find_one({"id": session_id}, {"_id": 0, "manual_epcs": 1, "proof_epcs": 1,
-                                                                       "simulated_epcs": 1, "excluded_reads": 1, "nearby_reads": 1,
+                                                                       "simulated_epcs": 1, "label_epcs": 1, "label_reads": 1, "excluded_reads": 1, "nearby_reads": 1,
                                                                        "rejected_exclusions": 1, "rejected_exclusions_overflow": 1})
-    manual_only = set((raw or {}).get("manual_epcs") or []) - set((raw or {}).get("proof_epcs") or [])         - set((raw or {}).get("simulated_epcs") or [])
+    # COBA-1 — roll yang nomornya diketik atau labelnya dipindai satu per satu (`cek_roll`) dihitung sama dengan yang dibaca alat.
+    manual_only = set((raw or {}).get("manual_epcs") or []) - {e for k in ("proof_epcs", "simulated_epcs", "label_epcs") for e in (raw or {}).get(k) or []}
     exp_epcs = {e["epc"] for e in prog.get("expected") or []}
     missing_proof = sorted(set(prog["missing"]) | (exp_epcs & manual_only))
     tidak_dimuat: List[str] = []
@@ -391,7 +422,7 @@ async def _selesai(session_id: str, prog: Dict[str, Any]) -> Dict[str, Any]:
     # DS-FR4 (K-RFID-12, gagal-tertutup) — pengecualian yang ditolak ERP & tidak diganti yang sah = roll asing.
     rejected, overflow = _rejected_open(raw, exp_epcs), bool((raw or {}).get("rejected_exclusions_overflow"))
     extra += [r["epc"] for r in rejected if r["epc"] not in extra]
-    lebih = _lebih_jatah(m, rolls) if m["ini"] else ""
+    lebih = _lebih_jatah(m, rolls) if m["ini"] and not m.get("terbit") else ""
     # RF-07 — sesi berisi scan simulasi → 'simulated' (bukan bukti fisik; dispatch tetap terblokir)
     cocok = bool(rolls) and not missing_proof and not extra and not unresolved and not overflow and not lebih
     clean = evidence_result(prog, cocok)
@@ -409,12 +440,22 @@ async def _selesai(session_id: str, prog: Dict[str, Any]) -> Dict[str, Any]:
         "matched": prog["matched_count"], "expected": len(rolls) if terbuka else prog["expected_count"],
         "missing": prog["missing"], "extra": prog["extra"], "untagged_unresolved": unresolved,
         **({"lebih_jatah": lebih} if lebih else {}), **({"tidak_dimuat": tidak_dimuat} if tidak_dimuat else {}),
-        "scan_sources": prog.get("scan_sources") or [], "manifest": manifest, "checked_at": now,
-        **_radio_result(raw, rejected, overflow)}, kiriman)
+        "scan_sources": prog.get("scan_sources") or [], "manifest": manifest, "checked_at": now, "cara": _cara(raw, exp_epcs),
+        **_radio_result(raw, rejected, overflow)}, kiriman, terbit=bool(m.get("terbit")))
     await db.rfid_verify_sessions.update_one({"id": session_id}, _saga.finish_set({
         "status": "completed", "result": clean, "missing": prog["missing"],
         "extra": prog["extra"], **({"lebih_jatah": lebih} if lebih else {}), **({"tidak_dimuat": tidak_dimuat} if tidak_dimuat else {}), "completed_at": now}))
     return await _verify_progress(session_id)
+
+
+def _cara(raw: Optional[Dict[str, Any]], isi: Set[str]) -> Dict[str, int]:
+    """`{"alat": 3, "qr": 1, "ketik": 1}` — dengan cara apa roll muatan ini dicek. Yang juga dibaca alat dihitung alat."""
+    alat = set((raw or {}).get("proof_epcs") or []) & isi
+    out = {"alat": len(alat)} if alat else {}
+    for x in (raw or {}).get("label_reads") or []:
+        if x["epc"] in isi - alat:
+            out[x["cara"]] = out.get(x["cara"], 0) + 1
+    return out
 
 
 def _lebih_jatah(m: Dict[str, Any], rolls: List[Dict[str, Any]]) -> str:
@@ -451,6 +492,64 @@ def _radio_result(raw: Optional[Dict[str, Any]], rejected: List[Dict[str, Any]],
             "excluded": [{k: x.get(k) or "" for k in EXCLUDED_KEYS} for x in ex],
             "rejected_exclusion_count": len(rejected), "rejected_exclusions": rejected,
             **({"rejected_exclusions_overflow": True} if overflow else {})}
+
+
+async def cek_roll(session_id: str, code: str, scope_ids: List[str], cara: str, actor: str) -> Dict[str, Any]:
+    """Satu roll dicek dari nomornya, QR labelnya, atau kode tagnya. Dihitung sama dengan bacaan alat RFID, beserta caranya (`label_reads`).
+    Roll yang bukan isi muatan ini ditolak dengan sebabnya dan tidak dicatat."""
+    from services import daftar_muat as dm
+    from services import rencana_kirim as rk
+    if cara not in ("ketik", "qr"):
+        raise HTTPException(status_code=422, detail="Cara cek tidak dikenal.")
+    code = " ".join((code or "").split())
+    sess = await db.rfid_verify_sessions.find_one({"id": session_id, "kind": "loading_check"}, {"_id": 0})
+    if not sess:
+        raise HTTPException(status_code=404, detail="Cek muat ini tidak ditemukan. Muat ulang layarnya.")
+    if sess.get("owner_entity_id") and sess["owner_entity_id"] not in scope_ids:
+        raise HTTPException(status_code=403, detail="Sesi di luar entitas Anda")
+    selesai = rk.galat("CEK_SELESAI", "Cek muat ini sudah selesai atau dibatalkan. Mulai cek yang baru.", 409)
+    if sess["status"] != "open":
+        raise selesai
+    rid = (await dm._kenali([code])).get(code) if code else None
+    if rid and any(u["roll_id"] == rid for u in sess.get("untagged") or []):      # labelnya mungkin baru dicetak dan dipasang
+        sess = await _segarkan_tag(sess)
+    hit = next((e for e in sess.get("expected") or [] if e["roll_id"] == rid), None)
+    if not hit:
+        tanpa = next((u for u in sess.get("untagged") or [] if u["roll_id"] == rid), None)
+        if tanpa:
+            raise rk.galat("BELUM_BERTAG", f"{tanpa['roll_no']} belum bertag. Cetak dan pasang labelnya, atau minta izin kirim.", 409, roll_ids=[rid])
+        raise rk.galat("BUKAN_ISI", await _bukan_isi(sess, code, rid), 409)
+    now = now_iso()
+    res = await db.rfid_verify_sessions.update_one(
+        {"id": session_id, "status": "open", "saga_lock": {"$exists": False}, "scanned_epcs": {"$ne": hit["epc"]}},
+        {"$addToSet": {"scanned_epcs": hit["epc"], "label_epcs": hit["epc"], "scan_sources": "label"}, "$set": {"updated_at": now},
+         "$push": {"label_reads": {"epc": hit["epc"], "roll_no": hit["roll_no"], "cara": cara, "by": actor, "at": now},
+                   "scan_log": {"$each": [{"at": now, "source": cara, "by": actor, "device_id": None, "device_name": None, "count": 1, "epcs": [hit["epc"]]}], "$slice": -200}}})
+    kini = await sesi_kini(session_id)
+    if not res.modified_count and hit["epc"] not in (kini.get("scanned_epcs") or []):
+        raise selesai
+    return {"roll_id": rid, "roll_no": hit["roll_no"], "sudah": not res.modified_count, **hitung(kini), "session": kini}
+
+
+async def _segarkan_tag(sess: Dict[str, Any]) -> Dict[str, Any]:
+    ids = [x["roll_id"] for k in ("expected", "untagged") for x in sess.get(k) or []]
+    snap = await _snapshot(await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1, "rfid_tag_id": 1}).sort("roll_no", 1).to_list(None))
+    isi = {"expected": snap["expected"], "untagged": snap["untagged"], "untagged_count": len(snap["untagged"])}
+    await db.rfid_verify_sessions.update_one({"id": sess["id"], "status": "open", "saga_lock": {"$exists": False}}, {"$set": isi})
+    return {**sess, **isi}
+
+
+async def _bukan_isi(sess: Dict[str, Any], code: str, roll_id: Optional[str]) -> str:
+    from services import daftar_muat as dm
+    if not roll_id:
+        return f"{code or 'Kode ini'} tidak dikenal. Periksa nomornya, atau pindai labelnya sekali lagi."
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "roll_no": 1, "reserved_ref": 1}) or {}
+    no, lain = roll.get("roll_no") or code, (await dm.pemegang([roll_id])).get(roll_id)
+    if lain and lain["perjalanan_id"] != (sess.get("perjalanan_id") or ""):
+        return f"{no} isi pengiriman {lain['number']}, bukan surat jalan ini. Turunkan dari truk."
+    if (roll.get("reserved_ref") or {}).get("id") == sess.get("order_id"):
+        return f"{no} dipesan pesanan ini, tetapi tidak ada di surat jalan ini. Turunkan dari truk."
+    return f"{no} tidak ada di surat jalan ini. Turunkan dari truk."
 
 
 async def scan_label(session_id: str, code: str, scope_ids: List[str], reason: str = "",
@@ -520,20 +619,20 @@ async def override(order_id: str, reason: str, actor: str, warehouse_id: Optiona
         rolls = [r for r in (m["calon"] if m["sumber"] == dm.BELUM and dilihat else m["rolls"]) if dilihat is None or r["id"] in dilihat]
         if not rolls:
             raise HTTPException(status_code=400, detail=dm.SEBUT_BELUM if m["calon"] and m["sumber"] != dm.SEMUA else BELUM_DIAMBIL)
-        if m["ini"]:
+        if m["ini"] and not m.get("terbit"):
             dm.periksa_jatah(m, rolls)
             await dm.pastikan_belum_terbit(order_id, m["r"]["id"], pj, warehouse_id or "")
             if m["sumber"] == dm.BELUM:
                 await dm.tetapkan(order_id, m["r"]["id"], pj, warehouse_id or "", [r["id"] for r in rolls], actor, "izin")
-        return await _izinkan(order_id, warehouse_id, rid, pj, rolls, reason, actor, so, (m["r"] or {}).get("id") or "")
+        return await _izinkan(order_id, warehouse_id, rid, pj, rolls, reason, actor, so, (m["r"] or {}).get("id") or "", terbit=bool(m.get("terbit")))
 
 
-async def _izinkan(order_id: str, warehouse_id: Optional[str], rid: str, pj: str, rolls: List[Dict[str, Any]], reason: str, actor: str, so: Optional[Dict[str, Any]] = None, kiriman_id: str = "") -> Dict[str, Any]:
+async def _izinkan(order_id: str, warehouse_id: Optional[str], rid: str, pj: str, rolls: List[Dict[str, Any]], reason: str, actor: str, so: Optional[Dict[str, Any]] = None, kiriman_id: str = "", *, terbit: bool = False) -> Dict[str, Any]:
     kiriman = _kiriman_di(rolls, rid)
     lc = {"session_id": None, "result": "override", "reason": reason, "by": actor,
           "warehouse_id": warehouse_id or None, "rencana_ids": kiriman, "perjalanan_id": pj,
           "manifest": _manifest(rolls), "checked_at": now_iso()}
-    await _save_result(order_id, warehouse_id, lc, kiriman)
+    await _save_result(order_id, warehouse_id, lc, kiriman, terbit=terbit)
     if so:
         from services import izin_muat
         await izin_muat.diberikan(so, warehouse_id, kiriman_id, [r["id"] for r in rolls], reason, actor)
@@ -586,9 +685,10 @@ async def tanpa_label(rolls: List[Dict[str, Any]]) -> List[str]:
 
 
 async def dispatch_guard(order_id: Optional[str], warehouse_id: Optional[str] = None, rencana_id: str = "", task_id: str = "",
-                         perjalanan_id: str = "", roll_ids: Optional[Iterable[str]] = None) -> None:
+                         perjalanan_id: str = "", roll_ids: Optional[Iterable[str]] = None, *, terbit_dulu: bool = False) -> None:
     """Semua syarat berangkat, untuk satu truk (`perjalanan_id`), satu kiriman (`rencana_id`), satu tugas (`task_id`), atau seluruh yang
-    siap di gudang ini. `roll_ids` = roll yang benar-benar berangkat. `perjalanan_service` menjalankannya di dalam kunci pesanan."""
+    siap di gudang ini. `roll_ids` = roll yang benar-benar berangkat. `perjalanan_service` menjalankannya di dalam kunci pesanan.
+    `terbit_dulu` = suratnya terbit sebelum barangnya naik truk (gudang bergerbang): cek muat yang wajib ditagih saat Berangkat (`pastikan_naik`)."""
     if not order_id:
         return
     # C5 — syarat bayar (F-10 CBD/DP, CR-T3 menunggak) lewat satu pintu, SEBELUM pemeriksaan muat/RFID (logika gerbang RFID tidak
@@ -604,11 +704,19 @@ async def dispatch_guard(order_id: Optional[str], warehouse_id: Optional[str] = 
         raise HTTPException(status_code=400, detail=(
             f"{len(waiting)} hasil potong sample belum diterima Admin Cutting ({', '.join(w for w in waiting if w) or '-'}) — "
             "serahkan ke Admin Cutting dulu sebelum kirim."))
-    await pastikan_muat(order_id, warehouse_id, rencana_id, task_id, perjalanan_id, roll_ids)
+    await pastikan_muat(order_id, warehouse_id, rencana_id, task_id, perjalanan_id, roll_ids, terbit_dulu=terbit_dulu)
+
+
+async def pastikan_naik(order_id: str, warehouse_id: Optional[str], rencana_id: str, perjalanan_id: str) -> None:
+    """Truk berangkat sesudah suratnya terbit di dalam gudang: cek muatnya tidak sedang berjalan, tidak "belum cocok", dan ada bila wajib."""
+    so = await _pesanan(order_id)
+    m = await _muatan(so, order_id, warehouse_id, rencana_id, perjalanan_id)
+    if m.get("terbit"):
+        await _nilai_muat(so, order_id, warehouse_id, m["rid"], m["rolls"], m, tag=False)
 
 
 async def pastikan_muat(order_id: str, warehouse_id: Optional[str] = None, rencana_id: str = "", task_id: str = "", perjalanan_id: str = "",
-                        roll_ids: Optional[Iterable[str]] = None) -> None:
+                        roll_ids: Optional[Iterable[str]] = None, *, terbit_dulu: bool = False) -> None:
     """Blokir bila ada roll ditahan, cek muat masih terbuka / tidak cocok / tidak mencakup rollnya (RF-06), atau wajib tapi tidak ada
     (RF-04). Hanya roll yang memang berangkat sekarang yang dinilai; tiap truk memakai hasilnya sendiri."""
     from services import qc_pesanan, roll_ditolak_pesanan   # G3-C — roll yang sudah disiapkan lalu ditolak MD Quality/QC
@@ -627,48 +735,55 @@ async def pastikan_muat(order_id: str, warehouse_id: Optional[str] = None, renca
         per.setdefault(r["rencana_id"], []).append(r)
     for rid in sorted(per) or [_kiriman(so, rencana_id)]:
         mm = m if m and (len(per) < 2 or not m["pj"]) else {"pj": "", "rid": rid, "truk": [], "ini": None}
-        await _nilai_muat(so, order_id, warehouse_id, rid, per.get(rid, []), mm)
+        await _nilai_muat(so, order_id, warehouse_id, rid, per.get(rid, []), mm, wajib=not terbit_dulu)
 
 
-async def _nilai_muat(so: Dict[str, Any], order_id: str, warehouse_id: Optional[str], rid: str, rolls: List[Dict[str, Any]], m: Dict[str, Any]) -> None:
-    if await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id, rid, m["pj"]), {"_id": 0, "id": 1}):
-        raise HTTPException(status_code=400, detail="Cek muat masih berjalan. Selesaikan dulu sebelum kirim.")
+def sebut_tanpa_tag(nomor: List[str]) -> str:
+    """Kalimat yang sama di Siap dimuat, rincian pengiriman, dan penolakan Berangkat."""
+    return (f"{len(nomor)} roll belum bertag RFID aktif: {', '.join(nomor[:5])}{f', dan {len(nomor) - 5} lagi' if len(nomor) > 5 else ''}. "
+            "Cetak dan pasang tagnya, atau minta izin kirim.")
+
+
+def sebut_berjalan(sess: Dict[str, Any]) -> str:
+    n = hitung(sess)
+    return f"Cek roll masih berjalan, {n['dicek']} dari {n['dari']} roll sudah dicek. Lanjutkan atau batalkan ceknya dulu."
+
+
+async def _nilai_muat(so: Dict[str, Any], order_id: str, warehouse_id: Optional[str], rid: str, rolls: List[Dict[str, Any]], m: Dict[str, Any], *, wajib: bool = True, tag: bool = True) -> None:
+    from services.rencana_kirim import galat
+    berjalan = await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id, rid, m["pj"]), {"_id": 0, "scan_log": 0})
+    if berjalan:
+        raise galat("CEK_BERJALAN", sebut_berjalan(berjalan))
     lc = berlaku_untuk(hasil_truk(so, warehouse_id, rid, m), rolls)
     if not lc:
         # PREP-D2 (K-GDG-02/03) — gedung bermode GATE dengan gate OUT tertaut: gate = alat utama yang memvalidasi
         # barang keluar per trip SESUDAH SJ terbit (sesi dokumen K-RFID-10); cek muat handheld menjadi CADANGAN
         # (opsional — bila dijalankan, hasilnya tetap mengikat di bawah). Syarat roll bertag tetap berlaku.
         gate_out = await _gate_validates_out(warehouse_id)
-        if await warehouse_policy(warehouse_id) == "required" and not gate_out:
-            raise HTTPException(status_code=400, detail=(
-                "Gudang ini mewajibkan cek muat sebelum kirim. Cek roll yang naik truk dengan alat pindai, atau minta izin kirim beserta alasannya."))
+        if wajib and await warehouse_policy(warehouse_id) == "required" and not gate_out:
+            raise galat("CEK_WAJIB", "Gudang ini mewajibkan cek muat sebelum kirim. Cek roll yang naik truk, atau minta izin kirim beserta alasannya.")
         # W2-REQ-08 — semua roll wajib bertag aktif; tanpa check, roll tanpa tag tidak boleh berangkat.
-        untagged = await tanpa_label(rolls)
+        untagged = await tanpa_label(rolls) if tag else []
         if untagged:
-            raise HTTPException(status_code=400, detail=(
-                f"{len(untagged)} roll belum bertag RFID aktif: {', '.join(untagged[:5])}{f', dan {len(untagged) - 5} lagi' if len(untagged) > 5 else ''}. "
-                "Cetak dan pasang tagnya, atau minta izin kirim."))
+            raise galat("BELUM_BERTAG", sebut_tanpa_tag(untagged), roll_ids=[r["id"] for r in rolls if r.get("roll_no", "") in untagged])
         return
     sim_complete = not (lc.get("missing") or lc.get("extra") or lc.get("untagged_unresolved") or lc.get("lebih_jatah"))
     if lc.get("result") == "simulated" and not (sim_complete and await simulation_on(order_id)):
-        raise HTTPException(status_code=400, detail=(
-            "Cek muat terakhir hanya percobaan, jadi belum membuktikan barangnya. Ulangi dengan alat pindai, atau minta izin kirim."))
+        raise galat("CEK_BELUM_COCOK", "Cek muat terakhir hanya percobaan, jadi belum membuktikan barangnya. Ulangi ceknya, atau minta izin kirim.")
     if lc.get("result") == "manual_unverified":
-        raise HTTPException(status_code=400, detail=(
-            "Kode tag di cek muat terakhir hanya diketik, jadi belum membuktikan barangnya. Pindai dengan alat, atau minta izin kirim."))
+        raise galat("CEK_BELUM_COCOK", "Kode tag di cek muat terakhir hanya ditempel, jadi belum membuktikan barangnya. Cek rollnya satu per satu, atau minta izin kirim.")
     if lc.get("result") not in ("clean", "override", "simulated"):
         if lc.get("lebih_jatah"):
-            raise HTTPException(status_code=400, detail=f"Cek muat belum cocok. {lc['lebih_jatah']}")
-        raise HTTPException(status_code=400, detail=(
-            f"Cek muat belum cocok: {len(lc.get('missing') or [])} roll belum terbaca, {len(lc.get('extra') or [])} roll bukan milik pesanan ini, "
-            f"{len(lc.get('untagged_unresolved') or [])} roll tanpa tag. Perbaiki muatannya, lalu cek lagi."))
+            raise galat("CEK_BELUM_COCOK", f"Cek muat belum cocok. {lc['lebih_jatah']}")
+        raise galat("CEK_BELUM_COCOK",
+                    f"Cek muat belum cocok: {len(lc.get('missing') or [])} roll belum terbaca, {len(lc.get('extra') or [])} roll bukan milik pesanan ini, "
+                    f"{len(lc.get('untagged_unresolved') or [])} roll tanpa tag. Perbaiki muatannya, lalu cek lagi.")
     # RF-06 — roll siap kirim sekarang harus subset manifest saat check (roll & panjang sama).
     changed = roll_susulan(lc, rolls)
     if lc.get("manifest") is None or changed:
-        raise HTTPException(status_code=400, detail=(
-            f"{len(changed)} roll diambil atau berubah sesudah cek muat dan izinnya ({', '.join(changed[:5])}). "
-            "Cek muat lagi, atau minta izin baru untuk roll itu." if changed else
-            "Hasil cek muat ini sudah lama dan tidak menyebut rollnya. Cek muat lagi sebelum kirim."))
+        raise galat("CEK_BELUM_COCOK", f"{len(changed)} roll diambil atau berubah sesudah cek muat dan izinnya ({', '.join(changed[:5])}). "
+                                       "Cek muat lagi, atau minta izin baru untuk roll itu." if changed else
+                    "Hasil cek muat ini sudah lama dan tidak menyebut rollnya. Cek muat lagi sebelum kirim.")
 
 
 def berlaku_untuk(lc: Optional[Dict[str, Any]], rolls: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -725,8 +840,7 @@ async def gate_out_state(warehouse_id: Optional[str]) -> Dict[str, Any]:
             return {"configured": True, "healthy": True, "reason": ""}
         problems.append(f"{d.get('code') or d['id']}: {bad[0].get('message')}")
     return {"configured": True, "healthy": False,
-            "reason": "Reader gate OUT tidak sehat (" + "; ".join(problems or ["perangkat tidak ditemukan"])
-                      + ") — cek muat handheld kembali WAJIB."}
+            "reason": "Reader gate OUT tidak sehat (" + "; ".join(problems or ["perangkat tidak ditemukan"]) + ")."}
 
 
 async def _gate_validates_out(warehouse_id: Optional[str]) -> bool:
@@ -740,7 +854,8 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
     so = await _pesanan(order_id)
     m = await _muatan(so, order_id, warehouse_id, rencana_id, perjalanan_id)
     rid, rolls, terbuka = m["rid"], m["rolls"], [t for t in m["truk"] if not t["terbit"]]
-    open_sess = await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id, rid, m["pj"]), {"_id": 0}, sort=[("created_at", -1)])
+    open_sess = await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id, rid, m["pj"]), {"_id": 0, "id": 1}, sort=[("created_at", -1)])
+    open_sess = await sesi_kini(open_sess["id"]) if open_sess else None      # beserta hitungannya, jadi komputer ikut naik selagi HP memindai
     last = berlaku_untuk(hasil_truk(so, warehouse_id, rid, m), rolls)
     terbit = [s["shipment_no"] for s in await dm.terbit(order_id, m["r"]["id"], [m["pj"]]) if s.get("daftar_truk") and s.get("warehouse_id") == warehouse_id] if m["pj"] else []
     # G3 V3-WMS-02 — SO menampilkan agregat progres per pengiriman/gudang, bukan satu status global
@@ -777,10 +892,29 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
             "potongan_belum_diterima": await pending_handoffs(order_id, roll_ids=[r["id"] for r in rolls]),      # PG-947 — tampil sebelum tombol kirim ditekan
             "ditolak": await _ditolak(rolls),
             # GQ-1 — kalimat yang sama dengan penolakan server; tampil juga sebelum rollnya dipilih, dari roll yang mungkin naik
-            "qc": await qc_pesanan.untuk_muat(order_id, rolls or _calon_truk(m), warehouse_id),
+            "qc": None if m.get("terbit") else await qc_pesanan.untuk_muat(order_id, rolls or _calon_truk(m), warehouse_id), "terbit": bool(m.get("terbit")),
             # PREP-D2 — gedung bergate: cek muat handheld opsional (cadangan), gate OUT memvalidasi per trip.
             # FIX-3b (RFID-12) — hanya bila reader OUT sehat; selain itu alasan ditampilkan.
             **await _gate_view(warehouse_id)}
+
+
+async def untuk_pengiriman(p: Dict[str, Any], pesanan: Dict[str, Dict[str, Any]], buku: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Per muatan satu pengiriman: cek yang sedang berjalan (`sesi`, `kalimat`), roll yang sudah cocok, dan roll yang belum bertag padahal belum
+    diizinkan. Aturannya sama dengan `_nilai_muat`, jadi yang menahan Berangkat sudah tertulis sebelum tombolnya ditekan."""
+    wid, out = p.get("warehouse_id") or "", {}
+    buka = await db.rfid_verify_sessions.find({"kind": "loading_check", "status": "open", "order_id": {"$in": list(pesanan)}, "warehouse_id": {"$in": [wid, None]}, "perjalanan_id": {"$in": [p["id"], "", None]}},
+                                              {"_id": 0, "scan_log": 0}).to_list(None)
+    kosong = set(await tanpa_label(list(buku.values()))) if buku else set()
+    for m in p["muatan"]:
+        o, rolls = pesanan.get(m["order_id"]) or {}, [buku[x["roll_id"]] for isi in (m.get("roll") or {}).values() for x in isi if x["roll_id"] in buku]
+        rid = _kiriman(o, m["rencana_id"])
+        sesi = next((s for s in buka if s["order_id"] == m["order_id"] and (not rid or s.get("rencana_id") in (rid, "", None))), None)
+        lc = berlaku_untuk(hasil_truk(o, wid, rid, {"pj": p["id"], "rid": rid, "rolls": rolls, "truk": [1, 2], "ini": {"baris": []}}), rolls) if o else None
+        tanpa = [] if lc else [r for r in rolls if r.get("roll_no") in kosong]
+        out[m["id"]] = {"sesi": {"id": sesi["id"], **hitung(sesi)} if sesi else None, "kalimat": sebut_berjalan(sesi) if sesi else "",
+                        "cocok": {x["roll_id"] for x in (lc or {}).get("manifest") or []} if (lc or {}).get("result") in ("clean", "simulated") else set(),
+                        "tanpa_tag": {"roll_ids": [r["id"] for r in tanpa], "kalimat": sebut_tanpa_tag([r.get("roll_no") or r["id"] for r in tanpa])} if tanpa else None}
+    return out
 
 
 def _minta_izin(so: Dict[str, Any], warehouse_id: Optional[str], m: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -824,9 +958,17 @@ async def _ditolak(rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 async def _gate_view(warehouse_id: Optional[str]) -> Dict[str, Any]:
-    st = await gate_out_state(warehouse_id)
+    st, wajib = await gate_out_state(warehouse_id), await warehouse_policy(warehouse_id) == "required"
     return {"gate_out_primary": st["healthy"], "gate_out_configured": st["configured"],
-            "gate_out_reason": st["reason"]}
+            "gate_out_reason": st["reason"] + (" Cek muat kembali WAJIB." if st["reason"] and wajib else ""), "kalimat_cek": kalimat_cek(wajib, st)}
+
+
+def kalimat_cek(wajib: bool, gerbang: Dict[str, Any]) -> str:
+    """Satu kalimat untuk layar komputer dan HP: wajib atau tidaknya cek muat mengikuti aturan gudangnya, bukan keadaan alat pintunya saja."""
+    if gerbang["healthy"]:
+        return "Alat baca di pintu memeriksa muatannya. Cek roll di sini tidak wajib, tetapi hasilnya tetap berlaku bila dijalankan."
+    mati = "Alat baca di pintu sedang tidak jalan. " if gerbang["configured"] else ""
+    return mati + ("Cek muat wajib di gudang ini, selesaikan sebelum berangkat." if wajib else "Cek muat tidak wajib di gudang ini, tetapi mencegah roll tertukar.")
 
 
 async def cancel(session_id: str, scope_ids: List[str], reason: str, actor: str) -> Dict[str, Any]:
