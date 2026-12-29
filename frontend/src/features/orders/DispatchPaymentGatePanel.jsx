@@ -44,16 +44,25 @@ const teksBatas = (dueAt) => {
   return `Batas bayar ${formatDate(dueAt)} · ${sisa}`;
 };
 
+/** C19 — sisanya tertutup giro yang belum cair: yang ditunggu bank, bukan bayaran baru dari toko. */
+export const tungguCair = (gate) => Boolean(gate?.blocked) && Number(gate.paid_giro_pending || 0) > 0
+  && Number(gate.shortfall || 0) <= Number(gate.paid_giro_pending) + 0.01;
+
+/** Giro yang ditolak atau dibatalkan. Lebih dari satu lembar: jumlahnya tidak disebut, karena bisa melebihi nilai pesanannya. */
+const kalimatGiroBatal = (gate) => `${gate.giro_batal_lembar > 1 ? `${gate.giro_batal_lembar} giro` : `Giro ${formatCurrency(gate.paid_giro_batal)}`} ditolak atau dibatalkan${
+  Number(gate.paid_giro_pending || 0) > 0 ? ` dan tidak dihitung lagi. Giro lain ${formatCurrency(gate.paid_giro_pending)} masih ditunggu cair.` : ", jadi pesanan ini kembali belum dibayar."}`;
+
 export function GateSummary({ gate, testPrefix = "gate", held = false }) {
   if (!gate?.applies) return null;
   const rel = gate.released;
+  const cair = tungguCair(gate), batal = gate.blocked && !cair && Number(gate.paid_giro_batal || 0) > 0;
   const samar = isMasked(gate.required);   // pembacanya tidak melihat uang (gudang): kalimatnya tanpa angka
   const tone = gate.blocked ? "bg-kn-danger-soft text-kn-danger-text" : rel ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-success-soft text-kn-success-text";
   return (
     <div className={`rounded-lg p-2.5 text-fs-13 ${tone}`} data-testid={`${testPrefix}-summary`}>
       <p className="flex items-center gap-1.5 font-semibold" data-testid={`${testPrefix}-state`}>
         {gate.blocked ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
-        {gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
+        {cair ? "Tertahan, menunggu giro cair" : batal ? (Number(gate.paid_giro_pending || 0) > 0 ? "Tertahan, sebagian gironya batal" : "Tertahan, gironya batal dan belum diganti") : gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
       </p>
       {samar ? <p className="mt-0.5" data-testid={`${testPrefix}-samar`}>Termin <b>{gate.term_name}</b>{gate.blocked ? ". Tunggu Finance mencatat pembayarannya." : "."}</p> : <p className="mt-0.5">
         Termin <b>{gate.term_name}</b>: wajib dibayar {formatCurrency(gate.required)} ({formatDecimal(gate.dp_percent)}%) sebelum kirim ·
@@ -67,14 +76,18 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
       )}
       {gate.release_exceeded && (   // C5 — izinnya berlaku sampai kekurangan yang dilihat pemberinya
         <p className="mt-0.5" data-testid={`${testPrefix}-release-exceeded`}>
-          {samar ? `Izin dari ${gate.release_exceeded.by} tidak berlaku lagi karena nilai pesanannya naik. Perlu izin baru dari Finance.`
+          {gate.release_exceeded.sebab === "giro" ? `Izin kirim tanpa lunas dari ${gate.release_exceeded.by} gugur karena giro yang mendasarinya ditolak atau dibatalkan. Perlu izin baru, atau bayaran pengganti.`
+            : samar ? `Izin dari ${gate.release_exceeded.by} tidak berlaku lagi karena nilai pesanannya naik. Perlu izin baru dari Finance.`
             : `Izin dari ${gate.release_exceeded.by} hanya sampai kekurangan ${formatCurrency(gate.release_exceeded.shortfall_at_release)}. Kekurangannya sekarang lebih besar, jadi perlu izin baru.`}
         </p>
+      )}
+      {batal && (   // PP-28 — ditolak bank atau dibatalkan: yang pernah dihitung bayaran tidak dihitung lagi
+        <p className="mt-0.5" data-testid={`${testPrefix}-giro-batal`}>{kalimatGiroBatal(gate)}</p>
       )}
       {gate.blocked && (
         <p className="mt-0.5 text-fs-12" data-testid={`${testPrefix}-hint`}>
           {/* R21 — tertahan sebelum gudang: sales melapor bayar, Finance memutus (bukan "Uang Masuk" yang ditolak server). */}
-          {held
+          {cair ? `Giro ${formatCurrency(gate.paid_giro_pending)} belum cair. Barangnya dilepas sesudah gironya cocok dengan mutasi bank, atau pemegang izin “Kirim tanpa lunas” memberi pengecualian dengan alasan.` : held
             ? "Sales: Lapor bayar dengan bukti transfer. Finance mengecek lalu menerima. Atau pemegang izin “Kirim tanpa lunas” memberi pengecualian dengan alasan."
             : "Catat pembayaran di Uang Masuk, atau pemegang izin “Kirim tanpa lunas” memberi pengecualian dengan alasan."}
         </p>
@@ -116,11 +129,12 @@ export default function DispatchPaymentGatePanel({ orderId, currentUser, onChang
   const alive = !!order && !STATUS_MATI.includes(order.status);
   // Tertahan bayar sebelum gudang: satu predikat bersama (`isHeldForPayment`, cermin pagar server) — R16.
   const held = isHeldForPayment(order, gate);
-  const canReport = alive && gate.shortfall > 0 && can(perms, "payment_report", "create") && reports?.bisa_lapor !== false;
+  const cair = tungguCair(gate);
+  const canReport = alive && gate.shortfall > 0 && !cair && can(perms, "payment_report", "create") && reports?.bisa_lapor !== false;
   // Pencatat tanpa `payment_report.decide` ditolak server (409) pada pesanan tertahan, KECUALI uang tunai baru (server
   // mengecualikannya) — maka tombolnya hanya muncul bila tunai diizinkan, dan formulirnya dibatasi cara bayar tunai.
   const cashOnly = held && !canDecide;
-  const canReceipt = gate.blocked && !!customerId && can(perms, "ar_receipt", "create")
+  const canReceipt = gate.blocked && !cair && !!customerId && can(perms, "ar_receipt", "create")
     && (!cashOnly || (cash.ready && cash.cashAllowed));
   const send = async () => {
     setBusy(true); setErr("");
@@ -138,7 +152,7 @@ export default function DispatchPaymentGatePanel({ orderId, currentUser, onChang
         </p>
       )}
       <GateSummary gate={gate} testPrefix={testPrefix} held={held} />
-      {order?.pay_hold?.due_at && (
+      {order?.pay_hold?.due_at && !cair && (
         <p className="text-fs-12 font-semibold text-kn-warning-text" data-testid={`${testPrefix}-batas`}>{teksBatas(order.pay_hold.due_at)}</p>
       )}
       {(canReport || canReceipt) && (

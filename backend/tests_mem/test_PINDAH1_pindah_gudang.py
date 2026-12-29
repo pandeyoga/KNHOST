@@ -389,12 +389,13 @@ async def test_menunggu_kunci_tetap_tampil_dan_batasnya_tidak_mundur(klien, db, 
 
 # ── dua cacat lama: pesanannya diubah selagi rollnya di jalan ───────────────────────────────────────────────────────
 async def test_lepas_reservasi_selagi_di_jalan(klien, db, s):
-    """Pesanannya kembali ke draf: roll yang di jalan bukan miliknya lagi, dan tiba sebagai stok bebas."""
+    """Pesanannya tetap hidup sebagai Pending (PP-28, A15; dulu kembali ke draf): roll yang di jalan bukan miliknya lagi, dan tiba sebagai
+    stok bebas yang dibagikan lewat antrean."""
     so = await s["pesanan"](0, 1, status_so="approved")
     t = (await s["buat"](sales_order_id=so)).json()
     await s["status"](t["id"], "approved", "picking", "staging", "dispatched")
-    r = await klien.post(f"/api/sales-orders/{so}/release-reservation", headers=s["h"], json={})
-    assert r.status_code == 200 and r.json()["status"] == "draft", r.text
+    r = await klien.post(f"/api/sales-orders/{so}/items/semua/release-rolls", headers=s["h"], json={"roll_ids": [], "reason": "toko menunda"})
+    assert r.status_code == 200 and r.json()["status"] == "approved" and not r.json()["allocations"], r.text
     assert [x[1:4] for x in await s["roll"]()][:2] == [("in_transit_transfer", "wh_transfer", False)] * 2
     r = await klien.post(f"/api/transfers/{t['id']}/receive", headers=s["h"], json={"lines": [{"roll_id": x, "outcome": "received"} for x in s["ids"][:2]]})
     assert r.json()["transfer_status"] == "completed" and [x[1:] for x in await s["roll"]()][:2] == [("available", "", False, "tujuan")] * 2
@@ -449,4 +450,4 @@ async def test_kelanjutan_yang_menunggu_pesanan_menyimpan_sebabnya(db, s):
     await db[KOLEKSI].delete_many({"_id": so})
     await niat.sapu()
     d = await db.sales_orders.find_one({"id": so})
-    assert d["status"] == "draft" and "saga_lock" not in d
+    assert d["status"] == "approved" and not d.get("allocations") and "saga_lock" not in d, "PP-28: disetujui tetap disetujui, rollnya lepas"

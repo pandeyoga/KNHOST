@@ -134,7 +134,9 @@ async def start(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -
         return None
     mulai = datetime.now(timezone.utc)
     hold = {"since": mulai.isoformat(), "required": st["required"], "basis": st["basis"]}
-    if not so.get("source_special_order_id"):   # C5 — pesanan khusus tidak pernah gugur sendiri karena belum dibayar
+    from services.syarat_kirim import barang_ada
+    berbatas = not so.get("source_special_order_id") and barang_ada(so)   # C5 — pesanan khusus tidak pernah gugur sendiri karena belum
+    if berbatas:   # dibayar; PP-28 — yang semua barangnya masih Pending juga tidak: batasnya mulai begitu barangnya ditahan
         hold["due_at"] = (await due_at(so.get("entity_id"), mulai)).isoformat()
     res = await db.sales_orders.update_one(
         {"id": oid, "status": "approved", "$or": [{"pay_hold": {"$exists": False}}, {"pay_hold": None}]},
@@ -147,6 +149,9 @@ async def start(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -
     else:
         await db.sales_orders.update_one({"id": oid, "status": "approved", "pay_hold.since": {"$exists": True}},
                                          {"$set": {"pay_hold.required": st["required"], "pay_hold.basis": st["basis"]}})
+        if berbatas:   # PP-28 — sempat berhenti karena rollnya dilepas semua (biasanya sudah mulai lagi di `syarat_kirim._batas_ikut`)
+            await db.sales_orders.update_one({"id": oid, "status": "approved", "pay_hold.since": {"$exists": True}, "pay_hold.due_at": None},
+                                             {"$set": {"pay_hold.due_at": hold["due_at"]}})
     so = await _segarkan_tahap(oid)
     # B1 — kode bayar sejak disetujui (Konfirmasi Pesanan/Faktur Komersial memuat instruksi bayar). Gagal = dicatat;
     # tahan tetap berlaku (penanda sudah tertulis) dan `confirm_core` mencoba lagi.
@@ -220,7 +225,7 @@ BATAS_BAYAR, BATAS_BOOKING = "bayar", "booking"
 
 
 async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, Any]] = None, *,
-                                     laporan: str = "", putusan: str = "") -> Optional[Dict[str, str]]:
+                                     laporan: str = "", putusan: str = "", jenis_bukti: str = "laporan bayar") -> Optional[Dict[str, str]]:
     """R18-c (pengendali, 26 Nov) — Finance baru saja memutus laporan bayar (`putusan` = "diterima"/"ditolak", nomor
     `laporan`) pada pesanan yang BATASNYA SUDAH LEWAT. Selama laporan menunggu, penyapu tidak mengedaluwarsakan pesanan
     (§7-2); tanpa tenggang, putaran penyapu berikutnya (≤ 30 menit) langsung mengedaluwarsakannya — sales tidak sempat
@@ -232,6 +237,7 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
     * `reserved` / `waiting_approval` wajib bayar dulu yang masa reservasinya lewat (dijaga laporan yang menunggu,
       putaran 1 penyapu) → `reservation_expires_at` baru — Terima pun tidak boleh berujung kedaluwarsa.
 
+    PP-28 — juga dipanggil sesudah uang masuk dibatalkan (giro ditolak bank): selama gironya ditunggu, batas yang lewat dibiarkan.
     Batas yang belum lewat tidak disentuh. Satu tulisan CAS pada batas lama (penyapu yang mengklaim memakai batas yang
     sama sebagai prasyarat) + riwayat status pesanan (`stage: batas_diperpanjang`) + jejak audit (`pay_hold_extended` /
     `reservation_extended`). → `{jenis, dari, sampai}` bila digeser, `None` bila tidak."""
@@ -258,12 +264,13 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
     sampai = (sekarang + await tenggang_sesudah_putusan(so.get("entity_id"))).isoformat()
     pelaku = actor or AKTOR_SISTEM
     nama = "Batas bayar" if jenis == BATAS_BAYAR else "Masa reservasi"
-    catatan = (f"{nama} diperpanjang sesudah laporan bayar {laporan or '-'} {putusan or 'diputus'} "
+    catatan = (f"{nama} diperpanjang sesudah {jenis_bukti} {laporan or '-'} {putusan or 'diputus'} "
                f"(batas lama sudah lewat)")
+    from services import masa_tahan
     from services import status_history as sh
     res = await db.sales_orders.update_one(
         {"id": order_id, "status": status, medan: lama},
-        {"$set": {medan: sampai, "updated_at": now_iso()},
+        {"$set": {medan: sampai, "updated_at": now_iso(), **masa_tahan.hitung_lagi(so)},
          "$push": {"status_history": sh.entry(status, user=pelaku.get("name", ""), note=catatan,
                                               stage="batas_diperpanjang")}})
     if not res.modified_count:
@@ -279,9 +286,25 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
 
 
 #: LB-T5 — nasib pesanan tertahan yang batas bayarnya lewat (tanpa laporan bayar menunggu), lihat `nasib_lewat_batas`.
+async def mulai_lagi_sesudah_batal(order_id: str, receipt: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, str]]:
+    """PP-28 — uang masuk dibatalkan (giro ditolak bank). Batas bayar yang lewat selagi uang itu ditunggu mulai lagi supaya toko sempat
+    menggantinya, HANYA bila uang itu yang membuat syarat bayarnya tertutup: membatalkan kwitansi kecil tidak memperpanjang apa pun."""
+    from services.dispatch_payment_gate import EPS
+    so = await _muat(order_id)
+    st = await _status_gerbang(so)
+    nilai = sum(float(a.get("applied") or 0) for a in receipt.get("allocations") or [] if a.get("order_id") == order_id)
+    if not (st and st["applies"] and st["paid_recorded"] < st["required"] - EPS <= st["paid_recorded"] + nilai):
+        return None
+    return await perpanjang_sesudah_putusan(order_id, actor, laporan=receipt.get("number", ""), putusan="dibatalkan", jenis_bukti="uang masuk")
+
+
 NASIB_KEDALUWARSA, NASIB_BUKA, NASIB_CEK_BANK = "kedaluwarsa", "buka", "cek_bank"
 #: G1-A (10-CC-01) — uang tercatat sudah cukup, tetapi sebagian masih tunai di tangan sales (titipan belum disetor).
 NASIB_TUNGGU_SETOR = "tunggu_setor"
+#: PP-28 (C19) — uang tercatat sudah cukup, tetapi sebagian masih berupa giro yang belum cair.
+NASIB_TUNGGU_CAIR = "tunggu_cair"
+#: Pelanggannya sudah membayar dan yang terlambat pekerjaan di sini: tidak digugurkan, yang bisa bertindak dikabari.
+NASIB_TETAP_HIDUP = (NASIB_CEK_BANK, NASIB_TUNGGU_SETOR, NASIB_TUNGGU_CAIR)
 
 
 async def nasib_lewat_batas(order: Dict[str, Any]) -> str:
@@ -294,7 +317,8 @@ async def nasib_lewat_batas(order: Dict[str, Any]) -> str:
     * `cek_bank` — dasar `terverifikasi` dan uang tercatat sudah cukup, hanya belum cocok mutasi bank: yang terlambat
       pengecekan Finance, bukan pelanggan (§7-2) → tidak dikedaluwarsakan, Finance diberi tahu;
     * `tunggu_setor` (G1-A, 10-CC-01) — uang tercatat sudah cukup dan kekurangannya tertutup tunai titipan yang belum
-      disetor: pelanggan sudah membayar ke sales, yang terlambat setorannya → tidak dikedaluwarsakan, diberi tahu."""
+      disetor: pelanggan sudah membayar ke sales, yang terlambat setorannya → tidak dikedaluwarsakan, diberi tahu;
+    * `tunggu_cair` (PP-28) — kekurangannya tertutup giro yang belum cair: gironya sudah di tangan kita → idem."""
     st = await _status_gerbang(order)
     if not (st and st["applies"] and st["blocked"]):
         return NASIB_BUKA
@@ -303,6 +327,9 @@ async def nasib_lewat_batas(order: Dict[str, Any]) -> str:
     if titipan > EPS and st["required"] - st["paid_recorded"] <= EPS \
             and st["required"] - (st["paid"] + titipan) <= EPS:
         return NASIB_TUNGGU_SETOR
+    giro = float(st.get("paid_giro_pending") or 0)
+    if giro > EPS and st["required"] - st["paid_recorded"] <= EPS and st["required"] - (st["paid"] + giro + titipan) <= EPS:
+        return NASIB_TUNGGU_CAIR
     if st["basis"] == "terverifikasi" and st["required"] - st["paid_recorded"] <= EPS:
         return NASIB_CEK_BANK
     return NASIB_KEDALUWARSA

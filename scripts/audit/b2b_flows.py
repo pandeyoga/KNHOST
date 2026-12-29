@@ -297,13 +297,14 @@ def s_anom03():
 
 
 def s_anom08():
-    """SO draft + Ganti Roll memegang roll; batal tidak melepas."""
+    """SO yang semua rollnya dilepas + Ganti Roll memegang roll lagi; batal harus melepasnya (dulu SO-nya draf)."""
     fr = free_rolls(PID, E, WH, n=2, min_len=10)
     _, _, so = mk_so([(fr[0]["id"], fr[0]["length_remaining"])])
-    step("lepas reservasi → draft", so, lambda: api("POST", f"/sales-orders/{so}/release-reservation", ent=E))
-    step("Ganti Roll di draft", so, lambda: api("POST", f"/sales-orders/{so}/items/{PID}/reallocate", ent=E,
+    step("lepas semua roll", so, lambda: api("POST", f"/sales-orders/{so}/items/semua/release-rolls", ent=E, body={
+        "roll_ids": [], "reason": "uji lepas semua"}))
+    step("Ganti Roll sesudah dilepas", so, lambda: api("POST", f"/sales-orders/{so}/items/{PID}/reallocate", ent=E,
                                                  body={"roll_lines": [{"roll_id": fr[1]["id"], "take_qty": 0}]}), [fr[1]["id"]])
-    step("batal SO draft", so, lambda: api("POST", f"/sales-orders/{so}/cancel", ent=E, body={"reason": "uji batal draft"}),
+    step("batal SO", so, lambda: api("POST", f"/sales-orders/{so}/cancel", ent=E, body={"reason": "uji batal draft"}),
          [fr[1]["id"]])
     r = DB.inventory_rolls.find_one({"id": fr[1]["id"]}, {"_id": 0, "status": 1, "reserved_ref": 1})
     verdict("ANOM-08", (r.get("reserved_ref") or {}).get("id") == so, f"SO {so_doc(so)['status']}; roll {r}")

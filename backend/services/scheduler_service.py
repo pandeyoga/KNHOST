@@ -198,10 +198,11 @@ JOBS: List[Dict[str, Any]] = [
      "link": "operations"},
     # ── FIX-3b (B3a STK-11, B2b ANOM-06 / K-B2b-12) ─────────────────────────
     {"id": "reservation_expiry", "label": "Kedaluwarsa Reservasi Pesanan",
-     "description": "Pesanan yang BELUM disetujui (Dipesan / Menunggu persetujuan) dan masa reservasinya "
-                    "(menurut pengaturan masa reservasi) "
-                    "lewat dibuat Kedaluwarsa; roll yang dicadangkan dilepas kembali ke stok. Pesanan yang sudah "
-                    "disetujui atau menunggu barang (Pending) tidak kedaluwarsa karena masa reservasi; pesanan "
+     "description": "Pesanan yang BELUM diajukan (Dipesan) dan masa reservasinya (menurut pengaturan masa reservasi) "
+                    "lewat dibuat Kedaluwarsa; roll yang dicadangkan dilepas kembali ke stok. Yang masih menunggu "
+                    "keputusan manajer tidak gugur: lewat batas menunggunya hanya rollnya yang dilepas, pesanannya tetap "
+                    "ada sebagai Pending. Pesanan yang sudah disetujui atau menunggu barang (Pending) tidak kedaluwarsa "
+                    "karena masa reservasi; pesanan "
                     "yang wajib bayar dulu kedaluwarsa bila batas bayarnya lewat (uang yang sudah masuk menjadi "
                     "titipan pelanggan). Pesanan dengan laporan bayar yang masih menunggu dicek Finance tidak "
                     "dikedaluwarsakan — Finance diberi tahu; laporan bayar yang tertinggal di pesanan batal/"

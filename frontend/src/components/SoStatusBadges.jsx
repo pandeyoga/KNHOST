@@ -1,7 +1,7 @@
 // F4 — Lencana tahap + alasan berhenti berbasis STAGE+SUB-STATUS (SSOT 2-level). Urutan tahap lengkap: tab Perjalanan pesanan.
 // Reusable di OrderDetailPanel, OrdersView.
 import StatusBadge from "./StatusBadge";
-import { getStage, getSubStatus, stageMeta, subStatusLabel } from "../utils/soStatus";
+import { getStage, getSubStatus, labelAlasan, stageMeta, subStatusLabel } from "../utils/soStatus";
 
 // Lencana tahap (induk) — bentuk & warna dari `StatusBadge` + kosakata `sales_order`.
 export function StagePill({ order, stage, testId }) {
@@ -22,7 +22,7 @@ export function SubStatusChips({ order, subs, testIdPrefix = "substatus", classN
       {list.map((k) => (k === "tahan_kredit" ? (
         <StatusBadge key={k} tone="danger" icon="shield" label={subStatusLabel(k)} testId={`${testIdPrefix}-${k}`} />
       ) : (
-        <span key={k} data-testid={`${testIdPrefix}-${k}`} className={`text-fs-12 ${sebaris ? "ml-1.5 " : ""}${PERLU_PERHATIAN.test(k) ? "text-kn-warning-text" : "text-kn-text-2"}`}>{subStatusLabel(k)}</span>
+        <span key={k} data-testid={`${testIdPrefix}-${k}`} className={`text-fs-12 ${sebaris ? "ml-1.5 " : ""}${PERLU_PERHATIAN.test(k) ? "text-kn-warning-text" : "text-kn-text-2"}`}>{labelAlasan(order, k)}</span>
       )))}
     </span>
   );

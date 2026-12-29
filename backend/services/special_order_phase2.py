@@ -875,7 +875,8 @@ BELUM_DI_GUDANG = ["draft", "reserved", "waiting_approval", "waiting_stock", "ap
 async def on_goods_received(od_id: str) -> Dict[str, Any]:
     """PO OD diterima gudang: stok → SO OD direservasi, lalu tugas outbound (Surat Jalan) lahir lewat pintu yang sama dengan pesanan
     biasa. C5 — barangnya selalu dipesan dulu; CBD/DP yang belum dibayar atau pelanggan yang menunggak menahan tugasnya
-    (`{"tertahan": kalimat}`), dan tugas itu turun sendiri begitu dibayar atau diizinkan. Aman diulang."""
+    (`{"tertahan": kalimat}`), dan tugas itu turun sendiri begitu dibayar atau diizinkan. PP-28 — persetujuan yang belum diputus dan
+    permintaan batal juga menahannya; tugasnya turun begitu disetujui, atau permintaannya ditolak atau ditarik. Aman diulang."""
     od = await db.special_orders.find_one({"id": od_id}, {"_id": 0})
     if not od:
         return {}
@@ -888,6 +889,7 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
     from services import syarat_kirim
     from services.backorder_service import auto_fulfill_backorders
     from services.pay_hold_service import MenungguBayar
+    from services.so_cancel_service import DiajukanBatal
     # FE-01 — baris SO adalah sumber setelah konversi: OD multi-item memenuhi backorder SEMUA produknya.
     pids = list(dict.fromkeys(i.get("product_id") for i in so.get("items") or [] if i.get("product_id")))
     if not pids:
@@ -901,6 +903,8 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
         raise ODError("Stok hasil PO belum bisa direservasi ke SO (mungkin masih karantina QC). Ulangi 'Siapkan pengiriman' setelah QC.")
     try:
         await _ke_gudang(so)
+    except DiajukanBatal:   # PP-28
+        return await _tertahan(od, so_id, [syarat_kirim.BATAL])
     except (syarat_kirim.Tertahan, MenungguBayar) as exc:
         return await _tertahan(od, so_id, getattr(exc, "sebab", None) or [syarat_kirim.BAYAR])
     baru = await catat_tugas_gudang(so, sejak=od)
@@ -935,7 +939,7 @@ async def _ke_gudang(so: Dict[str, Any]) -> None:
         try:
             with oleh_sistem("Dikonfirmasi otomatis: barang pesanan khusus diterima gudang"):
                 await lepas_ke_gudang(so["id"], PEMROSES, dari=BELUM_DI_GUDANG, catatan="special_order_to_warehouse",
-                                      isian={"admin_verified": True})
+                                      isian={"admin_verified": True})   # persetujuan, permintaan batal, dan syarat bayarnya dinilai pintunya
             return
         except HTTPException as exc:   # penerimaan lain pesanan yang sama melepasnya lebih dulu
             if not (isinstance(exc.detail, dict) and exc.detail.get("code") == "INVALID_TRANSITION"):
@@ -953,7 +957,9 @@ async def _tertahan(od: Dict[str, Any], so_id: str, sebab: List[str]) -> Dict[st
     from services.roll_service import set_order_rolls_status
     from services.sales_order_helpers import so_transition
     so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0}) or {}
-    if so.get("status") in BELUM_DI_GUDANG:
+    if set(sebab) & set(syarat_kirim.MENUNGGU_PUTUSAN):   # PP-28 — belum disetujui atau diajukan batal: statusnya tidak dinaikkan
+        await syarat_kirim.tandai(so_id, sebab, [a.get("id") for a in so.get("allocations") or []])
+    elif so.get("status") in BELUM_DI_GUDANG:
         await syarat_kirim.tandai(so_id, sebab, [a.get("id") for a in so.get("allocations") or []], lengkap=False)   # yang terputus diteruskan `sapu`
         if so["status"] != "approved":
             so = await so_transition(so_id, [so["status"]], "approved", PEMROSES["name"], "special_order_goods_reserved", {"admin_verified": True})
@@ -965,7 +971,7 @@ async def _tertahan(od: Dict[str, Any], so_id: str, sebab: List[str]) -> Dict[st
         "$set": {"shipping_error": kalimat, "updated_at": now_iso()},
         "$push": {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": "Sistem (OD)", "note": kalimat}}})
     await mark_ready_if_all_received(od["id"], "Sistem (barang tersedia)")
-    if so.get("status") in BELUM_DI_GUDANG:
+    if so.get("status") in BELUM_DI_GUDANG and not set(sebab) & set(syarat_kirim.MENUNGGU_PUTUSAN):
         await syarat_kirim.penahanan_lengkap(so_id)
     return {"tasks": 0, "so_number": so.get("number"), "tertahan": kalimat}
 

@@ -4,7 +4,7 @@
  * Admin Sales" = keadaan pesanannya, bukan barangnya.
  */
 import kamusStatus from "./kamusStatus.json";
-import { formatDateTime } from "./formatters";
+import { formatDateShort, formatDateTime } from "./formatters";
 
 export const KEADAAN = kamusStatus.ranah.keadaan_barang;
 
@@ -18,8 +18,12 @@ export function kalimatBatas(batas) {
   const umur = batas.hari_umur > 0
     ? `Pesanan yang belum jalan lebih dari ${batas.hari_umur} hari ditandai lewat batas umur dan hanya bisa diperpanjang Admin Sales.`
     : "Umur pesanan yang belum jalan tidak dibatasi.";
-  return `Barang ditahan ${batas.hari_tahan} hari sejak dipesan atau diperpanjang. ${umur}`;
+  const tunggu = batas.hari_tunggu > 0 ? ` Selama menunggu keputusan manajer paling lama ${batas.hari_tunggu} hari, lalu rollnya dilepas dan pesanannya tetap ada.` : "";
+  return `Barang ditahan ${batas.hari_tahan} hari sejak dipesan atau diperpanjang.${tunggu} ${umur}`;
 }
+
+/** PP-28 — batasnya boleh disambung terus, jadi disebut: sudah berapa kali dan sejak kapan. "" = baru sekali. `tahan` dari server. */
+export const teksTahan = (tahan) => (tahan?.kali > 1 ? `ditahan ${tahan.kali} kali sejak ${formatDateShort(tahan.sejak)}` : "");
 
 /** Sisa waktu tahan: { teks, nada } — nada "danger" lewat, "warning" segera habis, "" biasa. */
 export function sisaWaktu(baris, kini = Date.now()) {

@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { CalendarPlus, ExternalLink, PackageCheck, PackageOpen, Send } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
+import { CalendarPlus, ExternalLink, PackageCheck, PackageOpen, PackagePlus, Send } from "lucide-react";
 import Button from "../../components/Button";
 import RowMenu from "../../components/RowMenu";
 import { askConfirm } from "../../services/confirmService";
@@ -10,17 +9,19 @@ import { formatDateTime } from "../../utils/formatters";
 import { sisaWaktu } from "../../utils/keepPending";
 import { SYARAT_PERIKSA } from "../../utils/periksaPesanan";
 import { canCurrent } from "../../config/roles";
+import { kirimTahan, lepasSemuaRoll, pesanUlang } from "../orders/lepasRoll";
 import { releaseMessage, reviewRelease, submitOrderForApproval } from "./workDeskApi";
 import ReleaseToWarehouseDialog from "./ReleaseToWarehouseDialog";
 
 /**
- * Aksi atas barang yang ditahan: Perpanjang · Jadikan pesanan jalan · Lepas. Semuanya lewat pintu pesanan yang sudah ada dan
+ * Aksi atas barang yang ditahan: Perpanjang, Jadikan pesanan jalan, Pesan ulang, dan Lepas semua roll. Semuanya lewat pintu pesanan yang sudah ada dan
  * ditolak server dengan kalimat jelas bila orang lain lebih dulu (batas atau status pesanannya sudah berubah).
  */
 export function useAksiKeep({ onSelesai, setGagal, wewenang }) {
   const [sibuk, setSibuk] = useState("");
   const [lepasGudang, setLepasGudang] = useState(null);
   // `jalan` = syarat "Periksa & lepas ke gudang" di server (PP-02); tanpa itu, yang boleh mengubah pesanan mengajukannya.
+  const lepasBoleh = canCurrent("inventory", "pegging");   // PP-28 — izin yang sama dengan Lepas roll di rincian pesanan
   const ubah = canCurrent("order", "update"), jalan = SYARAT_PERIKSA.every(([r, a]) => canCurrent(r, a)) && wewenang?.boleh !== false;
 
   const kerjakan = async (r, fn, gagal) => {
@@ -32,30 +33,21 @@ export function useAksiKeep({ onSelesai, setGagal, wewenang }) {
   };
 
   const perpanjang = (r) => kerjakan(r, async () => {
-    const { data } = await axios.post(`${API}/sales-orders/${r.order_id}/extend-reservation`, { batas_lama: r.sampai || "" });
+    const { data } = await kirimTahan(r.order_id, { batas_lama: r.sampai || "" });
     notifySuccess(`${r.number} diperpanjang`, `Barangnya ditahan sampai ${formatDateTime(data.sampai)}.`);
   }, "Batas tahan belum diperpanjang.");
 
-  const lepas = async (r) => {
-    const ok = await askConfirm({
-      title: `Lepas barang ${r.number}?`, danger: true, confirmLabel: "Lepas barang",
-      message: `Semua barang yang ditahan untuk ${r.customer_name || "pesanan ini"} dilepas dan bisa dijual ke pelanggan lain. `
-        + "Barang yang masih ditunggu juga tidak ditunggu lagi. Pesanannya kembali menjadi draf.",
-    });
-    if (!ok) return;
-    await kerjakan(r, async () => {
-      await axios.post(`${API}/sales-orders/${r.order_id}/release-reservation`);
-      notifySuccess(`Barang ${r.number} dilepas`, "Pesanannya kembali menjadi draf.");
-    }, "Barangnya belum dilepas.");
-  };
+  const lepas = (r) => kerjakan(r, () => lepasSemuaRoll({ ...r, id: r.order_id }), "Rollnya belum dilepas.");
+  const tahanLagi = (r) => kerjakan(r, () => pesanUlang({ id: r.order_id, number: r.number }), "Barangnya belum dipesan ulang.");
 
   const ajukan = async (r) => {
     const ok = await askConfirm({ title: `Jadikan ${r.number} pesanan jalan?`, confirmLabel: "Ajukan",
-      message: "Pesanan diajukan untuk disetujui, lalu dilepas ke gudang." });
+      message: "Pesanannya diajukan untuk disetujui. Sesudah itu masih diperiksa Admin Sales sebelum masuk gudang." });
     if (!ok) return;
     await kerjakan(r, async () => {
       const so = await submitOrderForApproval(r.order_id);
-      notifySuccess(`${r.number} diajukan`, so?.status === "approved" ? "Pesanannya langsung disetujui." : "Menunggu persetujuan.");
+      notifySuccess(`${r.number} diajukan`, so?.status === "approved" ? "Sudah disetujui. Berikutnya diperiksa dan dilepas ke gudang oleh Admin Sales."
+        : "Menunggu persetujuan. Sesudah disetujui, Admin Sales memeriksa dan melepasnya ke gudang.");
     }, "Pesanannya belum diajukan.");
   };
 
@@ -74,7 +66,7 @@ export function useAksiKeep({ onSelesai, setGagal, wewenang }) {
 
   /** Tombol satu baris: aksi yang paling mungkin dipakai di luar, sisanya di menu. */
   const tombol = (r, { tp, onBuka }) => {
-    const mulai = jalankan(r), boleh = ubah && r.bisa?.perpanjang;
+    const mulai = jalankan(r), boleh = ubah && r.bisa?.perpanjang, ulang = ubah && r.pesan_ulang;
     const mendesak = boleh && sisaWaktu(r).nada;
     const utama = mendesak || (boleh && !mulai) ? "perpanjang" : mulai ? "jalan" : "";
     return (
@@ -85,7 +77,8 @@ export function useAksiKeep({ onSelesai, setGagal, wewenang }) {
           boleh && utama !== "perpanjang" && { key: "perpanjang", label: "Perpanjang", icon: CalendarPlus, testId: `${tp}-perpanjang-${r.order_id}`, onClick: () => perpanjang(r) },
           mulai && utama !== "jalan" && { key: "jalan", label: "Jadikan pesanan jalan", icon: jalan ? PackageCheck : Send, testId: `${tp}-jalankan-${r.order_id}`, onClick: mulai },
           onBuka && { key: "buka", label: "Buka pesanan", icon: ExternalLink, testId: `${tp}-buka-${r.order_id}`, onClick: () => onBuka(r.order_id, r.number) },
-          ubah && r.bisa?.lepas && { key: "lepas", label: "Lepas barang", icon: PackageOpen, bahaya: true, testId: `${tp}-lepas-${r.order_id}`, onClick: () => lepas(r) },
+          ulang && { key: "ulang", label: "Pesan ulang barangnya", icon: PackagePlus, testId: `${tp}-ulang-${r.order_id}`, onClick: () => tahanLagi(r) },
+          lepasBoleh && r.bisa?.lepas && { key: "lepas", label: "Lepas semua roll", icon: PackageOpen, bahaya: true, testId: `${tp}-lepas-${r.order_id}`, onClick: () => lepas(r) },
         ]} />
       </span>
     );

@@ -2889,6 +2889,10 @@
    "penjualan",
    "alur-pesanan"
   ],
+  "sales.tahan_tunggu_putusan_hari": [
+   "penjualan",
+   "alur-pesanan"
+  ],
   "sales.batas_bayar_hari": [
    "penjualan",
    "alur-pesanan"
@@ -3138,6 +3142,10 @@
    "kredit"
   ],
   "ar.eksposur_giro_belum_cair": [
+   "pembayaran-pelanggan",
+   "kredit"
+  ],
+  "ar.giro_belum_cair_tetap_telat": [
    "pembayaran-pelanggan",
    "kredit"
   ],

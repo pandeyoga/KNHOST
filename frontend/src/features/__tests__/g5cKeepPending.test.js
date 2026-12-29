@@ -2,12 +2,12 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
-const mockGet = jest.fn(), mockPost = jest.fn(), mockYakin = jest.fn();
+const mockGet = jest.fn(), mockPost = jest.fn(), mockYakin = jest.fn(), mockAlasan = jest.fn();
 jest.mock("../../services/apiClient", () => ({
   __esModule: true, API: "/api",
   default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
 }));
-jest.mock("../../services/confirmService", () => ({ __esModule: true, askConfirm: (...a) => mockYakin(...a), askReason: jest.fn(), askChoice: jest.fn(), askText: jest.fn() }));
+jest.mock("../../services/confirmService", () => ({ __esModule: true, askConfirm: (...a) => mockYakin(...a), askReason: (...a) => mockAlasan(...a), askChoice: jest.fn(), askText: jest.fn() }));
 jest.mock("../../utils/feedback", () => ({ notifySuccess: jest.fn(), notifyError: jest.fn() }));
 
 import KeepPendingPanel from "../sales_admin/KeepPendingPanel";
@@ -31,7 +31,7 @@ async function mount(el) {
 afterEach(async () => {
   for (const r of roots) await act(async () => { r.unmount(); });
   roots = []; document.body.innerHTML = ""; setAccessContext(null);
-  [mockGet, mockPost, mockYakin, notifySuccess].forEach((m) => m.mockReset());
+  [mockGet, mockPost, mockYakin, mockAlasan, notifySuccess].forEach((m) => m.mockReset());
 });
 
 const BISA = { perpanjang: true, lepas: true, ajukan: true, lepas_gudang: true };
@@ -54,6 +54,7 @@ const DATA = {
   belum_verifikasi: KEEP, in_transit: [],
 };
 const PENUH = { role: "sales", permissions: { order: ["view", "update"] } };
+const PEMENUHAN = { ...PENUH, permissions: { ...PENUH.permissions, inventory: ["view", "pegging"] } };
 const ADMIN = { role: "sales_admin", permissions: { order: ["view", "update", "confirm", "verify"] } };
 
 test("per barang: jumlah ditahan, siapa saja yang menahan, dan batas waktu dari pengaturan PT", async () => {
@@ -135,17 +136,28 @@ test("ditolak karena orang lain lebih dulu: kalimat server terlihat dan daftar t
   expect(q("kp-error")).toBeNull();
 });
 
-test("lepas bertanya dulu; dibatalkan = tidak ada yang dikirim", async () => {
-  setAccessContext(PENUH); mockGet.mockResolvedValue({ data: DATA }); mockPost.mockResolvedValue({ data: {} });
+test("lepas semua roll bertanya alasannya; dibatalkan = tidak ada yang dikirim (PP-28)", async () => {
+  setAccessContext(PEMENUHAN); mockGet.mockResolvedValue({ data: DATA }); mockPost.mockResolvedValue({ data: {} });
   await mount(<KeepPendingPanel selectedEntity="ent_ksc" />);
   await klik(q("kp-keep-row-p1"));
-  mockYakin.mockResolvedValueOnce(false);
+  mockAlasan.mockResolvedValueOnce(null);
   await klik(q("kp-menu-so2")); await klik(q("kp-lepas-so2"));
   expect(mockPost).not.toHaveBeenCalled();
-  mockYakin.mockResolvedValueOnce(true);
+  mockAlasan.mockResolvedValueOnce("toko menunda ");
   await klik(q("kp-menu-so2")); await klik(q("kp-lepas-so2"));
-  expect(mockYakin.mock.calls[1][0].message).toMatch(/kembali menjadi draf/);
-  expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so2/release-reservation");
+  expect(mockAlasan.mock.calls[1][0].message).toMatch(/tetap ada sebagai Pending/);
+  expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so2/items/semua/release-rolls", { roll_ids: [], reason: "toko menunda" });
+});
+
+test("tanpa izin pemenuhan: tidak ada Lepas semua roll; yang rollnya sudah dilepas bisa dipesan ulang (PP-28)", async () => {
+  setAccessContext(PENUH); mockPost.mockResolvedValue({ data: { ditahan: 60, kurang: 0, status: "reserved" } });
+  const orders = DATA.keep_products[0].orders.map((o) => ({ ...o, pesan_ulang: o.order_id === "so2" }));
+  mockGet.mockResolvedValue({ data: { ...DATA, keep_products: [{ ...DATA.keep_products[0], orders }] } });
+  await mount(<KeepPendingPanel selectedEntity="ent_ksc" />);
+  await klik(q("kp-keep-row-p1")); await klik(q("kp-menu-so2"));
+  expect(q("kp-lepas-so2")).toBeNull();
+  await klik(q("kp-ulang-so2"));
+  expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so2/extend-reservation", { pesan_ulang: true });
 });
 
 test("aksi mengikuti izin: hanya melihat = tanpa tombol ubah; pemeriksa pesanan = lepas ke gudang", async () => {

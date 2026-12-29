@@ -35,6 +35,8 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/approval-rules", "PATCH /api/approval-rules/{rule_id}", "DELETE /api/approval-rules/{rule_id}",),
     "Harga jual sekarang diganti di Harga per PT, untuk satu PT atau semua PT. Harga di pesanan yang sudah ada diubah lewat Ubah pesanan.": (
         "POST /api/config/impact-preview", "POST /api/config/impact-apply",),
+    "Sekarang lewat Lepas semua roll, dengan alasan; pesanannya tetap ada sebagai Pending. Kalau memang tidak jadi, tekan Batal.": (
+        "POST /api/sales-orders/{order_id}/release-reservation",),
     "Hak akses peran sekarang diubah di layar Peran & Hak Akses.": (
         "PUT /api/permissions",),
     "Harga pokok roll sekarang diisi Keuangan di Buku Besar, tab Harga Pokok Stok.": (

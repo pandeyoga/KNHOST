@@ -5,7 +5,7 @@
  *  - lotModeLabel / lotSelectionLabel : kode kebijakan lot ("prefer_single", "fefo") → kata Indonesia.
  *  - allocationExplain : penjelasan alokasi dari server diawali qty bertitik ("1.09 dari Lot …") → "1,09 meter dari Lot …".
  */
-import { getStage, getSubStatus, stageMeta, subStatusLabel } from "../../utils/soStatus";
+import { getStage, getSubStatus, stageMeta, subStatusLabel, tanpaBarang } from "../../utils/soStatus";
 import { formatQty } from "../../utils/formatters";
 
 export function visibleSubs(order) {
@@ -26,11 +26,15 @@ export const isBackorderSo = (order) => order?.status === "waiting_stock";
 export const hasPartialBackorder = (order) => Boolean(order?.has_backorder) && !isBackorderSo(order)
   && !SO_STOCK_CLOSED.includes(order?.status);
 
+/** Nama kekurangannya: "Sebagian Pending", atau Pending bila tidak ada satu roll pun yang ditahan (disetujui lalu rollnya dilepas semua, PP-28). */
+export const namaKekurangan = (order) => subStatusLabel(isBackorderSo(order) || tanpaBarang(order) ? "menunggu_stok" : "sebagian_menunggu_stok");
+
 /** G1-D — kekurangan yang barangnya sudah ditahan (lot lain) menunggu persetujuan toko, bukan menunggu barang masuk. */
 export function kalimatKekurangan(order) {
   const kurang = (order?.backorders || []).filter((b) => Number(b.backorder_qty) > 0);
   const ditahan = kurang.filter((b) => b.lot_hold).length;
   if (ditahan && ditahan === kurang.length) return "Sisanya ada di lot lain, menunggu persetujuan toko.";
+  if (kurang.length && kurang.every((b) => b.stok_sejak)) return "Barangnya dilepas. Tidak ditahan lagi sebelum dipesan ulang atau ada kedatangan baru.";
   const masuk = "Sebagian item menunggu barang masuk, dan dicadangkan otomatis saat barangnya diterima.";
   return ditahan ? `${masuk} Sebagian lagi ada di lot lain, menunggu persetujuan toko.` : masuk;
 }

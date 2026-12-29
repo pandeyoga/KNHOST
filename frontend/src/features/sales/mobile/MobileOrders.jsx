@@ -14,6 +14,7 @@ import OrderCreditHold from "../../orders/OrderCreditHold";   // C5 — sebab di
 import DispatchPaymentGatePanel from "../../orders/DispatchPaymentGatePanel";   // LB-T8 — Bayar sebelum gudang + Lapor bayar di HP
 import VerifyOrderDialog from "../../sales_admin/VerifyOrderDialog";
 import TombolPeriksa from "../../orders/TombolPeriksa";
+import TombolRoll, { CatatanDilepas } from "../../orders/TombolRoll";   // PP-28 — sama dengan detail SO desktop
 import ReleaseToWarehouseDialog from "../../sales_admin/ReleaseToWarehouseDialog";
 import FulfillmentDecisionDialog from "../../sales_admin/FulfillmentDecisionDialog";
 import { releaseMessage, releaseOrder } from "../../sales_admin/workDeskApi";
@@ -30,11 +31,10 @@ import { useDaftarLanjut } from "../../../hooks/useKatalog";
 import { formatCurrency, formatDateShort, formatQty } from "../../../utils/formatters";
 import { StagePill, SubStatusChips } from "../../../components/SoStatusBadges";
 import { kabarQcPesanan } from "../../../components/QcStatusBadge";
-import { bisaDiretur, hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
+import { bisaDiretur, hasPartialBackorder, isBackorderSo, isClosedSo, namaKekurangan, visibleSubs } from "../../orders/soStatusView";
 import { can } from "../../../config/roles";
 import KirimanPesanan, { bisaAturKiriman } from "../../orders/kiriman/KirimanPesanan";   // G4-A — status tiap kiriman
 import QcPesanan from "../../orders/qc/QcPesanan";   // GQ-1 — QC yang diminta sales
-import { subStatusLabel } from "../../../utils/soStatus";
 import { KEADAAN } from "../../../utils/keepPending";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
 import { teksAlamat } from "../../../utils/alamatPelanggan";
@@ -134,10 +134,10 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                       {!isClosedSo(o) && <span>{isFreeSample(o) ? "Gratis" : o.payment_status === "paid" ? "Lunas" : o.payment_status === "partial" ? "Bayar sebagian" : "Belum bayar"}</span>}
                       {/* Fase 4 · R1 — "Pending" = status Menunggu stok SAJA; SO di tahap lain yang bersisa kurang stok = "Sebagian Pending". */}
                       {isBackorderSo(o) && <span className="text-kn-warning-text" data-testid={`mobile-order-backorder-chip-${o.id}`}>{KEADAAN.pending}</span>}
-                      {hasPartialBackorder(o) && <span className="text-kn-warning-text" data-testid={`mobile-order-partial-stock-chip-${o.id}`}>{subStatusLabel("sebagian_menunggu_stok")}</span>}
+                      {hasPartialBackorder(o) && <span className="text-kn-warning-text" data-testid={`mobile-order-partial-stock-chip-${o.id}`}>{namaKekurangan(o)}</span>}
                       {kabarQcPesanan(o) && <span className={kabarQcPesanan(o).kelas} data-testid={`mobile-order-qc-${o.id}`}>{kabarQcPesanan(o).teks}</span>}
                     </span>
-                    <SubStatusChips subs={visibleSubs(o)} testIdPrefix={`mobile-order-sub-${o.id}`} className="mt-0.5" />
+                    <SubStatusChips order={o} subs={visibleSubs(o)} testIdPrefix={`mobile-order-sub-${o.id}`} className="mt-0.5" />
                   </span>
                   <ChevronDown size={18} aria-hidden="true" className={`mt-1 shrink-0 text-kn-text-2 ${isOpen ? "rotate-180" : ""}`} />
                 </button>
@@ -161,6 +161,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                     <div className="mt-2"><KirimanPesanan order={o} bolehUbah={bisaAturKiriman(user?.permissions, can, o)} onChanged={onRefresh} testId={`mobile-order-kiriman-${o.id}`} /></div>
                     <div className="mt-2 empty:hidden"><QcPesanan order={o} onChanged={onRefresh} testId={`mobile-order-qc-kartu-${o.id}`} /></div>
                     {o.payment_term_name && <p className="text-fs-14 text-kn-text-2">Termin: {o.payment_term_name}</p>}
+                    <div className="mt-2 empty:hidden"><CatatanDilepas order={o} /></div>
                     {(isBackorderSo(o) || hasPartialBackorder(o)) && (
                       <div className="mt-2 rounded-md bg-kn-warning-soft p-2"><PasokanPesanan order={o} testId={`mobile-order-pasokan-${o.id}`} /></div>
                     )}
@@ -191,6 +192,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                       {o.payment_status !== "paid" && !isFreeSample(o) && !["cancelled", "expired"].includes(o.status) && (
                         <Button icon={Wallet} onClick={() => setPay({ id: o.customer_id, name: o.customer_name, focus_order_id: o.id, order: o })} testId={`mobile-order-pay-${o.id}`}>Catat bayar</Button>
                       )}
+                      <TombolRoll order={o} perms={user?.permissions} onDone={onRefresh} />
                       {bisaDiretur(o) && onReturn && (
                         <Button icon={RotateCcw} onClick={() => onReturn(o)} testId={`mobile-order-return-${o.id}`}>Ajukan retur</Button>
                       )}

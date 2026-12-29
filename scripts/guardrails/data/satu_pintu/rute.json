@@ -1031,7 +1031,6 @@
   "POST /api/sales-orders/{order_id}/mark-delivered": {"kelas": "pintu", "pekerjaan": ["kiriman.terima"]},
   "POST /api/sales-orders/{order_id}/payment-reports": {"kelas": "pintu", "pekerjaan": ["uang_masuk.lapor"]},
   "POST /api/sales-orders/{order_id}/release": {"kelas": "pintu", "pekerjaan": ["pesanan.lepas"]},
-  "POST /api/sales-orders/{order_id}/release-reservation": {"kelas": "pintu", "pekerjaan": ["cadangan_roll.lepas"]},
   "POST /api/sales-orders/{order_id}/repeat-restock": {"kelas": "pintu", "pekerjaan": ["permintaan_beli.buat"]},
   "POST /api/sales-orders/{order_id}/request-credit-approval": {"kelas": "pintu", "pekerjaan": ["izin_kredit.ajukan"]},
   "POST /api/sales-orders/{order_id}/request-special-price": {"kelas": "pintu", "pekerjaan": ["harga_khusus.ajukan"]},
