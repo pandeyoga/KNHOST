@@ -283,8 +283,8 @@ async def _siap(klien, db, d, rol=(50, 50, 50), qty=100) -> tuple:
     return pid, so, so["allocations"][0]["rolls"][0]["roll_id"]
 
 
-async def _kirim(klien, d, oid: str):
-    return await pk.kirim_muatan(klien, d, oid)
+async def _kirim(klien, d, oid: str, pj: str = ""):
+    return await pk.kirim_muatan(klien, d, oid, pj=pj)
 
 
 async def test_roll_yang_sudah_disiapkan_bertanda_dan_surat_jalannya_tertahan(klien, db, d):
@@ -346,10 +346,13 @@ async def test_dikirim_dengan_alasan_oleh_yang_berizin(klien, db, d):
     x = await klien.post(alamat, headers=d["adm"], json=isi)
     assert x.status_code == 200 and x.json()["izin"]["reason"] == isi["reason"], x.text
     assert rs.ditahan(await satu(db, r1)), "tahanannya tidak dilepas"
+    r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
+    pj = (await pk.susun_truk(klien, d, so["id"], r))["id"]      # satu pengiriman yang sama, ditekan sebelum dan sesudah izin barunya
     await rh.pasang(r1, rh.QC, "QC 4-point GAGAL", UJI)
-    assert (await _kirim(klien, d, so["id"])).status_code == 409, "tolakan baru sesudah izinnya: izin lama gugur"
+    x = await _kirim(klien, d, so["id"], pj)
+    assert x.status_code == 409 and "ROLL_DITOLAK" in x.text and await sj(db, so["id"]) == [], "tolakan baru sesudah izinnya: izin lama gugur"
     assert (await klien.post(alamat, headers=d["adm"], json=isi)).status_code == 200
-    k = await _kirim(klien, d, so["id"])
+    k = await _kirim(klien, d, so["id"], pj)
     assert k.status_code == 200, k.text
     assert r1 in {e["roll_id"] for s in await sj(db, so["id"]) for e in s["rolls"]}
     catatan = await db.audit_logs.find_one({"action": "roll_ditolak_diizinkan_kirim", "entity_id": r1}) or await db.audit_logs.find_one({"action": "roll_ditolak_diizinkan_kirim"})

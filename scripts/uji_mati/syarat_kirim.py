@@ -109,8 +109,7 @@ def siap():
         wajib(konfirmasi(h["so"]), "lepas")
         if JENIS == "ditutup":
             [wajib(x, "ambil") for x in ambil(h["so"])]
-            lewati_cek_muat(h["so"])
-            wajib(post(f"/outbound/tasks/{tugas(h['so'])[0]['id']}/dispatch", {}), "kirim")
+            terbit(h["so"])
         h["lama"] = menunggak(h["cus"])
         barang(40, p=h["prd"])
         # barang yang tiba selagi pesanannya dikunci orang diisikan begitu kuncinya lepas (`backorder_service.isi_yang_dilepas`)

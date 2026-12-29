@@ -61,6 +61,25 @@ Lencana `outbound` di HP gudang = picking list yang belum selesai; `pengiriman` 
   mendapat nomor saat diberangkatkan.
 * Bulan sudah ditutup: ditolak di muka untuk seluruh isi truk.
 
+Uji lama yang disesuaikan (yang dituntut akibatnya, pintunya yang diganti):
+* `scripts/uji_mati/kirim.py` dihapus: satu pesanan satu truk, dimatikan di tiap titik tulis, sekarang bagian dari `kirim_transit.py berangkat`.
+* `scripts/uji_mati/kirim_armada.py` tinggal `batal` dan `ulang` (surat jalan yang gagal kirim dibatalkan atau dibawa truk lain), lewat pintu baru. `terbit`, `truk`,
+  dan `tombol` dihapus: pintunya (terbit terpisah, satu tombol Kirim yang menyusun truk sendiri) sudah tidak ada; keberangkatannya diuji `kirim_transit.py berangkat`.
+* `scripts/uji_mati/truk.py` tinggal `pindah` dan `seribu` (1.000 roll, sekarang dari picking list sampai tiga truk berangkat dari Transit). Yang dihapus:
+  `bersamaan` (diganti `kirim_transit.py berangkat bersamaan`), `pembatal` (diganti `berangkat mati`, yang bergantian ditekan lagi, dibatalkan orang lain, atau
+  diteruskan penyapu), `berubah` (diganti `berangkat beku`, yang menguji roll ditahan dan roll memendek), dan `ikut` (pesanan tidak lagi ikut truk orang lain sendiri; satu truk dibuat sekali di Buat pengiriman).
+  Belum ada penggantinya: server mati saat berangkat lalu orang lain membatalkan pindaian, menutup sisa, atau membatalkan truknya; opname, turun mutu, dan roll yang
+  dipotong tepat selagi berangkat; dan dua orang memilih roll yang sama untuk dua truk pada saat yang sama.
+* `backend/tests/kirim_muatan.py` ditulis ulang ke pintu baru. Berkas uji HTTP di `backend/tests` yang masih menekan alamat lama belum disesuaikan (tidak dijalankan gate):
+  `test_bp_C5_syarat_kirim_mongo.py`, `test_bp_PP27_ubah_mongo.py`, `test_bp_PP28_lepas_roll_mongo.py` (uji dua orang), `test_f06_pod_closes_so.py`, `test_fb02_logistics.py`,
+  `test_iter288_logistics_gps.py`, `test_iter289_driver_today.py`, `test_iter291_audit_probes.py`, `test_iter293_audit_backlog.py`, `test_iter295_role_desks_bridge.py`,
+  `test_iter318_dispatch_logistics.py`, `test_l07_trip_manifest.py`, `test_l07_trip_regression.py`. Begitu juga `backend/test_audit_temuan_poc.py`,
+  `scripts/audit/b2b_flows.py`, dan `scripts/audit/b3b_api_probe.py`: langkahnya yang berubah, bukan hanya alamatnya.
+* `koreksi_pesanan.py`, `baris_kembar.py`, `harga_pokok.py`, `syarat_kirim.py`, dan `versi_warna_utuh.py` menyiapkan barang terkirimnya lewat `alur.terbit`, bukan lagi
+  `POST /outbound/tasks/{id}/dispatch` yang sudah ditutup.
+* `tutup_sisa.py` dan `ongkir_tagih.py` menekan Berangkat di pengirimannya. Izin muat tanpa cek RFID berlaku untuk satu truk, jadi `alur.terbit` memberikannya sesudah
+  pengirimannya dibuat (`alur.izinkan`).
+
 ## 10. Yang belum pasti
 Diputuskan sendiri dan bisa diubah pemilik:
 1. Gudang bergerbang yang mengirim langsung (Soreang): surat jalannya diterbitkan dulu di dalam gudang, supaya gerbangnya hijau, lalu Berangkat. Dua tekan.

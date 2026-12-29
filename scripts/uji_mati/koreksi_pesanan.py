@@ -87,7 +87,6 @@ def siap():
     if JENIS in ("disiapkan", "terkirim"):
         ambil(oid)
     if JENIS == "terkirim":
-        lewati_cek_muat(oid)
         terbit(oid)
     h = {"so": oid, "kain": k}
     if JENIS == "sebagian":
@@ -99,9 +98,8 @@ def siap():
     if JENIS == "roll":
         h.update(dipegang=rolls, diambil=pindai(oid, k["merah"])[0])
     if JENIS == "kirim_sebagian":
-        _r, tid = pindai(oid, k["merah"], semua=True)
-        lewati_cek_muat(oid)
-        wajib(post(f"/outbound/tasks/{tid}/dispatch", {}), "kirim")
+        pindai(oid, k["merah"], semua=True)
+        terbit(oid)
     if JENIS == "baris":
         mdb.sales_orders.update_one({"id": oid, "items.product_id": k["linen"]}, {"$set": {"items.$.special_order_item_id": "odi_" + oid}})
         od = {"id": uid("od"), "number": uid("OD"), "status": "in_fulfillment", "entity_id": PT, "customer_id": c["id"], "linked_sales_order_id": oid,

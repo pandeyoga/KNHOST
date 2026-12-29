@@ -69,6 +69,9 @@ async def test_antar_dan_jemput_retur_dalam_satu_perjalanan(klien, db, d):
     assert belum.status_code == 409 and belum.json()["detail"]["code"] == "BELUM_BERANGKAT"
     await klien.post(f"{PJ}/{p['id']}/foto", headers=h, files={"file": ("muat.png", pk.PNG, "image/png")})
     x = await klien.post(f"{PJ}/{p['id']}/berangkat", headers=h)
+    assert x.status_code == 403 and "petugas gudang atau admin logistik" in x.text, x.text      # berisi barang: stoknya keluar, jadi bukan sopirnya
+    assert (await db.perjalanan_kirim.find_one({"id": p["id"]}))["status"] == "disusun"
+    x = await klien.post(f"{PJ}/{p['id']}/berangkat", headers=d["h_log"])
     assert x.status_code == 200, x.text
     kirim = x.json()["pengiriman"][0]
     await klien.post(f"/api/logistics/deliveries/{kirim['id']}/photos", headers=h, files={"file": ("pod.png", pk.PNG, "image/png")}, data={"kind": "pod"})
@@ -124,12 +127,12 @@ async def test_sopir_melihat_semua_kirimannya_untuk_pt_mana_pun(klien, db, d, ak
         a = await barang(db, d, f"Katun Antar {ent}", ent=ent)
         so = await pesan(klien, db, d, [(a, 50)], ent=ent)
         await ambil_semua(klien, db, d, so["id"])
-        await pk.surat_lama(klien, d, so["id"])
-        s, = await sj(db, so["id"])
-        x = await klien.post("/api/logistics/deliveries", headers=d["h_log"], json={
-            "mode": "own_fleet", "shipment_ids": [s["id"]], "vehicle_id": d["mobil"][1], "driver_user_id": d["sopir"]["id"]})
+        r = (await pk.rencana(klien, d, so["id"]))["rencana"][0]
+        x = await pk.kirim_muatan(klien, d, so["id"], pj=(await pk.perjalanan(klien, d, armada(d, 1), [{"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"]}]))["id"])
         assert x.status_code == 200, x.text
-        kirim[ent] = {**x.json(), "sj": s["id"]}
+        k, = x.json()["perjalanan"]["pengiriman"]
+        s, = await sj(db, so["id"])
+        kirim[ent] = {**k, "sj": s["id"], "pj": x.json()["perjalanan"]["id"]}
     lain = await sesi(await akun("driver", entitas=(KSC,)))
     for h, tampil in ((d["h_sopir"], True), (lain, False)):
         for mine in (True, False):
@@ -143,9 +146,11 @@ async def test_sopir_melihat_semua_kirimannya_untuk_pt_mana_pun(klien, db, d, ak
     assert (await klien.get(url, headers=d["h_sopir"])).status_code == 200 and (await klien.get(url, headers=lain)).status_code == 404
     x = await klien.post(f"{url}/photos", headers=d["h_sopir"], files={"file": ("muat.png", pk.PNG, "image/png")}, data={"kind": "load"})
     assert x.status_code == 200 and (await klien.get(f"{url}/photos/{x.json()['id']}", headers=d["h_sopir"])).status_code == 200, x.text
-    for h, jadi in ((lain, 404), (d["h_sopir"], 200)):
+    for h, jadi in ((lain, 404), (d["h_sopir"], 409)):      # memuat dan berangkat ditekan di pengirimannya, bukan dari kartu sopir
         x = await klien.post(f"{url}/transition", headers=h, json={"to": "loaded"})
         assert x.status_code == jadi, x.text
+    x = await klien.post(f"{PJ}/{kirim[KANDA]['pj']}/berangkat", headers=d["h_log"])
+    assert x.status_code == 200, x.text
     x = await klien.post(f"{url}/positions", headers=d["h_sopir"], json={"location": "Tol Cipularang"})
     assert x.status_code == 200, x.text
     x = await klien.post(f"{url}/positions", headers=lain, json={"location": "Tol Cipularang"})
