@@ -17,6 +17,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
+import { batalkanTerima, selesaiDihitung } from "../../../services/hitungLantai";
 import { offlinePost } from "../../../utils/offlineQueue";
 import { printInboundRollLabels } from "../../../utils/rollLabels";
 import JendelaKendala from "../../manager/JendelaKendala";
@@ -97,7 +98,7 @@ export default function Terima({ task, user, buka, onTutup, onBerubah }) {
   const tambah = async () => {
     const nomor = f.nomor.trim() || penandaRoll(task.po_number || "ROLL");
     const r = await pindai.terima(nomor, { supplier_roll_no: nomor, ...(kg ? { declared_weight_kg: ukuran } : { declared_length: ukuran, length_unit: satuan }),
-      lot: f.lot.trim(), reason: f.nomor.trim() ? "label_unreadable" : "no_barcode" });
+      lot: f.lot.trim(), reason: f.nomor.trim() ? "label_unreadable" : "no_barcode", tanpa_label: !f.nomor.trim() });
     if (!r) return;
     setF((x) => ({ ...KOSONG, lot: x.lot, grade: x.grade }));
     if (r.roll && f.grade !== (r.roll.grade || "A")) {
@@ -110,13 +111,13 @@ export default function Terima({ task, user, buka, onTutup, onBerubah }) {
       { key: "hapus", label: "Batalkan roll ini", description: "Salah pindai atau salah ketik panjang.", danger: true }] });
     if (pilih !== "hapus") return;
     setGalat("");
-    try { await axios.delete(`${API}/inbound/rolls/${r.id}/scan`); notifySuccess(`${r.roll_no} dibatalkan`); segarkan(); }
+    try { await batalkanTerima(r.id); notifySuccess(`${r.roll_no} dibatalkan`); segarkan(); }
     catch (e) { setGalat(apiErrorText(e, "Belum bisa dibatalkan.")); }
   };
   const selesai = async () => {
     setSibuk(true); setGalat("");
     try {
-      const r = await offlinePost(`${API}/inbound/tasks/${task.id}/complete`, { rolls: [] }, { label: `Selesai terima ${task.product_name || ""}`.trim() });
+      const r = await selesaiDihitung((isi) => offlinePost(`${API}/inbound/tasks/${task.id}/complete`, { rolls: [], ...isi }, { label: `Selesai terima ${task.product_name || ""}`.trim() }), batalkanTerima);
       if (r.queued) { notifySuccess("Tersimpan di HP", "Diselesaikan begitu sinyal kembali."); onTutup(); return; }
       const dibuat = (r.data.created_rolls || []).map((x) => ({ ...x, warehouse_id: task.warehouse_id, product_id: task.product_id, product_name: task.product_name, length_remaining: x.length }));
       setHasil({ rolls: dibuat, karantina: r.data.status === "qc_pending" || dibuat.some((x) => x.status === "quarantine"), peringatan: r.data.placement_warnings || [] });

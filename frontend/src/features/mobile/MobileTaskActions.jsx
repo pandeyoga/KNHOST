@@ -5,6 +5,7 @@ import { printSampleLabel, printInboundRollLabels, reprintRollLabel } from "../.
 import useReceivingMode from "../../hooks/useReceivingMode";
 import useReceivingUom from "../../hooks/useReceivingUom";
 import useDomainEnums from "../../hooks/useDomainEnums";
+import { batalkanTerima, selesaiDihitung } from "../../services/hitungLantai";
 import { offlinePost } from "../../utils/offlineQueue";
 import { belumPasti } from "../../utils/intentKeys";
 import { parseDecimal } from "../../utils/decimalInput";
@@ -93,7 +94,7 @@ export function InboundActions({ task, onDone, onCompleted }) {
     try {
       const rolls = (gr?.rolls || []).map((r) => ({ length: Number(r.length) || 0, weight: Number(r.weight) || 0,
         dye_lot: r.dye_lot || "", grade: r.grade || "A" }));
-      const r = await offlinePost(`${API}/inbound/tasks/${task.id}/complete`, { rolls, ...lotFields }, { label: `Selesai barang masuk ${task.product_name || task.sku || "tugas"}` });
+      const r = await selesaiDihitung((isi) => offlinePost(`${API}/inbound/tasks/${task.id}/complete`, { rolls, ...lotFields, ...isi }, { label: `Selesai barang masuk ${task.product_name || task.sku || "tugas"}` }), batalkanTerima);
       if (r.queued) { setGr(null); setMsg({ ok: true, text: "Offline — penyelesaian tersimpan di HP; label roll bisa dicetak setelah sinkron." }); return; }
       setGr(null);
       // Hasil + tombol cetak label diangkat ke induk (bertahan setelah kartu hilang dari daftar).

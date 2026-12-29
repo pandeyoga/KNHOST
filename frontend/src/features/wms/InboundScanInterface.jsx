@@ -19,6 +19,7 @@ import { kgPerBaseUnit } from "../../utils/uom";
 import { parseDecimal } from "../../utils/decimalInput";
 import ScanLabelStatsCard from "./inbound/ScanLabelStatsCard";
 import { askReason, askText } from "../../services/confirmService";
+import { batalkanTerima, selesaiDihitung } from "../../services/hitungLantai";
 import useReceivingMode from "../../hooks/useReceivingMode";
 import { can } from "../../config/roles";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
@@ -249,7 +250,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
     }
     setSubmitting(true);
     try {
-      const res = await axios.post(`${API}/inbound/tasks/${selectedTask.id}/complete`, supplierDn ? { supplier_dn: supplierDn } : {});
+      const res = await selesaiDihitung((isi) => axios.post(`${API}/inbound/tasks/${selectedTask.id}/complete`, { ...(supplierDn ? { supplier_dn: supplierDn } : {}), ...isi }), batalkanTerima);
       setLotResult({ lots: res.data?.lots || [], warnings: res.data?.lot_warnings || [], rolls: res.data?.created_rolls || [],
         task: selectedTask, variance: res.data?.receipt_variance || null });
       fetchTasks();
@@ -277,14 +278,14 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
         grade: r.grade || "A",
       }));
       // FASE C — identitas lot batch dikirim bersama rincian roll
-      const res = await axios.post(`${API}/inbound/tasks/${selectedTask.id}/complete`, {
+      const res = await selesaiDihitung((isi) => axios.post(`${API}/inbound/tasks/${selectedTask.id}/complete`, {
         rolls,
         supplier_lot: lotFields.supplier_lot || "",
         lot_number: lotFields.lot_number || "",
         shade_ref: lotFields.shade_ref || "",
         supplier_dn: lotFields.supplier_dn || "",
-        ...(overrideReason ? { variance_override_reason: overrideReason } : {}),
-      });
+        ...(overrideReason ? { variance_override_reason: overrideReason } : {}), ...isi,
+      }), batalkanTerima);
       setLotResult({ lots: res.data?.lots || [], warnings: res.data?.lot_warnings || [], rolls: res.data?.created_rolls || [], task: selectedTask });
       setShowGRModal(false);
       setGrRolls([]);

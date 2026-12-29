@@ -4,7 +4,10 @@
  */
 import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { formatCurrency } from "../../../utils/formatters";
+import { perbaikiIsi } from "../../../utils/offlineQueue";
 import { INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "../../inspections/inspectionsApi";
+import { batalkanTerima, jawabLantai, KODE_LANTAI } from "../../../services/hitungLantai";
+import { KODE_ROLL_TADI } from "../../wms/grn/rollTadi";
 
 const KOLOM = [
   ["data", "customer_name", "Pelanggan / toko"], ["data", "name", "Nama kontak"], ["data", "company", "Toko / perusahaan"],
@@ -46,6 +49,17 @@ export const pertanyaan = (it) => (it.galat?.opsi?.length ? TANYA[it.galat.kode]
 export const sebabGalat = (it) => (pertanyaan(it) === "roll" && it.galat.opsi[0].sebab) || it.galat.detail;
 export const jawab = (isi, jenis, { key, approved_by: nama = "" }, opsi = []) => (jenis === "roll" ? tanpaRoll(isi, opsi.find((o) => o.key === key)?.product_id)
   : { ...isi, data: { ...isi.data, [`${jenis}_choice`]: key, [`${jenis}_approval`]: key === "approved_mix" ? { approved_by: nama.trim() } : null } });
+
+/** BM-1 — label yang dipindai tanpa sinyal cocok dengan roll yang sudah diukur: dua tombol jawabannya ada di kartunya, dan di layar hitungnya bila sedang terbuka.
+ *  Tidak dijawab sendiri. */
+export const jawabanLabel = (it) => (it.galat?.kode === KODE_ROLL_TADI && it.galat.opsi) || [];
+/** Selesai menerima yang terkirim belakangan dan servernya meminta hitungan roll di lantai: dijawab dari kartunya. */
+export const mintaLantai = (it) => KODE_LANTAI.includes(it.galat?.kode);
+export async function jawabLantaiAntrean(it) {
+  const isi = await jawabLantai({ code: it.galat.kode, message: it.galat.detail, options: it.galat.opsi }, batalkanTerima, it.data?.roll_di_lantai);
+  return isi && jawabLabel(it, isi);
+}
+export const jawabLabel = (it, isi) => perbaikiIsi(it.key, { data: { ...it.data, ...isi }, params: it.params, baris: it.baris });
 
 /** Roll yang dipilih keburu diambil pesanan lain: barang itu dikirim lagi dengan jumlah yang sama, rollnya dipilih gudang. */
 const tanpaRoll = (isi, barang) => ({ ...isi, data: { ...isi.data, items: isi.data.items.map((b) => {

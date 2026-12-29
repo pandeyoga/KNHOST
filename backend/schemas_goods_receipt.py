@@ -27,6 +27,10 @@ class GRNVersionIn(BaseModel):
     expected_version: int = Field(..., ge=1)
 
 
+class GRNFinishIn(GRNVersionIn):
+    roll_di_lantai: Optional[int] = Field(None, ge=0)   # BM-1 — jawaban atas 409 `HITUNG_LANTAI`
+
+
 class GRNReasonIn(GRNVersionIn):
     reason: ReasonStr   # K-14 — FIX-3a: dihitung HURUF (5 spasi/"....." ditolak), satu validator bersama
 
@@ -117,6 +121,9 @@ class GRNProfilePatch(BaseModel):
 class GRNScanIn(BaseModel):
     raw: str = ""
     manual: Optional[ManualLabelIn] = None
+    # BM-1 — jawaban atas 409 `ROLL_TADI`: ini roll yang ditanyakan (`roll_tadi` = id rollnya), atau roll lain dari yang ditanyakan (`roll_lain` = id rollnya).
+    roll_tadi: str = ""
+    roll_lain: str = ""
     expected_version: Optional[int] = None
 
 
@@ -129,6 +136,8 @@ class GRNCountRollIn(BaseModel):
     lot: str = ""
     grade: str = "A"
     expected_seq: Optional[int] = None       # Fase 6 — roll packing list yang sedang diukur
+    roll_tadi: str = ""                      # BM-1 — sama dengan di GRNScanIn
+    roll_lain: str = ""
     expected_version: Optional[int] = None
 
 

@@ -1501,3 +1501,5 @@ GRADE_CHANGE_SOURCES.append({"value": "roll_correction", "label": "Koreksi data 
 GRADE_CHANGE_SOURCES.append({"value": "repair_receive", "label": "Hasil perbaikan atau celup ulang", "requires_reason": False})
 GRADE_CHANGE_SOURCES.append({"value": "return_reversed", "label": "Retur dibalik", "requires_reason": False})
 GRADE_CHANGE_SOURCES.append({"value": "cutting_remnant", "label": "Aturan sisa potong", "requires_reason": False})
+# BM-1 — label pemasok dicatat dulu, lalu petugas mengukur rollnya dan menetapkan mutunya.
+GRADE_CHANGE_SOURCES.append({"value": "receiving_count", "label": "Hitung barang datang", "requires_reason": False})

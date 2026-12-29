@@ -8,7 +8,7 @@ import hashlib
 import io
 import logging
 import re
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
@@ -20,6 +20,7 @@ from services import pintu_status
 from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_active_entity_access
 from services.config_resolver import value_of
+from services.hitung_lantai import lot_beda, lot_tertulis
 from services.uom_service import METER_PER_YARD
 
 log = logging.getLogger(__name__)
@@ -961,6 +962,20 @@ async def _refresh_counted_once(grn: Dict[str, Any], actor_name: str, expected_v
                      extra={"$addToSet": {"counted_by": actor_name}})
 
 
+async def hitung_ulang(grn: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
+    """BM-1 — sesudah jawaban "Roll yang tadi" tertulis di rollnya: ringkasannya ikut. Bila Selesai hitung jatuh tepat di antaranya, selisihnya juga dihitung ulang."""
+    try:
+        return await refresh_counted(grn, actor_name)
+    except HTTPException:
+        kini = await db.goods_receipts.find_one({"id": grn["id"]}, {"_id": 0}) or {}
+        if kini.get("status") != "reconcile":
+            raise
+    from services.goods_receipt_close_service import compute_recon
+    kini = await refresh_counted(kini, actor_name, statuses=["reconcile"])
+    lines, discs = await compute_recon(kini)
+    return await cas(kini, ["reconcile"], kini["version"], {"lines": lines, "discrepancies": discs})
+
+
 def _to_unit(length: Optional[float], unit: str, target_unit: str) -> Optional[float]:
     if length is None:
         return None
@@ -1021,38 +1036,151 @@ async def _roll_nomor(grn_id: str, line_no: int, seq: int) -> Optional[Dict[str,
     return ada[0] if ada else None
 
 
-async def bereskan_tertinggal(grn: Dict[str, Any]) -> None:
-    """BM-1 — sebelum hitungan ditutup: roll yang tertinggal tidak ikut masuk stok. Yang baru saja ditulis bisa jadi masih dikerjakan orang lain: ditunggu."""
-    from services.receiving_roll_service import sudah_lama, buang_tertinggal, roll_di_tugasnya
-    _, sisa = await roll_di_tugasnya(await db.inventory_rolls.find({"grn_id": grn["id"], "status": "receiving"}, {"_id": 0}).to_list(None))
+async def bereskan_tertinggal(milik: Dict[str, Any]) -> None:
+    """BM-1 — sebelum hitungan ditutup: roll yang tertinggal tidak ikut masuk stok. Yang baru saja ditulis bisa jadi masih dikerjakan orang lain: ditunggu.
+    `milik` = saringan rollnya: satu kedatangan, atau satu tugas (Terima per PO)."""
+    from services.receiving_roll_service import buang_tertinggal, roll_di_tugasnya, sudah_lama, terapkan_ukur
+    ada, sisa = await roll_di_tugasnya(await db.inventory_rolls.find({**milik, "status": "receiving"}, {"_id": 0}).to_list(None))
+    for r in ada:
+        if r.get("ukur_tertunda"):      # server mati sesudah hasil ukurnya tercatat di roll, sebelum jumlah tugasnya ikut
+            await terapkan_ukur(r)
     if baru := next((r for r in sisa if not sudah_lama(r.get("created_at"))), None):
-        raise HTTPException(status_code=409, detail=f"{baru.get('roll_no') or 'Satu roll'} masih sedang dicatat. Tunggu sebentar, lalu tekan Selesai hitung lagi.")
+        raise HTTPException(status_code=409, detail=f"{baru.get('roll_no') or 'Satu roll'} masih sedang dicatat. Tunggu sebentar, lalu coba lagi.")
     for r in sisa:
         await buang_tertinggal(r)
+
+
+def _sama_ukuran(label: Tuple[Optional[float], float], panjang: Optional[float], kg: Any, persen: float = 0.0) -> Optional[bool]:
+    """Ukuran di label = ukuran ini? Panjang dulu, lalu berat; beda paling banyak 0,05 atau `persen` dari labelnya. None = tidak ada yang bisa dibandingkan."""
+    if label[0] and panjang:
+        return abs(panjang - label[0]) <= max(0.05, label[0] * persen / 100)
+    return abs(float(kg) - label[1]) <= max(0.05, label[1] * persen / 100) if label[1] and float(kg or 0) else None
+
+
+def _ukuran_label(decoded: Dict[str, Any], satuan: str) -> Tuple[Optional[float], float]:
+    return _to_unit(decoded.get("length"), decoded.get("length_unit") or "yard", satuan), float(decoded.get("weight_kg") or 0)
 
 
 def _nomor_cocok(ln: Dict[str, Any], decoded: Dict[str, Any]) -> List[int]:
     """BM-1 — nomor roll di daftar surat jalan yang belum dihitung dan cocok dengan label ini: ukurannya sama, lotnya sama atau salah satunya tidak menulis.
     Lot yang sama didahulukan; yang ukurannya tidak terbaca di surat jalan paling akhir."""
-    satuan, lot = (ln.get("target") or {}).get("unit") or "", (decoded.get("lot") or "").strip().upper()
-    panjang, berat, out = _to_unit(decoded.get("length"), decoded.get("length_unit") or "yard", satuan), float(decoded.get("weight_kg") or 0), []
+    satuan, lot, out = (ln.get("target") or {}).get("unit") or "", (decoded.get("lot") or "").strip().upper(), []
+    label = _ukuran_label(decoded, satuan)
     for r in ln.get("expected_rolls") or []:
-        milik = (r.get("lot") or "").strip().upper()
-        if r.get("status") == "counted" or (lot and milik and lot != milik):
+        if r.get("status") == "counted" or lot_beda(lot, r.get("lot")):
             continue
         tulis, kg = _to_unit(r.get("length"), r.get("length_unit") or "", satuan), float(r.get("weight_kg") or 0)
-        sama = abs(tulis - panjang) <= 0.05 if tulis and panjang else abs(kg - berat) <= 0.05 if kg and berat else None
-        if sama is not False and (sama or not (tulis or kg)):
-            out.append((not (lot and lot == milik), not sama, r["seq"]))
+        sama = _sama_ukuran(label, tulis, kg)
+        if sama or (sama is None and not (tulis or kg)):
+            out.append((not (lot and lot == (r.get("lot") or "").strip().upper()), not sama, r["seq"]))
     return [seq for *_, seq in sorted(out)]
+
+
+async def _roll_sekedatangan(grn: Dict[str, Any], task: Dict[str, Any]) -> List[Dict[str, Any]]:
+    from services.receiving_roll_service import roll_di_tugasnya
+    return (await roll_di_tugasnya(await db.inventory_rolls.find(
+        {"grn_id": grn["id"], "product_id": task["product_id"], "status": "receiving"}, {"_id": 0}).to_list(None)))[0]
+
+
+def _urut_nomor(r: Dict[str, Any]) -> Tuple[int, str]:
+    return r.get("grn_expected_seq") or 10 ** 6, r.get("created_at") or ""
+
+
+async def _roll_tanpa_label(grn: Dict[str, Any], task: Dict[str, Any], satuan: str, decoded: Dict[str, Any], rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """BM-1 — roll yang sudah diukur TANPA label di kedatangan ini dan cocok dengan label ini, nomor terkecil dulu. Ukuran yang dibandingkan: hasil ukurnya
+    (dalam toleransi label), atau yang tertulis di surat jalan untuk nomor itu."""
+    from services.receiving_roll_service import toleransi_label
+    daftar = {(ln["line_no"], e["seq"]): e for ln in grn.get("lines") or [] for e in ln.get("expected_rolls") or []}
+    label, persen = _ukuran_label(decoded, satuan), await toleransi_label(grn.get("entity_id") or "")
+
+    def cocok(r: Dict[str, Any]) -> bool:
+        tulis = daftar.get((r.get("grn_line_no"), r.get("grn_expected_seq"))) or {}
+        ukur = r.get("actual_task_qty") if norm_unit(satuan) != "kg" else None
+        return not r.get("supplier_roll_no") and not lot_beda(decoded.get("lot"), lot_tertulis(r)) and bool(
+            _sama_ukuran(label, ukur, r.get("weight_kg"), persen)
+            or _sama_ukuran(label, _to_unit(tulis.get("length"), tulis.get("length_unit") or "", satuan), tulis.get("weight_kg")))
+
+    return sorted((r for r in rolls if cocok(r)), key=_urut_nomor)
+
+
+async def _roll_berlabel(grn: Dict[str, Any], line_no: int, satuan: str, jumlah: float, kg: float, lot: str, actor: Dict[str, Any],
+                         rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """BM-1 — kebalikannya: roll yang dicatat DARI LABELNYA, belum diukur, dan cocok dengan yang baru diukur ini. Banyak roll memang sama panjang, jadi hanya yang
+    dicatat orang lain, atau roll terakhir yang dicatat orang ini sendiri di baris yang sama."""
+    from services.receiving_roll_service import toleransi_label
+    persen, saya = await toleransi_label(grn.get("entity_id") or ""), actor.get("id")
+    terakhir = max((r for r in rolls if r.get("grn_line_no") == line_no and r.get("created_by") == saya), key=lambda r: r.get("created_at") or "", default={}).get("id")
+
+    def cocok(r: Dict[str, Any]) -> bool:
+        label = ((float(r.get("declared_task_qty") or 0) or None) if norm_unit(satuan) != "kg" else None, float(r.get("declared_weight_kg") or 0))
+        return bool(r.get("supplier_roll_no") and not r.get("measure_confirmed") and (r.get("created_by") != saya or r["id"] == terakhir)
+                    and not lot_beda(lot, lot_tertulis(r)) and _sama_ukuran(label, jumlah if label[0] else None, kg, persen))
+
+    return sorted((r for r in rolls if cocok(r)), key=_urut_nomor)
+
+
+BERHENTI_TANYA = 2      # "Roll lain" berturut-turut tentang roll miliknya sendiri
+
+
+def _perlu_ditanya(ada: List[Dict[str, Any]], rolls: List[Dict[str, Any]], ln: Dict[str, Any], jumlah: float, actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """BM-1 — supaya tidak bertanya terus: satu roll ditanyakan paling banyak sekali ke orang yang sama, dan sesudah dua kali berturut-turut menjawab "Roll lain" di baris
+    ini, roll miliknya sendiri tidak ditanyakan lagi. Keduanya batal begitu yang tercatat melebihi surat jalan: saat itu roll yang tercatat dua kali pasti kelihatan.
+    Surat jalan tanpa jumlah tidak punya pengaman itu, jadi roll miliknya tetap ditanyakan."""
+    saya, baris = actor.get("id"), [r for r in rolls if r.get("grn_line_no") == ln["line_no"]]
+    batas_roll, batas_qty = int((ln.get("declared") or {}).get("rolls") or 0), float((ln.get("converted") or {}).get("qty") or 0)
+    tercatat = sum(float(r["actual_task_qty"] if r.get("actual_task_qty") is not None else r.get("declared_task_qty") or 0) for r in baris)
+    if (batas_roll and len(baris) >= batas_roll) or (batas_qty and tercatat + jumlah / 2 > batas_qty):
+        return ada
+    lain = {r["roll_lain"]["dari"] for r in rolls if r.get("roll_lain") and r.get("created_by") == saya}
+    jawaban = [(r["roll_lain"]["at"], r["roll_lain"]["milik_sendiri"]) for r in baris if r.get("roll_lain") and r.get("created_by") == saya]
+    jawaban += [(j["at"], False) for r in baris for j in (r.get("label_dilekatkan"), r.get("ukur_dilekatkan")) if j and j.get("by_id") == saya]
+    akhir = [sendiri for _, sendiri in sorted(jawaban)[-BERHENTI_TANYA:]]
+    berhenti = bool(batas_roll or batas_qty) and len(akhir) == BERHENTI_TANYA and all(akhir)
+    return [r for r in ada if r["id"] not in lain and not (berhenti and r.get("created_by") == saya)]
+
+
+def _tanya_roll_tadi(ada: List[Dict[str, Any]], satuan: str, actor: Dict[str, Any], diukur: bool = False) -> None:
+    """BM-1 — 409 `ROLL_TADI`: orangnya yang tahu itu roll yang sama atau bukan; tanpa bertanya, satu roll tercatat dua. `diukur` = yang ditanya baru mengukur, dan rollnya
+    sudah dicatat dari labelnya."""
+    from services.pdf_resolvers import fmt_num
+    if not ada:
+        return
+    r = ada[0]
+    nomor, lot = r.get("grn_expected_seq"), r.get("supplier_lot") or ""
+    qty = r.get("actual_task_qty") if r.get("actual_task_qty") is not None else r.get("declared_task_qty")
+    sebut = f"{r.get('roll_no')}{f' (roll nomor {nomor})' if nomor else ''}, {fmt_num(qty or 0)} {satuan}{f', lot {lot}' if lot else ''}"
+    oleh = f" oleh {r['created_by_name']}" if r.get("created_by") != actor.get("id") and r.get("created_by_name") else ""
+    cara = f"dicatat dari labelnya{oleh}" if diukur else f"diukur tanpa label{oleh}"
+    raise HTTPException(status_code=409, detail={
+        "code": "ROLL_TADI", "roll": {"id": r["id"], "roll_no": r.get("roll_no") or "", "nomor": nomor, "lot": lot},
+        "title": "Ukuran ini cocok dengan roll yang sudah dicatat" if diukur else "Label ini cocok dengan roll yang sudah diukur",
+        "message": (f"{sebut}, sudah {cara}." if len(ada) == 1 else f"Sudah ada {len(ada)} roll seperti ini yang {cara if not oleh else cara[:-len(oleh)]}. Yang pertama {sebut}{oleh}.")
+        + " Ini roll yang tadi, atau roll lain?",
+        "options": [{"key": "roll_tadi", "label": "Roll yang tadi",
+                     "description": f"{'Hasil ukurnya dipakai untuk' if diukur else 'Labelnya dilekatkan ke'} {r.get('roll_no')}. Tidak ada roll baru.",
+                     "isi": {"roll_tadi": r["id"], "roll_lain": ""}},
+                    {"key": "roll_lain", "label": "Roll lain", "description": "Dicatat sebagai roll baru.", "isi": {"roll_tadi": "", "roll_lain": r["id"]}}]})
+
+
+def _jejak_lain(rolls: List[Dict[str, Any]], roll_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Jawaban "Roll lain" disimpan di roll barunya: roll mana yang ditanyakan. Rollnya dibatalkan = jawabannya ikut hilang."""
+    if not roll_id:
+        return {}
+    dari = next((r for r in rolls if r["id"] == roll_id), {})
+    return {"roll_lain": {"dari": roll_id, "milik_sendiri": dari.get("created_by") == actor.get("id"), "at": now_iso()}}
 
 
 def _kunci_roll(grn_id: str, line_no: int, seq: int):
     from services.kunci_pesanan import kunci_pesanan   # BM-1 — dua petugas mencatat roll surat jalan yang sama: yang kedua membaca hasil yang pertama
-    return kunci_pesanan(f"roll_sj:{grn_id}:{line_no}:{seq}", "mencatat roll ini", sebutan=f"Roll nomor {seq}")
+    return kunci_pesanan(f"roll_sj:{grn_id}:{line_no}:{seq}", "mencatat roll ini", sebutan=f"Roll nomor {seq}" if seq else "Baris ini")
 
 
 async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
+    async with _kunci_roll(grn_id, line_no, 0):      # memindai label dan mengukur tanpa nomor bergantian per baris: yang kedua melihat roll yang pertama
+        return await _pindai_label(grn_id, line_no, body, actor, ctx)
+
+
+async def _pindai_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
     from services.receiving_roll_service import resolve_label_input
     grn = await load(grn_id, ctx)
     ln = _count_target(grn, line_no)
@@ -1061,6 +1189,8 @@ async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any]
         raise HTTPException(status_code=400, detail="Scan label hanya untuk baris PO. Roll makloon dicatat manual.")
     task = await db.wms_tasks.find_one({"id": ln["target"]["task_id"]}, {"_id": 0})
     li = await resolve_label_input(task, body.raw, body.manual)
+    if body.roll_tadi:
+        return await _lekatkan(grn, ln, task, body.roll_tadi, li, actor)
     sibuk: Optional[HTTPException] = None
     for seq in _nomor_cocok(ln, li["decoded"]):      # rollnya ada di daftar surat jalan: labelnya mengisi nomor itu, bukan menambah roll di luar daftar
         masuk = False
@@ -1078,17 +1208,39 @@ async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any]
     return await _catat_label(grn_id, line_no, body, actor, ctx, li, None)
 
 
+async def _lekatkan(grn: Dict[str, Any], ln: Dict[str, Any], task: Dict[str, Any], roll_id: str, li: Dict[str, Any], actor: Dict[str, Any]):
+    """BM-1 — "Roll yang tadi": labelnya dilekatkan ke roll yang sudah diukur, selama roll itu masih tanpa label dan masih cocok."""
+    from services.receiving_roll_service import lekatkan_label, wajib_label_baru
+    nomor, satuan = (li["decoded"].get("roll_no") or "").strip(), ln["target"].get("unit") or ""
+    if not nomor:
+        raise HTTPException(status_code=400, detail="Label ini tidak memuat nomor roll. Ketik nomor rollnya dari label.")
+    await wajib_label_baru(li["supplier_id"], nomor, li["decoded"].get("lot") or "")
+    ada = await _roll_tanpa_label(grn, task, satuan, li["decoded"], await _roll_sekedatangan(grn, task))
+    roll = next((r for r in ada if r["id"] == roll_id), None)
+    baru = await lekatkan_label(roll, li["decoded"], li["sitem"], li["supplier_id"], actor) if roll else None
+    if not baru:      # keburu berlabel atau dibatalkan orang lain: tanyakan roll berikutnya yang cocok, bila ada
+        _tanya_roll_tadi([r for r in ada if r["id"] != roll_id], satuan, actor)
+        raise HTTPException(status_code=409, detail="Roll itu sudah berlabel atau sudah dibatalkan. Muat ulang, lalu pindai labelnya lagi.")
+    return {"roll": baru, "grn": await hitung_ulang(grn, actor["name"])}
+
+
 async def _catat_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext, li: Dict[str, Any], seq: Optional[int]):
-    from services.receiving_roll_service import create_label_roll, undo_receiving_roll
+    from services.receiving_roll_service import create_label_roll, undo_receiving_roll, wajib_label_baru
     grn = await load(grn_id, ctx)
     ln = _count_target(grn, line_no)
     task = await db.wms_tasks.find_one({"id": ln["target"]["task_id"]}, {"_id": 0})
-    tertulis = (li["decoded"].get("lot") or "").strip()
+    tertulis, nomor, satuan = (li["decoded"].get("lot") or "").strip(), (li["decoded"].get("roll_no") or "").strip(), ln["target"].get("unit") or ""
+    rolls = await _roll_sekedatangan(grn, task)
+    if nomor and not body.roll_lain:
+        await wajib_label_baru(li["supplier_id"], nomor, tertulis)      # label yang sudah tercatat tidak perlu ditanyakan
+        panjang, kg = _ukuran_label(li["decoded"], satuan)
+        jumlah = kg if norm_unit(satuan) == "kg" else panjang or 0
+        _tanya_roll_tadi(_perlu_ditanya(await _roll_tanpa_label(grn, task, satuan, li["decoded"], rolls), rolls, ln, jumlah, actor), satuan, actor)
     decoded = {**li["decoded"], "lot": tertulis or _lot_baris(ln, seq), "lot_tertulis": tertulis}
     res = await create_label_roll(task=task, decoded=decoded, sitem=li["sitem"], product=li["product"],
                                   po=li["po"], sup=li["sup"], supplier_id=li["supplier_id"],
                                   owner_entity_id=li["owner_entity_id"], actor=actor, manual=body.manual,
-                                  grn_fields={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": seq}, enforce_over_po=False)
+                                  grn_fields={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": seq, **_jejak_lain(rolls, body.roll_lain, actor)}, enforce_over_po=False)
     try:
         doc = await refresh_counted(grn, actor["name"])
     except HTTPException:
@@ -1098,15 +1250,13 @@ async def _catat_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, An
 
 
 async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
-    if body.expected_seq is None:
-        return await _catat_roll(grn_id, line_no, body, actor, ctx)
-    async with _kunci_roll(grn_id, line_no, body.expected_seq):
+    async with _kunci_roll(grn_id, line_no, body.expected_seq or 0):
         return await _catat_roll(grn_id, line_no, body, actor, ctx)
 
 
 async def _catat_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
     from services.inbound_complete_service import grade_or_400
-    from services.receiving_roll_service import create_counted_roll, undo_receiving_roll
+    from services.receiving_roll_service import create_counted_roll, konfirmasi_ukuran, ukuran_hitung, undo_receiving_roll
     grn = await load(grn_id, ctx)
     ln = _count_target(grn, line_no)
     _check_version(grn, body.expected_version)
@@ -1145,12 +1295,28 @@ async def _catat_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any
                                                                        "supplier_name": 1}) or {}
     from services.receiving_uom_service import barang_tugas
     product = await barang_tugas(task)
+    satuan, length_unit, rolls = task.get("unit") or "", (body.length_unit or "").strip() or task.get("unit") or "", await _roll_sekedatangan(grn, task)
+    if body.expected_seq is None and not body.roll_lain:      # nomornya tidak dipilih: bisa jadi roll ini tadi sudah dicatat dari labelnya
+        panjang, berat, jumlah = await ukuran_hitung(task, product, body.length, length_unit, body.weight_kg)
+        ada = await _roll_berlabel(grn, line_no, satuan, jumlah, berat, body.lot, actor, rolls)
+        if body.roll_tadi:
+            roll = next((r for r in ada if r["id"] == body.roll_tadi), None)
+            if not roll:
+                _tanya_roll_tadi(ada, satuan, actor, diukur=True)
+                raise HTTPException(status_code=409, detail="Roll itu sudah diukur atau sudah dibatalkan. Muat ulang, lalu ukur lagi bila perlu.")
+            kilo = (roll.get("unit") or "").lower() == "kg"      # berat atau panjang yang tercetak di label dan tidak diukur orangnya tetap dipakai
+            baru, _ = await konfirmasi_ukuran(
+                roll, task, actor, panjang=None if body.length <= 0 and roll.get("declared_length_label") and not kilo else panjang,
+                berat=berat if kilo or body.weight_kg else roll.get("declared_weight_label") or berat, grade=grade, lot=body.lot.strip(),
+                jejak={"ukur_dilekatkan": {"by_id": actor.get("id") or "", "by": actor["name"], "at": now_iso()}})
+            return {"roll": safe_doc(baru), "grn": await hitung_ulang(grn, actor["name"])}
+        _tanya_roll_tadi(_perlu_ditanya(ada, rolls, ln, jumlah, actor), satuan, actor, diukur=True)
     res = await create_counted_roll(
         task=task, product=product, owner_entity_id=po.get("entity_id") or task.get("entity_id"), actor=actor,
-        length=body.length, length_unit=(body.length_unit or "").strip() or task.get("unit") or "",
+        length=body.length, length_unit=length_unit,
         weight_kg=body.weight_kg, lot=body.lot.strip() or _lot_baris(ln, body.expected_seq), grade=grade,
         supplier_id=po.get("supplier_id", ""), supplier_name=po.get("supplier_name", ""),
-        extra={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": body.expected_seq})
+        extra={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": body.expected_seq, "lot_tertulis": body.lot.strip(), **_jejak_lain(rolls, body.roll_lain, actor)})
     try:
         doc = await refresh_counted(grn, actor["name"])
     except HTTPException:

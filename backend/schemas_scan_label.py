@@ -15,6 +15,7 @@ class ManualLabelIn(BaseModel):
     color_code: str = ""
     reason: str = "label_unreadable"      # label_unreadable | label_damaged | no_barcode | other
     reason_note: str = ""
+    tanpa_label: bool = False             # BM-1 — rollnya tidak berlabel: nomornya dibuatkan layar, yang diisi hasil ukur
 
 
 class ScanLabelIn(BaseModel):
