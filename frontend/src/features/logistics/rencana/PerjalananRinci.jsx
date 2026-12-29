@@ -24,6 +24,7 @@ import { cetakPdf } from "../../documents/cetakDokumen";
 import Obrolan from "../../kerja/Obrolan";
 import { TOPIK_JALAN, perBarang, ukuran } from "../../wms/alur/alurKirim";
 import LoadingCheckPanel from "../../wms/LoadingCheckPanel";
+import { CekBerjalan, Ditahan, TanpaTag } from "../../wms/muat/PenahanMuat";
 import DeliveryPhoto from "../DeliveryPhoto";
 import PickupHandoverPanel from "../PickupHandoverPanel";
 import { TandaKirim } from "../../orders/kiriman/PosisiPesanan";
@@ -49,7 +50,7 @@ function SuratSiap({ m, tahap, tanda, onGalat }) {
   return (
     <div className="grid gap-1.5 rounded-lg bg-kn-neutral-soft p-2.5 text-fs-13" data-testid={`rinci-surat-${m.urut}`}>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><b>{s.nomor}</b>{tanda && <StatusBadge tone="info" label={tanda} />}{s.cetakan > 1 && <span className="text-kn-text-2">cetakan ke-{s.cetakan}</span>}<StatusBadge tone={s.berlaku ? "success" : "neutral"} label={s.berlaku ? "Berlaku" : s.lama ? "Surat lama, sudah tercatat" : tahap === "surat_jalan" ? "Berlaku sesudah diterbitkan" : tahap === "serahkan" ? "Berlaku saat diserahkan" : "Berlaku saat berangkat"} /></p>
-      <p className="tabular-nums"><b>{s.roll} roll</b>{s.jumlah?.length ? `, ${ukuran(s.jumlah)}` : ""}{naik > 0 && !s.berlaku ? `. ${naik} dari ${rolls.length} roll sudah dicek naik truk` : ""}</p>
+      <p className="tabular-nums"><b>{s.roll} roll</b>{s.jumlah?.length ? `, ${ukuran(s.jumlah)}` : ""}{naik > 0 && tahap ? `. ${naik} dari ${rolls.length} roll sudah dicek naik truk` : ""}</p>
       {buka && <ul className="grid gap-0.5" data-testid={`rinci-roll-${m.urut}`}>{perBarang(rolls, new Set()).map((k) => <li key={k.pid}><span className="font-medium">{k.nama}:</span> {k.rolls.map((r) => `${r.roll_no} (${formatQty(r.panjang)} ${r.satuan})`).join(", ")}</li>)}</ul>}
       {!s.berlaku && rolls.some((r) => r.dimuat === false) && <p className="text-kn-warning-text">{rolls.filter((r) => r.dimuat === false).map((r) => r.roll_no).join(", ")} dipilih tetapi tidak naik truk.</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -60,7 +61,7 @@ function SuratSiap({ m, tahap, tanda, onGalat }) {
   );
 }
 
-function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, onKeluarkan, onUlang, onGalat, onResi, sibuk }) {
+function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, onKeluarkan, onUlang, onGalat, onResi, onBerubah, sibuk }) {
   const disusun = p.status === "disusun";
   const { ada, siap, tanda } = suratMuatan(m);
   const kurang = belumDimuat(m);
@@ -70,7 +71,7 @@ function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, 
         <span className="text-fs-14 font-medium text-kn-text">{m.urut}. {m.customer_name}</span>
         {!disusun && <StatusBadge domain="kiriman" status={m.keadaan || "batal"} />}
         <span className="ml-auto flex items-center gap-1">
-          {bolehCek && disusun && m.surat && !m.surat.lama && <Button kecil icon={ScanLine} testId={`rinci-cek-${m.urut}`} onClick={() => onCek(m)}>Cek muat</Button>}
+          {bolehCek && disusun && m.surat && !m.surat.lama && !m.cek && <Button kecil icon={ScanLine} testId={`rinci-cek-${m.urut}`} onClick={() => onCek(m)}>Cek muat</Button>}
           {canManage && disusun && !m.surat?.berlaku && p.muatan.length + (p.jemput || []).length > 1 && <Button kecil jenis="teks" disabled={sibuk} testId={`rinci-keluarkan-${m.urut}`} onClick={() => onKeluarkan(m)}>Keluarkan</Button>}
         </span>
       </div>
@@ -79,6 +80,8 @@ function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, 
       <TandaKirim selalu posisi={m.posisi} sebut="Pesanannya: " testId={`rinci-posisi-${m.urut}`} />
       {m.ada === false && <p className="text-fs-13 text-kn-warning-text">Kiriman ini sudah diubah sales. Keluarkan dari pengiriman ini.</p>}
       {m.tahan && <p className="notice-bar danger" data-testid={`rinci-tahan-${m.urut}`}><span><b>Ditahan.</b> {m.tahan.kalimat}</span></p>}
+      {disusun && bolehCek && <CekBerjalan cek={m.cek} onLanjut={() => onCek(m)} onBerubah={onBerubah} testId={`rinci-cek-berjalan-${m.urut}`} />}
+      {disusun && <TanpaTag isi={m.tanpa_tag} onBerubah={onBerubah} testId={`rinci-tanpa-tag-${m.urut}`} />}
       {m.hasil?.keadaan === "gagal" && <p className="text-fs-13 text-kn-danger-text" data-testid={`rinci-gagal-${m.urut}`}>{[`Gagal kirim: ${m.hasil.alasan || "tanpa alasan"}`, m.hasil.lanjutan].filter(Boolean).join(". ").replace(/\.\.$/, ".")}</p>}
       {!ada.length && !siap && <p className="text-fs-13 text-kn-text">{barangTeks(m.barang)}{disusun && <span className="block text-kn-warning-text">Rollnya belum dipilih. Tekan Ubah pengiriman sesudah barangnya tiba.</span>}</p>}
       {ada.map((s) => (
@@ -168,7 +171,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
       {p && (
         <div className="grid grid-cols-1 gap-4">
           {l.ditahan.length > 0 && <ul className="grid gap-2" data-testid="perjalanan-ditahan">{l.ditahan.map((x) => { const m = p.muatan.find((y) => y.id === x.muatan_id); return (
-            <li key={x.muatan_id} className="notice-bar danger flex-wrap"><span className="min-w-0 flex-1"><b>{x.order_number} ditahan.</b> {x.sebab}</span>{m && canManage && <Button kecil disabled={Boolean(l.sibuk)} onClick={() => l.keluarkan(m)} testId={`perjalanan-keluarkan-${m.urut}`}>Keluarkan dari pengiriman</Button>}</li>); })}</ul>}
+            <li key={x.muatan_id}><Ditahan x={x} m={m} l={l} bolehCek={bolehCek} bolehKeluar={canManage} onCek={setCek} onBerubah={muat} testId={`perjalanan-ditahan-${m?.urut || x.muatan_id}`} keluarTestId={`perjalanan-keluarkan-${m?.urut}`} /></li>); })}</ul>}
           {ekspedisi && p.status !== "batal" && <LangkahEkspedisi diserahkan={p.berangkat_pada} surat={suratKurir} testId="perjalanan-langkah" />}
           <p className="text-fs-13 text-kn-text" data-testid="perjalanan-gudang">{[p.gudang_asal && `Dimuat di ${p.gudang_asal}`, isiPengiriman(p), ekspedisi && penyerah && `Diserahkan ${penyerah}`].filter(Boolean).join(". ")}</p>
           {disusun && p.peringatan_gerbang && <p className="notice-bar warning" data-testid="perjalanan-peringatan-gerbang"><span>{p.peringatan_gerbang}</span></p>}
@@ -176,7 +179,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
           {ambil && disusun && <SerahDenganKode p={p} l={l} canUpdate={petugas} canManage={canManage} onSelesai={async (pesan) => { notifySuccess(pesan); await muat(); onChanged?.(); }} />}
           {ambil && disusun && l.sebab && <p className="text-fs-13 text-kn-warning-text" role="status" data-testid="perjalanan-sebab">{l.sebab}</p>}
           <ol className="grid grid-cols-1">
-            {p.muatan.map((m) => <KirimanBaris key={m.id} m={m} p={p} currentUser={currentUser} canManage={canManage} bolehCek={bolehCek} onCek={setCek} onBatal={batalSJ} onKeluarkan={l.keluarkan} onUlang={setUlang} onGalat={l.setGalat} onResi={async () => { await muat(); onChanged?.(); }} sibuk={Boolean(l.sibuk)} />)}
+            {p.muatan.map((m) => <KirimanBaris key={m.id} m={m} p={p} currentUser={currentUser} canManage={canManage} bolehCek={bolehCek} onCek={setCek} onBerubah={muat} onBatal={batalSJ} onKeluarkan={l.keluarkan} onUlang={setUlang} onGalat={l.setGalat} onResi={async () => { await muat(); onChanged?.(); }} sibuk={Boolean(l.sibuk)} />)}
           </ol>
           {ekspedisi && p.bisa_catat_ongkir && canManage && (
             <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-kn-neutral-soft px-3 py-2.5 text-fs-13" aria-label="Biaya kirim" data-testid="perjalanan-biaya">

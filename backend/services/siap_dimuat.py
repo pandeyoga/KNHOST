@@ -43,7 +43,7 @@ async def _kelompok(tugas: List[Dict[str, Any]], pesanan: Dict[str, Dict[str, An
         if tanpa:
             darurat.add(k)
     sudah = await _dimuat({t["order_id"] for t in tugas})
-    kolom = {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "length_remaining": 1, "unit": 1, "last_transfer": 1}
+    kolom = {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "length_remaining": 1, "unit": 1, "last_transfer": 1, "rfid_tag_id": 1}
     async for r in db.inventory_rolls.find({"id": {"$in": [i for i in milik if i not in sudah]}, "status": {"$in": EXPECTED_STATUSES}, "length_remaining": {"$gt": 0}}, kolom):
         k, t, asal = milik[r["id"]]
         out.setdefault(k, []).append({**r, "task_id": t["id"], "product_name": t.get("product_name", ""), "asal_id": asal or t["warehouse_id"],
@@ -128,6 +128,8 @@ async def _baris(kel: Dict[Kunci, List[Dict[str, Any]]], pesanan: Dict[str, Dict
     batal = await so_cancel_service.held_orders(oids)
     pt = await entity_names(o.get("entity_id") for o in pesanan.values())
     ditolak = await roll_ditolak_pesanan.tanda_banyak(r["id"] for rs in kel.values() for r in rs)
+    from services import loading_check_service as lcs
+    kosong = set(await lcs.tanpa_label([r for rs in kel.values() for r in rs]))
     rencana: Dict[tuple, Dict[str, Any]] = {}
     async for p in db.perjalanan_kirim.find({"status": "disusun", "muatan.order_id": {"$in": oids}}, {"_id": 0, "id": 1, "number": 1, "vehicle_plate": 1, "driver_name": 1, "courier_name": 1, "warehouse_id": 1, "muatan": 1}):
         for m in p["muatan"]:
@@ -144,6 +146,9 @@ async def _baris(kel: Dict[Kunci, List[Dict[str, Any]]], pesanan: Dict[str, Dict
         jumlah: Dict[str, float] = {}
         for x in rolls:
             jumlah[x.get("unit") or ""] = round(jumlah.get(x.get("unit") or "", 0.0) + float(x["length_remaining"]), 2)
+        izin = lcs.hasil_muat(o, k[0], k[2]) or {}      # sudah diizinkan sebelum ada truknya
+        izin = {x["roll_id"] for x in izin.get("manifest") or []} if izin.get("result") in lcs.LOLOS else set()
+        tanpa = [x for x in rolls if x.get("roll_no") in kosong and x["id"] not in izin]
         a, tahan = asal.get(k) or [], await _tahan(o, k, rolls, bayar.get(k[1]), k[1] in batal, ditolak)
         out.append({"warehouse_id": k[0], "kunci": f"{k[1]}:{k[2]}", "order_id": k[1], "rencana_id": k[2], "versi": r["versi"], "order_number": o.get("number", ""), "customer_id": o.get("customer_id", ""),
                     "customer_name": o.get("customer_name", ""), "entity_id": o.get("entity_id", ""), "entity_name": pt.get(o.get("entity_id"), ""), "kiriman_ke": semua.index(r) + 1 if len(semua) > 1 else 0,
@@ -151,7 +156,8 @@ async def _baris(kel: Dict[Kunci, List[Dict[str, Any]]], pesanan: Dict[str, Dict
                     "kurir": {**(r.get("kurir") or {}), "sebutan": rk.sebut_kurir(r), "ongkir": r.get("ongkir") or {}}, "asal": a, "lengkap": not _ditunggu(a), "ditunggu": _ditunggu(a),
                     "siap": {"roll": len(rolls), "jumlah": [{"qty": q, "unit": u} for u, q in jumlah.items()]},
                     "rolls": [{"roll_id": x["id"], "roll_no": x.get("roll_no") or "", "product_id": x["product_id"], "product_name": x["product_name"], "lot": x.get("lot") or "",
-                               "panjang": round(float(x["length_remaining"]), 2), "satuan": x.get("unit") or "", "asal": (jalur.get(x["asal_id"]) or {}).get("gudang", ""), "ditolak": ditolak.get(x["id"])} for x in rolls],
+                               "panjang": round(float(x["length_remaining"]), 2), "satuan": x.get("unit") or "", "asal": (jalur.get(x["asal_id"]) or {}).get("gudang", ""), "ditolak": ditolak.get(x["id"]), "bertag": x.get("roll_no") not in kosong} for x in rolls],
+                    "tanpa_tag": {"roll_ids": [x["id"] for x in tanpa], "kalimat": lcs.sebut_tanpa_tag([x.get("roll_no") or x["id"] for x in tanpa])} if tanpa else None,
                     "sejak": min((x["sejak"] for x in rolls if x["sejak"]), default=""), "boleh": tahan is None, "tahan": tahan, "direncanakan": rencana.get((k[1], k[2])), "surat_lama": None})
     return out
 

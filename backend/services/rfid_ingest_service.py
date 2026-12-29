@@ -299,7 +299,7 @@ async def list_passages(device_id: Optional[str], warehouse_id: Optional[str], l
     rows = await db.rfid_passages.find(q, {"_id": 0, "epcs": 0}).sort("last_at", -1).to_list(min(limit, 100))
     reads = {r["id"]: r for r in await db.rfid_reads.find(
         {"id": {"$in": [i for p in rows for i in p.get("read_ids") or []]}},
-        {"_id": 0, "id": 1, "roll_no": 1, "epc": 1, "result": 1, "code": 1, "reason": 1, "action": 1}).to_list(3000)}
+        {"_id": 0, "id": 1, "roll_no": 1, "epc": 1, "result": 1, "code": 1, "reason": 1, "action": 1, "movement": 1}).to_list(3000)}
     for p in rows:
         p["reads"] = [reads[i] for i in p.pop("read_ids", []) or [] if i in reads]
     return [safe_doc(p) for p in rows]

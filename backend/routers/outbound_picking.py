@@ -656,6 +656,11 @@ class DaftarMuatIn(BaseModel):
     cara: str = Field("pilih", pattern="^(pilih|pindai)$")
 
 
+class CekRollIn(BaseModel):
+    code: str = Field(..., min_length=1, max_length=120)
+    cara: str = Field("ketik", pattern="^(ketik|qr)$")
+
+
 @router.post("/outbound/so/{order_id}/loading-check/rolls")
 async def ubah_daftar_muat(order_id: str, payload: DaftarMuatIn, request: Request) -> Dict[str, Any]:
     """PP-03 — roll mana naik truk mana. Satu daftar per truk untuk komputer, HP, dan alat; dua petugas boleh mengisinya bersamaan."""
@@ -690,6 +695,15 @@ async def scan_loading_check(session_id: str, payload: Dict[str, Any], request: 
     await _gudang_muat(ctx, session_id=session_id)
     return await _rps.scan_session(session_id, list(payload.get("epcs") or []), _resolve_scope_ids(ctx, None),
                                    ["loading_check"], source, actor["name"])
+
+
+@router.post("/outbound/loading-check/{session_id}/scan-roll")
+async def scan_roll_loading_check(session_id: str, payload: CekRollIn, request: Request) -> Dict[str, Any]:
+    """Roll yang naik truk dicek dari nomornya, QR labelnya, atau kode tagnya. Yang bukan isi surat jalan ini ditolak beserta sebabnya."""
+    actor = await require_permission(request, "wms", "update")
+    ctx = await entity_ctx(request)
+    await _gudang_muat(ctx, session_id=session_id)
+    return await _lc.cek_roll(session_id, payload.code, _resolve_scope_ids(ctx, None), payload.cara, actor["name"])
 
 
 @router.post("/outbound/loading-check/{session_id}/cancel")

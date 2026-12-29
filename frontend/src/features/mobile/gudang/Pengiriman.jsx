@@ -9,6 +9,7 @@ import { can } from "../../../config/roles";
 import { formatDate, formatQty } from "../../../utils/formatters";
 import DeliveryDetailModal from "../../logistics/DeliveryDetailModal";
 import { KirimanDitahan, kurirnya, lamaDiam } from "../../logistics/SiapDimuat";
+import { TanpaTag } from "../../wms/muat/PenahanMuat";
 import { carrierText, statusLabelOf } from "../../logistics/logisticsApi";
 import { kunciMuatan } from "../../logistics/rencana/isianPengiriman";
 import EkspedisiMenunggu from "../../logistics/rencana/KirimanEkspedisi";
@@ -73,6 +74,7 @@ export default function Pengiriman({ user, muatan, selesaiMuatan }) {
                   <span className="kn-hp-title mb-2 block tabular-nums">{k.siap.roll} roll <span className="kn-hp-support font-normal">{ukuran(k.siap.jumlah)}</span></span>
                   <KelengkapanAsal hp di={t.gudang} asal={k.asal} ditunggu={k.lengkap ? "" : k.ditunggu} testId={`hp-asal-${k.order_id}`} />
                   <KirimanDitahan hp k={k} gudangId={t.warehouse_id} onBerubah={() => siap.muat({ quiet: true })} testId={`hp-tahan-${k.order_id}`} />
+                  {k.boleh && <TanpaTag hp isi={k.tanpa_tag} onBerubah={() => siap.muat({ quiet: true })} testId={`hp-tanpa-tag-${k.order_id}`} />}
                 </KartuKerja>))}
             </section>))}
         </Keadaan>)}

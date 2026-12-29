@@ -21,7 +21,7 @@ import { useZLapis } from "../../utils/lapisan";
 import { formatQty } from "../../utils/formatters";
 import { isSirenMuted, playSiren, setSirenMuted } from "../../utils/sirenAlarm";
 import GateLiveVerdict, { useGateStatus } from "./GateLiveVerdict";
-import GatePassageHistory from "./GatePassageHistory";
+import GatePassageHistory, { barisDokumen } from "./GatePassageHistory";
 import GateReviewQueue from "./GateReviewQueue";
 import RfidSecurityPanel from "./RfidSecurityPanel";
 import { fmtTime, NADA_HASIL, RfidHeader, useWarehouses } from "./rfidShared";
@@ -209,6 +209,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
                 { key: "result", header: "Hasil", mobile: "badge", render: (r) => <StatusBadge tone={NADA_HASIL[r.result] || "info"} label={HASIL[r.result] || "Info"} /> },
                 { key: "roll_no", header: "Roll", mobile: "title", render: (r) => <b>{r.roll_no || "Tag tidak dikenal"}</b> },
                 { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 260 },
+                { key: "dokumen", header: "Dokumen", wrap: true, mobileWrap: true, lebar: 190, render: (r) => barisDokumen(r.movement?.dokumen || r.movement?.number) },
                 { key: "device_name", header: "Gerbang" },
                 { key: "action", header: "Tindakan", wrap: true, mobileWrap: true, lebar: 260, render: (r) => (r.result === "red" && r.action ? <span className="text-kn-danger-text">{r.action}</span> : r.action || null) },
               ]} />

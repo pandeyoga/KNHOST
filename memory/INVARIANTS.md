@@ -745,3 +745,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   dan satu perakit kalimatnya (`rincian_potong`, untuk daftar lewat `tandai_potong`), dipakai Cutting, Meja Cutting, HP, C5, picking list, Surat Pengambilan, dan label. Selama belum dipotong dibaca dari
   pesanannya; begitu dipotong dibekukan di `wms_tasks.sample_potong`. Baris pesanannya dikenali `wms_tasks.sample_line`, jadi satu barang dengan dua jenis tidak tertukar. Uji:
   `tests_mem/test_SAMPLE_jenis_potong.py`, `frontend/src/features/__tests__/jenisSamplePotong.test.js`.
+- **INV-CEK-ROLL-01 — roll yang naik truk dihitung dari nomor yang diketik, QR labelnya, atau tagnya, dengan aturan yang sama di HP, komputer, dan alat RFID** (COBA-1, 29 Des 2026; menggantikan
+  K-B3b-02 untuk cek per roll, kode tag yang ditempel sekaligus tetap bukan bukti). Satu pintu: `loading_check_service.cek_roll` (alat: `rfid_print_service.scan_session`); caranya tersimpan per roll dan di
+  hasilnya (`cara`). Roll yang bukan isinya ditolak dengan sebab dan tidak dicatat. Ceknya bisa sampai Berangkat, juga sesudah surat jalan terbit di gudang bergerbang (`pastikan_naik`); hasil sesudah
+  terbit hanya menahan truknya, tidak mengubah yang dibaca gerbang. Yang menahan Berangkat (cek berjalan, roll tanpa tag) tertulis lebih dulu (`untuk_pengiriman`, `siap_dimuat`), kalimatnya sama dengan
+  penolakannya. Uji: `tests_mem/test_COBA1_cek_muat.py`, `frontend/src/features/__tests__/coba1CekMuat.test.js`.
