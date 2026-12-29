@@ -56,6 +56,13 @@ export function formatTotals(byUnit) {
   return parts.length ? parts.join(" · ") : "0";
 }
 
+/** Grade hasil hitungan petugas, yang diikuti selama tidak ada grade yang dipilih. */
+function KetGrade({ hitungan, pilih }) {
+  const isi = (hitungan || []).map((g) => `${g.rolls} roll ${g.grade === "BS" ? "BS" : `grade ${g.grade}`}`).join(", ");
+  if (!isi) return null;
+  return <p data-testid="qc-grade-hitungan" className="mt-1 text-fs-12 text-kn-text-2">Hitungan petugas: {isi}.{pilih ? ` Semua yang diterima menjadi ${pilih === "BS" ? "BS" : `grade ${pilih}`}.` : ""}</p>;
+}
+
 export default function QCInspection({ currentUser, selectedEntity, onOpenSpk }) {
   const { options: enumOptions } = useDomainEnums();
   // PP-17 — kosong: tiap roll tetap memakai grade yang dihitung saat barang datang; memilih grade berlaku untuk semua roll yang diterima.
@@ -248,7 +255,8 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
 
             {acceptNum > 0.01 && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Isian label="Grade barang yang diterima"><KNSelect data-testid="qc-accept-grade-select" className="field" value={acceptGrade} onValueChange={setAcceptGrade} options={gradeOptions} /></Isian>
+                <Isian label="Grade barang yang diterima"><KNSelect data-testid="qc-accept-grade-select" className="field" value={acceptGrade} onValueChange={setAcceptGrade} options={gradeOptions} />
+                  <KetGrade hitungan={active.grades} pilih={acceptGrade} /></Isian>
                 <Isian label="Cacat yang terlihat"><input data-testid="qc-defects-input" className="field" placeholder="Boleh kosong, pisahkan dengan koma" value={defects} onChange={(e) => setDefects(e.target.value)} /></Isian>
               </div>
             )}

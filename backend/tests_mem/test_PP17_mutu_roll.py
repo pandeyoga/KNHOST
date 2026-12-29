@@ -142,17 +142,78 @@ async def test_roll_di_bawah_kodenya_tidak_dibagikan_sendiri(klien, db, d):
     await db.products.update_one({"id": pid}, {"$set": {"grade": "A"}})
     bagus, turun = await rolls(db, pid)
     await db.inventory_rolls.update_one({"id": turun["id"]}, {"$set": {"grade": "B"}})
+    await rol.rebuild_balance(pid, d["wid"], KSC)
     assert {r["id"] for r in await rol.roll_layak(pid, KSC, "")} == {bagus["id"]}
-    assert [r["qty"] for r in await sf.tidak_dibagikan([pid], umum=True)] == [40], "layar menghitungnya sama dengan yang dibagikan"
+    assert (await sf.available_by_owner([pid], umum=True))[(pid, KSC)] == {"qty": 50, "rolls": 1}, "layar menghitungnya sama dengan yang dibagikan"
     assert await sf.tidak_dibagikan([pid]) == []
     assert {r["id"] for r in await rol.roll_layak(pid, KSC, "", "", "B")} == {turun["id"]}, "pengganti retur grade B tetap mendapatkannya"
     pilih = await rol.reserve_specific_rolls([{"roll_id": turun["id"], "take_qty": 0}], {"type": "sales_order", "id": uid("so")}, pid)
     assert pilih[0]["id"] == turun["id"], "sales yang memilih rollnya tahu mutunya"
 
 
+SEBUT = {"qty": 70, "rolls": 2, "grades": [{"grade": "B", "qty": 70, "rolls": 2}]}
+
+
+async def test_tersedia_satu_arti_di_semua_layar(klien, kepala_admin, db, d):
+    """A 50 + 40 dan B 45 + 25 di kode A. Bisa dipesan tanpa memilih roll = 90 di setiap layar; yang 70 disebut terpisah; di gudang tetap 160."""
+    from services.roll_service import rebuild_balance
+    pid = await barang(db, d, "Kain Satu Arti", rol=(50, 40, 45, 25))
+    await db.products.update_one({"id": pid}, {"$set": {"grade": "A"}})
+    await db.inventory_rolls.update_many({"product_id": pid, "length_remaining": {"$in": [45, 25]}}, {"$set": {"grade": "B"}})
+    await rebuild_balance(pid, d["wid"], KSC)
+    s, a, P = d["h_sales"], kepala_admin, {"product_id": pid}
+
+    async def ambil(h, jalur, **p):
+        r = await klien.get(f"/api{jalur}", headers=h, params=p)
+        assert r.status_code == 200, (jalur, r.text[:300])
+        return r.json()
+    kartu, = [x for x in await ambil(s, "/products", ids=pid) if x["id"] == pid]
+    kasir = (await ambil(s, "/pos/site-stock", city="Bandung", product_ids=pid))["stock"][pid]
+    rinci = await ambil(a, f"/stock/figures/{pid}")
+    papan, = await ambil(a, "/inventory/status-board", **P)
+    kantong, = await ambil(a, "/stock/buckets", **P)
+    saldo, = [x for x in await ambil(a, "/inventory/balances", **P) if x["product_id"] == pid]
+    pecah = await ambil(a, f"/products/{pid}/stock-breakdown")
+    pilih = await ambil(a, "/inventory/rolls/available", **P)
+    ringkas = (await ambil(a, "/sales/stock-summary", entity_id=KSC, **P))["rows"][0]
+    tersedia = {
+        "kartu katalog": kartu["available_qty"], "kartu kasir": kasir["own_qty"], "rincian": rinci["global"]["qty"], "gudang": rinci["by_site"][0]["available_qty"],
+        "sales": rinci["sales"]["tersedia"]["qty"], "papan": papan["total_available"], "Stok terinci": kantong["totals"]["available_qty"], "saldo": saldo["available_qty"],
+        "ATP": (await ambil(a, "/stock/atp", owner_entity_id=KSC, **P))["available"], "saldo barang": pecah["balances"][0]["available_qty"],
+        "per lot": sum(x["available_qty"] for x in pecah["ownership_matrix"]), "pemilih roll": pilih["available_total"], "ringkasan sales": ringkas["free"]}
+    assert {k: v for k, v in tersedia.items() if v != 90} == {}
+    assert SEBUT == rinci["global"]["pilih_roll"] == rinci["sales"]["pilih_roll"] == saldo["pilih_roll"] == pilih["pilih_roll"] == ringkas["pilih_roll"]
+    # sales tidak boleh melihat mutu: jumlahnya disebut, gradenya tidak, dan rollnya tetap diberi tanda
+    assert {"qty": 70, "rolls": 2} == kartu["stock_figures"]["global"]["pilih_roll"] == kasir["pilih_roll"]
+    r = (await ambil(s, "/inventory/rolls/available", **P))["items"]
+    assert sorted((x["length_remaining"], x["beda_mutu"]) for x in r) == [(25, True), (40, False), (45, True), (50, False)] and "grade_label" not in r[0]
+    assert papan["total_pilih_roll"] == kantong["totals"]["pilih_roll_qty"] == 70 and papan["total_hold"] == rinci["sales"]["tidak_bisa_dipesan"] == 0
+    assert papan["total_on_hand"] == saldo["on_hand_qty"] == rinci["on_hand"]["global"]["qty"] == rinci["sales"]["di_gudang"] == 160, "tetap dihitung di gudang"
+    # pemilih roll: mutunya terbaca sebelum dipilih; yang sama dengan kodenya tidak diberi label
+    assert sorted((x["length_remaining"], x["grade_label"]) for x in pilih["items"]) == [(25, "Grade B"), (40, ""), (45, "Grade B"), (50, "")]
+    # saran menggenapkan roll hanya dari yang 90
+    r = await klien.post("/api/sales-orders/preview-roll-reconcile", headers=s, json={"items": [{"product_id": pid, "quantity": 120, "unit": "meter"}], "entity_id": KSC})
+    assert r.status_code == 200 and "90" in r.text and "Grade B" not in r.text, r.text[:400]
+    turun = {x["id"] for x in await rolls(db, pid) if x["grade"] == "B"}
+    assert not any(i in r.text for i in turun)
+
+
+async def test_hanya_tersisa_mutu_di_bawah_kodenya(klien, kepala_admin, db, d):
+    """Tidak ditulis "Habis" atau "Tertahan": barangnya masih bisa dipesan dengan memilih rollnya."""
+    from services import roll_service as rol, stock_figures as sf
+    pid = await barang(db, d, "Kain Sisa B", rol=(45,))
+    await db.products.update_one({"id": pid}, {"$set": {"grade": "A"}})
+    await db.inventory_rolls.update_one({"product_id": pid}, {"$set": {"grade": "B"}})
+    await rol.rebuild_balance(pid, d["wid"], KSC)
+    papan, = (await klien.get("/api/inventory/status-board", headers=kepala_admin, params={"product_id": pid})).json()
+    assert (papan["total_available"], papan["state"], papan["stock_figures"]["global"]["state"]) == (0, "pilih_roll", "pilih_roll")
+    # bahan produksi dan makloon memakai mutu apa pun
+    assert (await sf.available_by_owner([pid], semua_mutu=True))[(pid, KSC)] == {"qty": 45, "rolls": 1}
+
+
 # ── PG-898: barang masuk manual ───────────────────────────────────────────────────────────────────────────────
-async def test_barang_masuk_manual_bs_berizin_dan_bernilai_turun(klien, kepala_admin, db, d):
-    from services import manual_receipt_service as bmm
+async def test_barang_masuk_manual_bs_bernilai_turun(klien, kepala_admin, db, d, akun, sesi):
+    """Petugas dan Admin Gudang tetap bisa mempostingnya; nilainya yang turun. Batas nilai untuk orang kedua (C03) menyusul."""
     pid, wh = await barang(db, d, "Kain Masuk BS", rol=()), await _gudang(db)
     nyala = lambda v: klien.put("/api/config/values", headers=kepala_admin, json={"items": [{   # noqa: E731
         "key": "inventory.mode_adaptasi", "value": v, "scope_type": "entity", "scope_id": KSC, "reason": "uji PP-17 barang masuk manual"}]})
@@ -162,10 +223,7 @@ async def test_barang_masuk_manual_bs_berizin_dan_bernilai_turun(klien, kepala_a
             "warehouse_id": wh["id"], "supplier_name": "CV Uji", "supplier_dn_number": "SJ-17", "note": "uji", "entity_id": KSC,
             "lines": [{"product_id": pid, "lot": "L17", "grade": "BS", "unit": "meter", "lengths": [20], "unit_cost": 16560}]})
         assert r.status_code == 200, r.text
-        with pytest.raises(HTTPException) as e:
-            await bmm.post(r.json()["id"], {"id": "usr_gudang_x", "name": "Gudang", "role": "tidak_berizin"})
-        assert e.value.status_code == 403
-        r = await klien.post(f"/api/inventory/manual-receipts/{r.json()['id']}/post", headers=kepala_admin)
+        r = await klien.post(f"/api/inventory/manual-receipts/{r.json()['id']}/post", headers=await sesi(await akun("warehouse_admin", entitas=(KSC,))))
         assert r.status_code == 200, r.text
         x, = await rolls(db, pid)
         assert (x["grade"], x["unit_cost"], (await db.bs_penurunan_nilai.find_one({"roll_id": x["id"]}))["selisih"]) == ("BS", 0, 331_200)
@@ -225,6 +283,30 @@ async def test_keputusan_qc_tidak_mengubah_grade_hitungan(klien, kepala_admin, d
     tugas, ids = await _tugas_qc(db, pid, "A", "B")                       # memilih grade tetap berlaku untuk semuanya
     r = await klien.post(f"/api/inbound/tasks/{tugas['id']}/qc-decision", headers=kepala_admin, json={"accept_qty": 60, "reject_qty": 0, "accept_grade": "B"})
     assert r.status_code == 200 and [(await _r(db, i))["grade"] for i in ids] == ["B", "B"], r.text
+
+
+@pytest.mark.parametrize("cara", ["grade_lain", "per_roll", "diganti_dulu"])
+async def test_roll_yang_dihitung_bs_diputus_yang_berwenang(db, klien, akun, sesi, cara):
+    """Kedatangan PO: yang dihitung BS tetap diputus pemegang izin barang BS, grade apa pun yang dipilih. Yang dihitung A tidak ikut tertahan."""
+    from services import bs_po
+    from tests_mem.test_BSK5_bs_po import _tugas_qc as tugas_po
+    tid, (r1, r2) = await tugas_po(db, [50, 30])
+    await db.inventory_rolls.update_one({"id": r2["id"]}, {"$set": {"grade": "BS"}})
+    gdg = await akun("warehouse")
+    isi = {"accept_qty": 80, "reject_qty": 0, "accept_grade": "A", "reason": "Ternyata bagus sesudah dibuka"}
+    if cara == "per_roll":
+        with pytest.raises(HTTPException) as e:
+            await bs_po.gerbang_qc(await db.wms_tasks.find_one({"id": tid}), accept_qty=80, accept_grade="", roll_grades={r2["id"]: "A"}, alasan=isi["reason"],
+                                   actor=gdg, rolls=[await _r(db, r1["id"]), await _r(db, r2["id"])])
+        assert e.value.status_code == 403
+    if cara == "diganti_dulu":
+        await gs.set_roll_grade(r2["id"], "A", source="qc_inspection", actor=gdg)
+    r = await klien.post(f"/api/inbound/tasks/{tid}/qc-decision", headers=await sesi(gdg), json=isi)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "BS_PO_PERLU_PERSETUJUAN", r.text
+    assert (await _r(db, r2["id"]))["roll_no"] in r.json()["detail"]["message"] and (await _r(db, r1["id"]))["roll_no"] not in r.json()["detail"]["message"]
+    assert (await _r(db, r2["id"]))["status"] == "quarantine"
+    r = await klien.post(f"/api/inbound/tasks/{tid}/qc-decision", headers=await sesi(await akun("manager")), json=isi)
+    assert r.status_code == 200 and (await _r(db, r2["id"]))["grade"] == "A", r.text
 
 
 def test_retur_dibalik_memulihkan_mutu_dengan_riwayat():

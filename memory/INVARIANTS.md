@@ -571,7 +571,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   terbaca hanya PT penugasan akunnya (petugas gudang: semua PT di gudangnya), dan PT pemilik adalah saringan (`components/SaringanPt.jsx`).
   Layar gudang tidak mengirim PT sendiri; unduhan memakai saringan yang sama; di luar menu itu semuanya tetap per PT. Bila bilah atas menunjuk
   satu gudang, saringan dan kolom Gudang hilang di semua layar itu (`components/SaringanGudang.jsx`, `hooks/useKolomMenuGudang.js`). Keadaan stok
-  ("Tersedia", "Stok rendah", "Untuk pesanan", "Tertahan", "Habis") dihitung sekali di `stock_figures.keadaan_stok`; "Habis" hanya bila fisiknya
+  ("Tersedia", "Stok rendah", "Pilih rollnya", "Untuk pesanan", "Tertahan", "Habis") dihitung sekali di `stock_figures.keadaan_stok`; "Habis" hanya bila fisiknya
   nol. Unduhan memuat semua PT hanya untuk daftar yang disebut di `lingkup_gudang.UNDUHAN_GUDANG`; daftar lain dan daftar baru tetap menurut
   PT orangnya, dan hak berkas latarnya dinilai dengan aturan yang sama saat diunduh. Pemeriksa:
   `scripts/guardrails/verify_menu_gudang.py`. Uji: `tests_mem/test_GUDANG1_menu_gudang.py`, `features/__tests__/gudang1MenuGudang.test.js`.
@@ -614,14 +614,15 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-OPNAME-ROLL-01 — opname membetulkan roll yang dihitung, satu kali** (PP-18, 29 Des 2026). Stok hanya berubah lewat opname per roll (A03): yang keluar adalah roll yang dinyatakan tidak ada,
   bukan yang dipilih sistem. Dua opname atas roll yang sama: yang kedua dihitung lagi (syarat panjang dan rak saat dipindai). Roll yang jumlahnya dipegang dokumen lain tidak diubah, salesnya
   dikabari (`opname_aturan.sebab_ukuran_tertahan`, `kabari_sales`); roll yang pergi sesudah dihitung dilewati, tidak menahan opnamenya. Jurnal dan mutasi selisih bertanggal hari dihitung
-  selama bulannya belum ditutup (`opname_aturan.tanggal_hitung`, C17). Hitungan yang diganti tinggal di `riwayat`, tidak hilang.
+  selama bulannya belum ditutup (`opname_aturan.tanggal_hitung`, C17), tidak lebih tua dari saat stok opname itu dicatat dan tidak di masa depan (`saat_dihitung`). Hitungan yang diganti tinggal di `riwayat`, tidak hilang.
   Uji: `tests_mem/test_PP18_opname_roll.py`; dua proses dan server mati di MongoDB asli: `scripts/uji_mati/opname.py roll|balap roll|dua|pindai`. Alamat per barang: `alamat_ditutup.py`.
 - **INV-MUTU-ROLL-01 — mutu roll hanya ditulis lewat pintu mutu** (PP-17, 29 Des 2026). `services/grade_service.py`: `set_roll_grade` untuk perubahan mutu saja; `tulisan` (kolom dan
   riwayatnya) lalu `tuntaskan` (pindah kode grade, nilai BS turun, kabar ke sales pemakainya) untuk pekerjaan yang sekaligus mengganti status rollnya: hasil perbaikan, keputusan QC, lepas
   karantina retur, potongan retur. Orang yang mengoreksi mutu (`KOREKSI`) ditolak bila rollnya dipegang dokumen lain; hasil pemeriksaan tetap diterima dan salesnya dikabari. Mutu yang dihitung
-  petugas saat barang datang atau hasil makloon tersimpan apa adanya. Roll yang mutunya di bawah grade kode barangnya tidak dibagikan sendiri ke pesanan (`bs_penjualan.di_bawah_kode`), dan layar
-  stok menghitungnya sama (`stock_figures.tidak_dibagikan`). Turun ke grade yang belum punya persen harga ditolak.
-  Penjaga: `scripts/guardrails/verify_mutu_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP17_mutu_roll.py`, `scripts/uji_mati/pemegang_roll.py mati perbaikan_mutu`.
+  petugas saat barang datang atau hasil makloon tersimpan apa adanya. Roll yang mutunya di bawah grade kode barangnya tidak dibagikan sendiri ke pesanan (`bs_penjualan.di_bawah_kode`).
+  "Tersedia" di semua layar = yang bisa dipesan tanpa memilih roll: roll itu dipisah satu kali di `stock_figures.segments` (`stok_pilih_roll.pisahkan`) dan disebut dengan satu kalimat
+  (`PilihRoll.jsx`); stok fisiknya tetap. Pembaca angka stok tidak menguranginya lagi. Turun ke grade yang belum punya persen harga ditolak.
+  Penjaga: `scripts/guardrails/verify_mutu_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP17_mutu_roll.py` (`test_tersedia_satu_arti_di_semua_layar`), `scripts/uji_mati/pemegang_roll.py mati perbaikan_mutu`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
   lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu

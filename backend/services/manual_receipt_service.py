@@ -501,13 +501,9 @@ async def _tandai_roll(roll: Dict[str, Any], doc: Dict[str, Any], isi: Dict[str,
 async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Posting BMM lewat mesin bersama `doc_posting_claim.jalankan` (klaim, periksa ganda, pengambilalihan, kompensasi
     terlindung); kerja roll di `_kerja_roll`, kompensasi di `_kompensasi`.
-    PP-17 (PG-898) — kain BS butuh izin yang sama dengan di Kedatangan (`bs.approve`), dan nilainya langsung turun seperti BS lainnya."""
+    PP-17 (PG-898) — nilai kain BS langsung turun seperti BS lainnya. Siapa yang boleh tidak berubah; batas nilai untuk orang kedua (C03) menyusul
+    untuk semua pintu BS sekaligus."""
     from services import bs_nilai
-    isi = await get(receipt_id)
-    if any(bs_nilai.adalah_bs(ln.get("grade")) for ln in isi.get("lines") or []):
-        from dependencies import denied, has_permission
-        if not await has_permission(actor or {}, "bs", "approve"):
-            raise denied([("bs", "approve")])
     doc = await dpc.jalankan(
         coll=COLL, doc_id=receipt_id, actor=actor, muat=get, periksa=_rencana, kerja=_kerja_roll,
         kompensasi=_kompensasi, petunjuk=petunjuk_posting, ambil=_ambil_alih, kode_gagal="BMM_GAGAL_DIPOSTING",

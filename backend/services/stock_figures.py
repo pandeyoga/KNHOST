@@ -21,6 +21,8 @@ DEFINISI (tabel lengkap: docs/audit/2026-11-09-wms-rfid/hasil/FIX-2-ANGKA-STOK.m
                            dulu (aturan lama `deduct_makloon`). Rumus Tersedia tidak berubah dan tidak dobel-kurang.
                            G5-B: barang yang sudah tiba untuk pesanan yang menunggu (`hak_roll`) dihitung "Dipesan"
                            (`janji_qty`), bukan "Tersedia": pesanan lain memang tidak bisa mengambilnya.
+                           PP-17: roll yang mutunya di bawah grade kode barangnya disebut terpisah (`pilih_roll`, `stok_pilih_roll`):
+                           Tersedia = yang bisa dipesan TANPA memilih roll. Barangnya tetap di Stok Fisik.
 * Roll tersedia          = jumlah roll yang masih punya panjang bebas (saldo `roll_count`; roll yang terkunci penuh
                            untuk makloon tidak terhitung — FIX-9).
 * LOKAL                  = Tersedia di cakupan kerja pengguna: PT aktif (mode gabungan: semua PT yang diizinkan) ∩
@@ -43,6 +45,8 @@ EPS = 0.001
 STATUS_GROUPS: List[Dict[str, Any]] = [
     {"key": "available", "label": "Tersedia", "buckets": ("available_qty",),
      "hint": "Roll siap jual dikurangi panjang dipesan potong, reservasi, dan cadangan makloon (K-04)."},
+    {"key": "pilih_roll", "label": "Di bawah grade kodenya", "buckets": (),
+     "hint": "Ada di gudang, tetapi mutunya di bawah grade kode barangnya. Tidak dibagikan sendiri ke pesanan: dipesan dengan memilih rollnya; kain BS lewat pesanan BS."},
     {"key": "makloon", "label": "Cadangan makloon", "buckets": (),
      "hint": "Bahan yang dicadangkan untuk order makloon — fisik ada, tidak boleh dijual."},
     {"key": "reserved", "label": "Dipesan", "buckets": ("reserved_qty",),
@@ -64,13 +68,13 @@ STATUS_GROUPS: List[Dict[str, Any]] = [
      "hint": "Sudah keluar gudang menuju pelanggan, belum diterima."},
 ]
 BUCKET_FIELDS = sorted({b for g in STATUS_GROUPS for b in g["buckets"]} | {"on_hand_qty"})
-PHYSICAL_GROUPS = ("available", "makloon", "reserved", "committed", "hold", "wip")
+PHYSICAL_GROUPS = ("available", "pilih_roll", "makloon", "reserved", "committed", "hold", "wip")
 
 DEFINITIONS: Dict[str, str] = {
     "available": STATUS_GROUPS[0]["hint"],
     "local": "Tersedia di cakupan kerja Anda: PT aktif × site kerja (POS: lokasi jualan; gudang: lokasi tugas).",
     "global": "Tersedia benar-benar total: semua PT dan semua gudang aktif (bukan data uji).",
-    "on_hand": "Stok Fisik = Tersedia + Cadangan makloon + Dipesan + Dialokasikan + Ditahan/QC + Dalam proses.",
+    "on_hand": "Stok Fisik = Tersedia + Di bawah grade kodenya + Cadangan makloon + Dipesan + Dialokasikan + Ditahan/QC + Dalam proses.",
     "incoming": "Akan datang: PO terbuka (sisa belum diterima, satuan dasar), transfer dalam perjalanan (ke gudang "
                 "tujuan), antar-PT dikonfirmasi, hasil makloon berjalan (termasuk SPK yang baru sebagian diterima; "
                 "ETA makloon tanpa tenggat = perkiraan dari lead time mitra/kontrak), retur disetujui belum diterima.",
@@ -177,8 +181,11 @@ async def segments(product_ids: Optional[Iterable[str]] = None, hak: Any = None)
         s["makloon_reserved_qty"] = round(locked, 4)
         s["reserved_qty"] = round(s["reserved_qty"] - locked, 4)
         segs.append(s)
+    from services import hak_roll, stok_pilih_roll
+    hak = hak or await hak_roll.hitung(ids or None)
     await _sisihkan_janji(segs, ids or None, hak)
     allocate_makloon(segs, await makloon_by_product_entity(ids or None))
+    await stok_pilih_roll.pisahkan(segs, ids or None, hak)
     return segs
 
 
@@ -200,12 +207,13 @@ async def _sisihkan_janji(segs: List[Dict[str, Any]], product_ids: Optional[List
 def _empty_totals() -> Dict[str, float]:
     t = {f: 0.0 for f in BUCKET_FIELDS}
     t.update(available_rolls=0, on_hand_rolls=0, makloon_reserved_qty=0.0, makloon_locked_qty=0.0,
-             balance_available_qty=0.0, janji_qty=0.0)
+             balance_available_qty=0.0, janji_qty=0.0, pilih_roll_qty=0.0)
     return t
 
 
 def sum_segments(segs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
-    t = _empty_totals()
+    from services import stok_pilih_roll
+    t, segs = _empty_totals(), list(segs)
     rc: Dict[str, int] = {}
     for s in segs:
         for f in BUCKET_FIELDS:
@@ -214,13 +222,14 @@ def sum_segments(segs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         t["makloon_locked_qty"] += s.get("makloon_locked_qty", 0.0)
         t["balance_available_qty"] += s.get("balance_available_qty", 0.0)
         t["janji_qty"] += s.get("janji_qty", 0.0)
+        t["pilih_roll_qty"] += s.get("pilih_roll_qty", 0.0)
         t["available_rolls"] += s.get("available_rolls", 0)
         t["on_hand_rolls"] += s.get("on_hand_rolls", 0)
         for k, v in (s.get("roll_counts") or {}).items():
             rc[k] = rc.get(k, 0) + int(v or 0)
     out = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in t.items()}
     out["available_qty"] = round(max(out["available_qty"], 0.0), 2)
-    out["roll_counts"] = rc
+    out["roll_counts"], out["pilih_roll"] = rc, stok_pilih_roll.jumlahkan(segs)
     return out
 
 
@@ -229,7 +238,9 @@ def status_rows(tot: Dict[str, Any]) -> List[Dict[str, Any]]:
     rc = tot.get("roll_counts") or {}
     rows = []
     for g in STATUS_GROUPS:
-        if g["key"] == "makloon":
+        if g["key"] == "pilih_roll":
+            qty, rolls = float(tot.get("pilih_roll_qty") or 0), sum(int(k) for _, k in (tot.get("pilih_roll") or {}).values())
+        elif g["key"] == "makloon":
             qty, rolls = float(tot.get("makloon_reserved_qty") or 0), None
         else:
             qty = sum(float(tot.get(b) or 0) for b in g["buckets"])
@@ -357,18 +368,24 @@ def stock_state(qty: float, low_qty: float) -> str:
 UNTUK_PESANAN = ("reserved_qty", "committed_qty", "picked_qty", "packed_qty")
 
 
-def keadaan_stok(tersedia: float, fisik: float, untuk_pesanan: float, low_qty: float) -> str:
+def keadaan_stok(tersedia: float, fisik: float, untuk_pesanan: float, low_qty: float, pilih_roll: float = 0.0) -> str:
     """Keadaan stok untuk orang gudang, di semua layar stok: `stock_state`, kecuali Tersedia 0 padahal barangnya ada. "habis" hanya bila
-    raknya memang kosong; barang yang ada tetapi seluruhnya milik pesanan = "dipesan", selebihnya "tertahan"."""
+    raknya memang kosong; yang masih bisa dipesan dengan memilih rollnya = "pilih_roll" (PP-17), yang seluruhnya milik pesanan = "dipesan",
+    selebihnya "tertahan"."""
     s = stock_state(tersedia, low_qty)
     if s != "habis" or float(fisik or 0) <= EPS:
         return s
+    if float(pilih_roll or 0) > EPS:
+        return "pilih_roll"
     return "dipesan" if float(untuk_pesanan or 0) >= float(fisik) - EPS else "tertahan"
 
 
 def _pair(tot: Dict[str, Any], low_qty: float) -> Dict[str, Any]:
-    qty = round(float(tot.get("available_qty") or 0), 2)
-    return {"rolls": int(tot.get("available_rolls") or 0), "qty": qty, "state": stock_state(qty, low_qty)}
+    from services.stok_pilih_roll import untuk_layar
+    qty, lain = round(float(tot.get("available_qty") or 0), 2), untuk_layar(tot.get("pilih_roll") or {})
+    s = stock_state(qty, low_qty)
+    return {"rolls": int(tot.get("available_rolls") or 0), "qty": qty, "state": "pilih_roll" if lain and s == "habis" else s,
+            **({"pilih_roll": lain} if lain else {})}
 
 
 async def figures_for(product_ids: List[str], scope: Dict[str, Any],
@@ -711,7 +728,7 @@ def _brief(t: Dict[str, Any]) -> Dict[str, Any]:
     def n(key):
         return sum(int(rc.get(b) or 0) for b in grp[key]["buckets"])
     return {"available_qty": t["available_qty"], "available_rolls": t["available_rolls"],
-            "makloon_reserved_qty": t["makloon_reserved_qty"], "reserved_qty": q("reserved"),
+            "makloon_reserved_qty": t["makloon_reserved_qty"], "pilih_roll_qty": t["pilih_roll_qty"], "reserved_qty": q("reserved"),
             "committed_qty": q("committed"), "hold_qty": q("hold"), "hold_rolls": n("hold"), "wip_qty": q("wip"),
             "subcon_qty": q("subcon"), "in_transit_qty": q("in_transit"), "on_hand_qty": t["on_hand_qty"],
             "on_hand_rolls": t["on_hand_rolls"]}
@@ -719,77 +736,50 @@ def _brief(t: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── Pembungkus untuk endpoint lama ──────────────────────────────────────────
 
-async def _mutu_di_bawah_kode(ids: List[str]) -> List[Dict[str, Any]]:
-    """PP-17 (PG-719) — saringan roll yang mutunya di bawah grade kode barangnya, aturan yang sama dengan `bs_penjualan.di_bawah_kode`."""
-    import domain_registry as dr
-    per: Dict[str, List[str]] = {}
-    async for p in db.products.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "grade": 1}):
-        per.setdefault(str(p.get("grade") or "").strip().upper(), []).append(p["id"])
-    out = []
-    for kode, barang in per.items():
-        rank = dr.grade_rank(kode)
-        turun = [g["value"] for g in dr.GRADES if rank is not None and int(g["rank"]) > rank]
-        if turun:
-            out.append({"product_id": {"$in": barang}, "grade": {"$in": turun}})
-    return out
-
-
-async def tidak_dibagikan(product_ids: Iterable[str], bs: bool = False, umum: bool = False) -> List[Dict[str, Any]]:
+async def tidak_dibagikan(product_ids: Iterable[str], bs: bool = False, umum: bool = False, semua_mutu: bool = False) -> List[Dict[str, Any]]:
     """P2-B — kain yang terhitung Tersedia tetapi tidak dibagikan ke pesanan (saringan yang sama dengan `roll_service.roll_mentah`): roll
-    yang tertulis di draf perbaikan; `bs` = juga roll BS dan (PP-17) roll yang mutunya di bawah kode barangnya, yang tidak
-    masuk pesanan reguler (BSK R8, `bs_penjualan.saring_alokasi`).
+    yang tertulis di draf perbaikan; `bs` = juga roll BS di barang berkode BS, yang tidak masuk pesanan reguler (BSK R8, `bs_penjualan.saring_alokasi`).
+    Roll yang mutunya di bawah kode barangnya tidak ada di sini: sudah di luar Tersedia sejak `segments` (PP-17, `stok_pilih_roll`).
     `umum` (T-43) = semua yang tidak akan dibagikan ke pesanan baru dari toko mana pun: BS, karung, di gudang retur, disisihkan untuk
     pesanan atau toko tertentu, dan yang ditahan. Hasilnya sama dengan `alokasi_pesanan.stok_layak` (angka sales di `stok_sales`), tetapi untuk
     semua barang sekaligus.
     → satu baris per roll: product_id, owner_entity_id, warehouse_id, qty (satuan dasar, panjang bebas), draf (nomornya atau "").
     Setiap layar yang menjawab "cukup atau tidak" untuk pesanan menguranginya, supaya jawabannya sama dengan saat disimpan."""
     from services.bs_nilai import GRADE_BS
+    from services import stok_pilih_roll as spr
     from services.repair_order_service import draf_barang
-    from services.roll_service import to_base_qty
     ids = sorted({p for p in product_ids or [] if p})
     draf = await draf_barang(ids) if ids else {}
     if not ids or not (draf or bs or umum):
         return []
-    pilih = [{"id": {"$in": list(draf)}}, *([{"grade": GRADE_BS}, *await _mutu_di_bawah_kode(ids)] if bs or umum else [])]
+    pilih = [{"id": {"$in": list(draf)}}, *([{"grade": GRADE_BS}] if bs or umum else [])]
     if umum:
         from services.bs_penjualan import BENTUK_KARUNG
         from services.roll_state import ADA_TAHANAN
         retur = await db.warehouses.distinct("id", {"roles": "return"})
         pilih += [{"bentuk": BENTUK_KARUNG}, {"warehouse_id": {"$in": retur}}, *ADA_TAHANAN,
                   {"earmarked_for.type": {"$in": ["order", "customer"]}, "earmarked_for.id": {"$nin": [None, ""]}}]
-    rolls = await db.inventory_rolls.find(
-        {"product_id": {"$in": ids}, "status": "available", "$or": pilih},
-        {"_id": 0, "id": 1, "product_id": 1, "owner_entity_id": 1, "warehouse_id": 1, "unit": 1, "length_remaining": 1,
-         "length_reserved": 1, "active_movement": 1}).to_list(None)
+    rolls = await db.inventory_rolls.find({"product_id": {"$in": ids}, "status": "available", "$or": pilih}, spr._KOLOM).to_list(None)
     if not rolls:
         return []
     dihitung = await counted_warehouse_ids()
-    produk = {p["id"]: p async for p in db.products.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "base_unit": 1, "sku": 1, "uom_conversion": 1,
-                                                                               "kg_per_meter": 1, "gsm": 1, "width_cm": 1})}
+    produk = {p["id"]: p async for p in db.products.find({"id": {"$in": ids}}, spr._SATUAN)}
     out = []
     for r in rolls:
-        if r.get("warehouse_id") not in dihitung or (r.get("active_movement") or {}).get("id"):
+        if not semua_mutu and spr.terpisah((produk.get(r["product_id"]) or {}).get("grade"), r.get("grade")):
             continue
-        bebas = float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0)
-        if bebas <= EPS:
-            continue
-        prod = produk.get(r["product_id"]) or {}
-        dasar = (prod.get("base_unit") or "meter").lower()
-        if (r.get("unit") or dasar).lower() != dasar:
-            try:
-                bebas = await to_base_qty(prod, bebas, r.get("unit"))
-            except Exception:  # noqa: BLE001 — hanya angka; satuan tak terkonversi juga dilewati saldo
-                continue
-        out.append({"product_id": r["product_id"], "owner_entity_id": r.get("owner_entity_id") or DEFAULT_ENTITY_ID,
-                    "warehouse_id": r["warehouse_id"], "qty": round(float(bebas), 4), "draf": draf.get(r["id"], "")})
+        bebas = await spr.panjang_bebas(r, produk, dihitung)
+        if bebas > EPS:
+            out.append({"product_id": r["product_id"], "owner_entity_id": r.get("owner_entity_id") or DEFAULT_ENTITY_ID,
+                        "warehouse_id": r["warehouse_id"], "qty": bebas, "draf": draf.get(r["id"], "")})
     return out
 
 
 async def available_by_owner(product_ids: Optional[Iterable[str]] = None, warehouse_ids: Optional[Iterable[str]] = None,
-                             untuk_pesanan: bool = False, umum: bool = False) -> Dict[tuple, Dict[str, float]]:
+                             untuk_pesanan: bool = False, umum: bool = False, semua_mutu: bool = False) -> Dict[tuple, Dict[str, float]]:
     """{(product_id, owner_entity_id): {"qty", "rolls"}} Tersedia (definisi tunggal), opsional disaring gudang.
     `untuk_pesanan` = yang benar-benar bisa dibagikan ke pesanan (tanpa roll di draf perbaikan, `tidak_dibagikan`). `umum` = yang bisa dipesan
-    toko mana pun: angka yang sama dengan `stok_sales`."""
+    toko mana pun: angka yang sama dengan `stok_sales`. `semua_mutu` = juga yang mutunya di bawah kode barangnya: bahan produksi dan makloon."""
     segs = await segments(product_ids)
     whs = set(warehouse_ids) if warehouse_ids is not None else None
     out: Dict[tuple, Dict[str, float]] = {}
@@ -798,9 +788,9 @@ async def available_by_owner(product_ids: Optional[Iterable[str]] = None, wareho
             continue
         k = (s["product_id"], s["owner_entity_id"])
         o = out.setdefault(k, {"qty": 0.0, "rolls": 0})
-        o["qty"] = round(o["qty"] + max(s["available_qty"], 0.0), 4)
-        o["rolls"] += s["available_rolls"]
-    for r in await tidak_dibagikan({p for p, _ in out}, umum=umum) if untuk_pesanan or umum else []:
+        o["qty"] = round(o["qty"] + max(s["available_qty"], 0.0) + (s["pilih_roll_qty"] if semua_mutu else 0.0), 4)
+        o["rolls"] += s["available_rolls"] + (sum(int(k) for _, k in s["pilih_roll"].values()) if semua_mutu else 0)
+    for r in await tidak_dibagikan({p for p, _ in out}, umum=umum, semua_mutu=semua_mutu) if untuk_pesanan or umum else []:
         o = out.get((r["product_id"], r["owner_entity_id"]))
         if o and (whs is None or r["warehouse_id"] in whs):
             o["qty"], o["rolls"] = round(max(o["qty"] - r["qty"], 0.0), 4), max(o["rolls"] - 1, 0)
@@ -830,6 +820,7 @@ def segment_index(segs: List[Dict[str, Any]]) -> Dict[tuple, Dict[str, Any]]:
 def adjust_balance_row(b: Dict[str, Any], idx: Dict[tuple, Dict[str, Any]]) -> Dict[str, Any]:
     """Baris saldo mentah → `available_qty` menurut definisi tunggal (cadangan makloon dikurangi). Baris di gudang
     yang tidak dihitung (non-aktif / uji / yatim) diberi `counted=false` dan Tersedia 0."""
+    from services.stok_pilih_roll import untuk_layar
     k = (b.get("product_id"), b.get("warehouse_id"), b.get("owner_entity_id") or DEFAULT_ENTITY_ID)
     s = idx.get(k)
     b["balance_available_qty"] = round(float(b.get("available_qty") or 0), 2)
@@ -845,5 +836,10 @@ def adjust_balance_row(b: Dict[str, Any], idx: Dict[tuple, Dict[str, Any]]) -> D
     if b["janji_qty"] > 0:
         b["roll_count"] = int(s["available_rolls"])
     b["reserved_qty"] = round(s.get("reserved_qty", 0.0), 2)   # FIX-9 — kunci makloon pindah ke "Cadangan makloon"
-    b["available_qty"] = round(max(s["available_qty"], 0.0), 2)
+    b["available_qty"], b["pilih_roll_qty"] = round(max(s["available_qty"], 0.0), 2), round(s["pilih_roll_qty"], 2)
+    b["pilih_roll"] = untuk_layar(s["pilih_roll"])
+    if s["pilih_roll_qty"] > 0:
+        b["roll_count"] = int(s["available_rolls"])
+        if b.get("atp_qty") is not None:
+            b["atp_qty"] = round(float(b["atp_qty"]) - s["pilih_roll_qty"], 2)
     return b

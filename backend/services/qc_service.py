@@ -40,14 +40,19 @@ async def quarantine_qty_for_task(task_id: str) -> float:
 
 async def quarantine_breakdown(task_id: str, task_unit: str = "") -> Dict[str, Any]:
     """FE-10 — qty karantina per SATUAN SUMBER roll (yard/kg). Tidak ada konversi: kg dan yard tidak
-    pernah dijumlahkan. `unit` = satuan tunggal tugas; kosong bila roll karantina bersatuan campuran."""
+    pernah dijumlahkan. `unit` = satuan tunggal tugas; kosong bila roll karantina bersatuan campuran.
+    `grades` (PP-17) = [{grade, rolls}] hasil hitungan petugas, yang diikuti bila keputusan QC tidak memilih grade."""
     by_unit: Dict[str, float] = {}
+    grades: Dict[str, int] = {}
     for r in await get_quarantine_rolls(task_id):
+        g = r.get("grade") or "A"
+        grades[g] = grades.get(g, 0) + 1
         u = (r.get("unit") or task_unit or "").strip()
         by_unit[u] = round(by_unit.get(u, 0.0) + float(r.get("length_remaining", 0) or 0), 2)
     units = [u for u in by_unit if u]
     single = units[0] if len(by_unit) == 1 and units else ""
-    return {"by_unit": by_unit, "unit": single or ("" if by_unit else task_unit), "mixed": len(by_unit) > 1}
+    return {"by_unit": by_unit, "unit": single or ("" if by_unit else task_unit), "mixed": len(by_unit) > 1,
+            "grades": [{"grade": g, "rolls": n} for g, n in sorted(grades.items())]}
 
 
 async def _consume_quarantine(
@@ -417,14 +422,16 @@ async def process_qc_decision(
     # BSK-T5 (spec §7.3) — tugas ber-PO yang menerima grade BS (grade terima / per roll): bawaan diklaim ke pemasok;
     # terima sebagai BS butuh `bs.approve` + alasan (403 `BS_PO_PERLU_PERSETUJUAN` / 400), sebelum tulisan apa pun.
     from services import bs_po
+    diterima = []
     mutu_terima, sisa = {}, accept_qty      # PP-17 — grade akhir roll yang diterima, urutannya sama dengan `_consume_quarantine`
     for r in qrolls:
         if sisa <= 0.01:
             break
         mutu_terima[r["id"]] = (roll_grades or {}).get(r["id"]) or accept_grade or r.get("grade") or "A"
+        diterima.append(r)
         sisa -= float(r.get("length_remaining") or 0)
     bs_po_terima = await bs_po.gerbang_qc(task, accept_qty=accept_qty, accept_grade=accept_grade,
-                                          roll_grades=mutu_terima, alasan=reason, actor=actor)
+                                          roll_grades=mutu_terima, alasan=reason, actor=actor, rolls=diterima)
     # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll karantina dikonsumsi/retur/balance. G7-T (KB-12) — kunci
     # menyimpan seluruh keputusannya supaya yang mati di tengah diteruskan, bukan diulang dari nol.
     lk = await _saga.claim("wms_tasks", task_id, "qc_decision", actor=actor.get("name", ""),

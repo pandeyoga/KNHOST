@@ -302,7 +302,8 @@ async def inventory_status_board(
         for r in rows:
             r["stock_figures"] = figs.get(r["product_id"])
             r["stock_scope_label"] = cakupan["label"]
-            r["state"] = _sf.keadaan_stok(r["total_available"], r["total_on_hand"], (r.get("total_reserved") or 0) + (r.get("total_committed") or 0), low)
+            r["state"] = _sf.keadaan_stok(r["total_available"], r["total_on_hand"], (r.get("total_reserved") or 0) + (r.get("total_committed") or 0), low,
+                                         r.get("total_pilih_roll") or 0)
         return rows
 
     # G5-D — barang yang tampil = barang yang tampil di katalog pelaku ({} = tanpa batas: admin, gudang, MD).
@@ -397,7 +398,8 @@ async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
         owner = b.get("owner_entity_id", DEFAULT_ENTITY_ID)
         b["owner_entity_id"] = owner
         b["owner_entity_name"] = entities.get(owner, {}).get("short_name") or entities.get(owner, {}).get("legal_name", owner)
-        b["state"] = _sf.keadaan_stok(b.get("available_qty"), b.get("on_hand_qty"), sum(float(b.get(k) or 0) for k in _sf.UNTUK_PESANAN), _low)
+        b["state"] = _sf.keadaan_stok(b.get("available_qty"), b.get("on_hand_qty"), sum(float(b.get(k) or 0) for k in _sf.UNTUK_PESANAN), _low,
+                                      b.get("pilih_roll_qty") or 0)
         result.append({k: b[k] for k in _SALDO_WAJIB if k in b} | {k: b[k] for k in _SALDO_BILA_ADA if b.get(k)} if ringkas else b)
     return _JSON(result, headers={"X-Total-Count": str(total),
                                   "X-Truncated": "1" if total > len(result) else "0"})

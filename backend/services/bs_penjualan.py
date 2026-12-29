@@ -303,15 +303,10 @@ def periksa_harga(raw_items: List[Dict[str, Any]], products: Dict[str, Dict[str,
 async def di_bawah_kode(rolls: List[Dict[str, Any]]) -> set:
     """PP-17 (PG-719) — id roll yang mutunya di bawah grade kode barangnya: kode grade itu belum ada, jadi rollnya masih di kode lama. Tidak dibagikan
     sendiri ke pesanan (tokonya memesan dan membayar mutu di kodenya); sales yang tahu mutunya tetap bisa memilih rollnya."""
-    import domain_registry as dr
+    from services.stok_pilih_roll import terpisah
     produk = {p["id"]: p async for p in db.products.find({"id": {"$in": sorted({r["product_id"] for r in rolls if r.get("product_id")})}},
                                                          {"_id": 0, "id": 1, "grade": 1})} if rolls else {}
-    out = set()
-    for r in rolls:
-        kode, mutu = dr.grade_rank((produk.get(r.get("product_id")) or {}).get("grade")), dr.grade_rank(r.get("grade"))
-        if kode is not None and mutu is not None and mutu > kode:
-            out.add(r["id"])
-    return out
+    return {r["id"] for r in rolls if terpisah((produk.get(r.get("product_id")) or {}).get("grade"), r.get("grade"))}
 
 
 async def saring_alokasi(rolls: List[Dict[str, Any]], required_grade: str = "", order_id: str = "",

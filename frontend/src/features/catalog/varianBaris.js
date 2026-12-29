@@ -59,6 +59,7 @@ export function susunBaris(induk, ringkasan) {
     return {
       id: v.id, v, anggota, nama: namaVarian(v), kode: kodeRingkas(induk, v, banyakMutu), mutu: v.grade || "", pemasok: sebutanPemasok(induk, v),
       termuat: !!stok, roll: stok?.global.rolls || 0, jumlah: stok?.global.qty || 0, rollSendiri: sendiri.roll, jumlahSendiri: sendiri.jumlah,
+      pilihRoll: stok?.global.pilih_roll || null,   // PP-17 — di luar `jumlah`
       rollKota: stok?.local.rolls || 0, jumlahKota: stok?.local.qty || 0,
       harga: v.price, tanpaHarga: !Number(v.price) && !samar(v.price), foto: anggota.reduce((n, a) => n + fotoVarian(a).length, 0), hex: hexBarang(v),
       kelompok: v.kelompok_jual || "", nonaktif: v.status === "inactive",
@@ -77,10 +78,10 @@ export function sumbuTambahan(induk, baris) {
 export function pilihanKeadaan(baris, pt = "") {
   return [
     ["", "Semua varian", () => true],
-    ["ada", "Ada stok", (b) => b.jumlah > 0],
+    ["ada", "Ada stok", (b) => b.jumlah > 0 || !!b.pilihRoll],
     pt && ["sendiri", `Ada di ${pt}`, (b) => b.jumlahSendiri > 0],
     pt && ["lain", "Hanya di PT lain", (b) => b.jumlah > 0 && !(b.jumlahSendiri > 0)],
-    ["habis", "Stok habis", (b) => !(b.jumlah > 0)],
+    ["habis", "Stok habis", (b) => !(b.jumlah > 0) && !b.pilihRoll],
     ["foto", "Tanpa foto", (b) => !b.foto],
     ["harga", "Harga belum diisi", (b) => b.tanpaHarga],
     baris.some((b) => b.nonaktif) && ["nonaktif", "Nonaktif", (b) => b.nonaktif],
