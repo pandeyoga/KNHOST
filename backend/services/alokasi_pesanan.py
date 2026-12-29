@@ -182,6 +182,20 @@ async def layak(ctx: KonteksPesanan, product_id: str, rolls: List[Dict[str, Any]
         product_id, ctx.entity_id, ctx.order_id, ctx.customer_id, ctx.grade_wajib.get(product_id, ""), baris_bs, ctx.mutu_minimum)
 
 
+async def layak_pt_lain(order_id: str, product_id: str, pt_asal: str, rolls: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], float]:
+    """Roll PT `pt_asal` yang dipilih sistem untuk pesanan ini (transfer antar-PT yang hanya menyebut jumlah): saringan yang sama dengan pencadangan
+    otomatis. Kotanya tidak diperiksa, rollnya berpindah pemilik di tempat. → (yang layak, panjang yang mutunya di bawah batas toko)."""
+    from services.bs_penjualan import baris_bs
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) if order_id else None
+    if not order:
+        return rolls, 0.0
+    ctx = await dari_pesanan(order)
+    item = next((i for i in order.get("items") or [] if i.get("product_id") == product_id), {})
+    boleh = await roll_service.saring_layak(rolls, product_id, pt_asal, ctx.order_id, ctx.customer_id, ctx.grade_wajib.get(product_id, ""),
+                                            baris_bs(order, item), ctx.mutu_minimum)
+    return boleh, round(sum(roll_service.free_length(r) for r in rolls if _alasan_mutu(ctx, product_id, r.get("grade"))), 2)
+
+
 async def syarat_barang(order: Dict[str, Any], product_id: str, lokasi: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """{"kota": tempat ambil ("" = dikirim, semua kota), "grade": grade wajib} satu barang, dari pesanan tersimpan. Versi ringan
     `dari_pesanan` untuk menghitung banyak pesanan sekaligus; `lokasi` = {id lokasi: kotanya} yang sudah dibaca."""

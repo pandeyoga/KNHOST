@@ -122,6 +122,7 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
             value={v.ic[o.entity_id]} max={o.price_ready === false ? 0 : Math.min(o.usable_available ?? o.available, room(v.ic[o.entity_id] || 0))}
             hint={`Bisa diambil ${formatQty(o.usable_available ?? o.available)} (gudang bersama)${o.needs_move > 0 ? ` · ${formatQty(o.needs_move)} di gudang khusus ${o.entity_name}, pindahkan dulu lewat Transfer Gudang` : ""}${proposed.has(o.entity_id) ? " · diusulkan sales (roll pilihan)" : ""}${((v.icRolls || {})[o.entity_id] || []).length ? " · roll pilihan dikirim utuh, kelebihannya jadi stok PT ini" : ""}`}
             onChange={(q) => onChange({ ...v, ic: { ...v.ic, [o.entity_id]: q } })} />
+          {Number(o.mutu_tahan_qty) > 0 && <p data-testid={`fulfill-ic-mutu-${pid}-${o.entity_id}`} className="mb-1 text-fs-12 text-kn-warning-text">{kalimatBatasMutu(o.mutu_tahan_qty, line.unit)}</p>}
           <PriceState line={line} o={o} canSet={canSetPrice} onPrice={(kind, ent) => onPrice?.(kind, line, ent)}
             requested={!!requested[`${pid}-${o.entity_id}`]} />
           {o.price_ready !== false && (

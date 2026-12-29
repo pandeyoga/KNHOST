@@ -128,6 +128,21 @@ def _planned(order: Dict[str, Any]) -> Dict[str, float]:
     return out
 
 
+async def _tanpa_di_bawah_batas(ctx: Any, product_id: str, o: Dict[str, Any], buyer: str) -> None:
+    """LN-012 — stok PT lain yang mutunya di bawah batas toko tidak ditawarkan: transfernya tidak akan mengambilnya (`alokasi_pesanan.layak_pt_lain`)."""
+    from services import roll_service, warehouse_scope_service as whs
+    o["mutu_tahan_qty"] = 0.0
+    if not ctx.mutu_minimum or ctx.grade_wajib.get(product_id):
+        return
+    khusus = set(await db.warehouses.distinct("id")) - set(await db.warehouses.distinct("id", whs.usable_query(buyer)))
+    isi = (product_id, o["entity_id"], ctx.order_id, ctx.customer_id, ctx.mutu_minimum)
+    o["mutu_tahan_qty"] = await roll_service.mutu_tertahan(*isi)
+    o["available"] = round(max(o["available"] - o["mutu_tahan_qty"], 0.0), 2)
+    o["usable_available"] = round(min(o["available"], max(o["usable_available"] - await roll_service.mutu_tertahan(*isi, khusus), 0.0)), 2)
+    from services.stok_pilih_roll import alasan_batas
+    o["rolls"] = [r for r in o["rolls"] if not alasan_batas(ctx.mutu_minimum, r.get("grade"))]
+
+
 async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
     from services.internal_request_service import availability
     kurang = await fds.shortages(order)
@@ -153,6 +168,7 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
             # P10.6 — yang bisa diambil sekarang = stok di gudang yang boleh dipakai pembeli (agregat, bukan daftar roll
             # yang dibatasi 200 baris).
             o["usable_available"] = round(min(o["available"], usable_all.get((o["entity_id"], pid), 0.0)), 2)
+            await _tanpa_di_bawah_batas(ctx, pid, o, buyer)
             o["needs_move"] = round(max(o["available"] - o["usable_available"], 0.0), 2)
         lines.append({
             "product_id": pid, "product_name": b.get("product_name"), "sku": b.get("sku"),

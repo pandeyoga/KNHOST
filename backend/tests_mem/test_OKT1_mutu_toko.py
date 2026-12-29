@@ -168,3 +168,57 @@ async def test_dua_toko_bersamaan_tetap_menurut_batasnya(klien, db, d, toko):
     assert "B" not in await dipegang(db, a.json()["id"])
     semua = await dipegang(db, a.json()["id"]) + await dipegang(db, b.json()["id"])
     assert len(semua) <= 4 and await db.inventory_rolls.count_documents({"product_id": pid}) == 4
+
+
+async def _antar_pt(db, d, pid: str, jumlah: float, oid: str) -> str:
+    """Transaksi antar-PT yang sudah disepakati untuk pesanan itu, diisi jumlahnya saja. → id dokumen penjualnya."""
+    pair, iid = pk.uid("pair"), pk.uid("ict")
+    dasar = {"pair_id": pair, "status": "confirmed", "seller_entity_id": pk.KANDA, "buyer_entity_id": KSC, "source_order_id": oid, "tax_rate": 0, "tax_apply": False,
+             "subtotal": 1000000.0, "tax_amount": 0, "grand_total": 1000000.0,
+             "items": [{"product_id": pid, "product_name": "Antar PT", "quantity": jumlah, "unit": "meter", "unit_price": 20000, "line_subtotal": 1000000.0}]}
+    await db.interco_transactions.insert_many([{**dasar, "id": iid, "role": "seller", "number": pk.uid("IC")}, {**dasar, "id": pk.uid("ict"), "role": "buyer", "number": pk.uid("IC")}])
+    return iid
+
+
+async def _kain_kanda(db, d, nama: str, mutu: str) -> str:
+    from services.roll_service import rebuild_balance
+    pid = await kain(db, d, nama, mutu)
+    await db.inventory_rolls.update_many({"product_id": pid}, {"$set": {"owner_entity_id": pk.KANDA}})
+    await rebuild_balance(pid, d["wid"], pk.KANDA)
+    return pid
+
+
+@pytest.fixture
+async def gudang_bersama(db, d):
+    await db.warehouses.update_one({"id": d["wid"]}, {"$set": {"sharing_mode": "shared"}})
+    yield
+
+
+async def test_transfer_pt_lain_menurut_jumlah_memakai_batas_toko(klien, db, d, toko, gudang_bersama):
+    from services import interco_service as ic
+    pid = await _kain_kanda(db, d, "Antar PT BAB", "BAB")
+    oid = (await buat(klien, d, toko, pid, 50)).json()["id"]
+    t = await ic.create_warehouse_task(await _antar_pt(db, d, pid, 50, oid), "uji")
+    assert [x["roll_id"] for x in t["items"][0]["rolls"]] == [await roll(db, pid, "A")]
+    lain = (await buat(klien, d, d["toko"][KSC], pid, 50)).json()["id"]   # toko tanpa batas: yang paling lama dulu, seperti biasa
+    t = await ic.create_warehouse_task(await _antar_pt(db, d, pid, 50, lain), "uji")
+    assert (await db.inventory_rolls.find_one({"id": t["items"][0]["rolls"][0]["roll_id"]}))["grade"] == "B"
+
+
+async def test_transfer_pt_lain_kurang_karena_mutu_menyebut_sebabnya(klien, db, d, toko, gudang_bersama):
+    from services import interco_service as ic
+    pid = await _kain_kanda(db, d, "Antar PT B", "BB")
+    oid = (await buat(klien, d, toko, pid, 50)).json()["id"]
+    with pytest.raises(ic.IntercoError) as e:
+        await ic.create_warehouse_task(await _antar_pt(db, d, pid, 50, oid), "uji")
+    assert "di bawah batas mutu toko" in str(e.value), str(e.value)
+    assert await db.inventory_rolls.count_documents({"product_id": pid, "status": "available"}) == 2
+
+
+async def test_rencana_pemenuhan_menawarkan_yang_memenuhi_saja(klien, db, d, toko, gudang_bersama):
+    from services import fulfillment_plan_service as fps
+    pid = await _kain_kanda(db, d, "Tawaran PT lain", "BAB")
+    oid = (await buat(klien, d, toko, pid, 120)).json()["id"]
+    o, = (await fps.plan_options(await so_kini(db, oid)))["lines"][0]["other_entities"]
+    assert (o["available"], o["usable_available"], o["mutu_tahan_qty"]) == (50, 50, 100), o
+    assert [r["id"] for r in o["rolls"]] == [await roll(db, pid, "A")]

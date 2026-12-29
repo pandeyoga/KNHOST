@@ -2481,7 +2481,7 @@ def roll_utuh_terdekat(rolls: List[Dict[str, Any]], jumlah: float) -> List[Dict[
 async def reserve_rolls_for_transfer(
     product_id: str, source_entity_id: str, quantity: float, transfer_id: str,
     roll_ids: Optional[List[str]] = None, prefer_origin_type: str = "",
-    usable_for_entity: str = "", whole_rolls: bool = False, utuh: bool = False,
+    usable_for_entity: str = "", whole_rolls: bool = False, utuh: bool = False, untuk_pesanan: str = "",
 ) -> List[Dict[str, Any]]:
     """Reservasi roll milik entitas SUMBER (B) untuk inter-company transfer (FEFO, split).
     Set status=reserved, reserved_ref={type:'transfer', id:transfer_id} agar B tak dobel-jual.
@@ -2498,6 +2498,8 @@ async def reserve_rolls_for_transfer(
 
     `utuh` (PP-03) — sistem yang memilih, tetapi hanya roll utuh (`roll_utuh_terdekat`); jumlah dokumennya mengikuti panjang rollnya,
     sama dengan bila rollnya dipilih orang.
+    `untuk_pesanan` (LN-012) — id pesanan toko yang meminta: roll yang dipilih SISTEM disaring sama dengan pencadangan otomatisnya (mutu terendah toko,
+    BS, penyisihan). Tanpa ini roll di bawah batas ikut pindah lalu tidak pernah masuk ke pesanannya.
     """
     ref = {"type": "transfer", "id": transfer_id}
     q: Dict[str, Any] = {
@@ -2513,8 +2515,11 @@ async def reserve_rolls_for_transfer(
         ok_wh = [w["id"] async for w in db.warehouses.find(_whs.usable_query(usable_for_entity), {"_id": 0, "id": 1})]
         q["warehouse_id"] = {"$in": ok_wh}
     from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan PT pengirim tidak ikut dikirim
-    rolls = (await hak_roll.hitung([product_id], source_entity_id)).terapkan(
-        await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000))
+    mentah, rendah = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000), 0.0
+    if untuk_pesanan and not wanted:
+        from services import alokasi_pesanan
+        mentah, rendah = await alokasi_pesanan.layak_pt_lain(untuk_pesanan, product_id, source_entity_id, mentah)
+    rolls = (await hak_roll.hitung([product_id], source_entity_id)).terapkan(mentah)
     if wanted:
         # Urutan mengikuti daftar yang diminta (keputusan manusia, bukan FEFO).
         rank = {rid: i for i, rid in enumerate(wanted)}
@@ -2559,6 +2564,7 @@ async def reserve_rolls_for_transfer(
                     f"dari {quantity})." if wanted else
                     f"Stok entitas sumber {'di gudang yang boleh dipakai pembeli ' if usable_for_entity else ''}"
                     f"tidak cukup untuk transfer (tersedia {round(total,2)} dari {quantity})."
+                    + (f" {rendah:g} lagi ada, tetapi di bawah batas mutu toko pesanan ini." if rendah > 0.01 else "")
                     + (" Stok di gudang khusus penjual dipindah dulu ke gudang bersama lewat Transfer Gudang."
                        if usable_for_entity else "")),
         )
