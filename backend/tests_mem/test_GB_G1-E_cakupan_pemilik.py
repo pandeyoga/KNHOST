@@ -97,7 +97,7 @@ RINCIAN = [
     "/api/documents/refs/sales_order/{so}", "/api/documents/relations/sales_order/{so}",
     "/api/fulfillment/wizard/{so}", "/api/returns/chain/{retur}", "/api/pdf/render/ar_receipt/{kwitansi}",
     "/api/sales-orders/{so}/dispatch-payment-gate", "/api/sales-orders/{so}/invoices",
-    "/api/sales-orders/{so}/pod-progress", "/api/sales-orders/{so}/restock-state", "/api/sales-orders/{so}/verification",
+    "/api/sales-orders/{so}/rencana-kirim", "/api/sales-orders/{so}/restock-state", "/api/sales-orders/{so}/verification",
     "/api/sales-returns/{retur}/compensation", "/api/sales-returns/{retur}/disposition",
     "/api/sales-returns/{retur}/grade-impairments", "/api/sales-returns/{retur}/logistics",
     "/api/sales-returns/{retur}/quarantine", "/api/sales-returns/{retur}/replacement",

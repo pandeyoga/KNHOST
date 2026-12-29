@@ -17,7 +17,7 @@ from schemas_logistics import (DeliveryUpdateIn, MyRouteIn, PickupHandoverIn, Po
 from services import logistics_service as lg
 from services import fleet_service as fleet
 from services import trip_service as trips
-from services import simpan_usang, tugas_sopir
+from services import posisi_kirim, simpan_usang, tugas_sopir
 from pydantic import BaseModel, Field
 from services.data_scope import own_scoped, owns_now   # PR-T4 — cakupan data peran
 
@@ -60,7 +60,7 @@ async def _balas(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import ongkir_service
     isi, = await tugas_sopir.tanpa_biaya([doc], actor)
     return {**lg.redact_for(isi, await lg.boleh_lihat_kode_ambil(actor)), "boleh_diurus": _boleh_diurus(doc, actor),
-            "bisa_catat_ongkir": ongkir_service.bisa_dicatat(doc)}
+            "bisa_catat_ongkir": ongkir_service.bisa_dicatat(doc), "posisi": await posisi_kirim.per_pesanan(doc.get("order_ids") or [doc.get("order_id")])}
 
 
 def _guard_driver_write(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
