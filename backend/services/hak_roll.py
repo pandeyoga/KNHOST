@@ -423,6 +423,8 @@ async def _bagi_antrean(menunggu: List[Dict[str, Any]], rolls: List[Dict[str, An
         k = (r["product_id"], r.get("owner_entity_id") or "")
         if k in antre:
             per.setdefault(k, []).append(r)
+    for k in antre:   # barang yang tidak punya satu roll bebas pun: antreannya tetap dibaca, tidak ada yang dibagi
+        per.setdefault(k, [])
     dapat: Dict[Tuple[str, str], float] = {}
     for b in sudah:
         dapat[(b["so_id"], b["product_id"])] = dapat.get((b["so_id"], b["product_id"]), 0.0) + b["qty"]
