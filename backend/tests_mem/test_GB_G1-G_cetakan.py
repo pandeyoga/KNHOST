@@ -240,6 +240,13 @@ DATA = [
                           "jemput": [], "photos": [], "created_by": BY, "created_at": T0}),
     ("shipments", _sj("shp_g1g_9", "KSC/SJ-G1G9", "so_g1g_109", perjalanan_id="pjl_g1g", rencana_id="rk1", order_number="KSC/SO-109",
                       customer_name="Toko Mirna", ship_to=dict(ALAMAT))),
+    # ALUR-KIRIM — surat jalan yang sudah bernomor, dicetak sebelum truknya berangkat
+    ("perjalanan_kirim", {"id": "pjl_g1g_siap", "number": "JLN-G1G-S", "entity_ids": [PT], "warehouse_id": "wh_g1g", "status": "disusun", "mode": "own_fleet",
+                          "tanggal": "2026-12-23", "vehicle_plate": "D 9001 SP", "driver_name": "Asep",
+                          "muatan": [{"id": "muat_g1g_siap", "urut": 1, "order_id": "so_g1g_101", "order_number": "KSC/SO-101", "rencana_id": "rk_so_g1g_101",
+                                      "customer_name": "Toko Mirna", "entity_id": PT, "roll": {"wh_g1g": [{"roll_id": "roll_g1g_1"}]},
+                                      "surat": {"nomor": "KSC/SJ-G1G-S", "batch_id": "bat_g1g_siap", "cetakan": 1, "dibuat_pada": "2026-12-23T03:00:00+00:00", "oleh": BY}}],
+                          "jemput": [], "photos": [], "created_by": BY, "created_at": T0}),
 ]
 
 #: jenis cetakan → (id dokumen, isi yang WAJIB tercetak: nomor · pihak/alamat · tanggal · nilai/jumlah).
@@ -264,6 +271,7 @@ KASUS = {
     "transfer": ("trn_g1g", ["KSC/TRF-G1G", "10 Des 2026", "Gudang G1G", "Gudang Tujuan G1G", "RL-G1G-1", "40 yard"]),
     "cycle_count": ("cc_g1g", ["Opname rak G1G", "10 Des 2026", "Gudang G1G", "97,5", "-2,5", "250"]),
     "shipment": ("shp_g1g", ["KSC/SJ-G1G", "08 Des 2026", "Bu Mirna", ALAMAT_TEKS, "RL-G1G-1", "Merah Bata", "40 yard"]),
+    "surat_jalan_siap": ("muat_g1g_siap", ["KSC/SJ-G1G-S", "23 Des 2026", "KSC/SO-101", "Bu Mirna", ALAMAT_TEKS, "RL-G1G-1", "40 yard", "D 9001 SP"]),
     "manual_issue": ("bkl_g1g", ["BKL-G1G-1", "17 Des 2026", "Toko Mirna", ALAMAT_TEKS, "6281311112222", "RL-G1G-1", "40 yard"]),
     "delivery_manifest": ("lgs_g1g", ["KSC/LG-G1G", "08 Des 2026", ALAMAT_TEKS, "JNE Trucking", "JTR-G1G", "RL-G1G-1", "40 yard"]),
     "trip_recap": ("pjl_g1g", ["Surat Rekap Perjalanan", "JLN-G1G", "22 Des 2026", "D 8451 XY", "Kurniawan", "KSC/SJ-G1G9", "Toko Mirna",
