@@ -645,6 +645,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # = objek ber-`kind` ini dibiarkan utuh. Selain itu seluruh respons dijalani (gagal-tertutup).
     "piutang_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True,
                         "teks": True},
+    # Rencana dan tagihan satu pesanan di rinciannya. Nota denda (`penalties`) tetap kelompok `piutang`, sama dengan kartu pelanggan.
+    "jadwal_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True, "teks": True,
+                       "di": frozenset({"plan", "tagihan", "next_due", "overdue"})},
     "meja_kredit": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True,
                     "teks": True, "kecuali": MEJA_KREDIT_ISIAN_PELANGGAN,
                     "baris_bebas_kind": MEJA_KREDIT_BARIS_PELANGGAN},
@@ -732,6 +735,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/customers/[^/]+/payment-reports$", "kartu_piutang"),
     # Putaran susulan (M36 d) — angka PER PESANAN di rantai piutang (per pelanggan tetap `piutang`, lihat atas).
     (r"^/api/customers/[^/]+/(statement|reminder-text|billing-schedule)$", "piutang_pesanan"),
+    (r"^/api/payment-plans/by-doc/", "jadwal_pesanan"),                          # panel jadwal di rincian pesanan
     (r"^/api/collection-(worklist|reminders)$", "piutang_pesanan"),              # baris = satu pesanan
     (r"^/api/credit-desk$", "meja_kredit"),                                      # `lines[]` + baris per pesanan
     (r"^/api/customers/[^/]+/credit-status$", "kalimat_piutang_pesanan"),        # "… senilai Rp …"
