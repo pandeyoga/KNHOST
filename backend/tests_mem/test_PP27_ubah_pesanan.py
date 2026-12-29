@@ -145,6 +145,9 @@ async def test_kiriman_yang_dikurangi_boleh_dipilih(klien, db, dunia, kain):
     r1, r2 = await pecah(klien, db, dunia, so["id"], {kain["merah"]: (100, 50)})
     r = await ajukan(klien, dunia["h_sales"], so["id"], {"lines": [{"product_id": kain["merah"], "quantity": 100, "kiriman": {r1: 60}}]})
     assert r.status_code == 400 and "jumlah semua kiriman" in r.text.lower(), r.text
+    for aneh in (-10, "nan", "inf"):
+        r = await ajukan(klien, dunia["h_sales"], so["id"], {"lines": [{"product_id": kain["merah"], "quantity": 100, "kiriman": {r1: aneh}}]})
+        assert r.status_code == 422, r.text
     await setuju(klien, db, dunia, so["id"], {"lines": [{"product_id": kain["merah"], "quantity": 100, "kiriman": {r1: 50, r2: 50}}]})
     assert {t["rencana_id"]: t["quantity"] for t in await tugas(db, so["id"])} == {r1: 50, r2: 50}
 
