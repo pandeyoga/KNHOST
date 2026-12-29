@@ -14,7 +14,6 @@ from fastapi import HTTPException
 from db import db
 from services import pintu_status
 from services.doc_events import catat_di_pesanan, catat_dibuat
-from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services.pesanan_tuntas import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
 from services.roll_service import ship_order_rolls
@@ -46,25 +45,19 @@ def picked_roll_ids(task: Dict[str, Any]) -> List[str]:
 
 async def dispatch_task(
     task: Dict[str, Any], ship_qty: Optional[float], actor_name: str,
-    shipment_no: Optional[str] = None, batch_id: str = "", muat: Optional[Dict[str, Any]] = None, cek_muat: bool = False,
+    shipment_no: Optional[str] = None, batch_id: str = "", muat: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Dispatch (kirim) task outbound, mendukung pengiriman parsial. Return (task, shipment).
 
     `muat` (G4-A, `services/terbit_sj.py`) — bagian satu armada: `{shipment_id, roll_ids, perjalanan_id}`; hanya roll itu yang
     berangkat dengan surat jalan ini.
 
-    `cek_muat` (P1-B, wajib bagi pemanggil dari layar) — roll, cek muat, dan izinnya dinilai lagi di dalam kunci: roll yang diambil
-    sesudah pemeriksaan pertama tidak ikut terbawa tanpa dicek.
+    Hanya dipanggil `terbit_sj` (ALUR-KIRIM): syarat bayar, cek muat, dan izinnya sudah dinilai di dalam kunci yang sama oleh Berangkat atau Serahkan.
 
     G6-B — berjalan sambil memegang kunci pesanan sampai jurnal dan tagihannya selesai, supaya koreksi yang disetujui
     bersamaan menilai pesanan sebelum atau sesudah pengiriman ini, tidak di tengahnya."""
     async with kunci_pesanan(task.get("order_id") or "", "kirim barang", tunggu=TUNGGU_KIRIM):
         task = safe_doc(await db.wms_tasks.find_one({"id": task.get("id")}, {"_id": 0})) or task
-        if cek_muat:
-            from services import syarat_kirim   # C5 — dinilai lagi di dalam kunci, seperti cek muatnya
-            await syarat_kirim.pastikan_kirim(task.get("order_id"))
-            from services.loading_check_service import pastikan_muat
-            await pastikan_muat(task.get("order_id") or "", task.get("warehouse_id"), task.get("rencana_id") or "", task["id"])
         return await _kirim(task, ship_qty, actor_name, shipment_no, batch_id, muat)
 
 

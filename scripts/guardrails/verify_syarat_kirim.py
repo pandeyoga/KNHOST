@@ -45,8 +45,9 @@ WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/fulfillment_status.py", "_tugas_beres"): {"catat_tugas_gudang", "bereskan"},
     ("services/fulfillment_status.py", "lahirkan_tugas"): {"pastikan_tugas"},
     ("services/loading_check_service.py", "dispatch_guard"): {"pastikan_kirim"},
-    ("services/terbit_sj.py", "terbitkan"): {"pastikan_kirim"},
-    ("services/shipment_service.py", "dispatch_task"): {"pastikan_kirim"},
+    # ALUR-KIRIM — surat jalan hanya berlaku dari sini (INV-KIRIM-01), dan syaratnya dinilai di dalam kunci pesanannya
+    ("services/perjalanan_service.py", "_melangkah"): {"dispatch_guard"},
+    ("services/perjalanan_service.py", "_boleh_dimuat"): {"pastikan_kirim"},
     ("services/credit_gate.py", "release"): {"tanda_lanjut", "lanjutkan_aman"},
     ("services/pay_hold_service.py", "clear_if_paid"): {"tanda_lanjut", "lanjutkan"},
     ("services/niat.py", "sapu"): {"sapu_syarat"},
@@ -126,7 +127,7 @@ def _satu(berkas: str, isi: str) -> Tuple[Tuple[str, ...], int, frozenset]:
                 if tempat in PENERBIT:
                     terlihat.add(tempat)
                 else:
-                    out.append(f"[2] {di} — surat jalan ditulis tanpa syarat bayarnya dinilai; lewat `terbit_sj.terbitkan` atau beri alasan di `PENERBIT`")
+                    out.append(f"[2] {di} — surat jalan ditulis tanpa syarat bayarnya dinilai; lewat `terbit_sj.berlakukan` atau beri alasan di `PENERBIT`")
             if nama == PEMBUAT_UTAMA[1] and tempat not in BOLEH_LOLOS and any(
                     k.arg == "lolos" and getattr(k.value, "value", True) is not False for k in c.keywords):
                 out.append(f"[4] {di} — `lolos=True` tanpa syarat bayarnya dinilai lebih dulu")
@@ -181,8 +182,8 @@ UJI: List[Tuple[str, str, Optional[str], str]] = [   # (nama, berkas, teks lama 
     ("[3]", "services/fulfillment_status.py", "    if not lolos and await syarat_kirim.tahan_tugas(order, [a.get(\"id\") for a in alokasi], actor_name):\n        return []\n", ""),
     ("[3]", "services/fulfillment_status.py", "            await syarat_kirim.pastikan_tugas(order, actor)\n", "            pass\n"),
     ("[3]", "services/loading_check_service.py", "    await syarat_kirim.pastikan_kirim(order_id)\n", ""),
-    ("[3]", "services/terbit_sj.py", "            await syarat_kirim.pastikan_kirim(order_id)\n", ""),
-    ("[3]", "services/shipment_service.py", "            await syarat_kirim.pastikan_kirim(task.get(\"order_id\"))\n", ""),
+    ("[3]", "services/perjalanan_service.py", "        await syarat_kirim.pastikan_kirim(order_id)\n", ""),
+    ("[3]", "services/perjalanan_service.py", "await dispatch_guard(", "await tanpa_periksa("),
     ("[3]", "services/credit_gate.py", "    await syarat_kirim.lanjutkan_aman(order[\"id\"], actor, why)\n", ""),
     ("[3]", "services/niat.py", "await sapu_syarat()", "0"),
     ("[3]", PINTU, "    out = putusan(order) if titik == cg.LEPAS_GUDANG else []\n", "    out = []\n"),

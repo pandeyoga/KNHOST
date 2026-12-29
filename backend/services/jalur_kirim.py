@@ -9,7 +9,7 @@ lewat gerbang, jadi terbit di dalam gudang dan truknya berangkat sesudahnya. Log
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from fastapi import HTTPException
 
@@ -62,11 +62,6 @@ async def satu(warehouse_id: str) -> Dict[str, Any]:
     if not j:
         raise HTTPException(status_code=404, detail="Gudang tidak ditemukan.")
     return j
-
-
-async def tempat_muat(ids: Optional[Iterable[str]] = None) -> List[str]:
-    """Gudang tempat barang naik truk: gedung Transit dan gudang yang mengirim langsung."""
-    return [w for w, j in (await semua(ids)).items() if j["cara"] == LANGSUNG]
 
 
 async def periksa_isian(warehouse_id: str, data: Dict[str, Any]) -> Dict[str, Any]:

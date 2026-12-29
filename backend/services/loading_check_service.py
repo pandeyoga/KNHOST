@@ -11,7 +11,7 @@ P1-B (INV-MUAT-01) — yang diharapkan naik = roll yang SUDAH diambil dan belum 
 yang diminta saja. Roll yang masih di rak dan kiriman lain pesanan itu tidak ikut dituntut, dan tidak ikut dibebaskan: hasil cek
 dan izin hanya berlaku untuk roll di `manifest`-nya. Pesanan yang dipecah menyimpan hasil per kiriman
 (`loading_checks_kiriman.<gudang>.<kiriman>`); `loading_check` dan `loading_checks.<gudang>` tetap hasil yang terakhir.
-Pintu terakhirnya `pastikan_muat`, dijalankan lagi oleh `terbit_sj` dan `shipment_service` sambil memegang kunci pesanan.
+Pintu terakhirnya `dispatch_guard`, dijalankan `perjalanan_service` sambil memegang kunci pesanan, tepat sebelum surat jalannya berlaku.
 
 PP-03 — satu cek muat untuk SATU TRUK, dari alat mana pun (`perjalanan_id`). Yang diharapkan = daftar roll truk itu (`daftar_muat.isi`).
 Barangnya dibagi ke beberapa truk dan rollnya belum dipilih → sesi TERBUKA: roll yang terbaca alat menjadi daftar truknya, dan yang
@@ -588,11 +588,11 @@ async def tanpa_label(rolls: List[Dict[str, Any]]) -> List[str]:
 async def dispatch_guard(order_id: Optional[str], warehouse_id: Optional[str] = None, rencana_id: str = "", task_id: str = "",
                          perjalanan_id: str = "", roll_ids: Optional[Iterable[str]] = None) -> None:
     """Semua syarat berangkat, untuk satu truk (`perjalanan_id`), satu kiriman (`rencana_id`), satu tugas (`task_id`), atau seluruh yang
-    siap di gudang ini. `roll_ids` = roll yang benar-benar berangkat. `terbit_sj.terbitkan` menjalankannya di dalam kunci pesanan."""
+    siap di gudang ini. `roll_ids` = roll yang benar-benar berangkat. `perjalanan_service` menjalankannya di dalam kunci pesanan."""
     if not order_id:
         return
     # C5 — syarat bayar (F-10 CBD/DP, CR-T3 menunggak) lewat satu pintu, SEBELUM pemeriksaan muat/RFID (logika gerbang RFID tidak
-    # diubah). Penerbitnya menilainya sekali lagi di dalam kunci pesanan.
+    # diubah).
     from services import syarat_kirim
     await syarat_kirim.pastikan_kirim(order_id)
     # BTP-3 (A2-4) — pesanan yang sedang diajukan batal/tutup sisa tidak boleh berangkat sebelum diputus.
