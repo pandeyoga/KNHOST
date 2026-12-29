@@ -131,8 +131,9 @@ async def _list_transfer(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[s
         n = len(ids)
         # Progres nyata: roll yang penerimaannya tercatat untuk transfer INI (dulu selalu 0 → kartu "0 / N roll").
         done = await db.inventory_rolls.count_documents({"id": {"$in": ids}, "last_transfer.ref_id": t["id"]}) if ids else 0
+        untuk = f"{t['sales_order_number']} · " if t.get("jenis") == "bawa_transit" else ""      # ALUR-KIRIM — barang pesanan yang dibawa ke Transit
         out.append(_task(kind, t["id"], transfer_no(t), f"Dari {names.get(t.get('source_warehouse_id'), 'gudang lain')}",
-                         t.get("dest_warehouse_id"), t.get("status"), ctx, n, done, subtitle=f"{n - done} dari {n} roll belum diterima"))
+                         t.get("dest_warehouse_id"), t.get("status"), ctx, n, done, subtitle=f"{untuk}{n - done} dari {n} roll belum diterima"))
     return out
 
 
@@ -165,6 +166,9 @@ async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[s
         q["order_type"] = {"$ne": "sample"}
     tugas = await db.wms_tasks.find(q, {"_id": 0, "order_id": 1, "order_number": 1, "warehouse_id": 1, "status": 1, "customer_name": 1, "product_name": 1,
                                         "product_id": 1, "rencana_id": 1}).sort("created_at", -1).limit(limit * 6).to_list(None)
+    from services import jalur_kirim      # ALUR-KIRIM — barang gudang yang lewat Transit dimuat di Transit, bukan di gudangnya
+    muat_di = {w for w, j in (await jalur_kirim.semua(ctx.warehouse_ids)).items() if j["cara"] == jalur_kirim.LANGSUNG}
+    tugas = [t for t in tugas if t["warehouse_id"] in muat_di]
     sos = {s["id"]: s async for s in db.sales_orders.find({"id": {"$in": list({t["order_id"] for t in tugas if t.get("order_id")})}}, {"_id": 0})}
     groups: Dict[tuple, List[Dict[str, Any]]] = {}
     for t in tugas:
@@ -391,13 +395,13 @@ async def _exp_transfer(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, A
             for r in summ["rolls"]]
     untagged = [{"roll_id": r["roll_id"], "roll_no": r["roll_no"], "reason": "tanpa tag aktif — pindai label"}
                 for r in rows if not r["epc"] and r["state"] == "pending"]
-    names = await wh_names([t.get("source_warehouse_id")])
+    names, bawaan = await wh_names([t.get("source_warehouse_id")]), t.get("jenis") == "bawa_transit"
     bins, recommended = await dest_bins(t, rows)
     return {"rows": rows, "untagged": untagged, "number": transfer_no(t),
             "title": f"Transfer dari {names.get(t.get('source_warehouse_id'), 'gudang lain')}", "status": t.get("status"),
             "status_label": label(t.get("status")), "warehouse_id": t.get("dest_warehouse_id"),
             "closed": t.get("status") not in ("dispatched", "partially_received"), "labels_allowed": True,
-            "bins": bins, "recommended_bins": recommended, "bin_required": True}
+            "bins": [] if bawaan else bins, "recommended_bins": [] if bawaan else recommended, "bin_required": not bawaan}      # barang bawaan tidak ditaruh di rak
 
 
 async def dest_bins(t: Dict[str, Any], rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:

@@ -198,6 +198,16 @@ async def bereskan(order_id: str, kecuali: str = "") -> None:
 
 
 # ── tiba di Transit ─────────────────────────────────────────────────────────────────────────────────────────────────
+async def menuju(roll: Dict[str, Any], actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Bawaan yang sedang mengantar roll ini, bila yang memindai bekerja di gudang tempat ia diterima (Transit; gudang asal bila sedang kembali)."""
+    from services import location_scope
+    if roll.get("status") != "in_transit_transfer":
+        return None
+    t = await db[COLL].find_one({"id": (roll.get("transfer_ref") or {}).get("id") or "", "jenis": BAWA}, {"_id": 0, "id": 1, "code": 1, "status": 1, "source_warehouse_id": 1, "dest_warehouse_id": 1})
+    ids = await location_scope.warehouse_ids_for(actor) if t else None
+    return t if t and (ids is None or t["source_warehouse_id" if t["status"] == "returning" else "dest_warehouse_id"] in ids) else None
+
+
 async def _di_jalan(t: Dict[str, Any]) -> List[Dict[str, Any]]:
     from services.roll_service import transfer_held_rolls
     return await transfer_held_rolls(t["id"], ["in_transit_transfer"])

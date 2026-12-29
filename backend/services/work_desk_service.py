@@ -1663,41 +1663,22 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     from services.lingkup_gudang import saring_antrean   # G3-A — pekerjaan semua PT di gudang petugasnya
     queues: List[Dict[str, Any]] = []
 
-    # 1 — SJ sudah dispatch gudang tetapi BELUM diangkut logistik (jembatan WMS→Logistik)
-    sj = await db.shipments.find(
-        {**await saring_antrean(scope, "shipments"), "status": "dispatched", "$or": [{"logistics_id": {"$exists": False}}, {"logistics_id": {"$in": [None, ""]}}]},
-        {"_id": 0, "rolls": 0}).sort("created_at", 1).to_list(None)
-    # Cek UI UAT v3 — dokumen SJ menyimpan qty di `qty` (bukan `quantity`) dan tidak menyimpan nama pelanggan:
-    # dulu baris bernilai 0 dan berjudul nomor SO. Nama pelanggan diambil dari SO-nya.
-    sj_cust = {o["id"]: o.get("customer_name", "") for o in await db.sales_orders.find(
-        {"id": {"$in": list({s.get("order_id") for s in sj if s.get("order_id")})}},
-        {"_id": 0, "id": 1, "customer_name": 1}).to_list(None)}
-    # Trial 22 Okt (A2) — satu SJ (nomor sama) bisa terdiri dari beberapa catatan per produk → satu baris antrean.
-    by_no: Dict[str, Dict[str, Any]] = {}
-    for s_ in sj:
-        k = s_.get("shipment_no") or s_["id"]
-        if k in by_no:
-            by_no[k]["qty"] = float(by_no[k].get("qty") or 0) + float(s_.get("qty") or s_.get("quantity") or 0)
-            by_no[k]["product_name"] = f"{by_no[k].get('_n', 1) + 1} baris"
-            by_no[k]["_n"] = by_no[k].get("_n", 1) + 1
-        else:
-            by_no[k] = dict(s_)
-    sj = list(by_no.values())
+    # 1 — ALUR-KIRIM: barang yang sudah di tempat muatnya dan menunggu dibuatkan pengiriman, termasuk surat jalan lama yang belum diangkut
+    from services import siap_dimuat
+    siap = [k for t in await siap_dimuat.daftar(await saring_antrean(scope, "wms_tasks"), await saring_antrean(scope, "shipments")) for k in t["kiriman"]]
     queues.append(_queue(
-        "sj_belum_diangkut", "Surat Jalan belum diangkut logistik",
-        "Barang sudah keluar gudang tetapi belum ada pengiriman — buat pengiriman (armada/ekspedisi).",
-        [_row(ref_type="shipment", ref_id=s["id"], number=s.get("shipment_no", ""),
-              title=s.get("customer_name") or sj_cust.get(s.get("order_id"), "") or s.get("order_number") or "—",
-              subtitle=s.get("product_name") or "",
-              value=float(s.get("qty") or s.get("quantity") or 0),
-              age_days=_age_days(s.get("created_at") or s.get("dispatched_at")), at=s.get("created_at") or s.get("dispatched_at"),
-              badge="dispatched", action="Buat pengiriman", action_kind="create_delivery",
-              extra={"unit": s.get("unit") or "", "order_number": s.get("order_number") or ""}, entity_id=s.get("entity_id", "")) for s in sj],
-        action_label="Buat pengiriman", owner="warehouse_admin", value_kind="qty", value_label="Jumlah"))
+        "sj_belum_diangkut", "Barang siap dimuat",
+        "Barang pesanan sudah di Transit atau di gudang yang mengirim langsung. Pilih truk atau ekspedisinya, lalu berangkatkan.",
+        [_row(ref_type="shipment" if k["surat_lama"] else "sales_order", ref_id=k["surat_lama"]["shipment_ids"][0] if k["surat_lama"] else k["order_id"], number=(k["surat_lama"] or {}).get("shipment_no") or k["order_number"],
+              title=k["customer_name"] or k["order_number"] or "—", subtitle=" · ".join(x for x in (f"{k['siap']['roll']} roll", k["kota"], k["tahan"]["kalimat"] if k["tahan"] else f"menunggu {k['ditunggu']}" if k["ditunggu"] else "") if x),
+              value=float(k["siap"]["roll"]), age_days=_age_days(k["sejak"]), at=k["sejak"], badge="ditahan" if k["tahan"] else "siap dimuat", action="Buka Siap dimuat", action_kind="open",
+              extra={"unit": "roll", "order_number": k["order_number"], "order_id": k["order_id"], "rencana_id": k["rencana_id"], "warehouse_id": k["warehouse_id"]}, entity_id=k["entity_id"]) for k in siap],
+        action_label="Buka Siap dimuat", owner="warehouse_admin", value_kind="qty", value_label="Jumlah"))
 
     # 2 — tugas outbound belum tuntas
     tasks = await db.wms_tasks.find(
-        {**await saring_antrean(scope, "wms_tasks"), "flow_type": "outbound", "status": {"$in": ["pending", "created", "picking", "packing", "qc_pending"]}},
+        {**await saring_antrean(scope, "wms_tasks"), "flow_type": "outbound", "status": {"$in": ["pending", "created", "picking", "packing", "qc_pending"]},
+         "asal_bawaan": {"$in": [None, []]}},      # yang sudah di Transit ada di antrean Barang siap dimuat
         {"_id": 0}).to_list(None)
     # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" atau "ditahan kredit" (C5), tanpa angka uang.
     from services.syarat_kirim import catatan_meja   # C5 — juga pelanggan yang menunggak

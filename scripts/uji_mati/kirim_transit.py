@@ -45,7 +45,15 @@ def barang_baru(gudang, *panjang, ent=KSC):
     return rs
 
 
-TOKO = {KSC: "cust_c0209513ccff", CST: (mdb.customers.find_one({"entity_id": CST, "status": {"$in": ["active", None]}, "addresses.0": {"$exists": True}}) or {}).get("id")}
+def toko_baru(ent):
+    """Pelanggan PT ini tanpa tagihan lama: salinan pelanggan yang aktif, jadi batas kreditnya tidak menahan uji."""
+    c = mdb.customers.find_one({"entity_id": ent, "status": "active", "addresses.0": {"$exists": True}}, {"_id": 0})
+    n = uuid.uuid4().hex[:8]
+    mdb.customers.insert_one({**c, "id": f"cust_tr_{n}", "code": f"TR-{n}".upper(), "name": f"Toko Transit {n}", "credit_limit": 10 ** 12})
+    return f"cust_tr_{n}"
+
+
+TOKO = {KSC: "cust_c0209513ccff", CST: toko_baru(CST)}
 
 
 def pesanan(*barang, ent=KSC):
@@ -301,12 +309,12 @@ def berangkat_bersamaan(dari, sampai):
         c = siap_truk()
         m, p, b, kw = aksi_truk(c)
         with ThreadPoolExecutor(5) as ex:
-            ks = [ex.submit(srv[0], m, p, b, **kw), ex.submit(srv[1], m, p, b, "manager")]
+            ks = [ex.submit(srv[0], m, p, b, **kw), ex.submit(srv[1], m, p, b, "admin")]
             if i % 3 == 1:
                 ks.append(ex.submit(srv[1], "POST", f"/sales-orders/{c['cs'][1]['so']}/cancel", {"reason": "toko batal beli"}))
             if i % 3 == 2:
                 mu = mdb.perjalanan_kirim.find_one({"id": c["p"]})["muatan"][2]["id"]
-                ks.append(ex.submit(srv[0], "POST", f"/logistics/perjalanan/{c['p']}/muatan/{mu}/keluarkan", {"alasan": "tidak jadi ikut"}, "manager"))
+                ks.append(ex.submit(srv[0], "POST", f"/logistics/perjalanan/{c['p']}/muatan/{mu}/keluarkan", {"alasan": "tidak jadi ikut"}, "admin"))
             j = [k.result() for k in ks]
         if mdb.perjalanan_kirim.find_one({"id": c["p"]})["status"] == "disusun":
             j.append(post(p, b, **kw))
@@ -359,7 +367,7 @@ def serahkan_bersamaan(dari, sampai):
         c = siap_serah()
         m, p, b, kw = aksi_serah(c)
         with ThreadPoolExecutor(4) as ex:
-            ks = [ex.submit(srv[0], m, p, b, **kw), ex.submit(srv[1], m, p, b, "manager"), ex.submit(srv[0], m, p, {**b, "kode": "SALAH9"}, "manager")]
+            ks = [ex.submit(srv[0], m, p, b, **kw), ex.submit(srv[1], m, p, b, "admin"), ex.submit(srv[0], m, p, {**b, "kode": "SALAH9"}, "admin")]
             j = [k.result() for k in ks]
         cek(not serah_pas(c), f"serahkan bersamaan [{i}] {[x[0] for x in j]}", (serah_pas(c), [x[1] for x in j if x[0] != 200]))
 

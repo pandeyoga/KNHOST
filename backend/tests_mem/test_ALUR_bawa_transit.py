@@ -1,5 +1,5 @@
 """ALUR-KIRIM (C2) — contoh pemilik: satu pesanan woven dan knitting di Rancamalang. Satu picking list per gudang, dibawa ke Transit dengan
-dokumennya sendiri-sendiri, dan Transit melihat kelengkapan per gudang asal. Server mati dan dua orang bersamaan: `scripts/uji_mati/alur.py`."""
+dokumennya sendiri-sendiri, dan Transit melihat kelengkapan per gudang asal. Server mati dan dua orang bersamaan: `scripts/uji_mati/kirim_transit.py`."""
 from __future__ import annotations
 
 import pytest
