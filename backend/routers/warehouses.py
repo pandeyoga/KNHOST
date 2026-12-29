@@ -203,7 +203,7 @@ async def list_warehouses(request: Request, scope: str = Query("usable"),
     if want_all and category_of(actor.get("role")) not in MASTER_SCOPE_CATEGORIES:
         raise HTTPException(status_code=403,
                             detail="Hanya admin/manajer/gudang yang boleh melihat seluruh gudang.")
-    from services import jalur_kirim
+    from services import jalur_kirim, warehouse_profile_service as whp
     jalur = await jalur_kirim.semua()
     rows = await whscope.list_for_entity(
         ctx.pt_izin_gudang,   # G3-A — orang gudang: semua gudang, termasuk yang khusus satu PT
@@ -213,7 +213,7 @@ async def list_warehouses(request: Request, scope: str = Query("usable"),
         only_active=not (include_inactive if include_inactive is not None else want_all),
         # FIX-1 (K-B1-10) — gudang data uji disembunyikan dari pemilih bawaan; layar master tetap melihatnya.
         include_test=bool(include_test or want_all))
-    return [{**w, "jalur_kirim_efektif": jalur.get(w["id"])} for w in rows]
+    return [{**w, "jalur_kirim_efektif": jalur.get(w["id"]), **({"roles": whp.fungsi(w["roles"])} if w.get("roles") else {})} for w in rows]
 
 
 @router.post("/warehouses")

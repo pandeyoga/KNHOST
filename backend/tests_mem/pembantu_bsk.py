@@ -192,7 +192,7 @@ async def ambil_kirim(klien, h: Dict[str, str], db, so_id: str, krg: List[Dict[s
     for k in krg:
         r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=h, params={"roll_id": k["roll_no"]})
         assert r.status_code == 200, r.text
-    r = await kirim_muatan(klien, {"h_log": h, "adm": h, "wid": t["warehouse_id"]}, so_id)
+    r = await kirim_muatan(klien, {"h_log": h, "adm": h, "wid": t["warehouse_id"]}, so_id, izin=True)
     assert r.status_code == 200, r.text
     return r.json()
 

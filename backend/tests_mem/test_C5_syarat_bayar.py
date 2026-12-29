@@ -257,17 +257,27 @@ def muat_beres(monkeypatch):
     monkeypatch.setattr(lcs, "pastikan_muat", lolos)
 
 
-@pytest.mark.parametrize("cara", ["tugas", "muatan"])
-async def test_surat_jalan_ditahan_selama_menunggak(klien, db, siap, muat_beres, cara):
+async def _berangkat(klien, siap, oid):
+    from tests_mem import pembantu_kirim as pk
+    d = {"h_log": siap["h"], "wid": "wh_c5"}
+    (k,) = await pk.siap_dimuat(klien, d, oid)
+    ada = siap.setdefault("pj", {})
+    if oid not in ada:
+        r = next(x for x in await pk.kiriman(klien, d, oid) if x["id"] == k["rencana_id"])
+        ada[oid] = (await pk.susun_truk(klien, d, oid, r))["id"]
+    x = await pk.isi_pengiriman(klien, d, ada[oid])
+    return pk.Jawaban(x) if x.status_code != 200 else await pk.berangkatkan(klien, d, ada[oid])
+
+
+async def test_surat_jalan_ditahan_selama_menunggak(klien, db, siap, muat_beres):
     cus, oid, tid = await _siap_kirim(klien, db, siap)
     lama = await _menunggak(db, cus)
-    jalur = f"/api/outbound/tasks/{tid}/dispatch" if cara == "tugas" else f"/api/outbound/so/{oid}/dispatch-batch?warehouse_id=wh_c5"
     for _ in range(2):
-        r = await klien.post(jalur, headers=siap["h"])
+        r = await _berangkat(klien, siap, oid)
         assert r.status_code == 409 and "ditahan kredit" in r.text and "1.000.000" not in r.text, r.text
     assert not await db.shipments.count_documents({"order_id": oid}) and len(await _tugas(db, oid)) == 1
     await _bayar(siap, cus, lama, 1 * JUTA)
-    r = await klien.post(jalur, headers=siap["h"])
+    r = await _berangkat(klien, siap, oid)
     assert r.status_code == 200, r.text
     assert await db.shipments.count_documents({"order_id": oid}) == 1
 
@@ -282,7 +292,7 @@ async def test_bayar_dibatalkan_tepat_sebelum_surat_jalan(klien, db, siap, muat_
         await asli(*a, **k)
         await db.sales_orders.update_one({"id": oid}, {"$set": {"paid_total": 0, "payments": [], "payment_status": "pending"}})
     monkeypatch.setattr(lcs, "dispatch_guard", lolos_lalu_batal)
-    r = await klien.post(f"/api/outbound/tasks/{tid}/dispatch", headers=siap["h"])
+    r = await _berangkat(klien, siap, oid)
     assert r.status_code == 409 and "Tertahan pembayaran" in r.text, r.text
     assert not await db.shipments.count_documents({"order_id": oid})
 

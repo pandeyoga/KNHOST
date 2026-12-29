@@ -207,10 +207,13 @@ async def kembalikan_jemput(perjalanan_id: str, return_id: str, request: Request
 
 async def _yang_memberangkatkan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
     """Petugas tempat muat atau admin logistik. Sopir tidak: saat ditekan stok keluar dan tagihannya lahir, jadi yang menekan harus orang yang
-    melihat barangnya naik."""
+    melihat barangnya naik. Truk yang hanya menjemput retur tidak membawa barang keluar, jadi sopirnya sendiri yang berangkat."""
     from dependencies import has_permission
     from services.data_scope import own_scoped
     actor = await require_permission(request, "logistics", "update")
+    if not (await perjalanan_service.ambil(perjalanan_id)).get("muatan"):
+        await _perjalanan_petugas(perjalanan_id, request, actor)
+        return actor
     if own_scoped(actor) or not (await has_permission(actor, "logistics", "manage") or await has_permission(actor, "wms", "update")):
         raise HTTPException(status_code=403, detail="Truknya diberangkatkan petugas gudang atau admin logistik. Beri tahu mereka bila barangnya sudah naik semua.")
     p = await _perjalanan(perjalanan_id, request)
@@ -225,7 +228,7 @@ async def berangkatkan(perjalanan_id: str, request: Request, payload: Optional[B
     `setuju_kurang` dikirim."""
     actor = await _yang_memberangkatkan(perjalanan_id, request)
     isi = payload or BerangkatIn()
-    p = await perjalanan_service.berangkat(perjalanan_id, actor, tahap=isi.tahap, setuju_kurang=isi.setuju_kurang)
+    p = await perjalanan_service.berangkat(perjalanan_id, actor, tahap=isi.tahap, setuju_kurang=isi.setuju_kurang, roll_ids=isi.roll_ids)
     await audit(actor["name"], "trip_documents_issued" if isi.tahap == "surat_jalan" else "trip_departed", "perjalanan_kirim", p["id"], {
         "number": p["number"], "armada": perjalanan_service.sebut(p), "surat_jalan": [m["surat"]["nomor"] for m in p["muatan"] if m.get("surat")]})
     return await _rinci(perjalanan_id, actor)
@@ -236,7 +239,7 @@ async def serahkan_barang(perjalanan_id: str, payload: SerahkanIn, request: Requ
     """Barang yang diambil pelanggan diserahkan dengan kodenya; surat jalannya berlaku saat ini."""
     actor = await _yang_memberangkatkan(perjalanan_id, request)
     try:
-        p = await perjalanan_service.serahkan(perjalanan_id, actor, kode=payload.kode, nama=payload.nama_pengambil, no_identitas=payload.no_identitas, catatan=payload.catatan, tahap=payload.tahap)
+        p = await perjalanan_service.serahkan(perjalanan_id, actor, kode=payload.kode, nama=payload.nama_pengambil, no_identitas=payload.no_identitas, catatan=payload.catatan, tahap=payload.tahap, roll_ids=payload.roll_ids)
     except HTTPException as exc:
         if isinstance(exc.detail, dict) and exc.detail.get("code") == "KODE_SALAH":
             await audit(actor["name"], "trip_pickup_rejected", "perjalanan_kirim", perjalanan_id, {"picker_name": payload.nama_pengambil}, reason=exc.detail["message"])

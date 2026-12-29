@@ -67,6 +67,7 @@ class BerangkatIn(BaseModel):
     `surat_jalan` hanya di gudang langsung yang bergerbang."""
     setuju_kurang: bool = False
     tahap: str = Field("berangkat", pattern="^(berangkat|surat_jalan)$")
+    roll_ids: Optional[List[str]] = Field(None, max_length=20000)   # roll yang tampil di layar; berbeda dari yang tercatat = diminta melihat lagi
 
 
 class SerahkanIn(BaseModel):
@@ -76,6 +77,7 @@ class SerahkanIn(BaseModel):
     no_identitas: str = Field("", max_length=60)
     catatan: str = Field("", max_length=300)
     tahap: str = Field("serahkan", pattern="^(serahkan|surat_jalan)$")
+    roll_ids: Optional[List[str]] = Field(None, max_length=20000)
 
 
 class EkspedisiIn(BaseModel):

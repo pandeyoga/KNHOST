@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests_mem.pembantu_kirim import PNG, ambil_semua, armada, barang, buat_dunia, hari, kirim_muatan, perjalanan, pesan, rencana, sj, sj_tanpa_truk, uid
+from tests_mem.pembantu_kirim import PNG, ambil_semua, armada, barang, buat_dunia, hari, kirim_muatan, perjalanan, pesan, rencana, sj, surat_lama, uid
 
 LG = "/api/logistics/deliveries"
 
@@ -30,7 +30,7 @@ async def d(db, akun, sesi, kepala_admin):
 async def surat_jalan(klien, db, d):
     so = await pesan(klien, db, d, [(await barang(db, d, "Katun Jalan", rol=(50,)), 50)])
     await ambil_semua(klien, db, d, so["id"])
-    await sj_tanpa_truk(d, so["id"])
+    await surat_lama(klien, d, so["id"])
     return (await sj(db, so["id"]))[0]["id"]
 
 

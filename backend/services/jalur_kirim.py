@@ -22,7 +22,8 @@ _BACA = {"_id": 0, "id": 1, "name": 1, "site_id": 1, "roles": 1, "active": 1, "j
 
 
 def _transit(w: Optional[Dict[str, Any]]) -> bool:
-    return bool(w) and TRANSIT in (w.get("roles") or []) and w.get("active", True) is not False
+    from services.warehouse_profile_service import fungsi
+    return bool(w) and TRANSIT in fungsi(w.get("roles")) and w.get("active", True) is not False
 
 
 def hitung(w: Dict[str, Any], semua: Iterable[Dict[str, Any]], lokasi: Optional[Dict[str, str]] = None) -> Dict[str, Any]:

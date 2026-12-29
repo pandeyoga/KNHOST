@@ -121,8 +121,13 @@ async def b05_surat_jalan(db) -> List[Kasus]:
         "id": tid, "flow_type": "outbound", "status": "picked", "order_id": so, "order_number": f"SO/{so}",
         "product_id": "prd_pk37", "warehouse_id": "wh_pk37", "entity_id": KSC, "quantity": 10, "picked_qty": 10,
         "shipped_qty": 0, "unit": "meter", "scan_log": [{"id": "s1", "scan_type": "pick", "roll_id": rid, "actual_qty": 10}]})
-    return [Kasus("kirim", "POST", f"/api/outbound/so/{so}/dispatch-batch?warehouse_id=wh_pk37", "surat jalan", "wms_tasks", tid,      # PP-03: satu pintu kirim
-                  json={"roll_ids": [rid]})]
+    pj = uid("pjl")      # ALUR-KIRIM: satu pintu kirim, Berangkat dari pengirimannya
+    await db.perjalanan_kirim.insert_one({
+        "id": pj, "number": f"JLN/{pj}", "status": "disusun", "mode": "own_fleet", "versi": 1, "tanggal": "2026-01-01", "vehicle_id": "", "vehicle_plate": "D 1 UJ", "driver_user_id": "", "driver_name": "Pak Uji",
+        "warehouse_id": "wh_pk37", "gudang_ids": ["wh_pk37"], "entity_ids": [KSC], "jemput": [], "timeline": [], "photos": [{"id": "f1", "kind": "load"}],
+        "muatan": [{"id": "m1", "order_id": so, "rencana_id": f"rk_{so}", "order_number": f"SO/{so}", "customer_name": "Uji", "entity_id": KSC, "baris": [], "urut": 1,
+                    "roll": {"wh_pk37": [{"roll_id": rid, "cara": "pilih"}]}, "surat": {"nomor": f"SJ/{so}", "batch_id": uid("shpb"), "delivery_id": uid("lgs"), "cetakan": 1}}]})
+    return [Kasus("kirim", "POST", f"/api/logistics/perjalanan/{pj}/berangkat", "surat jalan", "wms_tasks", tid, json={"tahap": "berangkat"})]
 
 
 async def b06_penerimaan_barang(db) -> List[Kasus]:

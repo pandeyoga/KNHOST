@@ -289,7 +289,9 @@ async def _susun_muatan(masukan: List[Dict[str, Any]], perjalanan_id: str, semul
             sisa_semua += sisa
             minta = sum(x["qty"] for x in baris if x["line_id"] == b["line_id"])
             tetap = any(y["line_id"] == b["line_id"] and y["qty"] >= minta - rk.EPS for y in (lama_ini or {}).get("baris") or [])
-            if minta > sisa + rk.EPS and not tetap:      # truk lain boleh membawa lebih kurang dari satu roll; mengganti sopir tidak menagihnya di sini
+            # truk lain boleh membawa lebih kurang dari satu roll; mengganti sopir tidak menagihnya di sini. Roll yang dipilih memang ada dan belum di truk
+            # mana pun, jadi rencana jumlah truk lain tidak menahannya (roll tidak dipotong demi pas dengan rencananya)
+            if minta > sisa + rk.EPS and not tetap and not rolls:
                 di = ", ".join(dict.fromkeys(y["perjalanan"] for y in lain))
                 if gagal:
                     raise rk.galat("GAGAL_DIBAWA_UTUH", f"{nama} gagal kirim. Barangnya dibawa utuh menurut surat jalannya, jadi pilih Bawa "
@@ -840,33 +842,35 @@ async def foto_muat(perjalanan_id: str, filename: str, content_type: str, data: 
     return foto
 
 
-async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, tahap: str = "berangkat", setuju_kurang: bool = False) -> Dict[str, Any]:
+async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, tahap: str = "berangkat", setuju_kurang: bool = False, roll_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Truknya berangkat, atau barangnya diserahkan ke kurir ekspedisi: saat itulah semua surat jalannya berlaku. `tahap="surat_jalan"` = gudang
     langsung yang bergerbang: suratnya berlaku dulu di dalam gudang, truknya berangkat sesudah barangnya lewat gerbang dan naik.
-    Isinya kurang dari yang dipilih → 409 `KURANG_MUAT` beserta daftarnya, sampai petugasnya setuju (`setuju_kurang`)."""
+    Isinya kurang dari yang dipilih → 409 `KURANG_MUAT` beserta daftarnya, sampai petugasnya setuju (`setuju_kurang`). `roll_ids` = roll yang tampil di
+    layarnya: orang lain baru saja menambah atau menurunkan roll → 409 `DAFTAR_BERUBAH`, supaya yang ditekan sama dengan yang dilihat."""
     p = await ambil(perjalanan_id)
     if p["mode"] == DIAMBIL:
         raise rk.galat("CARA_BEDA", "Barang ini diambil pelanggan. Serahkan dengan kodenya.", 409)
-    return await _melangkah(p, actor, tahap if tahap == "surat_jalan" else "berangkat", setuju_kurang=setuju_kurang)
+    return await _melangkah(p, actor, tahap if tahap == "surat_jalan" else "berangkat", setuju_kurang=setuju_kurang, roll_ids=roll_ids)
 
 
-async def serahkan(perjalanan_id: str, actor: Dict[str, Any], *, kode: str = "", nama: str = "", no_identitas: str = "", catatan: str = "", tahap: str = "serahkan") -> Dict[str, Any]:
+async def serahkan(perjalanan_id: str, actor: Dict[str, Any], *, kode: str = "", nama: str = "", no_identitas: str = "", catatan: str = "", tahap: str = "serahkan",
+                   roll_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Barang yang menunggu diambil diserahkan ke pelanggan atau kurirnya. Kodenya harus cocok; surat jalannya berlaku saat itu juga."""
     p = await ambil(perjalanan_id)
     if p["mode"] != DIAMBIL:
         raise rk.galat("CARA_BEDA", "Pengiriman ini diantar, bukan diambil pelanggan. Tekan Berangkat.", 409)
     if tahap == "surat_jalan":
-        return await _melangkah(p, actor, tahap)
+        return await _melangkah(p, actor, tahap, roll_ids=roll_ids)
     if p["status"] == "disusun":
         if len(" ".join(nama.split())) < 2:
             raise rk.galat("PENGAMBIL_KOSONG", "Isi nama orang yang mengambil barangnya.")
         if "".join(kode.upper().replace("-", "").split()) != (p.get("kode_ambil") or "-"):
             await db[COLL].update_one({"id": p["id"]}, {"$inc": {"kode_salah": 1}, "$push": {"timeline": _acara("kode_salah", actor, f"Kode salah oleh {' '.join(nama.split())}")}})
             raise rk.galat("KODE_SALAH", "Kodenya tidak cocok, jadi barang belum boleh diserahkan. Minta pelanggan menunjukkan kode dari sales.")
-    return await _melangkah(p, actor, "serahkan", serah={"pickup_code": p.get("kode_ambil") or "", "picker_name": " ".join(nama.split())[:80], "picker_id_no": no_identitas.strip()[:60], "note": catatan.strip()[:300]})
+    return await _melangkah(p, actor, "serahkan", roll_ids=roll_ids, serah={"pickup_code": p.get("kode_ambil") or "", "picker_name": " ".join(nama.split())[:80], "picker_id_no": no_identitas.strip()[:60], "note": catatan.strip()[:300]})
 
 
-async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, setuju_kurang: bool = False, serah: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, setuju_kurang: bool = False, serah: Optional[Dict[str, Any]] = None, roll_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """Semua pesanan di truk dikunci bersama, semua syaratnya dinilai, isi truknya ditulis sebagai satu niat, baru roll pertama keluar. Yang terhenti di
     tengah diteruskan lebih dulu. Ditekan dua kali atau oleh dua orang: yang kedua mendapat keadaan sesudah yang pertama."""
     from services import kendaraan_service, terbit_sj
@@ -888,6 +892,8 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
                 await selesaikan_tahap({"perjalanan_id": pid, "tahap": "berangkat"}, actor)
             return label(await ambil(pid))
         baru = await _belum_berlaku(p)
+        if roll_ids is not None:
+            await _sama_dengan_layar(baru, roll_ids)
         await _boleh_melangkah(p, tahap, baru)
         kelompok, tahan = [], []
         for m in baru:
@@ -910,6 +916,16 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
                 raise rk.galat("KURANG_MUAT", f"Ada barang yang belum dimuat: {muat_truk.sebut_kurang(daftar_)}. Bila tetap berangkat, sisanya kembali ke Siap dimuat.", 409, kurang=daftar_)
         await terbit_sj.berlakukan(p, kelompok, actor, tahap=tahap, serah=serah, kurang=kurang)
     return label(await ambil(pid))
+
+
+async def _sama_dengan_layar(baru: List[Dict[str, Any]], roll_ids: List[str]) -> None:
+    kini, lihat = {x["roll_id"] for m in baru for isi in m["roll"].values() for x in isi}, set(roll_ids)
+    if kini == lihat:
+        return
+    no = {r["id"]: r.get("roll_no") or r["id"] async for r in db.inventory_rolls.find({"id": {"$in": list(kini ^ lihat)}}, {"_id": 0, "id": 1, "roll_no": 1})}
+    sebut_ = lambda ids: ", ".join(sorted(no.get(i, i) for i in ids)[:5])  # noqa: E731
+    raise rk.galat("DAFTAR_BERUBAH", "Muatannya baru saja berubah: " + "; ".join(x for x in (f"{sebut_(kini - lihat)} baru ditambah" if kini - lihat else "", f"{sebut_(lihat - kini)} tidak lagi di sini" if lihat - kini else "") if x)
+                   + ". Periksa lagi, lalu tekan sekali lagi.", 409)
 
 
 async def _belum_jalan(perjalanan_id: str) -> bool:

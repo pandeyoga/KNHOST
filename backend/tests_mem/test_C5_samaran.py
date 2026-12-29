@@ -115,7 +115,7 @@ async def test_semua_jawaban_untuk_gudang_tanpa_angka(klien, db, siap, pesanan):
 
 async def test_penolakan_untuk_gudang_tanpa_angka(klien, db, siap, pesanan):
     h, bocor = siap["h_gudang"], {}
-    for url in (f"/api/outbound/tasks/{pesanan['tugas']}/dispatch", f"/api/outbound/so/{pesanan['so']}/dispatch-batch",
+    for url in (f"/api/outbound/tasks/{pesanan['tugas']}/dispatch", f"/api/picking-list/wh_tidak_ada/{pesanan['so']}/-/bawa",
                 f"/api/wms/tasks/outbound-from-order/{pesanan['so']}"):
         r = await klien.post(url, headers=h, json={})
         assert r.status_code >= 400, (url, r.text)

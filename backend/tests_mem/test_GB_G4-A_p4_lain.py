@@ -97,7 +97,7 @@ async def _langsung(klien, db, d, nama, *, jalan=True, sisa=False):
     so = await pesan(klien, db, d, isi, rencana=[{"baris": [{"line_id": x, "qty": q}], "cara": "kirim", "address_id": d["toko"][pk.KSC]["a"], "tanggal": hari(1 + i)}
                                                  for i, (x, q) in enumerate(isi)] if sisa else None)
     await ambil_semua(klien, db, d, so["id"], rencana_id=(await pk.rencana(klien, d, so["id"]))["rencana"][0]["id"])
-    await pk.sj_tanpa_truk(d, so["id"])
+    await pk.surat_lama(klien, d, so["id"])
     x = await klien.post(LG, headers=d["h_log"], json={"mode": "expedition", "shipment_ids": [s["id"] for s in await sj(db, so["id"])],
                                                        "courier_name": "Dakota", "tracking_no": "DKT-01", "shipping_cost": 25000})
     assert x.status_code == 200, x.text

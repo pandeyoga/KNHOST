@@ -5,7 +5,7 @@
 Alur:
   U1–U3  Pesanan BS lewat API (`POST /api/sales-orders`, pola `test_BSK6_U2`) di PT non-PKP `ent_kanda`; verifikasi &
          persetujuan = fixture; konfirmasi + ambil (`scan-pick`) lewat API; kirim =
-         `shipment_service.dispatch_order_batch` (jurnal lewat `post_durable` → `gl_service.post_order_revenue_and_cogs`).
+         Buat pengiriman dan Berangkat (jurnal lewat `post_durable` → `gl_service.post_order_revenue_and_cogs`).
          Pembantu: `pembantu_bsk.pesanan_bs_api`, `ambil_kirim`.
   U4–U8  Pesanan & surat jalan DISISIP (pola `test_KMT1_data_insentif` / `test_TXT2_pemicu_faktur`), jurnal lewat
          `gl_service.post_order_revenue_and_cogs` (fungsi yang dipanggil tombol kirim).

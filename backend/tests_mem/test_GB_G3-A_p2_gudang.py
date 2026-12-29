@@ -476,9 +476,10 @@ async def test_potong_contoh_ikut_gudang_bukan_pt(klien, db, uji):
 
 async def test_kirim_sekaligus_untuk_pt_mana_pun(klien, uji):
     """Petugas gudangnya sampai ke pemeriksaan muatannya, bukan ditolak karena PT pesanannya."""
-    r = await klien.post(f"/api/outbound/so/so_gp2_{CST}/dispatch-batch?warehouse_id={WH}", headers=_h(uji, "petugas"))
+    isi = lambda e: {"mode": "own_fleet", "vehicle_plate": "D 1 UJ", "driver_name": "Pak Uji", "tanggal": "2099-01-01", "warehouse_id": WH, "muatan": [{"order_id": f"so_gp2_{e}", "rencana_id": f"rk_so_gp2_{e}", "roll_ids": ["x"]}]}  # noqa: E731
+    r = await klien.post("/api/logistics/perjalanan", headers=_h(uji, "petugas"), json=isi(CST))
     assert r.status_code not in (403, 404), r.text[:200]
-    r = await klien.post(f"/api/outbound/so/so_gp2_{KANDA}/dispatch-batch?warehouse_id={WH}", headers=_h(uji, "luar"))
+    r = await klien.post("/api/logistics/perjalanan", headers=_h(uji, "luar"), json=isi(KANDA))
     assert r.status_code == 403, r.text[:200]
 
 

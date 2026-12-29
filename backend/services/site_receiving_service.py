@@ -17,12 +17,13 @@ from fastapi import HTTPException
 
 from db import db
 from services import warehouse_scope_service as whscope
+from services.warehouse_profile_service import fungsi
 
 RECEIVING_ROLES = ("central_inbound", "transit")
 
 
 def _rank(w: Dict[str, Any]) -> Tuple[int, int, str]:
-    roles = set(w.get("roles") or [])
+    roles = set(fungsi(w.get("roles")))
     return (0 if "central_inbound" in roles else 1 if "transit" in roles else 2,
             0 if w.get("sharing_mode") == "dedicated" else 1, str(w.get("code") or ""))
 
@@ -46,7 +47,7 @@ async def receiving_warehouse(site_id: str, entity_id: Optional[str]) -> Dict[st
     if not site:
         raise HTTPException(status_code=404, detail="Lokasi kirim tidak ditemukan")
     rows = await usable_site_warehouses(site_id, entity_id)
-    inbound = [w for w in rows if set(w.get("roles") or []) & set(RECEIVING_ROLES)]
+    inbound = [w for w in rows if set(fungsi(w.get("roles"))) & set(RECEIVING_ROLES)]
     if inbound:
         return sorted(inbound, key=_rank)[0]
     if len(rows) == 1:
