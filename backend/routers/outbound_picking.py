@@ -780,4 +780,6 @@ async def get_loading_check(order_id: str, request: Request, warehouse_id: Optio
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
     ctx = await entity_ctx(request)
     await pastikan_akses(so, "sales_orders", ctx)
+    if ctx.warehouse_ids is not None:
+        warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id, aksi="melihat muatan di gudang ini")
     return await _lc.status_for_order(order_id, warehouse_id, rencana_id, perjalanan_id, pts=ctx.allowed_entity_ids)

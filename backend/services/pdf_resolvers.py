@@ -1062,8 +1062,11 @@ async def _baris_ambil(db, doc) -> list:
     from services.trip_service import OPEN_TASK, picking_list
     terbuka = await db.wms_tasks.count_documents({"order_id": doc.get("id"), "flow_type": "outbound", "status": OPEN_TASK}, limit=1)
     d = await picking_list([doc.get("id")], []) if terbuka else {"warehouses": []}
+    gudang = doc.get("gudang_pembaca")      # staf gudang mencetak barang di gudangnya saja, sama dengan picking list di layarnya
     out = []
     for w in d["warehouses"]:
+        if gudang is not None and w["warehouse_id"] not in gudang:
+            continue
         sku = {(x["product_id"], x["rencana_id"]): x["sku"] for x in w["lines"]}
         satu = {x["product_id"]: x["sku"] for x in w["lines"]}
         for r in sorted(w["rolls"], key=lambda x: (x["kiriman_ke"], x["bin"], x["roll_no"])):
@@ -1077,7 +1080,7 @@ async def _baris_ambil(db, doc) -> list:
                         "bin_id": "-", "roll_no": "-", "lot": "-", "qty": x["qty"], "unit": x["unit"] or "", "ket": "Roll dipilih saat diambil"})
     if out:
         return out
-    rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id")}, "outbound")
+    rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id"), **({"warehouse_id": {"$in": gudang}} if gudang is not None else {})}, "outbound")
     rows = await _isi_roll_dicadangkan(db, doc.get("id"), rows)      # data lama tanpa tugas terbuka
     kirim = set()
     async for x in db.shipments.find({"order_id": doc.get("id"), "status": {"$ne": "cancelled"}}, {"_id": 0, "rolls.roll_id": 1}):
@@ -1128,6 +1131,11 @@ def tabel_kiriman(kiriman: list, barang: bool = False) -> dict:
 
 
 # ── Surat Pengambilan Barang (Picking List) — dari sales_orders ──────────────
+async def _ambil_untuk(so, user):
+    from services.lingkup_gudang import lingkup_gudang
+    return {**so, "gudang_pembaca": await lingkup_gudang(user)}
+
+
 async def resolve_picking_list(doc, db):
     from services import saringan_gudang as sg
     from services.rencana_kirim import semua_tujuan
@@ -2509,7 +2517,8 @@ DOC_REGISTRY = {
     "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count,
                         "aksi_lihat": "cycle_count", "untuk_pembaca": _opname_untuk},
     # ── GAP documents (ditambah 2026-07-21) ──────────────────────────────────
-    "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list},
+    "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list,
+                        "untuk_pembaca": _ambil_untuk},
     # G1-E (SJ-1) — "Daftar Kemasan" tingkat SO dicabut: daftar roll kini lampiran tiap Surat Jalan per muatan dan tabel
     # status roll di Rekap. "Surat Jalan Pengiriman" tingkat SO menjadi REKAP PENGIRIMAN (bukan SJ; tidak ditandatangani).
     # G1-fix (Z-I2, keputusan lead) — Rekap = dokumen PELACAKAN pesanan tanpa harga yang ditanyakan pelanggan ke sales:

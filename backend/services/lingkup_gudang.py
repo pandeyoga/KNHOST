@@ -500,6 +500,23 @@ async def terkait_gudang(ctx: Any, collection: str, doc: Dict[str, Any]) -> bool
     return bool(await db[collection].find_one({"$and": [{"id": doc["id"]}, klausa]}, {"_id": 0, "id": 1}))
 
 
+async def saring_pesanan(query: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
+    """Pasangan daftar dari `pesanan_di_gudang_lain`: staf yang punya gudang tugas melihat pesanan yang barangnya di gudangnya, atau belum di mana pun."""
+    return query if await lingkup_gudang(ctx) is None else await saring_kaitan("sales_orders", query, ctx, "entity_id")
+
+
+async def pesanan_di_gudang_lain(ctx: Any, order: Dict[str, Any]) -> bool:
+    """W5 (pemilik, 29 Des 2026: tugas gudang "dipisah, tidak menyatu") — seluruh barang pesanan ini di gudang lain, jadi staf yang punya gudang tugas tidak
+    membukanya. Barang yang sedang atau pernah dibawa ke gudangnya terhitung miliknya. Belum ada di gudang mana pun: mengikuti pagar PT."""
+    ids, oid = await lingkup_gudang(ctx), (order or {}).get("id")
+    if ids is None or not oid:
+        return False
+    ada = set(await db.wms_tasks.distinct("warehouse_id", {"order_id": oid, "flow_type": "outbound"})) | set(await db.shipments.distinct("warehouse_id", {"order_id": oid}))
+    ada |= set(await db.inventory_rolls.distinct("warehouse_id", {"reserved_ref.id": oid})) | set(await db.warehouse_transfers.distinct("dest_warehouse_id", {"sales_order_id": oid}))
+    ada -= {None, ""}
+    return bool(ada) and not ada & set(ids)
+
+
 async def saring_kaitan(collection: str, query: Dict[str, Any], ctx: Any, kolom_pt: str) -> Dict[str, Any]:
     """Untuk daftar koleksi tanpa kolom gudang: yang menyangkut gudang yang dilihat, PT mana pun yang terjangkau, ditambah dokumen PT
     penugasan yang gudangnya belum diketahui. Gudang dipilih sendiri di bilah atas → hanya yang menyangkut gudang itu."""

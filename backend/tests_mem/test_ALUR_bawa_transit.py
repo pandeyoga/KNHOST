@@ -57,6 +57,31 @@ async def test_satu_picking_list_per_gudang_dan_staf_hanya_melihat_miliknya(klie
     assert x.status_code == 200, x.text
 
 
+async def test_staf_gudang_tidak_membuka_pesanan_yang_barangnya_di_gudang_lain(klien, db, d):
+    """W5 — dipisah per gudang, juga saat membaca: pesanan yang seluruh barangnya di Knitting tidak terbuka untuk staf Woven; yang isinya di dua gudang
+    hanya memperlihatkan bagian gudangnya di picking list, cek muat, dan cetakannya."""
+    b = await barang(db, d, "Milik Knitting", "knitting", rol=(30,))
+    lain = await pesan(klien, db, d, [(b, 30)])
+    nomor = (await rolls(db, b))[0]["roll_no"]
+    baca = [f"/api/sales-orders/{lain['id']}", f"/api/outbound/so/{lain['id']}/loading-check", f"/api/pdf/render/picking_list/{lain['id']}?format=html", f"/api/pdf/render/sales_order/{lain['id']}?format=html"]
+    for url in baca:
+        r = await klien.get(url, headers=d["h"]["woven"], params={"warehouse_id": d["w"]["knitting"]} if "loading" in url else None)
+        assert r.status_code == 403 and nomor not in r.text, (url, r.status_code, r.text[:200])
+    for url in ("/api/desks/so-tracker", "/api/sales-orders"):
+        r = await klien.get(url, headers=d["h"]["woven"])
+        assert r.status_code in (200, 403) and lain["id"] not in r.text, (url, r.text[:200])
+    assert (await klien.get(baca[0], headers=d["h"]["knitting"])).status_code == 200 and (await klien.get(baca[0], headers=d["h_log"])).status_code == 200
+    so, x, y = await _dua_gudang(klien, db, d, "Dibaca Berdua")
+    assert (await klien.get(f"/api/sales-orders/{so['id']}", headers=d["h"]["woven"])).status_code == 200
+    r = await klien.get(f"/api/pdf/render/picking_list/{so['id']}?format=html", headers=d["h"]["woven"])
+    assert r.status_code == 200 and all(z["roll_no"] in r.text for z in await rolls(db, x)) and not any(f">{z['roll_no']}<" in r.text for z in await rolls(db, y)), "hanya rollnya sendiri"
+    r = await klien.get(f"/api/outbound/so/{so['id']}/loading-check", headers=d["h"]["woven"])
+    assert r.status_code == 200 and not {z["id"] for z in await rolls(db, y)} & {z["id"] for z in r.json().get("rolls") or []}
+    # begitu dibawa ke Transit, petugas Transit boleh membukanya, dan gudang asalnya tetap
+    await bawa(klien, d, "woven", so, await ambil(klien, d, "woven", so))
+    assert [(await klien.get(f"/api/sales-orders/{so['id']}", headers=d["h"][g])).status_code for g in ("transit", "woven")] == [200, 200]
+
+
 async def test_akun_tanpa_gudang_tugas_dan_penugasan_per_lokasi(klien, db, d, akun, sesi):
     """W5 — yang punya gudang tugas selalu dipagari. Yang belum punya tetap bekerja sampai `wms.location_scope_enforced` dinyalakan."""
     so, _a, _b = await _dua_gudang(klien, db, d, "Tanpa Tugas")
@@ -162,6 +187,17 @@ async def test_batal_bawa_dan_batal_pesanan_selagi_dibawa(klien, db, d):
     assert r.status_code == 200, r.text
     rows = await rolls(db, a) + await rolls(db, b)
     assert {(x["status"], bool(x.get("reserved_ref"))) for x in rows} == {("available", False)} and all(x["return_to_rack"]["order_id"] == so["id"] for x in await rolls(db, a))
+
+
+async def test_batal_pindai_di_transit_ditolak_dengan_jalannya(klien, db, d):
+    """Roll yang sudah tiba tidak punya picking list di Transit: membatalkan pindaiannya membuatnya hilang dari semua daftar, jadi ditolak."""
+    so, a, _b = await _dua_gudang(klien, db, d, "Batal Pindai")
+    ids = await ke_transit(klien, d, "woven", so)
+    k, = await siap(klien, d, so)
+    t = await db.wms_tasks.find_one({"order_id": so["id"], "warehouse_id": d["w"]["transit"], "product_id": a})
+    r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick/batal", headers=d["h"]["transit"], json={"roll_id": ids[0], "alasan": "Salah pindai tadi"})
+    assert r.status_code == 409 and "Ganti roll" in r.text and "Siap dimuat" in r.text, r.text
+    assert (await siap(klien, d, so))[0]["rolls"] == k["rolls"] and (await db.wms_tasks.find_one({"id": t["id"]}))["picked_qty"] == t["picked_qty"]
 
 
 async def test_soreang_langsung_tidak_lewat_transit(klien, db, d):

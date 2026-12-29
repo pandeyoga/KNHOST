@@ -714,7 +714,12 @@ def assert_entity_access(doc: Dict[str, Any], collection: str, ctx: EntityContex
 
 async def pastikan_akses(doc: Dict[str, Any], collection: str, ctx: EntityContext) -> None:
     """`assert_entity_access` untuk pintu yang juga dipakai orang gudang (G3-A): dokumen PT lain yang tidak mencatat
-    gudangnya boleh dibuka bila barangnya menyangkut gudang tempat kerjanya (`lingkup_gudang.terkait_gudang`)."""
+    gudangnya boleh dibuka bila barangnya menyangkut gudang tempat kerjanya (`lingkup_gudang.terkait_gudang`). ALUR-KIRIM (W5) — pesanan yang
+    seluruh barangnya di gudang lain tidak dibuka staf yang punya gudang tugas, PT mana pun."""
+    if collection == "sales_orders" and getattr(ctx, "warehouse_ids", None) is not None:
+        from services.lingkup_gudang import pesanan_di_gudang_lain
+        if await pesanan_di_gudang_lain(ctx, doc):
+            raise HTTPException(status_code=403, detail="Barang pesanan ini tidak ada di gudang tempat Anda bekerja.")
     if getattr(ctx, "lintas_pt_gudang", False) and doc:
         ent = doc.get(field_for(collection) or "")
         if ent and ent in ctx.allowed_entity_ids and ent not in pt_terjangkau(ctx, collection):
