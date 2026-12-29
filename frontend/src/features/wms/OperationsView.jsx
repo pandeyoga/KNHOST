@@ -13,9 +13,6 @@ import { can } from "../../config/roles";
 import useViewPreset from "../../hooks/useViewPreset";
 import { useAppNav } from "../../context/AppNavContext";
 
-// STOK-1 (W10) — Saldo Stok dan Roll pindah ke Stok Barang: tautan lama ke dua bagian itu diteruskan ke sana.
-const PINDAH = { stok: "inventory-board", roll: "stock-rolls" };
-
 export default function OperationsView({
   data,
   entities = [],
@@ -28,7 +25,7 @@ export default function OperationsView({
   focusDoc,
   onClearFocus,
 }) {
-  const [wmsTab, setWmsTab] = useState(PINDAH[defaultTab] ? "transfer" : defaultTab || "transfer");
+  const [wmsTab, setWmsTab] = useState(defaultTab || "transfer");
   // Fase 3 · P5 — D-16: satu daftar transfer dengan saringan Jenis (dulu sub-tab "Antar gudang | Antar entitas (PT)"
   // yang menampilkan transfer antar-PT DUA kali). D-15: metode stock opname (hitung fisik | sapu RFID).
   const [transferKind, setTransferKind] = useState("all");
@@ -38,14 +35,12 @@ export default function OperationsView({
 
   // Sync tab when deep-link navigation from sidebar changes defaultTab
   useEffect(() => {
-    if (PINDAH[defaultTab]) go(PINDAH[defaultTab]);
-    else if (defaultTab && defaultTab !== wmsTab) setWmsTab(defaultTab);
+    if (defaultTab && defaultTab !== wmsTab) setWmsTab(defaultTab);
   }, [defaultTab]); // eslint-disable-line
   // Preset navigasi (alias `interco-transfers` → {tab:"transfer", kind:"inter_entity"}; tautan Lokasi RFID →
   // {tab:"cycle", method:"rfid", warehouse}). Diterapkan sekali per navigasi; pilihan manual tidak ditimpa.
   useViewPreset("operations", (p) => {
-    if (PINDAH[p.tab]) go(PINDAH[p.tab]);
-    else if (p.tab) setWmsTab(p.tab);
+    if (p.tab) setWmsTab(p.tab);
     if (p.kind) setTransferKind(p.kind);
     if (p.method) setOpnameMethod(p.method);
     if (p.warehouse !== undefined) setOpnameWarehouse(p.warehouse || "");

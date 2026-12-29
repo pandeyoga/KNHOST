@@ -320,7 +320,7 @@ async def kabari_gudang(tugas: Iterable[Dict[str, Any]], **isi: Any) -> None:
     for wid in sorted({t.get("warehouse_id") or "" for t in tugas}):
         try:
             await ns.create_addressed(roles=("warehouse", "warehouse_admin"), permission=("wms", "scan"), kerja_gudang=True, warehouse_id=wid,
-                                      link="operations", **isi)
+                                      link="wms-outbound", **isi)
         except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).warning("[PP-27] kabar gudang %s gagal: %s", isi.get("ref"), exc)
 

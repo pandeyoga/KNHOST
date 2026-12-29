@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 log = logging.getLogger("turn")
 
+#: Layar tempat pekerjaan gudangnya dikerjakan. Dulu semua kabarnya menunjuk "operations", yang membuka pindah gudang dan opname, bukan barangnya;
+#: kabar lama yang sudah tersimpan dibetulkan saat dibaca (`notification_doc_ref.attach_doc_refs`).
+LAYAR_GUDANG = {"sales_orders": "wms-outbound", "purchase_orders": "goods-receipts"}
+
 # (peran penerima, judul giliran, tautan view) per koleksi × status. Status yang tidak ada
 # di peta = tidak ada "giliran" (terminal / menunggu pihak luar).
 TURN_MAP: Dict[str, Dict[str, Dict[str, Any]]] = {
@@ -33,16 +37,16 @@ TURN_MAP: Dict[str, Dict[str, Dict[str, Any]]] = {
         "waiting_approval": {"roles": ("manager",), "permission": ("order", "approve"), "title": "Setujui pesanan", "link": "approvals"},
         "waiting_stock":    {"roles": ("md", "warehouse_admin"), "permission": ("purchase_requisition", "create"), "title": "Stok kurang — atur pemenuhan", "link": "orders"},
         "approved":         {"roles": ("sales_admin",), "permission": ("order", "confirm"), "owner": True, "title": "Konfirmasi pesanan ke pelanggan", "link": "orders"},
-        "confirmed":        {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Siapkan barang (pengambilan)", "link": "operations"},
-        "picked":           {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Kirim pesanan", "link": "operations"},
-        "partially_shipped": {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Lanjutkan pengiriman sisa", "link": "operations"},
+        "confirmed":        {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Siapkan barang (pengambilan)", "link": LAYAR_GUDANG["sales_orders"]},
+        "picked":           {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Kirim pesanan", "link": LAYAR_GUDANG["sales_orders"]},
+        "partially_shipped": {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Lanjutkan pengiriman sisa", "link": LAYAR_GUDANG["sales_orders"]},
         "shipped":          {"roles": ("finance",), "permission": ("tax_invoice", "create"), "title": "Terbitkan faktur & tagih", "link": "finance"},
         "cancelled":        {"owner": True, "title": "Pesanan dibatalkan", "link": "orders", "severity": "warning"},
     },
     "purchase_orders": {
         # waiting_approval sudah punya notifikasi aksi khusus (notify_po_awaiting_approval).
-        "pending":   {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "PO disetujui — siapkan penerimaan barang", "link": "operations"},
-        "receiving": {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Lanjutkan penerimaan barang PO", "link": "operations"},
+        "pending":   {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "PO disetujui — siapkan penerimaan barang", "link": LAYAR_GUDANG["purchase_orders"]},
+        "receiving": {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Lanjutkan penerimaan barang PO", "link": LAYAR_GUDANG["purchase_orders"]},
         "partial":   {"roles": ("md",), "permission": ("purchase_order", "update"), "owner": True, "title": "PO diterima sebagian — tindak lanjut ke pemasok", "link": "purchase-orders"},
         "completed": {"roles": ("finance",), "permission": ("vendor_bill", "create"), "title": "PO lengkap — cocokkan tagihan pemasok", "link": "finance"},
         "rejected":  {"owner": True, "title": "PO ditolak", "link": "purchase-orders", "severity": "warning"},
@@ -86,7 +90,7 @@ ISI_HARGA: Dict[str, Any] = {"roles": ("manager",), "permission": ("purchase_ret
 
 #: PP-27 (PG-1260) — batal atau tutup sisanya sedang diputus: gudang tidak disuruh melanjutkan pekerjaan yang pasti ditolak. Tandanya
 #: dibedakan, jadi begitu diputus dan pesanannya tetap jalan, giliran aslinya dikabarkan lagi.
-TUNGGU_BATAL: Dict[str, Any] = {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Tahan dulu, tunggu keputusan batal atau tutup sisa", "link": "operations"}
+TUNGGU_BATAL: Dict[str, Any] = {"roles": ("warehouse", "warehouse_admin"), "permission": ("wms", "scan"), "title": "Tahan dulu, tunggu keputusan batal atau tutup sisa", "link": LAYAR_GUDANG["sales_orders"]}
 DI_GUDANG = ("confirmed", "picked", "partially_shipped")
 #: aturan yang tandanya dibedakan dari statusnya: (aturan, akhiran tanda, tahap yang ditulis di kabarnya)
 _BERTANDA = ((ISI_HARGA, "isi_harga", "harga belum diisi"), (TUNGGU_BATAL, "diajukan_batal", "menunggu keputusan"))

@@ -200,6 +200,13 @@ export function resolveAlias(view) {
   };
 }
 
+/** Bagian (tab) sebuah layar yang sudah menjadi layar sendiri: { layar: { tab lama: layar barunya } }. Dibaca satu pintu navigasi (`useAppNavigation`). */
+export const TAB_PINDAH = {
+  // STOK-1 (W10) — Operasi Gudang › Saldo Stok dan Roll sekarang di Stok Barang.
+  operations: { stok: "inventory-board", roll: "stock-rolls" },
+};
+export const tabPindah = (view, tab) => (tab && TAB_PINDAH[view]?.[tab]) || null;
+
 /** View utama untuk `view` (alias → tujuannya; selain itu view itu sendiri). */
 export function aliasTarget(view) {
   return resolveAlias(view)?.to || view;

@@ -604,7 +604,7 @@ async def _kabari_sales(order: Dict[str, Any], ref: str, title: str, body: str) 
 
 
 async def _kabari_gudang(order: Dict[str, Any], warehouse_id: Any, ref: str, title: str, body: str) -> None:
-    await _kabar(f"{ref}#gudang", title=title, body=body, link="operations", entity_id=order.get("entity_id"), recipient_role="warehouse_admin",
+    await _kabar(f"{ref}#gudang", title=title, body=body, link="wms-outbound", entity_id=order.get("entity_id"), recipient_role="warehouse_admin",
                  warehouse_id=warehouse_id or "", doc_type="sales_order", doc_id=order.get("id") or "")
 
 
