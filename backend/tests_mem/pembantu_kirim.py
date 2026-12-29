@@ -257,7 +257,27 @@ async def berangkatkan(klien, d, pid: str, *, h=None, setuju_kurang: bool = True
     if r.status_code != 200:
         return Jawaban(r)
     s = [x async for x in db.shipments.find({"perjalanan_id": pid, "id": {"$nin": list(lama)}, "status": {"$ne": "cancelled"}}, {"_id": 0})]
-    return Jawaban(r, {"shipment_no": s[0]["shipment_no"] if s else "", "lines": len(s), "qty": round(sum(x["qty"] for x in s), 2), "shipments": s, "perjalanan": r.json(), "belum": []})
+    return Jawaban(r, {"shipment_no": s[0]["shipment_no"] if s else "", "lines": len(s), "qty": round(sum(x["qty"] for x in s), 2), "shipments": s, "perjalanan": r.json(), "belum": [],
+                       "terbit": [{"shipment_no": no, "order_id": x["order_id"], "rencana_id": x.get("rencana_id") or "", "warehouse_id": x["warehouse_id"], "shipment_ids": [y["id"] for y in s if y["shipment_no"] == no],
+                                   "lines": sum(1 for y in s if y["shipment_no"] == no), "qty": round(sum(y["qty"] for y in s if y["shipment_no"] == no), 2)}
+                                  for no, x in {x["shipment_no"]: x for x in s}.items()]})
+
+
+async def sampai_berangkat(klien, d, oid: str, **kw) -> Jawaban:
+    """Kirim sampai berangkat: Buat pengiriman untuk barang pesanan ini yang sudah di tempat muatnya, surat jalannya berlaku, dan truknya jalan (atau
+    barangnya diserahkan dengan kode). Pakai ini bila yang diuji akibatnya: stok, jurnal, tagihan, dan status."""
+    r = await kirim_muatan(klien, d, oid, **kw)
+    if r.status_code != 200 or r.json()["perjalanan"]["status"] != "disusun":
+        return r
+    awal = r.json()
+    r = await berangkatkan(klien, d, awal["perjalanan"]["id"], h=kw.get("h"))
+    return r if r.status_code != 200 else Jawaban(r.r, {**awal, "perjalanan": r.json()["perjalanan"]})
+
+
+async def pengiriman_lama(ids: List[str], pt: str = KSC, **isi) -> Dict[str, Any]:
+    """FIXTURE: pengiriman untuk surat jalan versi lama (`surat_lama`), dari sebelum pintu "Buat pengiriman" ditutup. Mesinnya sama."""
+    from services import logistics_service as lg
+    return await lg.create_delivery({"shipment_ids": ids, "mode": "own_fleet", **isi}, {"id": "u_uji", "name": "Uji"}, pt)
 
 
 async def kirim_muatan(klien, d, oid: str, *, rid: str = "", pj: str = "", wid: str = "", roll_ids=None, h=None, izin: bool = False):
