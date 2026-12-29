@@ -339,7 +339,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   hanya memberi nomor; stok, jurnal, dan tagihan baru lahir saat tombol itu ditekan, untuk semua pesanan di truk (boleh beberapa PT) atau tidak satu pun.
   Gudang bergerbang yang mengirim langsung memberlakukannya setahap lebih awal, di dalam gudang. Pintu: `perjalanan_service.berangkat`/`serahkan` →
   `terbit_sj.berlakukan`. Pemeriksa: `scripts/guardrails/verify_alur_kirim.py`. Uji: `tests_mem/test_ALUR_berangkat.py`,
-  `scripts/uji_mati/kirim_transit.py berangkat|serahkan`.
+  `scripts/uji_mati/kirim_transit.py berangkat|serahkan`, dan dua orang bersamaan `tests/test_bp_ALUR_kirim_mongo.py` (MongoDB asli).
 - **INV-KIRIM-02 — barang pesanan hanya sampai di Transit lewat picking list gudangnya (ALUR-KIRIM).** Satu picking list per gudang per kiriman; satu
   dokumen bawaan per gudang asal (`warehouse_transfers.jenis = bawa_transit`), berlaku sebelum gerbang. Tugasnya pindah ke Transit saat tiba, jumlah per
   PT tidak berubah, dan rollnya tetap milik pesanannya. Yang lewat Transit atau langsung ditentukan `jalur_kirim`. Pintu: `services/bawa_transit.py`.

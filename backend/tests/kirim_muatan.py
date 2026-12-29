@@ -34,16 +34,33 @@ def kirim_muatan(api: str, headers: dict, order_id: str, warehouse_id: str, *, r
     RFID. `sebagian` = kira-kira jumlah yang dibawa truk ini: roll utuh sampai jumlah itu tercapai, dan paling sedikit satu roll tinggal untuk truk
     berikutnya."""
     log = logistik or headers
+    tolak, p = buat_truk(api, headers, order_id, warehouse_id, rencana_id=rencana_id, logistik=logistik, izin=izin, sebagian=sebagian, timeout=timeout)
+    if tolak is not None:
+        return tolak
+    r = tekan_utama(api, log, p, timeout)
+    if r.status_code != 200:
+        return r
+    sj = _minta("GET", f"{api}/shipments", log, timeout, params={"order_id": order_id})
+    if sj.status_code != 200:
+        return sj
+    sj = [s for s in sj.json() if s.get("perjalanan_id") == p["id"] and s.get("status") != "cancelled"]
+    return _Sudah({"shipment_no": sj[0]["shipment_no"] if sj else "", "lines": len(sj), "qty": round(sum(s["qty"] for s in sj), 2), "shipments": sj, "perjalanan": r.json()})
+
+
+def buat_truk(api: str, headers: dict, order_id: str, warehouse_id: str, *, rencana_id: str = "", logistik: dict = None, izin: dict = None, sebagian: float = 0, timeout: int = 120):
+    """Sampai tinggal menekan tombol utamanya: barangnya di tempat muat, pengirimannya dibuat, izin dan foto muatnya ada. → (jawaban yang menolak, None)
+    atau (None, pengirimannya)."""
+    log = logistik or headers
     ada = _minta("GET", f"{api}/logistics/perjalanan", log, timeout, params={"status": "disusun", "page_size": 100})
     for x in ada.json()["items"] if ada.status_code == 200 else []:      # sudah dibuat tetapi tadi ditolak berangkat: yang itu yang ditekan lagi
         p = _minta("GET", f"{api}/logistics/perjalanan/{x['id']}", log, timeout).json()
         m = next((m for m in p.get("muatan") or [] if m["order_id"] == order_id and (not rencana_id or m["rencana_id"] == rencana_id) and m.get("rolls")), None)
         if m:
-            return _berangkatkan(api, log, order_id, rencana_id, p, [y["roll_id"] for y in m["rolls"]], izin, timeout)
+            return _lengkapi(api, log, order_id, rencana_id, p, [y["roll_id"] for y in m["rolls"]], izin, timeout)
     ke_tempat_muat(api, headers, order_id, warehouse_id, rencana_id, timeout)
     r = _minta("GET", f"{api}/logistics/siap-dimuat", log, timeout)
     if r.status_code != 200:
-        return r
+        return r, None
     baris = [{**k, "tempat": t["warehouse_id"], "lewat_gerbang": t["lewat_gerbang"]} for t in r.json()["tempat"] for k in t["kiriman"]
              if k["order_id"] == order_id and not k["surat_lama"] and (not rencana_id or k["rencana_id"] == rencana_id)
              and warehouse_id in {t["warehouse_id"], *(a["warehouse_id"] for a in k["asal"])}]
@@ -52,7 +69,7 @@ def kirim_muatan(api: str, headers: dict, order_id: str, warehouse_id: str, *, r
     else:      # belum ada yang siap: tetap dicoba, supaya penolakannya kalimat server
         r = _minta("GET", f"{api}/sales-orders/{order_id}/rencana-kirim", log, timeout)
         if r.status_code != 200:
-            return r
+            return r, None
         x = next(x for x in r.json()["rencana"] if not rencana_id or x["id"] == rencana_id)
         k = {**x, "rencana_id": x["id"], "tempat": warehouse_id, "rolls": [], "lewat_gerbang": False, "direncanakan": None}
     bagian = []
@@ -71,31 +88,32 @@ def kirim_muatan(api: str, headers: dict, order_id: str, warehouse_id: str, *, r
         r = _minta("PUT", url, log, timeout, json={**isi, "tanggal": p["tanggal"], "versi": p["versi"], "muatan": [muatan, *lain]})
     else:
         r = _minta("POST", f"{api}/logistics/perjalanan", log, timeout, json=isi)
-    return r if r.status_code != 200 else _berangkatkan(api, log, order_id, rencana_id, r.json(), roll, izin, timeout)
+    return (r, None) if r.status_code != 200 else _lengkapi(api, log, order_id, rencana_id, r.json(), roll, izin, timeout)
 
 
-def _berangkatkan(api: str, log: dict, order_id: str, rencana_id: str, p: dict, roll: list, izin: dict, timeout: int):
-    """Izin muat bila diminta, foto muat, lalu tombol utamanya sampai truknya jalan."""
-    url, ambil = f"{api}/logistics/perjalanan/{p['id']}", p["mode"] == "diambil"
+def _lengkapi(api: str, log: dict, order_id: str, rencana_id: str, p: dict, roll: list, izin: dict, timeout: int):
+    """Izin muat bila diminta, dan foto muat untuk truk sendiri."""
     if izin and roll:      # gudang tanpa alat RFID: izin berangkat tanpa cek, untuk roll truk ini saja
         r = _minta("POST", f"{api}/outbound/so/{order_id}/loading-check/override", izin, timeout, json={
             "warehouse_id": p["warehouse_id"], "rencana_id": rencana_id, "perjalanan_id": p["id"], "roll_ids": roll, "reason": "Uji tanpa alat RFID, muatan dicek manual"})
         if r.status_code != 200:
-            return r
+            return r, None
     if p["mode"] == "own_fleet" and not p.get("photos"):
-        r = _minta("POST", f"{url}/foto", log, timeout, files={"file": ("muat.png", FOTO, "image/png")})
+        r = _minta("POST", f"{api}/logistics/perjalanan/{p['id']}/foto", log, timeout, files={"file": ("muat.png", FOTO, "image/png")})
         if r.status_code != 200:
-            return r
+            return r, None
+    return None, p
+
+
+def tekan_utama(api: str, log: dict, p: dict, timeout: int = 120):
+    """Tombol utamanya sampai truknya jalan (dua tekan di gudang langsung yang bergerbang), atau barangnya diserahkan dengan kode. → jawaban terakhir."""
+    ambil, r = p["mode"] == "diambil", None
     for tahap in (["surat_jalan"] if p["lewat_gerbang"] else []) + ["serahkan" if ambil else "berangkat"]:
-        r = _minta("POST", f"{url}/{'serahkan' if ambil else 'berangkat'}", log, timeout, json={
+        r = _minta("POST", f"{api}/logistics/perjalanan/{p['id']}/{'serahkan' if ambil else 'berangkat'}", log, timeout, json={
             "tahap": tahap, **({"kode": p["kode_ambil"], "nama_pengambil": "Pak Uji"} if ambil else {})})
         if r.status_code != 200:
-            return r
-    sj = _minta("GET", f"{api}/shipments", log, timeout, params={"order_id": order_id})
-    if sj.status_code != 200:
-        return sj
-    sj = [s for s in sj.json() if s.get("perjalanan_id") == p["id"] and s.get("status") != "cancelled"]
-    return _Sudah({"shipment_no": sj[0]["shipment_no"] if sj else "", "lines": len(sj), "qty": round(sum(s["qty"] for s in sj), 2), "shipments": sj, "perjalanan": r.json()})
+            break
+    return r
 
 
 class _Sudah:

@@ -66,8 +66,8 @@ Yang dikembalikan: gudang roll, tugas gudang, alokasi, mutasi, saldo. Sesudah be
 * `POST /outbound/so/{id}/dispatch-batch` (Kirim di komputer, Berangkatkan di HP) dan `POST /outbound/so/{id}/kabari-logistik`.
 * `POST /logistics/perjalanan/{id}/surat-jalan` dan `POST /logistics/surat-jalan/{id}/terbit`.
 * `POST /logistics/deliveries` (Buat pengiriman untuk surat jalan yang sudah terbit).
-* "Maju satu tahap" di tugas gudang tidak lagi punya cabang yang menerbitkan surat jalan.
-Kelimanya menjawab 410 beserta jalan barunya (`backend/alamat_ditutup.py`), jadi antrean HP lama tidak hilang. Pemeriksa: `scripts/guardrails/verify_alur_kirim.py`.
+* `POST /wms/tasks/outbound-from-order/{id}` (membuat tugas ambil dengan tangan) dan `POST /wms/tasks/{id}/advance` (maju satu tahap).
+Semuanya menjawab 410 beserta jalan barunya (`backend/alamat_ditutup.py`), jadi antrean HP lama tidak hilang. Pemeriksa: `scripts/guardrails/verify_alur_kirim.py`.
 
 ## 8. Angka yang terpengaruh
 Lencana `outbound` di HP gudang = picking list yang belum selesai; `pengiriman` = bawaan yang ditunggu ditambah kiriman yang siap dimuat. Antrean Meja Gudang
@@ -87,10 +87,11 @@ Uji lama yang disesuaikan (yang dituntut akibatnya, pintunya yang diganti):
 * `scripts/uji_mati/truk.py` tinggal `pindah` dan `seribu` (1.000 roll, sekarang dari picking list sampai tiga truk berangkat dari Transit). Yang dihapus:
   `bersamaan` (diganti `kirim_transit.py berangkat bersamaan`), `pembatal` (diganti `berangkat mati`, yang bergantian ditekan lagi, dibatalkan orang lain, atau
   diteruskan penyapu), `berubah` (diganti `berangkat beku`, yang menguji roll ditahan dan roll memendek), dan `ikut` (pesanan tidak lagi ikut truk orang lain sendiri; satu truk dibuat sekali di Buat pengiriman).
-  Belum ada penggantinya: server mati saat berangkat lalu orang lain membatalkan pindaian, menutup sisa, atau membatalkan truknya; opname, turun mutu, dan roll yang
-  dipotong tepat selagi berangkat; dan dua orang memilih roll yang sama untuk dua truk pada saat yang sama.
+  Dua orang bersamaan pada barang yang sama (pindaian dibatalkan, sisa ditutup, truk dibatalkan, opname, turun mutu, roll ditahan, dipotong, dan roll yang sama untuk dua
+  truk) diuji `backend/tests/test_bp_ALUR_kirim_mongo.py`. Belum ada penggantinya: server mati saat berangkat, lalu orang lain membatalkan
+  pindaian, menutup sisa, atau membatalkan truknya.
 * `backend/tests/kirim_muatan.py` ditulis ulang ke pintu baru. Berkas uji HTTP di `backend/tests` yang masih menekan alamat lama belum disesuaikan (tidak dijalankan gate):
-  `test_bp_C5_syarat_kirim_mongo.py`, `test_bp_PP27_ubah_mongo.py`, `test_bp_PP28_lepas_roll_mongo.py` (uji dua orang), `test_f06_pod_closes_so.py`, `test_fb02_logistics.py`,
+  `test_f06_pod_closes_so.py`, `test_fb02_logistics.py`,
   `test_iter288_logistics_gps.py`, `test_iter289_driver_today.py`, `test_iter291_audit_probes.py`, `test_iter293_audit_backlog.py`, `test_iter295_role_desks_bridge.py`,
   `test_iter318_dispatch_logistics.py`, `test_l07_trip_manifest.py`, `test_l07_trip_regression.py`. Begitu juga `backend/test_audit_temuan_poc.py`,
   `scripts/audit/b2b_flows.py`, dan `scripts/audit/b3b_api_probe.py`: langkahnya yang berubah, bukan hanya alamatnya.
