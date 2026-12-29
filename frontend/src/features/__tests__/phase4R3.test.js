@@ -152,12 +152,12 @@ describe("L-03 — GRN & roll: wizard kedatangan dan dialog tahan roll = FormMod
     await act(async () => { q("grn-wizard-close").click(); });
     expect(onClose).toHaveBeenCalled();
   });
-  test("tahan roll: alasan ≥ 5 huruf, submit lewat FormModal", async () => {
+  test("tahan roll: alasan ≥ 5 huruf, submit lewat jendela baku yang digambar di atas tabelnya", async () => {
     axios.post.mockResolvedValue({ data: {} });
     const onChanged = jest.fn();
     await mount(<RollHoldControl roll={{ id: "r1", roll_no: "R-1", status: "available", aksi_tahan: { aksi: "hold", minimal: 5 } }} onChanged={onChanged} />);
     await act(async () => { q("roll-hold-btn-r1").click(); });
-    expect(isFormModal("roll-hold-dialog")).toBe(true);
+    expect([q("roll-hold-dialog").getAttribute("role"), q("roll-hold-dialog-overlay").parentElement === document.body]).toEqual(["dialog", true]);   // PP-06
     expect(q("roll-hold-submit").disabled).toBe(true);
     await type(q("roll-hold-reason-input"), "Belang warna");
     await act(async () => { q("roll-hold-submit").click(); });
