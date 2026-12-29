@@ -57,17 +57,24 @@ export function gateSummary(w) {
 export const needsArbitration = (gate) =>
   normalizeGate(gate).pairs.some((p) => p.layout === "berdampingan" || p.layout === "berdampingan_sekat");
 
-/** Ringkasan aturan simpan gudang (kategori, grade, jenis kain, artikel, PT). */
+/** Kelompok aturan barang gudang, sama dengan `placement_rules.DAFTAR_ATURAN` di server. */
+export const DAFTAR_ATURAN = ["categories", "grades", "fabric_types", "template_ids", "owner_entity_ids"];
+/** Gudang ini membatasi barangnya. Aturan yang dipilih tetapi kosong (data lama) menerima semua barang. */
+export const beraturan = (r) => (r?.mode || "none") !== "none" && DAFTAR_ATURAN.some((k) => (r[k] || []).length > 0);
+export const belumDiisi = (r) => (r?.mode || "none") !== "none" && !beraturan(r);
+
+/** Ringkasan barang yang boleh disimpan di gudang. */
 export function rulesSummary(rules, names = {}) {
   const r = rules || {};
-  if ((r.mode || "none") === "none") return "tanpa aturan simpan";
+  if (belumDiisi(r)) return "Belum diisi, menerima semua barang";
+  if (!beraturan(r)) return "Semua barang";
   const parts = [];
+  if ((r.fabric_types || []).length) parts.push(`kain ${r.fabric_types.join(", ")}`);
   if ((r.categories || []).length) parts.push(`kategori ${r.categories.join(", ")}`);
   if ((r.grades || []).length) parts.push(`grade ${r.grades.join("/")}`);
-  if ((r.fabric_types || []).length) parts.push(`kain ${r.fabric_types.join(", ")}`);
   if ((r.template_ids || []).length) parts.push(`${r.template_ids.length} artikel`);
   if ((r.owner_entity_ids || []).length) parts.push(`PT ${r.owner_entity_ids.map((e) => names[e] || e).join(", ")}`);
-  return parts.length ? `aturan simpan: ${parts.join(" · ")}` : "aturan simpan: semua barang";
+  return `Hanya ${parts.join("; ")}`;
 }
 
 /** Hanya isian alamat dari sebuah objek (formulir gudang dan lokasi). */

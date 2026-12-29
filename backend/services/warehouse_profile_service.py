@@ -66,6 +66,8 @@ def normalize_rules(rules: Optional[Dict[str, Any]], *, with_mode: bool = True) 
         mode = str(rules.get("mode") or "none").strip().lower()
         if mode not in VALID_RULE_MODES:
             raise HTTPException(status_code=400, detail=f"Mode rules tidak valid: {mode}")
+        if mode != "none" and not any(out.values()):   # dulu tersimpan dan diam-diam menerima semua barang
+            raise HTTPException(status_code=400, detail="Pilih dulu barang yang boleh disimpan di gudang ini, atau pilih Semua barang.")
         out = {"mode": mode, **out}
     return out
 
@@ -235,16 +237,6 @@ async def assert_site_exists(site_id: str) -> None:
         raise HTTPException(status_code=400, detail="Lokasi (site) tidak ditemukan")
 
 
-def check_storage_rules(warehouse: Dict[str, Any], category: str, grade: str) -> Dict[str, Any]:
-    """Apakah roll (kategori, grade) boleh disimpan di gedung ini? → {ok, reason}."""
-    # P02 DEV-G02 — kategori DAN grade diperiksa bersamaan (AND), lewat evaluator bersama.
-    from services import placement_rules as pr
-    r = pr.warehouse_rules(warehouse)
-    r = {**r, "fabric_types": [], "template_ids": [], "owner_entity_ids": []}
-    out = pr._attr_violations([(warehouse.get("name", ""), r)], {"category": category}, grade)
-    return {"ok": not out, "reason": " ".join(out)}
-
-
 # ─── Sites ───────────────────────────────────────────────────────────────────
 async def list_sites() -> List[Dict[str, Any]]:
     sites = await db.warehouse_sites.find({}, {"_id": 0}).sort("name", 1).to_list(200)
@@ -301,20 +293,21 @@ BLUEPRINT_SITES = [
     {"key": "soreang", "name": "Soreang", "city": "Bandung"},
     {"key": "jakarta", "name": "Jakarta", "city": "Jakarta"},
 ]
+#: Bawaannya semua gudang menerima semua barang; pemilik yang membatasi lewat profil gudang (29 Des 2026).
 BLUEPRINT_WH = [
     {"site": "rancamalang", "code": "RCM-TRANSIT", "name": "Gedung Transit (Central)",
      "roles": ["transit", "central_inbound", "staging"], "gate": False,
      "rules": {"mode": "none", "categories": [], "grades": []}},
     {"site": "rancamalang", "code": "RCM-WOVEN", "name": "Gedung Woven",
-     "roles": ["storage"], "gate": True, "rules": {"mode": "category", "categories": [], "grades": []}},
+     "roles": ["storage"], "gate": True, "rules": {"mode": "none", "categories": [], "grades": []}},
     {"site": "rancamalang", "code": "RCM-KNITTING", "name": "Gedung Knitting",
-     "roles": ["storage"], "gate": True, "rules": {"mode": "category", "categories": [], "grades": []}},
+     "roles": ["storage"], "gate": True, "rules": {"mode": "none", "categories": [], "grades": []}},
     {"site": "rancamalang", "code": "RCM-PRINTING", "name": "Gedung Printing",
-     "roles": ["storage"], "gate": True, "rules": {"mode": "category", "categories": [], "grades": []}},
+     "roles": ["storage"], "gate": True, "rules": {"mode": "none", "categories": [], "grades": []}},
     # PREP-C (K-GDG-01/04) — Gedung Retur = tempat inspeksi; gate fisik hanya di gedung penyimpanan.
     {"site": "rancamalang", "code": "RCM-RETUR", "name": "Gedung Retur",
      "roles": ["inspection", "return", "storage"], "gate": False,
-     "rules": {"mode": "grade", "categories": [], "grades": ["B", "C", "BS"]}},
+     "rules": {"mode": "none", "categories": [], "grades": []}},
     {"site": "soreang", "code": "SRG-01", "name": "Gedung Soreang",
      "roles": ["storage"], "gate": True, "rules": {"mode": "none", "categories": [], "grades": []}},
 ]

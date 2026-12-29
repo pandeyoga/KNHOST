@@ -68,8 +68,11 @@ test("gate: data lama {physical_gate} terbaca; tanpa gate = handheld; ringkasan 
 
 test("aturan simpan: artikel & PT ikut ringkasan; zona menyimpan bentuk simpan", () => {
   expect(rulesSummary({ mode: "combined", template_ids: ["t1", "t2"], owner_entity_ids: ["ent_ksc"] }, { ent_ksc: "KSC" }))
-    .toBe("aturan simpan: 2 artikel · PT KSC");
-  expect(rulesSummary({ mode: "none", categories: ["Batik"] })).toBe("tanpa aturan simpan");
+    .toBe("Hanya 2 artikel; PT KSC");
+  expect(rulesSummary({ mode: "none", categories: ["Batik"] })).toBe("Semua barang");
+  // ATURAN-GUDANG — data lama: aturannya dipilih tanpa isi, jadi menerima semua barang
+  expect(rulesSummary({ mode: "category", categories: [] })).toBe("Belum diisi, menerima semua barang");
+  expect(rulesSummary({ mode: "combined", fabric_types: ["woven"], grades: ["A", "B"] })).toBe("Hanya kain woven; grade A/B");
   expect(ruleSummary({ template_ids: ["t1"], owner_entity_ids: ["a", "b"] })).toBe("1 artikel · 2 PT");
   const z = normalizeZones([{ id: "z1", name: "A", storage_form: "floor", racks: [] }, { id: "z2", name: "B", racks: [] }]);
   expect(z[0].storage_form).toBe("floor");
@@ -109,6 +112,9 @@ test("laci profil: peran inspeksi, mode kuantitas (gate tidak berlaku), pasangan
   await pick(q(host, "wh-gate-pair-layout-0"), "berdampingan");
   expect(q(host, "wh-gate-arbitration")).not.toBeNull();
   await pick(q(host, "wh-profile-rulemode"), "combined");
+  await click(q(host, "wh-profile-save"));   // ATURAN-GUDANG — dibatasi tanpa memilih apa pun: ditolak, tidak diam-diam menerima semua
+  expect(whApi.patchWarehouse).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Pilih dulu barang yang boleh disimpan di gudang ini");
   await click(q(host, "wh-profile-owner-ent_ksc"));
   await pick(q(host, "wh-profile-template-add"), "tpl1");
   await click(q(host, "wh-profile-save"));

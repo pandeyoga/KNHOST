@@ -262,6 +262,9 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
                   for b in baris if (b.get("_ikut") or {}).get("di_bawah_moq")] + disamakan + (peringatan_lain or [])
     if pajak["tercatat"] and not harga_beli.tanpa_ppn(tax_mode):
         peringatan.append(f"{pemasok['name']} tercatat bukan PKP, tetapi PO ini kena PPN. Periksa lagi pilihannya.")
+    from services import placement_rules as pr   # ATURAN-GUDANG — peringatan dini; penolakannya saat barangnya datang
+    if sebab := await pr.sebab_ditolak(tujuan["warehouse"]["id"], [{"product_id": b["product_id"], "owner_entity_id": entity_id} for b in baris], singgah=pr.DATANG, mutu=False):
+        peringatan.append(sebab)
     bersih = [{k: v for k, v in b.items() if k != "_ikut"} for b in baris]
     pricing = await compute_order_pricing(bersih, entity_id, diskon_pesanan, cfg_section="purchasing", tax_override=tax_mode,
                                           ppn_mode_override=ppn_mode_of(ppn_termasuk))

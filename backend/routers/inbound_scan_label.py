@@ -132,8 +132,9 @@ async def scan_label(task_id: str, payload: ScanLabelIn, request: Request) -> Di
     from services import inbound_task_state as _its
     _its.assert_can(task, "scan_label")
     from services.receiving_roll_service import create_label_roll, resolve_label_input
-    from services.goods_receipt_service import guard_legacy_receiving
+    from services.goods_receipt_service import guard_legacy_receiving, wajib_gudang_mau
     await guard_legacy_receiving(task)
+    await wajib_gudang_mau(task)
     li = await resolve_label_input(task, payload.raw, payload.manual)
     manual, decoded = payload.manual, li["decoded"]
     res = await create_label_roll(task=task, decoded=decoded, sitem=li["sitem"], product=li["product"], po=li["po"],

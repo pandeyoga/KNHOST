@@ -901,9 +901,10 @@ async def add_initial_stock(payload: RollPayload, request: Request) -> Dict[str,
         _grade = _dr.require_grade(payload.grade, "A")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from services import placement_rules as _pr
+    await _pr.tolak_bila_melanggar(payload.warehouse_id, [{"product_id": payload.product_id, "grade": _grade, "owner_entity_id": owner}], saran="Pilih gudang lain.")
     _bin_id, _bin_code = None, ""
     if (payload.bin_id or "").strip():
-        from services import placement_rules as _pr
         from services import registration_freeze as _rfz
         _wh_doc = _wh or await db.warehouses.find_one({"id": payload.warehouse_id}, {"_id": 0}) or {}
         _node = _pr.resolve_bin(_wh_doc, payload.bin_id)

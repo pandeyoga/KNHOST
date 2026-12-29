@@ -456,6 +456,8 @@ STATIK=(
   "guard:hak_roll (INV-JANJI-01, roll bebas menghormati janji ke pesanan)|python scripts/guardrails/verify_hak_roll.py"
   "guard:pemegang_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_pemegang_roll.py --self-test"
   "guard:pemegang_roll (INV-PEMEGANG-01, satu roll satu pemegang)|python scripts/guardrails/verify_pemegang_roll.py"
+  "guard:aturan_gudang SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_aturan_gudang.py --self-test"
+  "guard:aturan_gudang (INV-ATURAN-GUDANG-01, barang masuk gudang lewat satu pemeriksa aturan)|python scripts/guardrails/verify_aturan_gudang.py"
   "guard:mutu_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_mutu_roll.py --self-test"
   "guard:mutu_roll (INV-MUTU-ROLL-01, mutu roll lewat satu pintu)|python scripts/guardrails/verify_mutu_roll.py"
   # FASE P5 — baseline UX (loading/empty/chart) akhirnya jadi GATE. Sebelum ini

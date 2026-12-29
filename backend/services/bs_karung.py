@@ -183,6 +183,9 @@ async def terima_karung(*, entity_id: str, sumber: str, karung: List[Dict[str, A
             "roll_asal": list(roll_asal or [])}
     nama = (actor or {}).get("name") or "System"
     ada = await karung_kunci(kunci, entity_id, baris)   # diperiksa SEBELUM satu karung pun dibuat/ditulis
+    if sumber != "regrade" and not ada:   # ATURAN-GUDANG — karung dari roll yang sudah di gudang ini tidak dinilai lagi
+        from services.placement_rules import tolak_bila_melanggar
+        await tolak_bila_melanggar(warehouse_id, [{"product_id": b["product_id"], "grade": "BS", "owner_entity_id": entity_id} for b in baris], saran="Pilih gudang lain.")
     out: List[Dict[str, Any]] = []
     for i, b in enumerate(baris):
         rid = f"krg_{kunci}_{i}"
