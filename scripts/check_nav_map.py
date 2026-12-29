@@ -60,7 +60,7 @@ OPS_VIEW = SRC / "features/wms/OperationsView.jsx"
 #
 # Sekarang daftar peran DIBACA dari `ROLE_REGISTRY` (SSOT sisi layar, cermin
 # `backend/role_registry.py`). Peran ke-8 kelak tidak butuh menyentuh berkas ini.
-REQUIRED_WMS_TABS = {"stok", "transfer", "cycle"}   # 2026-10: inbound/outbound = hub tab sendiri
+REQUIRED_WMS_TABS = {"mutasi", "transfer", "cycle"}   # 2026-10: inbound/outbound = hub tab sendiri; STOK-1: stok dan roll = hub Stok Barang
 MAX_DEPTH = 4  # KN_13 §585: Grup(L1) → Menu(L2) → Tab(L3) → Modal(L4)
 
 

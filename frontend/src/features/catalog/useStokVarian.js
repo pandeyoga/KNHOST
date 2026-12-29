@@ -15,7 +15,7 @@ export default function useStokVarian(id, versi = 0) {
     if (!id) return undefined;
     let hidup = true;
     const t = setTimeout(() => {
-      axios.get(`${API}/stock/figures/${id}`).then((r) => { if (hidup) setSt({ id, data: r.data, galat: "" }); })
+      axios.get(`${API}/stock/figures/${id}`, { params: { sales: 0 } }).then((r) => { if (hidup) setSt({ id, data: r.data, galat: "" }); })
         .catch((e) => { if (hidup) setSt({ id, data: null, galat: apiErrorText(e, "Stok per pemilik belum bisa dimuat.") }); });
     }, JEDA_PILIH);
     return () => { hidup = false; clearTimeout(t); };

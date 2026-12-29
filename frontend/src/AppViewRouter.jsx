@@ -135,9 +135,11 @@ export default function AppViewRouter(props) {
 
   // G5-C (S15) — "Pesan lagi" di rincian pelanggan: Kasir untuk toko itu, barangnya sudah dicari; jumlahnya tetap diisi sales.
   const pesanLagi = (pelanggan, barang) => {
-    setSelectedCustomer(pelanggan);
-    setSelectedAddress(alamatUtama(pelanggan)?.id || "");
-    savePosCtx({ ...loadPosCtx(), customer_id: pelanggan.id });
+    if (pelanggan) {   // dari layar Stok (STOK-1) tokonya belum dipilih
+      setSelectedCustomer(pelanggan);
+      setSelectedAddress(alamatUtama(pelanggan)?.id || "");
+      savePosCtx({ ...loadPosCtx(), customer_id: pelanggan.id });
+    }
     setSearch(barang?.product_name || barang?.sku || "");   // nama dulu: kode barang bisa tersamar untuk sales
     onNavigateTo("sales");
   };

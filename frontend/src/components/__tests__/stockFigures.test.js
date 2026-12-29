@@ -96,7 +96,7 @@ describe("StockFigures", () => {
     await act(async () => { btn.click(); });
     await diam();
     const api = require("../../services/apiClient").default;
-    expect(api.get).toHaveBeenCalledWith("/api/stock/figures/p1", { params: {} });
+    expect(api.get).toHaveBeenCalledWith("/api/stock/figures/p1", { params: { sales: 0 } });
     // STOK-1 — rinciannya jendela barang yang sama dengan layar Stok
     const isiTeks = (id) => (q(id)?.textContent || "").replace(/\s+/g, " ");
     expect(isiTeks("sf-detail-kartu")).toMatch(/Tersedia4 roll100,5 kg.*Dipesan1 roll24,5 kg.*Di jalan10 roll250,65 kg/);
@@ -113,11 +113,11 @@ describe("StockFigures", () => {
       productLabels={{ p1: "NAVY", p2: "HITAM" }} city="bandung" />);
     await act(async () => { q("sf").click(); });
     await diam();
-    expect(diminta().pop()).toEqual(["/api/stock/figures/p1", { params: { city: "bandung" } }]);
+    expect(diminta().pop()).toEqual(["/api/stock/figures/p1", { params: { sales: 0, city: "bandung" } }]);
     const chips = q("sf-detail-pilihan").querySelectorAll("button");
     expect(chips.length).toBe(2);
     await act(async () => { chips[1].click(); });
     await diam();
-    expect(diminta().pop()).toEqual(["/api/stock/figures/p2", { params: { city: "bandung" } }]);
+    expect(diminta().pop()).toEqual(["/api/stock/figures/p2", { params: { sales: 0, city: "bandung" } }]);
   });
 });

@@ -8,7 +8,6 @@ import Button from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
-import ExportMenu from "../../components/ExportMenu";
 import FilterChips from "../../components/FilterChips";
 import FilterSelect from "../../components/FilterSelect";
 import MetricRow from "../../components/MetricRow";
@@ -36,9 +35,9 @@ function kolomRoll({ rak, nilai }) {
     rak && { key: "lot", header: "Lot", priority: 3, lebar: 110, render: (r) => r.lot },
     { key: "panjang", header: "Panjang", align: "right", mobile: "amount", render: (r) => (
       <span>{formatQty(r.length_remaining)} {r.unit}{r.sebagian && <span className="block text-fs-12 text-kn-text-2">{r.sebagian}</span>}</span>) },
-    nilai && { key: "nilai", header: "Nilai", align: "right", priority: 5, render: (r) => (nilaiRoll(r) > 0 ? formatCurrency(nilaiRoll(r)) : <span className="text-kn-warning-text">Belum ada harga</span>) },
+    nilai && { key: "nilai", header: "Nilai", align: "right", priority: 5, render: (r) => (r.tanpa_harga ? <span className="text-kn-warning-text">Belum ada harga</span> : formatCurrency(nilaiRoll(r))) },
     { key: "keadaan", header: "Keadaan", mobile: "badge", render: (r) => <LencanaKeadaan roll={r} testId={`jendela-stok-keadaan-${r.id}`} /> },
-    { key: "untuk", header: "Untuk", priority: 1, wrap: true, lebar: 230, render: (r) => r.untuk },
+    { key: "untuk", header: "Untuk", priority: 1, wrap: true, lebar: 230, render: (r) => <span>{r.untuk || ""}</span> },
   ].filter(Boolean);
 }
 
@@ -78,7 +77,6 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
         <>
           {onMinta && diPtLain > 0 && <Button kecil icon={ArrowLeftRight} onClick={() => onMinta({ product_id: id, qty: diPtLain })} testId={`${testId}-minta`}>Minta dari PT lain</Button>}
           {rak && canCurrent("inventory", "view") && <Button kecil icon={BookOpen} onClick={() => setKartuBuku(true)} testId={`${testId}-kartu-buku`}>Kartu stok</Button>}
-          {rak && <ExportMenu dataset="inventory_rolls" label="roll" locationView entityId={pt || undefined} filters={[["product_id", "eq", id], ["length_remaining", "gt", 0]]} testId={`${testId}-unduh`} />}
         </>
       )}>
       <div className="space-y-4">
@@ -100,7 +98,7 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
         )}
         <MetricRow testId={`${testId}-kartu`} items={KARTU.map((k) => {
           const x = data?.kartu?.[k.key];
-          return { label: k.label, testId: `${testId}-kartu-${k.key}`, value: !data ? "…" : banyakRoll(x) || banyakPanjang(x, satuan), hint: banyakRoll(x) ? banyakPanjang(x, satuan) : undefined,
+          return { label: k.label, title: k.arti, testId: `${testId}-kartu-${k.key}`, value: !data ? "…" : banyakRoll(x) || banyakPanjang(x, satuan), hint: berisi(x) && banyakRoll(x) ? banyakPanjang(x, satuan) : undefined,
             active: keadaan === k.key, onClick: () => setKeadaan(keadaan === k.key ? "" : k.key) };
         })} />
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -118,7 +116,8 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
                 </div>
                 <ResponsiveTable testId={`${testId}-roll`} rows={rolls.items} columns={kolomRoll({ rak, nilai })} what="roll" loading={rolls.loading} error={rolls.error || null} onRetry={rolls.refresh}
                   filtered={Boolean(keadaan)} onReset={() => setKeadaan("")} empty="Belum ada rollnya." onRowClick={rak && canCurrent("inventory", "view") ? (r) => setRoll(r.id) : undefined} activeKey={roll}
-                  footer={<PaginationBar {...propHalaman(rolls)} pageSizeOptions={[20, 50, 100]} label="roll" testId={`${testId}-halaman`} />} />
+                  footer={<PaginationBar {...propHalaman(rolls)} pageSizeOptions={[20, 50, 100]} label="roll" testId={`${testId}-halaman`}
+                    exportSpec={rak ? { dataset: "inventory_rolls", label: "roll", locationView: true, entityId: pt || undefined, filters: [["product_id", "eq", id], ["length_remaining", "gt", 0]] } : null} />} />
                 {rak && canCurrent("inventory", "view") && (
                   <p className="text-fs-12 text-kn-text-2">Tekan satu roll untuk kartunya.
                     {canOpen("stock-rolls") && <> Menahan dan menyisihkan roll ada di bagian Roll. <Button jenis="teks" kecil testId={`${testId}-ke-roll`}
@@ -142,7 +141,7 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
         </div>
       </div>
       {kartuBuku && (
-        <DetailModal open onClose={() => setKartuBuku(false)} size="lg" label="Kartu stok" testId={`${testId}-buku`}>
+        <DetailModal open framed onClose={() => setKartuBuku(false)} size="lg" label="Kartu stok" testId={`${testId}-buku`}>
           <StockCardPanel productId={id} sku={kode} productName={nama} entityId={pt} onClose={() => setKartuBuku(false)} />
         </DetailModal>
       )}

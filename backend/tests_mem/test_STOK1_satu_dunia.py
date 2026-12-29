@@ -260,20 +260,26 @@ async def test_gudang_melihat_gudang_lain_jumlahnya_saja(klien, d):
     assert {r["warehouse_name"] for r in rolls if r["keadaan"] != "di_jalan"} == {"Gudang Woven"}
 
 
-async def test_lokasi_rak_memakai_tersedia_yang_sama(klien, d):
-    pohon = (await baca(klien, d.h["manajer"], f"/warehouses/{d.woven}/stock-tree", owner=KSC))["tree"]
-    kotak = pohon["by_unit"]["yard"]
-    papan = await baca(klien, d.h["manajer"], "/inventory/status-board", owner_entity_id=KSC, warehouse_id=d.woven)
-    assert kotak["available"] == sum(r["kartu"]["tersedia"]["qty"] for r in papan) == 17 * 50
-    assert kotak["available"] + kotak["reserved"] + kotak["qc_hold"] + kotak["wip"] + kotak["in_transit"] == kotak["total"]
-    # yang disisihkan dan yang di-Keep tetap di raknya, sebagai Dipesan
-    di_gudang = kotak["total"] - kotak["in_transit"]
-    assert di_gudang == sum(r["di_gudang"]["qty"] for r in papan) and kotak["reserved"] == sum(r["kartu"][k]["qty"] for r in papan for k in ("dipesan", "keep", "disisihkan"))
+async def test_lokasi_rak_menggeser_yang_bukan_tersedia(klien, d):
+    """Pohon rak memakai agregat Mongo (diuji di `tests/test_stok1_mongo.py`); di sini pergeserannya: yang di papan bukan Tersedia, di rak juga bukan."""
+    from services.location_stock_tree import _bukan_tersedia
+    geser = await _bukan_tersedia(d.woven, [KSC])
+    jumlah = {k: round(sum(n for *_, isi in geser for g, n in isi if g == k), 2) for k in ("available", "reserved", "qc_hold")}
+    papan = await baca(klien, d.h["manajer"], "/inventory/status-board", owner_entity_id=KSC)
+    bebas = [r async for r in d.db.inventory_rolls.find({"warehouse_id": d.woven, "owner_entity_id": KSC, "status": "available"}, {"_id": 0})]
+    mentah = sum(r["length_remaining"] - float(r.get("length_reserved") or 0) for r in bebas)
+    assert mentah + jumlah["available"] == sum(w["available"] for r in papan for e in r["by_entity"] if e["entity_id"] == KSC for w in e["by_warehouse"] if w["warehouse_id"] == d.woven) > 0
+    assert sum(jumlah.values()) == 0
 
 
 async def test_finance_melihat_nilai(klien, d):
     j = await baca(klien, d.h["finance"], f"/stock/figures/{d.p}")
     assert j["nilai"]["di_gudang"] == 35 * 50 * 30000 and j["nilai"]["di_jalan"] == 9 * 50 * 30000 and j["nilai"]["tanpa_harga"] == 0
+    rolls = await semua_roll(klien, d.h["finance"], d.p)
+    assert rolls and not any(r["tanpa_harga"] for r in rolls)
+    await d.db.inventory_rolls.update_one({"id": rolls[0]["id"]}, {"$set": {"unit_cost": None, "base_unit_cost": None}})
+    j = await baca(klien, d.h["finance"], f"/stock/figures/{d.p}")
+    assert j["nilai"]["tanpa_harga"] == 1 and [r["id"] for r in await semua_roll(klien, d.h["finance"], d.p) if r["tanpa_harga"]] == [rolls[0]["id"]]
     for siapa in ("sales", "gudang", "md"):
         assert not (await baca(klien, d.h[siapa], f"/stock/figures/{d.p}")).get("nilai"), siapa
 

@@ -6,7 +6,7 @@ import { AlertTriangle, Truck, Warehouse } from "lucide-react";
 import Button from "../../components/Button";
 import MetricRow from "../../components/MetricRow";
 import { formatQty } from "../../utils/formatters";
-import { banyakPanjang, banyakRoll, jumlahDiGudang, KARTU, sisaStok } from "./kartuStok";
+import { banyakPanjang, banyakRoll, berisi, jumlahDiGudang, KARTU, sisaStok } from "./kartuStok";
 
 function Kelompok({ judul, ikon: Ikon, children }) {
   return (
@@ -22,8 +22,8 @@ export default function KartuStok({ data, satuan = "", aktif = "", onPilih, onSi
   const isi = (luar) => KARTU.filter((k) => Boolean(k.luar) === luar).map((k) => {
     const x = data?.kartu?.[k.key];
     return {
-      label: k.label, testId: `${testId}-${k.key}`, active: aktif === k.key, onClick: onPilih && (() => onPilih(aktif === k.key ? "" : k.key)),
-      value: !data ? "…" : banyakRoll(x) || banyakPanjang(x, satuan), hint: !data ? "Menghitung" : (banyakRoll(x) && banyakPanjang(x, satuan)) || k.arti,
+      label: k.label, title: k.arti, testId: `${testId}-${k.key}`, active: aktif === k.key, onClick: onPilih && (() => onPilih(aktif === k.key ? "" : k.key)),
+      value: !data ? "…" : banyakRoll(x) || banyakPanjang(x, satuan), hint: !data ? "Menghitung" : berisi(x) && banyakRoll(x) ? banyakPanjang(x, satuan) : undefined,
     };
   });
   const sisa = sisaStok(data?.sisa, satuan);
@@ -35,12 +35,14 @@ export default function KartuStok({ data, satuan = "", aktif = "", onPilih, onSi
       </div>
       {data && (sisa.rolls > 0 || sisa.tanpaRoll) && (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-fs-13 text-kn-text-2" data-testid={`${testId}-sisa`}>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-            <AlertTriangle size={15} className="shrink-0 text-kn-warning-text" aria-hidden="true" />
-            {sisa.rolls > 0 && <span>{formatQty(sisa.rolls)} roll lagi ada di gudang tetapi belum bisa dipakai: {sisa.teks}.</span>}
-            {sisa.tanpaRoll && <span>{sisa.tanpaRoll}, rollnya belum dipilih.</span>}
-            {sisa.rolls > 0 && onSisa && <Button jenis="teks" kecil onClick={onSisa} testId={`${testId}-lihat-sisa`}>Lihat rollnya</Button>}
-          </span>
+          <div className="flex min-w-0 flex-1 basis-96 items-start gap-1.5">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-kn-warning-text" aria-hidden="true" />
+            <p className="min-w-0">
+              {sisa.rolls > 0 && <>{formatQty(sisa.rolls)} roll lagi ada di gudang tetapi belum bisa dipakai: {sisa.teks}. </>}
+              {sisa.tanpaRoll && <>{sisa.tanpaRoll}, rollnya belum dipilih. </>}
+              {sisa.rolls > 0 && onSisa && <Button jenis="teks" kecil className="!inline !h-auto !min-h-0 !p-0" onClick={onSisa} testId={`${testId}-lihat-sisa`}>Lihat rollnya</Button>}
+            </p>
+          </div>
           {sisa.rolls > 0 && <span className="tabular-nums" data-testid={`${testId}-jumlah`}>{jumlahDiGudang(data)}</span>}
         </div>
       )}

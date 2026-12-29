@@ -87,7 +87,7 @@ def test_papan_stok_siap_dijanjikan_sama_dengan_jendelanya():
     assert board.status_code == 200, board.text
     row = next(r for r in board.json() if r["product_id"] == pid)
     detail = requests.get(f"{BASE}/stock/figures/{pid}", params={"entity_id": ENT}, headers=ADMIN, timeout=60).json()
-    assert row["siap"]["qty"] == detail["siap"]["qty"] and row["siap"]["menunggu"]["qty"] >= 7.5   # STOK-1 — satu rumus, dikurangkan sekali
+    assert row["siap"] == detail["siap"]   # STOK-1 — satu rumus; yang barangnya sudah ada pindah ke Dipesan, sisanya dikurangkan sekali
 
 
 # ── Saldo rekening vs ringkasan kas ──────────────────────────────────────────

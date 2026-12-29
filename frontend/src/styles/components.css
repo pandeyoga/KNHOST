@@ -1288,6 +1288,7 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
   .kn-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .kn-metrics:is([data-jumlah="3"], [data-jumlah="5"], [data-jumlah="6"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+@media (min-width: 1180px) { .kn-metrics[data-jumlah="7"] { grid-template-columns: repeat(7, minmax(0, 1fr)); } }   /* tujuh keadaan stok satu barang */
 @media (min-width: 1280px) { .kn-metrics[data-jumlah="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (min-width: 1536px) { .kn-metrics[data-jumlah="6"] { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 

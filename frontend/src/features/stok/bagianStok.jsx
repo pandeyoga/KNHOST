@@ -18,7 +18,7 @@ export function useStokBarang(barang, { entityId = "", city = "", customerId = "
   const pt = entityId === "all" ? "" : entityId;
   const [st, setSt] = useState({ kunci: "", data: null, galat: "" });
   const kunci = [id, gabung, pt, city, customerId].join("|");
-  const muat = useCallback(() => (id ? axios.get(`${API}/stock/figures/${id}`, { params: { entity_id: pt || undefined, gabung: gabung || undefined, city: city || undefined, customer_id: customerId || undefined } })
+  const muat = useCallback(() => (id ? axios.get(`${API}/stock/figures/${id}`, { params: { sales: 0, entity_id: pt || undefined, gabung: gabung || undefined, city: city || undefined, customer_id: customerId || undefined } })
     .then((r) => setSt({ kunci, data: r.data, galat: "" }))
     .catch((e) => setSt((s) => ({ kunci, data: s.kunci === kunci ? s.data : null, galat: apiErrorText(e, "Stok barang ini tidak bisa dimuat.") }))) : null), [id, gabung, pt, city, customerId, kunci]);
   useEffect(() => { muat(); }, [muat]);

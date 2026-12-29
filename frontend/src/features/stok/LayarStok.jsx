@@ -5,7 +5,6 @@
  */
 import { useState } from "react";
 import ErrorNotice from "../../components/ErrorNotice";
-import ExportMenu from "../../components/ExportMenu";
 import FilterSelect from "../../components/FilterSelect";
 import HelpTip from "../../components/HelpTip";
 import LencanaStok from "../../components/LencanaStok";
@@ -14,7 +13,7 @@ import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SaringanPt from "../../components/SaringanPt";
 import SearchInput from "../../components/SearchInput";
-import { can, canCurrent } from "../../config/roles";
+import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import useIsMobile from "../../hooks/useIsMobile";
@@ -91,9 +90,20 @@ function NilaiStok({ nilai, onTanpaHarga }) {
   );
 }
 
-/** Di HP isinya layar Stok HP yang sama dengan aplikasi gudang dan sales. */
+/** Unduhan = baris yang sama dengan tabelnya, mengikuti kartu dan pencarian yang sedang dipakai. Rincian per gudang ada di Pusat Export, Saldo Stok per Gudang. */
+const KOLOM_UNDUH = [
+  { key: "sku", header: "Kode" }, { key: "product_name", header: "Barang" }, { key: "unit", header: "Satuan" },
+  ...KARTU.flatMap((k) => [{ header: `${k.label} (roll)`, type: "num", get: (r) => r.kartu[k.key].rolls ?? "" }, { header: k.label, type: "num", get: (r) => r.kartu[k.key].qty }]),
+  { header: "Ada di gudang (roll)", type: "num", get: (r) => r.di_gudang.rolls },
+  { header: "Siap dijanjikan (roll)", type: "num", get: (r) => r.siap.rolls ?? "" }, { header: "Siap dijanjikan", type: "num", get: (r) => r.siap.qty },
+  { header: "Ditunggu pesanan", type: "num", get: (r) => r.siap.menunggu.qty },
+];
+
+/** Di HP isinya layar Stok HP yang sama dengan aplikasi gudang dan sales; tombol pesannya membuka Kasir dengan barang itu sudah dicari. */
 export default function LayarStok(props) {
-  return useIsMobile() ? <StokHp user={props.currentUser} selectedEntity={props.selectedEntity} /> : <LayarStokLebar {...props} />;
+  const { pesanLagi } = useAppNav();
+  const pesan = pesanLagi && can(props.currentUser?.permissions || {}, "order", "create") ? (barang) => pesanLagi(null, barang) : undefined;
+  return useIsMobile() ? <StokHp user={props.currentUser} selectedEntity={props.selectedEntity} onPesan={pesan} /> : <LayarStokLebar {...props} />;
 }
 
 function LayarStokLebar({ currentUser, selectedEntity = "all" }) {
@@ -128,12 +138,7 @@ function LayarStokLebar({ currentUser, selectedEntity = "all" }) {
         onSisa={canOpen("stock-rolls") ? () => go("stock-rolls", { preset: { keadaan: "belum_bisa" } }) : () => setSaring("belum_bisa")} />
 
       <ListToolbar testId="stok-bilah" count={daftar.loading && !daftar.total ? "Memuat…" : `${formatQty(daftar.total || 0)} barang`}
-        actions={(
-          <>
-            <HelpTip testId="stok-rumus" text={RUMUS} />
-            {canCurrent("field_visibility", "rak") && <ExportMenu dataset="inventory_balances" label="stok" locationView entityId={pt.owner_entity_id} search={cari} testId="stok-unduh" />}
-          </>
-        )}>
+        actions={<HelpTip testId="stok-rumus" text={RUMUS} />}>
         <SearchInput value={cari} onChange={setCari} testId="stok-cari" placeholder="Cari barang, kode, atau nomor roll" />
         <SaringanPt />
         <FilterSelect testId="stok-saring" ariaLabel="Keadaan stok" value={saring} onChange={setSaring} options={pilihan} />
@@ -143,7 +148,8 @@ function LayarStokLebar({ currentUser, selectedEntity = "all" }) {
         rowTestId={(r) => `stok-baris-${r.product_id}`} loading={daftar.loading} error={daftar.error || null} onRetry={daftar.refresh}
         filtered={Boolean(cari.trim() || saring !== bawaan)} onReset={() => { setCari(""); setSaring(bawaan); }}
         empty={diGudang ? "Belum ada barang di gudang ini." : "Belum ada barang."} onRowClick={setTerbuka} activeKey={terbuka?.product_id}
-        footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="barang" testId="stok-halaman" />} />
+        footer={<PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="barang" testId="stok-halaman"
+          exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "stok" }} />} />
       <p className="text-fs-12 text-kn-text-2">{RUMUS_PENDEK}</p>
 
       {terbuka && <JendelaStok barang={terbuka} entityId={selectedEntity} onClose={() => setTerbuka(null)}
