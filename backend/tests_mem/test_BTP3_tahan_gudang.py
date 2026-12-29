@@ -154,9 +154,12 @@ async def test_BTP3_eskalasi_dibayar_pesan_baru(klien, db, siap):
                      escalation={"status": "open", "prev_status": "picking", "reason": "stok kurang"})
     r = await klien.post(f"/api/outbound/tasks/{t['id']}/resolve-escalation", headers=siap["h"],
                          params={"close_remainder": "true"})
-    assert r.status_code == 400, r.text
-    assert "Tutup sisa" in _teks(r)
-    assert "retur/credit note" not in _teks(r)
+    assert r.status_code == 400 and "Alasan mengurangi pesanan wajib" in _teks(r), r.text
+    # PP-27 (PG-032) — pesanan yang sudah dibayar boleh dikurangi; dulu ditolak dan menyuruh menekan Tutup sisa, tombol yang belum ada di sini.
+    # Uangnya diuji `test_GB_G6-B_barang_kurang_mati.py::test_M8b`.
+    r = await klien.post(f"/api/outbound/tasks/{t['id']}/resolve-escalation", headers=siap["h"],
+                         params={"close_remainder": "true", "resolution_notes": "Stok fisiknya kurang"})
+    assert r.status_code == 200 and "retur/credit note" not in _teks(r), r.text
 
 
 async def test_BTP3_daftar_tugas_membawa_held_reason(klien, db, siap):

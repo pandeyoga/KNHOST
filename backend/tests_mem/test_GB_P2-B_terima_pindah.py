@@ -151,5 +151,5 @@ async def test_gudang_asal_sudah_mulai_mengambil_sisanya(klien, kepala_admin, db
     x = await klien.post(f"/api/transfers/{c['t']}/receive", headers=kepala_admin, json=_isi(c["rolls"][0]))
     assert x.status_code == 200, x.text
     a = await _lihat(db, c)
-    assert a[7] == [("J", 50.0, "picking"), ("L", 50.0, "created")], a
+    assert a[7] == [("J", 50.0, "packing"), ("L", 50.0, "created")], a   # PP-27 — 50 dari 50 sudah diambil, jadi tugas asalnya selesai diambil
     assert (await db.sales_orders.find_one({"id": c["so"]}))["fulfillment"]["total_qty"] == 100
