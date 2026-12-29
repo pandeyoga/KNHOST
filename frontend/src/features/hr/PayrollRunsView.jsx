@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
 import { Ban, Banknote, BookCheck, Calculator, FileText, Plus, RefreshCw, RotateCcw, Search, Undo2, XCircle } from "lucide-react";
+import BatalkanUang from "../../components/BatalkanUang";   // PP-41
 import Button, { IconButton } from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import EmptyState from "../../components/EmptyState";
@@ -262,7 +263,9 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
     : st === "draft" && perms.create ? <Button jenis="utama" kecil testId="payroll-submit" sibuk={busy === "submit"} disabled={!!busy || !!sel.inputs_stale_at || galatKomisi(sel).length > 0} onClick={() => act(sel.id, "submit", "Ajukan")}>Ajukan</Button>
       : st === "pending_approval" && perms.approve ? <Button jenis="utama" kecil testId="payroll-approve" sibuk={busy === "approve"} disabled={!!busy} onClick={() => act(sel.id, "approve", "Sahkan")}>Sahkan</Button>
         : st === "approved" && perms.post ? <Button jenis="utama" kecil icon={BookCheck} testId="payroll-post-gl" sibuk={busy === "post-gl"} disabled={!!busy} onClick={() => act(sel.id, "post-gl", "Posting jurnal")}>{sel.gl_status === "failed" ? "Posting ulang" : "Posting jurnal"}</Button>
-          : st === "posted" && perms.pay ? <Button jenis="utama" kecil icon={Banknote} testId="payroll-pay" disabled={!!busy || semuaPt} onClick={() => setPayOpen(true)}>Bayar</Button> : null;
+          : st === "posted" && perms.pay ? <Button jenis="utama" kecil icon={Banknote} testId="payroll-pay" disabled={!!busy || semuaPt} onClick={() => setPayOpen(true)}>Bayar</Button>
+            : st === "paid" ? <BatalkanUang jenis="bayar_gaji" docId={sel.id} label="Batalkan pembayaran" tombol="biasa"
+              onDone={async () => { setNotice(`Pembayaran ${sel.number} dibatalkan. Hutang gajinya terbuka lagi.`); setError(""); await openRun(sel.id); await loadRuns(); }} /> : null;
   const aksiLain = !sel ? [] : [
     st === "draft" && perms.create && CAN_RECALC.includes(st) && { key: "hitung", label: "Hitung ulang", icon: RotateCcw, testId: "payroll-recalc", disabled: !!busy, onClick: () => act(sel.id, "recalculate", "Hitung ulang") },
     st === "pending_approval" && perms.approve && { key: "kembali", label: "Kembalikan ke draf", icon: Undo2, testId: "payroll-reject", disabled: !!busy, onClick: () => rejectRun(sel.id) },
@@ -344,7 +347,7 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
             {st === "posted" && perms.pay && semuaPt && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="payroll-pay-why">{TEKS_PILIH_PT}</p>}
             {st === "draft" && sel.inputs_stale_at && <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="payroll-stale-hint">{TEKS_PERLU_HITUNG_ULANG}</p>}
             {galatKomisi(sel).length > 0 && <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="payroll-commission-error" title={galatKomisi(sel).map((e) => e.message).join(" ")}>{teksGalatKomisi(sel)}</p>}
-            {st === "paid" && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="payroll-paid-hint">Gaji yang sudah dibayar tidak bisa dianulir; koreksinya lewat proses susulan.</p>}
+            {st === "paid" && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="payroll-paid-hint">Gaji yang sudah dibayar tidak bisa dianulir. Salah rekening atau ditolak bank: batalkan pembayarannya, lalu bayar lagi. Salah hitung: lewat proses susulan.</p>}
             {(sel.rekening_diganti || []).length > 0 && !["cancelled", "void"].includes(st) && (   /* PP-14 (C42) — dilihat sebelum disahkan dan ditransfer */
               <div className="notice-bar warning !mb-3" data-testid="payroll-rekening-diganti">
                 <span><b>Rekening gaji baru diganti.</b>

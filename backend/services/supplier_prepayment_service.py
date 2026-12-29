@@ -855,6 +855,8 @@ async def hiasi(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> 
                 aksi.append("batal")
     if st == "paid":   # G5-B T7 — sisa (uang muka/jaminan) + aksi kembali / hangus
         d["sisa"] = (await sisa_dokumen(d))["sisa"]
+        d["pengembalian"] = [{"id": p["id"], "nominal": p["nominal"], "tanggal": p.get("tanggal") or ""} async for p in db.uang_muka_pemakaian.find(
+            {"dokumen_id": d["id"], "pintu": "kembali", "status": "diterapkan"}, {"_id": 0, "id": 1, "nominal": 1, "tanggal": 1})]   # PP-41 — tombol Batalkan
         if d["sisa"] <= EPS:
             d["status_label"] = "Habis"
         elif actor is not None:

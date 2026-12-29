@@ -53,7 +53,9 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # G7-T3 — rekening kas/bank: kuncinya hidup selama jurnal saldo awalnya ditulis atau dibalik.
                       "bank_accounts", "bank_account_changes",
                       # G2-C — pinjaman antar-PT: cairkan, angsur, dan batal memegang dokumen pemberinya.
-                      "interco_loans"]
+                      "interco_loans",
+                      # PP-41 — pembatalan uang dari dokumennya memegang dokumen itu.
+                      "hr_payroll_runs", "fin_fixed_assets", "interco_settlements", "interco_charges"]
 
 
 @router.get("/saga-locks")

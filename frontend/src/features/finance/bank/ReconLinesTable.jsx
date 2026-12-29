@@ -221,13 +221,14 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
   async function lepas(l) {
     // Uji adversarial 18 Nov (O3, N5): melepas baris biaya/bunga bank MEMBATALKAN kas & jurnalnya (pembalik terbit), jadi bertanya dulu.
     const kasBank = ["charge", "interest"].includes(l.match_type) || !!l.charge?.cash_txn_id;
-    if (kasBank && !(await askConfirm({
+    const reason = kasBank ? await askReason({
       title: `Lepas dan batalkan pencatatan ${(l.charge?.label || "biaya/bunga bank").toLowerCase()}?`,
       message: `Baris ${formatCurrency(l.amount)} kembali ke antrean; transaksi kas `
         + `${l.charge?.cash_number || ""} dan jurnalnya dibatalkan (jurnal pembalik terbit).`,
-      confirmLabel: "Lepas & batalkan", danger: true,
-    }))) return;
-    await onAction(l.id, "unmatch", {}, kasBank ? `Tautan dilepas; kas & jurnal ${(l.charge?.label || "biaya/bunga bank").toLowerCase()} dibatalkan.`
+      reasonLabel: "Alasan membatalkan", confirmLabel: "Lepas & batalkan", danger: true, testId: "recon-lepas-biaya-alasan",
+    }) : "";
+    if (reason === null) return;
+    await onAction(l.id, "unmatch", kasBank ? { reason } : {}, kasBank ? `Tautan dilepas; kas & jurnal ${(l.charge?.label || "biaya/bunga bank").toLowerCase()} dibatalkan.`
       : "Tautan dilepas.");
   }
 

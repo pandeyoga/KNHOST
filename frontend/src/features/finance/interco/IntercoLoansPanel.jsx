@@ -28,6 +28,7 @@ import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
+import BatalkanUang from "../../../components/BatalkanUang";   // PP-41
 import Button, { IconButton } from "../../../components/Button";
 
 const NADA_STATUS = { draft: "neutral", disbursed: "info", partially_repaid: "warning", repaid: "success", cancelled: "neutral" };
@@ -131,8 +132,19 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
                   onClick={() => act(l, "cancel", { reason: "dibatalkan sebelum dicairkan" }, `${l.number} dibatalkan.`)}>Batal</Button>
               </>);
           }
-          return ["disbursed", "partially_repaid"].includes(l.status)
-            ? <Button kecil testId={`loan-repay-${l.id}`} onClick={() => { setRepayFor(l); setRepayAmt(String(l.outstanding || "")); }}>Angsur</Button> : null;
+          const angsuran = (l.repayments || []).filter((r) => !r.voided);
+          const terakhir = angsuran[angsuran.length - 1];
+          const dibatalkan = (kabar) => { setMsg(kabar); setTimeout(() => setMsg(""), 5000); load(); };
+          return (
+            <>
+              {["disbursed", "partially_repaid"].includes(l.status)
+                && <Button kecil testId={`loan-repay-${l.id}`} onClick={() => { setRepayFor(l); setRepayAmt(String(l.outstanding || "")); }}>Angsur</Button>}
+              {l.role === "lender" && terakhir && (   /* PP-41 — mundurnya berurutan: angsuran terakhir dulu, baru pencairannya */
+                <BatalkanUang jenis="angsur_pinjaman" docId={l.id} butir={String(terakhir.seq)} label={`Batalkan angsuran #${terakhir.seq}`}
+                  onDone={() => dibatalkan(`Angsuran #${terakhir.seq} ${l.number} dibatalkan.`)} />)}
+              {l.role === "lender" && !terakhir && l.status === "disbursed" && l.kind !== "salah_transfer" && (
+                <BatalkanUang jenis="cair_pinjaman" docId={l.id} label="Batalkan pencairan" onDone={() => dibatalkan(`Pencairan ${l.number} dibatalkan.`)} />)}
+            </>);
         } : undefined} />
       </div>
 

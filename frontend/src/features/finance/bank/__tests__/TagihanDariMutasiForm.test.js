@@ -161,3 +161,21 @@ test("PP-15: tagihan terbuka yang mirip ditawarkan dibayar dari mutasi ini, atau
   expect(mockPost.mock.calls[1][1]).toEqual(mockPost.mock.calls[0][1]);
   expect(onDone).toHaveBeenCalled();
 });
+
+test("PP-15: pembayaran yang sudah tercatat dicocokkan, tidak dicatat lagi", async () => {
+  mockGet.mockResolvedValue(PILIH({ min_orang: "1", batas_nominal: 0 }));
+  mockPost.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "MUNGKIN_PEMBAYARAN", message: "sudah tercatat",
+    mirip: [{ id: "vb7", nomor: "VB-7", tanggal: "2026-11-02", nilai: 900000, bisa_dibayar: false, status: "lunas", kas_id: "k7", kas_nomor: "CASH-7", bisa_dicocokkan: true },
+      { id: "vb8", nomor: "VB-8", tanggal: "2026-11-02", nilai: 900000, bisa_dibayar: false, status: "lunas", kas_id: "k8", kas_nomor: "CASH-8", bisa_dicocokkan: false }] } } } })
+    .mockResolvedValueOnce({ data: {} });
+  const onDone = jest.fn();
+  const host = await mount(<CatatMutasiModal line={LINE} onClose={() => {}} onDone={onDone} onBayarPemasok={jest.fn()} />);
+  await isi(q(host, "recon-tb-vendor"), "sup_1");
+  await isi(q(host, "recon-tb-line-desc-0"), "Sewa gudang");
+  await klik(q(host, "recon-catat-submit"));
+  expect(q(host, "recon-tb-mirip-cocok-vb8")).toBeNull();
+  await klik(q(host, "recon-tb-mirip-cocok-vb7"));
+  expect(mockPost.mock.calls[1][0]).toMatch(/lines\/L7\/match$/);
+  expect(mockPost.mock.calls[1][1]).toEqual({ txn_id: "k7" });
+  expect(onDone.mock.calls[0][0]).toMatch(/dicocokkan/);
+});

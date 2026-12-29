@@ -71,6 +71,7 @@ export const AUDIT_ACTION_LABEL = {
   "export.create": "Ekspor dibuat", "export.download": "Ekspor diunduh", "export.download_denied": "Unduhan ekspor ditolak",
   "esign.sign": "Dokumen ditandatangani", "delivery.whatsapp": "Dokumen dikirim lewat WhatsApp",
   "hr.payroll.run": "Penggajian dijalankan", "hr.payroll.run_post_gl": "Penggajian diposting ke GL",
+  uang_dibatalkan: "Uang yang tercatat dibatalkan dari dokumennya", cash_advance_returned_in_full: "Uang muka kembali utuh", cash_count_repaid: "Kurang kas dibayar karyawan",
   "hr.payroll.run_pay": "Gaji dibayarkan", "hr.payroll.settings": "Pengaturan penggajian diubah",
   approval_matrix_approve: "Persetujuan diberikan", approval_matrix_reject: "Persetujuan ditolak",
   special_order_customer_acc: "Pelanggan ACC pesanan khusus", special_order_customer_revisi: "Pelanggan minta revisi pesanan khusus",

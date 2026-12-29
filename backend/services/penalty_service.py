@@ -685,6 +685,17 @@ def _pay_id(penalty_id: str, intent_key: str) -> str:
     return new_id("pnp")
 
 
+async def mundurkan_bayar(p: Dict[str, Any], payment_id: str, jejak: Dict[str, Any]) -> None:
+    """PP-41 (PG-467) — satu pembayaran nota denda dibatalkan: baris bayarnya ditandai, terbayarnya turun, dan notanya terhutang lagi. Bersyarat
+    baris yang belum dibatalkan, jadi aman diulang."""
+    b = next(x for x in p["payments"] if x["id"] == payment_id)
+    status = "adjusted" if p.get("adjustments") else "issued"
+    await db[COLL].update_one({"id": p["id"], "payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}}, {
+        "$set": {"payments.$.voided": True, "payments.$.status": "void", "payments.$.batal": jejak, "status": status, "status_label": STATUS_LABEL[status], "paid_at": "",
+                 "updated_at": now_iso()}, "$inc": {"paid_amount": -round(float(b["amount"]), 2)}})
+    await _saldo(p)
+
+
 async def pay(penalty_id: str, amount: float, method: str, actor: Dict[str, Any], *,
               account_id: str = "", intent_key: str = "") -> Dict[str, Any]:
     """PK-08 (FX-02, D1) — terima pembayaran denda LEWAT KAS (02_STANDAR §1):

@@ -376,7 +376,9 @@ async def _assert_usable(a: Dict[str, Any]) -> None:
     dilepas/dipindah."""
     nomor = a.get("number") or a.get("id")
     if a.get("status") == STATUS_BATAL:   # G6-C
-        raise AssetError(f"Aset {nomor} dibatalkan bersama tagihan asalnya.")
+        if a.get("funding_source") == SUMBER_TAGIHAN:
+            raise AssetError(f"Aset {nomor} dibatalkan bersama tagihan asalnya.")
+        raise AssetError(f"Aset {nomor} sudah dibatalkan" + (f": {a['cancel_reason']}" if a.get("cancel_reason") else "") + ".")
     if a.get("status") == STATUS_ADP:     # G6-C
         raise AssetError(f"Aset {nomor} masih dalam penyelesaian — selesaikan dulu menjadi aset.")
     if a.get("status") == "transferred":

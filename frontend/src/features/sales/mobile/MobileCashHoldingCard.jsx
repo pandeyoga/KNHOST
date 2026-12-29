@@ -17,6 +17,7 @@ import MoneyInput from "../../../components/MoneyInput";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatDateTime } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
+import { askReason } from "../../../services/confirmService";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { canCurrent } from "../../../config/roles";
 import { OVERDUE_LOOK, TEKS_SEMUA_PT, TEKS_SETORAN_DIAJUKAN } from "../../finance/cashholding/cashHoldingShared";
@@ -50,6 +51,8 @@ export default function MobileCashHoldingCard({ selectedEntity = "all", onMessag
   const [formErr, setFormErr] = useState("");
   const [msg, setMsg] = useState("");
   const intent = useIntentKey("setor-titipan");
+  const [ajuan, setAjuan] = useState([]);
+  const tarikIntent = useIntentKey("tarik-setoran");
   const canCreate = canCurrent("cash_holding", "create");
 
   const load = useCallback(async () => {
@@ -57,6 +60,10 @@ export default function MobileCashHoldingCard({ selectedEntity = "all", onMessag
     try {
       const r = await axios.get(`${API}/cash-holdings/me/summary`);
       setS(r.data || null); setErr(""); setState("ready");
+      if (Number(r.data?.pending_total) > 0) {   // PP-41 (PG-568) — setoran yang belum diterima kasir bisa ditarik
+        const d = await axios.get(`${API}/cash-deposits`, { params: { status: "diajukan", page: 1, page_size: 10 } });
+        setAjuan(d.data?.items || []);
+      } else setAjuan([]);
     } catch (e) { setErr(apiErrorText(e, "Titipan tunai tidak bisa dimuat.")); setState("error"); }
   }, []);
   useEffect(() => { load(); }, [load, selectedEntity]);
@@ -86,6 +93,17 @@ export default function MobileCashHoldingCard({ selectedEntity = "all", onMessag
     } finally { setBusy(false); }
   };
 
+  const tarik = async (d) => {
+    const reason = await askReason({ title: `Tarik setoran ${d.number}?`, message: `${formatCurrency(d.amount)} kembali ke titipan yang bisa disetor. Pakai ini bila nominalnya salah.`, danger: true,
+      confirmLabel: "Tarik setoran", testId: "m-cth-tarik-alasan" });
+    if (reason === null) return;
+    setBusy(true);
+    try {
+      await tarikIntent.send({ id: d.id, reason }, (k) => moneyPost(`${API}/cash-deposits/${d.id}/cancel`, { reason }, k));
+      setMsg(`Setoran ${d.number} ditarik.`); await load();
+    } catch (e) { setErr(apiErrorText(e, "Setorannya belum bisa ditarik.")); } finally { setBusy(false); }
+  };
+
   return (
     <div className="m-card p-4" data-testid="m-cth-card">
       <div className="flex items-center gap-2">
@@ -111,6 +129,13 @@ export default function MobileCashHoldingCard({ selectedEntity = "all", onMessag
           Sudah diajukan {formatCurrency(s.pending_total)}, serahkan uangnya ke kasir.
         </p>
       )}
+      {canCreate && ajuan.map((d) => (
+        <div key={d.id} className="mt-2 flex items-center justify-between gap-2 text-fs-13" data-testid={`m-cth-ajuan-${d.id}`}>
+          <span className="min-w-0">{d.number} · <b className="tabular-nums">{formatCurrency(d.amount)}</b></span>
+          <button type="button" className="ghost-button btn-touch" disabled={busy} onClick={() => tarik(d)} data-testid={`m-cth-tarik-${d.id}`}>Tarik setoran</button>
+        </div>
+      ))}
+      {err && <p role="alert" className="mt-2 text-fs-13 text-kn-danger-text" data-testid="m-cth-tarik-galat">{err}</p>}
       {msg && <div className="notice-bar success mt-2 text-fs-12" data-testid="m-cth-msg">{msg}</div>}
       <button type="button" className="primary-button btn-touch mt-3 w-full justify-center" disabled={Boolean(alasan)}
         onClick={buka} data-testid="m-cth-deposit">

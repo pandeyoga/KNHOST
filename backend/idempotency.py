@@ -59,7 +59,7 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        # G6-A (VB-3) — templat berulang: kirim ulang = satu templat (bukan dua draf tiap bulan).
                        "/api/recurring-bills", "/api/recurring-journals",
                        # G5-B — uang muka pemasok: buat/ajukan/putus/bayar/kembali/hangus dikirim ulang = satu tulisan.
-                       "/api/supplier-prepayments",
+                       "/api/supplier-prepayments", "/api/pembatalan/", "/api/cash-counts/", "/api/cash-advances/",
                        "/api/fixed-assets", "/api/cash-advances", "/api/cash-advance-settlements",
                        "/api/payment-plans", "/api/penalties", "/api/payment-variances", "/api/finance-cases",
                        "/api/tax/pph-records", "/api/input-tax-invoices", "/api/tax-invoices",
