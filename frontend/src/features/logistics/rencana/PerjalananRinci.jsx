@@ -140,7 +140,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
   const pilihFoto = () => foto.current?.click();
   const langkah = Boolean(p && l.aksi && !ambil && petugas && (disusun || l.lanjut));
   return (
-    <DetailPopup open onClose={onClose} title={p?.number || "Pengiriman"} testId="perjalanan-rinci" maxWidth="max-w-3xl" subtitle={p ? [p.mode_label, tanggal(p.tanggal), p.armada].filter(Boolean).join(", ") : ""} busy={l.sibuk === "utama"}
+    <DetailPopup open onClose={onClose} title={p?.number || "Pengiriman"} testId="perjalanan-rinci" maxWidth="max-w-3xl" subtitle={p ? [...new Set([p.mode_label, tanggal(p.tanggal), p.armada])].filter(Boolean).join(", ") : ""} busy={l.sibuk === "utama"}
       badges={p && <StatusBadge domain="perjalanan" status={p.status} label={p.status_label} testId="perjalanan-rinci-status" />}
       actions={menu.length ? <RowMenu label="Aksi lain pengiriman" testId="perjalanan-menu" items={menu} /> : null}
       footer={langkah ? (<>
