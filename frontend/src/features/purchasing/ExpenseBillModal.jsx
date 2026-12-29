@@ -104,6 +104,7 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const niat = useIntentKey(bill ? "ebubah" : "ebnew");
+  const billId = bill?.id || "";
   // PP-15 (PG-366, 1001) — ongkir ekspedisi ini yang belum dibayar; satu faktur boleh menagih beberapa perjalanan.
   const [ongkir, setOngkir] = useState([]);
   const [dipilih, setDipilih] = useState([]);
@@ -120,15 +121,15 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
     axios.get(`${API}/expense-bills/meta`).then((r) => setMeta(r.data || {}))
       .catch((e) => { setMeta(null); setMetaErr(apiErrorText(e, "Isian tagihan biaya belum bisa dimuat.")); });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- draf yang sama dimuat sekali saat formulirnya dibuka
-  }, [open, vendorId, satuPt, selectedEntity, bill?.id]);
+  }, [open, vendorId, satuPt, selectedEntity, billId]);
   useEffect(() => {
     setOngkir([]); setDipilih([]);
-    if (!open || bill || !form.vendor_id || !satuPt) return undefined;
+    if (!open || billId || !form.vendor_id || !satuPt) return undefined;
     let hidup = true;
     Promise.resolve(axios.get(`${API}/expense-bills/ongkir-belum-dibayar`, { params: { vendor_id: form.vendor_id } }))
       .then((r) => { if (hidup) setOngkir(Array.isArray(r?.data) ? r.data : []); }).catch(() => {});
     return () => { hidup = false; };
-  }, [open, bill, form.vendor_id, satuPt]);
+  }, [open, billId, form.vendor_id, satuPt]);
   /** Ongkir yang dicentang mengisi nilai baris pertama; barisnya bertambah sendiri tidak pernah. */
   function pilihOngkir(id) {
     const kini = dipilih.includes(id) ? dipilih.filter((x) => x !== id) : [...dipilih, id];

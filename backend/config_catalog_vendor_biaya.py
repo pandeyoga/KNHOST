@@ -47,9 +47,9 @@ E("tagihan_biaya.pengingat_akhir_templat_hari", group="pembelian", section="tagi
 # PP-15 (PG-820, 1308, 1358) — catatan tanpa nomor faktur, atau lewat pintu lain, hanya bisa dikenali dari pihak, nilai, dan tanggalnya.
 E("tagihan_biaya.kembar_hari", group="pembelian", section="tagihan-biaya", type="int", default=7,
   min=0, max=60, unit="hari", scopes=_GE, permission=("settings", "manage"), bertanggal=False,
-  label="Tanya bila biaya yang sama sudah dicatat (hari)",
+  label="Tanya bila biaya yang sama sudah ada",
   help=("Tagihan, biaya masuk, atau biaya kampanye ke pihak yang sama dengan nilai yang sama dan tanggal berselisih paling banyak sekian hari "
         "ditanyakan dulu sebelum disimpan. 0 = hanya yang tanggalnya persis sama."),
   impact="Angka lebih besar = lebih banyak yang ditanyakan. Menjawab \"Tetap catat\" selalu boleh.",
-  example="7 · parkir Rp 50.000 tanggal 3 dan 5 dari vendor yang sama → ditanya, lalu boleh tetap dicatat",
+  example="7 · parkir Rp 50.000 tanggal 3 dan 5 dari pemasok yang sama → ditanya, lalu boleh tetap dicatat",
   consumers=("services/mungkin_kembar.py:cari_tagihan",), risk="low")

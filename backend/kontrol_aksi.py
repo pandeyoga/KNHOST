@@ -154,5 +154,5 @@ KONTROL_AKSI.append(_a("barang_keluar_manual", "Barang keluar manual", "C", "1",
 # (butir d: tidak lebih ketat daripada sekarang); tiap PT menyalakannya lewat jumlah orang atau batas nominal. Pembandingnya yang membuat atau
 # mengesahkan dokumennya; uang yang keluar tanpa dokumen diarahkan ke tagihan (`services/uang_keluar.py`).
 KONTROL_AKSI.append(_a("uang_keluar_langsung", "Uang keluar tanpa tagihan", "C", "1", True, _BB))
-KONTROL_AKSI.append(_a("setor_pajak", "Setor pajak dan setoran gaji", "C", "1", True, _BB))
+KONTROL_AKSI.append(_a("setor_pajak", "Setor pajak dan iuran gaji", "C", "1", True, _BB))
 KONTROL_AKSI.append(_a("uang_antar_pt", "Uang antar-PT", "C", "1", True, _BB))

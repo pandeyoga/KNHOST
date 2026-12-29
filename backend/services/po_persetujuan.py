@@ -33,14 +33,17 @@ async def batas_penyimpangan(entity_id: str) -> float:
 
 async def _po_lain_hari_ini(entity_id: str, supplier_id: str, kecuali: str = "") -> float:
     """PP-14 (PG-836) — nilai PO lain ke pemasok ini yang dibuat hari ini, bila PT menghitung batasnya per pemasok per hari; selain itu 0."""
+    from datetime import datetime, timedelta, timezone
+
     from db import db
     from services.book_date import tanggal_buku
     from services.uang_keluar import dihitung_per_hari
     if not supplier_id or not await dihitung_per_hari(entity_id):
         return 0.0
+    sejak = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()   # `created_at` jam UTC, tanggal bukunya WIB
     return sum([float(p.get("total_amount") or 0) async for p in db.purchase_orders.find(
-        {"entity_id": entity_id, "supplier_id": supplier_id, "id": {"$ne": kecuali}, "status": {"$nin": ["draft", "cancelled", "rejected"]}},
-        {"_id": 0, "total_amount": 1, "created_at": 1}).sort("created_at", -1).limit(200) if tanggal_buku(p.get("created_at")) == tanggal_buku()])
+        {"entity_id": entity_id, "supplier_id": supplier_id, "id": {"$ne": kecuali}, "status": {"$nin": ["draft", "cancelled", "rejected"]},
+         "created_at": {"$gte": sejak}}, {"_id": 0, "total_amount": 1, "created_at": 1}) if tanggal_buku(p.get("created_at")) == tanggal_buku()])
 
 
 async def nilai(entity_id: str, total_amount: float, supplier_id: str, items: List[Dict[str, Any]], *,
