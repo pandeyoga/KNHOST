@@ -21,6 +21,7 @@ import SavedViewsMenu from "../../../components/SavedViewsMenu";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import { ROLE_OPTIONS } from "../../../config/roles";
+import { gudangDekat } from "../../../hooks/useKolomMenuGudang";
 import useSavedViews from "../../../hooks/useSavedViews";
 import useViewPreset from "../../../hooks/useViewPreset";
 import { useMuat, useTunda } from "../../mobile/bersama/bagian";
@@ -55,7 +56,7 @@ function KelompokGudang({ g, pilih, onPilih }) {
   const [tampil, setTampil] = useState(SEKALI);
   return (
     <section className="section-card !overflow-clip" data-testid={`pl-gudang-${g.warehouse_id}`} aria-label={g.gudang}>
-      <div className="section-head"><h2 className="min-w-0">{g.gudang}{g.jalur?.cara === "transit" && <span className="block text-fs-12 font-normal text-kn-text-2">Dibawa ke {g.jalur.transit_nama}</span>}</h2><span className="shrink-0 text-fs-13 font-normal text-kn-text-2">{g.picking_list.length} picking list</span></div>
+      <div className="section-head"><h2 className="min-w-0">{g.gudang}{g.jalur?.cara === "transit" && <span className="block text-fs-12 font-normal text-kn-text-2">Dibawa ke {gudangDekat(g.jalur.transit_nama, g.gudang)}</span>}</h2><span className="shrink-0 text-fs-13 font-normal text-kn-text-2">{g.picking_list.length} picking list</span></div>
       {g.picking_list.slice(0, tampil).map((p) => <BarisPl key={kunciPl(p)} p={p} aktif={kunciPl(p) === pilih} onPilih={() => onPilih(p)} />)}
       {g.picking_list.length > tampil && <div className="p-2 text-center"><Button jenis="teks" kecil onClick={() => setTampil((n) => n + SEKALI)}>Tampilkan lagi, masih ada {g.picking_list.length - tampil}</Button></div>}
     </section>

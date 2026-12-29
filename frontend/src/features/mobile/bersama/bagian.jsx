@@ -60,6 +60,8 @@ export function useMuat(url, { params, topik = null, saring = null, bertahap = 0
       return null;
     } finally { turn.end(); }
   }, [url, kunci, bertahap, cara, nPotong]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Jawaban tombol yang sudah berisi keadaan terbaru: dipasang langsung, tidak diambil lagi.
+  const ganti = useCallback((data) => setIsi((x) => ({ ...x, data, galat: null })), []);
   const alamatLalu = useRef("");
   const [menambah, setMenambah] = useState(false);
   useEffect(() => {
@@ -75,7 +77,7 @@ export function useMuat(url, { params, topik = null, saring = null, bertahap = 0
     return () => { window.removeEventListener("online", lagi); clearInterval(t); };
   }, [isi.tersimpan, muat]);
   const baris = barisDari(isi.data), total = isi.data ? isi.total ?? baris.length : 0;
-  return { ...isi, baris, memuat: Boolean(url) && !isi.data && !isi.galat, muat, segar: (id) => freshClass(freshIds, id),
+  return { ...isi, baris, memuat: Boolean(url) && !isi.data && !isi.galat, muat, ganti, segar: (id) => freshClass(freshIds, id),
     total, sisa: Math.max(0, total - baris.length), menambah, lagi: () => setPotong({ untuk: alamat, n: nPotong + 1 }) };
 }
 

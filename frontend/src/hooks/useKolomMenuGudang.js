@@ -27,6 +27,12 @@ export function NamaGudang({ nama }) {
   return h("span", { title: nama }, sisa.join(" · ").replace(/^Gudang /, ""), h("span", { className: "block text-fs-12 text-kn-text-2" }, lokasi));
 }
 
+/** Nama gudang dilihat dari gudang lain (`acuan`): lokasi yang sama tidak diulang, "Rancamalang · Gudang Woven" → "Gudang Woven". */
+export function gudangDekat(nama, acuan) {
+  const [lokasi, ...sisa] = String(nama || "").split(" · ");
+  return sisa.length && String(acuan || "").split(" · ")[0] === lokasi ? sisa.join(" · ") : nama || "";
+}
+
 export default function useKolomMenuGudang(columns, rows, tambahPemilik = true) {
   const { menuGudang, gudangTunggal, entities } = useEntityScope() || {};
   return useMemo(() => {

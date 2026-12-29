@@ -14,6 +14,7 @@ import KNSelect from "../../../components/KNSelect";
 import { TandaQcRoll } from "../../../components/QcStatusBadge";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatDateId } from "../../../components/KNDatePicker";
+import { gudangDekat } from "../../../hooks/useKolomMenuGudang";
 import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { notifySuccess } from "../../../utils/feedback";
@@ -71,7 +72,7 @@ export default function Ambil({ baris, user, kodeAwal, onTutup, onBerubah, onPot
         <Rinci isi={[["Pesanan", [h.order_number, h.kiriman_ke ? `kiriman ${h.kiriman_ke}` : ""].filter(Boolean).join(", ")], ["Gudang", h.gudang || baris.gudang], [transit ? "Dibawa ke" : "Dimuat di", transit ? pl.tujuan : h.gudang || baris.gudang],
           [h.cara === "ambil" ? "Diambil" : "Kirim", h.tanggal ? formatDateId(h.tanggal) : "Belum ditentukan"], ["Kirim lewat", h.cara === "ambil" ? "Diambil sendiri" : h.kurir]]} />
         <Kemajuan sudah={d ? nSudah : sudahRoll(h.roll)} total={h.roll.total} satuan="roll" testId="hp-ambil-kemajuan" />
-        {h.menunggu_lain?.length > 0 && <p className="kn-hp-support" data-testid="hp-ambil-gudang-lain">Barang lain pesanan ini disiapkan {h.menunggu_lain.join(" dan ")}.</p>}
+        {h.menunggu_lain?.length > 0 && <p className="kn-hp-support" data-testid="hp-ambil-gudang-lain">Barang lain pesanan ini disiapkan {h.menunggu_lain.map((g) => gudangDekat(g, h.gudang || baris.gudang)).join(" dan ")}.</p>}
       </div>
       {berikut && (
         <section className="m-card space-y-1 border-2 border-kn-action p-3" data-testid="hp-ambil-berikut">

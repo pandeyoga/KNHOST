@@ -42,7 +42,7 @@ function PengirimanLama({ params, cari, segar, onBuka, canOpenOrder }) {
   if (!baris.length) return null;
   return (
     <section className="min-w-0" data-testid="pengiriman-lama">
-      <ListToolbar judul="Dibuat sebelum versi ini" count={`${baris.length} pengiriman`} className="!mb-0" />
+      <ListToolbar judul="Dibuat sebelum versi ini" count={`${baris.length} pengiriman`} className="!mb-0" actions={<ExportMenu dataset="logistics_deliveries" label="pengiriman-sebelum-versi-ini" scope="work" testId="logistics-export" search={cari} filters={[["status", "in", ["prepared", "loaded", "in_transit"]]]} sort={[{ key: "created_at", dir: "desc" }]} />} />
       <DeliveryTable rows={baris} onOpen={onBuka} canOpenOrder={canOpenOrder} />
     </section>
   );
@@ -95,8 +95,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       {tab === "siap" && <SiapDimuat canManage={canManage} cariAwal={cari} onBuka={(id) => { segar(); setJalanId(id); }} onJumlah={(n) => setJumlah((x) => ({ ...x, siap: n }))} />}
       {tab === "berjalan" && (
         <div className="grid gap-4">
-          <PerjalananPanel cari={cari} onCari={setCari} canManage={canManage} onBuka={setJalanId} segarKunci={tick}
-            unduh={<ExportMenu dataset="logistics_deliveries" label="kiriman-berjalan" scope="work" testId="logistics-export" search={cari} filters={[["status", "in", ["prepared", "loaded", "in_transit"]]]} sort={[{ key: "created_at", dir: "desc" }]} />} onJumlah={(n) => setJumlah((x) => ({ ...x, berjalan: n }))} />
+          <PerjalananPanel cari={cari} onCari={setCari} canManage={canManage} onBuka={setJalanId} segarKunci={tick} onJumlah={(n) => setJumlah((x) => ({ ...x, berjalan: n }))} />
           <PengirimanLama params={params} cari={cari} segar={tick} onBuka={setOpenId} canOpenOrder={canOpenOrder} />
           {cari && <div><Button jenis="teks" kecil testId="logistics-cari-selesai" onClick={() => setTab("selesai")}>Cari juga di pengiriman yang sudah selesai</Button></div>}
         </div>)}

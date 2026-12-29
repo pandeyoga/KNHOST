@@ -19,6 +19,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDateTime } from "../../../utils/formatters";
 import { KartuKerja, Keadaan, useMuat } from "../../mobile/bersama/bagian";
+import { gudangDekat } from "../../../hooks/useKolomMenuGudang";
 import CocokkanBawaan from "./CocokkanBawaan";
 import { TOPIK_BAWAAN, batalBawaan, bawaanKembali, kodeGalat, tibaBawaan, ukuran } from "./alurKirim";
 
@@ -43,12 +44,12 @@ function useAksi(onBerubah) {
   const [sibuk, setSibuk] = useState("");
   const [galat, setGalat] = useState("");
   const [beda, setBeda] = useState(null);      // { b, pulang }
-  const kabari = async (pesan) => { notifySuccess(pesan); await onBerubah?.(); setBeda(null); };
+  const kabari = async (pesan) => { notifySuccess(pesan); await onBerubah?.(); };
   const jalan = async (b, pulang) => {
     setSibuk(b.id); setGalat("");
     try {
       await (pulang ? bawaanKembali : tibaBawaan)(b.id, { jumlah: b.roll.di_jalan });
-      await kabari(pulang ? `${b.roll.di_jalan} roll ${b.order_number} kembali ke picking listnya.` : `${b.roll.di_jalan} roll dari ${b.asal.nama} sudah di ${b.tujuan.nama}.`);
+      await kabari(pulang ? `${b.roll.di_jalan} roll ${b.order_number} kembali ke picking listnya.` : `${b.roll.di_jalan} roll dari ${gudangDekat(b.asal.nama, b.tujuan.nama)} sudah di ${b.tujuan.nama}.`);
     } catch (e) { if (kodeGalat(e) === "JUMLAH_BEDA") setBeda({ b, pulang }); else setGalat(apiErrorText(e, "Belum tersimpan. Coba lagi.")); }
     setSibuk("");
   };
@@ -86,7 +87,7 @@ export default function DaftarBawaan({ bawaan, hp = false, onBerubah, saring = f
       {hp ? (
         <Keadaan muat={muat} apa="barang yang dibawa" jumlah={baris.length} saring={saring} onReset={onReset} kosong={kosong} testId={`${testId}-daftar`}>
           {baris.map((b) => (
-            <KartuKerja key={b.id} testId={`${testId}-${b.id}`} className={muat.segar(b.id)} judul={arah === "masuk" ? `Dari ${b.asal.nama}` : `Ke ${b.tujuan.nama}`} lencana={lencana(b)}
+            <KartuKerja key={b.id} testId={`${testId}-${b.id}`} className={muat.segar(b.id)} judul={arah === "masuk" ? `Dari ${gudangDekat(b.asal.nama, b.tujuan.nama)}` : `Ke ${gudangDekat(b.tujuan.nama, b.asal.nama)}`} lencana={lencana(b)}
               keterangan={[[b.order_number, b.customer_name].filter(Boolean).join(", "), barangnya(b), `${b.kode}, ${b.oleh || "petugas"}, ${formatDateTime(b.pada)}`]}
               aksi={<>{tombol(b)}{boleh && b.aksi?.batal && !b.aksi?.tiba && <Button className={kelas} disabled={Boolean(a.sibuk)} onClick={() => a.batal(b)} testId={`${testId}-batal-${b.id}`}>Batalkan, bawa pulang</Button>}</>}>
               <span className="kn-hp-title block tabular-nums">{b.roll.di_jalan} roll <span className="kn-hp-support font-normal">{ukuran(b.jumlah)}</span></span>
@@ -97,7 +98,7 @@ export default function DaftarBawaan({ bawaan, hp = false, onBerubah, saring = f
         <ResponsiveTable testId={`${testId}-tabel`} rows={baris} rowKey="id" rowTestId={(b) => `${testId}-${b.id}`} loading={muat.memuat} error={muat.data ? null : muat.galat} onRetry={() => muat.muat()} what="barang yang dibawa" empty={kosong} filtered={saring} onReset={onReset}
           actionsHeader={arah === "masuk" ? "Penerimaan" : "Aksi"} actions={baris.some(tombol) ? tombol : null}
           columns={[
-            { key: "gudang", header: arah === "masuk" ? "Dari" : "Ke", mobile: "title", lebar: 150, render: (b) => <b>{arah === "masuk" ? b.asal.nama : b.tujuan.nama}</b> },
+            { key: "gudang", header: arah === "masuk" ? "Dari" : "Ke", mobile: "title", wrap: true, lebar: 170, render: (b) => <b>{arah === "masuk" ? gudangDekat(b.asal.nama, b.tujuan.nama) : gudangDekat(b.tujuan.nama, b.asal.nama)}</b> },
             { key: "order_number", header: "Pesanan", mobile: "subtitle", wrap: true, lebar: 200, render: (b) => <span><DocNumber number={b.order_number} entityId={b.entity_id} /><span className="block text-fs-12 text-kn-text-2">{b.customer_name}</span></span> },
             ...(arah === "keluar" ? [{ key: "asal", header: "Gudang", priority: 4, value: (b) => b.asal.nama }] : []),
             { key: "roll", header: "Isi", align: "right", mobile: "amount", render: (b) => <span><b>{b.status === "selesai" ? b.roll.total : b.roll.di_jalan} roll</b><span className="block text-fs-12 text-kn-text-2">{ukuran(b.jumlah)}</span></span> },

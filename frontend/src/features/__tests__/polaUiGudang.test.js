@@ -6,7 +6,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import OutboundScanInterface from "../wms/OutboundScanInterface";
+import BarangKeluar from "../wms/outbound/BarangKeluar";
 import GoodsReceiptsView from "../wms/grn/GoodsReceiptsView";
 import CuttingOpsView from "../wms/CuttingOpsView";
 import LocationPutawayView from "../wms/LocationPutawayView";
@@ -49,7 +49,6 @@ jest.mock("../wms/grn/GrnCreateWizard", () => () => null);
 jest.mock("../wms/grn/GrnDetail", () => () => <div data-testid="grn-detail-stub" />);
 jest.mock("../wms/LoadingCheckPanel", () => () => null);
 jest.mock("../wms/SampleCutPanel", () => () => <div data-testid="sample-cut-stub" />);
-jest.mock("../wms/PickListPanel", () => () => null);
 jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);
 jest.mock("../wms/PutawayOrdersPanel", () => () => <div data-testid="pa-stub" />);
 jest.mock("../wms/location/OrphanPanel", () => () => <div data-testid="orphans-stub" />);
@@ -95,49 +94,41 @@ const toolbarOrder = (toolbarId) => [...q(toolbarId).querySelectorAll("input[dat
   .map((e) => e.dataset.testid);
 
 // ── M26 · Barang Keluar ───────────────────────────────────────────────────────────────────────────────────────────
-const OUT_TASKS = [
-  { id: "t1", order_id: "so1", order_number: "KSC/SO-1", status: "created", sku: "SKU1", product_name: "Ceruty",
-    warehouse_id: "wh1", warehouse_name: "Gudang Bandung", quantity: 10, picked_qty: 0, unit: "yard", customer_name: "Toko A" },
-  { id: "t2", order_id: "so2", order_number: "KSC/SOS-2", status: "packing", task_subtype: "sample_cut", sku: "SKU2",
-    warehouse_id: "wh2", warehouse_name: "Gudang Jakarta", quantity: 1, picked_qty: 1, unit: "yard", customer_name: "Toko B",
-    cutting_handoff: { received_at: "2026-11-16T10:00:00Z" } },
+const PL = (x) => ({ rencana_id: "rk", order_number: "KSC/SO-1", customer_name: "Toko A", entity_name: "Sukacita", status: "belum_diambil", status_label: "Belum diambil", cara: "kirim", tanggal: "2026-12-30",
+  roll: { total: 4, diambil: 1, dibawa: 0, tiba: 0 }, jumlah: [{ qty: 200, unit: "yard" }], menunggu_lain: [], task_ids: ["t1"], jalur: { cara: "langsung" }, ...x });
+const PL_GUDANG = [
+  { warehouse_id: "wh1", gudang: "Gudang Bandung", jalur: { cara: "transit", transit_nama: "Gedung Transit" }, picking_list: [PL({ order_id: "so1", warehouse_id: "wh1" })] },
+  { warehouse_id: "wh2", gudang: "Gudang Jakarta", jalur: { cara: "langsung" }, picking_list: [PL({ order_id: "so1", warehouse_id: "wh2" }), PL({ order_id: "so2", warehouse_id: "wh2", order_number: "KSC/SO-2", customer_name: "Toko B" })] },
 ];
 
-describe("M26 — Barang Keluar: satu bilah, tabel, dan jendela tugas", () => {
+describe("M26 — Barang Keluar: satu bilah, picking list per gudang, dan rinciannya", () => {
   beforeEach(() => {
-    mockGet.mockImplementation(async (url) => (url.startsWith("/api/outbound/tasks") && !url.includes("/t1/")
-      ? { data: OUT_TASKS } : { data: url.includes("saved-views") ? [] : {} }));
+    mockGet.mockImplementation(async (url) => (url === "/api/picking-list" ? { data: { gudang: PL_GUDANG } }
+      : url.startsWith("/api/picking-list/") ? { data: { ...PL_GUDANG[0].picking_list[0], gudang: "Gudang Bandung", jalur: PL_GUDANG[0].jalur, barang: [], bawaan: [], rolls: [], aksi: { bawa: { boleh: false, sebab: "Belum ada roll yang diambil.", roll: 0, roll_ids: [] } } } }
+      : { data: url.includes("saved-views") || url.includes("tertahan") ? [] : { items: [] } }));
   });
 
-  test("chip status & jenis jadi dropdown; urutan Cari → Status → Jenis → Gudang; tanpa panel kosong", async () => {
-    await mount(<OutboundScanInterface user={{ permissions: {} }} />);
-    expect(all('[data-testid^="filter-status-"]')).toHaveLength(0);
-    expect(all('[data-testid^="outbound-kind-"]')).toHaveLength(0);
-    expect(toolbarOrder("outbound-filters")).toEqual(["outbound-search", "outbound-status", "outbound-kind", "outbound-wh"]);
-    expect(q("outbound-filters-count").textContent).toBe("2 tugas");
-    expect(q("outbound-task-t1").textContent).toMatch(/Toko A.*Ceruty/);   // G7-L3 — nama pelanggan & barang tampil di baris
-    expect(document.body.textContent).not.toMatch(/Pilih tugas dari daftar/);
-    await act(async () => { q("outbound-task-t1").click(); });
-    expect(q("outbound-task-panel")).not.toBeNull();
-    await act(async () => { q("outbound-panel-close").click(); });
-    expect(q("outbound-task-panel")).toBeNull();
+  test("urutan Cari → Keadaan → Gudang; pesanan yang sama di dua gudang tampil di kelompok gudangnya masing-masing", async () => {
+    await mount(<BarangKeluar user={{ permissions: {} }} />);
+    expect(toolbarOrder("pl-bilah").slice(0, 3)).toEqual(["pl-cari", "pl-status", "pl-gudang"]);
+    expect(q("pl-bilah-count").textContent).toBe("3 picking list");
+    expect(all('[data-testid^="pl-gudang-wh"]').map((g) => g.querySelectorAll("button").length)).toEqual([1, 2]);
+    expect(q("pl-gudang-wh1").contains(q("pl-wh1-so1"))).toBe(true); expect(q("pl-gudang-wh2").contains(q("pl-wh2-so1"))).toBe(true);
+    expect(q("pl-wh1-so1").textContent).toMatch(/Toko A.*KSC\/SO-1.*1 dari 4 roll/);
+    expect(q("pl-belum-pilih")).not.toBeNull();
+    await act(async () => { q("pl-wh1-so1").click(); }); await tick();
+    expect(q("pl-rinci")).not.toBeNull(); expect(q("pl-belum-pilih")).toBeNull();
   });
 
-  test("Status ▾ menyaring di server seperti chip lama; Jenis ▾ & Gudang ▾ menyaring daftar", async () => {
-    await mount(<OutboundScanInterface user={{ permissions: {} }} />);
-    await pilih(q("outbound-status"), "picking");
-    await tick();
-    expect(mockGet.mock.calls.some(([url]) => url === "/api/outbound/tasks?status=picking")).toBe(true);
-    await pilih(q("outbound-status"), "");
-    await tick();
-    await pilih(q("outbound-kind"), "sample");
-    expect(q("outbound-task-t1")).toBeNull();
-    expect(q("outbound-task-t2")).not.toBeNull();
-    await pilih(q("outbound-kind"), "");
-    expect([...q("outbound-wh").options].map((o) => o.textContent)).toEqual(["Semua gudang", "Gudang Bandung", "Gudang Jakarta"]);
-    await pilih(q("outbound-wh"), "wh1");
-    expect(q("outbound-task-t1")).not.toBeNull();
-    expect(q("outbound-task-t2")).toBeNull();
+  test("Keadaan ▾ dan Gudang ▾ menyaring di server", async () => {
+    await mount(<BarangKeluar user={{ permissions: {} }} />);
+    const terakhir = () => mockGet.mock.calls.filter(([url]) => url === "/api/picking-list").pop()[1].params;
+    await pilih(q("pl-status"), "diambil"); await tick();
+    expect(terakhir()).toMatchObject({ status: "diambil" });
+    await pilih(q("pl-status"), ""); await tick();
+    expect([...q("pl-gudang").options].map((o) => o.textContent)).toEqual(["Semua gudang", "Gudang Bandung", "Gudang Jakarta"]);
+    await pilih(q("pl-gudang"), "wh1"); await tick();
+    expect(terakhir()).toMatchObject({ gudang: "wh1" });
   });
 });
 

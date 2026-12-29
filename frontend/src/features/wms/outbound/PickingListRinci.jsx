@@ -13,6 +13,7 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import { TandaQcRoll } from "../../../components/QcStatusBadge";
 import { canCurrent } from "../../../config/roles";
+import { gudangDekat } from "../../../hooks/useKolomMenuGudang";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDateTime, formatQty } from "../../../utils/formatters";
@@ -74,15 +75,15 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
           <p className="text-fs-13 text-kn-text-2">{[d.order_number, d.kiriman_ke ? `kiriman ${d.kiriman_ke}` : "", d.entity_name].filter(Boolean).join(", ")}</p></div>
         <div className="flex flex-wrap items-center gap-2">
           {canCurrent("document", "print") && rolls.length > 0 && <Button icon={Printer} sibuk={mencetak} onClick={cetak} testId="pl-cetak">Cetak</Button>}
-          {boleh && transit && d.status !== "selesai" && <Button jenis="utama" icon={ArrowRight} sibuk={pl.sibuk === "bawa"} disabled={!n || d.aksi?.bawa?.boleh === false} title={d.aksi?.bawa?.sebab || (n ? undefined : "Ambil dan pindai rollnya dulu")} onClick={pl.bawa} testId="pl-bawa">{n ? `Bawa ${n} roll ke Transit` : "Bawa ke Transit"}</Button>}
+          {boleh && transit && !["dibawa", "selesai"].includes(d.status) && <Button jenis="utama" icon={ArrowRight} sibuk={pl.sibuk === "bawa"} disabled={!n || d.aksi?.bawa?.boleh === false} title={d.aksi?.bawa?.sebab || (n ? undefined : "Ambil dan pindai rollnya dulu")} onClick={pl.bawa} testId="pl-bawa">{n ? `Bawa ${n} roll ke Transit` : "Bawa ke Transit"}</Button>}
         </div>
       </header>
       <div className="grid gap-3 px-3.5 py-3">
         <Pasangan testId="pl-untuk" kelas="min-[1280px]:grid-cols-2 min-[1280px]:gap-y-1" isi={[{ nama: "Gudang", nilai: d.gudang }, { nama: transit ? "Dibawa ke" : "Dimuat di", nilai: transit ? pl.tujuan : d.gudang },
           { nama: d.cara === "ambil" ? "Diambil" : "Kirim", nilai: d.tanggal ? formatDateId(d.tanggal) : "Belum ditentukan" }, { nama: "Kirim lewat", nilai: d.cara === "ambil" ? "Diambil sendiri" : d.kurir }]} />
-        {d.menunggu_lain?.length > 0 && <p className="text-fs-13 text-kn-text-2" data-testid="pl-gudang-lain">Barang lain pesanan ini disiapkan {d.menunggu_lain.join(" dan ")}. Semuanya berkumpul di {transit ? pl.tujuan : "Pengiriman"}.</p>}
+        {d.menunggu_lain?.length > 0 && <p className="text-fs-13 text-kn-text-2" data-testid="pl-gudang-lain">Barang lain pesanan ini disiapkan {d.menunggu_lain.map((g) => gudangDekat(g, d.gudang)).join(" dan ")}. Semuanya berkumpul di {transit ? pl.tujuan : "Pengiriman"}.</p>}
         <ErrorNotice message={pl.galat} onDismiss={() => pl.setGalat("")} testId="pl-galat" />
-        {d.aksi?.bawa?.boleh === false && d.aksi.bawa.sebab && <p className="text-fs-13 text-kn-warning-text" data-testid="pl-bawa-sebab">{d.aksi.bawa.sebab}</p>}
+        {d.aksi?.bawa?.boleh === false && d.aksi.bawa.sebab && d.roll.diambil > 0 && <p className="text-fs-13 text-kn-warning-text" data-testid="pl-bawa-sebab">{d.aksi.bawa.sebab}</p>}
         <KabarPickingList d={d} onSegar={pl.segar} onGalat={pl.setGalat} />
         <RollDitolak rolls={rollDitolak(rolls)} orderId={d.order_id} onBerubah={pl.segar} testId="pl-ditolak" />
         {boleh && belum.length > 0 && <KotakPindai testId="pl-pindai" komputer terus lengket={false} placeholder="Pindai label atau ketik nomor roll, lalu Enter" onKode={pl.pindai.terima} sibuk={pl.pindai.sibuk} hasil={pl.pindai.hasil} />}
@@ -96,12 +97,12 @@ export default function PickingListRinci({ baris, user, onBerubah, onLihatBawaan
       <ResponsiveTable testId="pl-roll" rows={[...rolls].sort(urutRak)} rowKey="roll_id" rowTestId={(r) => `pl-roll-${r.roll_no}`} empty="Belum ada roll yang disisihkan di gudang ini." kolomPemilik={false}
         actionsHeader="Ambil" actions={boleh && d.status !== "selesai" ? (r) => (
           <span className="inline-flex items-center gap-1.5">
-            {r.keadaan === "belum_diambil" && !r.potong && !terhentiDi.has(r.task_id) && !(r.ditolak && !r.ditolak.izin) && <Button kecil disabled={pl.pindai.sibuk} testId={`pl-ambil-${r.roll_no}`} onClick={() => pl.pindai.terima(r.roll_no)}>Ambil</Button>}
+            {r.keadaan === "belum_diambil" && !r.potong && !terhentiDi.has(r.task_id) && !(r.ditolak && !r.ditolak.izin) && <Button kecil disabled={pl.dicatat.includes(r.roll_id)} testId={`pl-ambil-${r.roll_no}`} onClick={() => pl.ambil(r)}>Ambil</Button>}
             <AksiRollAmbil r={r} orderId={d.order_id} mati={terhentiDi.has(r.task_id)} onGalat={pl.setGalat} onBerubah={pl.segar} testId="pl-aksi" />
           </span>) : null}
         footer={<p className="px-3.5 py-2 text-right text-fs-13" data-testid="pl-jumlah">Diambil <b>{sudahRoll(d.roll)} dari {d.roll.total} roll</b>{siap.length ? `, ${ukuranRoll(siap)} siap ${transit ? "dibawa" : "dimuat"}` : ""}</p>}
         columns={[
-          { key: "bin", header: "Rak", mobile: "subtitle", render: (r) => <b>{r.bin || "Belum di rak"}</b> },
+          { key: "bin", header: "Rak", mobile: "subtitle", render: (r) => (["dibawa", "tiba"].includes(r.keadaan) ? <span className="text-kn-text-2">Sudah keluar</span> : <b>{r.bin || "Belum di rak"}</b>) },
           { key: "roll_no", header: "Roll", mobile: "title", tetap: true, render: (r) => r.roll_no },
           { key: "product_name", header: "Barang", lebar: 150, priority: 3 },
           { key: "lot", header: "Lot", priority: 4, render: (r) => r.lot || "Belum diisi" },

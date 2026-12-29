@@ -34,7 +34,7 @@ const UNDUH = [{ key: "number", header: "Nomor" }, { key: "tanggal", header: "Ta
 const BERJALAN = "disusun,berangkat";
 const STATUS = [["", "Yang berjalan"], ["disusun", "Belum berangkat"], ["berangkat", "Di jalan"], ["selesai", "Selesai"], ["batal", "Dibatalkan"]];
 
-export default function PerjalananPanel({ cari, onCari, canManage = false, onBuka, segarKunci = 0, unduh = null, onJumlah }) {
+export default function PerjalananPanel({ cari, onCari, canManage = false, onBuka, segarKunci = 0, onJumlah }) {
   const [status, setStatus] = useState("");
   const [rentang, setRentang] = useState({ start: "", end: "" });
   const [jemput, setJemput] = useState(false);
@@ -47,7 +47,7 @@ export default function PerjalananPanel({ cari, onCari, canManage = false, onBuk
   useEffect(() => { if (h.raw && !cari && !rentang.start && !rentang.end) onJumlah?.(jumlah("")); }, [h.raw]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="grid gap-3" data-testid="perjalanan">
-      <ListToolbar testId="perjalanan-bilah" count={`${h.total} pengiriman`} actions={<>{unduh}{canManage && <Button icon={RotateCcw} onClick={() => setJemput(true)} testId="perjalanan-jemput-baru">Jemput retur</Button>}</>}>
+      <ListToolbar testId="perjalanan-bilah" count={`${h.total} pengiriman`} actions={canManage ? <Button icon={RotateCcw} onClick={() => setJemput(true)} testId="perjalanan-jemput-baru">Jemput retur</Button> : null}>
         <SearchInput value={cari} onChange={onCari} placeholder="Cari nomor, kendaraan, sopir, resi, pesanan, atau toko" testId="perjalanan-cari" />
         <SaringanPt />
         <FilterSelect value={status} onChange={(v) => setStatus(v || "")} ariaLabel="Keadaan pengiriman" testId="perjalanan-status" options={STATUS.map(([key, label]) => ({ key, label, count: jumlah(key) }))} />

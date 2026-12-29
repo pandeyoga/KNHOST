@@ -30,8 +30,12 @@ export default function CocokkanBawaan({ b, pulang = false, hp = false, onClose,
     return kabar("cocok", `${r.roll_no} ada`);
   };
   const tidakAda = kurang.length > 0 && sisa === "tidak_ada";
-  const simpan = () => kirim(() => (pulang ? bawaanKembali : tibaBawaan)(b.id, { roll_ids: ada, ...(tidakAda ? { sisanya_tidak_ada: true, catatan: catatan.trim() } : {}) }),
-    () => onSelesai(`${ada.length} roll ${pulang ? "sudah kembali" : "sudah tiba"}${kurang.length ? `, ${kurang.length} ${tidakAda ? "dicatat tidak ada" : "masih ditunggu"}` : ""}.`), "Belum tersimpan. Coba lagi.");
+  const simpan = async () => {
+    const pesan = `${ada.length} roll ${pulang ? "sudah kembali" : "sudah tiba"}${kurang.length ? `, ${kurang.length} ${tidakAda ? "dicatat tidak ada" : "masih ditunggu"}` : ""}.`;
+    const isi = { roll_ids: ada, ...(tidakAda ? { sisanya_tidak_ada: true, catatan: catatan.trim() } : {}) };
+    const r = await kirim(() => (pulang ? bawaanKembali : tibaBawaan)(b.id, isi), onClose, "Belum tersimpan. Coba lagi.");
+    if (r.ok) onSelesai(pesan);
+  };
   return (
     // Bukan FormModal: kotak pindainya formulir sendiri, dan Enter dari pembaca label tidak boleh ikut menyimpan.
     <DetailPopup open onClose={onClose} title={`Cocokkan ${b.kode}`} subtitle={`Tercatat ${rolls.length} roll dari ${pulang ? b.tujuan.nama : b.asal.nama}`} testId="cocokkan-bawaan" maxWidth="max-w-2xl" busy={busy} dirty={ada.length > 0}

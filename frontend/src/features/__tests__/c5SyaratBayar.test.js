@@ -13,9 +13,11 @@ import OrderCreditHold, { barangTertahan } from "../orders/OrderCreditHold";
 import { GateSummary } from "../orders/DispatchPaymentGatePanel";
 import { isHeldForPayment } from "../orders/payReport/payReportApi";
 import { releaseView } from "../orders/OrderReleaseSummary";
-import { sebabBelumBolehKirim } from "../wms/outbound/sebabKirim";
-import { BarisBelumTurun, PitaBelumTurun, TahanKirimNote } from "../wms/outbound/TahanKirim";
+import { KirimanDitahan } from "../logistics/SiapDimuat";
+import { KabarPickingList } from "../wms/outbound/PickingListRinci";
+import { BarisBelumTurun, PitaBelumTurun } from "../wms/outbound/TahanKirim";
 import { releaseMessage } from "../sales_admin/workDeskApi";
+import { setAccessContext } from "../../config/roles";
 import { deriveStageSub, masaPesanBerjalan, sebabKredit } from "../../utils/soStatus";
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -93,12 +95,19 @@ test("ringkasan sebelum gudang menyebut yang ditunggu", () => {
 });
 
 const TAHAN = { judul: "Pelanggan menunggak", kalimat: "Pelanggan ini punya tagihan telat 20 hari. Tunggu pembayarannya dicatat, atau minta Finance memberi izin kredit untuk pesanan ini.", sebagian: true };
-test("gudang: tugas yang ditahan menyebut sebab dan jalannya tanpa angka uang, tombol kirimnya terkunci", async () => {
-  const task = { id: "t1", tahan_kirim: TAHAN, payment_hold: { blocked: true, message: "kurang Rp 1.000.000" } };
-  expect(sebabBelumBolehKirim({ task, cekMuat: null })).toBe(TAHAN.kalimat);
-  const host = await mount(<TahanKirimNote task={task} />);
-  expect(host.textContent).toContain("Finance");
-  expect(host.textContent).not.toContain("Rp");
+test("gudang: picking list dan kiriman yang ditahan menyebut sebab dan jalannya tanpa angka uang; kirimannya meminta izin Finance", async () => {
+  const pl = await mount(<KabarPickingList d={{ tahan: { kalimat: TAHAN.kalimat, bayar: true }, barang: [] }} onSegar={() => {}} onGalat={() => {}} />);
+  expect(q(pl, "pl-tahan").textContent).toMatch(/Ditahan.*Finance.*boleh disiapkan/);
+  expect(pl.textContent).not.toContain("Rp");
+  act(() => root.unmount());
+  setAccessContext({ role: "warehouse", permissions: { logistics: ["view", "update"] } });
+  const k = { order_id: "so1", rencana_id: "rk1", boleh: false, tahan: { kode: "bayar", kalimat: TAHAN.kalimat, minta_izin: "keuangan" } };
+  mockPost.mockImplementation(() => Promise.resolve({ data: { pada: "2026-12-29T03:00:00Z", penerima: 2 } }));
+  const host = await mount(<KirimanDitahan k={k} gudangId="w1" onBerubah={() => {}} testId="tahan" />);
+  expect(host.textContent).toContain(TAHAN.kalimat); expect(host.textContent).not.toContain("Rp");
+  await act(async () => { host.querySelector("button").click(); });
+  expect(mockPost).toHaveBeenCalledWith("/api/logistics/siap-dimuat/minta-izin", { order_id: "so1", rencana_id: "rk1", warehouse_id: "w1" });
+  setAccessContext(null);
 });
 
 const BARIS = { order_id: "so1", order_number: "KSC/SO-1", customer_name: "Toko P", khusus: true, judul: "Belum dibayar", kalimat: "Tunggu Finance mencatat pembayarannya.",

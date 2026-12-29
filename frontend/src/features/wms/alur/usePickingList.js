@@ -2,7 +2,7 @@
  * usePickingList — satu picking list yang sedang dikerjakan: rinciannya, pindai roll, dan Bawa ke Transit. Sama di komputer dan HP.
  *
  *   const pl = usePickingList(baris, { hp: true, onBerubah });
- *   pl.d (rinci), pl.rolls, pl.siap (roll yang bisa dibawa), pl.belum, pl.pindai (usePindai), pl.bawa(), pl.galat, pl.sibuk
+ *   pl.d (rinci), pl.rolls, pl.siap (roll yang bisa dibawa), pl.belum, pl.pindai (usePindai), pl.ambil(roll), pl.bawa(), pl.galat, pl.sibuk
  *
  * Di HP pindaian dan Bawa masuk antrean bila sinyal hilang. Dokumen bawa harus sampai di server sebelum barangnya lewat gerbang, jadi yang masih
  * di antrean dikabarkan dengan jelas.
@@ -13,6 +13,7 @@ import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { offlinePost } from "../../../utils/offlineQueue";
+import { gudangDekat } from "../../../hooks/useKolomMenuGudang";
 import { useMuat } from "../../mobile/bersama/bagian";
 import usePindai, { samaKode } from "../../mobile/pindai/usePindai";
 import { TOPIK_PL, alamatPl, ditolakRoll, sebutRoll, ukuranRoll } from "./alurKirim";
@@ -40,12 +41,15 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
     cocokAntre: (it) => (String(it.url).endsWith(`${jalur}/pindai`) ? it.data?.kode : ""),
     kirim: (kode) => ({ url: `${API}${jalur}/pindai`, data: { kode }, label: `Ambil roll ${kode}` }),
     berhasil: async (h, kode) => {
-      await segar();
+      if (h?.picking_list) { muat.ganti(h.picking_list); onBerubah?.(); } else await segar();      // jawabannya sudah berisi keadaan terbaru
       const sisa = belum.filter((x) => x.roll_id !== h?.roll_id).length;
       return { teks: `${h?.roll_no || kode} diambil`, rinci: sisa ? `Sisa ${sisa} roll` : "Semua roll sudah diambil" };
     },
   });
-  const tujuan = d?.jalur?.transit_nama || "Transit";
+  // Tombol Ambil di barisnya: sama dengan memindai. Boleh ditekan berturut-turut, yang mati hanya baris yang sedang dicatat.
+  const [dicatat, setDicatat] = useState([]);
+  const ambil = async (r) => { setDicatat((x) => [...x, r.roll_id]); await pindai.terima(r.roll_no); setDicatat((x) => x.filter((i) => i !== r.roll_id)); };
+  const tujuan = gudangDekat(d?.jalur?.transit_nama, d?.gudang) || "Transit";
   const bawa = async () => {
     const n = siap.length;
     if (belum.length && !(await askConfirm({ title: `Bawa ${n} roll dulu?`, message: `${ukuranRoll(siap)} dibawa ke ${tujuan}. ${belum.length} roll belum diambil (${sebutRoll(belum)}) tetap di picking list ini dan bisa menyusul.`, confirmLabel: `Bawa ${n} roll` }))) return false;
@@ -59,5 +63,5 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
       return true;
     } catch (e) { setGalat(apiErrorText(e, "Belum tercatat. Coba lagi.")); await muat.muat({ quiet: true }); setSibuk(""); return false; }
   };
-  return { d, muat, rolls, belum, siap, pindai, bawa, segar, galat, setGalat, sibuk, tujuan };
+  return { d, muat, rolls, belum, siap, pindai, ambil, dicatat, bawa, segar, galat, setGalat, sibuk, tujuan };
 }

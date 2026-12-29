@@ -3,8 +3,7 @@
 //  (a) checkout POS: izin kredit disetujui Manajer SESUDAH kotak kredit dimuat → kini ada [Periksa ulang kredit]
 //      (dulu tombol tetap "Kredit Tertahan" walau pesannya menyuruh menekan Buat Sales Order lagi);
 //  (b) Meja Admin Sales: Pelacak SO dimuat ulang sesudah Periksa & lepas (dulu baris tetap "Periksa & lepas");
-//  (c) Barang Keluar: pencarian roll dari onBlur yang tiba SESUDAH pengambilan tercatat diabaikan (dulu kotak hijau roll
-//      lama muncul lagi sehingga [Kirim Pengambilan] bisa ditekan ulang).
+//  (c) Barang Keluar tidak lagi mencari roll lebih dulu: pindaian langsung tercatat, jadi jawaban pencarian yang terlambat tidak ada.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -26,16 +25,12 @@ jest.mock("../../components/KNSelect", () => {
   );
   return { __esModule: true, default: M, KNSelect: M };
 });
-jest.mock("../wms/LoadingCheckPanel", () => () => null);
-jest.mock("../wms/SampleCutPanel", () => () => null);
-jest.mock("../wms/PickListPanel", () => () => null);
 jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);
 jest.mock("../../utils/feedback", () => ({ notifySuccess: jest.fn(), notifyError: jest.fn() }));
 
 import CreditGateBox from "../pos/CreditGateBox";
 import SoTrackerCard from "../sales_admin/SoTrackerCard";
 import KeepPendingPanel from "../sales_admin/KeepPendingPanel";
-import OutboundScanInterface from "../wms/OutboundScanInterface";
 import { setAccessContext } from "../../config/roles";
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
@@ -55,10 +50,6 @@ async function mount(el) {
 afterEach(async () => {
   for (const r of roots) await act(async () => { r.unmount(); });
   roots = []; document.body.innerHTML = ""; setAccessContext(null); mockGet.mockReset(); mockPost.mockReset();
-});
-const typeIn = async (el, v) => act(async () => {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
-  el.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
 const GATE_TAHAN = {
@@ -121,43 +112,4 @@ test("A1(b') Keep & Pending dimuat ulang saat refreshKey naik (SO yang sudah dip
   await tick(); await tick();
   expect(mockGet).toHaveBeenCalledTimes(2);
   expect(q("kp-count-keep").textContent).toContain("0");
-});
-
-test("A1(c) jawaban pencarian roll yang terlambat (onBlur) tidak mengisi ulang form sesudah pengambilan tercatat", async () => {
-  const TASK = { id: "t1", order_id: "so1", order_number: "KSC/SO-1", status: "created", sku: "SKU1", product_id: "p1",
-    product_name: "Denim", warehouse_id: "wh1", warehouse_name: "Jakarta", entity_id: "ent_ksc", quantity: 117.8,
-    picked_qty: 0, unit: "yard", customer_name: "Toko P" };
-  const ROLL = { id: "r1", roll_no: "RL-1", warehouse_id: "wh1", owner_entity_id: "ent_ksc", status: "reserved",
-    reserved_ref: { id: "so1" }, length_remaining: 117.8, lot: "L1" };
-  let lambat = null;
-  let nCari = 0;
-  mockGet.mockImplementation((url) => {
-    if (url === "/api/inventory/rolls") {
-      nCari += 1;
-      if (nCari === 1) return Promise.resolve({ data: [ROLL] });
-      return new Promise((res) => { lambat = () => res({ data: [ROLL] }); });   // pencarian kedua (onBlur) ditahan
-    }
-    if (url.startsWith("/api/outbound/tasks")) return Promise.resolve({ data: [TASK] });
-    return Promise.resolve({ data: url.includes("saved-views") ? [] : {} });
-  });
-  mockPost.mockResolvedValue({ data: { ...TASK, status: "packing", picked_qty: 117.8 } });
-  await mount(<OutboundScanInterface user={{ permissions: {} }} />);
-  await act(async () => { q("outbound-task-t1").click(); });
-  await tick();
-  const code = q("outbound-roll-code");
-  await typeIn(code, "RL-1");
-  await act(async () => { code.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-  await tick();
-  expect(q("outbound-roll-info").textContent).toContain("RL-1");
-  // Klik tombol = kotak kode kehilangan fokus → pencarian kedua berjalan (belum dijawab), lalu pengambilan tercatat.
-  await act(async () => { code.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
-  await act(async () => { q("scan-task-t1").click(); });
-  await tick();
-  expect(mockPost).toHaveBeenCalledWith("/api/outbound/tasks/t1/scan-pick", null, expect.anything());
-  expect(q("outbound-roll-info")).toBeNull();
-  expect(typeof lambat).toBe("function");
-  await act(async () => { lambat(); });
-  await tick();
-  expect(q("outbound-roll-info")).toBeNull();          // jawaban usang diabaikan
-  expect(q("outbound-roll-hint")).not.toBeNull();
 });
