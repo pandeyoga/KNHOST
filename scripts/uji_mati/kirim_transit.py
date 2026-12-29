@@ -1,7 +1,7 @@
 """ALUR-KIRIM di MongoDB asli: tiga kejadian yang memindahkan stok atau uang, masing-masing dimatikan di tiap titik tulis dan ditekan dua orang
 sekaligus dari dua server.
 
-    python kirim_transit.py bawa      [mati|bersamaan] [dari] [sampai]     Bawa ke Transit
+    python kirim_transit.py bawa      [mati|bersamaan] [dari] [sampai] [tiap]     Bawa ke Transit
     python kirim_transit.py tiba      [mati|bersamaan] [dari] [sampai]     Sudah tiba
     python kirim_transit.py berangkat [mati|beku|bersamaan] [dari] [sampai]
                                       satu truk, tiga pesanan, dua PT. Mati lalu bergantian: tombolnya ditekan lagi, orang lain membatalkan
@@ -20,7 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from alur import *  # noqa: F403
 from mati import Server, bekukan, bunuh, kini, mundurkan, nyalakan_lagi, sehat, tok
 
-ARG = sys.argv[1:] + [""] * 4
+ARG = sys.argv[1:] + [""] * 5
+LANGKAH = int(ARG[4] or 1)      # tiap titik ke berapa
 BURUK = []
 KSC, CST = "ent_ksc", "ent_47fee513bc4b"
 G = {w["code"]: w["id"] for w in mdb.warehouses.find({"code": {"$regex": "^(RCM|SRG)"}})}
@@ -146,7 +147,7 @@ def dok(c):
 
 
 def bawa_mati(dari, sampai):
-    for k in range(dari, sampai + 1):
+    for k in range(dari, sampai + 1, LANGKAH):
         c = siap_bawa()
         m, p, b, kw = aksi_bawa(c)
         mati, r, log = bunuh(k, m, p, b, **kw)
@@ -196,7 +197,7 @@ def siap_tiba():
 
 
 def tiba_mati(dari, sampai):
-    for k in range(dari, sampai + 1):
+    for k in range(dari, sampai + 1, LANGKAH):
         c = siap_tiba()
         p, b = f"/bawaan/{c['b']}/tiba", {"jumlah": 3}
         mati, r, log = bunuh(k, "POST", p, b)
@@ -259,7 +260,7 @@ def truk_pas(c, harus=None):
 
 
 def berangkat_mati(dari, sampai):
-    for k in range(dari, sampai + 1):
+    for k in range(dari, sampai + 1, LANGKAH):
         c = siap_truk()
         m, p, b, kw = aksi_truk(c)
         mati, r, log = bunuh(k, m, p, b, **kw)
@@ -285,7 +286,7 @@ def berangkat_mati(dari, sampai):
 
 def berangkat_beku(dari, sampai):
     """Roll pesanan ketiga ditahan, atau pesanan kedua dibatalkan, tepat selagi truknya sedang diberangkatkan server yang membeku."""
-    for k in range(dari, sampai + 1):
+    for k in range(dari, sampai + 1, LANGKAH):
         c = siap_truk()
         rid = c["cs"][2]["rolls"][0]
         sela = (lambda: post(f"/inventory/rolls/{rid}/hold", {"reason": "kena air banyak sekali"}, u="wh.admin", ent=CST)) if k % 2 else (lambda: mdb.inventory_rolls.update_one({"id": rid}, {"$set": {"length_remaining": 44.0}}))
@@ -351,7 +352,7 @@ def siap_soreang(tahap):
 
 def soreang_mati(dari, sampai):
     for tahap in ("surat_jalan", "berangkat"):
-        for k in range(dari, sampai + 1):
+        for k in range(dari, sampai + 1, LANGKAH):
             c = siap_soreang(tahap)
             m, p, _b, kw = aksi_truk(c)
             mati, r, log = bunuh(k, m, p, {"tahap": tahap}, **kw)
@@ -397,7 +398,7 @@ def serah_pas(c):
 
 
 def serahkan_mati(dari, sampai):
-    for k in range(dari, sampai + 1):
+    for k in range(dari, sampai + 1, LANGKAH):
         c = siap_serah()
         m, p, b, kw = aksi_serah(c)
         mati, r, log = bunuh(k, m, p, b, **kw)

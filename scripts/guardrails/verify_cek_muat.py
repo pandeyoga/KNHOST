@@ -31,7 +31,7 @@ from _common import BACKEND, G, Guard, R, X  # noqa: E402
 
 PINTU = "loading_check_service.py"
 #: nama fungsi penerbit → modul asalnya. Nama yang sama di modul lain (`incentive_…terbitkan`) bukan surat jalan.
-PENERBIT = {"terbitkan": "terbit_sj", "dispatch_task": "shipment_service", "dispatch_order_batch": "shipment_service"}
+PENERBIT = {"berlakukan": "terbit_sj", "dispatch_task": "shipment_service"}
 HASIL = re.compile(r"^(loading_check|loading_checks|loading_checks_kiriman|loading_checks_truk)(\.|$)")
 DAFTAR = "daftar_muat.py"
 ROLL_TRUK = re.compile(r"^muatan\.[^ ]*\.roll(\.|$)")
@@ -44,7 +44,7 @@ def _nama(n: ast.AST) -> str:
 
 
 def _alias(pohon: ast.AST) -> dict:
-    """Nama di berkas ini → fungsi penerbit surat jalan yang ditunjuknya (`_batch`, `terbit_sj.terbitkan`)."""
+    """Nama di berkas ini → fungsi penerbit surat jalan yang ditunjuknya (`_kirim`, `terbit_sj.berlakukan`)."""
     out = {}
     for n in ast.walk(pohon):
         if isinstance(n, ast.ImportFrom):
@@ -113,12 +113,12 @@ def periksa(nama: str, isi: str, router: bool) -> List[str]:
 def self_test() -> int:
     merah = [
         ("await lc.dispatch_guard(oid, wid)", False),
-        ("from services import terbit_sj\nawait terbit_sj.terbitkan(oid, wid, aktor, rencana_id=r)", True),
-        ("from services.shipment_service import dispatch_order_batch as _batch\nawait _batch(oid, wid, 'x', r)", True),
-        ("from services.shipment_service import dispatch_task\nawait dispatch_task(t, None, 'x', cek_muat=False)", True),
+        ("from services import terbit_sj\nawait terbit_sj.berlakukan(p, k, aktor, tahap=t)", True),
+        ("from services.shipment_service import dispatch_task as _kirim\nawait _kirim(t, None, 'x')", True),
+        ("from services.shipment_service import dispatch_task\nawait dispatch_task(t, None, 'x')", True),
         ("await db.sales_orders.update_one({'id': i}, {'$set': {'loading_check': lc}})", False),
         ("await db.sales_orders.update_one({'id': i}, {'$set': {f'loading_checks_kiriman.{w}': lc}})", False),
-        ("from services import terbit_sj\nawait terbit_sj.terbitkan(oid, wid, aktor, roll_ids=x, cek_muat=True)", True),
+        ("from services import terbit_sj\nawait terbit_sj.berlakukan(p, k, aktor, tahap=t, serah=s)", True),
         ("async def f():\n    async with kunci_pesanan(ids, 'x'):\n        await terbit_sj.berlakukan(p, k, a, tahap='berangkat')", False),
         ("async def f():\n    await dispatch_guard(o, w, r, '', p, ids)\n    async with kunci_pesanan(ids, 'x'):\n        await terbit_sj.berlakukan(p, k, a, tahap='berangkat')", False),
         ("async def f():\n    async with kunci_pesanan(ids, 'x'):\n        await dispatch_guard(o, w, r)\n        await terbit_sj.berlakukan(p, k, a, tahap='berangkat')", False),
