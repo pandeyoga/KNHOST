@@ -962,3 +962,17 @@ pengaturan `returns.alur_dua_tahap` nyala); retur lama tidak memakai satu pun is
 | **Produksi Sendiri** | BOM Produksi In-House | Perintah kerja dan daftar bahan di pabrik sendiri (bawaan tidak tampil, `ui.menu_produksi_sendiri`) | `production` |
 
 "ATP", "bucket", "silsilah", "in-house", dan "WIP" tidak dipakai di nama menu dan judul layar (`scripts/check_nav_map.py`, butir 6).
+
+## Barang pesanan keluar gudang (ALUR-KIRIM, 29 Des 2026)
+
+Satu alur: Picking list → Bawa ke Transit → Sudah tiba → Siap dimuat → Buat pengiriman → Berangkat. Rinciannya `docs/kartu/ALUR-KIRIM.md`.
+
+| Istilah | Teks | Arti |
+|---|---|---|
+| **Picking list** | Menu dan judul "Picking list" · tombol "Ambil", "Bawa ke Transit" | Daftar barang satu kiriman yang harus diambil satu gudang. Satu gudang satu picking list; stafnya hanya melihat gudangnya |
+| **Bawa ke Transit** | Tombol "Bawa ke Transit" · "Batalkan" · "Sudah kembali" | Barang keluar dari gudang penyimpanan menuju gedung Transit. Bukan "Pindah gudang", yang memindahkan stok tanpa pesanan |
+| **Dibawa ke Transit** | Tab "Dibawa ke Transit" di Barang Keluar · tombol "Sudah tiba", "Jumlahnya beda" di Pengiriman | Barang pesanan yang sedang di jalan antara gudang asal dan Transit |
+| **Siap dimuat** | "Siap dimuat" · "Menunggu {gudang}" · "Minta izin" | Barang pesanan yang sudah di tempat muatnya dan belum punya pengiriman |
+| **Pengiriman** | Tombol "Buat pengiriman", "Berangkat", "Diserahkan ke kurir", "Serahkan dengan kode" | Satu truk, satu serahan ke kurir, atau satu pengambilan. Surat jalannya bisa dicetak sebelum berangkat dan berlaku saat Berangkat |
+| **Terbitkan surat jalan** | Tombol "Terbitkan surat jalan", lalu "Berangkat" | Hanya di gudang bergerbang yang mengirim langsung (Soreang): surat jalannya berlaku dulu supaya gerbangnya hijau |
+| **Barang pesanan dikirim lewat** | Pengaturan gudang "Barang pesanan dikirim lewat" · "Gedung Transit" · "Langsung dari gudang ini" | Ditentukan per gudang di profil gudangnya. Kosong = mengikuti: gudang yang punya gedung Transit di lokasinya lewat sana |
