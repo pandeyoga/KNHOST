@@ -3,6 +3,10 @@
 29 Desember 2026, dibaca di `98bc12a5`. Yang dibaca kodenya, bukan status di tracker lama. Status di `BACKLOG.json` dan `TRACKER.md` tidak diubah:
 memutuskan "terverifikasi" tetap hak peninjau.
 
+**Sesudah daftar ini ditulis** (29 Des, belum ditinjau): batas mutu toko (LN-012; greige masih menunggu jawaban pemilik), batas retur sejak diterima
+(LN-083), lembar inspeksi (LN-051), "Ditagih" dan retur di Pusat Export (LN-111), serta jumlah per satuan di Rapor Sales (LN-112) sudah dikerjakan.
+Baris di bawah tetap keadaan saat dibaca.
+
 ## Ringkasan
 
 | Putusan | Jumlah | Butir |
