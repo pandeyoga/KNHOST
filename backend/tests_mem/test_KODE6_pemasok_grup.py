@@ -428,7 +428,7 @@ async def test_transaksi_antar_pt_kode_baru_dan_diganti(klien, kepala_admin, aku
     for p in (pa, pb):
         rid = f"roll_k6_{uuid.uuid4().hex[:8]}"
         await db.inventory_rolls.insert_one({
-            "id": rid, "roll_no": f"R-{rid[-6:]}", "product_id": p["id"], "warehouse_id": WH, "owner_entity_id": KSC,
+            "id": rid, "roll_no": f"R-{rid[-8:]}", "product_id": p["id"], "warehouse_id": WH, "owner_entity_id": KSC,
             "status": "available", "reserved_ref": None, "length_initial": 10.0, "length_remaining": 10.0,
             "unit": "meter", "unit_cost": 18_000, "base_unit_cost": 18_000, "lot": "LOT-K6", "active_movement": None,
             "created_at": now_iso()})

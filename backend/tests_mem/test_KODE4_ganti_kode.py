@@ -394,7 +394,7 @@ async def test_label_ditandai_cetak_ulang(db, master, tmp_path, klien, kepala_ad
     tpl = await _induk_lama(db, "K4 Label", tahun="2021", supplier_id=SUP_ABC)
     a = await _varian(db, tpl, "NVY")
     epc = rfid_service.generate_epc()
-    rolls = [{"id": rid, "roll_no": f"RL-{rid[-6:].upper()}", "product_id": a["id"], "warehouse_id": WH,
+    rolls = [{"id": rid, "roll_no": f"RL-{rid[-8:].upper()}", "product_id": a["id"], "warehouse_id": WH,
               "owner_entity_id": KSC, "status": "available", "length_initial": 25.0, "length_remaining": 25.0,
               "unit": "meter", "lot": "L1", "grade": "A"} for rid in ("roll_k4_lbl1", "roll_k4_lbl2", "roll_k4_lbl3")]
     rolls[0].update(rfid_tag_id="rtag_k4_lbl1", rfid_epc=epc, tracking_mode="rfid")
@@ -916,7 +916,7 @@ async def test_kode_berubah_ganti_tag_butuh_izin_dan_diaudit(db, master, tmp_pat
     a = await _varian(db, tpl, "NVY")
     epc = rfid_service.generate_epc()
     for rid, tag in (("roll_k4_iz1", "rtag_k4_iz1"), ("roll_k4_iz2", None)):
-        await db.inventory_rolls.insert_one({"id": rid, "roll_no": f"RL-{rid[-3:].upper()}", "product_id": a["id"],
+        await db.inventory_rolls.insert_one({"id": rid, "roll_no": f"RL-{rid[-8:].upper()}", "product_id": a["id"],
                                              "warehouse_id": WH, "owner_entity_id": KSC, "status": "available",
                                              "length_initial": 20.0, "length_remaining": 20.0, "unit": "meter",
                                              "grade": "A", **({"rfid_tag_id": tag, "rfid_epc": epc} if tag else {})})

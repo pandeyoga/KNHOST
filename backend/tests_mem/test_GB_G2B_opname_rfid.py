@@ -34,7 +34,7 @@ async def gudang(db):
     epc = []
     for i in range(2):
         rid, tid, e = _id("roll"), _id("tag"), f"E2B0{uuid.uuid4().hex[:20]}".upper()
-        await db.inventory_rolls.insert_one({"id": rid, "roll_no": f"R-{rid[-6:]}", "warehouse_id": wid, "status": "available",
+        await db.inventory_rolls.insert_one({"id": rid, "roll_no": f"R-{rid[-8:]}", "warehouse_id": wid, "status": "available",
                                              "owner_entity_id": KSC, "length_remaining": 50, "rfid_tag_id": tid})
         await db.rfid_tags.insert_one({"id": tid, "epc": e, "roll_id": rid, "status": "active", "sku": "KN-UJI",
                                        "product_name": "Kain uji"})

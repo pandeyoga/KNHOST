@@ -87,7 +87,7 @@ async def siap(klien, kepala_admin, db, akun, sesi):
 async def buat_roll(db, panjang, *, ref_transfer: str = "") -> str:
     rid = f"roll_pk30_{uuid.uuid4().hex[:8]}"
     await db.inventory_rolls.insert_one({
-        "id": rid, "roll_no": f"R-{rid[-6:]}", "product_id": P1, "warehouse_id": WH, "owner_entity_id": KSC,
+        "id": rid, "roll_no": f"R-{rid[-8:]}", "product_id": P1, "warehouse_id": WH, "owner_entity_id": KSC,
         "status": "reserved" if ref_transfer else "available",
         "reserved_ref": {"type": "transfer", "id": ref_transfer} if ref_transfer else None,
         "length_initial": float(panjang), "length_remaining": float(panjang), "unit": "meter", "unit_cost": BIAYA,

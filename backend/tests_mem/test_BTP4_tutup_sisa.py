@@ -99,7 +99,7 @@ async def _kirim_sebagian(klien, db, siap, monkeypatch, *, qty: float = 100.0, k
         await _bayar(klien, siap, so, bayar_awal)
 
     def _roll(panjang: float, status: str) -> dict:
-        return {"id": _id("roll"), "roll_no": f"R-{uuid.uuid4().hex[:5]}", "product_id": siap["pid"],
+        return {"id": _id("roll"), "roll_no": f"R-{uuid.uuid4().hex[:12]}", "product_id": siap["pid"],
                 "warehouse_id": siap["wid"], "owner_entity_id": KSC, "status": status, "length": panjang,
                 "length_remaining": panjang, "unit": "meter", "lot": "L1", "bin_id": "bin_a",
                 "reserved_ref": {"type": "sales_order", "id": so["id"]}, "unit_cost": 60_000,
