@@ -195,23 +195,25 @@ async def test_harga_diisi_di_sela_kirim_diulang_sendiri(db, sela):
 
 
 async def test_opname_tepat_di_sela_kirim(db, sela):
-    """PP-03 — opname memotong 100 jadi 80 tepat sebelum rollnya keluar. Dulu surat jalannya 100, rollnya 80, dan bukunya selisih 200.000:
-    sekarang kirimnya berhenti tanpa sisa, lalu yang keluar persis panjang roll sekarang dan bukunya pas."""
-    from fastapi import HTTPException
+    """Opname yang mau memotong 100 jadi 80 tepat sebelum rollnya keluar. Dulu surat jalannya 100, rollnya 80, dan bukunya selisih 200.000. Sejak PP-06
+    opname tidak memotong roll yang dipegang pesanan (disebut di hasilnya), jadi yang keluar utuh dan bukunya pas. Roll yang tetap memendek di selanya
+    menghentikan kirimnya: `test_ALUR_terhenti.py::test_roll_memendek_sesudah_dibaca_menghentikan_tanpa_sisa`."""
     from services import roll_service as rs
     ent, pid, wid, rid = await _siap(db)
     await _isi_langsung(ent, pid)
     so = uid("so")
     await db.inventory_rolls.update_one({"id": rid}, {"$set": {"status": "picked", "reserved_ref": {"type": "sales_order", "id": so}}})
-    s = sela(await _opname(db, ent, pid, wid, rid))
-    with pytest.raises(HTTPException) as galat:
-        await rs.ship_order_rolls(so, pid, wid, 100, roll_ids=[rid], shipment_id=uid("shp"))
+    hasil, kerja = [], await _opname(db, ent, pid, wid, rid)
+
+    async def opname():
+        hasil.append(await kerja())
+    s = sela(opname)
+    h = await rs.ship_order_rolls(so, pid, wid, 100, roll_ids=[rid], shipment_id=uid("shp"))
+    assert s["n"] == 1 and hasil[0]["status"] == "exception" and hasil[0]["applied"] == 0 and "sudah dipesan" in hasil[0]["sebab"], hasil
     kini = await _baca(db, rid)
-    assert s["n"] == 1 and galat.value.status_code == 409 and (kini["status"], kini["length_remaining"]) == ("picked", 80)
-    assert not await db.inventory_movements.count_documents({"roll_id": rid, "movement_type": "outbound_ship"})
-    h = await rs.ship_order_rolls(so, pid, wid, 80, roll_ids=[rid], shipment_id=uid("shp"))
-    assert (h["shipped"], h["rolls"][0]["length"], h["rolls"][0]["extended_cost"]) == (80, 80, 80 * HARGA)
-    assert abs((await _rekon(ent))["difference"] + 80 * HARGA) < 1, "selisihnya tinggal HPP kiriman ini, yang dijurnal bersama surat jalannya"
+    assert (kini["status"], kini["length_remaining"]) == ("in_transit_sales", 100)
+    assert (h["shipped"], h["rolls"][0]["length"], h["rolls"][0]["extended_cost"]) == (100, 100, 100 * HARGA)
+    assert abs((await _rekon(ent))["difference"] + 100 * HARGA) < 1, "selisihnya tinggal HPP kiriman ini, yang dijurnal bersama surat jalannya"
 
 
 def test_masih_seperti_mengelompokkan_menurut_panjang_dan_kedua_harga():

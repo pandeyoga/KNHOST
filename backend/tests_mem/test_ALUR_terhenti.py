@@ -236,3 +236,35 @@ async def test_izin_kirim_diminta_lalu_diberikan_dari_notifikasi(klien, db, d):
     jawab = await db.notifications.find_one({"type": "izin_muat_diberikan", "recipient_user": d["gdg"]["id"]})
     assert so["number"] in jawab["title"] and "2 roll" in jawab["body"] and not await db.notifications.count_documents({"type": "izin_muat", "doc_id": so["id"], "read": False})
     assert (await pk.berangkatkan(klien, d, pj)).status_code == 200
+
+
+async def test_yang_gagal_dan_yang_baru_siap_satu_truk(klien, db, d):
+    """Satu kiriman: sebagian gagal diantar, sebagian baru diambil gudang. Keduanya naik truk yang sama, yang gagal dengan surat jalan lamanya dan yang baru
+    dengan surat jalan baru; stok dan jurnal yang lama tidak bergerak lagi."""
+    so, ids, t1 = await _siap(klien, db, d, "Gagal Sebagian", 50, 51, isi=lambda i: i[:1])
+    x = await pk.berangkatkan(klien, d, t1)
+    assert x.status_code == 200, x.text
+    lama, = await sj(db, so["id"])
+    x = await klien.post(f"/api/logistics/deliveries/{lama['logistics_id']}/transition", headers=d["h_log"], json={"to": "failed", "reason": "Toko sedang tutup"})
+    assert x.status_code == 200, x.text
+    jurnal = await db.journal_entries.count_documents({"source_id": lama["id"]})
+    k, = await pk.siap_dimuat(klien, d, so["id"])
+    assert [y["roll_id"] for y in k["rolls"]] == ids[1:]
+    r, = await pk.kiriman(klien, d, so["id"])
+    p = await pk.susun_truk(klien, d, so["id"], r, roll_ids=ids[1:])
+    m, = p["muatan"]
+    assert m["surat_ulang"] == [lama["shipment_no"]] and m["surat"]["nomor"] not in ("", lama["shipment_no"]), "layarnya menyebut keduanya"
+    assert (await pk.isi_pengiriman(klien, d, p["id"])).status_code == 200
+    x = await pk.berangkatkan(klien, d, p["id"])
+    assert x.status_code == 200, x.text
+    rows = {s["shipment_no"]: s for s in await sj(db, so["id"])}
+    assert set(rows) == {lama["shipment_no"], m["surat"]["nomor"]} and {s["perjalanan_id"] for s in rows.values()} == {p["id"]} and {s["logistics_status"] for s in rows.values()} == {"in_transit"}
+    assert {i for s in rows.values() for i in _roll(s)} == set(ids) and len({s["logistics_id"] for s in rows.values()}) == 2
+    assert await db.journal_entries.count_documents({"source_id": lama["id"]}) == jurnal
+    assert await db.inventory_movements.count_documents({"source_document": so["id"], "movement_type": "outbound_ship"}) == 2, "tiap roll keluar sekali"
+    # yang gagal lalu mau diambil pelanggan: disebut jalannya, bukan ikut diam-diam
+    x = await klien.post(f"/api/logistics/deliveries/{rows[lama['shipment_no']]['logistics_id']}/transition", headers=d["h_log"], json={"to": "failed", "reason": "Toko pindah alamat"})
+    assert x.status_code == 200, x.text
+    r, = await pk.kiriman(klien, d, so["id"])
+    x = await pk.perjalanan(klien, d, {"mode": "diambil", "tanggal": hari(0), "warehouse_id": d["wid"], "alasan": "Mau diambil"}, [{"order_id": so["id"], "rencana_id": r["id"], "versi": r["versi"]}], status=409)
+    assert x["detail"]["code"] == "GAGAL_LALU_DIAMBIL" and "ambil sendiri" in x["detail"]["message"], x

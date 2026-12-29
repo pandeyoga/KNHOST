@@ -43,12 +43,18 @@ async def test_satu_picking_list_per_gudang_dan_staf_hanya_melihat_miliknya(klie
     # staf woven: tidak bisa membuka, memindai, atau membawa milik knitting
     await buka(klien, d, "knitting", so, siapa="woven", status=403)
     roll = (await rolls(db, _b))[0]
-    x = await klien.post(pa.alamat(d, "knitting", so, "/pindai"), headers=d["h"]["woven"], json={"kode": roll["roll_no"]})
-    assert x.status_code == 403
+    p = await buka(klien, d, "knitting", so)
+    satu = next(y for y in p["rolls"] if y["roll_id"] == roll["id"])
+    epc = (await db.rfid_tags.find_one({"roll_id": roll["id"]}))["epc"]
+    assert satu["epc"] == epc and satu["task_id"] and satu["roll_no"] == roll["roll_no"], "layarnya mencocokkan label atau tag"
+    x = await klien.post(f"/api/outbound/tasks/{satu['task_id']}/scan-pick", headers=d["h"]["woven"], params={"roll_id": roll["roll_no"]})
+    assert x.status_code in (403, 404) and (await rolls(db, _b))[0]["status"] != "picked"
     await bawa(klien, d, "knitting", so, [roll["id"]], siapa="woven", status=403)
     # roll woven dipindai di picking list knitting oleh staf knitting: ditolak dan disebut
-    x = await klien.post(pa.alamat(d, "knitting", so, "/pindai"), headers=d["h"]["knitting"], json={"kode": (await rolls(db, a))[0]["roll_no"]})
-    assert x.status_code == 409 and x.json()["detail"]["code"] == "BUKAN_ISINYA"
+    x = await klien.post(f"/api/outbound/tasks/{satu['task_id']}/scan-pick", headers=d["h"]["knitting"], params={"roll_id": (await rolls(db, a))[0]["roll_no"]})
+    assert x.status_code == 400 and "bukan Terpisah Knit" in x.text and "gudang lain" in x.text and "Kembalikan ke raknya" in x.text, x.text
+    x = await klien.post(f"/api/outbound/tasks/{satu['task_id']}/scan-pick", headers=d["h"]["knitting"], params={"roll_id": epc})
+    assert x.status_code == 200, x.text
 
 
 async def test_akun_tanpa_gudang_tugas_dan_penugasan_per_lokasi(klien, db, d, akun, sesi):

@@ -99,16 +99,20 @@ def hasil_muat(so: Optional[Dict[str, Any]], warehouse_id: Optional[str], rencan
 
 
 def hasil_truk(so: Optional[Dict[str, Any]], warehouse_id: Optional[str], rencana_id: str, m: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Hasil cek muat atau izin untuk muatan `m` (`_muatan`). Truk yang belum punya hasil sendiri memakai hasil kirimannya hanya bila ia
-    membawa seluruh kiriman itu sendirian dan hasilnya dibuat sebelum ada truk; hasil truk lain tidak pernah dipakai."""
+    """Hasil cek muat atau izin untuk muatan `m` (`_muatan`). Truk yang belum punya hasil sendiri memakai hasil kirimannya bila hasilnya dibuat
+    sebelum ada truk, dan ia membawa seluruh kiriman itu sendirian atau semua rollnya memang tercatat di hasil yang lolos itu. Hasil truk lain
+    tidak pernah dipakai."""
     if not m["pj"]:
         lc = hasil_muat(so, warehouse_id, rencana_id)
         return None if lc and lc.get("perjalanan_id") and m["truk"] else lc
     sendiri = (((so or {}).get("loading_checks_truk") or {}).get(warehouse_id or "semua") or {}).get(m["pj"], {}).get(m["rid"] or "satu")
-    if sendiri or len(m["truk"]) > 1 or m["ini"]["baris"]:
+    lama = None if sendiri else hasil_muat(so, warehouse_id, rencana_id)
+    if not lama or lama.get("perjalanan_id"):
         return sendiri
-    lama = hasil_muat(so, warehouse_id, rencana_id)
-    return lama if lama and not lama.get("perjalanan_id") else None
+    if len(m["truk"]) > 1 or m["ini"]["baris"]:
+        isi = {r["id"] for r in m["rolls"]}
+        return lama if isi and lama.get("result") in ("clean", "override", "simulated") and isi <= {x.get("roll_id") for x in lama.get("manifest") or []} else None
+    return lama
 
 
 async def _save_result(order_id: str, warehouse_id: Optional[str], lc: Dict[str, Any], kiriman: Iterable[str] = ()) -> None:

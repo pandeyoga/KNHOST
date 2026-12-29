@@ -100,8 +100,9 @@ def _ditunggu(asal: List[Dict[str, Any]]) -> str:
 async def _tahan(o: Dict[str, Any], k: Kunci, rolls: List[Dict[str, Any]], bayar: Optional[Dict[str, Any]], batal: bool, ditolak: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Sebab kiriman ini belum boleh dimuat, dan siapa yang bisa mengizinkan. None = boleh."""
     from services import izin_muat, qc_pesanan
+    from services.picking_list import KALIMAT_BATAL
     if batal:
-        return {"kode": "batal", "kalimat": "Pesanannya sedang diajukan batal atau tutup sisa. Tunggu keputusannya.", "minta_izin": "", "diminta_pada": ""}
+        return {"kode": "batal", "kalimat": KALIMAT_BATAL, "minta_izin": "", "diminta_pada": ""}
     if bayar:
         return {"kode": "bayar", "kalimat": bayar["kalimat"], "minta_izin": "keuangan", "diminta_pada": (izin_muat.bayar_diminta(o, k[0], k[2]) or {}).get("pada", "")}
     qc = await qc_pesanan.untuk_muat(k[1], rolls, k[0]) if qc_pesanan.diminta(o) else None

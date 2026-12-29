@@ -203,12 +203,11 @@ async def test_perjalanan_surat_jalan_berangkat_dan_diterima(klien, db, d):
     await _terbit(klien, d, p["id"])
     kini = (await _kiriman(so["id"]))[3:]
     assert [x[0] for x in kini] == ["sj_batal", "sj_terbit"] and nomor in kini[0][1] and "Salah muat barang" in kini[0][1]
-    h = {"headers": d["h_sopir"]}
-    await klien.post(f"/api/logistics/perjalanan/{p['id']}/foto", **h, files={"file": ("muat.png", pk.PNG, "image/png")})
-    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", **h)
+    await klien.post(f"/api/logistics/perjalanan/{p['id']}/foto", headers=d["h_sopir"], files={"file": ("muat.png", pk.PNG, "image/png")})
+    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"])      # ALUR-KIRIM: petugas tempat muat, bukan sopirnya
     assert x.status_code == 200, x.text
     (event, note, oleh), = (await _kiriman(so["id"]))[5:]
-    assert (event, oleh) == ("berangkat", d["sopir"]["name"]) and p["vehicle_plate"] in note, note
+    assert (event, oleh) == ("berangkat", d["log"]["name"]) and p["vehicle_plate"] in note, note
     from services import logistics_service as lg
     await lg.transition(x.json()["pengiriman"][0]["id"], {"to": "failed", "reason": "Toko tutup"}, d["sopir"]["name"])
     (event, note, oleh), = (await _kiriman(so["id"]))[6:]
@@ -256,10 +255,11 @@ async def test_terbit_yang_terhenti_lalu_diteruskan_tetap_sekali(klien, db, d, m
     assert x.status_code == 500, x.text
     pj = (await db.shipments.find_one({"order_id": so["id"]}))["perjalanan_id"]
     monkeypatch.setattr(niat, "tutup", asli)
-    x = await pk.kirim_muatan(klien, d, so["id"], pj=pj)
+    await db.order_work_locks.delete_many({})
+    x = await pk.berangkatkan(klien, d, pj, terbit=True)      # ditekan lagi: yang terhenti dituntaskan, bukan diterbitkan dua kali
     assert x.status_code == 200, x.text
     kini = [x for x in await _kiriman(so["id"]) if x[0] == "sj_terbit"]
-    assert [oleh for _e, _n, oleh in kini] == [d["gdg"]["name"]] and len(await sj(db, so["id"])) == 1, kini
+    assert [oleh for _e, _n, oleh in kini] == [d["log"]["name"]] and len(await sj(db, so["id"])) == 1, kini
 
 
 async def test_kirim_per_barang_ditutup_yang_lewat_truk_tercatat(klien, db, d):

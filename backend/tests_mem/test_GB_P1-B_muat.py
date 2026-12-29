@@ -87,10 +87,10 @@ async def test_kiriman_kedua_berangkat_sendiri_sesudah_dicek(klien, db, d):
     await ambil_semua(klien, db, d, so["id"], rencana_id=r2)
     dasar = f"/api/outbound/so/{so['id']}/loading-check"
     x = await _berangkat(klien, d, so, r2)
-    assert x.status_code == 400 and "2 roll belum bertag" in x.text, x.text
+    assert x.status_code == 409 and "2 roll belum bertag" in x.text, x.text
     s = (await klien.post(f"{dasar}/start", headers=d["h_gdg"], params={"warehouse_id": d["wid"], "rencana_id": r2})).json()
     assert sorted(u["roll_no"] for u in s["untagged"]) == await _nomor(db, so, r2)
-    assert (await _berangkat(klien, d, so, r2)).status_code == 400, "ceknya masih terbuka"
+    assert (await _berangkat(klien, d, so, r2)).status_code == 409, "ceknya masih terbuka"
     for u in s["untagged"]:
         r = await klien.post(f"/api/outbound/loading-check/{s['id']}/scan-label", headers=d["adm"], json={"code": u["roll_no"], "reason": IZIN})
         assert r.status_code == 200, r.text
@@ -111,9 +111,8 @@ async def test_izin_satu_kiriman_tidak_membebaskan_kiriman_lain(klien, db, d):
     assert (await _berangkat(klien, d, so, r2)).status_code == 200
     await ambil_semua(klien, db, d, so["id"], rencana_id=r1)
     x = await _berangkat(klien, d, so, r1)
-    assert x.status_code == 400 and "belum bertag" in x.text, x.text
-    x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]}, json={"roll_ids": []})
-    assert x.status_code in (400, 409) and len(await sj(db, so["id"])) == 1, "tanpa menyebut kirimannya juga tidak lolos"
+    assert x.status_code == 409 and "belum bertag" in x.text, x.text
+    assert len(await sj(db, so["id"])) == 1
     k1 = await _keadaan(klien, d, so, r1)
     assert k1["last_result"] is None and sorted(k1["untagged_rolls"]) == await _nomor(db, so, r1)
     await _izinkan(klien, d, so, r1)
@@ -126,13 +125,10 @@ async def test_dua_izin_dua_kiriman_berlaku_bersama(klien, db, d):
     await ambil_semua(klien, db, d, so["id"])
     await _izinkan(klien, d, so, r2)
     x = await _berangkat(klien, d, so, r1)
-    assert x.status_code == 400, "kiriman pertama belum diizinkan"
+    assert x.status_code == 409, "kiriman pertama belum diizinkan"
     await _izinkan(klien, d, so, r1)
     assert (await _keadaan(klien, d, so, r2))["last_result"]["result"] == "override"
-    # PP-03 (A08): dua kiriman = dua truk. Satu tombol untuk keduanya sekaligus ditolak; masing-masing berangkat dengan truknya
-    x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]},
-                         json={"roll_ids": [e["roll_id"] for al in (await so_kini(db, so["id"]))["allocations"] for e in al["rolls"]]})
-    assert x.status_code == 409 and not await sj(db, so["id"]), x.text
+    assert not await sj(db, so["id"])
     for rid in (r1, r2):
         x = await _berangkat(klien, d, so, rid)
         assert x.status_code == 200, x.text
@@ -149,7 +145,7 @@ async def test_cek_satu_kiriman_tidak_menahan_kiriman_lain(klien, db, d):
     x = await _berangkat(klien, d, so, r2)
     assert x.status_code == 200, x.text
     x = await _berangkat(klien, d, so, r1)
-    assert x.status_code == 400 and "masih berjalan" in x.text, x.text
+    assert x.status_code == 409 and "masih berjalan" in x.text, x.text
 
 
 async def _ambil_satu(klien, db, d, so, ke):
@@ -172,7 +168,7 @@ async def test_ambil_sebagian_berangkat_dulu_dan_roll_susulan_butuh_izin_baru(kl
     nomor = (await db.inventory_rolls.find_one({"id": dua}))["roll_no"]
     assert k["roll_susulan"] == [nomor]
     x = await _berangkat(klien, d, so)
-    assert x.status_code == 400 and nomor in x.text, x.text
+    assert x.status_code == 409 and nomor in x.text, x.text
     await _izinkan(klien, d, so)
     assert (await _keadaan(klien, d, so))["roll_susulan"] == []
     assert (await _berangkat(klien, d, so)).status_code == 200
@@ -186,7 +182,7 @@ async def test_izin_hanya_untuk_roll_yang_tampil_di_layar_penyetuju(klien, db, d
     await _ambil_satu(klien, db, d, so, 1)            # masuk sesudah layar penyetuju dimuat
     lc = await _izinkan(klien, d, so, roll_ids=[satu])
     assert [m["roll_id"] for m in lc["manifest"]] == [satu]
-    assert (await _berangkat(klien, d, so)).status_code == 400
+    assert (await _berangkat(klien, d, so)).status_code == 409
     await _izinkan(klien, d, so, status=400, roll_ids=["roll_lain"])
 
 
@@ -202,7 +198,7 @@ async def test_izin_lama_yang_memuat_roll_di_rak_tidak_membebaskan_roll_susulan(
     await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"loading_check": lama, f"loading_checks.{d['wid']}": lama}})
     await _ambil_satu(klien, db, d, so, 1)
     x = await _berangkat(klien, d, so)
-    assert x.status_code == 400, x.text
+    assert x.status_code == 409, x.text
 
 
 async def test_roll_yang_diambil_selagi_surat_jalan_terbit_ikut_diperiksa(klien, db, d):
@@ -245,7 +241,7 @@ async def test_kirim_satu_barang_hanya_menilai_barang_itu(klien, db, d):
         truk[p] = (await pk.susun_truk(klien, d, so["id"], r, baris=[{"line_id": p, "qty": 50}]))["id"]
     await ambil_semua(klien, db, d, so["id"])
     x = await pk.kirim_muatan(klien, d, so["id"], pj=truk[b])
-    assert x.status_code == 400 and "1 roll belum bertag" in x.text, x.text
+    assert x.status_code == 409 and "1 roll belum bertag" in x.text, x.text
     x = await pk.kirim_muatan(klien, d, so["id"], pj=truk[a])
     assert x.status_code == 200, x.text
     assert [s["product_id"] for s in await sj(db, so["id"])] == [a]
@@ -263,8 +259,14 @@ async def test_periksa_siap_dan_surat_jalan_perjalanan_per_kiriman(klien, db, d)
     rr = {x["id"]: x for x in (await pk.rencana(klien, d, so["id"]))["rencana"]}
     p = await pk.perjalanan(klien, d, pk.armada(d, driver_user_id=""), [
         {"order_id": so["id"], "rencana_id": x, "versi": rr[x]["versi"]} for x in (r1, r2)])
-    x = (await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)).json()
-    assert [t["rencana_id"] for t in x["terbit"]] == [r2] and len(x["belum"]) == 1 and "bertag" in x["belum"][0]["sebab"], x
+    # semua kiriman di truk berangkat bersama: yang belum dicek menahan truknya dan disebut, lalu bisa dikeluarkan
+    x = await pk.terbit_truk(klien, d, p["id"], status=409)
+    assert [m["order_id"] for m in x.json()["detail"]["muatan"]] == [so["id"]] and "bertag" in x.text and await sj(db, so["id"]) == [], x.text
+    m = next(m for m in (await db.perjalanan_kirim.find_one({"id": p["id"]}))["muatan"] if m["rencana_id"] == r1)
+    k = await klien.post(f"/api/logistics/perjalanan/{p['id']}/muatan/{m['id']}/keluarkan", headers=d["h_log"], json={"alasan": "Labelnya menyusul"})
+    assert k.status_code == 200, k.text
+    x = (await pk.terbit_truk(klien, d, p["id"])).json()
+    assert [t["rencana_id"] for t in x["terbit"]] == [r2], x
 
 
 async def test_alat_baca_menghitung_roll_yang_sudah_diambil(klien, db, d):

@@ -91,7 +91,7 @@ async def test_menunggu_persetujuan_perubahan_tampil_di_picking_list(klien, db, 
     assert r.status_code == 200, r.text
     p = await buka(klien, d, "woven", so)
     assert p["tahan"]["kode"] == "perubahan" and p["tahan"]["barang"] == ["Ubah Tahan Woven"] and "Jangan diambil dulu" in p["tahan"]["kalimat"], p["tahan"]
-    x = await klien.post(pa.alamat(d, "woven", so, "/pindai"), headers=d["h"]["woven"], json={"kode": p["rolls"][0]["roll_no"]})
+    x = await klien.post(f"/api/outbound/tasks/{p['rolls'][0]['task_id']}/scan-pick", headers=d["h"]["woven"], params={"roll_id": p["rolls"][0]["roll_no"]})
     assert x.status_code == 409 and x.json()["detail"]["code"] == "menunggu_perubahan", x.text
     assert (await buka(klien, d, "knitting", so))["tahan"] is None, "barang lain boleh dilanjutkan"
     assert (await g6b.putus(klien, d["h_man"], r.json()["id"])).status_code == 200
@@ -120,3 +120,14 @@ async def test_kendala_dikurangi_selagi_rollnya_di_jalan(klien, db, d):
     await db.inventory_rolls.update_one({"id": satu["id"]}, {"$set": {"status": "committed", "transfer_ref": None}})      # sudah diterima
     r = await putus(50)
     assert r.status_code == 200 and await _dipegang(db, so, a) == 50 == (await so_kini(db, so["id"]))["items"][0]["quantity"], r.text
+
+
+async def test_diajukan_batal_tampil_di_picking_list(klien, db, d):
+    so, _a, _b = await _pesanan(klien, db, d, "Ajukan Batal")
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"cancel_request": {"status": "pending", "reason": "toko ragu"}}})
+    p = await buka(klien, d, "woven", so)
+    assert p["tahan"]["kode"] == "batal" and "diajukan batal atau tutup sisa" in p["tahan"]["kalimat"], p["tahan"]
+    x = await klien.post(f"/api/outbound/tasks/{p['rolls'][0]['task_id']}/scan-pick", headers=d["h"]["woven"], params={"roll_id": p["rolls"][0]["roll_no"]})
+    assert x.status_code == 409, "pindaiannya memang ditolak"
+    await db.sales_orders.update_one({"id": so["id"]}, {"$unset": {"cancel_request": ""}})
+    assert (await buka(klien, d, "woven", so))["tahan"] is None

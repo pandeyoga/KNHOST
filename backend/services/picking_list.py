@@ -26,6 +26,10 @@ TUGAS = {"flow_type": "outbound", "source_type": "sales_order", "asal_bawaan": {
 Kunci = Tuple[str, str, str]       # (gudang, pesanan, kiriman)
 
 
+#: dipakai juga oleh Siap dimuat
+KALIMAT_BATAL = "Pesanannya sedang diajukan batal atau tutup sisa. Tunggu keputusannya."
+
+
 def rid_alamat(rencana_id: str) -> str:
     return "" if rencana_id == KOSONG else rencana_id
 
@@ -94,8 +98,10 @@ async def _kelompok(tugas: List[Dict[str, Any]], bawa: List[Dict[str, Any]]) -> 
     return out
 
 
-def _tahan(tugas: List[Dict[str, Any]], ubah: Dict[str, str], bayar: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Sebab barangnya jangan disiapkan dulu. Permintaan perubahan disebut lebih dulu, karena memindai barangnya memang ditolak (PP-27)."""
+def _tahan(tugas: List[Dict[str, Any]], batal: bool, ubah: Dict[str, str], bayar: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Sebab barangnya jangan disiapkan dulu. Yang membuat pindaiannya memang ditolak disebut lebih dulu: diajukan batal, lalu diminta diubah (PP-27)."""
+    if batal:
+        return {"kode": "batal", "kalimat": KALIMAT_BATAL, "bayar": False, "barang": [], "minta_izin": "", "diminta_pada": ""}
     kena = [t for t in tugas if t["id"] in ubah]
     if kena:
         return {"kode": "perubahan", "kalimat": ubah[kena[0]["id"]], "bayar": False, "barang": sorted({t.get("product_name") or "" for t in kena}), "minta_izin": "", "diminta_pada": ""}
@@ -110,13 +116,13 @@ def _terakhir(tugas: List[Dict[str, Any]]) -> Optional[Dict[str, str]]:
 
 async def _rapikan(kel: Dict[Kunci, Dict[str, Any]], jalur: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     from services import permintaan_perubahan_service as pps
-    from services import roll_ditolak_pesanan, syarat_kirim
+    from services import roll_ditolak_pesanan, so_cancel_service, syarat_kirim
     from services.dispatch_payment_gate import holds_for_orders
     from services.work_labels import entity_names
     oids = list({k[1] for k in kel})
     pesanan = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "entity_id": 1, "rencana_kirim": 1})}
     tahan = await syarat_kirim.tanda_kirim(oids, await holds_for_orders(oids)) if oids else {}
-    ubah = await pps.tugas_ditahan([t for b in kel.values() for t in b["tugas"]])
+    ubah, batal = await pps.tugas_ditahan([t for b in kel.values() for t in b["tugas"]]), await so_cancel_service.held_orders(oids)
     pt = await entity_names(o.get("entity_id") for o in pesanan.values())
     ditolak = await roll_ditolak_pesanan.tanda_banyak({i for b in kel.values() for t in b["tugas"] for i in picked_roll_ids(t)})
     gudang: Dict[tuple, set] = {}
@@ -137,7 +143,7 @@ async def _rapikan(kel: Dict[Kunci, Dict[str, Any]], jalur: Dict[str, Dict[str, 
                     "roll": b["roll"], "jumlah": [{"qty": q, "unit": u} for u, q in b["jumlah"].items() if q > EPS], "status": st,
                     "status_label": "Terjadwal" if jadwal and len(jadwal) == len(b["tugas"]) else "Siap dimuat" if st == "diambil" and langsung else LABEL[st],
                     "terjadwal": {"mulai": min(t.get("hold_until") or t.get("pickup_date") or "" for t in jadwal)} if jadwal else None,
-                    "tahan": _tahan(b["tugas"], ubah, tahan.get(oid)), "terakhir": _terakhir(b["tugas"]) if st == "sebagian" else None,
+                    "tahan": _tahan(b["tugas"], oid in batal, ubah, tahan.get(oid)), "terakhir": _terakhir(b["tugas"]) if st == "sebagian" else None,
                     "ditolak": sum(1 for t in b["tugas"] for i in picked_roll_ids(t) if ditolak.get(i) and not ditolak[i].get("izin")), "terhenti": sum(1 for t in b["tugas"] if t.get("status") == "escalated"),
                     "menunggu_potong": any(t.get("task_subtype") == "sample_cut" and not t.get("roll_id") for t in b["tugas"]),
                     "menunggu_lain": sorted((jalur.get(w) or {}).get("gudang", "") for w in gudang[(oid, rid)] - {wid})})
@@ -180,6 +186,7 @@ def _jalur(jalur: Dict[str, Dict[str, Any]], wid: str) -> Dict[str, Any]:
 async def rinci(warehouse_id: str, order_id: str, rencana_id: str) -> Dict[str, Any]:
     """Isi satu picking list. Pagarnya (PT dan gudang pembaca) sudah diperiksa alamatnya."""
     from services import qc_pesanan, roll_ditolak_pesanan, trip_service
+    from services.handheld_tasks import epc_map
     from services.loading_check_service import roll_siap
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
     r = rk.satu(order, rencana_id) if order else None
@@ -211,6 +218,9 @@ async def rinci(warehouse_id: str, order_id: str, rencana_id: str) -> Dict[str, 
               "qc": per_qc.get(x["roll_id"]) or None, "keadaan": "diambil" if x["picked"] else "belum_diambil"} for x in isi["rolls"] if x["roll_id"] not in sudah]
     rolls += [{"roll_id": x["roll_id"], "roll_no": x.get("roll_no") or "", "task_id": milik.get(x["roll_id"], ""), "product_id": x["product_id"], "product_name": x["product_name"], "lot": x.get("lot") or "", "bin": "",
                "panjang": x.get("length"), "satuan": x["unit"], "diambil": True, "bertag": True, "potong": False, "ditolak": None, "qc": None, "keadaan": k} for k, x in terbawa]
+    epc = await epc_map([x["roll_id"] for x in rolls])      # layarnya mencocokkan pindaian label atau tag, lalu memanggil pindaian tugasnya
+    for x in rolls:
+        x["epc"] = epc.get(x["roll_id"], "")
     siap = await roll_siap(order_id, warehouse_id, r["id"], so=order)
     ditolak = await roll_ditolak_pesanan.tanda_banyak(x["id"] for x in siap)
     bisa = [x["id"] for x in siap if not ditolak.get(x["id"]) or ditolak[x["id"]].get("izin")]
@@ -223,26 +233,3 @@ async def rinci(warehouse_id: str, order_id: str, rencana_id: str) -> Dict[str, 
             "bawaan": [{"id": b["id"], "kode": b["code"], "status": bawa_transit.keadaan(b), "status_label": bawa_transit.LABEL[bawa_transit.keadaan(b)], "roll": len(bawa_transit.isi_roll(b)), "pada": b["created_at"],
                         "oleh": b.get("requested_by", "")} for b in bawa],
             "aksi": {"bawa": {"boleh": bool(bisa), "sebab": "" if bisa else "Roll yang diambil sedang ditahan." if siap else "Belum ada roll yang diambil.", "roll": len(bisa), "roll_ids": bisa} if lewat else None}}
-
-
-async def cari_tugas(warehouse_id: str, order_id: str, rencana_id: str, kode: str) -> Tuple[str, str]:
-    """(tugas, id roll) yang dimaksud satu pindaian di picking list ini. Rollnya dicadangkan untuk kiriman ini → tugasnya; barangnya sama tetapi
-    rollnya lain → tugas barang itu yang menilai, sama dengan memindai di tugasnya."""
-    from services.daftar_muat import _kenali
-    kode = str(kode or "").strip()
-    rid = (await _kenali([kode])).get(kode)
-    if not rid:
-        raise rk.galat("ROLL_TIDAK_DIKENAL", f"{kode or 'Kode'} tidak dikenal. Pindai label atau tag rollnya.", 404)
-    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
-    r = rk.satu(order, rencana_id) if order else None
-    rows = await db.wms_tasks.find({**TUGAS, "order_id": order_id, "warehouse_id": warehouse_id, "status": {"$nin": list(sg.SELESAI_KELUAR)}, "task_subtype": {"$ne": "sample_cut"}}, {"_id": 0}).sort("created_at", 1).to_list(None)
-    tugas = [t for t in rows if r and rk.id_pasti(order, t.get("rencana_id") or "") == r["id"]]
-    roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "roll_no": 1, "product_id": 1}) or {}
-    if any(e.get("roll_id") == rid and e.get("scan_type") == "pick" for t in tugas for e in t.get("scan_log") or []):
-        raise rk.galat("SUDAH_DIAMBIL", f"Roll {roll.get('roll_no') or kode} sudah dipindai.", 409)
-    alok = await _roll_alokasi(tugas)
-    t = next((t for t in tugas if rid in (alok.get(t["id"]) or [])), None) or next(
-        (t for t in tugas if t["product_id"] == roll.get("product_id") and float(t.get("quantity") or 0) - float(t.get("picked_qty") or 0) > EPS), None)
-    if not t:
-        raise rk.galat("BUKAN_ISINYA", f"Roll {roll.get('roll_no') or kode} bukan barang di picking list ini. Kembalikan ke raknya.", 409)
-    return t["id"], rid

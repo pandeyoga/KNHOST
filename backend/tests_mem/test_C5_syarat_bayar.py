@@ -283,15 +283,16 @@ async def test_surat_jalan_ditahan_selama_menunggak(klien, db, siap, muat_beres)
 
 
 async def test_bayar_dibatalkan_tepat_sebelum_surat_jalan(klien, db, siap, muat_beres, monkeypatch):
-    """Pemeriksaan pertama lolos, lalu kwitansinya dibatalkan sebelum kunci pesanan didapat: surat jalan tidak terbit."""
-    from services import loading_check_service as lcs
+    """Layarnya masih menulis boleh, lalu kwitansinya dibatalkan sebelum kunci pesanan didapat: surat jalan tidak terbit."""
+    from services import terbit_sj
     _, oid, tid = await _siap_kirim(klien, db, siap, "CBD")
-    asli = lcs.dispatch_guard
+    asli = terbit_sj.satu_truk
 
-    async def lolos_lalu_batal(*a, **k):
-        await asli(*a, **k)
-        await db.sales_orders.update_one({"id": oid}, {"$set": {"paid_total": 0, "payments": [], "payment_status": "pending"}})
-    monkeypatch.setattr(lcs, "dispatch_guard", lolos_lalu_batal)
+    async def lolos_lalu_batal(*a, **k):      # pembacaan terakhir sebelum semua pesanan di truk dikunci
+        if await db.perjalanan_kirim.count_documents({"muatan.order_id": oid, "photos.0": {"$exists": True}}):
+            await db.sales_orders.update_one({"id": oid}, {"$set": {"paid_total": 0, "payments": [], "payment_status": "pending"}})
+        return await asli(*a, **k)
+    monkeypatch.setattr(terbit_sj, "satu_truk", lolos_lalu_batal)
     r = await _berangkat(klien, siap, oid)
     assert r.status_code == 409 and "Tertahan pembayaran" in r.text, r.text
     assert not await db.shipments.count_documents({"order_id": oid})

@@ -245,8 +245,8 @@ async def test_cek_muat_alat_satu_truk(klien, db, d):
     # cek truk 1 yang masih berjalan tidak menahan truk 2
     await pilih_roll(klien, d, so["id"], t2, tambah=rolls[4:8])
     assert (await pk.kirim_muatan(klien, d, so["id"], pj=t2)).status_code == 200
-    x = await pk.kirim_muatan(klien, d, so["id"], pj=t1, roll_ids=rolls[:4])
-    assert x.status_code == 409 and "masih berjalan" in x.text, x.text
+    x = await pk.berangkatkan(klien, d, t1)
+    assert x.status_code == 409 and x.json()["detail"]["code"] == "ISI_KOSONG", "ceknya belum selesai, jadi isi truknya belum ada"
     h = (await klien.post(f"/api/outbound/loading-check/{s1['id']}/complete", headers=d["h_gdg"])).json()
     assert h["result"] == "clean" and len(h["tidak_dimuat"]) == 4, h
     lihat = await pk.layar_muat(klien, d, so["id"], pj=t1)
