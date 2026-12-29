@@ -29,7 +29,7 @@ export default function Muat({ id, user, onTutup, onBerubah }) {
   const petugas = izin("update") && categoryOf(user?.role) !== "sopir";
   const disusun = p?.status === "disusun";
   const ambil = p?.mode === "diambil";
-  const dicek = (x) => (x.rolls || []).filter((r) => r.dimuat).length;
+  const dicek = (x) => (x.rolls || []).filter((r) => r.dipindai).length;
   return (
     <Subhalaman judul={p?.number || "Muat"} onTutup={onTutup} testId="hp-muat">
       <Keadaan muat={muat} apa="pengiriman" testId="hp-muat-isi">

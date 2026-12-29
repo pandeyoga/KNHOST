@@ -68,7 +68,9 @@ export default function DaftarBawaan({ bawaan, hp = false, onBerubah, saring = f
   const boleh = canCurrent("wms", "update");
   const kelas = hp ? "btn-touch" : "";
   const tombol = (b) => {
-    const pulang = b.status === "kembali";
+    const pulang = arah === "keluar";
+    // Masih dibawa tetapi ada roll yang tidak ditemukan Transit: rollnya bisa ternyata masih di gudang ini.
+    if (boleh && pulang && b.status === "dibawa" && b.aksi?.kembali) return <Button kecil={!hp} className={kelas} disabled={Boolean(a.sibuk)} onClick={() => a.setBeda({ b, pulang })} testId={`${testId}-beda-${b.id}`}>Rollnya ada di sini</Button>;
     if (!boleh || !(pulang ? b.aksi?.kembali : b.aksi?.tiba)) return !hp && boleh && b.aksi?.batal ? <RowMenu label={`Aksi lain ${b.kode}`} testId={`${testId}-menu-${b.id}`} items={[{ key: "batal", label: "Batalkan, bawa pulang", icon: RotateCcw, onClick: () => a.batal(b) }]} /> : null;
     return (
       <span className={`inline-flex items-center gap-2 ${hp ? "w-full" : ""}`}>
@@ -88,7 +90,7 @@ export default function DaftarBawaan({ bawaan, hp = false, onBerubah, saring = f
               keterangan={[[b.order_number, b.customer_name].filter(Boolean).join(", "), barangnya(b), `${b.kode}, ${b.oleh || "petugas"}, ${formatDateTime(b.pada)}`]}
               aksi={<>{tombol(b)}{boleh && b.aksi?.batal && !b.aksi?.tiba && <Button className={kelas} disabled={Boolean(a.sibuk)} onClick={() => a.batal(b)} testId={`${testId}-batal-${b.id}`}>Batalkan, bawa pulang</Button>}</>}>
               <span className="kn-hp-title block tabular-nums">{b.roll.di_jalan} roll <span className="kn-hp-support font-normal">{ukuran(b.jumlah)}</span></span>
-              {b.roll.kendala > 0 && <span className="block kn-hp-support text-kn-danger-text">{b.roll.kendala} roll tidak ada</span>}
+              {b.roll.kendala > 0 && <span className="block kn-hp-support text-kn-danger-text">{b.roll.kendala} roll tidak ditemukan di Transit</span>}
             </KartuKerja>))}
         </Keadaan>
       ) : (
@@ -101,7 +103,7 @@ export default function DaftarBawaan({ bawaan, hp = false, onBerubah, saring = f
             { key: "roll", header: "Isi", align: "right", mobile: "amount", render: (b) => <span><b>{b.status === "selesai" ? b.roll.total : b.roll.di_jalan} roll</b><span className="block text-fs-12 text-kn-text-2">{ukuran(b.jumlah)}</span></span> },
             { key: "barang", header: "Barang", priority: 3, lebar: 200, value: barangnya },
             { key: "pada", header: "Dibawa", priority: 2, lebar: 170, render: (b) => <span title={b.kode}>{formatDateTime(b.pada)}<span className="block text-fs-12 text-kn-text-2">{[b.oleh, b.kode].filter(Boolean).join(", ")}</span></span> },
-            { key: "status", header: "Keadaan", mobile: "badge", render: (b) => <span className="grid justify-items-start gap-0.5">{lencana(b)}{b.roll.kendala > 0 && <span className="text-fs-12 text-kn-danger-text">{b.roll.kendala} roll tidak ada</span>}</span> },
+            { key: "status", header: "Keadaan", mobile: "badge", render: (b) => <span className="grid justify-items-start gap-0.5">{lencana(b)}{b.roll.kendala > 0 && <span className="text-fs-12 text-kn-danger-text">{b.roll.kendala} roll tidak ditemukan</span>}</span> },
           ]} />
       )}
       {a.beda && <CocokkanBawaan b={a.beda.b} pulang={a.beda.pulang} hp={hp} onClose={() => a.setBeda(null)} onSelesai={a.kabari} />}

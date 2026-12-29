@@ -42,12 +42,13 @@ function SuratSiap({ m, onGalat }) {
   const s = m.surat;
   const cetak = async () => { setSibuk(true); try { await cetakPdf({ doc_type: "surat_jalan_siap", source_id: m.id, number: s.nomor }); } catch (e) { onGalat(apiErrorText(e, "Surat jalannya belum bisa dicetak. Coba lagi.")); } setSibuk(false); };
   const rolls = m.rolls || [];
-  const naik = rolls.filter((r) => r.dimuat).length;
+  const naik = rolls.filter((r) => r.dipindai).length;
   return (
     <div className="grid gap-1.5 rounded-lg bg-kn-neutral-soft p-2.5 text-fs-13" data-testid={`rinci-surat-${m.urut}`}>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><b>{s.nomor}</b>{s.cetakan > 1 && <span className="text-kn-text-2">cetakan ke-{s.cetakan}</span>}<StatusBadge tone={s.berlaku ? "success" : "neutral"} label={s.berlaku ? "Berlaku" : s.lama ? "Surat lama, sudah tercatat" : "Berlaku saat berangkat"} /></p>
       <p className="tabular-nums"><b>{s.roll} roll</b>{s.jumlah?.length ? `, ${ukuran(s.jumlah)}` : ""}{naik > 0 && !s.berlaku ? `. ${naik} dari ${rolls.length} roll sudah dicek naik truk` : ""}</p>
       {buka && <ul className="grid gap-0.5" data-testid={`rinci-roll-${m.urut}`}>{perBarang(rolls, new Set()).map((k) => <li key={k.pid}><span className="font-medium">{k.nama}:</span> {k.rolls.map((r) => `${r.roll_no} (${formatQty(r.panjang)} ${r.satuan})`).join(", ")}</li>)}</ul>}
+      {!s.berlaku && rolls.some((r) => r.dimuat === false) && <p className="text-kn-warning-text">{rolls.filter((r) => r.dimuat === false).map((r) => r.roll_no).join(", ")} dipilih tetapi tidak naik truk.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {s.cetak && canCurrent("document", "print") && <Button kecil icon={Printer} sibuk={sibuk} onClick={cetak} testId={`rinci-cetak-${m.urut}`}>Cetak surat jalan</Button>}
         {rolls.length > 0 && <Button kecil jenis="teks" aria-expanded={buka} onClick={() => setBuka((x) => !x)} testId={`rinci-lihat-roll-${m.urut}`}>{buka ? "Tutup daftar roll" : "Lihat roll"}</Button>}

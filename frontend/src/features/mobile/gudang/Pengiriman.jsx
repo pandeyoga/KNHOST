@@ -66,7 +66,7 @@ export default function Pengiriman({ user, muatan, selesaiMuatan }) {
             <section key={t.warehouse_id} className="space-y-2" aria-label={t.gudang}>
               {tempat.length > 1 && <Judul>{t.gudang}</Judul>}
               {t.kiriman.map((k) => (
-                <KartuKerja key={kunciMuatan(k)} testId={`hp-siap-${kunciMuatan(k).replace(/:+$/, "")}`} judul={k.customer_name} pt={k.entity_id} lencana={k.lengkap && k.boleh ? <StatusBadge tone="success" icon="check" label="Lengkap" /> : null}
+                <KartuKerja key={kunciMuatan(k)} testId={`hp-siap-${kunciMuatan(k)}`} judul={k.customer_name} pt={k.entity_id} lencana={k.lengkap && k.boleh ? <StatusBadge tone="success" icon="check" label="Lengkap" /> : null}
                   keterangan={[[k.order_number, k.kiriman_ke ? `kiriman ${k.kiriman_ke}` : ""].filter(Boolean).join(", "), [kurirnya(k), k.tanggal && tanggal(k.tanggal)].filter(Boolean).join(", "), k.surat_lama && `Surat jalan ${k.surat_lama.shipment_no}`, lamaDiam(k) > 0 && `Sudah ${lamaDiam(k)} hari di sini`]}>
                   <span className="kn-hp-title mb-2 block tabular-nums">{k.siap.roll} roll <span className="kn-hp-support font-normal">{ukuran(k.siap.jumlah)}</span></span>
                   <KelengkapanAsal hp asal={k.asal} ditunggu={k.lengkap ? "" : k.ditunggu} testId={`hp-asal-${k.order_id}`} />

@@ -14,7 +14,7 @@ import { samaKode } from "../../mobile/pindai/usePindai";
 import { bawaanKembali, sebutRoll, tibaBawaan } from "./alurKirim";
 
 export default function CocokkanBawaan({ b, pulang = false, hp = false, onClose, onSelesai }) {
-  const rolls = (b.rolls || []).filter((r) => r.keadaan === "di_jalan");
+  const rolls = (b.rolls || []).filter((r) => ["di_jalan", "kendala"].includes(r.keadaan));
   const [ada, setAda] = useState([]);
   const [sisa, setSisa] = useState("menyusul");
   const [catatan, setCatatan] = useState("");
@@ -44,7 +44,7 @@ export default function CocokkanBawaan({ b, pulang = false, hp = false, onClose,
           {rolls.map((r) => (
             <li key={r.roll_id}><label className={`flex items-center gap-3 px-3 py-2 ${hp ? "min-h-touch kn-hp-info" : "text-fs-13"}`} data-testid={`cocokkan-roll-${r.roll_no}`}>
               <input type="checkbox" className={hp ? "h-5 w-5 shrink-0" : ""} checked={ada.includes(r.roll_id)} onChange={(e) => setAda((x) => (e.target.checked ? [...x, r.roll_id] : x.filter((i) => i !== r.roll_id)))} />
-              <span className="min-w-0 flex-1"><b>{r.roll_no}</b><span className="block text-kn-text-2">{[r.product_name, r.lot && `lot ${r.lot}`].filter(Boolean).join(", ")}</span></span>
+              <span className="min-w-0 flex-1"><b>{r.roll_no}</b><span className="block text-kn-text-2">{[r.product_name, r.lot && `lot ${r.lot}`, r.keadaan === "kendala" && "sebelumnya dicatat tidak ada"].filter(Boolean).join(", ")}</span></span>
               <span className="shrink-0 tabular-nums">{formatQty(r.panjang)} {r.satuan}</span></label></li>))}
         </ul>
         {ada.length > 0 && kurang.length > 0 && (

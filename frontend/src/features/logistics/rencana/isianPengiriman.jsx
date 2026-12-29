@@ -23,7 +23,7 @@ import DaftarRollMuat from "../../wms/muat/DaftarRollMuat";
 import ArmadaIsian from "../ArmadaIsian";
 import { barangTeks, daftarKendaraan, daftarSopir, MODE_PERJALANAN, returJemput, simpanPerjalanan, tanggal } from "./rencanaApi";
 
-export const kunciMuatan = (r) => r.kunci || [r.order_id, r.rencana_id || "", r.surat_lama?.shipment_no || r.surat_lama || ""].join(":");
+export const kunciMuatan = (r) => { const lama = r.surat_lama?.shipment_no || r.surat_lama; return lama ? `sj:${lama}` : `${r.order_id}:${r.rencana_id || ""}`; };
 /** Kiriman siap dimuat, atau muatan yang sudah ada di pengiriman → bentuk isian. */
 export const keMuatan = (r, rolls = r.rolls || []) => ({ kunci: kunciMuatan(r), id: r.muatan_id || "", order_id: r.order_id, rencana_id: r.rencana_id || "", versi: r.versi, order_number: r.order_number, customer_name: r.customer_name,
   entity_name: r.entity_name, kota: r.kota || r.tujuan || "", tanggal: r.tanggal, kurir: r.kurir || {}, rolls, dipilih: null, surat_lama: r.surat_lama?.shipment_no || r.surat_lama || "", barang: r.baris || r.barang || [],

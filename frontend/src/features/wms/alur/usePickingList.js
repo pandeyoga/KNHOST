@@ -32,7 +32,8 @@ export default function usePickingList(baris, { hp = false, onBerubah } = {}) {
   const [sibuk, setSibuk] = useState("");
   const segar = async () => { await muat.muat({ quiet: true }); await onBerubah?.(); };
   const belum = rolls.filter((r) => r.keadaan === "belum_diambil");
-  const siap = rolls.filter((r) => r.keadaan === "diambil" && !ditolakRoll(r));
+  const bisa = d?.aksi?.bawa?.roll_ids;      // yang boleh dibawa menurut server; gudang yang mengirim langsung menilainya di Siap dimuat
+  const siap = rolls.filter((r) => r.keadaan === "diambil" && (bisa ? bisa.includes(r.roll_id) : !ditolakRoll(r)));
   const pindai = usePindai({
     langsung: !hp,
     sudah: (kode) => { const r = rolls.find((x) => samaKode(x.roll_no, kode)); return r && r.keadaan !== "belum_diambil" ? `${r.roll_no} ${r.keadaan === "diambil" ? "sudah diambil" : "sudah dibawa ke Transit"}` : ""; },

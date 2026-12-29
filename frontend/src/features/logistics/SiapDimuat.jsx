@@ -31,14 +31,15 @@ import DaftarBawaan, { useBawaan } from "../wms/alur/Bawaan";
 import KelengkapanAsal from "../wms/alur/KelengkapanAsal";
 import { TOPIK_SIAP, mintaIzinKirim, ukuran, ukuranRoll } from "../wms/alur/alurKirim";
 import { IsianPengiriman, keMuatan, kunciMuatan, rollIkut, usePengiriman } from "./rencana/isianPengiriman";
-import { simpanPerjalanan } from "./rencana/rencanaApi";
+import PerjalananForm from "./rencana/PerjalananForm";
+import { satuPerjalanan, simpanPerjalanan } from "./rencana/rencanaApi";
 
 const SARING = [["", "Semua"], ["armada", "Armada sendiri"], ["ekspedisi", "Ekspedisi"], ["ambil", "Diambil"], ["tahan", "Ditahan"]];
 const jenis = (k) => (!k.boleh ? "tahan" : k.cara === "ambil" ? "ambil" : k.kurir?.jenis === "ekspedisi" ? "ekspedisi" : "armada");
-export const kurirnya = (k) => (k.cara === "ambil" ? "Diambil pelanggan" : k.kurir?.jenis === "ekspedisi" ? [k.kurir.ekspedisi_nama || "Ekspedisi", k.kurir.layanan].filter(Boolean).join(", ") : k.kurir?.jenis === "kurir_pelanggan" ? "Kurir pelanggan" : "Armada sendiri");
+export const kurirnya = (k) => k.kurir?.sebutan || (k.cara === "ambil" ? "Diambil pelanggan" : k.kurir?.jenis === "ekspedisi" ? [k.kurir.ekspedisi_nama || "Ekspedisi", k.kurir.layanan].filter(Boolean).join(", ") : k.kurir?.jenis === "kurir_pelanggan" ? "Kurir pelanggan" : "Armada sendiri");
 /** Sudah lebih dari 3 hari di tempat muat. */
 export const lamaDiam = (k) => { const h = k.sejak ? Math.floor((Date.now() - Date.parse(k.sejak)) / 86400000) : 0; return h > 3 ? h : 0; };
-const nomorUji = (k) => kunciMuatan(k).replace(/:+$/, "");
+const nomorUji = kunciMuatan;
 
 /** Kabar kiriman yang tidak boleh berangkat, dan tombol meminta izinnya. Sama di komputer dan HP. */
 export function KirimanDitahan({ k, gudangId, onBerubah, hp = false, testId }) {
@@ -94,6 +95,7 @@ export default function SiapDimuat({ canManage = false, cariAwal = "", onBuka, o
   const [jendela, setJendela] = useState(false);
   const [sibuk, setSibuk] = useState("");
   const [galat, setGalat] = useState("");
+  const [isi, setIsi] = useState(null);           // pengiriman yang sudah direncanakan tanpa roll, sedang diisi
   useEffect(() => { setQ(cariAwal); }, [cariAwal]);
   const cari = useTunda(q.trim());
   const sempit = useIsMobile(1279);
@@ -124,6 +126,8 @@ export default function SiapDimuat({ canManage = false, cariAwal = "", onBuka, o
     } catch (e) { setGalat(apiErrorText(e, "Belum bisa disiapkan. Coba lagi.")); }
     setSibuk("");
   };
+  const isiRencana = async (k) => { setSibuk(kunciMuatan(k)); setGalat(""); try { setIsi(await satuPerjalanan(k.direncanakan.id)); } catch (e) { setGalat(apiErrorText(e, "Pengirimannya belum bisa dibuka. Coba lagi.")); } setSibuk(""); };
+  const bebas = (k) => k.boleh && k.cara !== "ambil" && !k.direncanakan;
   const keadaan = (t, k) => {
     const tid = nomorUji(k), diam = lamaDiam(k);
     if (!k.boleh) return <KirimanDitahan k={k} gudangId={t.warehouse_id} onBerubah={segar} testId={`siap-tahan-${tid}`} />;
@@ -132,6 +136,7 @@ export default function SiapDimuat({ canManage = false, cariAwal = "", onBuka, o
         {k.surat_lama ? <StatusBadge tone="warning" label="Surat jalan lama" title="Sudah tercatat terjual di versi sebelumnya. Berangkat tidak mencatatnya dua kali." /> : k.lengkap && <StatusBadge tone="success" icon="check" label="Lengkap" />}
         {!k.surat_lama && (k.asal || []).length > 0 && (!k.lengkap || k.asal.length > 1) && <div className="w-full"><KelengkapanAsal asal={k.asal} ditunggu={k.lengkap ? "" : k.ditunggu} testId={`siap-asal-${tid}`} /></div>}
         {k.cara === "ambil" ? canManage && <Button kecil icon={KeyRound} sibuk={sibuk === kunciMuatan(k)} disabled={Boolean(sibuk)} onClick={() => serahkan(t, k)} testId={`siap-serah-${tid}`}>Serahkan dengan kode</Button>
+          : k.direncanakan ? canManage && <><span className="text-fs-12 text-kn-text-2">Direncanakan naik {[k.direncanakan.number, k.direncanakan.armada].filter(Boolean).join(", ")}</span><Button kecil icon={Truck} sibuk={sibuk === kunciMuatan(k)} disabled={Boolean(sibuk)} onClick={() => isiRencana(k)} testId={`siap-isi-${tid}`}>Masukkan ke {k.direncanakan.number}</Button></>
           : !k.lengkap && !k.surat_lama && canManage && <Button kecil aria-pressed={dipilih(k)} jenis={dipilih(k) ? "utama" : "biasa"} disabled={lainTempat(t)} onClick={() => ganti(t, k)} testId={`siap-dulu-${tid}`}>{dipilih(k) ? "Dikirim dulu" : `Kirim ${k.siap.roll} roll dulu`}</Button>}
         {diam > 0 && <span className="text-fs-12 text-kn-warning-text">Sudah {diam} hari di sini</span>}
       </span>
@@ -139,7 +144,7 @@ export default function SiapDimuat({ canManage = false, cariAwal = "", onBuka, o
   };
   const kolom = (t) => [
     ...(canManage ? [{ key: "pilih", header: <span className="sr-only">Pilih</span>, mobileLabel: "Pilih", className: "w-10", headerClassName: "w-10", tetap: true, mobile: "badge", render: (k) => (!k.boleh ? <Lock size={16} className="text-kn-danger-text" aria-label="Ditahan" />
-      : k.cara === "ambil" ? <span /> : <input type="checkbox" checked={dipilih(k)} disabled={lainTempat(t)} title={lainTempat(t) ? "Satu pengiriman dimuat di satu tempat" : undefined} aria-label={`Pilih ${k.customer_name}, ${k.order_number}`} onClick={(e) => e.stopPropagation()} onChange={() => ganti(t, k)} data-testid={`siap-pilih-${nomorUji(k)}`} />) }] : []),
+      : !bebas(k) ? <span /> : <input type="checkbox" checked={dipilih(k)} disabled={lainTempat(t)} title={lainTempat(t) ? "Satu pengiriman dimuat di satu tempat" : undefined} aria-label={`Pilih ${k.customer_name}, ${k.order_number}`} onClick={(e) => e.stopPropagation()} onChange={() => ganti(t, k)} data-testid={`siap-pilih-${nomorUji(k)}`} />) }] : []),
     { key: "customer_name", header: "Toko", mobile: "title", wrap: true, lebar: 210, tetap: true, render: (k) => <span><b>{k.customer_name}</b><span className="flex flex-wrap items-center gap-x-1.5 text-fs-12 text-kn-text-2"><DocNumber number={k.order_number} entityId={k.entity_id} />{k.kiriman_ke ? `kiriman ${k.kiriman_ke}${k.kiriman_dari ? ` dari ${k.kiriman_dari}` : ""}` : ""}<EntityBadge entityId={k.entity_id} /></span></span> },
     { key: "kota", header: "Tujuan", lebar: 130, priority: 2, render: (k) => <span title={k.tujuan}>{k.cara === "ambil" ? "Diambil" : k.kota || k.tujuan || "Belum diisi"}<span className="block text-fs-12 text-kn-text-2">{k.tanggal ? formatDateId(k.tanggal, "d MMM yyyy") : "Tanpa tanggal"}</span></span> },
     { key: "isi", header: "Isi", align: "right", mobile: "amount", render: (k) => <span><b>{k.siap.roll} roll</b><span className="block text-fs-12 text-kn-text-2">{ukuran(k.siap.jumlah)}</span></span> },
@@ -180,6 +185,7 @@ export default function SiapDimuat({ canManage = false, cariAwal = "", onBuka, o
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-kn-divider bg-white px-3.5 py-2.5" data-testid="siap-kaki">
           <span className="min-w-0 flex-1 text-fs-14"><b>{n} kiriman dipilih</b>, {pilihan.muatan.flatMap(rollIkut).length} roll</span>
           <Button jenis="utama" icon={Truck} onClick={() => setJendela(true)} testId="siap-buka-form">Buat pengiriman</Button></div>)}
+      {isi && <PerjalananForm perjalanan={isi} onClose={() => setIsi(null)} onSaved={(p) => { setIsi(null); segar(); onBuka(p.id); }} />}
       {jendela && sempit && n > 0 && <PengirimanBaru s={s} jendela tempat={tempat.find((t) => t.warehouse_id === pilihan.tempat)?.gudang || ""} onClose={() => setJendela(false)} />}
     </div>
   );
