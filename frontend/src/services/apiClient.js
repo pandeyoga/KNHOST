@@ -6,6 +6,7 @@ import { kodeGalat } from "../utils/intentKeys";
 import { docEntityFor, allowedEntityIds } from "./docEntityRegistry";
 import { periksaPutarUlang } from "./putarUlang";
 import { pasangKabarUang } from "./perubahanUang";
+import { tanyaKembar } from "./tanyaKembar";
 import { LIVE_TAB_ID } from "./live/liveTab";
 
 // SEC-2 — kirim/terima HttpOnly session cookie (same-origin via ingress)
@@ -100,6 +101,8 @@ axios.interceptors.response.use((res) => res, async (err) => {
   if (cfg.signal?.aborted) return Promise.reject(err);
   return axios({ ...cfg, knTunggu: ke + 1 });
 });
+// PP-15 — "mungkin sudah pernah dicatat": ditanyakan di satu tempat, lalu permintaan yang sama dikirim lagi bila jawabannya tetap.
+axios.interceptors.response.use((res) => res, (err) => tanyaKembar(err, axios));
 // G1-F (tinjauan P1) — jawaban lama yang diputar ulang di form yang dibuka baru: tanya dulu, jangan tulis "dicatat".
 axios.interceptors.response.use((res) => periksaPutarUlang(res, axios));
 // P1-E (K-3) — uang tersimpan → semua angka dan daftar yang tampil dimuat ulang lewat satu sinyal.

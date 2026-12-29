@@ -199,7 +199,7 @@ async def _catat_biaya(m, cid, nilai):
 
 async def _beli_aset(m, nilai):
     return await m["k"].post("/api/fixed-assets", headers={**m["h"], "Idempotency-Key": uid("k")},
-                             json={"name": "Mesin PP-14", "acquisition_cost": nilai, "acquisition_date": hari(), "funding_source": "kas", "account_id": m["rek"]})
+                             json={"name": uid("Mesin PP-14"), "acquisition_cost": nilai, "acquisition_date": hari(), "funding_source": "kas", "account_id": m["rek"]})
 
 
 async def test_biaya_kampanye_dan_beli_aset(m, atur, kampanye):

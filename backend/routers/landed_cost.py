@@ -161,6 +161,9 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
     tgl, ppn = kepala.pop("bill_date"), float(payload.ppn_amount or 0)
     pajak = await isi.pajak(entity_id, tgl, isi.sen(total_cost), ppn=ppn or None, tax_mode="ppn" if ppn else "non_ppn", pemasok=penyedia)
     pajak.pop("net_amount")
+    from services import mungkin_kembar   # PP-15 (PG-820) — tanpa nomor faktur, atau nilainya sama: ditanya dulu
+    await mungkin_kembar.tanya_tagihan(entity_id=entity_id, pihak_id=payload.supplier_id, nama=nama_penyedia, nomor=payload.supplier_invoice_no, tanggal=tgl,
+                                       nilai=pajak["grand_total"])
 
     basis = payload.basis if payload.basis in ("value", "quantity") else "value"
     rolls = await resolve_target_rolls(payload.po_ids, entity_id)

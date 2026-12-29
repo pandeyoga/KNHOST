@@ -4641,7 +4641,8 @@ async def post_return_manifest_cost(*, manifest: Dict[str, Any], rev: int) -> Op
     await seed_default_coa()
     eid, nomor = manifest.get("entity_id") or "", manifest.get("number", "")
     desc = f"Ongkir kiriman retur {nomor}"
-    code = str(cost.get("pay_account_code") or "").strip()
+    from services.kas_ongkir_retur import akun_jurnal
+    code = str(akun_jurnal(cost.get("pay_kas") or {}, cost.get("pay_account_code") or "")).strip()   # PP-15 — akun kas rekening yang membayar
     pay = {"account_code": code, "fixed_account": True} if code else {"account_key": "retur.ongkir_pembayaran"}
     lines = [{"account_key": "retur.ongkir_perusahaan", "debit": amount, "credit": 0.0, "description": desc}]
     if vat > EPS:

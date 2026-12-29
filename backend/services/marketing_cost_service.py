@@ -83,6 +83,8 @@ async def record_cost(campaign: Dict[str, Any], payload: Dict[str, Any], actor: 
     # SEBELUM biaya tercatat; kas lahir lewat pembuat kas satu pintu (`cash_ledger.create_cash`).
     from services import cash_ledger
     rek = await cash_ledger.periksa_rekening(entity_id, payload.get("account_id") or "", cash_type)
+    from services import mungkin_kembar   # PP-15 (PG-1308)
+    await mungkin_kembar.tanya_tagihan(entity_id=entity_id, nama=payload.get("vendor_name") or "", tanggal=date, nilai=amount)
     # PP-14 (PG-154) — anggaran akunnya dan aturan orang kedua, sama dengan kas keluar dan tagihan lain; sebelum apa pun ditulis.
     from services import budget_service as _bs
     from services import uang_keluar
@@ -226,6 +228,9 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
     kepala.pop("pihak")
     pajak = await isi.pajak(entity_id, kepala["bill_date"], isi.sen(amount), ppn=ppn or None, tax_mode="ppn" if ppn else "non_ppn", pemasok=sup)
     pajak.pop("net_amount")
+    from services import mungkin_kembar   # PP-15 (PG-1308) — biaya yang sama sudah dicatat langsung atau lewat tagihan lain
+    await mungkin_kembar.tanya_tagihan(entity_id=entity_id, pihak_id=sup["id"], nama=sup.get("name") or "", nomor=payload.get("supplier_invoice_no") or "",
+                                       tanggal=kepala["bill_date"], nilai=pajak["grand_total"])
     expense_acc = await _expense_account(payload.get("expense_account_code", ""), entity_id)
     # G4-C (VB-2, F9) — potret jenis hutang saat dibuat: vendor non-produk di PT yang menyalakan tagihan biaya → Hutang
     # Biaya; selain itu Hutang Usaha (perilaku sebelum G4-C). Bayar & batal mengikuti potret ini (M21).

@@ -29,7 +29,8 @@ RETRY_HEADER = "x-idempotency-retry"
 TTL_DAYS = 7
 # G1-F (UANG-02) — "sedang diproses permintaan lain" (`atomic_claim.claim`) juga keadaan sementara: jangan jadi jawaban final.
 # G7-T — "proses ini sudah diteruskan proses lain" juga: jawaban pastinya ada di kiriman ulangnya.
-KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS", "PROSES_DITERUSKAN"})
+# PP-15 — "tagihan ekspedisi sedang dibuat, tunggu sebentar" (`ongkir_service`) juga: sesudah tandanya gugur, kunci yang sama harus bisa berhasil.
+KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS", "PROSES_DITERUSKAN", "SEDANG_DIBUAT"})
 # G1-F (UANG-02) — permintaan yang belum selesai selama ini dianggap terputus (proses mati di tengah). Kirim ulang pertama
 # diminta memeriksa datanya dulu, kirim ulang berikutnya dijalankan. Tanpa ini kuncinya terkunci sampai 7 hari.
 PUTUS_MENIT = 10
@@ -52,6 +53,7 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/interco/",
                        # PK-12 (UX-01, UX-02, GL-08, FY-18) — semua form uang: klik ganda / kirim ulang = satu dokumen.
                        "/api/gl/", "/api/cash-transactions", "/api/vendor-bills", "/api/contra-bons",
+                       "/api/landed-costs",   # PP-15 (PG-820) — biaya masuk: klik ganda = satu voucher, satu pembayaran
                        "/api/expense-bills",   # G4-C (VB-2) — tagihan biaya: kirim ulang = satu draf / satu jurnal
                        # G6-A (VB-3) — templat berulang: kirim ulang = satu templat (bukan dua draf tiap bulan).
                        "/api/recurring-bills", "/api/recurring-journals",
@@ -302,7 +304,8 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
         except Exception:
             parsed = None
         retry = (response.headers.get(RETRY_HEADER) or "").lower() == "true" or _kode(parsed) in KODE_SEMENTARA
-        if parsed is not None and response.status_code < 500 and not retry:
+        # PP-15 — "mungkin sudah dicatat" adalah pertanyaan, bukan jawaban akhir: kunci yang sama dikirim lagi sesudah orangnya menjawab.
+        if parsed is not None and response.status_code < 500 and not retry and _kode(parsed) != "MUNGKIN_KEMBAR":
             await db.idempotency_keys.update_one(milik, {"$set": {
                 "status": "done", "code": response.status_code, "body": parsed, "done_at": now_iso()}})
         else:

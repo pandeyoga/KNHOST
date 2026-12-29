@@ -47,6 +47,7 @@ PINTU: Dict[str, Tuple[str, str]] = {
     "services/payment_variance_service.py:_jalankan_refund": ("pengurang_piutang", "services/payment_variance_service.py:decide_receipt"),
     "services/marketing_cost_service.py:record_cost": ("uang_keluar_langsung", "services/marketing_cost_service.py:record_cost"),
     "services/fixed_asset_service.py:_ensure_acquisition_cash": ("uang_keluar_langsung", "services/fixed_asset_service.py:create_asset"),
+    "services/kas_ongkir_retur.py:catat": ("uang_keluar_langsung", "services/kas_ongkir_retur.py:rekening"),
     "services/tax_remittance_service.py:selesaikan_posting": ("setor_pajak", "services/tax_remittance_service.py:periksa_orang_kedua"),
     "services/hr_remittance_service.py:finish_remittance": ("setor_pajak", "services/hr_remittance_service.py:periksa_orang_kedua"),
     "services/interco_service.py:_run_settlement": ("uang_antar_pt", "services/interco_service.py:create_settlement"),

@@ -52,7 +52,8 @@ async def _gudang(db) -> Dict[str, Any]:
 
 def _isi(wh: Dict[str, Any], pid: str, **baris: Any) -> Dict[str, Any]:
     line = {"product_id": pid, "lot": "LOT 7", "grade": "A", "unit": "yard", "lengths": [55, 52.5], **baris}
-    return {"warehouse_id": wh["id"], "supplier_name": "CV Pemasok Uji", "supplier_dn_number": "SJ-77",
+    # PP-15 — tiap dokumen uji surat jalan yang berbeda: nomor yang sama dari pemasok yang sama kini ditanyakan dulu.
+    return {"warehouse_id": wh["id"], "supplier_name": "CV Pemasok Uji", "supplier_dn_number": f"SJ-{uuid.uuid4().hex[:8]}",
             "note": "uji BMM", "lines": [line]}
 
 
@@ -770,8 +771,9 @@ async def test_hpp_tersembunyi_dan_kirim_ulang(klien, db, h, kepala_admin, akun,
     assert doc["lines"][0]["unit_cost"] == 9000 and doc["lines"][0]["lengths"] == [40]
     assert (await klien.get(f"{URL}/{d['id']}", headers=h)).json()["lines"][0]["unit_cost"] == 9000
     kunci = {**h, "Idempotency-Key": f"adp1-{uuid.uuid4().hex}"}
-    a = await klien.post(URL, headers=kunci, json=_isi(wh, pid))
-    b = await klien.post(URL, headers=kunci, json=_isi(wh, pid))
+    isi = _isi(wh, pid)
+    a = await klien.post(URL, headers=kunci, json=isi)
+    b = await klien.post(URL, headers=kunci, json=isi)
     assert a.status_code == b.status_code == 200 and a.json()["id"] == b.json()["id"]
     assert await db.manual_receipts.count_documents({"id": a.json()["id"]}) == 1
 

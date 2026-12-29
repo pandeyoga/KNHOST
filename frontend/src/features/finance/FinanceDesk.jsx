@@ -66,6 +66,7 @@ import PaymentVarianceDecideDialog from "./payments/PaymentVarianceDecideDialog"
 import useIssuePenalty from "./payments/penaltyIssue";
 import SamplePaymentApproveDialog from "../samples/SamplePaymentApproveDialog";
 import { markReminded } from "../crm/collectionMark";
+import { tandaiOngkirDitagih } from "./ongkirDitagih";
 import { CustomerCardLink } from "./cards/partyCards";
 import CashCountForm from "./cashcount/CashCountForm";   // Kas & Bank 3 (Tugas 4b) — opname kas jatuh tempo, di tempat
 import { labelJenisKas } from "./jenisKas";   // Kas & Bank 3 — label jenis kas di petunjuk jarak opname
@@ -254,7 +255,7 @@ const namaUtuh = (r) => (r._titleNode || typeof r.title !== "string" ? r
 const DESK_KEY = "finance";
 const P = "fin-desk";
 const IN_PLACE = inPlaceOf(["issue_tax", "receipt", "receipt_from_line", "supplier_card", "decide_variance", "issue_penalty",
-  "approve_payment", "mark_reminded", "hitung_opname"]);
+  "approve_payment", "mark_reminded", "hitung_opname", "ongkir_ditagih"]);
 /** Tombol barisnya langsung dikerjakan, tanpa rincian di antaranya. C5 — "Buka pesanan" pada barang yang ditahan membuka pesanannya. */
 const LANGSUNG = (row) => IN_PLACE(row) || row?._queue === "ditahan_kredit";
 const HELP = (
@@ -336,6 +337,9 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
         : { ...r, _openFullLabel: "Buka Rekonsiliasi" };
     }
     // Kas & Bank 3 — "Opname" = form Hitung di tempat (kelompok sudah disaring `cash.create`); layar penuh = riwayat opname.
+    if (r._queue === "retur_ongkir_tagih" && (r.ongkir_entries || []).length) {   // PP-15 (PG-369) — barisnya selesai di tempat
+      return { ...r, action: "Sudah ditagih", action_kind: "ongkir_ditagih" };
+    }
     if (r._queue === "opname_kas_jatuh_tempo") {
       return { ...r, action: "Opname", action_kind: "hitung_opname", _openFullLabel: "Buka Opname Kas" };
     }
@@ -423,6 +427,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     }
     if (row.action_kind === "issue_penalty") { aksiLangsung(row, qid, (sibuk) => terbitkanDenda({ id: row.ref_id, number: row.number,
       amount: row.value, customer_name: row.title, entity_id: row.entity_id }, sibuk), `Denda ${row.number} diterbitkan.`); return; }
+    if (row.action_kind === "ongkir_ditagih") { aksiLangsung(row, qid, (sibuk) => tandaiOngkirDitagih(row, sibuk), `Ongkir retur ${row.number} ditandai sudah ditagih.`); return; }
     if (row.action_kind === "mark_reminded") { aksiLangsung(row, qid, async (sibuk) => {
       sibuk();
       await markReminded({ customer_id: row.customer_id, order_id: row.order_id || row.ref_id, order_number: row.number });

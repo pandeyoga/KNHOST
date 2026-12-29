@@ -8,6 +8,7 @@ from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx
+from services import gl_mapping_service
 from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from services import return_exception_service as rex
 from services import return_compensation_service as comp
@@ -102,6 +103,7 @@ class LogisticsCost(BaseModel):
     amount: float = Field(0, ge=0)
     vat_amount: float = Field(0, ge=0)
     pay_account_code: str = ""
+    pay_account_id: str = ""   # PP-15 — rekening yang membayar; kosong = satu-satunya rekening PT untuk akun itu
     charged_entity_id: str = ""
     note: str = ""
 
@@ -125,6 +127,7 @@ async def logistics_context(return_id: str, request: Request) -> Any:
             "vat_enabled": await rl.vat_enabled(ret.get("entity_id", "")),
             "can_post": await has_permission(user, "sales_return", "post_logistics"),
             "pay_accounts": await rl.pay_accounts(ret.get("entity_id", "")), "entities": ents,
+            "pay_default": await gl_mapping_service.account_for("retur.ongkir_pembayaran", ret.get("entity_id") or None),
             "default_entity_id": ret.get("entity_id", "")}
 
 

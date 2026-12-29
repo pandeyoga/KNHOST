@@ -3205,6 +3205,10 @@
    "pembelian",
    "tagihan-biaya"
   ],
+  "tagihan_biaya.kembar_hari": [
+   "pembelian",
+   "tagihan-biaya"
+  ],
   "sales.ongkir_tagih_aktif": [
    "penjualan",
    "ongkir"

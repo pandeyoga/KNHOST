@@ -116,6 +116,8 @@ async def create_manual_receipt(payload: BmmIn, request: Request) -> Dict[str, A
     ent = pt_isian(ctx, payload.owner_entity_id) if ctx.lintas_pt_gudang else ctx.active_entity_id
     await _pagar_tulis(user, ent, payload.warehouse_id)
     await _tolak_hpp_tanpa_izin(user, payload)
+    from services import mungkin_kembar   # PP-15 (PG-299)
+    await mungkin_kembar.tanya_surat_jalan(ent, payload.supplier_id or "", payload.supplier_dn_number or "", nama=payload.supplier_name or "")
     doc = await svc.create(payload.model_dump(exclude={"owner_entity_id"}), user, ent)
     await _jejak(user, "created", doc)
     return _keluar(await svc.tampil(doc), user)
@@ -175,6 +177,9 @@ async def post_manual_receipt(receipt_id: str, request: Request) -> Dict[str, An
     lama = await _dokumen(request, receipt_id)
     from services import location_scope
     await location_scope.assert_warehouse(user, lama.get("warehouse_id") or "", "mencatat Barang Masuk Manual di gudang ini")
+    from services import mungkin_kembar   # PP-15 (PG-299) — dua draf untuk surat jalan yang sama: yang kedua ditanya saat barangnya masuk
+    await mungkin_kembar.tanya_surat_jalan(lama["entity_id"], lama.get("supplier_id") or "", lama.get("supplier_dn_number") or "", nama=lama.get("supplier_name") or "",
+                                           kecuali=[receipt_id])
     doc = await svc.post(receipt_id, user)
     await _jejak(user, "posted", doc, {"roll_ids": doc.get("roll_ids") or []})
     return _keluar(await svc.tampil(doc), user)
