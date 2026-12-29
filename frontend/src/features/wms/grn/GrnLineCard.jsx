@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CheckCircle2, Pencil, Trash2 } from "lucide-react";
 import { KNSelect } from "../../../components/KNSelect";
 import { LineDoubtBody, writtenQty } from "./GrnOcrBits";
-import { LineEditForm, MappingCaption, PoValue, ROLE_OPTIONS, lineState, tgtBody, tgtKey } from "./GrnLineRow";
+import { AlasanCek, LineEditForm, MappingCaption, PoValue, ROLE_OPTIONS, lineState, tgtBody, tgtKey } from "./GrnLineRow";
 import { grnApi } from "./grnApi";
 import { targetLabel } from "./grnTargets";
 import StatusBadge from "../../../components/StatusBadge";
@@ -41,6 +41,7 @@ export default function GrnLineCard({ grn, ln, targets, gradeOptions, run }) {
           <KNSelect data-testid={`grn-line-card-role-${n}`} value={ln.role || ""} onValueChange={(v) => patch({ role: v })} options={ROLE_OPTIONS} placeholder="Output atau barang sisa?" searchable={false} />
         )}
         {ocr && ln.target && <MappingCaption ln={ln} />}
+        <AlasanCek ln={ln} />
         {ln.corrected && <p className="text-fs-12 font-semibold text-kn-action">Dikoreksi: {(ln.corrected_fields || []).join(", ")}</p>}
         {ln.checks?.uom_message && <p className="text-fs-12 text-kn-danger-text">{ln.checks.uom_message}</p>}
         <div className="flex flex-wrap items-center gap-2 pt-1">

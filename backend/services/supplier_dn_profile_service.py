@@ -72,7 +72,7 @@ def _alias_to_add(prof: Dict[str, Any], grn: Dict[str, Any]) -> str:
 
 
 def _item_learnings(grn: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    """Baris OCR dicek + target terkonfirmasi → kunci (kode/deskripsi) → produk."""
+    """Baris OCR dicek + target terkonfirmasi → kunci (kode atau deskripsi, beserta warnanya) → produk. `ragu` = kunci yang sama ditunjuk ke dua barang."""
     out: Dict[str, Dict[str, Any]] = {}
     for ln in grn.get("lines") or []:
         tgt = ln.get("target") or {}
@@ -80,8 +80,10 @@ def _item_learnings(grn: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             continue
         key = R.desc_key(ln["read"])
         if key:
-            out[key] = {"product_id": tgt["product_id"], "product_name": tgt.get("product_name", ""),
-                        "text": (ln["read"].get("item_code") or ln["read"].get("description") or "")[:120]}
+            lama = out.get(key) or {}
+            ragu = bool(lama) and (lama.get("ragu") or lama["product_id"] != tgt["product_id"])
+            out[key] = {"product_id": tgt["product_id"], "product_name": tgt.get("product_name", ""), **({"ragu": True} if ragu else {}),
+                        "text": " ".join(filter(None, [ln["read"].get("item_code") or ln["read"].get("description"), ln["read"].get("color")]))[:120]}
     return out
 
 
@@ -177,8 +179,9 @@ async def learn_from_grn(grn: Dict[str, Any]) -> Dict[str, Any]:
         set_["number_locale"] = _decide_locale(votes, (await profile_rules())["min_share"])
     for key, val in _item_learnings(grn).items():
         prev = (prof.get("item_map") or {}).get(key) or {}
-        n = int(prev.get("count") or 0) + 1 if prev.get("product_id") == val["product_id"] else 1
-        set_[f"item_map.{key}"] = {**val, "count": n, "at": now_iso()}
+        sama = prev.get("product_id") == val["product_id"]
+        # BM-1 — berganti barang: koreksi, atau kode yang dipakai dua warna tanpa menulis warnanya. Belum "pasti" sampai dipastikan sekali lagi.
+        set_[f"item_map.{key}"] = {**val, "ragu": bool(val.get("ragu")) or bool(prev and not sama), "count": int(prev.get("count") or 0) + 1 if sama else 1, "at": now_iso()}
     upd: Dict[str, Any] = {"$setOnInsert": {"id": new_id("sdp"), "entity_id": grn["entity_id"],
                                             "partner_id": grn["partner_id"], "created_at": now_iso()},
                            "$set": set_,

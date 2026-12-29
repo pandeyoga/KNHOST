@@ -76,6 +76,12 @@ export function MappingCaption({ ln }) {
   );
 }
 
+/** Kenapa barangnya perlu dicek orang (kode pemasok yang dipakai beberapa warna); hilang begitu barisnya dikonfirmasi. */
+export function AlasanCek({ ln }) {
+  if (ln.verified || !ln.match?.alasan) return null;
+  return <p data-testid={`grn-line-alasan-${ln.line_no}`} className="text-fs-12 font-semibold text-kn-warning-text">{ln.match.alasan}</p>;
+}
+
 function CatalogRow({ grn, ln, onDone }) {
   const [sku, setSku] = useState(ln.read?.item_code || "");
   const [name, setName] = useState(ln.read?.description || "");
@@ -168,6 +174,7 @@ function BawahBaris({ grn, ln, targets, gradeOptions, patch, edit, cat, tutup })
         )}
       </div>
       {ocr && ln.target && <MappingCaption ln={ln} />}
+      <AlasanCek ln={ln} />
       {(ln.expected_rolls || []).length === 0 && ln.pl_check?.basis === "total_only" && !ln.is_non_stock && (
         <p data-testid={`grn-line-total-only-${n}`} className="font-semibold text-kn-warning-text">
           Surat jalan hanya menulis total. Ukuran tiap roll wajib diukur saat hitung, tidak dibagi rata.</p>
