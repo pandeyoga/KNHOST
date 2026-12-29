@@ -67,7 +67,8 @@ Yang dikembalikan: gudang roll, tugas gudang, alokasi, mutasi, saldo. Sesudah be
 * `POST /logistics/perjalanan/{id}/surat-jalan` dan `POST /logistics/surat-jalan/{id}/terbit`.
 * `POST /logistics/deliveries` (Buat pengiriman untuk surat jalan yang sudah terbit).
 * `POST /wms/tasks/outbound-from-order/{id}` (membuat tugas ambil dengan tangan) dan `POST /wms/tasks/{id}/advance` (maju satu tahap).
-Semuanya menjawab 410 beserta jalan barunya (`backend/alamat_ditutup.py`), jadi antrean HP lama tidak hilang. Pemeriksa: `scripts/guardrails/verify_alur_kirim.py`.
+* `POST /transfers` untuk barang pesanan yang tujuannya Transit gudang asalnya: ditolak dengan petunjuk Bawa ke Transit. Ke gudang lain tetap bisa.
+Alamat di atas, selain Pindah Gudang, menjawab 410 beserta jalan barunya (`backend/alamat_ditutup.py`), jadi antrean HP lama tidak hilang. Pemeriksa: `scripts/guardrails/verify_alur_kirim.py`.
 
 ## 8. Angka yang terpengaruh
 Lencana `outbound` di HP gudang = picking list yang belum selesai; `pengiriman` = bawaan yang ditunggu ditambah kiriman yang siap dimuat. Antrean Meja Gudang
@@ -75,9 +76,14 @@ Lencana `outbound` di HP gudang = picking list yang belum selesai; `pengiriman` 
 
 ## 9. Jalur tidak lancar
 * Dibatalkan, baru sebagian, diubah belakangan: `tests_mem/test_ALUR_bawa_transit.py`, `tests_mem/test_ALUR_berangkat.py`.
-* Dua orang bersamaan dan server mati di tiap titik tulis, MongoDB asli: `scripts/uji_mati/kirim_transit.py` (`bawa`, `tiba`, `berangkat`, `serahkan`).
+* Dua orang bersamaan dan server mati di tiap titik tulis, MongoDB asli: `scripts/uji_mati/kirim_transit.py` (`bawa`, `tiba`, `lepas`, `berangkat`, `soreang`, `serahkan`).
+* Syarat bayar dinilai lagi untuk semua barang yang berangkat, juga yang suratnya sudah berlaku (Soreang, tekan kedua) dan yang dikirim ulang sesudah gagal.
+* Tidak dipesan lagi selagi dibawa (pesanan batal, sisanya ditutup, satu barang dibatalkan): yang di jalan pulang ke gudang asalnya, gerbang tidak meluluskannya, dan
+  gudang asal dikabari. Yang sudah di Transit masuk draf Perintah simpan. Bila di bawaan yang sama masih ada barang yang dipesan, bawaannya jalan terus.
 * Data lama: surat jalan yang belum diangkut tampil di Siap dimuat dan ikut pengiriman tanpa dicatat dua kali; perjalanan berisi roll dari versi sebelumnya
-  mendapat nomor saat diberangkatkan.
+  mendapat nomor saat diberangkatkan. Truk versi lama yang dimuat di gudang penyimpanan boleh jalan dari sana (surat jalannya berlaku dulu bila gudangnya
+  bergerbang), atau rollnya dibawa: truk, sopir, dan pilihan rollnya ikut pindah ke Transit.
+* Roll yang sudah di Transit: pindaiannya tidak bisa dibatalkan, karena di sana tidak ada picking list. Jalannya Ganti roll, atau keluarkan dari pengirimannya.
 * Bulan sudah ditutup: ditolak di muka untuk seluruh isi truk.
 
 Uji lama yang disesuaikan (yang dituntut akibatnya, pintunya yang diganti):
@@ -112,6 +118,7 @@ Diputuskan sendiri dan bisa diubah pemilik:
 6. Transit tidak menilai aturan simpan (jenis kain, kapasitas) untuk barang yang hanya singgah.
 7. Yang menekan Berangkat adalah petugas gudang tempat muatnya atau admin logistik, bukan sopir.
 8. Akun gudang yang punya gudang tugas hanya melihat gudangnya, tanpa bergantung pengaturan. Yang belum punya gudang tugas masih melihat semua.
+   Ini termasuk membuka pesanan: pesanan yang seluruh barangnya di gudang lain tidak ditemukan. Pesanan yang barangnya belum di gudang mana pun tetap terlihat.
 
 Dari sisi layar, juga bisa diubah:
 9. Barang tiba dicatat di Pengiriman, tab Siap dimuat (komputer) dan Pengiriman, Barang tiba (HP). Barang Keluar hanya untuk gudang penyimpanan.
@@ -122,4 +129,4 @@ Dari sisi layar, juga bisa diubah:
 14. Ambil alih ada di menu "…" picking list, hanya bagi pemegang `wms.approve`, dengan alasan.
 
 Belum dibuat: pengingat surat jalan yang sudah dicetak lebih dari sehari tetapi truknya belum berangkat, pilihan ongkir ketiga dan foto terima ekspedisi (C4), dan C6.
-Titik sambung untuk perubahan pesanan (PP-27): `bawa_transit.pesanan_batal`, `perjalanan_service.keluarkan_pesanan`, dan `bawa_transit.keadaan_roll`.
+Titik sambung untuk perubahan pesanan (PP-27): `bawa_transit.sesudah_lepas` (dipanggil `roll_service` di ujung tiap pelepasan roll), `perjalanan_service.keluarkan_pesanan`, dan `bawa_transit.keadaan_roll`.

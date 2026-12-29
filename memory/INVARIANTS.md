@@ -343,6 +343,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-KIRIM-02 — barang pesanan hanya sampai di Transit lewat picking list gudangnya (ALUR-KIRIM).** Satu picking list per gudang per kiriman; satu
   dokumen bawaan per gudang asal (`warehouse_transfers.jenis = bawa_transit`), berlaku sebelum gerbang. Tugasnya pindah ke Transit saat tiba, jumlah per
   PT tidak berubah, dan rollnya tetap milik pesanannya. Yang lewat Transit atau langsung ditentukan `jalur_kirim`. Pintu: `services/bawa_transit.py`.
+  Pindah Gudang menolak barang pesanan yang tujuannya Transit gudang itu (`pindah_gudang.buat`).
   Pemeriksa yang sama; uji `tests_mem/test_ALUR_bawa_transit.py`, `scripts/uji_mati/kirim_transit.py bawa|tiba`.
 - **INV-QC-PESANAN-01 — barang yang QC-nya diminta sales baru dimuat dan berangkat setelah rollnya lulus, dan hasilnya tidak bisa diundi ulang.**
   SPK lahir sendiri saat pesanannya dikerjakan gudang, satu per gudang, dan mengikuti roll yang dipegang pesanan. Petugas QC memutus per roll dan
