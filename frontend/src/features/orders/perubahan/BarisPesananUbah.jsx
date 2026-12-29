@@ -9,6 +9,7 @@ import DecimalInput from "../../../components/DecimalInput";
 import KNSelect from "../../../components/KNSelect";
 import MoneyInput from "../../../components/MoneyInput";
 import ProductSelect from "../../../components/ProductSelect";
+import { rollsText } from "../../../components/QtyDual";
 import { NOMINAL_MASK_RP, formatCurrency, formatQty, isMasked } from "../../../utils/formatters";
 import { labelVersi, variantLabel } from "../../../utils/variants";
 import { PerKiriman, PerRoll } from "./JumlahUbah";
@@ -97,7 +98,7 @@ function Baris({ it, v, set, can, hargaSaja, varian, kiriman, rolls }) {
             </Isian>)}
         </div>)}
       {roll && !v.remove && v.ganti && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`ubah-ganti-roll-${pid}`}>
-        Penggantinya {formatQty(it.qty_rolls)} roll utuh, sama dengan yang sekarang. Selisih panjangnya ikut ke nilai pesanan.</p>}
+        Penggantinya {rollsText(it.qty_rolls) || "roll"} utuh, sama dengan yang sekarang. Selisih panjangnya ikut ke nilai pesanan.</p>}
     </li>
   );
 }

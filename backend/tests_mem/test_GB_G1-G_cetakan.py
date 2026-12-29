@@ -330,6 +330,15 @@ async def test_isi_cetakan_sama_dengan_dokumen(jenis, klien, kepala_admin, data)
         assert sampah not in teks, f"{jenis}: ada tulisan mentah {sampah!r}\n{teks[:1500]}"
 
 
+@pytest.mark.parametrize("jenis", ["shipment", "surat_jalan_siap", "manual_issue"])
+async def test_surat_jalan_selalu_menyebut_jumlah_roll(jenis, klien, kepala_admin, data):
+    """Permintaan pemilik: jumlah roll selalu ada. Kolomnya sendiri di samping jumlah kain, dan totalnya di bawah."""
+    sid = KASUS[jenis][0]
+    teks = await _cetak(klien, kepala_admin, jenis, sid)
+    assert re.search(r"Kode Brg Roll Jumlah", teks) and re.search(r"\b1 40 yard\b", teks), f"kolom Roll tidak tercetak\n{teks[:1500]}"
+    assert re.search(r"Total Roll\s*:?\s*1\b", teks), f"jumlah roll tidak tercetak\n{teks[:1500]}"
+
+
 async def test_surat_pengambilan_tanpa_tugas_yang_dibatalkan(klien, db, kepala_admin, data):
     await db.wms_tasks.insert_one({"id": "wms_g1g_batal", "entity_id": PT, "flow_type": "outbound", "order_id": "so_g1g_101",
                                    **BARANG, "product_name": "Barang Dibatalkan", "quantity": 99.0, "status": "cancelled",

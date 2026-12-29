@@ -399,6 +399,8 @@ PDF_RESOLVERS_WITH_ROLLS: List[str] = [
     # G1-E (SJ-1) — Surat Jalan per muatan: ringkasan barangnya wajib berkolom Roll (lampiran = daftar roll); Rekap
     # Pengiriman per SO (pengganti Daftar Kemasan tingkat SO `resolve_packing_list` yang dicabut) berkolom Roll per SJ.
     "resolve_shipment", "resolve_delivery_note",
+    # ALUR-KIRIM — surat jalan yang disiapkan (dicetak sebelum truknya berangkat) dan surat jalan Barang Keluar Manual: lembarnya sama.
+    "resolve_surat_siap", "resolve_manual_issue",
     # FASE I — SPK Inspeksi: barisnya menyebut roll fisik, jadi lembar cetaknya
     # WAJIB punya kolom Roll sendiri (kalau tidak, petugas gudang mencocokkan
     # jumlah yard ke tumpukan gulungan — hitungan yang tidak pernah cocok).
@@ -407,24 +409,33 @@ PDF_RESOLVERS_WITH_ROLLS: List[str] = [
 
 
 def check_pdf_resolvers(src: str) -> List[str]:
-    """Setiap resolver di daftar wajib menyebut kolom roll di dalam tubuhnya sendiri.
+    """Setiap resolver di daftar wajib menyebut kolom roll di dalam tubuhnya sendiri, atau di SEMUA fungsi yang ia serahi.
 
     Dipotong per-`async def` supaya "ada di berkasnya" tidak dianggap "ada di
     resolvernya" — kelas tuduhan-hijau-tapi-hampa yang pernah terjadi di INV-IC-02.
+    Yang hanya menyerahkan (`return await _surat_jalan(…)`: satu lembar untuk surat jalan yang berlaku dan yang baru disiapkan)
+    dinilai dari penerimanya. Kata "rolls" di tubuh penyerahnya tidak dihitung: itu bahan, bukan kolom cetaknya.
     """
     bad: List[str] = []
     blocks: Dict[str, str] = {}
     parts = re.split(r"\nasync def (\w+)\(", "\n" + src)
     for i in range(1, len(parts), 2):
         blocks[parts[i]] = parts[i + 1]
+
+    def berkolom(name: str, lewat: Tuple[str, ...] = ()) -> bool:
+        body = blocks[name]
+        serah = [x for x in re.findall(r"\breturn await (\w+)\(", body) if x in blocks and x not in (*lewat, name)]
+        sendiri = "_rolls_cell(" in body or "_col_rolls(" in body or '"rolls"' in body
+        if serah and not re.search(r"\breturn \{", body):
+            return all(berkolom(x, (*lewat, name)) for x in serah)
+        return sendiri
+
     for name in PDF_RESOLVERS_WITH_ROLLS:
-        body = blocks.get(name)
-        if body is None:
+        if name not in blocks:
             bad.append(f"pdf_resolvers.{name} tidak ada — dokumen ini tidak bisa "
                        f"dinilai untuk kolom roll")
             continue
-        if "_rolls_cell(" not in body and "_col_rolls(" not in body \
-                and '"rolls"' not in body:
+        if not berkolom(name):
             bad.append(f"pdf_resolvers.{name} tidak memancarkan kolom roll — dokumen "
                        f"cetaknya menyebut jumlah TANPA gulungan sementara layarnya "
                        f"menyebut keduanya (pemilik memutuskan DUA kolom terpisah).")
@@ -654,6 +665,12 @@ def self_test() -> int:
         len(check_pdf_resolvers(
             "\n".join(f"async def {n}(doc, db):\n    return {{}}"
                       for n in PDF_RESOLVERS_WITH_ROLLS))) == len(PDF_RESOLVERS_WITH_ROLLS))
+    def _serah(isi_penerima: str) -> int:
+        lain = "\n".join(f'async def {n}(doc, db):\n    return {{"columns": [_col_rolls()]}}' for n in PDF_RESOLVERS_WITH_ROLLS if n != "resolve_shipment")
+        return len(check_pdf_resolvers(f"{lain}\nasync def resolve_shipment(doc, db):\n    docs = {{\"rolls\": []}}\n    return await _lembar(docs, db)\n"
+                                       f"async def _lembar(docs, db):\n    return {isi_penerima}"))
+    cek("resolver yang menyerahkan ke lembar TANPA kolom roll → MERAH", _serah("{}") == 1)
+    cek("resolver yang menyerahkan ke lembar berkolom roll → HIJAU", _serah('{"columns": [_col_rolls()]}') == 0)
     cek("resolver PDF NYATA saat ini HIJAU",
         check_pdf_resolvers((BACKEND / "services" / "pdf_resolvers.py")
                             .read_text(encoding="utf-8")) == [])
