@@ -53,7 +53,7 @@ const item = (key, group, label, value, type = "duration") => ({
   min: null, max: null, options: [], columns: [], row_shape: "",
 });
 const RETUR = [
-  item("returns.customer_window_days", "retur", "Batas retur pelanggan sejak surat jalan", 21),
+  item("returns.customer_window_days", "retur", "Batas retur pelanggan sejak diterima", 21),
   item("returns.supplier_window_days", "retur", "Batas retur ke pemasok sejak barang diterima", 21),
   item("returns.supplier_reminder_days", "retur", "Ingatkan sebelum batas retur pemasok habis", 3),
   item("returns.bill_first", "retur", "Potong tagihan pesanan asal lebih dulu", true, "bool"),
@@ -100,7 +100,7 @@ describe("KF-T2 · Batas retur umum (Kebijakan Retur)", () => {
       data: url.includes("/settings/effective") ? { returns: { customer_window_days: 21, supplier_window_days: 14 } } : {} }));
     const host = await mount(<ReturnGeneralLimits selectedEntity="ent_ksc" entities={[]} />);
     expect(q(host, "return-limits-readonly").textContent.replace(/\s+/g, " ").trim())
-      .toBe("Batas retur umum: pelanggan 21 hari sejak surat jalan · pemasok 14 hari sejak barang diterima.");
+      .toBe("Batas retur umum: pelanggan 21 hari sejak diterima toko · pemasok 14 hari sejak barang diterima.");
     expect(q(host, "cfg-card-wrap-returns.customer_window_days")).toBeNull();
     expect(q(host, "cfg-denied")).toBeNull();
   });

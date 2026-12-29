@@ -1111,13 +1111,6 @@ async def _isi_roll_dicadangkan(db, order_id: str, rows: list) -> list:
     return await _beri_nama_rak(db, out)
 
 
-_KETENTUAN_SJ = (
-    "1) Periksa jumlah, warna, dan kondisi kain saat penerimaan. "
-    "2) Barang yang sudah dipotong tidak dapat diklaim/retur. "
-    "3) Klaim/retur maksimal 7 hari sejak barang diterima disertai surat jalan ini."
-)
-
-
 def tabel_kiriman(kiriman: list, barang: bool = False) -> dict:
     """P1-B — tujuan tiap kiriman di surat gudang, supaya barang dua kiriman pesanan yang sama tidak tertukar. `barang` = isinya disebut."""
     kolom = [_col(k, label) for k, label in (("pesanan", "Kiriman" if barang else "Pesanan"), *((("barang", "Barang"),) if barang else ()), ("tujuan", "Kirim ke"), ("penerima", "Penerima"),
@@ -1409,7 +1402,9 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
     head = docs[0]
     # Kirim balik retur tidak punya pesanan sendiri (`order_id` ""), pesanannya ada di rujukan.
     so = await db.sales_orders.find_one({"id": head.get("order_id") or head.get("ref_order_id")}, {
-        "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1}) or {}
+        "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1,
+        "entity_id": 1, "items.category": 1}) or {}
+    from services.return_policy_service import ketentuan_surat_jalan   # C43 — hari yang tercetak = batas yang dipakai
     balik = _KIRIM_BALIK.get(head.get("kind") or "")
     so_no = so.get("number") or head.get("order_number") or head.get("ref_order_number") or "-"
     seq = None if balik else await sls.nomor_berikut(head["order_id"]) if pengangkut else await sls.seq_of(head)
@@ -1455,7 +1450,7 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
         "items": items,
         "totals": [{"label": "Total Roll", "value": _sum_rolls([p["rolls"] for p in load["products"]])},
                    {"label": "Total Kuantitas", "value": load["qty_text"], "strong": True}],
-        "notes": _KETENTUAN_SJ,
+        "notes": await ketentuan_surat_jalan({"customer_id": head.get("customer_id") or "", "entity_id": head.get("entity_id") or "", **so}),
         "signatures": [{"label": "Dikirim Oleh", "role": "Gudang", "name": head.get("created_by") or ""},
                        {"label": "Pengemudi / Ekspedisi", "role": "Sopir",
                         "name": ((lg or {}).get("driver_name") or (lg or {}).get("courier_name") or "")},
@@ -1486,6 +1481,7 @@ def _manual_issue_printable(doc) -> str:
 
 
 async def resolve_manual_issue(doc, db):
+    from services.return_policy_service import ketentuan_surat_jalan
     alasan = _manual_issue_printable(doc)
     if alasan:
         raise ValueError(alasan)
@@ -1544,7 +1540,7 @@ async def resolve_manual_issue(doc, db):
                    {"label": "Total Kuantitas", "value": " · ".join(
                        f"{fmt_num(sum(g['qty'] for g in per_prod.values() if g['unit'] == u))} {u}".strip()
                        for u in dict.fromkeys(g["unit"] for g in per_prod.values())) or "-", "strong": True}],
-        "notes": _KETENTUAN_SJ,
+        "notes": await ketentuan_surat_jalan({"customer_id": doc.get("customer_id") or "", "entity_id": doc.get("entity_id") or ""}),
         "signatures": [{"label": "Dikirim Oleh", "role": "Gudang", "name": (doc.get("posted_by") or {}).get("name") or ""},
                        {"label": "Pengemudi / Ekspedisi", "role": "Sopir", "name": doc.get("driver") or ""},
                        {"label": "Diterima Oleh", "role": "Penerima", "name": ""}],

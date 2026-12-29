@@ -1202,12 +1202,13 @@ _RETUR_PERM = ("sales_return", "policy")
 
 E("returns.customer_window_days", group="retur-koreksi", section="retur", type="duration", default=21, min=1, max=365, step=1, unit="hari",
   scopes=G, sensitif_baca=False, permission=_RETUR_PERM, risk="medium",
-  label="Batas retur pelanggan sejak surat jalan",   # KF-T2 — ≤ 45 huruf (standar §2.1); satuan "hari" tampil di kartu
-  help="Pelanggan boleh mengajukan retur sampai sekian hari sesudah tanggal surat jalan. Kebijakan retur per kategori "
+  label="Batas retur pelanggan sejak diterima",   # KF-T2 — ≤ 45 huruf (standar §2.1); satuan "hari" tampil di kartu
+  help="Pelanggan boleh mengajukan retur sampai sekian hari sesudah barang diterima toko. Belum ditandai diterima: sesudah "
+       "berangkat. Angka ini juga tercetak di surat jalan. Kebijakan retur per kategori "
        "atau pelanggan boleh menimpa angka ini.",
   impact="Retur yang diajukan lewat batas ini ditandai terlambat; kebijakan retur baru memakai angka ini sebagai "
          "jendela awal.",
-  example="21 hari → surat jalan 1 Maret, retur masih boleh diajukan sampai 22 Maret",
+  example="21 hari → diterima toko 1 Maret, retur masih boleh diajukan sampai 22 Maret",
   consumers=("services/return_policy_service.py:return_assumptions",))
 
 E("returns.supplier_window_days", group="retur-koreksi", section="retur", type="duration", default=21, min=1, max=365, step=1, unit="hari",

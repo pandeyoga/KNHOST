@@ -65,7 +65,7 @@ export default function PilihRollRetur({ form, f, onPilih, hp = false, alasan, p
                         <input type="checkbox" className={KOTAK} checked={!!x} onChange={(e) => centang([r], e.target.checked)} data-testid={id} />
                         <span className="min-w-0">
                           <span className="block truncate text-fs-13 font-semibold">{r.lepas ? "Tanpa nomor roll" : r.roll_no}</span>
-                          <span className="block truncate text-fs-12 text-kn-text-2">{r.lepas ? "Isi jumlah yang dikembalikan" : [r.lot && `Lot ${r.lot}`, r.shipment_no].filter(Boolean).join(", ")}</span>
+                          <span className="block truncate text-fs-12 text-kn-text-2">{r.lepas ? "Isi jumlah yang dikembalikan" : [r.lot && `Lot ${r.lot}`, r.shipment_no, r.lewat_batas && "lewat batas retur"].filter(Boolean).join(", ")}</span>
                         </span>
                       </label>
                       {x ? (

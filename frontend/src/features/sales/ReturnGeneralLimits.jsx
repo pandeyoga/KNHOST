@@ -41,7 +41,7 @@ function ReadOnlyLimits() {
     <p className="flex items-start gap-2 text-fs-13 text-kn-neutral" data-testid="return-limits-readonly">
       <Info size={14} className="mt-0.5 shrink-0 text-kn-action" />
       <span>
-        Batas retur umum: pelanggan {r.customer_window_days} hari sejak surat jalan · pemasok {r.supplier_window_days} hari
+        Batas retur umum: pelanggan {r.customer_window_days} hari sejak diterima toko · pemasok {r.supplier_window_days} hari
         sejak barang diterima.
       </span>
     </p>

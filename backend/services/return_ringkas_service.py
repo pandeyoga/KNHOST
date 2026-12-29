@@ -22,7 +22,7 @@ import binascii
 import copy
 import re
 from datetime import date, timedelta
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -79,9 +79,9 @@ def _bisa_diretur(data: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, Any]], Dict
             {p["product_id"]: p for p in data["products"] if p["unnumbered"] > EPS})
 
 
-async def _kebijakan(order: Dict[str, Any]) -> Dict[str, Any]:
+async def _kebijakan(order: Dict[str, Any], items: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     from services.return_policy_service import check_sales_return_eligibility
-    return await check_sales_return_eligibility(order)
+    return await check_sales_return_eligibility(order, items=items)
 
 
 def _permintaan_boleh(kebijakan: Dict[str, Any]) -> List[str]:
@@ -106,12 +106,14 @@ async def isi_form(order: Dict[str, Any], ctx: EntityContext) -> Dict[str, Any]:
         alamat = [a for a in alamat if a.get("id") == asal]
     kebijakan = await _kebijakan(order)
     rolls, lepas = _bisa_diretur(await returnable(order["id"]))
+    from services.return_policy_service import batas_per_roll
+    batas = await batas_per_roll(order, int(kebijakan.get("window_days") or 0))   # C43 — diterima bertahap: tiap roll batasnya sendiri
     lewat = not kebijakan.get("within_window") or bool(kebijakan.get("blocked"))
     return {
         "order": {k: order.get(k) for k in ("id", "number", "customer_id", "customer_name", "entity_id", "created_at")},
         "customer": {**{k: toko.get(k) or "" for k in ("id", "name", "pic_name", "phone", "city")}, "addresses": alamat},
         "address_id": asal if any(a.get("id") == asal for a in alamat) else "",
-        "rolls": list(rolls.values()),
+        "rolls": [{**r, **batas.get(r["roll_id"], {"batas_retur": "", "lewat_batas": False})} for r in rolls.values()],
         "unnumbered": [{**{k: p[k] for k in ("product_id", "product_name", "sku", "color", "unit")}, "remaining": p["unnumbered"]}
                        for p in lepas.values()],
         "reasons": [{"value": a["value"], "label": a["label"], "ongkir_ditanggung": a["ongkir_ditanggung"],
@@ -296,7 +298,7 @@ async def ajukan(isi: Dict[str, Any], order: Dict[str, Any], aktor: Dict[str, An
     minta = isi.get("wish") or ""
     if minta not in PERMINTAAN:
         raise _tolak("Pilih yang diminta toko: ganti barang atau nota kredit.")
-    kebijakan = await _kebijakan(order)
+    kebijakan = await _kebijakan(order, [{"product_id": x.get("product_id") or "", "roll_ids": [x["roll_id"]] if x.get("roll_id") else []} for x in items])
     if minta not in _permintaan_boleh(kebijakan):
         raise _tolak(f"Kebijakan retur toko ini tidak menerima permintaan {PERMINTAAN[minta][0].lower()}. "
                      "Pilih permintaan lain.")

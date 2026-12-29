@@ -88,14 +88,18 @@ async def sales_return_eligibility(
     hangtag_missing: bool = Query(False),
     cut_by_customer: bool = Query(False),
     replacement_proof: bool = Query(False),
+    return_id: str = Query("", max_length=80),
 ) -> Dict[str, Any]:
-    """Evaluasi kelayakan & deadline retur jual untuk sebuah order (R0)."""
+    """Evaluasi kelayakan & deadline retur jual untuk sebuah order (R0). `return_id` = retur yang sudah dibuat atas pesanan itu: barangnya sendiri,
+    dan penilaian yang tersimpan saat diajukan."""
     await require_permission(request, "sales_return", "view")
     # Isolasi entitas + G1-E cakupan pemilik: order harus dalam cakupan pengguna.
     order = await owner_scope.ambil_dokumen(request, "sales_orders", order_id, tidak_ada="Pesanan tidak ditemukan")
-    return await rps.check_sales_return_eligibility(order, return_type=return_type, hangtag_missing=hangtag_missing,
-                                                    cut_by_customer=cut_by_customer,
-                                                    replacement_proof=replacement_proof)
+    ret = await db.sales_returns.find_one({"id": return_id, "order_id": order["id"]}, {"_id": 0}) if return_id else None
+    hasil = await rps.check_sales_return_eligibility(order, return_type=return_type, hangtag_missing=hangtag_missing,
+                                                     cut_by_customer=cut_by_customer,
+                                                     replacement_proof=replacement_proof, items=(ret or {}).get("items"))
+    return rps.pakai_yang_tersimpan(hasil, ret) if ret else hasil
 
 
 @router.get("/return-policies/supplier-deadlines")

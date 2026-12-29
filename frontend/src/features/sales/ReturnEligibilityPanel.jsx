@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { AlertTriangle, CalendarClock, CheckCircle2, ShieldAlert } from "lucide-react";
 import { fmtDate } from "./ReturnShared";
+import { kalimatDasar } from "./retur/batasRetur";
 import { formatDecimal } from "../../utils/formatters";
 
 const ACTIVE = ["draft", "pending_approval", "approved", "inspecting", "inspected"];
@@ -20,11 +21,11 @@ export default function ReturnEligibilityPanel({ ret }) {
     let on = true;
     if (!ret?.order_id || !ACTIVE.includes(ret?.status)) { setEl(null); return undefined; }
     axios.get(`${API}/sales-return-policies/eligibility`,
-      { params: { order_id: ret.order_id, return_type: ret.return_type || "" } })
+      { params: { order_id: ret.order_id, return_id: ret.id, return_type: ret.return_type || "" } })
       .then((r) => { if (on) setEl(r.data); })
       .catch(() => { if (on) setEl(null); });
     return () => { on = false; };
-  }, [ret?.order_id, ret?.return_type, ret?.status]);
+  }, [ret?.order_id, ret?.id, ret?.return_type, ret?.status]);
 
   if (!el || !ACTIVE.includes(ret?.status)) return null;
 
@@ -45,7 +46,7 @@ export default function ReturnEligibilityPanel({ ret }) {
         <span className="inline-flex items-center gap-1.5"><Icon size={13} /> {tone.label}</span>
         {el.deadline && (
           <span className="inline-flex items-center gap-1 font-normal" data-testid="return-eligibility-deadline">
-            <CalendarClock size={12} /> Jendela {el.window_days} hari dari {el.reference_source?.type === "shipment" ? `SJ ${el.reference_source.number}` : "tanggal pesanan"} · deadline <b>{fmtDate(el.deadline)}</b>
+            <CalendarClock size={12} /> Batas {el.window_days} hari sejak {kalimatDasar(el.reference_source) || "tanggal pesanan"}, sampai <b>{fmtDate(el.deadline)}</b>
             {el.days_remaining != null && (
               <b className="tabular-nums">
                 {el.days_remaining >= 0 ? ` (sisa ${el.days_remaining} hari)` : ` (lewat ${Math.abs(el.days_remaining)} hari)`}
