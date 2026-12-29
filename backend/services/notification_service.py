@@ -660,6 +660,16 @@ async def notify_opname_gudang(sesi: Dict[str, Any], penerima: Iterable[str], *,
         warehouse_id=str(sesi.get("warehouse_id") or ""), entity_id=None if sesi.get("gudang_bersama") else sesi.get("entity_id") or None)
 
 
+async def notify_opname_dibatalkan(sesi: Dict[str, Any], penerima: Iterable[str], oleh: str, alasan: str) -> List[Dict[str, Any]]:
+    """PP-18 (C42, hanya kabar) — opname dibatalkan orang lain → pembuat dan penghitungnya."""
+    nama = sesi.get("name") or "opname"
+    return await create_addressed(
+        also_users=tuple(sorted(p for p in penerima if p)), notif_type=OPNAME_GUDANG_TYPE, ref=f"{sesi.get('id', '')}:dibatalkan",
+        title=f"Opname dibatalkan: {nama}"[:160], body=f"{oleh} membatalkannya: {alasan.strip().rstrip('.')}. Stok tidak berubah. Pindaian yang masih tersimpan di HP tidak dipakai."[:600],
+        severity="warning", link="operations", doc_type="cycle_count", doc_id=str(sesi.get("id") or ""),
+        warehouse_id=str(sesi.get("warehouse_id") or ""), entity_id=None if sesi.get("gudang_bersama") else sesi.get("entity_id") or None)
+
+
 #: Kas & Bank 4 (C7) — tenggat LPJ uang muka karyawan (`cash_advances`). Dokumen: `cash_advance`, `ref = <id PD>:<h-1|lewat>`
 #: (+ `#<penerima>`): satu pemberitahuan per PD per jenis.
 LPJ_TENGGAT_TYPE = "lpj_uang_muka_tenggat"

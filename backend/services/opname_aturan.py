@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
 
+from core_utils import now_iso
 from db import db
 from services.roll_service import PHYSICAL_ROLL_STATUSES
 
@@ -38,6 +39,23 @@ async def tanggal_hitung(stempel: Any, entity_id: str) -> str:
     if d >= hari_ini or (await status_for_date(d, entity_id))["closed"]:
         return hari_ini
     return d
+
+
+def saat_dihitung(dibuat: Optional[str], dicatat: Any) -> Optional[str]:
+    """Saat pindaian ini dibuat orangnya, di dalam umur opname itu: tidak lebih tua dari saat stoknya dicatat (`dicatat`) dan tidak di masa depan. Di luar
+    itu batas terdekat yang dipakai; pindaiannya tetap diterima. None = tidak diketahui."""
+    return min(max(dibuat, str(dicatat or "")), now_iso()) if dibuat else dibuat
+
+
+def sebab_tidak_dihitung(session: Dict[str, Any]) -> str:
+    """Kalimat untuk yang masih memindai opname yang sudah tidak dihitung, atau "" bila opnamenya masih dihitung."""
+    if session.get("status") == "open":
+        return ""
+    if session.get("dibatalkan"):
+        alasan = str(session.get("rejection_reason") or "").strip().rstrip(".")
+        return (f"Opname ini sudah dibatalkan {session.get('rejected_by') or 'orang lain'}{': ' + alasan if alasan else ''}. Pindaian ini tidak dipakai. "
+                "Bila rollnya masih harus dihitung, minta Admin Gudang membuat opname baru.")
+    return "Opname ini sudah dikirim atau diputus, jadi pindaian ini tidak dipakai. Bila rollnya harus dihitung lagi, minta opnamenya dibuka kembali."
 
 
 def di_sini(roll: Optional[Dict[str, Any]], warehouse_id: str) -> bool:

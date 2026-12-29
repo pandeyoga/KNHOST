@@ -577,19 +577,20 @@ async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec:
     # mengembalikan roll yang SAMA, bukan membuat roll kedua; jurnal idempoten per source_id.
     rid = id_roll_temuan(session, scan)
     lama = scan.get("adjustment") or {}   # G3-A — percobaan sebelumnya terhenti: pakai rencana yang sama
+    mutasi = await db.inventory_movements.find_one({"roll_id": rid}, {"_id": 0, "adaptasi": 1, "book_date": 1})
     if lama.get("status") == PROSES and await db.inventory_rolls.find_one({"id": rid}, {"_id": 1}):
         spec, cost, basis, tanpa = lama["spec"], float(lama["unit_cost"]), lama["cost_basis"], bool(lama["tanpa_jurnal"])
     else:
         cost, basis = await scs.surplus_unit_cost(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"])
         # G1-I — mutasi roll itu sudah ada (percobaan sebelumnya) → keputusan berjurnalnya dibaca dari tandanya
-        mutasi = await db.inventory_movements.find_one({"roll_id": rid}, {"_id": 0, "adaptasi": 1})
         tanpa = bool(mutasi.get("adaptasi")) if mutasi is not None else \
             await adaptasi_service.penyesuaian_tanpa_jurnal(spec["owner_entity_id"])
     qty = float(spec.get("qty") or scan.get("measured_qty") or 0)
     if cost <= 0 and not zero_cost_reason:
         return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
     from services.book_date import tanggal_buku
-    tgl = (await _tanggal(scan, spec["owner_entity_id"]))["book_date"]
+    # Percobaan yang terhenti meninggalkan mutasinya: tanggalnya dipakai lagi, jadi mutasi dan jurnalnya pindah bersama bila bulannya keburu ditutup
+    tgl = (mutasi or {}).get("book_date") or (await _tanggal(scan, spec["owner_entity_id"]))["book_date"]
     await isi_op.sesuaikan_pindai(session, scan, {"status": PROSES, "spec": spec, "unit_cost": cost, "cost_basis": basis,
                                                   "tanpa_jurnal": tanpa, "at": now_iso(), "by": actor})
     roll = await create_inbound_roll(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"], round(qty, 2),

@@ -156,6 +156,12 @@ def penghitung(session: Dict[str, Any]) -> List[str]:
     return [x for x in dict.fromkeys(out) if x]
 
 
+def pembuat_dan_penghitung(session: Dict[str, Any]) -> set:
+    """Id orang yang membuat opname ini dan yang menghitung rollnya: yang perlu tahu bila opnamenya dibatalkan orang lain."""
+    rc = session.get("roll_count") or {}
+    return {session.get("created_by_id"), *(s.get("by_id") for s in [*(rc.get("scans") or []), *((rc.get("missing_recounts") or {}).values())])} - {None, ""}
+
+
 async def periksa_wewenang(session: Dict[str, Any], actor: Dict[str, Any], pts: Iterable[str], *,
                            action: str = "approve", dua_orang: bool = True) -> None:
     """Aturan Persetujuan (`cycle_count`) dan kontrol dua orang (`stok_opname`) menurut SETIAP PT yang tersentuh — bukan

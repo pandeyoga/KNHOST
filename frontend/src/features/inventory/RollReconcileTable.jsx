@@ -56,7 +56,8 @@ export default function RollReconcileTable({ sid = "", rec: hasil, open, onRecou
       sistem: s.roll_id ? ukuran(s.live_qty, s.unit) : "", fisik: s.measured_qty != null ? formatQty(s.measured_qty) : "",
       ket: <span data-testid={`roll-line-adj-${s.roll_id || s.code}`}>{[sesudah(s), kalimatRiwayat(s, binName)].filter(Boolean).join(" ")}
         {open && onBuang && !["applied", "proses"].includes(s.adjustment?.status) && <Button kecil jenis="teks" testId={`roll-line-buang-${s.roll_id || s.code}`} onClick={() => onBuang(s)}>Buang pindaian</Button>}</span> })),
-    ...(rec.missing || []).map((e) => ({ key: `m-${e.roll_id}`, tid: `roll-missing-${e.roll_id}`, roll: e.roll_no, kinds: ["missing"], sistem: ukuran(e.qty, e.unit), fisik: "",
+    ...(rec.missing || []).map((e) => ({ key: `m-${e.roll_id}`, tid: `roll-missing-${e.roll_id}`, roll: e.roll_no, kinds: ["missing"], fisik: "",
+      sistem: `${ukuran(e.qty, e.unit)}, ${e.bin_id ? `rak ${binName?.(e.bin_id) || "di luar daftar"}` : "belum punya rak"}`,
       ket: <span data-testid={`roll-missing-state-${e.roll_id}`}>{e.adjustment ? `dikeluarkan dari stok (${ukuran(e.adjustment.written_off, e.unit)})`
         : e.recount ? `sudah dicari ulang oleh ${e.recount.by}, keluar dari stok saat diselesaikan`
           : open ? <Button kecil testId={`roll-missing-recount-${e.roll_id}`} onClick={() => onRecount(e.roll_id)}>Sudah dicari, tetap tidak ada</Button>

@@ -364,6 +364,11 @@ async def _batalkan(session: Dict[str, Any], alasan: str, actor: Dict[str, Any],
         raise HTTPException(status_code=409, detail="Opname ini baru saja berubah. Muat ulang.")
     _lupakan(session["id"])
     await audit(actor["name"], "cycle_count_cancelled", "cycle_count", session["id"], {"reason": alasan})
+    try:
+        from services.notification_service import notify_opname_dibatalkan
+        await notify_opname_dibatalkan(updated, opt.pembuat_dan_penghitung(session) - {actor.get("id")}, actor["name"], alasan)
+    except Exception:  # noqa: BLE001 — opnamenya sudah batal; kabar yang tidak terkirim hanya dicatat
+        logger.exception("[opname] kabar pembatalan %s tidak terkirim", session["id"])
     return safe_doc(updated)
 
 
@@ -457,8 +462,11 @@ async def _simpan_pindai(session_id: str, payload: RollScanPayload, request: Req
     from services import stock_count_roll_service as rcs
     session = await _load_session(session_id, request, isi=False)
     rc = session.get("roll_count")
-    if session["status"] != "open" or not rc:
-        raise HTTPException(status_code=400, detail="Pilih scope & snapshot opname per roll dulu (sesi harus open)")
+    if sebab := aturan.sebab_tidak_dihitung(session):
+        raise HTTPException(status_code=409 if session.get("dibatalkan") else 400, detail=sebab)
+    if not rc:
+        raise HTTPException(status_code=400, detail="Daftar roll opname ini belum dibuat. Buka opnamenya, pilih raknya, lalu pindai lagi.")
+    dibuat = aturan.saat_dihitung(dibuat, rc.get("snapshot_at"))
     opt.tahan_bila_diputus(session)
     if payload.tag not in rcs.TAGS:
         raise HTTPException(status_code=400, detail="Kondisi tag harus ok / damaged / unreadable")

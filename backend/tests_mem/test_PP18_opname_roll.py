@@ -235,6 +235,19 @@ async def test_opname_salah_buat_dibatalkan(klien, db, h, g):
     assert "dibatalkan" not in await ok(await klien.post(url(sid, "reject"), headers=h["kepala"], json=alasan))
 
 
+async def test_dibatalkan_orang_lain_dikabarkan(klien, db, h, g):
+    """C42 — pembuat dan penghitungnya dikabari, yang membatalkan tidak. Pindaian yang masih tersimpan di HP dijawab siapa yang membatalkan dan sebabnya."""
+    sid = await mulai(klien, h, g)
+    await pindai(klien, h, g, sid, "A", 48, siapa="lain")
+    await ok(await klien.post(url(sid, "reject"), headers=h["kepala"], json={"reason": "Salah pilih gudang"}))
+    kabar = [n async for n in db.notifications.find({"doc_id": sid}, {"_id": 0})]
+    siapa = {(await klien.get("/api/auth/me", headers=h[k])).json()["id"] for k in ("petugas", "lain")}
+    batal = (await db.cycle_count_sessions.find_one({"id": sid}))["rejected_by"]
+    assert {n["recipient_user"] for n in kabar} == siapa and all("Salah pilih gudang" in n["body"] and batal in n["body"] for n in kabar), kabar
+    r = await klien.post(url(sid, "roll-scans"), headers=h["lain"], json={"code": f"{g['t']}-B", "bin_id": g["R1"], "measured_qty": 50})
+    assert r.status_code == 409 and batal in r.json()["detail"] and "Salah pilih gudang" in r.json()["detail"], r.text
+
+
 async def test_satu_rak_habis_dinyatakan_sekaligus(klien, db, h, g):
     """PG-971 — satu alasan untuk semua roll di rak yang rusak, tanpa satu pun pindaian."""
     ids = [f"r{n}_{g['t']}" for n in "ABC"]
@@ -276,6 +289,51 @@ async def test_selisih_dibukukan_pada_hari_dihitung(klien, db, h, g, ditutup):
     js, ms = await jurnal(db, g), [m async for m in db.inventory_movements.find({"product_id": g["pid"]})]
     assert len(js) == 2 and {j["date"][:10] for j in js} == {harap} and {m["book_date"] for m in ms} == {harap}
     await cocok_buku(db, g, 52)
+
+
+@pytest.mark.parametrize("umur", [3600, 86400 * 40, 86400 * 400])
+async def test_jam_hp_yang_salah_memakai_batas_terdekat(klien, db, h, g, umur):
+    """Umur pindaian dikirim HP. Lebih tua dari saat stoknya dicatat → saat itu yang dipakai; pindaiannya tetap diterima."""
+    from services import opname_aturan as at
+    sid = await mulai(klien, h, g)
+    dicatat = (await db.cycle_count_sessions.find_one({"id": sid}))["roll_count"]["snapshot_at"]
+    j = await pindai(klien, h, g, sid, "A", 46, kepala={"X-Idempotency-Auto": "true", "X-Antre-Detik": str(umur)})
+    assert j["scan"]["dibuat_at"] == dicatat
+    assert at.saat_dihitung("2999-01-01T00:00:00+00:00", dicatat) <= now_iso() and at.saat_dihitung(None, dicatat) is None
+
+
+async def test_roll_temuan_mati_sebelum_jurnal_lalu_bulannya_ditutup(klien, db, h, g, monkeypatch):
+    """Mutasinya sudah tertulis bulan lalu; jurnalnya baru jadi sesudah bulan itu ditutup → keduanya hari ini."""
+    from pembantu import tutup_periode
+    from services import stock_count_service as scs
+    from services.book_date import tanggal_buku
+    lalu = (datetime.now(timezone.utc).replace(day=1) - timedelta(days=1)).replace(hour=5)
+    sid = await mulai(klien, h, g)
+    x = await ok(await klien.post(url(sid, "roll-scans"), headers=h["petugas"], json={"code": f"ASING-{g['t']}", "bin_id": g["R1"], "measured_qty": 10}))
+    await ok(await klien.post(url(sid, f"roll-scans/{x['scan']['id']}/temuan"), headers=h["petugas"], json={"product_id": g["pid"], "owner_entity_id": KSC, "qty": 10}))
+    for n in "ABC":
+        await pindai(klien, h, g, sid, n)
+    await db.cycle_count_sessions.update_one({"id": sid}, {"$set": {"roll_count.scans.0.at": lalu.isoformat(), "roll_count.scans.0.dibuat_at": lalu.isoformat()}})
+    await ok(await klien.post(url(sid, "submit"), headers=h["petugas"], json={}))
+    asli = scs.jurnal_selisih
+
+    async def mati(*a, **k):
+        raise RuntimeError("mati")
+    monkeypatch.setattr(scs, "jurnal_selisih", mati)
+    try:
+        await klien.post(url(sid, "approve"), headers=h["kepala"], json=SETUJU)
+    except RuntimeError:
+        pass
+    monkeypatch.setattr(scs, "jurnal_selisih", asli)
+    m = await db.inventory_movements.find_one({"product_id": g["pid"]})
+    assert m and m["book_date"] == tanggal_buku(lalu)
+    c = await tutup_periode(KSC, tanggal_buku(lalu)[:7])
+    try:
+        await ok(await klien.post(url(sid, "approve"), headers=h["kepala"], json=SETUJU))
+    finally:
+        await db.period_closings.delete_one({"id": c["id"]})
+    j, = [x async for x in db.journal_entries.find({"source_type": "cycle_count_variance", "source_id": {"$regex": sid}}, {"_id": 0})]
+    assert (await db.inventory_movements.find_one({"product_id": g["pid"]}))["book_date"] == j["date"][:10] == tanggal_buku()
 
 
 # ── layar lain ────────────────────────────────────────────────────────────────────────────────────────────────
