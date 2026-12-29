@@ -606,7 +606,9 @@ def test_label_kode_terpotong_grade_tetap_terbaca():
     for dpi in (203, 300):
         el = {e["role"]: e for e in tpl.layout(snap, tpl.normalize_profile({"dpi": dpi}))["elements"]
               if e["type"] == "text"}
-        assert el["codes"]["text"] == f"KANDA \u00b7 {sku}" and not el["codes"]["cut"], el["codes"]   # tanpa kode lama
+        # pemilik 29 Des — kode baru membawa PT: singkatan PT dan kode lama tidak dicetak
+        assert el["codes"]["text"] == sku and not el["codes"]["cut"], el["codes"]
+        assert not any("KANDA" in e["text"] for e in el.values()), el
         assert "grade" not in el and "origin" not in el, el
         assert not any("KI0193" in e["text"] for e in el.values())
     c = tpl.label_content(snap)
@@ -617,7 +619,7 @@ def test_label_kode_terpotong_grade_tetap_terbaca():
     assert tpl.potong_kode("KNKNT0005-I-10XX-XA-XX-XX", 12) == ("KNKNT0005-..", True)   # kode lama: di ujung
     roll = {"roll_no": "RL-1", "length_remaining": 52.5, "unit": "yard", "grade": "B"}
     qr = {ln["role"]: ln for ln in rps.qr_label_lines(roll, "", snap)}
-    assert qr["codes"]["text"] == sku and not qr["codes"]["cut"], qr["codes"]   # "PT · kode" tak muat → kode utuh saja
+    assert qr["codes"]["text"] == sku and not qr["codes"]["cut"], qr["codes"]   # tanpa singkatan PT
     assert "Grade" not in qr["qty"]["text"] and "KI0193" not in qr["codes"]["text"], qr
     for bs in ("KF-WV26000001-L-ABC-002-BS", "KF-WV26000001-L-ABC-002-A12"):   # 26–27 huruf: huruf rapat, tetap utuh
         q2 = {ln["role"]: ln for ln in rps.qr_label_lines(roll, "", {**snap, "sku": bs, "grade_kode": bs[24:]})}
@@ -641,9 +643,9 @@ async def test_label_produk_diganti_kode_tanpa_kode_lama(klien, kepala_admin, db
     snap, lay, teks, qr = await _label(await _r(db, roll["id"]))
     assert snap["legacy_sku"] == "WP9999" and snap["grade"] == "B" and snap["origin_text"] == "LOKAL"
     kode = next(e for e in lay["elements"] if e.get("role") == "codes")
-    assert kode["text"].endswith(b["sku"]) and not kode["cut"] and "WP9999" not in kode["text"], kode
+    assert snap["pt_code"] and kode["text"] == b["sku"] and not kode["cut"], kode   # tanpa singkatan PT & kode lama
     assert not any(x in t for t in teks for x in ("WP9999", "Grade", "LOKAL")), teks
-    assert b["sku"] in qr and not any(x in t for t in qr for x in ("WP9999", "Grade", "LOKAL")), qr
+    assert b["sku"] in qr and not any(t.startswith(snap["pt_code"]) for t in qr) and not any(x in t for t in qr for x in ("WP9999", "Grade", "LOKAL")), qr
 
 
 def test_ekspor_dan_excel_laporan_mutasi():
@@ -660,7 +662,7 @@ async def test_label_asal_lewat_kode(klien, kepala_admin, db, master):
     pernah mencetak asal. Kode format lama → teks asal tetap."""
     from services import rfid_label_template as tpl
     from services import rfid_print_service as rps
-    assert tpl.TEMPLATE_VERSION == 7
+    assert tpl.TEMPLATE_VERSION == 8
     prof = tpl.normalize_profile(None)
     roll = {"roll_no": "RL-1", "length_remaining": 52.5, "unit": "yard", "grade": "A"}
     for sku, asal in (("KF-WV26000001-L-ABC-002", "LOKAL"), ("KF-WV26000001-I-ABC-002-B", "IMPORT")):

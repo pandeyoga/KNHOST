@@ -33,10 +33,12 @@ from services.epc import canonical_epc, display_epc
 from services.zpl_text import zpl_field
 
 TEMPLATE_ID = "rfid_70x22"
-TEMPLATE_VERSION = 7   # … 4: ^LS, ekor grade, presisi kg · 5 (PRN-LABEL3): angka besar kanan bawah, LOT persis, asal
+TEMPLATE_VERSION = 8   # … 4: ^LS, ekor grade, presisi kg · 5 (PRN-LABEL3): angka besar kanan bawah, LOT persis, asal
 #                        · 6 (KODE Task 7, P-12): grade lewat akhiran kode — "Grade …" hanya bila kode tidak membawanya
 #                        · 7 (pemilik 22 Des "lokal hanya di kode saja"): LOKAL/IMPOR tidak dicetak bila kode membawa asal;
-#                          kode format baru: kode lama TIDAK dicetak — baris kode "PT · <kode baru utuh>"
+#                          kode format baru: kode lama TIDAK dicetak
+#                        · 8 (pemilik 29 Des): kode format baru membawa PT (KF/ST/CT) — singkatan PT TIDAK dicetak lagi
+#                          di depannya; baris kode = kode saja. Kode format lama tetap "PT · kode lama · SKU"
 BASE_DPI = 203
 
 DEFAULT_PROFILE: Dict[str, Any] = {
@@ -408,8 +410,8 @@ def label_content(snapshot: Dict[str, Any]) -> Dict[str, Any]:
     if v2:
         color = f"Warna {baris_warna(sku, snapshot.get('color_code'), snapshot.get('color'))}"
     pt, legacy = _c(snapshot.get("pt_code")), _c(snapshot.get("legacy_sku"))
-    if kode_baru(sku):   # pemilik 22 Des — kode format baru (unik lintas PT): kode lama TIDAK dicetak
-        legacy = ""
+    if kode_baru(sku):   # pemilik 22 & 29 Des — kode format baru (unik lintas PT, membawa PT): hanya kode yang dicetak
+        pt = legacy = ""
     lead = [x for x in ((pt, legacy) if pt else ()) if x]   # kode lama hanya unik per PT → hanya bersama kode PT
     lot_text = _c(snapshot.get("lot_text")) or lot_text_of(snapshot.get("lot"))
     return {
@@ -461,8 +463,9 @@ def _est(text: str, w: int) -> int:
 
 
 def _codes_line(c: Dict[str, Any], width: float, size: Tuple[int, int]) -> Dict[str, Any]:
-    """Baris 3 "PT · kode lama · SKU": terlalu panjang → SKU dipotong (`potong_kode`: kode format baru di TENGAH — ekor
-    nomor warna + grade tetap; kode lama di UJUNG), awal "PT · kode lama" tetap."""
+    """Baris 3 — kode format baru: kode saja; kode lama: "PT · kode lama · SKU". Terlalu panjang → SKU dipotong
+    (`potong_kode`: kode format baru di TENGAH — ekor nomor warna + grade tetap; kode lama di UJUNG), awal "PT · kode
+    lama" tetap."""
     h, w = size
     max_chars = max(4, int(width // (w * _GLYPH)))
     full = c["codes"]
@@ -479,7 +482,7 @@ def _codes_line(c: Dict[str, Any], width: float, size: Tuple[int, int]) -> Dict[
 def layout(snapshot: Dict[str, Any], profile: Dict[str, Any], *, rfid: bool = True) -> Dict[str, Any]:
     """Tata letak label (dot) — dasar 203 dpi, diskalakan untuk 300 dpi. Kolom teks di kanan QR:
     (1) nama + design … ASAL rata kanan (hanya bila kode tidak membawa asal), (2) warna … grade rata kanan (hanya bila
-    kode tidak membawa grade), (3) PT · kode lama · SKU, (4) Roll/Karung,
+    kode tidak membawa grade), (3) kode (kode lama: PT · kode lama · SKU), (4) Roll/Karung,
     (5) LOT persis, (6) EPC ekor; angka panjang/berat BESAR rata kanan di kanan bawah (baris 5–6 kiri dibatasi lebarnya).
     Elemen rata kanan (`align: right`, `block_w`) dirender `^FB<block_w>,1,0,R,0` — pratinjau memakai tepi kanan sama."""
     W, H = label_dims(profile)

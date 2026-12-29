@@ -181,15 +181,13 @@ def qr_label_lines(roll: Dict[str, Any], product_name: str = "",
     ukuran_kode = dict((r, s) for r, _y, s in QR_ROWS)["codes"]
     kode_fit = None
     if kode_teks and tpl.kode_baru(c["sku"]):
-        # Pemilik 22 Des — kode format baru dicetak UTUH (tanpa kode lama): "PT · kode" bila muat, selain itu kode saja
-        # (segmen PT ada di kode); huruf boleh sedikit lebih rapat (w15/w14) untuk kode 26–27 huruf; baru bila tetap tidak
-        # muat → potong tengah (ekor warna + grade tetap, `fit_kode`).
+        # Pemilik 22 & 29 Des — kode format baru dicetak UTUH, tanpa kode lama dan tanpa singkatan PT (sudah ada di kode);
+        # huruf boleh sedikit lebih rapat (w15/w14) untuk kode 26–27 huruf; baru bila tetap tidak muat → potong tengah
+        # (ekor warna + grade tetap, `fit_kode`).
         ukuran_kode = (*ukuran_kode, *KODE_BARU_EXTRA)
-        for teks in dict.fromkeys((kode_teks, c["sku"])):
-            f = tpl.fit_line(teks, QR_TEXT_W, ukuran_kode, mode="end")
-            if not f["cut"]:
-                kode_teks, kode_fit = teks, f
-                break
+        f = tpl.fit_line(kode_teks, QR_TEXT_W, ukuran_kode, mode="end")
+        if not f["cut"]:
+            kode_fit = f
     if kode_teks and kode_fit is None:
         kode_fit = tpl.fit_kode(kode_teks, c["sku"], QR_TEXT_W, ukuran_kode)
     grade = tpl.grade_tampil(tpl.label_content(g_src), kode_fit["text"] if kode_fit else "")

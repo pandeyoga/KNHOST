@@ -69,10 +69,15 @@ async def next_roll_no(prefix: str = ROLL_NO_PREFIX, width: int = 5) -> str:
                 top = max(top, int(m.group(1)))
         await db.number_sequences.update_one(
             q, {"$setOnInsert": {**q, "last_no": top, "created_at": now_iso()}}, upsert=True)
-    seq = await db.number_sequences.find_one_and_update(
-        q, {"$inc": {"last_no": 1}, "$set": {"updated_at": now_iso()}},
-        return_document=ReturnDocument.AFTER)
-    return f"{prefix}{seq['last_no']:0{width}d}"
+    # Nomor dimulai lagi dari 1 (pemilik 29 Des 2026) sementara label lama RL-46582 dst. tetap dipakai → lompati nomor
+    # yang masih dipegang roll lain, supaya penerimaan tidak gagal di indeks unik saat penghitung sampai ke sana.
+    while True:
+        seq = await db.number_sequences.find_one_and_update(
+            q, {"$inc": {"last_no": 1}, "$set": {"updated_at": now_iso()}},
+            return_document=ReturnDocument.AFTER)
+        no = f"{prefix}{seq['last_no']:0{width}d}"
+        if not await db.inventory_rolls.find_one({"roll_no": no}, {"_id": 1}):
+            return no
 
 
 async def child_roll_no(parent_no: str) -> str:
