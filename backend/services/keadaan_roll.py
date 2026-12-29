@@ -23,6 +23,7 @@ stok di layar ini.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
@@ -274,23 +275,25 @@ async def baca(product_ids: Optional[Iterable[str]] = None, *, hak: Any = None, 
     if ids == []:
         return [], Konteks()
     draf, status = await _draf(ids), list(status)
-    khusus = {"status": "available", "$or": await _cabang_khusus(draf, hak)}
+    dasar: Dict[str, Any] = {**(saring or {}), **({"product_id": {"$in": ids}} if ids is not None else {}), "length_remaining": {"$gt": EPS}}
     lain = [s for s in status if s != "available"]
-    pilih = [*([khusus] if "available" in status else []), *([{"status": {"$in": lain}}] if lain else [])]
-    q: Dict[str, Any] = {**(saring or {}), **({"product_id": {"$in": ids}} if ids is not None else {}), "length_remaining": {"$gt": EPS}, "$or": pilih}
+    # Satu cabang satu indeks: `$or` di akar dan tiap cabang membawa saringan dasarnya, jadi yang dibaca hanya roll yang memang khusus (ratusan
+    # sampai ribuan), bukan semua roll tersedia.
+    khusus = {"$or": [{**dasar, "status": "available", "$and": [c]} for c in await _cabang_khusus(draf, hak)]}
+    baca_ = [db.inventory_rolls.find(q, KOLOM).to_list(None) for q in ([khusus] if "available" in status else []) + ([{**dasar, "status": {"$in": lain}}] if lain else [])]
     dihitung = await counted_warehouse_ids()
-    rolls = [r for r in await db.inventory_rolls.find(q, KOLOM).to_list(None) if r.get("warehouse_id") in dihitung]
+    rolls = [r for bagian in await asyncio.gather(*baca_) for r in bagian if r.get("warehouse_id") in dihitung]
     kx = await konteks(rolls, hak=hak, draf=draf)
     return [(r, k) for r in rolls if (k := bagi(r, kx))], kx
 
 
-async def di_luar_tersedia(product_ids: Optional[Iterable[str]] = None, hak: Any = None) -> List[Dict[str, Any]]:
+async def di_luar_tersedia(product_ids: Optional[Iterable[str]] = None, hak: Any = None, dibaca: Optional[tuple] = None) -> List[Dict[str, Any]]:
     """Panjang bebas roll berstatus tersedia yang TIDAK ikut Tersedia, satu baris per roll: `{roll_id, product_id, warehouse_id, owner_entity_id,
     kartu, sebab, qty, grade, kode, pemilik_sisihan, bisa_pemiliknya, draf}` (`bisa_pemiliknya` = pesanan toko yang disisihkan bisa memakainya). Dipotong sekali di `stock_figures.segments`; pembaca lain tidak mengurangi lagi."""
-    isi, kx = await baca(product_ids, hak=hak, status=("available",))
+    isi, kx = dibaca or await baca(product_ids, hak=hak, status=("available",))
     out = []
     for r, k in isi:
-        if k.bebas > EPS and k.utama != TERSEDIA:
+        if r["status"] == "available" and k.bebas > EPS and k.utama != TERSEDIA:
             out.append({"roll_id": r["id"], "product_id": r["product_id"], "warehouse_id": r["warehouse_id"], "owner_entity_id": r.get("owner_entity_id") or DEFAULT_ENTITY_ID,
                         "kartu": k.utama, "sebab": k.sebab, "qty": k.bebas, "grade": str(r.get("grade") or "").strip().upper(),
                         "kode": (kx.barang.get(r["product_id"]) or {}).get("grade") or "",

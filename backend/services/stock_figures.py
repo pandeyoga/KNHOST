@@ -130,11 +130,11 @@ def allocate_makloon(segs: List[Dict[str, Any]], makloon: Dict[tuple, float]) ->
             seg["makloon_shortfall_qty"] = round(seg.get("makloon_shortfall_qty", 0.0) + left, 4)
 
 
-async def segments(product_ids: Optional[Iterable[str]] = None, hak: Any = None) -> List[Dict[str, Any]]:
+async def segments(product_ids: Optional[Iterable[str]] = None, hak: Any = None, dibaca: Optional[tuple] = None) -> List[Dict[str, Any]]:
     """Segmen saldo (produk × gudang × PT) di gudang yang dihitung, SESUDAH cadangan makloon dialokasikan.
     Alokasi selalu memakai seluruh gudang PT itu (bukan hanya yang disaring pemanggil) agar angka tidak bergantung
     pada saringan. Pemanggil menyaring sendiri sesudahnya. `hak` = `hak_roll.hitung` barang-barang ini yang sudah dihitung
-    pemanggil (dipakai juga untuk `pasokan_bebas.baris`, supaya keduanya dari satu keadaan)."""
+    pemanggil (dipakai juga untuk `pasokan_bebas.baris`, supaya keduanya dari satu keadaan); `dibaca` = hasil `keadaan_roll.baca` barang yang sama."""
     whmap = await warehouse_map()
     ids = [p for p in (product_ids or []) if p]
     q: Dict[str, Any] = {"product_id": {"$in": ids}} if ids else {}
@@ -163,17 +163,17 @@ async def segments(product_ids: Optional[Iterable[str]] = None, hak: Any = None)
     hak = hak or await hak_roll.hitung(ids or None)
     await _sisihkan_janji(segs, ids or None, hak)
     allocate_makloon(segs, await makloon_by_product_entity(ids or None))
-    await _sisihkan_luar(segs, ids or None, hak)
+    await _sisihkan_luar(segs, ids or None, hak, dibaca)
     return segs
 
 
-async def _sisihkan_luar(segs: List[Dict[str, Any]], product_ids: Optional[List[str]], hak: Any) -> None:
+async def _sisihkan_luar(segs: List[Dict[str, Any]], product_ids: Optional[List[str]], hak: Any, dibaca: Optional[tuple] = None) -> None:
     """STOK-1 — keluarkan dari Tersedia semua roll yang tidak bisa dipesan toko mana pun (`keadaan_roll.di_luar_tersedia`). Yang mutunya di bawah
     kodenya masuk `pilih_roll` (PP-17), yang dipatok `disisihkan_qty`, selebihnya `lain` ({sebab: [panjang, roll]}). Tidak pernah membuat Tersedia minus."""
     from services import keadaan_roll as kr
     from services.stok_pilih_roll import terpisah
     per: Dict[tuple, List[Dict[str, Any]]] = {}
-    for r in await kr.di_luar_tersedia(product_ids, hak):
+    for r in await kr.di_luar_tersedia(product_ids, hak, dibaca):
         per.setdefault((r["product_id"], r["warehouse_id"], r["owner_entity_id"]), []).append(r)
     for s in segs:
         s.update(pilih_roll={}, pilih_roll_qty=0.0, disisihkan_qty=0.0, disisihkan_rolls=0, lain={}, lain_qty=0.0)
@@ -741,9 +741,9 @@ async def bahan(product_ids: Optional[Iterable[str]] = None, *, segs: Optional[L
     if ids == []:
         return BahanStok([], [], [], {}, await _atp.horizon_days())
     hak = hak or await hak_roll.hitung(ids)
-    segs = segs if segs is not None else await segments(ids, hak)
-    isi, _ = await keadaan_roll.baca(ids, hak=hak)
-    return BahanStok(segs, isi, await incoming_rows(ids, sources=("po", "interco", "makloon", "return")), await _atp.backorder_map(ids), await _atp.horizon_days())
+    dibaca = await keadaan_roll.baca(ids, hak=hak)      # sekali: dipakai memisah Tersedia dan mengisi kartunya
+    segs = segs if segs is not None else await segments(ids, hak, dibaca)
+    return BahanStok(segs, dibaca[0], await incoming_rows(ids, sources=("po", "interco", "makloon", "return")), await _atp.backorder_map(ids), await _atp.horizon_days())
 
 
 async def siap_dijanjikan(product_ids: Iterable[str], cakupan: Optional[Dict[str, Any]] = None, b: Optional[BahanStok] = None) -> Dict[str, Dict[str, Any]]:
@@ -830,7 +830,7 @@ async def nilai_stok(cakupan: Dict[str, Any], product_ids: Optional[Iterable[str
 
 async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Optional[List[str]] = None,
                  city: str = "", customer_id: str = "", *, cakupan: Optional[Dict[str, Any]] = None, gabung: Iterable[str] = (),
-                 nilai: bool = False, tanpa_rak: bool = False, tanpa_mutu: bool = False) -> Dict[str, Any]:
+                 nilai: bool = False, tanpa_rak: bool = False, tanpa_mutu: bool = False, sales: bool = True) -> Dict[str, Any]:
     """Jendela satu barang di layar Stok: tujuh kartu, asal angka Siap dijanjikan, yang akan datang, dan Tersedia per gudang, menurut `cakupan`
     (`cakupan_stok`); `scope` = cakupan dua angka LOKAL dan GLOBAL di kartu katalog. `gabung` = barang lain yang tampil sebagai satu barang di
     layar sales. `tanpa_rak` = pembacanya melihat kota, bukan gudang. PT di luar `visible_entity_ids` hanya disebut jumlahnya.
@@ -840,9 +840,8 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
     prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}) or {}
     ids = list(dict.fromkeys([product_id, *gabung]))
     hak = await hak_roll.hitung(ids)
-    segs = await segments(ids, hak)
-    b, wm, names = await bahan(ids, segs=segs, hak=hak), await warehouse_map(), await entity_names()
-    pasokan = await pasokan_bebas.baris(ids, include_tentative=True, hak=hak)
+    b, wm, names = await bahan(ids, hak=hak), await warehouse_map(), await entity_names()
+    segs = [s for baris in b.segs.values() for s in baris]
     visible, cakupan = set(visible_entity_ids or []), cakupan or {**scope, "terbatas": False}
     pts, whs = batas(cakupan)
 
@@ -894,7 +893,8 @@ async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Opt
             **({"gudang_lain": _gabung(lain)} if cakupan.get("terbatas") else {}),
             **({"nilai": await nilai_stok(cakupan, ids)} if nilai else {}),
             "akan_datang": [sebut(r) for p in ids for r in b.akan_datang(p, pts, whs)],
-            "sales": await stok_sales.tiga_angka(product_id, scope, satu, [r for r in pasokan if r["product_id"] == product_id], city=city, customer_id=customer_id),
+            **({"sales": await stok_sales.tiga_angka(product_id, scope, satu, await pasokan_bebas.baris([product_id], include_tentative=True, hak=hak),
+                                                     city=city, customer_id=customer_id)} if sales else {}),
             "definitions": DEFINITIONS}
 
 

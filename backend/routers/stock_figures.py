@@ -3,7 +3,7 @@
 * GET `/api/stock/figures?product_ids=a,b[&site_id=]` → {scope, definitions, items: {pid: {unit, local, global}}}
 * GET `/api/stock/figures/{product_id}[?site_id=&city=&customer_id=&gabung=]` → jendela satu barang (STOK-1): tujuh kartu, asal angka Siap
   dijanjikan, yang akan datang, Tersedia per gudang, per PT, nilai (pemegang `costing.view`), dan `sales` = tiga angka Tersedia · Dipesan ·
-  Akan datang bebas per kota (G5-B). `gabung` = barang lain yang di layar sales tampil sebagai satu pilihan (grade/asal/pemasok disembunyikan).
+  Akan datang bebas per kota (G5-B; `sales=0` = tidak dihitung, untuk layar yang tidak menampilkannya). `gabung` = barang lain yang di layar sales tampil sebagai satu pilihan (grade/asal/pemasok disembunyikan).
 * GET/PUT `/api/stock/my-site` → site POS pilihan pengguna (keputusan B3a #3 — dulu hanya `sessionStorage` klien)
 
 Angka dari SATU layanan `services/stock_figures.py`. `site_id` hanya mengubah cakupan TAMPILAN angka LOKAL (bukan
@@ -59,7 +59,7 @@ async def stock_figures(request: Request, product_ids: str = Query("", descripti
 @router.get("/stock/figures/{product_id}")
 async def stock_figures_detail(product_id: str, request: Request, site_id: Optional[str] = Query(None),
                                entity_id: Optional[str] = Query(None), city: Optional[str] = Query(None),
-                               customer_id: Optional[str] = Query(None), gabung: str = Query("")) -> Dict[str, Any]:
+                               customer_id: Optional[str] = Query(None), gabung: str = Query(""), sales: bool = Query(True)) -> Dict[str, Any]:
     actor = await require_permission(request, "product", "view")
     prod = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not prod:
@@ -80,8 +80,8 @@ async def stock_figures_detail(product_id: str, request: Request, site_id: Optio
     tertutup = await hidden_for_user(actor)
     out = await sf.detail(product_id, scope, visible_entity_ids=list(ctx.allowed_entity_ids or []), city=kota, customer_id=customer_id or "",
                           cakupan=sf.cakupan_stok(ctx, entity_id or ""), gabung=lain, nilai=await has_permission(actor, "costing", "view"),
-                          tanpa_rak="rak" in tertutup, tanpa_mutu="grade" in tertutup)
-    if lain:
+                          tanpa_rak="rak" in tertutup, tanpa_mutu="grade" in tertutup, sales=sales)
+    if lain and sales:
         from services import stok_sales
         out["sales"] = stok_sales.gabung([out["sales"], *[
             await stok_sales.satu_barang(x, scope, city=kota, customer_id=customer_id or "") for x in lain]])

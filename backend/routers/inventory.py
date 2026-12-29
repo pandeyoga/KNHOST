@@ -628,6 +628,12 @@ async def list_rolls(
         await tandai_aksi(items)
         await tandai_belum_diisi(items)
         await keadaan_roll.tandai(items, actor)
+        from dependencies import has_permission
+        if scope == "stok" and await has_permission(actor, "costing", "view"):   # yang harganya memang nol (Barang BS) tidak disebut "belum ada harga"
+            from services import harga_pokok_roll
+            kosong = set(await db.inventory_rolls.distinct("id", {"id": {"$in": [r["id"] for r in items]}, **harga_pokok_roll.tanpa_harga({r["owner_entity_id"] for r in items})}))
+            for r in items:
+                r["tanpa_harga"] = r["id"] in kosong
         items = await keadaan_roll.untuk_sales(items) if singkat else strip_cost_fields(items, actor.get("role"))
         return envelope(items, total, page, page_size)
 
