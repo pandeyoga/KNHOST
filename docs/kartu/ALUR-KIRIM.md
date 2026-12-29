@@ -78,6 +78,8 @@ Lencana `outbound` di HP gudang = picking list yang belum selesai; `pengiriman` 
 * Dibatalkan, baru sebagian, diubah belakangan: `tests_mem/test_ALUR_bawa_transit.py`, `tests_mem/test_ALUR_berangkat.py`.
 * Dua orang bersamaan dan server mati di tiap titik tulis, MongoDB asli: `scripts/uji_mati/kirim_transit.py` (`bawa`, `tiba`, `lepas`, `berangkat`, `soreang`, `serahkan`).
 * Syarat bayar dinilai lagi untuk semua barang yang berangkat, juga yang suratnya sudah berlaku (Soreang, tekan kedua) dan yang dikirim ulang sesudah gagal.
+* Uang yang sudah diserahkan toko tetapi belum dihitung (belum cocok dengan mutasi bank, giro belum cair, tunai masih di sales) disebut di kalimat tahannya,
+  tanpa angka.
 * Tidak dipesan lagi selagi dibawa (pesanan batal, sisanya ditutup, satu barang dibatalkan): yang di jalan pulang ke gudang asalnya, gerbang tidak meluluskannya, dan
   gudang asal dikabari. Yang sudah di Transit masuk draf Perintah simpan. Bila di bawaan yang sama masih ada barang yang dipesan, bawaannya jalan terus.
 * Data lama: surat jalan yang belum diangkut tampil di Siap dimuat dan ikut pengiriman tanpa dicatat dua kali; perjalanan berisi roll dari versi sebelumnya
@@ -118,7 +120,9 @@ Diputuskan sendiri dan bisa diubah pemilik:
 6. Transit tidak menilai aturan simpan (jenis kain, kapasitas) untuk barang yang hanya singgah.
 7. Yang menekan Berangkat adalah petugas gudang tempat muatnya atau admin logistik, bukan sopir.
 8. Akun gudang yang punya gudang tugas hanya melihat gudangnya, tanpa bergantung pengaturan. Yang belum punya gudang tugas masih melihat semua.
-   Ini termasuk membuka pesanan: pesanan yang seluruh barangnya di gudang lain tidak ditemukan. Pesanan yang barangnya belum di gudang mana pun tetap terlihat.
+   Ini termasuk membaca pesanan: rincian, cetakan, dan daftarnya tidak menampilkan pesanan yang seluruh barangnya di gudang lain, dan penolakannya menyebut
+   gudangnya. Pesanan yang barangnya belum di gudang mana pun tetap terlihat. Mengerjakan truk yang juga memuat pesanan gudang lain tidak dihalangi
+   (`lingkup_gudang.pagari_baca_pesanan` hanya dipasang di pintu baca).
 
 Dari sisi layar, juga bisa diubah:
 9. Barang tiba dicatat di Pengiriman, tab Siap dimuat (komputer) dan Pengiriman, Barang tiba (HP). Barang Keluar hanya untuk gudang penyimpanan.
