@@ -16,7 +16,7 @@ import KNDatePicker from "../../../components/KNDatePicker";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import DecimalInput from "../../../components/DecimalInput";
 import { configApi, errMsg, formatValue, idNum, scopeText, shortVal, LAYER_TONE, VERDICT_TONE } from "./configApi";
-import { formatDateTime } from "../../../utils/formatters";
+import { formatDate, formatDateTime } from "../../../utils/formatters";
 import { waktuBerlaku } from "./BerlakuSejakModal";
 import { DaftarNilai } from "../../purchasing/daftarBagian";
 
@@ -121,7 +121,7 @@ export function WhyThisValueDrawer({ entry, ctx, onClose }) {
                 {l.changed_by ? (
                   <p className="cfg-layer-meta">
                     diubah oleh <b>{l.changed_by}</b>
-                    {l.changed_at ? ` · ${String(l.changed_at).slice(0, 19).replace("T", " ")}` : ""}
+                    {l.changed_at ? ` · ${formatDateTime(l.changed_at)}` : ""}
                     {l.reason ? ` · alasan: “${l.reason}”` : ""}
                   </p>
                 ) : null}
@@ -132,7 +132,7 @@ export function WhyThisValueDrawer({ entry, ctx, onClose }) {
                       <span key={k}>
                         {" "}
                         {formatValue(entry, s.value)} mulai{" "}
-                        {String(s.effective_from).slice(0, 10)}
+                        {formatDate(s.effective_from)}
                         {k < l.scheduled.length - 1 ? " ·" : ""}
                       </span>
                     ))}

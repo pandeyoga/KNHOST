@@ -25,6 +25,7 @@ menjadi *"dipaksa analisis kode / uji perilaku"* — sehingga tak bergantung mem
 | **INV-CONC-01** | Jalur uang/stok atomic: `amount_paid` TAK PERNAH > `grand_total` walau K request paralel (no TOCTOU) | race overpayment (KN-077-RACE-VBILL-PAY \u2014 pembayaran paralel over-bayar) | `scripts/guardrails/verify_concurrency.py` | RUNTIME | \u2014 |
 | **INV-STATE-01** | Integritas state-machine SO: cancel melepas roll & task; state terminal tak bisa di-cancel; cancel-ulang idempoten | cancel tak lepas sumber daya / zombie-task / double-cancel | `scripts/guardrails/verify_state_machine.py` | RUNTIME | \u2014 |
 | **INV-NUM-01** | Batas-nilai numerik: field money/percent/quantity/count di skema INPUT WAJIB `Field(ge=/gt=[/le=])` — tolak nominal negatif, persen>100, qty≤0 | MONEY-NEG / PCT-OVER / QTY-NONPOS (harga/limit negatif, diskon 999%, qty −5 masuk DB) | `scripts/guardrails/verify_numeric_bounds.py` | STATIK+RUNTIME | `ALLOW_NAMES` di skrip (lat/lng/sort/min_amount/max_amount); nominal yang memang boleh minus: `# minus-sah: <alasan>` di atas isiannya, NaN tetap ditolak |
+| **INV-NUM-03** | NaN dan tak hingga ditolak semua isian angka di semua alamat, dari satu tempat (`backend/angka_sah.py`), dijawab 422 yang terbaca; kas menolaknya lagi di pintunya | `nan <= 0` dan `nan > sisa` sama-sama salah: kas, setoran, dan jumlah barang tersimpan tanpa nilai | `backend/tests_mem/test_GB_ANGKA_SAH.py` (menelusuri tiap isian angka tiap alamat) | RUNTIME | Isian yang juga menerima teks (`lebar: "1,5 m"`): teksnya diperiksa layanannya; alamat berisi kamus bebas: NaN sebagai angka ditolak, sebagai teks diperiksa layanannya |
 | **INV-ENTITY-01 (ext)** | Perluasan isolasi multi-PT ke modul NON-FINANSIAL (CRM tulis, WMS ops, HR, RFID, cycle-count, konsolidasi, omnichannel) | IDOR baca/tulis lintas-PT di luar jalur finansial inti (mis. `GET /customers/{id}/credit-status` tanpa cek kepemilikan) | `scripts/guardrails/verify_nonfinancial_sweep.py` | RUNTIME | data seed dua entitas |
 | **INV-GL-01** | Tiap `journal_entries` seimbang (Σdebit=Σkredit) + trial-balance global/per-entitas seimbang | JE tak seimbang / GL split | `scripts/verify_data_integrity.py` | DATA | — |
 | **INV-DATA-01..NN** | 122 invarian domain (SSOT roll, reservasi, payment_status, dsb) | drift data & state | `scripts/verify_data_integrity.py` | DATA | — |
@@ -236,7 +237,11 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
 - **INV-BATAS-01 — pemeriksa data yang mencapai batas bacanya gagal**, tidak lolos diam-diam.
 - **INV-HARI-WIB-01 — "hari ini" di kode aplikasi selalu hari WIB** (`services/book_date.py`), bukan hari UTC atau jam mesin (G2-D).
-  Penjaga: `scripts/guardrails/verify_hari_wib.py`.
+  Penjaga: `scripts/guardrails/verify_hari_wib.py` (server) dan `date_no_wib` di `scripts/guardrails/verify_ui_standard.py` (layar: hari ini
+  `todayWib()`, stempel `formatDate`/`formatDateTime`, kejadian yang kadang tanpa jam `formatKapan`; stempel tidak dipotong `.slice`).
+- **INV-GAGAL-BUKAN-KOSONG-01 — daftar yang gagal dimuat tidak ditulis "Belum ada"**. Daftar acuan sebuah form atau layar lewat
+  `frontend/src/hooks/useAcuan.js`: galatnya menyebut daftarnya dan bisa dicoba lagi. Penjaga: `empty_false` di
+  `scripts/guardrails/verify_ui_standard.py` (berkas lama dibekukan di garis dasar, hanya boleh turun).
 - **INV-NAMA-MODUL-01 — `modul.nama` yang dipakai benar-benar ada di modul itu** (G2-D). Nama yang dihapus di satu cabang dan masih
   dipakai cabang lain baru galat saat layarnya dibuka. Penjaga: `scripts/guardrails/verify_nama_modul.py`.
 - **INV-JANJI-01 — roll yang sudah dijanjikan ke pesanan hanya dipakai pesanan itu** (G5-B). Setiap pintu yang mengambil roll bebas bertanya

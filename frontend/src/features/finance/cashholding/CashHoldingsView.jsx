@@ -301,8 +301,9 @@ function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, on
   useEffect(() => { muat(); }, [muat]);
   // PP-41 — setoran yang sudah diterima: salah rekening atau nominal dibatalkan dari sini, lalu uangnya tercatat dipegang salesnya lagi.
   const [diterima, setDiterima] = useState([]);
+  const [galatTerima, setGalatTerima] = useState("");
   const muatDiterima = useCallback(() => axios.get(`${API}/cash-deposits`, { params: { ...params, holder_user_id: sales.holder_user_id, status: "diterima", page: 1, page_size: 10 } })
-    .then((r) => setDiterima(r.data?.items || [])).catch(() => setDiterima([])), [params, sales.holder_user_id]);
+    .then((r) => { setDiterima(r.data?.items || []); setGalatTerima(""); }).catch((e) => setGalatTerima(apiErrorText(e, "Setoran yang sudah diterima belum bisa dimuat."))), [params, sales.holder_user_id]);
   useEffect(() => { muatDiterima(); }, [muatDiterima]);
   // Unduhan = semua kwitansi orang ini, bukan hanya halaman yang tampil.
   const semua = async () => {
@@ -328,6 +329,7 @@ function RincianSales({ sales, params, perms, setoran, tombolSetoran, alasan, on
             {alasan && <p className="mt-1 text-fs-13 text-kn-text-2">{alasan}</p>}
           </section>
         ))}
+        <ErrorNotice message={galatTerima} onRetry={muatDiterima} testId="cth-diterima-galat" />
         {diterima.length > 0 && (
           <section data-testid="cth-rinci-diterima">
             <h3 className="mb-1 text-fs-14 font-semibold">{diterima.length === 10 ? "10 setoran terakhir yang sudah diterima" : "Setoran yang sudah diterima"}</h3>

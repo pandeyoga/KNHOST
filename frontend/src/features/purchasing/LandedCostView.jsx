@@ -57,7 +57,8 @@ export default function LandedCostView({ currentUser, selectedEntity, focusDoc, 
   const [cari, setCari] = useState("");
   const [ringkas, setRingkas] = useState(null);
   const [buat, setBuat] = useState(false);
-  const [pos, setPos] = useState([]);
+  const [pos, setPos] = useState(null);      // null = belum termuat, bukan "belum ada PO"
+  const [galatPo, setGalatPo] = useState("");
   const [rinci, setRinci] = useState(null);
   const [notice, setNotice] = useState("");
   const [galat, setGalat] = useState("");
@@ -77,13 +78,14 @@ export default function LandedCostView({ currentUser, selectedEntity, focusDoc, 
   useEffect(() => { setRinci(null); muatRingkas(); }, [selectedEntity]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const segar = () => { h.refresh(); muatRingkas(); };
-  async function bukaBuat() {
-    setBuat(true);
+  async function muatPo() {
+    setPos(null); setGalatPo("");
     try {
       const r = await axios.get(`${API}/purchase-orders`, { params: { ...cakupan(selectedEntity), ringkas: 1 } });
       setPos((Array.isArray(r.data) ? r.data : []).filter((p) => !["waiting_approval", "rejected", "cancelled", "draft"].includes(p.status)));
-    } catch (e) { setGalat(apiErrorText(e, "Daftar PO tidak bisa dimuat.")); }
+    } catch (e) { setGalatPo(apiErrorText(e, "Daftar PO tidak bisa dimuat.")); }
   }
+  const bukaBuat = () => { setBuat(true); muatPo(); };
   function sesudah(aksi, dok) { setNotice(`${dok.voucher_number} ${KABAR[aksi] || aksi}.`); setRinci((r) => (r?.id === dok.id ? dok : r)); segar(); }
   async function cepat(v, aksi) {
     const ya = aksi === "approve" ? await tanyaSetujui(v)
@@ -134,7 +136,7 @@ export default function LandedCostView({ currentUser, selectedEntity, focusDoc, 
         empty="Belum ada biaya masuk. Buat dari PO yang barangnya sudah diterima."
         footer={<PaginationBar testId="lc-pager" label="dokumen" {...propHalaman(h)} exportConfig={{ filename: "biaya-masuk", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
-      <LandedCostCreateModal open={buat} pos={pos} selectedEntity={selectedEntity} onClose={() => setBuat(false)}
+      <LandedCostCreateModal open={buat} pos={pos} galatPo={galatPo} onMuatPo={muatPo} selectedEntity={selectedEntity} onClose={() => setBuat(false)}
         onCreated={(v) => { setBuat(false); setNotice(`${v.voucher_number} ${v.status === "pending_approval" ? "dibuat dan menunggu persetujuan" : "disimpan sebagai draf"}.`); segar(); }} />
       {rinci && <LandedCostDetailPanel key={rinci.id} voucher={rinci} canApprove={bolehPutus(rinci)} decideHint={decide[rinci.id]?.message || ""}
         onClose={() => setRinci(null)} onAction={sesudah} />}

@@ -6,7 +6,6 @@ export const WIB_OFFSET_MS = 7 * 3600 * 1000;
 export const todayStr = () => new Date(Date.now() + WIB_OFFSET_MS).toISOString().slice(0, 10);
 
 export const fmtTime = (iso) => (iso && iso.length >= 16 ? iso.slice(11, 16) : "\u2014");
-export const fmtDate = (iso) => (iso && iso.length >= 10 ? iso.slice(0, 10) : "\u2014");
 
 // "2 mnt lalu" — untuk last-seen posisi GPS.
 export function timeAgo(iso) {

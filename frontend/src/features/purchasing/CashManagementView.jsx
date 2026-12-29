@@ -40,6 +40,7 @@ import { jenisKasRekening, judulJenisKas } from "../finance/jenisKas";   // Kas 
 import BuktiKasView from "../finance/buktikas/BuktiKasView";   // G5-C (BK-1) — bagian Bukti kas
 import BuktiKasModal from "../finance/buktikas/BuktiKasModal";
 import { Angka } from "../finance/tabelUang";
+import { entityShort } from "../../utils/entityLabel";
 
 /**
  * CashManagementView (Fase 3 — Pengelolaan Kas).
@@ -346,7 +347,7 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
 
   const entityName = (id) => {
     if (id === "all") return "Gabungan";
-    return entities.find((e) => e.id === id)?.short_name || entities.find((e) => e.id === id)?.legal_name || id || "—";
+    return id ? entityShort(entities.find((e) => e.id === id), "PT tanpa nama") : "—";
   };
   const showPerEntity = Object.keys(summary.kas_kecil_per_entity || {}).length > 1;
   // PK-42 — lencana tab = jumlah di server (`summary.counts`); belum ada → tanpa angka (bukan 0 yang menyesatkan).
