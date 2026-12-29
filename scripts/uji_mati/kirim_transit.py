@@ -3,6 +3,7 @@ sekaligus dari dua server.
 
     python kirim_transit.py bawa      [mati|bersamaan] [dari] [sampai] [tiap]     Bawa ke Transit
     python kirim_transit.py tiba      [mati|bersamaan] [dari] [sampai]     Sudah tiba
+    python kirim_transit.py lepas     [mati] [dari] [sampai] [tiap]        pesanan dibatalkan, atau sisanya ditutup, selagi sebagian barangnya masih dibawa
     python kirim_transit.py berangkat [mati|beku|bersamaan] [dari] [sampai]
                                       satu truk, tiga pesanan, dua PT. Mati lalu bergantian: tombolnya ditekan lagi, orang lain membatalkan
                                       salah satu pesanannya, atau penyapu yang meneruskan. Beku: roll ditahan atau diopname di selanya
@@ -229,6 +230,44 @@ def tiba_bersamaan(dari, sampai):
         cek(not ganjil(c), f"tiba bersamaan [{i}] {[x[0] for x in j]}", (ganjil(c), [x[1] for x in j if x[0] != 200]))
 
 
+# ── Tidak dipesan lagi selagi sebagian masih dibawa ─────────────────────────────────────────────────────────────────
+def siap_lepas(cara):
+    """Tiga roll Woven dibawa, satu sudah tiba. `tutup`: roll Knitting-nya sudah berangkat lebih dulu, jadi sisanya bisa ditutup."""
+    c = siap_bawa()
+    if cara == "tutup":
+        ke_transit_ = post(f"/picking-list/{G['RCM-KNITTING']}/{c['so']}/-/bawa", {"roll_ids": c["rolls"][3:]})
+        wajib(post(f"/bawaan/{wajib(ke_transit_, 'bawa knitting')['bawaan']['id']}/tiba", {"jumlah": 1}), "tiba knitting")
+        berangkatkan(izinkan(buat_pengiriman(siap_dimuat(c["so"]))))
+        c["pesan"] = 30.0
+    m, p, b, kw = aksi_bawa(c)
+    c["b"] = wajib(post(p, b, **kw), "bawa")["bawaan"]["id"]
+    wajib(post(f"/bawaan/{c['b']}/tiba", {"roll_ids": c["w"][:1]}), "tiba sebagian")
+    return c
+
+
+def lepas_mati(dari, sampai):
+    for cara, ujung in (("batal", "cancel"), ("tutup", "close-remaining")):
+        for k in range(dari, sampai + 1, LANGKAH):
+            c = siap_lepas(cara)
+            p, b = f"/sales-orders/{c['so']}/{ujung}", {"reason": "toko cukup segini saja"}
+            mati, r, log = bunuh(k, "POST", p, b)
+            lepas_kunci()
+            if mati:
+                mundurkan(kini()[:10], {x.split(".")[0] for x in log})
+                nyalakan_lagi()
+            y = post(p, b) if mati else r      # sudah selesai → ditolak dengan kalimatnya, bukan dikerjakan dua kali
+            so = mdb.sales_orders.find_one({"id": c["so"]})
+            t = mdb.warehouse_transfers.find_one({"id": c["b"]})
+            draf = [x["roll_id"] for q in mdb.putaway_orders.find({"items.roll_id": {"$in": c["w"]}, "status": {"$ne": "cancelled"}}) for x in q["items"] if x["roll_id"] in c["w"]]
+            z = post(f"/bawaan/{c['b']}/kembali", {"jumlah": 2})
+            bebas = mdb.inventory_rolls.count_documents({"id": {"$in": c["w"]}, "status": "available", "reserved_ref": None})
+            jadi = so["status"] == "cancelled" if cara == "batal" else bool(so.get("closed_short"))
+            cek(jadi and t["status"] == "returning" and draf == c["w"][:1] and z[0] == 200 and bebas == 3 and not ganjil(c),
+                f"lepas {cara} k={k:3} {'mati di ' + log[-1] if mati else f'tanpa mati, {len(log)} tulisan'} → {y[0]}", (y[1] if y[0] != 200 else "", so["status"], t["status"], len(draf), z[0], bebas, ganjil(c)))
+            if not mati:
+                break
+
+
 # ── Berangkat: satu truk, tiga pesanan, dua PT ──────────────────────────────────────────────────────────────────────
 def siap_truk():
     cs = [pesanan(barang_baru("RCM-WOVEN", 50.0, 51.0), barang_baru("RCM-KNITTING", 30.0)), pesanan(barang_baru("RCM-KNITTING", 40.0)), pesanan(barang_baru("RCM-WOVEN", 45.0, ent=CST), ent=CST)]
@@ -429,7 +468,7 @@ if __name__ == "__main__":
     for u in ("admin", "wh.admin", "manager", "warehouse"):
         tok(u)
     sehat()
-    for apa in [ARG[0]] if ARG[0] and ARG[0] != "semua" else ("bawa", "tiba", "berangkat", "soreang", "serahkan"):
+    for apa in [ARG[0]] if ARG[0] and ARG[0] != "semua" else ("bawa", "tiba", "lepas", "berangkat", "soreang", "serahkan"):
         for cara in [ARG[1]] if ARG[1] else ("mati", "beku", "bersamaan"):
             kerja = globals().get(f"{apa}_{cara}")
             if kerja:

@@ -719,7 +719,7 @@ async def pastikan_akses(doc: Dict[str, Any], collection: str, ctx: EntityContex
     if collection == "sales_orders" and getattr(ctx, "warehouse_ids", None) is not None:
         from services.lingkup_gudang import pesanan_di_gudang_lain
         if await pesanan_di_gudang_lain(ctx, doc):
-            raise HTTPException(status_code=403, detail="Barang pesanan ini tidak ada di gudang tempat Anda bekerja.")
+            raise HTTPException(status_code=404, detail="Pesanan ini tidak ditemukan di gudang tempat Anda bekerja.")
     if getattr(ctx, "lintas_pt_gudang", False) and doc:
         ent = doc.get(field_for(collection) or "")
         if ent and ent in ctx.allowed_entity_ids and ent not in pt_terjangkau(ctx, collection):
