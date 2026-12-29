@@ -236,7 +236,11 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   Pemeriksa: `scripts/verify_data_integrity.py` (`scripts/integrity_gudang.py`).
 - **INV-BATAS-01 — pemeriksa data yang mencapai batas bacanya gagal**, tidak lolos diam-diam.
 - **INV-HARI-WIB-01 — "hari ini" di kode aplikasi selalu hari WIB** (`services/book_date.py`), bukan hari UTC atau jam mesin (G2-D).
-  Penjaga: `scripts/guardrails/verify_hari_wib.py`.
+  Penjaga: `scripts/guardrails/verify_hari_wib.py` (server) dan `date_no_wib` di `scripts/guardrails/verify_ui_standard.py` (layar: hari ini
+  `todayWib()`, stempel `formatDate`/`formatDateTime`, kejadian yang kadang tanpa jam `formatKapan`; stempel tidak dipotong `.slice`).
+- **INV-GAGAL-BUKAN-KOSONG-01 — daftar yang gagal dimuat tidak ditulis "Belum ada"**. Daftar acuan sebuah form atau layar lewat
+  `frontend/src/hooks/useAcuan.js`: galatnya menyebut daftarnya dan bisa dicoba lagi. Penjaga: `empty_false` di
+  `scripts/guardrails/verify_ui_standard.py` (berkas lama dibekukan di garis dasar, hanya boleh turun).
 - **INV-NAMA-MODUL-01 — `modul.nama` yang dipakai benar-benar ada di modul itu** (G2-D). Nama yang dihapus di satu cabang dan masih
   dipakai cabang lain baru galat saat layarnya dibuka. Penjaga: `scripts/guardrails/verify_nama_modul.py`.
 - **INV-JANJI-01 — roll yang sudah dijanjikan ke pesanan hanya dipakai pesanan itu** (G5-B). Setiap pintu yang mengambil roll bebas bertanya

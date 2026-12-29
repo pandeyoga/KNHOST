@@ -127,7 +127,7 @@ export function traitValueLabel(key, value, { roles, choices } = {}) {
   if (key === "lingkup_kerja") return WORK_SCOPE_OPTIONS.find((o) => o.value === (value || "pt"))?.label || value;
   if (key === "kategori_kerja") return CATEGORY_OPTIONS.find((o) => o.value === (value || ""))?.label || value;
   if (key === "home_view") return (choices || []).find((c) => c.view === value)?.label || value || "—";
-  const names = (value || []).map((id) => (roles || []).find((r) => r.id === id)?.label || id);
+  const names = (value || []).map((id) => (roles || []).find((r) => r.id === id)?.label || "peran tidak dikenal");
   return names.length ? names.join(", ") : "Tidak ada";
 }
 

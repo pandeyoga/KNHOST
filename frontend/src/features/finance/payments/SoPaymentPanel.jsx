@@ -158,7 +158,7 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
             <span className="rounded bg-kn-neutral-soft px-1.5 py-0.5 font-semibold text-kn-neutral">{plan.mode_label}</span>
             <span>Terbayar <b className="tabular-nums">{money(plan.paid_total)}</b> dari {money(plan.total_amount)}</span>
             {data?.next_due && (
-              <span data-testid="sop-next-due">· berikutnya {(data.next_due.due_date || "").slice(0, 10)}
+              <span data-testid="sop-next-due">· berikutnya {formatDate(data.next_due.due_date)}
                 {" "}<b className="tabular-nums">{money(Number(data.next_due.amount || 0) - Number(data.next_due.paid_amount || 0))}</b></span>
             )}
             {(data?.overdue || []).length > 0 && (

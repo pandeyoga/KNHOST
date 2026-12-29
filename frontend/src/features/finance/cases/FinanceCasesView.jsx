@@ -34,6 +34,7 @@ import { STATUS_FILTERS, humanAge } from "./caseApi";
 import { caseNumberFromText } from "./caseDeepLink";
 import { can } from "../../../config/roles";
 import { moneyPost } from "../../../utils/moneyRequest";
+import useAcuan from "../../../hooks/useAcuan";
 import useIntentKey from "../../../hooks/useIntentKey";
 
 export default function FinanceCasesView({ currentUser, selectedEntity, entities = [],
@@ -43,8 +44,6 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
   const [playbooks, setPlaybooks] = useState([]);
   const [reasons, setReasons] = useState([]);
   const [policy, setPolicy] = useState(null);
-  const [suppliers, setSuppliers] = useState([]);
-  const [accounts, setAccounts] = useState([]);
   const [active, setActive] = useState(null);
   const [wizard, setWizard] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -64,6 +63,9 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
   // dan kebijakan sekaligus → layar Kasus rusak untuk peran kustom tanpa modul Pelanggan). Tanpa data izin = boleh.
   const perms = currentUser?.permissions;
   const boleh = (res, act) => !perms || can(perms, res, act);
+  // Daftar pilihan di dalam form kasus (rekening, pemasok): gagalnya disebut, dan tidak mematikan layarnya.
+  const acuan = useAcuan({ accounts: [boleh("cash", "view") ? "/bank-accounts" : "", "Daftar rekening"], suppliers: [boleh("supplier", "view") ? "/suppliers" : "", "Daftar pemasok"] });
+  const { accounts, suppliers } = acuan.isi;
   const canCreate = boleh("finance_case", "create");
 
   const notify = (m, kind = "success") => {
@@ -78,37 +80,18 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
   const fail = useCallback((e) => setErr(apiErrorText(e)), []);
 
   const loadRefs = useCallback(async () => {
-    const ok = (res, act) => !perms || can(perms, res, act);
     try {
-      const kosong = Promise.resolve({ data: [] });
-      const [pb, rs, pol, acc] = await Promise.all([
+      const [pb, rs, pol] = await Promise.all([
         axios.get(`${API}/finance-cases/playbooks`),
         axios.get(`${API}/finance-cases/reasons`),
         axios.get(`${API}/finance-cases/policy`),
-        ok("cash", "view") ? axios.get(`${API}/bank-accounts`).catch(() => ({ data: [] })) : kosong,
       ]);
       setPlaybooks(Array.isArray(pb.data) ? pb.data : []);
       setReasons(Array.isArray(rs.data) ? rs.data : []);
       setPolicy(pol.data || null);
-      const list = (d) => (Array.isArray(d) ? d : (d?.items || []));
-      setAccounts(list(acc.data));
     } catch (e) { fail(e); }
-    /**
-     * AUDIT PERAN (2026-08-15) — SATU daftar opsional tidak boleh mematikan layar.
-     * Daftar supplier hanya dipakai pemilih lawan-transaksi untuk kasus bertipe
-     * supplier. Dulu ia ikut di dalam `Promise.all` di atas, sehingga SATU 403
-     * (peran `finance` belum punya `supplier.view` waktu itu) menggagalkan seluruh
-     * blok: playbook, alasan, kebijakan, pelanggan, DAN rekening ikut kosong, lalu
-     * layar utama Kasus Keuangan — menu resmi peran ini — disambut bilah merah.
-     * Izinnya sekarang sudah diberikan (permissions_config.py), dan pemisahan ini
-     * memastikan kelas cacat itu tak bisa lahir lagi dari daftar opsional lain.
-     */
-    if (!ok("supplier", "view")) { setSuppliers([]); return; }
-    try {
-      const sup = await axios.get(`${API}/suppliers`);
-      setSuppliers(Array.isArray(sup.data) ? sup.data : (sup.data?.items || []));
-    } catch { setSuppliers([]); }
-  }, [fail, perms]);
+    // AUDIT PERAN (2026-08-15) — daftar opsional (pemasok, rekening) dimuat terpisah (`useAcuan`): satu 403 tidak boleh mematikan layar.
+  }, [fail]);
 
   const loadData = useCallback(async () => {
     setLoading(true); setErr("");
@@ -247,6 +230,7 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
           : undefined}
         actionLabel={caseNumberFromText(err) ? `Buka ${caseNumberFromText(err)}` : ""}
         testId="case-error" />}
+      <ErrorNotice message={acuan.galat} onRetry={acuan.muat} testId="case-acuan-galat" />
       {msg && (
         <div className={`notice-bar ${msgKind} !mb-0`} data-testid="case-notice">
           {msgKind === "warning" ? <AlertTriangle size={14} /> : <CheckCircle2 size={14} />}

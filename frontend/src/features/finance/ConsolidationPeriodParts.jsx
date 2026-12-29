@@ -72,7 +72,7 @@ export function PeriodStaleNotice({ stale }) {
           sebelum memakai laporan ini.
         </p>
         <p className="text-fs-12">
-          Transaksi: {list.map((s) => s.number || s.pair_id).join(", ")}. Angka bulan yang sudah ditutup tetap memakai
+          Transaksi: {list.map((s) => s.number || "tanpa nomor").join(", ")}. Angka bulan yang sudah ditutup tetap memakai
           entri beku.
         </p>
       </div>

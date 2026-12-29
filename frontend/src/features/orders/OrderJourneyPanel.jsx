@@ -19,7 +19,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import { BilahMaju, Kotak, Pesan } from "../../components/Kotak";
 import { IconButton } from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
-import { formatCurrency, formatDate, formatDecimal, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDateTime, formatDecimal, formatKapan, formatQty } from "../../utils/formatters";
 import { carrierText } from "../logistics/logisticsApi";
 import { apiErrorText } from "../../utils/apiError";
 import { orderJourney } from "../sales_admin/workDeskApi";
@@ -147,7 +147,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                 <p key={i} data-testid={`journey-shortage-${i}`}
                    className="mt-0.5 text-fs-12 text-kn-warning-text">
                   {s.product_name}: kurang {formatQty(s.backorder_qty)} {s.unit}
-                  {s.promise_date ? ` · janji ${String(s.promise_date).slice(0, 10)}` : ""}
+                  {s.promise_date ? ` · janji ${formatDate(s.promise_date)}` : ""}
                 </p>
               ))}
             </div>
@@ -219,7 +219,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                        {l.eta ? ` · perkiraan tiba ${formatDate(l.eta)}` : ""}
                      </span>
                      {l.last_position && (
-                       <span className="text-fs-12 text-kn-text-2">Posisi terakhir: <b>{l.last_position.location}</b> ({String(l.last_position.at).slice(0, 16).replace("T", " ")})</span>
+                       <span className="text-fs-12 text-kn-text-2">Posisi terakhir: <b>{l.last_position.location}</b> ({formatDateTime(l.last_position.at)})</span>
                      )}
                      {l.pod && <span className="text-fs-12 text-kn-success-text">Diterima {l.pod.receiver_name}</span>}
                      <button type="button" data-testid={`journey-logistics-open-${l.id}`} onClick={() => openLogistics({ deliveryId: l.id })}
@@ -237,7 +237,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                        {f.number}
                      </span>
                      <span className="text-fs-12 text-kn-text-2">
-                       {(f.faktur_date || "").slice(0, 10)} · PPN {formatCurrency(f.ppn_amount)}
+                       {formatDate(f.faktur_date)} · PPN {formatCurrency(f.ppn_amount)}
                      </span>
                    </>
                  )} />
@@ -250,7 +250,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber, currentUser })
                        {k.number}
                      </span>
                      <span className="text-fs-12 text-kn-text-2">
-                       {(k.receipt_date || "").slice(0, 10)} · {formatCurrency(k.applied)}
+                       {formatDate(k.receipt_date)} · {formatCurrency(k.applied)}
                      </span>
                    </>
                  )} />
@@ -282,7 +282,7 @@ function StepRow({ step, last }) {
           </p>
           {step.at && (
             <span className="text-fs-12 tabular-nums text-kn-text-2">
-              {String(step.at).slice(0, 16).replace("T", " ")}
+              {formatKapan(step.at)}
             </span>
           )}
           {step.by && <span className="text-fs-12 text-kn-text-2">· {step.by}</span>}

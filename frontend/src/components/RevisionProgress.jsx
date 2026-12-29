@@ -4,6 +4,7 @@
  * Satu bahasa visual: badge ronde + kotak progres per ronde.
  */
 import { Ban, CheckCircle2, Clock, FileImage, RotateCcw } from "lucide-react";
+import { formatDate } from "../utils/formatters";
 
 export const ROUND_RESULT_STYLE = {
   acc: { label: "ACC", cls: "border-kn-success-text bg-kn-success-soft text-kn-success-text", Icon: CheckCircle2 },
@@ -98,7 +99,7 @@ export function designRequestRounds(doc) {
   const items = [];
   const openRound = (at) => items.push({
     key: items.length + 1, title: revisionLabel(items.length + 1),
-    sub: String(at || "").slice(0, 10), result: "review",
+    sub: at ? formatDate(at) : "", result: "review",
   });
   for (const h of doc?.history || []) {
     const last = items[items.length - 1];

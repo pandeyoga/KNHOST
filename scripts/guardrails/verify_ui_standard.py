@@ -22,7 +22,8 @@ Metrik per berkas `frontend/src` (komentar dibuang; `__tests__/` & `components/u
   id_fallback   G-OUT-02 cadangan label ke id mentah `… || x.id` / `… || x.foo_id` (bukan perbandingan, bukan key,
                          bukan rantai id→id) — pakai label yang benar ("Gudang tanpa nama", entityShort, …)
   date_no_wib   G-OUT-01 waktu tanpa formatter WIB: `new Date(..).toLocale*String(` / `toLocale*String("id-ID", {day|month|
-                         hour…})` tanpa `timeZone`, `*_at.slice(0, 10|16)` — pakai formatDate/formatDateTime/formatTime
+                         hour…})` tanpa `timeZone`, `*_at.slice(0, 10|16)` (juga `(x_at || "").slice`), dan "hari ini" dari
+                         `new Date().toISOString().slice(0, 10)` — pakai formatDate/formatDateTime/formatTime/todayWib
   empty_false   UI-49/50 kosong palsu: galat daftar ditelan jadi kosong (`.catch(() => setX([]))`, `.catch(() => ({ data:
                          [] }))`) dan teks "Belum ada/Tidak ada" di bawah syarat `.length === 0` tanpa `loading`/galat
 Aturan ratchet (`_ratchet.py`): jumlah per berkas NAIK → MERAH; berkas BARU dengan jumlah > 0 → MERAH; turun = hijau.
@@ -69,14 +70,21 @@ STANDARD_FILES = {"components/PaginationBar.jsx", "components/ExportMenu.jsx", "
 STATUS_PILL_RAW = re.compile(r"(?<![\w-])status-pill(?![\w-])")
 PILL_OLD = re.compile(r"<Pill[\s>]")
 SMALL_TEXT = re.compile(r"^(?:text-xs|text-fs-12|text-\[(?:\d|1[0-2])(?:\.\d+)?px\])$")
-ID_FALLBACK = re.compile(r"\|\|\s*(?:[\w$]+(?:\?\.|\.))*(?:id|[a-z][a-z0-9]*_id)\b(?!\s*\)?\s*(?:[!=]==|\())")
+ID_FALLBACK = re.compile(r"\|\|\s*(?:[\w$]+(?:\?\.|\.))*(?:id|[a-z][a-z0-9]*_id)\b(?!\s*\)?\s*(?:[!=]==|\(|\?(?!\.)))")
+#: Sebelah kirinya sendiri bukan nama (id, kunci baris, nonce): cadangannya dipakai sebagai kunci, tidak ditampilkan.
+BUKAN_NAMA = re.compile(r"(?:^|[.?])(?:id|[a-z0-9_]*_id|[A-Za-z]*Id(?:Prop)?|[a-z0-9_]*_key|nonce)\s*$")
+KATA_CARI = re.compile(r"\bq:\s*[\w$.?]+\s*$")   # `{ q: nomor || id }` = kata cari yang dikirim ke server
 LEFT_OPERAND = re.compile(r"([\w$?.\]\[\"']+)\s*$")
 DATE_NEWDATE = re.compile(r"new Date\([^()]*(?:\([^()]*\))?[^()]*\)\.toLocale(?:Date|Time)?String\(([^)]*)\)")
 DATE_LOCALE = re.compile(r"\.toLocale(Date|Time)?String\(\s*[\"']id-ID[\"']\s*,\s*\{([^}]*)\}")
-DATE_SLICE = re.compile(r"(?:_at|\.at|_date|\.since|timestamp)\)?\??\.slice\(0,\s*(?:10|16|19)\)")
+DATE_SLICE = re.compile(r"(?:_at|\.at|_date|\.since|timestamp)\)?\??\.slice\(0,\s*(?:10|16|19)\)"
+                        r"|(?:_at|_pada|\.at|\.since|timestamp)\s*\|\|\s*[\"']{2}\s*\)\.slice\(0,\s*(?:10|16|19)\)")
+#: "Hari ini" dari jam UTC: sebelum pukul 07.00 WIB masih kemarin. Yang benar `todayWib()`; jam lain `wibDate(v)`.
+DATE_UTC = re.compile(r"new Date\((?:Date\.now\(\))?\)\.toISOString\(\)\s*\.(?:slice\(0,\s*(?:7|10)\)|split\(\s*[\"']T[\"']\s*\)\[0\]|substring\(0,\s*10\))")
 SWALLOW = re.compile(r"\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*(?:set\w+\(\s*\[\s*\]\s*\)|\(\s*\{\s*data\s*:\s*\[\s*\]\s*\}\s*\))\s*\)")
 EMPTY_COND = re.compile(r"\{[^{}\n]*\.length\s*===\s*0[^{}\n]*(?:&&|\?)")
 EMPTY_TEXT = re.compile(r"Belum ada|Tidak ada")
+DIPILIH = re.compile(r"(?:Belum ada|Tidak ada)[^<>{}]{0,40}\bdipilih\b")   # pilihan orangnya sendiri, bukan daftar dari server
 EMPTY_HANDLED = re.compile(r"loading=|kind=|error=|<EmptyState")   # keadaan sudah dibedakan di elemen berikutnya
 GUARD_WORDS = re.compile(r"loading|loaded|fetched|busy|=== null|error|err\b|\.length\s*>|searchQuery|term|\bq\b|search")
 
@@ -258,7 +266,7 @@ def chip_custom_count(code: str) -> int:
 
 def id_fallback_count(code: str) -> int:
     """G-OUT-02 — `label || x.id` / `label || x.foo_id`. Bukan: perbandingan (`=== …`), pemanggilan, `key={…}`,
-    dan rantai id→id (`r.roll_id || r.id` — keduanya id, dipakai sebagai id, bukan label)."""
+    rantai id→id (`r.roll_id || r.id` — keduanya id, dipakai sebagai id, bukan label), syarat (`a || x.ref_id ? … : …`), dan kata cari."""
     n = 0
     for m in ID_FALLBACK.finditer(code):
         before = code[max(0, m.start() - 160):m.start()]
@@ -266,7 +274,7 @@ def id_fallback_count(code: str) -> int:
         if re.search(r"\bkey=\{[^}]*$", line_before):
             continue
         left = LEFT_OPERAND.search(line_before)
-        if left and re.search(r"(?:^|[.?])(?:id|[a-z0-9_]*_id|[A-Za-z]*Id)\s*$", left.group(1).strip("?.")):
+        if left and BUKAN_NAMA.search(left.group(1).strip("?.")) or KATA_CARI.search(line_before):
             continue
         if re.search(r"[!=]==\s*[^|&]*$", line_before) and "?" not in line_before[-30:]:
             continue                     # bagian dari ekspresi perbandingan: `a === b || x.id …`
@@ -286,8 +294,41 @@ def date_no_wib_count(code: str) -> int:
             continue
         if m.group(1) or re.search(r"\b(?:day|month|year|hour|minute|weekday)\s*:", opts):
             n += 1
-    n += len(DATE_SLICE.findall(code))
+    n += len(DATE_SLICE.findall(code)) + len(DATE_UTC.findall(code))
     return n
+
+
+def _pasti_termuat(cond: str, code: str) -> bool:
+    """Larik yang dinilai kosong memang sudah termuat, jadi "Belum ada" di situ jujur. Dikenali dari bentuknya:
+      · syaratnya sendiri menunggu isinya (`state === "ok" && …`, `items && items.length === 0`);
+      · bagian dari dokumen yang sudah di tangan: `data.rows.length`, atau turunannya (`const riwayat = data.history || []`). Dokumen yang
+        disimpan di state hanya dianggap bila mulainya `null`; yang mulainya objek kosong, dan yang dibaca dengan `?.`, tampak sama saat gagal;
+      · isian orang di form (`form.allowances`);
+      · dikirim induknya tanpa cadangan (`{ isi, testId }`, bukan `{ rows = [] }`): yang memuat dan yang menyebut gagalnya induknya."""
+    m = re.search(r"((?:\(\s*)?[\w$.?]+(?:\s*\|\|\s*\[\s*\]\s*\))?)\.length\s*===\s*0", cond)
+    if not m:
+        return False
+    nama = re.sub(r"^\(\s*|\s*\|\|.*$", "", m.group(1), flags=re.S)
+    if "?" in nama:
+        return False
+    if re.search(rf"(?<![\w$.]){re.escape(nama)}\s*&&\s*(?:\(\s*)?{re.escape(nama)}\b", cond) or re.search(r"\bstate\s*===\s*[\"'](?:ok|ready)[\"']", cond):
+        return True
+
+    def dokumen(awal: str) -> bool:
+        keadaan = re.search(rf"\[\s*{re.escape(awal)}\s*,\s*\w+\s*\]\s*=\s*useState\(([^\n]*)", code)
+        return awal == "form" or not keadaan or bool(re.match(r"\s*(?:null\b|undefined\b|\))", keadaan.group(1)))
+
+    def larik(n: str, lewat: int = 0) -> bool:
+        if "." in n:
+            return dokumen(n.split(".")[0])
+        k = re.escape(n)
+        asal = re.search(rf"\bconst\s+{k}\s*=\s*(?:useMemo\(\(\)\s*=>\s*)?\(?\s*([\w$]+)(?:\.[\w$.]+\s*\|\|\s*\[\s*\]|\s*\.(?:flatMap|filter|map|slice|sort)\()", code)
+        if asal:
+            return dokumen(asal.group(1)) if "||" in asal.group(0) else lewat < 3 and larik(asal.group(1), lewat + 1)
+        if re.search(rf"(?:\[\s*{k}\s*,|\b(?:const|let)\s+{k}\s*=)", code):
+            return False
+        return bool(re.search(rf"\(\{{(?:[^{{}}]*[,\s])?{k}\s*[,}}](?!\s*=)", code))
+    return larik(nama)
 
 
 def empty_false_count(code: str) -> int:
@@ -298,7 +339,7 @@ def empty_false_count(code: str) -> int:
         if GUARD_WORDS.search(cond):
             continue
         tail = code[m.end():m.end() + 260]
-        if EMPTY_TEXT.search(tail) and not EMPTY_HANDLED.search(tail):
+        if EMPTY_TEXT.search(tail) and not EMPTY_HANDLED.search(tail) and not DIPILIH.search(tail) and not _pasti_termuat(cond, code):
             n += 1
     return n
 
@@ -601,6 +642,20 @@ def self_test() -> int:
     cek("HP: tombol py-2 dihitung, btn-touch & isian p-3+16px tidak", count_text("features/mobile/a.jsx", hp, css)["hp_touch"] == 1)
     cek("HP: text-xs & text-[13px] dihitung, text-sm tidak",
         count_text("features/mobile/a.jsx", '<p className="text-xs" /><b className="text-[13px]" /><i className="text-sm" />', css)["hp_font_lt14"] == 2)
+    kosong = '{%s.length === 0 && <p>Belum ada riwayat.</p>}'
+    hit = lambda awal, larik: count_text("a.jsx", awal + kosong % larik, css)["empty_false"]  # noqa: E731
+    cek("empty_false: daftar dari state yang mulainya [] dituduh", hit("const [rows, setRows] = useState([]);", "rows") == 1)
+    cek("empty_false: dokumen yang mulainya objek kosong dituduh, juga lewat `?.` dan lewat nama tetapan", hit("const [d, setD] = useState({}); const rows = d.rows || [];", "rows") == 1
+        and hit("const [d, setD] = useState(null); const rows = d?.rows || [];", "rows") == 1 and hit("const [d, setD] = useState(null);", "(d?.rows || [])") == 1 and hit("const [d, setD] = useState(KOSONG);", "d.rows") == 1)
+    cek("empty_false: cadangan [] di prop dituduh", hit("function X({ rows = [], a }) {", "rows") == 1)
+    cek("empty_false: isi dokumen yang sudah termuat tidak dituduh", hit("const [d, setD] = useState(null); const rows = d.rows || [];", "rows") == 0 and hit("const [d, setD] = useState(null);", "d.rows") == 0
+        and hit("function X({ isi, testId }) { const semua = isi.flatMap((x) => x.b);", "semua") == 0 and hit("const [rows, setRows] = useState(null);", "rows && rows") == 0)
+    cek("empty_false: pilihan orangnya sendiri tidak dituduh", count_text("a.jsx", 'const [r, setR] = useState([]); {r.length === 0 && <li>Belum ada roll dipilih.</li>}', css)["empty_false"] == 0)
+    cek("empty_false: galat yang ditelan tetap dituduh", count_text("a.jsx", "axios.get(u).catch(() => setRows([]));", css)["empty_false"] == 1)
+    cek("date_no_wib: hari ini dari jam UTC, dan stempel bercadangan, dituduh", count_text("a.jsx", 'const a = new Date().toISOString().slice(0, 10); const b = (d.at || "").slice(0, 16);', css)["date_no_wib"] == 2)
+    cek("date_no_wib: hari WIB dan isian tanggal tidak dituduh", count_text("a.jsx", 'const a = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10); const b = (d.due_date || "").slice(0, 10);', css)["date_no_wib"] == 0)
+    cek("id_fallback: label yang jatuh ke id dituduh", count_text("a.jsx", "const a = r.name || r.warehouse_id;", css)["id_fallback"] == 1)
+    cek("id_fallback: kunci, syarat, dan kata cari tidak dituduh", count_text("a.jsx", "const k = r.row_key || r.ref_id;\nconst b = (t.ref_type || t.ref_id ? 1 : 2);\nconst p = { q: fd.number || id };", css)["id_fallback"] == 0)
     cek("hp_touch hanya di features/mobile", count_text("features/wms/a.jsx", hp, css)["hp_touch"] == 0)
     cek("PaginationBar tanpa exportSpec dihitung, dengan exportSpec tidak",
         count_text("a.jsx", "<PaginationBar page={1} exportConfig={{a: 1}} />\n<PaginationBar exportSpec={{ dataset: 'x' }} />", css)["list_no_excel"] == 1)

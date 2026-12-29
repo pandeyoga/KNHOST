@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { ShieldCheck, ShieldX, Loader2, FileText, Building2, CalendarClock, Fingerprint } from "lucide-react";
-import { formatDate } from "../../utils/formatters";
+import { formatDate, formatDateTime } from "../../utils/formatters";
 
 export default function PublicVerify({ code }) {
   const [state, setState] = useState({ loading: true, data: null, error: "" });
@@ -59,7 +59,7 @@ export default function PublicVerify({ code }) {
               <div className="grid gap-3 px-6 py-5">
                 <Field icon={FileText} label="Dokumen" value={`${data.doc_label}${data.number ? " · " + data.number : ""}`} testId="pv-doc" />
                 <Field icon={Building2} label="Entitas" value={data.entity_name || "-"} />
-                <Field icon={CalendarClock} label="Ditandatangani" value={String(data.signed_at || "").slice(0, 19).replace("T", " ")} />
+                <Field icon={CalendarClock} label="Ditandatangani" value={formatDateTime(data.signed_at)} />
                 <div className="grid gap-1">
                   <span className="text-fs-12 font-semibold text-kn-text-2">Penandatangan</span>
                   <div className="grid gap-1">

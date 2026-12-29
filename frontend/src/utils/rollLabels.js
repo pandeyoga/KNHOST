@@ -80,15 +80,18 @@ export function gradeTertulis({ grade, sku, grade_kode: gradeKode } = {}) {
 /** BSK-T9 — kata benda label: "Karung" bila `bentuk === "karung"` (BS kiloan), selain itu "Roll". */
 export const kataBentuk = (r) => (r && r.bentuk === "karung" ? "Karung" : "Roll");
 
+/** Label yang ditempel di kain tidak pernah memuat kode sistem: nama yang tidak ada disebut, gudang yang tidak ada namanya dilewati. */
+const TANPA_NAMA = "Barang tanpa nama";
+
 /** Berat karung (kg) berformat id-ID: koma desimal, tanpa ",0" di belakang (25,5 · 12). */
 const beratKg = (v) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(Number(v) || 0);
 /** Halaman label KARUNG BS kiloan: `Karung {nomor} · {berat} kg · {produk}` (spec §13); tanpa Grade/Lot (tak bermakna). */
 function halamanKarung(task, r, qr, opts) {
-  const nama = task.product_name || task.product_id || r.product_name || "";
+  const nama = task.product_name || r.product_name || TANPA_NAMA;
   return `<section>${qr ? `<img class="qr" src="${qr}" alt="QR ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
 <div class="row b">${esc(kataBentuk(r))} ${esc(r.roll_no)} · ${beratKg(r.length)} kg · ${esc(nama)}</div>
 ${r.note ? `<div class="small b">${esc(r.note)}</div>` : ""}
-<div class="small">${esc(task.po_number || "")} · ${esc(task.warehouse_name || task.warehouse_id || "")} · ${printedToday()}</div>
+<div class="small">${esc([task.po_number, task.warehouse_name, printedToday()].filter(Boolean).join(" · "))}</div>
 ${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`;
 }
 
@@ -102,7 +105,7 @@ export async function printInboundRollLabels(task, rolls, opts = {}) {
     const sku = r.sku || task.sku || "";
     const g = gradeTertulis({ grade: r.grade, sku, grade_kode: r.grade_kode });
     return `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
-<div class="row b">${esc(task.product_name || task.product_id)}</div>
+<div class="row b">${esc(task.product_name || TANPA_NAMA)}</div>
 ${sku ? `<div class="small b">${esc(sku)}</div>` : ""}
 <div class="row"><span class="b">${esc(r.length)} ${esc(r.unit || task.unit || "")}</span>${g ? ` · Grade ${esc(g)}` : ""}</div>
 <div class="row">Lot ${esc(r.lot || "-")}${r.dye_lot ? ` · Dye ${esc(r.dye_lot)}` : ""}</div>
@@ -111,7 +114,7 @@ ${r.supplier_dn_number ? `<div class="small">SJ sup. ${esc(r.supplier_dn_number)
 ${r.supplier_sku || r.supplier_item_name ? `<div class="small">Versi supplier: ${esc([r.supplier_sku, r.supplier_item_name, r.supplier_color].filter(Boolean).join(" · "))}</div>` : ""}
 ${r.supplier_roll_no || r.rfid_epc ? `<div class="small">${r.supplier_roll_no ? `Roll sup ${esc(r.supplier_roll_no)}` : ""}${r.rfid_epc ? ` · EPC ${esc(r.rfid_epc)}` : ""}</div>` : ""}
 ${r.note ? `<div class="small b">${esc(r.note)}</div>` : ""}
-<div class="small">${esc(task.po_number || "")} · ${esc(task.warehouse_name || task.warehouse_id || "")} · ${printedToday()}</div>
+<div class="small">${esc([task.po_number, task.warehouse_name, printedToday()].filter(Boolean).join(" · "))}</div>
 ${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`;
   };
   const pages = (rolls || []).map((r, i) => (r.bentuk === "karung" ? halamanKarung(task, r, qrs[i], opts) : halaman(r, i))).join("");
@@ -121,8 +124,8 @@ ${opts.barcode ? barcodeFor(r.roll_no) : ""}</div></section>`;
 
 export async function printRollLabelsBulk(rolls, ctx = {}) {
   const groups = new Map();
-  (rolls || []).forEach((r) => { const k = r.product_name || r.product_id || ""; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
-  for (const [name, rs] of groups) await printInboundRollLabels({ product_name: name, po_number: ctx.po_number, warehouse_id: rs[0]?.warehouse_id }, rs);
+  (rolls || []).forEach((r) => { const k = r.product_name || TANPA_NAMA; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  for (const [name, rs] of groups) await printInboundRollLabels({ product_name: name, po_number: ctx.po_number, warehouse_name: rs[0]?.warehouse_name || ctx.warehouse_name }, rs);
 }
 
 /** Label roll anak hasil potong (QR + barcode Code128 = nomor roll) — ditempel lalu dipindai di
@@ -131,19 +134,19 @@ export function printCutChildLabels(kids) {
   const list = (kids || []).map((k) => ({
     roll_no: k.roll_no, length: k.length_remaining, unit: k.unit, grade: k.grade, lot: k.lot, dye_lot: k.dye_lot,
     sku: k.sku, grade_kode: k.grade_kode,
-    product_name: k.product_name || k.product_id,
+    product_name: k.product_name || TANPA_NAMA,
     note: `Potong dari ${k.parent_roll_no || "-"}${k.ref_number ? ` · ${k.ref_number}` : ""}`,
   }));
   const groups = new Map();
   list.forEach((r) => { if (!groups.has(r.product_name)) groups.set(r.product_name, []); groups.get(r.product_name).push(r); });
   return Promise.all([...groups].map(([name, rs]) => printInboundRollLabels(
-    { product_name: name, warehouse_id: kids[0]?.warehouse_id }, rs, { barcode: true })));
+    { product_name: name, warehouse_name: kids[0]?.warehouse_name }, rs, { barcode: true })));
 }
 
 /** Cetak ulang label QR satu roll (label rusak/hilang) dari dokumen roll apa adanya. */
 export function reprintRollLabel(roll, productName) {
   return printInboundRollLabels(
-    { product_name: productName || roll.product_name || roll.product_id, unit: roll.unit, warehouse_id: roll.warehouse_id },
+    { product_name: productName || roll.product_name || TANPA_NAMA, unit: roll.unit, warehouse_name: roll.warehouse_name },
     [{ roll_no: roll.roll_no, length: roll.length_remaining ?? roll.length, unit: roll.unit, grade: roll.grade, lot: roll.lot, supplier_lot: roll.supplier_lot, supplier_dn_number: roll.supplier_dn_number, dye_lot: roll.dye_lot,
        supplier_roll_no: roll.supplier_roll_no, supplier_sku: roll.supplier_sku, supplier_item_name: roll.supplier_item_name,
        supplier_color: roll.supplier_color, rfid_epc: roll.rfid_epc, sku: roll.sku, grade_kode: roll.grade_kode }]);

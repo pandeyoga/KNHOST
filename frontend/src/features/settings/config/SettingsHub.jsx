@@ -36,6 +36,7 @@ import LocationBacklogPanel from "./LocationBacklogPanel";
 import { ChangeHistoryInline } from "./ConfigDrawers";
 import { cleanCfgText, configApi, errMsg, formatValue, peringatanUbah } from "./configApi";
 import { pesanTersimpanBertanggal } from "./BerlakuSejakModal";
+import { formatDate } from "../../../utils/formatters";
 import { bentrokDari } from "../../../utils/simpanUsang";
 
 /** G3-B (P1-I3) — kalimat dialog kembalikan/cabut untuk kunci bertanggal (berlaku mulai hari ini). */
@@ -284,7 +285,7 @@ export function useSettingsBrowser({
       flash(opsi.bertanggal && payload.effective_from
         ? pesanTersimpanBertanggal(payload.effective_from, res?.saved?.[0], (v) => (item ? formatValue(item, v) : String(v)))
         : payload.effective_from
-          ? `Tersimpan. Perubahan akan berlaku mulai ${String(payload.effective_from).slice(0, 10)}.`
+          ? `Tersimpan. Perubahan akan berlaku mulai ${formatDate(payload.effective_from)}.`
           : "Tersimpan dan langsung berlaku di mesin.");
       await load();
       return true;

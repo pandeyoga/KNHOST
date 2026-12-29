@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, PackageSearch } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
-import { formatQty } from "../../utils/formatters";
+import { formatDateTime, formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { fulfillmentPlan, fulfillmentPlanDecide } from "./workDeskApi";
 import FulfillmentLineCard from "./FulfillmentLineCard";
@@ -162,7 +162,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
           <div className="mt-3 rounded-lg border border-kn-divider bg-kn-neutral-soft p-2.5" data-testid="fulfill-history">
             <p className="text-fs-12 font-semibold text-kn-text-2">Riwayat keputusan</p>
             {history.slice().reverse().map((d, i) => (
-              <p key={i} className="mt-1 text-fs-12 text-kn-neutral">{(d.at || "").slice(0, 16).replace("T", " ")} · {d.by || "—"} · {d.summary}</p>
+              <p key={i} className="mt-1 text-fs-12 text-kn-neutral">{formatDateTime(d.at)} · {d.by || "—"} · {d.summary}</p>
             ))}
           </div>
         )}

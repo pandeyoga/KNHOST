@@ -92,7 +92,7 @@ export default function AccountFormDrawer({ user, entities = [], selectedEntity,
       .catch(() => { if (alive) setAllowedRoles(null); });
     return () => { alive = false; };
   }, []);
-  const baseName = (id) => (serverRoles || []).find((r) => r.id === id)?.label || id;
+  const baseName = (id) => (serverRoles || []).find((r) => r.id === id)?.label || "peran tidak dikenal";
   const roleOptions = ((serverRoles && serverRoles.length)
     ? serverRoles.map((r) => ({ value: r.id, label: r.custom && r.base_role ? `${r.label} · peran dasar ${baseName(r.base_role)}` : r.label }))
     : ROLE_OPTIONS.map((r) => ({ value: r.value, label: r.label })))

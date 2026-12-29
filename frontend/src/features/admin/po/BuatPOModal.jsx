@@ -8,9 +8,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import { parseDecimal } from "../../../utils/decimalInput";
+import useAcuan from "../../../hooks/useAcuan";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
 import { tunjukIsian } from "../../../hooks/useFocusDoc";
+import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import { AlasanPO, useAlasanPO } from "../../purchasing/AlasanLebih";
 import { AlasanPemasok } from "../../purchasing/PemasokPesananKhusus";
@@ -26,19 +28,14 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
   const [formData, setFormData] = useState(() => (prs ? { ...dariPermintaan(prs, pilih || {}), ...(pemasokAwal ? { supplier_id: pemasokAwal.id, supplier_name: pemasokAwal.name } : {}) } : { ...formKosong(), created_by: user?.name || "", ...(awal || {}) }));
   const [asalPr, setAsalPr] = useState(prs || []);
   const [newItem, setNewItem] = useState(BARIS_KOSONG);
-  const [suppliers, setSuppliers] = useState([]);
-  const [terms, setTerms] = useState([]);
+  const acuan = useAcuan({ suppliers: ["/suppliers", "Daftar pemasok"], terms: ["/payment-terms", "Daftar termin bayar", (d) => (Array.isArray(d) ? d.filter((t) => t.active !== false) : [])] });
+  const { suppliers, terms } = acuan.isi;
   const [error, setError] = useState("");
   const [menyimpan, setMenyimpan] = useState(false);
   const [alasanPemasok, setAlasanPemasok] = useState("");
   const alasan = useAlasanPO();   // melebihi permintaan atau kebutuhan pesanan khusus, dan pemasok yang bukan pemenang sample
   const niat = useIntentKey("po");   // tekan lagi sesudah jaringan putus = PO yang sama
   const [products, ingatBarang] = useBarangDikenal([newItem.product_id, ...(formData.items || []).map((i) => i.product_id)]);
-
-  useEffect(() => {
-    axios.get(`${API}/suppliers`).then((r) => setSuppliers(Array.isArray(r.data) ? r.data : [])).catch(() => setSuppliers([]));
-    axios.get(`${API}/payment-terms`).then((r) => setTerms(Array.isArray(r.data) ? r.data.filter((t) => t.active !== false) : [])).catch(() => setTerms([]));
-  }, []);
 
   // Dibuka lagi karena server meminta alasan: isian alasannya langsung tampil.
   useEffect(() => { if (galatAwal) setError(alasan.galat(galatAwal, "PO belum tersimpan.")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -148,6 +145,7 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
   const nomorPr = (formData.permintaan || []).map((p) => p.number).join(", ");
   return (
     <FormModal open onClose={onClose} title={judul || (nomorPr ? `Buat PO dari ${nomorPr}` : "Buat pesanan pembelian")} size="xl" testId="po-create-modal">
+      <ErrorNotice message={acuan.galat} onRetry={acuan.muat} testId="po-acuan-galat" />
       <POCreateForm
         formData={formData} setFormData={setFormData} newItem={newItem} setNewItem={setNewItem} products={products} onProductPicked={ingatBarang} stage={stage}
         suppliers={suppliers} terms={terms} pt={pt} pajak={pajak} terbuka={terbuka} onPenuhi={penuhi} pemasokTetap={pemasokTetap} tombol={tombol}
