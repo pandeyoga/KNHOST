@@ -28,7 +28,9 @@ logger = logging.getLogger(__name__)
 COLL = "logistics_deliveries"
 WIB = ZoneInfo("Asia/Jakarta")
 PENGINGAT = "ekspedisi_belum_lengkap"
-K_RESI, K_SAMPAI, K_BIAYA = "logistik.ingatkan_resi_hari", "logistik.ingatkan_sampai_hari", "logistik.ingatkan_biaya_hari"
+K_RESI = "logistik.ingatkan_resi_hari"
+K_SAMPAI = "logistik.ingatkan_sampai_hari"
+K_BIAYA = "logistik.ingatkan_biaya_hari"
 #: biaya yang dicari kurangnya: diserahkan paling lama sekian hari lalu, supaya data dari sebelum ada catatan ongkir tidak ditagih selamanya
 JENDELA_BIAYA = 90
 SEBUT = 8           # nomor surat jalan yang disebut di satu pemberitahuan
