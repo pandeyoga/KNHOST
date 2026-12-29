@@ -3511,10 +3511,11 @@ async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
 
 
 async def post_cycle_count_variance(*, source_id: str, entity_id: str, amount_signed: float,
-                                    label: str = "") -> Optional[Dict[str, Any]]:
+                                    label: str = "", tanggal: str = "") -> Optional[Dict[str, Any]]:
     """FN-14 — selisih stock opname per baris hitung (idempoten per source_id = sesi:baris).
       amount_signed < 0 (kurang) → Dr 5-9500 Beban Kerugian Persediaan / Cr 1-1300 Persediaan.
-      amount_signed > 0 (lebih)  → Dr 1-1300 Persediaan / Cr 4-9000 Pendapatan Lain-lain."""
+      amount_signed > 0 (lebih)  → Dr 1-1300 Persediaan / Cr 4-9000 Pendapatan Lain-lain.
+    `tanggal` = hari barangnya dihitung (C17, `opname_aturan.tanggal_hitung`); kosong = hari ini."""
     amount = round(abs(float(amount_signed or 0)), 2)
     if not source_id or amount <= EPS or await _already_posted("cycle_count_variance", source_id):
         return None
@@ -3526,7 +3527,7 @@ async def post_cycle_count_variance(*, source_id: str, entity_id: str, amount_si
     else:
         lines = [{"account_code": ACC_PERSEDIAAN, "debit": amount, "credit": 0.0, "description": f"Surplus opname {lbl}"},
                  {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": amount, "description": f"Selisih lebih {lbl}"}]
-    return await _insert_entry(lines=lines, description=f"Selisih stock opname {lbl}", date=now_iso(),
+    return await _insert_entry(lines=lines, description=f"Selisih stock opname {lbl}", date=tanggal or now_iso(),
                                source_type="cycle_count_variance", source_id=source_id, entity_id=entity_id or "",
                                created_by="system", source_label=lbl)
 
@@ -4448,6 +4449,37 @@ async def post_landed_cost(voucher: Dict[str, Any], *, amount: float = 0.0,
         lines=lines, description=f"Landed cost {label}", date=now_iso(),
         source_type="landed_cost", source_id=vid, entity_id=voucher.get("entity_id", ""),
         created_by="system", source_label=label)
+
+
+async def balik_landed_cost(voucher: Dict[str, Any], turun: Dict[str, int], *, alasan: str, oleh: str, date: str) -> Optional[Dict[str, Any]]:
+    """PP-41 (PG-199) — jurnal pembatalan biaya masuk. Hutang dan PPN-nya cermin jurnal asalnya; persediaan dan barang di makloon turun sebesar nilai
+    roll yang benar-benar turun (`landed_cost_service.lepas_dari_roll`), dan sisanya (roll yang sudah terjual, terolah, atau menyusut) kembali ke beban
+    yang sama dengan porsi terjualnya. Sekali per voucher."""
+    from services.landed_cost_service import EXPENSE_ACCOUNT_KEY, TREATMENT_ACCOUNT_KEY, expensed_to_for
+    vid, label = voucher["id"], voucher.get("voucher_number") or voucher["id"]
+    rev_type = jenis_pembalik("landed_cost")
+    if ada := await db.journal_entries.find_one({"source_type": rev_type, "source_id": vid, "status": {"$ne": "void"}}, {"_id": 0}):
+        return ada
+    asal = await db.journal_entries.find_one({"source_type": "landed_cost", "source_id": vid, "status": {"$ne": "void"}}, {"_id": 0})
+    if not asal:
+        return None
+    hutang = [ln for ln in asal["lines"] if to_cents(ln.get("credit")) > 0]
+    ppn = [ln for ln in asal["lines"] if to_cents(ln.get("debit")) > 0 and str(ln.get("description") or "").startswith("PPN Masukan")]
+    lines = [{"account_code": ln["account_code"], "debit": from_cents(to_cents(ln.get("credit"))), "credit": from_cents(to_cents(ln.get("debit"))),
+              "description": f"Batal: {ln.get('description') or label}"} for ln in [*hutang, *ppn]]
+    sisa = sum(to_cents(x["debit"]) - to_cents(x["credit"]) for x in lines)
+    for golongan, sen in turun.items():
+        if sen > 0:
+            lines.append({"account_key": TREATMENT_ACCOUNT_KEY[golongan], "debit": 0.0, "credit": from_cents(sen), "description": f"Harga pokok roll turun, {label} dibatalkan"})
+            sisa -= sen
+    if sisa:
+        ke = (voucher.get("capitalization") or {}).get("expensed_to") or await expensed_to_for(voucher.get("entity_id") or "")
+        lines.append({"account_key": EXPENSE_ACCOUNT_KEY.get(ke, EXPENSE_ACCOUNT_KEY["hpp"]), "debit": from_cents(max(-sisa, 0)), "credit": from_cents(max(sisa, 0)),
+                      "description": f"Bagian {label} di roll yang sudah keluar"})
+    rev = await _insert_entry(lines=lines, description=f"Pembatalan biaya masuk {label}: {alasan}"[:300], date=date, source_type=rev_type, source_id=vid,
+                              entity_id=voucher.get("entity_id", ""), created_by=oleh, source_label=label)
+    await _tandai_dibalik(asal["id"], rev, alasan, oleh)
+    return rev
 
 
 async def post_sales_return(ret: Dict[str, Any], *, return_net: float, return_ppn: float,

@@ -77,7 +77,8 @@ export function assetActionBlock(a) {
   if (a?.status === "disposing") return "Pelepasan aset ini sedang diproses.";
   // G6-C (AT-2) — aset dalam penyelesaian & aset yang tagihan asalnya batal (sama dengan penolakan server)
   if (a?.status === "in_progress") return "Aset dalam penyelesaian — selesaikan dulu menjadi aset.";
-  if (["cancelled", "cancelling"].includes(a?.status)) return "Aset ini dibatalkan bersama tagihan asalnya.";
+  if (["cancelled", "cancelling"].includes(a?.status)) return a?.funding_source === "tagihan" ? "Aset ini dibatalkan bersama tagihan asalnya."
+    : a.status === "cancelling" ? "Aset ini sedang dibatalkan." : `Aset ini sudah dibatalkan${a.cancel_reason ? `: ${a.cancel_reason}` : ""}.`;
   if (["failed", "pending"].includes(a?.gl_status)) {
     return "Jurnal perolehan belum terbit — ulangi di Keuangan › Posting Gagal.";
   }

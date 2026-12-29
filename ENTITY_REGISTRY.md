@@ -44,7 +44,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Resep Proses (Konversi) | `process_recipes` | `routers/process_recipes.py` | `ProcessRecipeCreate` | `ProcessRecipesView` (Pembelian → Master Pembelian) |
 | Rute Produk (MP-T1) | `product_routes` | `routers/product_routes.py` | — (dict, divalidasi `product_route_service.validate`) | `FamilyRoutesTab` (Master Produk › induk › Rute) |
 | Order Makloon (Subkontrak) | `makloon_orders` | `routers/makloon_orders.py`, `services/makloon_order_service.py` | — | `MakloonOrdersView`, `MakloonOrderCreateModal` (Pembelian → PO → tab Order Makloon) |
-| Order Perbaikan / Celup Ulang | `repair_orders` | `routers/repair_orders.py`, `services/repair_order_service.py`, `services/repair_tagihan_service.py` (P1-A: tagihan mitra; `service_bill_id`, `service_invoice_status`, `gl_status`; tagihannya `vendor_bills.repair_order_id`) | — | `RepairOrdersView`, `RepairOrderDetail`, `RepairBillSection` (Gudang → Operasi Gudang → tab Perbaikan) |
+| Order Perbaikan / Celup Ulang | `repair_orders` | `routers/repair_orders.py`, `services/repair_order_service.py`, `services/repair_tagihan_service.py` (PP-17: `peringatan_mutu` list string, roll hasil yang tidak bisa pindah kode grade; P1-A: tagihan mitra; `service_bill_id`, `service_invoice_status`, `gl_status`; tagihannya `vendor_bills.repair_order_id`) | — | `RepairOrdersView`, `RepairOrderDetail`, `RepairBillSection` (Gudang → Operasi Gudang → tab Perbaikan) |
 | Aturan Hasil Makloon (G5-D) | `makloon_yield_rules` | `routers/makloon_hasil.py`, `services/makloon_hasil_service.py` | `AturanIn` (router) | `MakloonYieldRulesView` (Pembelian → Master Pembelian → Aturan Hasil Makloon) |
 | Daftar Kirim Bahan Makloon (GRG) | `makloon_issue_plans` | `routers/makloon_daftar_kirim.py`, `services/makloon_daftar_kirim.py`, `services/makloon_cek_muat.py`, `services/handheld_makloon.py` | model di router (`DaftarKirimIn`, `AlasanIn`, `SetujuiIn`, `KirimDaftarIn`) | `MkoDaftarKirimSlot`/`Panel`/`Modal` (kartu langkah Order Makloon); C5 jenis tugas `outbound_makloon` |
 | Document Template | `document_templates` | `routers/documents.py` | `TemplatePayload` | `DocumentsView`, `AdminView` (tab Templates) |
@@ -70,7 +70,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Jadwal Tagihan & Saldo Piutang *(CR-T2)* | `payment_plans` (`origin: term` = jadwal tagihan mesin per surat jalan / uang muka / nota debit; `manual` = rencana cicilan), `customer_balances` (saldo turunan per pelanggan × PT) | `services/billing_schedule_service.py` (kait `on_order_confirmed` dari `confirm_core`, `on_shipment_posted` sesudah jurnal surat jalan, `on_order_changed` dari `so_transition` status mati, `on_debit_note`; `open_lines` = satu-satunya pembaca jatuh tempo), `services/customer_balance_service.py` (`compute`, `refresh`, `get`, `rebuild_all`, `job_refresh_overdue`), `routers/customer_balances.py` (`GET /customers/{id}/billing-schedule`, `GET /customers/{id}/balance`, `POST /ar/balances/rebuild`), `scripts/build_billing_schedule.py` | — | `ARAgingDetail` (rincian pelanggan: baris jadwal tersimpan) |
 | Proses Terhenti *(G7-T)* | `niat_transaksi` (satu baris per dokumen yang sedang lahir: `jenis`, `doc_id`, `isi` permintaan pertama, `langkah` yang sudah jalan, `kunci` kirim ulang, `gl_status` pending → posted / failed / not_required); perbuatan pada dokumen yang sudah ada menyimpan niatnya di `saga_lock.niat` + `saga_lock.langkah`; potongan roll yang belum lahir di `inventory_rolls.belah_tertunda[]`; langkah titipan pelanggan yang sudah jalan di `customers.titipan_langkah[]` | `services/niat.py` (`mulai`, `catat`, `tutup`, `lanjutkan`, `sapu`), `routers/saga_locks.py` (`POST /saga-locks/{collection}/{doc_id}/resume`), `routers/posting_failures.py` (jenis `niat_transaksi` dan jenis "… Terhenti") | — | `PostingFailuresView`, `SagaLocksPanel` (tombol Lanjutkan) |
 | Barang bawaan ke Transit *(ALUR-KIRIM)* | `warehouse_transfers` ber-`jenis: "bawa_transit"` (`sales_order_id`, `rencana_id`; tidak tampil di Pindah Gudang), niat `bawa_transit` dan `kembali_bawaan`; `wms_tasks.asal_bawaan[]` = gudang asal tugas yang lahir di Transit; `sales_orders.allocations[].bawaan`; `warehouses.jalur_kirim` ("" otomatis, `transit`, `langsung`) dan `gudang_transit_id` | `services/bawa_transit.py`, `services/picking_list.py` (tidak menyimpan), `services/siap_dimuat.py` (tidak menyimpan), `services/jalur_kirim.py`, `routers/alur_kirim.py` | — | Picking list, Bawaan, Siap dimuat |
-| Pindah Gudang *(PINDAH-1)* | niat `buat_pindah` di `niat_transaksi` (`isi.bagian[].{id, kode, pt, items}`), kunci `transfer_return`; `warehouse_transfers.roll_lepas[]` (roll yang keluar dari dokumen saat dikirim beserta sebabnya) | `services/pindah_gudang.py` (`buat`, `lanjutkan_buat`, `batalkan_buat`, `pastikan_berisi`, `isi_berangkat`, `cari_tertahan`), `routers/transfers.py` | — | `TransferManagement`, HP `gudang/Transfer` |
+| Pindah Gudang *(PINDAH-1)* | niat `buat_pindah` di `niat_transaksi` (`isi.bagian[].{id, kode, pt, items}`), niat `lepas_tertahan`, kunci `transfer_return`; `warehouse_transfers.roll_lepas[]` (roll yang keluar dari dokumen saat dikirim beserta sebabnya) | `services/pindah_gudang.py` (`buat`, `lanjutkan_buat`, `batalkan_buat`, `pastikan_berisi`, `isi_berangkat`, `cari_tertahan`, `lepas_tertahan`), `routers/transfers.py` | — | `TransferManagement`, HP `gudang/Transfer` |
 | Rencana Pemenuhan *(28 Des 2026)* | niat `rencana_pemenuhan` di `niat_transaksi`; `internal_requests.rencana_ref`, `purchase_requisitions.rencana_ref` (penanda rencana yang melahirkannya), `sales_orders.fulfillment_decisions[].rencana_id`, `doc_amendments.penanda`, `interco_transactions.kunci_kirim` (kiriman yang melahirkannya) | `services/fulfillment_plan_service.py` (`decide_plan`, `lanjutkan`), `routers/work_desks.py` | — | `FulfillmentDecisionDialog` |
 | Ongkir & Barang Retur di Truk *(G4-B)* | niat `ongkir_retur` dan `jemput_retur` di `niat_transaksi`; `sales_returns.logistics_costs.{tinjau, dibatalkan}` (ongkir retur yang ditolak: periksa / sudah dibatalkan); surat jalan kembali = `shipments.kind: return_back` | `services/ongkir_retur_niat.py`, `services/jemput_niat.py`, `routers/sales_returns_qc2.py` (`POST /sales-returns/{id}/kembalikan`), `routers/logistik_rencana.py` (`POST /logistics/perjalanan/{pid}/jemput/{rid}/kembalikan`) | — | `KembalikanRetur`, `JemputSopir`, `ReturnLogisticsPanel` |
 | Buku Titipan Pelanggan per PT *(G5-A T1, keputusan M1)* | bidang `customers.titipan_per_pt.{PT}` (titipan per PT), `customers.titipan_rev` (versi tulis bersyarat), `customers.deposit_balance` (jumlah semua PT — cermin), `customers.titipan_pemetaan[]` (jejak skrip pemetaan titipan lama); titipan lama = `deposit_balance − Σ titipan_per_pt` dibaca milik PT pemilik data. G5-A R2 — dua ember: `customers.titipan_menunggu.{PT}.{id kwitansi asal}` = `{nominal, sebab, sejak, nomor, sumber}` (titipan dari uang belum pasti), siap = jumlah PT − Σ menunggu efektif; `ar_receipts.titipan_dilepas` (nominal yang dilepas peristiwa kepastian) dan `ar_receipts.titipan_kunci_ulang` (`{diminta, dikunci, kurang}` saat tautan mutasi dilepas) | `services/customer_deposit_service.py` (`saldo_dari`, `per_pt_dari`, `ubah` — satu pintu tulis; dipanggil `ar_receipt_service._adjust_deposit`), `routers/ar_receipts.py` (`GET /ar-receipts/deposit?entity_id`), `backend/scripts/titipan_per_pt.py` (`--cek` bawaan / `--apply --sidik` / `--undo`, H3) | — | `ReceivePaymentModal` (Pakai titipan PT kwitansi), `CustomerPaymentsSection` (titipan per PT) |
@@ -504,7 +504,7 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 >   pemilik (`md_quality`, `qc`, `periksa_acak`, `gudang`, `transfer`), hanya ditulis `roll_hold_service`; `hold` = ringkasannya.
 >   `tahanan.qc.lain[]` (PP-06) = tahanan QC dari SPK lain di roll yang sama. `inspections.lines[].hold_released_by/_at/hold_release_reason` = yang
 >   melepas tahanannya. `purchase_returns.panjang_disesuaikan[]` = roll yang panjangnya berubah sebelum sempat ditahan. `bucket_ref.type = turun_bs` =
->   roll yang sedang diturunkan ke karung.
+>   roll yang sedang diturunkan ke karung; isiannya di `niat_transaksi` jenis `turun_bs`.
 > * Jurnal baru: `subcon_invoice_variance` (per tagihan), `makloon_susut_abnormal` (`<SPK>:<langkah>`),
 >   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman), `subcon_tutup_kiriman` (`<SPK>:<langkah>`, langkah per
 >   kiriman ditutup tanpa hasil tambahan: Dr 1-1300 porsi roll di gudang / Dr 1-1350 porsi roll di mitra / Dr HPP
@@ -2605,10 +2605,12 @@ Key Fields:
                             `…-002[-B]`, induk lama bersumbu grade) ganti grade = PINDAH roll ke varian grade-nya
                             (`grade_variant_service`; lihat `ganti_varian_op`)
   grade_source     enum?    [FASE A · D-23] qc_inspection | quarantine_release | manager_override | migration
+                            [PP-17] + repair_receive | cutting_remnant | return_reversed (`domain_registry.GRADE_CHANGE_SOURCES`)
   grade_updated_at string?  [FASE A] waktu perubahan grade terakhir
   grade_history    list     [FASE A · PS-09] [{grade_before, grade_after, rank_before, rank_after,
                             direction, source, source_label, reason, changed_by, changed_by_id,
-                            changed_by_role, changed_at}] — WAJIB terisi setiap perubahan grade
+                            changed_by_role, changed_at}] — WAJIB terisi setiap perubahan grade;
+                            PP-17: kolom dan riwayatnya hanya dari `grade_service.tulisan` / `set_roll_grade`
   stage            enum?    [FASE A · PS-01] snapshot stage produk saat roll dibuat
   fabric_type      enum?    [FASE A · PS-02] snapshot woven|knit dari master produk
   qc_grade         string   P0-4 — grade hasil keputusan QC (saat accept; = grade)
@@ -4470,7 +4472,7 @@ Router:      routers/cycle_count.py
 Component:   CycleCount.jsx
 Status Lifecycle:  [FIX-10 — tabel transisi `services/cycle_count_state.py`, CAS + `status_history[]` SSOT]
   opname (item / mode roll): open → submitted → approved | approved_with_exceptions | rejected;
-                             submitted|rejected → open (buka kembali); mode roll: open → approved[_with_exceptions]
+                             submitted|rejected → open (buka kembali); mode roll: open → approved[_with_exceptions]; open → rejected (batal, PP-18)
   pendaftaran awal (mode=registration): draft → running → pending_approval → approved[_with_exceptions];
                              running → draft (kalah balapan mulai); pending_approval → running; draft|running|pending → rejected
   (status lama "in_progress" di dokumen ini tidak pernah ditulis kode)
@@ -4479,6 +4481,10 @@ Key Fields:
   id, session_number, warehouse_id, status, status_history[],
   items: [{id, product_id, expected_qty, actual_qty, variance, status}],
   submitted_by, approved_by, created_at
+
+PP-18 (29 Des 2026) — `items` hanya di sesi lama (opname per barang ditutup, A03); yang dilanjutkan per roll memindahkannya ke `items_lama`. `dibatalkan` bool: `rejected`
+  oleh penghitungnya sebelum dikirim. `roll_count.di_bengkel` int. Pindaian: `riwayat[]` (hitungan sebelumnya: bin_id, measured_qty, tag, by, at), `live_repair`,
+  `bin_id` "" = di luar rak, `adjustment.status` + `dilewati` (keluar sesudah dihitung), `adjustment.tanggal` = tanggal buku selisihnya (hari dihitung, C17).
 
 PP-05 (28 Des 2026) — opname per roll yang rollnya lebih dari 1.000: isinya di koleksi `cycle_count_lines`, satu dokumen per roll
   (`session_id`, `potret`, `jenis` = harap | pindai | dicari | ops, `kunci`, `urut`, `isi`); kepala sesinya menyimpan `roll_count.potret`, `n_harap`, `pt`.

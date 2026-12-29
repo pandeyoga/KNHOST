@@ -271,6 +271,7 @@ function App() {
       saringPt={saringPt}
       gudangIds={gudangIds}
       pickEntity={onSelectEntity}
+      pilihGudang={loc.setChoice}
     >
     <div className={`app-shell layout-grid ${sidebarCollapsed ? "sidebar-hidden" : ""}${hp.hp ? " app-hp" : ""}`}>
       <a className="skip-link" href="#main-content">Langsung ke isi</a>

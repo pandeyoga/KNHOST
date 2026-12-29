@@ -806,7 +806,7 @@ async def on_return_task_executed(transfer: Dict[str, Any], actor: str) -> Dict[
         {"acquired.ref_id": transfer["id"],
          "owner_entity_id": transfer.get("dest_entity_id")},
         {"_id": 0, "id": 1, "product_id": 1, "unit_cost": 1, "base_unit_cost": 1,
-         "length_remaining": 1, "cost_basis": 1, "roll_no": 1,
+         "length_remaining": 1, "cost_basis": 1, "roll_no": 1, "grade": 1, "bs_nilai": 1,
          "owner_entity_id": 1}).to_list(10000)
 
     revalued = 0
@@ -849,7 +849,7 @@ async def on_return_task_executed(transfer: Dict[str, Any], actor: str) -> Dict[
                 "chain": chain,
             },
             "updated_at": now_iso(),
-        }})
+        }, **({"$unset": {"bs_nilai": ""}} if r.get("bs_nilai") else {})})      # PP-17 — tanda turun nilai milik pemilik sebelumnya, dinilai lagi di bawah
         # T7 DIBAYAR (2026-06c): jejak nilai ditulis SESUDAH pembaruan roll berhasil.
         # Dulu urutannya terbalik: bila pembaruan gagal, jejaknya sudah mengaku ada
         # perubahan yang tak pernah terjadi — alat bukti yang berbohong.
@@ -863,6 +863,13 @@ async def on_return_task_executed(transfer: Dict[str, Any], actor: str) -> Dict[
     carry_out = round(carry_out, 2)
 
     gl = await _post_goods_gl(rp, actor, cost_back, carry_out)
+    # PP-17 (PG-824) — kain BS yang kembali tetap BS: nilainya turun lagi di pembukuan PT penerimanya, dengan jurnalnya sendiri. Dulu bernilai penuh
+    # lagi dan bertanda sudah turun, jadi tidak ada layar yang menampilkannya untuk diturunkan.
+    from services import bs_nilai
+    bs = [r["id"] for r in rolls if bs_nilai.adalah_bs(r.get("grade"))]
+    if bs:
+        await bs_nilai.turunkan_nilai(bs, sumber="retur", ref={"type": "interco_return", "id": rp, "number": returner.get("number", "")},
+                                      actor={"name": actor}, alasan=f"Kain BS kembali lewat retur antar-PT {returner.get('number', '')}", ketat=False, cek_akses=False)
     ts = now_iso()
     # Nilai barang yang berpindah DICATAT di dokumen (termasuk bila nol) supaya
     # "tidak ada jurnal" bisa dibedakan dari "lupa menjurnal" — invarian INV-IC-08

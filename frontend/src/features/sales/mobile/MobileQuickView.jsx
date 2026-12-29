@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useEscapeClose } from "../../../utils/escapeLayers";
 import { useZLapis } from "../../../utils/lapisan";
+import JendelaPortal from "../../../components/JendelaPortal";
 import { Minus, Plus, X } from "lucide-react";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { convFactor } from "../../../utils/uom";
@@ -76,6 +77,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const chooseSampleKind = (k) => { setSampleKind(k); if (selected) setQty(sampleLimit(selected, k).max_qty); };
   const isSample = kind === "sample";
   const dariDatang = !blocked && !isSample && bisaPesanDatang(stok, (Number(qty) || 0) * factor);   // G5-B — lihat ProductQuickView
+  const pilihRoll = Number(stok.sales?.pilih_roll?.rolls) > 0;   // PP-17 — lihat ProductQuickView
   const adaDiPt = avail > 0 && (!stok.sales || stok.sales.tersedia.qty > 0);
   const qtyDasar = Math.round((Number(qty) || 0) * factor * 100) / 100;
   const masuk = (jumlah, satuan, ...isi) => onAdd(selected, jumlah, satuan, ...(versi ? [{ ...isi[0], versi_dipilih: true }] : isi));
@@ -84,6 +86,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const chooseKind = (k) => { setKind(k); setMode("qty"); if (k === "sample" && selected) { setQty(sampleLimit(selected, sampleKind).max_qty); setUnit(selected.base_unit || "meter"); } else setQty(1); };
 
   return (
+    <JendelaPortal>
     <div className="m-sheet-wrap" style={{ zIndex: z }} data-testid="mobile-quickview">
       <div className="m-sheet-backdrop" onClick={onClose} />
       <div className="m-sheet">
@@ -141,7 +144,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               <p className="field-label">Cara beli</p>
               <FilterChips className="chips-isian" ariaLabel="Cara beli" value={mode} onChange={setMode} options={[
                 { key: "qty", label: `Per ${baseUnit}`, testId: "mobile-quickview-mode-qty" },
-                { key: "roll", label: "Per roll", testId: "mobile-quickview-mode-roll", disabled: rollCount <= 0 || blocked },
+                { key: "roll", label: "Per roll", testId: "mobile-quickview-mode-roll", disabled: (rollCount <= 0 && !pilihRoll) || blocked },
               ]} />
             </div>
           )}
@@ -185,6 +188,8 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
                 onClick={() => { if (blocked || avail <= 0 || !sampleable) return; masuk(clampSampleQty(selected, qty, sampleKind), baseUnit, { is_sample: true, sample_kind: sampleKind }); onClose(); }}>
                 {avail <= 0 ? "Stok habis" : `Tambah sample (${formatQty(qty)} ${baseUnit})`}
               </Button>
+            ) : avail <= 0 && !dariDatang && !blocked && pilihRoll && allowRollPick ? (
+              <Button jenis="utama" className="w-full" testId="mobile-quickview-pilih-roll" onClick={() => setMode("roll")}>Pilih rollnya</Button>
             ) : (
               <Button jenis="utama" className="w-full" testId="mobile-quickview-add" disabled={(avail <= 0 && !dariDatang) || blocked}
                 onClick={() => {
@@ -222,5 +227,6 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
         }}
       />}
     </div>
+    </JendelaPortal>
   );
 }

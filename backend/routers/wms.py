@@ -87,12 +87,15 @@ async def _perkaya(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     # sebelum pengguna menekan tombol dan kena 409).
     from services import so_cancel_service, syarat_kirim
     held = await so_cancel_service.held_orders(list({t["order_id"] for t in tasks if t.get("order_id")}))
+    from services import permintaan_perubahan_service as pps   # PP-27
+    diubah = await pps.tugas_ditahan(tasks)
     from services.saringan_gudang import SELESAI_KELUAR
     tahan = await syarat_kirim.tanda_kirim(t["order_id"] for t in tasks if t.get("order_id") and t.get("flow_type") == "outbound"   # C5
                                            and t.get("status") not in SELESAI_KELUAR)
     for task in tasks:
         task["tahan_kirim"] = tahan.get(task.get("order_id")) if task.get("flow_type") == "outbound" and task.get("status") not in SELESAI_KELUAR else None
-        task["held_reason"] = so_cancel_service.HELD_LABEL if task.get("order_id") in held else (task["tahan_kirim"] or {}).get("label")
+        task["held_reason"] = so_cancel_service.HELD_LABEL if task.get("order_id") in held else pps.LABEL_DITAHAN if task["id"] in diubah else (task["tahan_kirim"] or {}).get("label")
+        task["tahan_ubah"] = diubah.get(task["id"])
         prod = products.get(task.get("product_id"), {})
         wh = warehouses.get(task.get("warehouse_id"), {})
         task["product_name"] = prod.get("name", "")
@@ -218,6 +221,8 @@ async def advance_task(task_id: str, request: Request, expected_status: Optional
     if task["flow_type"] == "outbound":   # BTP-3 (A2-4) — tahan selama permintaan batal/tutup sisa menunggu
         from services import so_cancel_service
         await so_cancel_service.assert_not_pending(task.get("order_id"))
+        from services import permintaan_perubahan_service as pps   # PP-27
+        await pps.tolak_bila_ditahan(task)
         if next_stage == "staging":   # GQ-1 — area muat hanya untuk barang yang sudah lulus QC permintaan sales
             from services import qc_pesanan
             await qc_pesanan.pastikan_muat(task.get("order_id") or "", task.get("warehouse_id"), task.get("rencana_id") or "", task_id)

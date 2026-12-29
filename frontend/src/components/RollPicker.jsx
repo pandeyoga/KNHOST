@@ -11,6 +11,7 @@ import EmptyState from "./EmptyState";
 import FilterSelect from "./FilterSelect";
 import { daftarKota } from "./KotaSelect";
 import MakloonLockBadge from "./MakloonLockBadge";
+import PilihRoll from "./PilihRoll";
 import RollCheckChips from "./RollCheckChips";
 import { useSites } from "./SiteSelect";
 
@@ -109,6 +110,7 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
           <p className="text-fs-14 tabular-nums text-kn-text-2" data-testid="roll-picker-available">
             {data.total} roll ditawarkan{data.available_total != null ? ` · Tersedia ${formatQty(data.available_total)} ${satuan}` : ""}
           </p>
+          <PilihRoll data={data.pilih_roll} satuan={satuan} className="text-fs-14" testId="roll-picker-pilih-roll" />
         </div>
         {city && !warehouseId && <PilihKota value={kota} onChange={gantiKota} />}
       </div>
@@ -147,7 +149,9 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
                           {on && <Check size={14} />}
                         </span>
                         <span className="min-w-0 flex-1 text-fs-14 text-kn-text-2">
-                          <span className="block break-words font-semibold text-kn-text">{r.roll_no || r.id}</span>
+                          <span className="block break-words font-semibold text-kn-text">{r.roll_no || r.id}
+                            {/* PP-17 — mutunya berbeda dari kode barangnya: disebut sebelum rollnya dipilih */}
+                            {r.beda_mutu && <span data-testid={`roll-grade-${r.id}`} className="ml-1.5 text-kn-warning-text">{r.grade_label || "Mutunya lain dari kodenya"}</span>}</span>
                           <span className="block">
                             Lot {r.lot || "belum ada"}
                             {r.dye_lot && r.dye_lot !== r.lot && <span data-testid={`roll-dye-lot-${r.id}`}> · celup {r.dye_lot}</span>}

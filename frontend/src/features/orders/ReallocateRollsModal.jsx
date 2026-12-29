@@ -154,7 +154,7 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
           <ErrorNotice message={error} testId="so-realloc-error" />
           {plan.shortage > 0.01 && (
             <p className="notice-bar warning">
-              <span>Kurang <b>{formatQty(plan.shortage)}</b> {satuan}. Sisanya menjadi <b>Pending</b> (menunggu barang).</span>
+              <span>Kurang <b>{formatQty(plan.shortage)}</b> {satuan}. Sisanya menjadi <b>Pending</b> (menunggu barang). Bila toko memang mengurangi rollnya, pakai Ubah pesanan supaya jumlah dan nilainya ikut turun.</span>
             </p>
           )}
           {plan.excess > 0.01 && (

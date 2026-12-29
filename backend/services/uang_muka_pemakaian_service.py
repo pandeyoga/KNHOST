@@ -38,7 +38,7 @@ from core_utils import now_iso
 from db import db
 
 COLL = "uang_muka_pemakaian"
-PINTU = ("bayar_tagihan", "faktur_makloon", "kembali", "hangus")
+PINTU = ("bayar_tagihan", "faktur_makloon", "kembali", "hangus", "batal_bayar")   # batal_bayar = PP-41, dipesan hanya selama pembatalannya
 PESAN_BERUBAH = ("Uang muka pemasok ini baru saja dipakai pembayaran lain (atau berubah) sejak dihitung. Muat ulang lalu "
                  "ulangi — tidak ada uang yang bergerak.")
 

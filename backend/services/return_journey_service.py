@@ -186,8 +186,8 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
     wh = await _wh(warehouse_id) if warehouse_id or stage not in QC2_STAGES else {}
     to = await _wh(to_warehouse_id) if stage == "dispatched" else None
     locs = dict(ret.get("roll_locations") or {})
-    nos = {r["id"]: r.get("roll_no") or r["id"] async for r in db.inventory_rolls.find(
-        {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1})}
+    rolls = await db.inventory_rolls.find({"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "grade": 1, "warehouse_id": 1}).to_list(None)
+    nos = {r["id"]: r.get("roll_no") or r["id"] for r in rolls}
     if qc2 and stage in qflow.STAGES_DISKON_DITOLAK:   # RQC-T4 — roll Diskon: barang tetap di pelanggan (409)
         qflow.tolak_roll_diskon(ret, rids, nos)
     if qc2 and stage in ("dispatched", "handover"):   # RQC-T6 — roll di kiriman terbuka hanya berangkat lewat kirimannya
@@ -212,6 +212,13 @@ async def scan(return_id: str, stage: str, codes: List[str], warehouse_id: str, 
             out = await _terima_ulang(ret, ulang, locs, warehouse_id, actor, nos, sekarang)
             out["goods_stage"] = await qflow.refresh_goods_stage(return_id)
             return out
+    if stage in ("received", "dispatched") and not ended:
+        # ATURAN-GUDANG — barangnya baru datang atau baru mau dikirim ke gudang itu. Yang sudah di jalan tetap bisa mendarat, dan yang pulang ke gudang
+        # asalnya tidak ditahan. Gradenya baru dinilai QC retur.
+        from services import placement_rules as pr
+        await pr.tolak_bila_melanggar(to_warehouse_id if stage == "dispatched" else warehouse_id, [
+            {"product_id": r.get("product_id"), "owner_entity_id": ret.get("entity_id"), "gudang_asal": r.get("warehouse_id")} for r in rolls if r["id"] in rids],
+            singgah=pr.RETUR, mutu=False, saran="Terima di gudang lain.")
     rev = int(ret.get("journey_rev") or 0)
     n = sum(1 for e in (ret.get("journey_events") or []) if e.get("stage") == stage) + 1
     now = sekarang or now_iso()

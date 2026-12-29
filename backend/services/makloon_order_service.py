@@ -42,6 +42,7 @@ from services.roll_service import create_inbound_roll
 from services.process_recipe_service import compute_forecast
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import master_registry as mreg   # FASE T — satu pembaca master tahapan
+from services import placement_rules as _pr
 from services import makloon_po_bahan as mpb      # PO bahan "Beli + Proses": diperiksa dulu, dibuat sesudah ordernya tersimpan
 from services import makloon_persetujuan as mpj   # G1-H — batas persetujuan order, saat lahir dan sesudahnya
 from services import isi_tagihan as _isi_t      # PP-12 — tagihan jasa lahir lewat pintu yang sama dengan tagihan pemasok lain
@@ -905,6 +906,9 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     # G2-E (MK-3) — rantai artikel: SEMUA pembuat SPK (termasuk dari PR & Pesanan Khusus), sebelum efek samping (PO bahan).
     chain_check = await _periksa_rantai(steps, payload, final_output_pid=final_output_pid, entity_id=entity_id,
                                         actor_name=actor_name, can_deviate=can_deviate, warnings=order_warnings)
+    for gudang, barang in ((from_wh if mode == "buy_process" else "", material_pid), (target_wh, final_output_pid)):   # ATURAN-GUDANG — peringatan dini
+        if sebab := await _pr.sebab_ditolak(gudang, [{"product_id": barang, "owner_entity_id": entity_id}], singgah=_pr.DATANG, mutu=False):
+            order_warnings.append(sebab)
     persetujuan = await penilai({
         "entity_id": entity_id, "material_product_id": material_pid, "material_label": mat_snap["sku"] or mat_snap["name"],
         "material_qty": material_qty, "steps": steps,
@@ -1434,6 +1438,14 @@ def _panjang_bs_langkah(rolls_in: List[Dict[str, Any]], kir: List[Dict[str, Any]
     return round(sum(round(float(r.get("length") or 0), 2) for r in baris if adalah_bs(r.get("grade"))), 2)
 
 
+async def periksa_grade_hasil(rolls_in: List[Dict[str, Any]]) -> None:
+    """PP-17 — grade yang dihitung petugas disimpan di rollnya, jadi yang tidak dikenal ditolak sebelum apa pun ditulis (dulu diam-diam menjadi A)."""
+    import domain_registry as dr
+    asing = sorted({str(r["grade"]) for r in rolls_in if r.get("grade") and dr.normalize_grade(r["grade"])["value"] is None})
+    if asing:
+        raise HTTPException(status_code=400, detail=f"Grade {', '.join(asing)} tidak dikenal. Pilih salah satu: {', '.join(dr.active_grade_values())}.")
+
+
 def _refresh_forecast(order: Dict[str, Any]) -> None:
     """G1-D MK-0 (N10-01) — `forecast` SPK dari langkah saat ini (dulu hanya ditulis saat SPK dibuat, padahal dibaca
     daftar Order Makloon, rincian, buku bahan makloon, Pesanan Khusus). `based_on_step` = langkah diterima terakhir
@@ -1870,6 +1882,12 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     for r in rolls_in:
         if not (r.get("lot") or "").strip():
             raise HTTPException(status_code=400, detail="Setiap roll output wajib punya nomor LOT (manual)")
+    await periksa_grade_hasil(rolls_in)
+    if not _lanjut and not data.get("grn_id") and not data.get("forwarded_to_seq") and data.get("rolls"):
+        # ATURAN-GUDANG — sebelum bahan di mitra berkurang. Lewat Kedatangan sudah dinilai saat mulai dihitung; kain yang diteruskan ke mitra lain tidak
+        # singgah di gudang.
+        await _pr.tolak_bila_melanggar(final_wh, [{"product_id": out_pid, "owner_entity_id": order.get("entity_id")}], singgah=_pr.DATANG, mutu=False,
+                                       saran="Pilih gudang lain di isian terima hasil.")
 
     entity_id = order["entity_id"]
     out_wh = final_wh
@@ -2115,7 +2133,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             parent_lot_ids=_input_lot_ids,
             dye_lot=(r.get("dye_lot") or "").strip(), roll_id=_rid,
             status=rq["roll_status"], lot_status=rq["lot_status"],
-            grade_paksa=_bsn.adalah_bs(r.get("grade")))   # BSK — grade BS baris terima dihormati (R14)
+            grade_paksa=bool(r.get("grade")))   # BSK R14, PP-17 (PG-1023) — grade yang dihitung petugas, apa pun gradenya
         if _bagi["bs_nol"][_i]:   # BSK — lahir bernilai 0 dengan sengaja (spec §6.2)
             await _bsn.tandai_nol_makloon(roll["id"], mko_id, seq)
         await mqc.mark_roll(roll, rq, mko_id, seq)

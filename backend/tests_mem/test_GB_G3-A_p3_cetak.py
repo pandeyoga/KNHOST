@@ -7,9 +7,9 @@ from importlib import import_module
 import pytest
 
 p2 = import_module("test_GB_G3-A_p2_opname")
-op, barang = p2.op, p2.barang
+op, barang, persetujuan_lama = p2.op, p2.barang, p2.persetujuan_lama
 KSC, KANDA, CST, PTS = p2.KSC, p2.KANDA, p2.CST, p2.PTS
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("persetujuan_lama")]
 FISIK = {KSC: 41, KANDA: 42, CST: 43}   # angka fisik per PT = penanda baris di kertasnya
 
 

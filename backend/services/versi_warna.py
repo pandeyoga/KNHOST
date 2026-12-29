@@ -944,7 +944,7 @@ async def keadaan(order: Dict[str, Any]) -> Dict[str, Any]:
     for g in tercampur(order, prods).values():
         tahan, cabut = _tertahan(order, g)
         if tahan and order.get("status") in ACTIVE:
-            halangan = halangan or await pps.hambatan(order)
+            halangan = await pps.halangan_ganti(order, tahan)   # PP-27 — hanya bila versi yang dilepas sendiri sudah diambil
             lepas, sisa = ([sebutan(n) for n in sorted({g.nomor(p) for p in g.barang if (p in tahan) == ditahan})] for ditahan in (True, False))
             langkah = "" if not cabut or not sisa else f" {_sesudah_disiapkan(_dan(sisa))}" if halangan else " Tekan Satukan versi supaya sisanya menunggu " + _dan(sisa) + "."
             out["held"].append({"product_ids": sorted(g.barang), "product_name": g.nama, "versi": sorted(g.versi), "approval_id": (cabut or {}).get("id", ""),
@@ -955,7 +955,7 @@ async def keadaan(order: Dict[str, Any]) -> Dict[str, Any]:
     if tunggu:
         ctx = await ap.dari_pesanan(order)
         kel = await kelompok_jual([p for p in prods if p["id"] in {i["product_id"] for i in tunggu}], order.get("customer_id") or "", True)
-        halangan = halangan or await pps.hambatan(order)
+        halangan = await pps.hambatan(order)
         for i in tunggu:
             g = next((g for g in kel.values() if i["product_id"] in g.barang), None)
             kurang = _kurang(order, i["product_id"])
@@ -1114,7 +1114,7 @@ async def _satukan(order: Dict[str, Any], g: Kelompok, a: Dict[str, Any], actor:
     tetap = a["dicabut"]["pertahankan"]
     n, lepas = g.nomor(tetap), [i for i in order["items"] if i["product_id"] in g.barang and g.nomor(i["product_id"]) != g.nomor(tetap)]
     versi_lepas = _dan([sebutan(x) for x in sorted({g.nomor(i["product_id"]) for i in lepas})])
-    halangan = await pps.hambatan(order)
+    halangan = await pps.halangan_ganti(order, [i["product_id"] for i in lepas])
     if halangan:
         return {"status": "tertahan", "message": f"Persetujuan dicabut. Barangnya sudah disiapkan gudang, jadi {versi_lepas} ditahan dan tidak bisa berangkat. "
                                                  f"{_sesudah_disiapkan(sebutan(n))}"}

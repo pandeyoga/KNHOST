@@ -211,6 +211,8 @@ async def ubah(order_id: str, masukan: List[Dict[str, Any]], versi: int, actor: 
     """Ganti seluruh daftar kiriman pesanan (sales). → pesanan sesudahnya."""
     async with kunci_pesanan(order_id, "mengubah rencana kirim"):
         order = await _baca(order_id)
+        from services import so_cancel_service   # PP-27 (PG-034)
+        await so_cancel_service.assert_not_pending(order_id)
         if int(order.get("rencana_versi") or 0) != int(versi or 0):
             raise _bentrok("Rencana kirim pesanan ini baru saja diubah orang lain. Muat ulang lalu coba lagi.")
         if order.get("order_type") == "sample" and len(masukan) > 1:

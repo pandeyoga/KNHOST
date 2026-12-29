@@ -20,6 +20,9 @@ import { todayWib } from "../../utils/formatters";
  *  · `mode="reimburse"` — **Bayar Reimburse**: kas KELUAR melunasi kelebihan pengeluaran karyawan
  *                          (`POST /cash-advance-settlements/{id}/pay-reimburse`, izin `cash_settlement.pay`).
  *
+ *  · `mode="utuh"`      — PP-41: uang muka yang tidak jadi dipakai kembali seluruhnya, tanpa LPJ
+ *                          (`POST /cash-advances/{id}/kembali-utuh`, izin `cash_advance.disburse`); `stl` = PD-nya.
+ *
  * Isian: Jenis kas · Rekening (`CashAccountField`, rekening tunggal PT terisi otomatis) · Tanggal. Simpan meminta
  * konfirmasi yang menyebut nominal, karyawan, rekening, dan PT (`02` N5); kirim ber-Idempotency-Key (N4). Dipakai
  * rincian LPJ (`SettlementDetail`; di panel Kas Kecil sejak MN-T2 — daftar Hutang Reimburse lama dihapus).
@@ -34,6 +37,11 @@ const MODE = {
     path: "return-remainder", icon: Undo2, intent: "stlk", testId: "stl-return-modal", confirmTestId: "stl-return-confirm",
     title: (s) => `Terima Pengembalian Sisa ${s.number}`, submit: "Terima Pengembalian", cashType: "kas_kecil",
     subtitle: (s) => `Sisa uang muka ${rupiahText(s.amount)} dari ${s.employee} masuk ke kas; uang muka LPJ ini menjadi nol.`,
+  },
+  utuh: {
+    dasar: "cash-advances", path: "kembali-utuh", icon: Undo2, intent: "cakb", testId: "ca-kembali-modal", confirmTestId: "ca-kembali-confirm",
+    title: (s) => `Terima uang kembali utuh ${s.number}`, submit: "Terima uangnya", cashType: "kas_kecil",
+    subtitle: (s) => `${rupiahText(s.amount)} dari ${s.employee} masuk ke kas. Uang mukanya selesai tanpa LPJ.`,
   },
   reimburse: {
     path: "pay-reimburse", icon: HandCoins, intent: "stlp", testId: "stl-reimburse-modal",
@@ -60,10 +68,10 @@ export default function SettlementCashModal({ mode, stl, entities = [], onClose,
     setErr("");
     const rekening = account ? cashAccountLabel(account) : "rekening terpilih";
     const pt = entityFullById(entities, stl.entity_id);
-    const ok = mode === "return"
+    const ok = mode !== "reimburse"
       ? await confirmMoney({
         title: `Terima ${rupiahText(stl.amount)} dari ${karyawan} ke ${rekening} · ${pt}?`,
-        effect: "Kas masuk ke rekening ini dan uang muka karyawan pada LPJ ini menjadi nol.",
+        effect: mode === "utuh" ? "Kas masuk ke rekening ini, dan uang muka ini selesai tanpa LPJ." : "Kas masuk ke rekening ini dan uang muka karyawan pada LPJ ini menjadi nol.",
         amount: stl.amount, entityId: stl.entity_id, entities, confirmLabel: m.submit, testId: m.confirmTestId,
       })
       : await confirmMoney({
@@ -76,10 +84,10 @@ export default function SettlementCashModal({ mode, stl, entities = [], onClose,
     setBusy(true);
     try {
       const res = await intent.send({ id: stl.id, aksi: m.path, ...body },
-        (k) => moneyPost(`${API}/cash-advance-settlements/${stl.id}/${m.path}`, body, k));
+        (k) => moneyPost(`${API}/${m.dasar || "cash-advance-settlements"}/${stl.id}/${m.path}`, body, k));
       onDone?.(res.data);
     } catch (e) {
-      setErr(apiErrorText(e, mode === "return" ? "Pengembalian sisa gagal dicatat." : "Pembayaran reimburse gagal."));
+      setErr(apiErrorText(e, mode !== "reimburse" ? "Pengembaliannya gagal dicatat." : "Pembayaran reimburse gagal."));
     } finally { setBusy(false); }
   }
 

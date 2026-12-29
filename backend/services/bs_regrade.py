@@ -153,11 +153,13 @@ async def _periksa_kunci_karung(kunci: str, eid: str, ids: List[str], rolls: Dic
 @hak_roll.fakta_sekali()   # G5-B — banyak roll, janjinya dihitung ulang sekali
 async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor: Dict[str, Any], kunci: str,
                          karung: Optional[List[Dict[str, Any]]] = None, warehouse_id: str = "",
-                         hari_ini: Optional[str] = None) -> Dict[str, Any]:
+                         hari_ini: Optional[str] = None, niat_: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Turunkan roll ke BS (lihat docstring modul). `hasil` ∈ roll | karung; `karung=[{"berat_kg", "product_id"}]`
     untuk hasil karung (gudang karung = `warehouse_id`, kosong = gudang roll pertama). → `{rolls, karung, penurunan}`.
-    `hari_ini` None = `tanggal_buku()`."""
-    from services import warehouse_scope_service as whscope
+    `hari_ini` None = `tanggal_buku()`.
+    PP-06 — isiannya disimpan sebagai niat (`niat_transaksi`) sebelum roll pertama disentuh: server yang mati di tengah diteruskan penyapu sampai
+    karungnya jadi (`lanjutkan`), jadi tidak ada roll yang nilainya sudah turun tetapi masih dijual."""
+    from services import niat as _niat, warehouse_scope_service as whscope
     if hasil not in HASIL:
         raise _galat(400, "HASIL_TIDAK_DIKENAL")
     alasan, kunci = _wajib(alasan, kunci)
@@ -191,6 +193,55 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
     await bs_nilai.periksa_jurnal([rolls[r] for r in ids if r not in selesai], sumber=sumber, ref_id=kunci, pct=pct,
                                   hari_ini=tanggal)
     ref = {"type": REF_TYPE, "id": kunci, "number": ""}
+    n = niat_ or await _niat_baru(kunci, eid, _nomor(rolls[ids[0]]), actor, {
+        "roll_ids": ids, "hasil": hasil, "alasan": alasan, "karung": karung, "warehouse_id": warehouse_id, "hari_ini": tanggal})
+    try:
+        out = await _jalankan(ids, rolls, selesai, hasil, alasan, actor, kunci, karung, wid, eid, tanggal, sumber, pct, ref)
+    except Exception as exc:
+        if n and niat_ is None:      # belum ada yang berubah = tidak ada yang perlu diteruskan
+            if await _belum_berubah(ids, hasil, kunci):
+                await _niat.tutup(n, batal=True)
+            else:
+                await _niat.belum_jadi(n, exc)
+        raise
+    if n:
+        await _niat.tutup(n)
+    return out
+
+
+JENIS = "turun_bs"
+
+
+async def _niat_baru(kunci: str, eid: str, nomor: str, actor: Dict[str, Any], isi: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Niat permintaan ini. Kiriman yang sama: yang terhenti diambil alih, yang masih berjalan tidak dibuatkan niat kedua (None)."""
+    from services import niat as _niat
+    lama = await db[_niat.COLL].find_one({"jenis": JENIS, "doc_id": kunci, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "id": 1})
+    if not lama:
+        return await _niat.mulai(JENIS, kunci, entity_id=eid, number=nomor, isi=isi, actor=actor or {}, kunci=kunci)
+    try:
+        return await _niat.ambil(lama["id"], paksa=True)
+    except HTTPException:
+        return None
+
+
+async def lanjutkan(n: Dict[str, Any], _aktor: Dict[str, Any]) -> None:
+    """`niat.PELANJUT_NIAT`: teruskan penurunan yang terhenti dengan isian dan pelaku semula; langkah yang sudah jalan dikenali dari kuncinya."""
+    from services import niat as _niat
+    pelaku = await db.users.find_one({"id": (n.get("actor") or {}).get("id") or "-"}, {"_id": 0}) or n.get("actor") or {}
+    await turunkan_ke_bs(**n["isi"], actor=pelaku, kunci=n["doc_id"], niat_=n)
+
+
+async def _belum_berubah(ids: List[str], hasil: str, kunci: str) -> bool:
+    """Belum ada roll yang grade, nilai, atau isinya berubah oleh permintaan ini."""
+    dids = [bs_nilai.id_penurunan(r, "kiloan" if hasil == "karung" else "regrade", kunci) for r in ids]
+    return not await db[bs_nilai.COLL].count_documents({"id": {"$in": dids}}) and not await db.inventory_rolls.count_documents(
+        {"id": {"$in": ids}, "$or": [{"bs_jadi_karung": kunci}, {"grade_history.bs_regrade_kunci": kunci}]})
+
+
+async def _jalankan(ids: List[str], rolls: Dict[str, Dict[str, Any]], selesai: set, hasil: str, alasan: str, actor: Dict[str, Any], kunci: str,
+                    karung: Optional[List[Dict[str, Any]]], wid: str, eid: str, tanggal: str, sumber: str, pct: Optional[float],
+                    ref: Dict[str, Any]) -> Dict[str, Any]:
+    """Langkah-langkah `turunkan_ke_bs` sesudah semuanya diperiksa. Aman diulang dengan `kunci` yang sama."""
     if hasil == "roll":
         from services import grade_service
         for rid in ids:
@@ -210,8 +261,9 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
                                           hari_ini=tanggal)
         for rid in sisa:
             await _konsumsi(pegang[rid], kunci, alasan, nama)
-    except Exception:
-        await lepas_pegangan({"id": {"$in": sisa}, "bucket_ref.id": kunci}, "Turun ke BS tidak jadi", nama)
+    except Exception:      # yang nilainya sudah diturunkan tetap dipegang: tidak dijual seharga nol, diteruskan lewat niatnya
+        turun = await db[bs_nilai.COLL].distinct("roll_id", {"id": {"$in": [bs_nilai.id_penurunan(r, sumber, kunci) for r in sisa]}})
+        await lepas_pegangan({"id": {"$in": [r for r in sisa if r not in turun]}, "bucket_ref.id": kunci}, "Turun ke BS tidak jadi", nama)
         raise
     await hak_roll.sesudah_fakta([rolls[r] for r in sisa if rolls[r].get("status") == "available"])
     # GRG-BSK-FIX (review akhir, M1) — roll yang jadi karung tidak boleh meninggalkan tag RFID aktif (label ikut ke
@@ -268,12 +320,6 @@ async def lepas_pegangan(saring: Dict[str, Any], sebab: str, nama: str = "Sistem
     if rolls:
         await hak_roll.sesudah_fakta(rolls)
     return n
-
-
-async def sapu(basi: str) -> int:
-    """Penyapu berkala (`niat.sapu`): server mati selagi rollnya diturunkan. Isian karungnya tidak tersimpan, jadi rollnya kembali tersedia dan
-    pekerjaannya diulang orangnya. → jumlah roll yang kembali."""
-    return await lepas_pegangan({"updated_at": {"$lt": basi}}, "Turun ke BS terhenti di tengah jalan, rollnya kembali tersedia")
 
 
 async def _konsumsi(roll: Dict[str, Any], kunci: str, alasan: str, nama: str) -> None:

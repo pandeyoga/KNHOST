@@ -271,7 +271,7 @@ async def test_roll_tercadang_ditolak_tanpa_tulisan(klien, kepala_admin, db, mas
         roll = await _roll(db, a["id"], **isian)
         r = await _override(klien, kepala_admin, roll, "B")
         assert r.status_code == 409 and r.json()["detail"]["code"] == "GRADE_ROLL_DIPEGANG", r.text
-        assert "lepaskan cadangan dulu" in r.json()["detail"]["message"]
+        assert "Lepas dari pesanan itu dulu" in r.json()["detail"]["message"]      # PP-17 — kalimat yang sama di semua pintu
         rr = await _r(db, roll["id"])
         assert (rr["grade"], rr["product_id"]) == ("A", a["id"]) and not rr.get("grade_history")
     assert await db.products.count_documents({"template_id": ind["id"]}) == 1, "varian tidak dibuat"
@@ -389,10 +389,12 @@ async def test_induk_lama_bersumbu_grade(klien, kepala_admin, db, master):
         "changes": {"grade": "A"}, "reason": ALASAN, "expected": {"length_remaining": 55, "lot": "LOT 7", "grade": "B",
                                                                   "bin_id": rr.get("bin_id")}})
     assert r.status_code == 200 and r.json()["varian"] is None, r.text
-    # tinjauan butir 1 — roll DICADANGKAN (dan berstatus di luar gudang) tanpa varian target: tidak ditolak, tetap di
-    # variannya (syarat cadangan hanya untuk roll yang benar-benar pindah)
-    for isian in ({"status": "reserved", "reserved_ref": {"type": "sales_order", "id": "so_k7_lama"}},
-                  {"status": "wip"}):
+    # PP-17 (PG-336) — roll yang DICADANGKAN ditolak juga tanpa varian target: pesanannya memesan mutu semula
+    r3 = await _roll(db, vs["KNK7LAMA-BIRU-A"]["id"], status="reserved", reserved_ref={"type": "sales_order", "id": "so_k7_lama"})
+    r = await _override(klien, kepala_admin, r3, "B")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "GRADE_ROLL_DIPEGANG" and (await _r(db, r3["id"]))["grade"] == "A", r.text
+    # tinjauan butir 1 — berstatus di luar gudang tanpa varian target: tidak ditolak, tetap di variannya
+    for isian in ({"status": "wip"},):
         r3 = await _roll(db, vs["KNK7LAMA-BIRU-A"]["id"], **isian)
         r = await _override(klien, kepala_admin, r3, "B")
         assert r.status_code == 200 and r.json()["varian"] is None, (isian, r.text)

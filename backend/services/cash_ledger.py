@@ -33,6 +33,9 @@ CASH_TYPE_LABEL = {"kas_kecil": "Kas Kecil", "kas_besar": "Bank", "kas_kasir": "
 REF_LABEL = {
     "manual": "transaksi manual", "ar_receipt": "kwitansi", "ar_refund": "pengembalian dana pelanggan",
     "finance_case": "kasus keuangan", "marketing_cost": "biaya kampanye", "cash_advance": "pencairan uang muka",
+    "cash_advance_return": "sisa uang muka", "cash_advance_full_return": "uang muka yang kembali utuh", "cash_count_repay": "pelunasan kurang kas",
+    "interco_settlement": "pelunasan antar-PT", "interco_incentive_charge_settlement": "tagihan insentif antar-PT", "mkt_campaign_cost": "biaya kampanye",
+    "return_logistics": "ongkir retur", "return_manifest": "ongkir kiriman retur",
     "reimburse_payable": "bayar reimburse", "bank_statement_line": "mutasi bank", "vendor_bill": "faktur pemasok",
     "ap_advance": "uang muka pemasok", "contra_bon": "kontrabon", "landed_cost": "landed cost",
     "sales_return": "retur jual", "purchase_return": "retur beli", "payroll_run": "pembayaran gaji",

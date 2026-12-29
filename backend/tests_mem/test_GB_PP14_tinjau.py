@@ -47,6 +47,18 @@ async def test_rekening_pemasok_tanda_yang_masih_baru_tetap(rek_pemasok):
     assert t and t["dulu"] == "BCA ••••2233", t
 
 
+async def test_beda_spasi_dan_tanda_baca_bukan_penggantian(db, m, rek_pemasok):   # noqa: F811
+    await rek_pemasok("1111222233")
+    assert await rek_pemasok("1111-2222.33") is None and await rek_pemasok("1111 2222 33") is None
+    assert not await db.notifications.find_one({"type": "rekening_diganti", "ref": {"$regex": m["sup"]}})
+    assert (await rek_pemasok("1111222234"))["dulu"] == "BCA ••••2233"
+
+
+async def test_rekening_terakhir_tidak_bisa_diekspor():
+    from services import export_registry as er
+    assert "rekening_terakhir" in er.EXCLUDED
+
+
 async def test_rekening_pemasok_data_lama(db, m, rek_pemasok):   # noqa: F811
     """Data sebelum catatan ini ada: dibaca dari jejak perubahannya."""
     await rek_pemasok("1111222233")
@@ -106,6 +118,32 @@ async def test_mutasi_menyebut_tagihan_terbuka_yang_mirip(db, m, kepala_admin): 
     assert r.status_code == 200, r.text
 
 
+async def test_mutasi_menyebut_pembayaran_yang_sudah_tercatat(db, m, kepala_admin):   # noqa: F811
+    """Tagihannya sudah lunas di aplikasi, kasnya belum dicocokkan: mutasi ini pembayaran itu, bukan tagihan baru."""
+    from services import config_resolver as cr
+    await cr.set_value("tagihan_biaya.aktif", True, scope_type="entity", scope_id=KSC, actor="uji", reason="uji PP-15")
+    ven, h = uid("ven"), kepala_admin
+    await db.suppliers.insert_one({"id": ven, "code": ven.upper(), "name": "PLN Lunas", "entity_id": "all", "vendor_kind": "non_produk", "status": "active", "created_at": hari()})
+    baris = [{"description": "Listrik", "expense_account_code": "6-4100", "amount": 530_000}]
+    b = (await m["k"].post("/api/expense-bills", headers=h, json={"vendor_id": ven, "bill_date": hari(-3), "tax_mode": "non_ppn", "ppn_amount": 0, "lines": baris})).json()
+    await m["k"].post(f"/api/vendor-bills/{b['id']}/submit", headers=h, json={})
+    r = await bayar({**m, "h": h}, b["id"], 530_000)
+    kas = r.json()["payments"][0]["cash_txn_id"]
+
+    async def catat():
+        ln = await mutasi(m, 530_000)
+        return ln, await m["k"].post(f"/api/bank-reconciliation/lines/{ln}/catat", headers={**h, "Idempotency-Key": uid("k")}, json={
+            "jenis": "tagihan_biaya_baru", "note": "", "tagihan": {"vendor_id": ven, "bill_date": hari(), "tax_mode": "non_ppn", "ppn_amount": 0, "lines": baris}})
+    ln, r = await catat()
+    det = r.json()["detail"]
+    assert r.status_code == 409 and det["code"] == "MUNGKIN_PEMBAYARAN", r.text
+    assert [(x["id"], x["kas_id"], x["bisa_dibayar"]) for x in det["mirip"]] == [(b["id"], kas, False)] and "cocokkan" in det["message"], det
+    r = await m["k"].post(f"/api/bank-reconciliation/lines/{ln}/match", headers=h, json={"txn_id": kas})
+    assert r.status_code == 200, r.text
+    _, r = await catat()                                       # kasnya sudah dicocokkan: mutasi ini uang lain
+    assert r.status_code == 200, r.text
+
+
 # ═══ 4. Slip yang masih memakai rekening lama ═══════════════════════════════════════════════════════════════════════
 async def test_daftar_transfer_membedakan_nomor_lama_dan_baru(db, m, kepala_admin):   # noqa: F811
     run = uid("pr")
@@ -143,6 +181,26 @@ async def test_batal_lalu_bayar_lagi_tanpa_menunggu(db, m, atur):   # noqa: F811
     r = await bayar(m, b1, 900_000)                            # b2 sungguh keluar: tetap ditolak, dan tidak disuruh menunggu
     assert r.status_code == 403 and "tunggu" not in r.json()["detail"].lower(), r.text
     assert await _kas(m) == 900_000
+
+
+async def test_ditolak_tidak_mengosongkan_jatah_yang_pernah_sah(db, m, atur):   # noqa: F811
+    """Dokumen yang jatahnya sudah tercatat lalu dinilai lagi dan ditolak: jatah lamanya kembali, bukan hilang."""
+    from fastapi import HTTPException
+
+    from services import uang_keluar as uk
+    await atur(bayar_hutang__batas_nominal=JT, batas_dihitung="pemasok_hari")
+    b = await buat_tagihan(db, m["sup"], 900_000, created_by_id=m["a"]["id"])
+    dok, sah = await db.vendor_bills.find_one({"id": b}), [("vendor_bills", {"id": b})]
+
+    async def nilai(nominal):
+        await uk.periksa("bayar_hutang", dok, m["a"], entity_id=KSC, nominal=nominal, pengaju=[m["a"]["id"]], pihak=m["sup"], kunci="dok-1", rujukan=sah)
+    await nilai(900_000)
+    for _ in range(3):
+        with pytest.raises(HTTPException):
+            await nilai(1_200_000)
+    [butir] = (await db[uk.COLL].find_one({"pihak": m["sup"]}))["butir"].values()
+    assert butir["nominal"] == 900_000
+    assert (await bayar(m, await buat_tagihan(db, m["sup"], 200_000, created_by_id=m["a"]["id"]), 200_000)).status_code == 403
 
 
 async def test_yang_masih_diproses_disebut_dan_berapa_lama(db, m, atur):   # noqa: F811

@@ -1,5 +1,7 @@
 """Titik mati koreksi pesanan (G6-B): menyetujui perubahan, perubahan yang langsung berlaku, dan batal satu barang.
-    koreksi_pesanan.py naik|tukar|disiapkan|terkirim|langsung|baris [k,k,…]
+    koreksi_pesanan.py naik|tukar|disiapkan|terkirim|langsung|baris|sebagian|roll|kirim_sebagian [k,k,…]
+PP-27: `sebagian` = dua kiriman, satu roll kiriman pertama sudah diambil, kiriman kedua dikurangi, linen dihapus, biru ditambah; `roll` = barang per
+roll, satu roll sudah diambil, satu dilepas dan satu ditambah; `kirim_sebagian` = merah sudah dikirim, linen dikurangi.
 Satu per satu: penyapu tiap percobaan ikut meneruskan pekerjaan uji lain di DB yang sama, jadi bacaannya bisa separuh jalan."""
 import sys
 import uuid
@@ -39,14 +41,41 @@ UBAH = {
     "disiapkan": lambda k: {"lines": [{"product_id": k["merah"], "price": 9000}]},
     "langsung": lambda k: {"lines": [{"product_id": k["merah"], "quantity": 96}]}}   # di bawah ambang dampak: tidak menunggu
 UBAH["terkirim"] = UBAH["disiapkan"]
+UBAH["kirim_sebagian"] = lambda k: {"lines": [{"product_id": k["linen"], "quantity": 20}]}
+
+
+def isi_ubah(h):
+    k = h["kain"]
+    if JENIS == "sebagian":
+        return {"lines": [{"product_id": k["merah"], "quantity": 70, "kiriman": {h["kiriman"][1]: 20}}, {"product_id": k["linen"], "remove": True}],
+                "add_items": [{"product_id": k["biru"], "quantity": 60}]}
+    if JENIS == "roll":
+        bebas = [r for r in h["dipegang"] if r != h["diambil"]]
+        lain = mdb.inventory_rolls.find_one({"product_id": k["merah"], "status": "available"})["id"]
+        return {"lines": [{"product_id": k["merah"], "roll_lepas": bebas[:1], "roll_tambah": [lain]}]}
+    return UBAH[JENIS](k)
+
+
+def pindai(oid, produk, semua=False):
+    """Pindai satu roll (atau semuanya) dari tugas pertama barang itu → id rollnya."""
+    so, r = mdb.sales_orders.find_one({"id": oid}), ""
+    t = next(x for x in tugas(oid) if x["product_id"] == produk)
+    for e in next(a for a in so["allocations"] if a["id"] == t["allocation_id"])["rolls"][:None if semua else 1]:
+        r = e["roll_id"]
+        x = post(f"/outbound/tasks/{t['id']}/scan-pick?roll_id={r}", {})
+        assert x[0] == 200, pendek(x[1])
+    return r, t["id"]
 
 
 def siap():
     k = {"merah": barang("Katun Merah", 10000), "linen": barang("Linen Polos", 15000), "biru": barang("Katun Biru", 10000)}
     c = mdb.customers.find_one({"id": "cust_c0209513ccff"})
+    isi = [{"product_id": k["merah"], "quantity": 100, "unit": "meter"}, {"product_id": k["linen"], "quantity": 50, "unit": "meter"}]
+    if JENIS == "roll":
+        rolls = [r["id"] for r in mdb.inventory_rolls.find({"product_id": k["merah"]})][:3]
+        isi = [{"product_id": k["merah"], "quantity": 150, "unit": "meter", "purchase_mode": "roll", "roll_lines": [{"roll_id": x, "take_qty": 50} for x in rolls]}]
     so = wajib(post("/sales-orders", {
-        "customer_id": c["id"], "shipping_address_id": c["addresses"][0]["id"], "entity_id": PT, "payment_term_code": "NET30",
-        "items": [{"product_id": k["merah"], "quantity": 100, "unit": "meter"}, {"product_id": k["linen"], "quantity": 50, "unit": "meter"}],
+        "customer_id": c["id"], "shipping_address_id": c["addresses"][0]["id"], "entity_id": PT, "payment_term_code": "NET30", "items": isi,
         "delivery_date": hari(3)}), "SO")
     oid = so["id"]
     wajib(konfirmasi(oid), "konfirmasi")
@@ -61,6 +90,18 @@ def siap():
         lewati_cek_muat(oid)
         terbit(oid)
     h = {"so": oid, "kain": k}
+    if JENIS == "sebagian":
+        wajib(call("PUT", f"/sales-orders/{oid}/rencana-kirim", {"versi": 0, "alasan": "dua truk", "rencana": [
+            {"cara": "kirim", "address_id": c["addresses"][0]["id"], "tanggal": hari(3 + n), "baris": b} for n, b in enumerate((
+                [{"line_id": k["merah"], "qty": 50}, {"line_id": k["linen"], "qty": 50}], [{"line_id": k["merah"], "qty": 50}]))]}), "dua kiriman")
+        h["kiriman"] = [r["id"] for r in mdb.sales_orders.find_one({"id": oid})["rencana_kirim"]]
+        pindai(oid, k["merah"])
+    if JENIS == "roll":
+        h.update(dipegang=rolls, diambil=pindai(oid, k["merah"])[0])
+    if JENIS == "kirim_sebagian":
+        _r, tid = pindai(oid, k["merah"], semua=True)
+        lewati_cek_muat(oid)
+        wajib(post(f"/outbound/tasks/{tid}/dispatch", {}), "kirim")
     if JENIS == "baris":
         mdb.sales_orders.update_one({"id": oid, "items.product_id": k["linen"]}, {"$set": {"items.$.special_order_item_id": "odi_" + oid}})
         od = {"id": uid("od"), "number": uid("OD"), "status": "in_fulfillment", "entity_id": PT, "customer_id": c["id"], "linked_sales_order_id": oid,
@@ -71,7 +112,7 @@ def siap():
         h["od"] = od["id"]
         OD.append(od["id"])
     elif JENIS != "langsung":
-        a = wajib(post(f"/sales-orders/{oid}/changes", {**UBAH[JENIS](k), "note": "uji titik mati"}), "ajukan")
+        a = wajib(post(f"/sales-orders/{oid}/changes", {**isi_ubah(h), "note": "uji titik mati"}), "ajukan")
         assert a["status"] == "pending_approval", pendek(a)
         h["amd"] = a["id"]
     return h
@@ -99,6 +140,8 @@ def lihat(c):
         "roll": pegang, "saldo": saldo, "tugas": sorted((nama[t["product_id"]], t["quantity"], t["status"]) for t in tugas(oid) if t["status"] != "cancelled"),
         "nota": sorted((n["kind"], n["status"], n["gross_amount"]) for n in mdb.credit_notes.find({"order_id": oid, "status": {"$ne": "void"}})),
         "jadwal": sorted((x["amount"], x.get("status")) for x in plan.get("lines") or []),
+        "kiriman": [(r.get("status") or "", sorted((nama[b["line_id"]], b["qty"]) for b in r["baris"])) for r in so.get("rencana_kirim") or []],
+        "tugas_status": sorted((nama[t["product_id"]], t["status"], t.get("picked_qty") or 0) for t in tugas(oid)),
         "jurnal": sorted((j["source_type"], j["total_debit"]) for j in je)}
 
 

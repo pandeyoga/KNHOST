@@ -86,18 +86,19 @@ function rowFromLine(ln, kode) {
   return {
     cells, kode, asal: ln.defects || [], yards: n2(yd), widthInch, lebarAsal: { inci: widthInch, cm: ln.width_actual ?? null },
     gsm: ln.gsm_actual ?? null, foto: fotoTercatat(ln, "qc"),
-    A: n2(ln.yard_split?.A), A1: n2(ln.yard_split?.A1), B: n2(ln.yard_split?.B),
+    ...Object.fromEntries(Object.entries({ A: 0, A1: 0, B: 0, ...ln.yard_split }).map(([k, v]) => [k, n2(v)])),
     grade: ln.grade_rule?.grade_source === "user" ? (ln.grade_after || "") : "",
     repair: ln.repair_note || "", remark: catatanBaris(ln, "qc"), reject: ln.decision === "tolak", dirty: false,
   };
 }
 
+const KODE_GRADE = /^[A-Z][A-Z0-9-]*$/;      // kunci isian yang berarti "yard per grade"
 /** Seluruh isian satu baris: yang dikirim dan yang tampil di pembanding. Lebar yang tidak diubah tidak ikut dibulatkan lewat inci. */
 const isian = (r) => ({
   // FIX-3a (B3b INP-10) — "120,5" dulu NaN → 0 tersimpan; kini koma desimal diurai.
   defects: cacatLembar(r), inspect_length_yard: r.yards === "" ? null : parseDecimal(r.yards), gsm_actual: r.gsm,
   width_actual: r.widthInch === r.lebarAsal?.inci ? r.lebarAsal.cm : r.widthInch === "" ? null : Math.round(parseDecimal(r.widthInch) * 2.54 * 10) / 10,
-  yard_split: { A: parseDecimal(r.A || 0), A1: parseDecimal(r.A1 || 0), B: parseDecimal(r.B || 0) },
+  yard_split: Object.fromEntries(Object.keys(r).filter((k) => KODE_GRADE.test(k)).map((k) => [k, parseDecimal(r[k] || 0)])),
   repair_note: r.repair.trim(), remark: r.remark.trim(), decision: r.reject ? "tolak" : "terima", grade: r.grade || "", photos: r.foto,
 });
 
@@ -166,17 +167,21 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
     } catch (e) { setErr(apiText(e, "Hasil yang tercatat belum bisa dimuat. Coba lagi.")); } finally { setBusy(false); }
   }
 
+  // PP-17 — kolom yard mengikuti grade yang aktif di Master Grade (BS tidak dibagi per yard), ditambah yang sudah pernah diisi.
+  const yardPer = [...new Set([...(grades.length ? grades.map((g) => g.code) : ["A", "A1", "B"]), ...lines.flatMap((ln) => Object.keys(ln.yard_split || {}).filter((k) => Number(ln.yard_split[k]) > 0))])]
+    .filter((k) => k !== "BS");
+
   function printSheet() {
     const head = Array.from({ length: cols }, (_, i) => `<th>${i * IV}-${(i + 1) * IV}</th>`).join("");
     const body = lines.map((ln) => {
       const r = rows[ln.id] || {}; const p = points(r);
-      return `<tr><td>${aman(ln.roll_no)}</td><td>${aman(tampilAngka(r.yards))}</td><td>${r.widthInch ? `${aman(tampilAngka(r.widthInch))}"` : ""}</td>${Array.from({ length: cols }, (_, i) => `<td>${aman(r.cells?.[i])}${letakPersis(r, i) ? `<br><small>${letakPersis(r, i)}</small>` : ""}</td>`).join("")}<td>${p}${catatanPoin(r) ? `<br><small>${catatanPoin(r)}</small>` : ""}</td><td>${stdrt(p, r.yards, r.widthInch) ?? ""}</td><td>${aman(r.grade)}</td><td>${aman(r.A)}</td><td>${aman(r.A1)}</td><td>${aman(r.B)}</td><td>${aman(r.repair)}</td><td>${aman(r.remark)}</td></tr>`;
+      return `<tr><td>${aman(ln.roll_no)}</td><td>${aman(tampilAngka(r.yards))}</td><td>${r.widthInch ? `${aman(tampilAngka(r.widthInch))}"` : ""}</td>${Array.from({ length: cols }, (_, i) => `<td>${aman(r.cells?.[i])}${letakPersis(r, i) ? `<br><small>${letakPersis(r, i)}</small>` : ""}</td>`).join("")}<td>${p}${catatanPoin(r) ? `<br><small>${catatanPoin(r)}</small>` : ""}</td><td>${stdrt(p, r.yards, r.widthInch) ?? ""}</td><td>${aman(r.grade)}</td>${yardPer.map((k) => `<td>${aman(r[k])}</td>`).join("")}<td>${aman(r.repair)}</td><td>${aman(r.remark)}</td></tr>`;
     }).join("");
     const w = window.open("", "_blank");
     if (!w) return;
     w.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Data Hasil Inspect ${doc.number}</title><style>body{font-family:Arial;font-size:10px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:2px 3px;text-align:center}</style></head><body>
 <h3>DATA HASIL INSPECT · ${doc.number}</h3><p>Periode: ${doc.spk_date || ""} · Supplier: ${aman(doc.supplier_name || "-")} · Artikel: ${aman(lines[0]?.article || "-")}</p>
-<table><thead><tr><th rowspan="2">No roll</th><th rowspan="2">Yds</th><th rowspan="2">Lebar</th><th colspan="${cols}">Posisi cacat (yard)</th><th rowspan="2">Poin</th><th rowspan="2">STDRT</th><th rowspan="2">Grade roll</th><th colspan="2">Grade A</th><th rowspan="2">B yds</th><th rowspan="2">Perbaikan</th><th rowspan="2">Ket.</th></tr><tr>${head}<th>A</th><th>A1</th></tr></thead><tbody>${body}</tbody></table>
+<table><thead><tr><th rowspan="2">No roll</th><th rowspan="2">Yds</th><th rowspan="2">Lebar</th><th colspan="${cols}">Posisi cacat (yard)</th><th rowspan="2">Poin</th><th rowspan="2">STDRT</th><th rowspan="2">Grade roll</th><th colspan="${yardPer.length}">Yard per grade</th><th rowspan="2">Perbaikan</th><th rowspan="2">Ket.</th></tr><tr>${head}${yardPer.map((k) => `<th>${aman(k)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>
 <p>Poin: 1 = s.d. 3" · 2 = 3-6" · 3 = 6-9" · 4 = &gt;9"/lubang · Kode: ${aman(legenda)}</p><script>window.onload=function(){window.print();}</script></body></html>`);
     w.document.close();
   }
@@ -203,12 +208,12 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
               <th colSpan={cols} className={cell}>Letak cacat, yard</th>
               <th rowSpan={2} className={cell}>Poin</th><th rowSpan={2} className={cell}>STDRT</th>
               <th rowSpan={2} className={cell}>Grade roll{gradeAuto ? "" : " *"}</th>
-              <th colSpan={2} className={cell}>Grade A, yard</th><th rowSpan={2} className={cell}>B, yard</th>
+              <th colSpan={yardPer.length} className={cell}>Yard per grade</th>
               <th rowSpan={2} className={cell}>Perbaikan</th><th rowSpan={2} className={cell}>Keterangan</th><th rowSpan={2} className={cell}>Tolak</th>
             </tr>
             <tr>
               {Array.from({ length: cols }, (_, i) => <th key={i} className={cell}>{i * IV}-{(i + 1) * IV}</th>)}
-              <th className={cell}>A</th><th className={cell}>A1</th>
+              {yardPer.map((k) => <th key={k} className={cell}>{k}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -240,8 +245,8 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
                       options={[{ value: "", label: gradeAuto ? "Menurut poin" : "—" }, ...grades.map((g) => ({ value: g.code, label: g.code }))]} />
                     <BelumDiisi belum={belum} ke={minta} di={ln.id} testId="ins-sheet-belum-diisi" />
                   </td>
-                  {["A", "A1", "B"].map((k) => (
-                    <td key={k} className={cell}><input className={inp} readOnly={ro} value={r[k]} onChange={(e) => upd(ln.id, { [k]: e.target.value })} /></td>
+                  {yardPer.map((k) => (
+                    <td key={k} className={cell}><input className={inp} readOnly={ro} value={r[k] ?? ""} onChange={(e) => upd(ln.id, { [k]: e.target.value })} /></td>
                   ))}
                   <td className={cell}><input className={`${inp} min-w-[90px] text-left`} readOnly={ro} value={r.repair} onChange={(e) => upd(ln.id, { repair: e.target.value })} /></td>
                   <td className={cell}><input className={`${inp} min-w-[90px] text-left`} readOnly={ro} value={r.remark} onChange={(e) => upd(ln.id, { remark: e.target.value })} /></td>
@@ -256,7 +261,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
       <div data-testid="ins-sheet-legend" className="mt-2 grid gap-1 text-fs-12 text-kn-text-2">
         <span>Isi tiap kotak dengan kode cacat dan poinnya, misalnya CG2. Poin 1 untuk cacat sampai 3 inci, 2 untuk 3–6, 3 untuk 6–9, 4 untuk lebih dari 9 inci atau lubang.</span>
         <span>Kode cacat: {legenda || "belum ada"}.</span>
-        <span data-testid="ins-sheet-grade-rule">{gradeAuto ? "Grade yang dikosongkan mengikuti total poin." : "Grade roll diisi petugas QC dari total poin."} STDRT = poin × 3600 ÷ (yard × lebar inci). Yard grade A, A1, dan B hanya catatan.</span>
+        <span data-testid="ins-sheet-grade-rule">{gradeAuto ? "Grade yang dikosongkan mengikuti total poin." : "Grade roll diisi petugas QC dari total poin."} STDRT = poin × 3600 ÷ (yard × lebar inci). Yard per grade hanya catatan.</span>
       </div>
     </Bagian>
   );

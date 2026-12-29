@@ -9,14 +9,23 @@ lewat `set_roll_grade()` supaya:
     WAJIB beralasan (D-23),
   * jejak audit tercatat di koleksi `audit_logs`,
   * KODE Task 7 (P-13) — roll yang produknya berkode-grade pindah ke varian grade barunya (`grade_variant_service`).
+PP-17 — penulis yang mengganti STATUS roll di tulisan yang sama (hasil perbaikan, lepas karantina retur, potongan retur) memakai `tulisan` untuk
+kolomnya lalu `tuntaskan` untuk akibatnya; tidak ada tempat lain yang menulis mutu roll yang sudah ada (INV-MUTU-ROLL-01).
 """
 import asyncio
-from typing import Any, Dict, List, Optional
+import logging
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import HTTPException
 
 import domain_registry as dr
 from core_utils import now_iso, safe_doc
 from db import db
 
+logger = logging.getLogger(__name__)
+#: Orangnya sendiri yang memilih mengubah data: roll yang dipegang dokumen lain ditolak, sama dengan Ubah data roll dan Turunkan ke BS. Hasil
+#: pemeriksaan (QC, perbaikan, potong) tetap diterima, dan sales pemakainya dikabari (`kabari_pemakai`).
+KOREKSI = ("manager_override", "roll_correction", "regrade_bs")
 
 
 def normalize_or_raise(raw: Any, field_label: str = "Grade") -> str:
@@ -65,6 +74,43 @@ def history_entry(grade_before: Optional[str], grade_after: str, source: str,
     if extra:
         entry.update(extra)
     return entry
+
+
+def tulisan(roll: Dict[str, Any], grade: Any, source: str, reason: str = "", actor: Optional[Dict[str, Any]] = None,
+            extra: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """PP-17 — (kolom `$set`, baris `grade_history`) untuk tulisan yang sekaligus mengganti status rollnya. Mutu yang tidak berubah: kolomnya hanya
+    `grade`, riwayatnya None. Sesudah tulisannya berhasil: `tuntaskan`."""
+    lama = roll.get("grade") or ""
+    if str(grade or "").strip().upper() == lama.upper() and lama:
+        return {"grade": lama}, None
+    baru = normalize_or_raise(grade)
+    e = history_entry(lama, baru, source, reason, actor, {"roll_no": roll.get("roll_no", ""), **(extra or {})})
+    return {"grade": baru, "grade_source": source, "grade_updated_at": e["changed_at"]}, e
+
+
+async def tuntaskan(roll_id: str, riwayat: Optional[Dict[str, Any]], actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Akibat mutu yang tersimpan lewat `tulisan`: kode barang grade itu, nilai BS yang turun, kabar ke sales pemakainya. Aman diulang; tidak pernah
+    menggagalkan pemanggilnya. → hasil `grade_variant_service.selaraskan_roll`."""
+    from services import bs_regrade, grade_variant_service as gvs, hak_roll
+    r = riwayat or {}
+    out = await gvs.selaraskan_roll([roll_id], actor=actor, reason=r.get("reason") or "", source=r.get("source") or "")
+    if out["pindah"]:      # barang di kode barunya bertambah: pesanan yang menunggu kode itu dihitung lagi (kode lamanya oleh pemanggil)
+        await hak_roll.sesudah_fakta([roll_id])
+    if r:
+        await bs_regrade.kait_grade(roll_id, r["grade_before"], r["grade_after"], source=r["source"], actor=actor, changed_at=r["changed_at"], alasan=r["reason"])
+        await kabari_pemakai(roll_id, r)
+    return out
+
+
+async def kabari_pemakai(roll_id: str, riwayat: Dict[str, Any]) -> None:
+    """PG-336 — roll pesanan atau sisihan yang mutunya TURUN: salesnya tahu sebelum barangnya berangkat."""
+    if riwayat.get("direction") != "turun":
+        return
+    try:
+        from services.roll_ditolak_pesanan import kabari_turun_mutu
+        await kabari_turun_mutu(roll_id, riwayat)
+    except Exception:  # noqa: BLE001 — mutunya sudah tersimpan
+        logger.exception("[grade] pemakai roll %s belum dikabari", roll_id)
 
 
 class GradeChanged(LookupError):
@@ -122,6 +168,11 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
         await hak_roll.sesudah_fakta([roll] if roll.get("status") == "available" else [])
         return {"roll": safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})), "grade_before": lama.get("grade_before"),
                 "grade_after": grade_after, "history_entry": lama, "varian": None}
+    koreksi = source in KOREKSI and grade_after != grade_before
+    if koreksi:
+        from services import pemegang_roll
+        if sebab := await pemegang_roll.alasan([roll], abaikan=("tahanan", "qc_datang", "sisihan")):
+            raise HTTPException(status_code=409, detail={"code": "GRADE_ROLL_DIPEGANG", "message": sebab})
     pindah = await gvs.siapkan(roll, grade_after, actor=actor, reason=reason, source=source)
     entry = history_entry(grade_before, grade_after, source, reason, actor, {**(extra or {}), **gvs.riwayat(pindah)})
     sets = {"grade": grade_after, "grade_source": source, "grade_updated_at": entry["changed_at"], "updated_at": now_iso()}
@@ -129,11 +180,14 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     if pindah:
         flt["$and"] = [gvs.syarat(pindah)]
         sets.update(gvs.tulisan(pindah))
+    if koreksi:      # dipesan, diajukan hapus, atau dikirim ke bengkel di sela membaca dan menulis: tidak ikut berubah
+        from services.roll_state import TIDAK_DIPESAN
+        flt["$and"] = [*(flt.get("$and") or []), {"status": roll.get("status")}, TIDAK_DIPESAN]
     updated = await db.inventory_rolls.find_one_and_update(
         flt, {"$set": sets, "$push": {"grade_history": entry}}, projection={"_id": 0}, return_document=True)
     if updated is None and cas:
         raise GradeChanged(f"Roll {roll_id} berubah sebelum grade disimpan")
-    if updated is None and pindah:
+    if updated is None and (pindah or koreksi):
         raise gvs.galat_berubah(roll)
 
     if write_audit:
@@ -165,6 +219,7 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     from services import bs_regrade
     await bs_regrade.kait_grade(roll_id, grade_before, grade_after, source=source, actor=actor,
                                 changed_at=entry["changed_at"], alasan=entry["reason"])
+    await kabari_pemakai(roll_id, entry)
     if (updated or {}).get("status") == "available" and (grade_before != grade_after or pindah):
         from services import hak_roll   # G5-B — mutunya menentukan pesanan mana yang boleh memakainya
         await hak_roll.sesudah_fakta([roll, updated])

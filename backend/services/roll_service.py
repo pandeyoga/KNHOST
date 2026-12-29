@@ -129,8 +129,8 @@ async def insert_child_roll(child: Dict[str, Any], parent: Dict[str, Any],
     doc = lahirkan(doc)   # potongan roll yang masih ditahan ikut ditahan
     doc["status_history"] = [_rs.history_entry(doc["status"], "", reason=(
         f"potongan dari roll {parent.get('roll_no') or parent.get('id') or ''}").strip(), action="split")]
-    if doc.get("status") not in ("available", "blocked"):
-        doc["earmarked_for"] = None  # pegging hanya bermakna pada roll tersedia, atau yang menunggu tahanannya lepas (INV roll-pegging)
+    if doc.get("status") not in ("available", "blocked") and (doc.get("reserved_ref") or {}).get("type") != "wh_transfer":
+        doc["earmarked_for"] = None  # pegging hanya bermakna pada roll tersedia, yang menunggu tahanannya lepas, atau yang pindah gudang (PP-06)
     doc["roll_no"] = await child_roll_no(parent.get("roll_no") or "")
     # P-1 (INV-RFID-01) — potongan adalah BENDA FISIK BARU: tidak mewarisi tag RFID induk.
     # Ia muncul di /rfid/untagged-rolls sampai gudang menempel tag sendiri.
@@ -697,10 +697,11 @@ def _recompute_reserved_stage():
                      "updated_at": now_iso()}}   # G7-T — `saldo_tertinggal` mencari barang yang tersentuh lewat waktu ini
 
 
-async def apply_remnant_rule(roll_id: str, product_id: str, entity_id: str = "") -> Optional[Dict[str, Any]]:
+async def apply_remnant_rule(roll_id: str, product_id: str, entity_id: str = "", actor: str = "") -> Optional[Dict[str, Any]]:
     """FIX-3b (CUT-4, K-B2b-05) — SATU aturan sisa potong untuk potong SO & potong sample: sisa roll induk di bawah
     `cutting.remnant_threshold` (bawaan 2 satuan dasar; bisa per produk) → `is_remnant=True`; grade mengikuti
-    `cutting.remnant_grade` (bawaan `keep` = grade tetap sampai inspeksi). Sisa ≥ ambang → bukan remnant."""
+    `cutting.remnant_grade` (bawaan `keep` = grade tetap sampai inspeksi). Sisa ≥ ambang → bukan remnant.
+    PP-17 (PG-315) — gradenya lewat `grade_service.set_roll_grade`: riwayat, kode barang, dan nilai BS-nya ikut."""
     from services.config_resolver import value_of
     ctx = {"entity_id": entity_id or "", "product_id": product_id}
     try:
@@ -718,12 +719,19 @@ async def apply_remnant_rule(roll_id: str, product_id: str, entity_id: str = "")
     rem = round(float(roll.get("length_remaining") or 0), 4)
     is_rem = bool(th > 0 and 0 < rem < th)
     st: Dict[str, Any] = {"is_remnant": is_rem}
-    if is_rem and grade_rule in ("BS", "C") and (roll.get("grade") or "") != grade_rule:
-        st.update({"grade": grade_rule, "remnant": {"prev_grade": roll.get("grade") or "", "rule": grade_rule,
-                                                    "threshold": th, "at": now_iso()}})
-    if st.get("is_remnant") != bool(roll.get("is_remnant")) or "grade" in st:
+    grade = roll.get("grade")
+    if is_rem and grade_rule in ("BS", "C") and (grade or "") != grade_rule:
+        from services import grade_service
+        try:
+            await grade_service.set_roll_grade(roll_id, grade_rule, source="cutting_remnant", actor={"name": actor or "Sistem"},
+                                               reason=f"Sisa potong {rem:g} di bawah batas {th:g}")
+            st["remnant"] = {"prev_grade": grade or "", "rule": grade_rule, "threshold": th, "at": now_iso()}
+            grade = grade_rule
+        except (HTTPException, ValueError, LookupError) as exc:   # potongannya sudah sah; gradenya tetap sampai diperiksa orang
+            logger.warning("[sisa potong] grade roll %s tidak diubah: %s", roll_id, getattr(exc, "detail", exc))
+    if st.get("is_remnant") != bool(roll.get("is_remnant")) or "remnant" in st:
         await db.inventory_rolls.update_one({"id": roll_id}, {"$set": st})
-    return {"is_remnant": is_rem, "threshold": th, "grade": st.get("grade", roll.get("grade"))}
+    return {"is_remnant": is_rem, "threshold": th, "grade": grade}
 
 
 async def cut_waste_limit_pct(product_id: str, entity_id: str = "") -> float:
@@ -874,7 +882,7 @@ async def _finish_cut(parent: Dict[str, Any], op: Dict[str, Any],
         from services import roll_ditolak_pesanan as _rdt
         await _rdt.tangani(child["id"], {"name": cut.get("by") or "Sistem"})
         child = await db.inventory_rolls.find_one({"id": child["id"]}, {"_id": 0}) or child
-    await apply_remnant_rule(roll_id, parent["product_id"], parent.get("owner_entity_id") or "")   # FIX-3b (CUT-4)
+    await apply_remnant_rule(roll_id, parent["product_id"], parent.get("owner_entity_id") or "", cut.get("by") or "")   # FIX-3b (CUT-4)
     # Selisih reservasi − aktual kembali bebas di induk (reservasi sudah ditarik utuh).
     await rebuild_balance(parent["product_id"], parent["warehouse_id"], parent["owner_entity_id"])
     upd = upd or await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
@@ -1855,7 +1863,7 @@ async def lepas_tahanan_lot(order_id: str, roll_ids: Optional[List[str]] = None)
 
 
 async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[str]] = None,
-                              why: str = "", product_id: str = "", kunci: str = "") -> float:
+                              why: str = "", product_id: str = "", kunci: str = "", hanya: Optional[Iterable[str]] = None) -> float:
     """Lepas semua roll yang ter-reserve untuk order tertentu → kembali available.
     Mengembalikan total qty yang dilepas. Rebuild balance segmen terdampak.
 
@@ -1863,21 +1871,25 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
     `return_to_rack_ids` = roll yang SUDAH diambil dari rak (pindai-ambil): bin dikosongkan + penanda
     `return_to_rack{}` sehingga roll masuk antrean Penempatan Rak ("kembalikan ke rak", bin dipindai saat ditaruh) —
     bukan lagi menunjuk bin asal yang kosong.
-    `product_id` (G7-T2) = satu barang saja (batal satu barang pesanan khusus).
+    `product_id` (G7-T2) = satu barang saja (batal satu barang pesanan khusus). `hanya` (PP-27) = roll atau reservasi potong ini saja
+    (barang yang sama ada di dua baris pesanan, satu barisnya dibatalkan).
     `kunci` (G7-T2) = tanda perbuatannya (saat niatnya ditulis): mutasinya ber-id dari tanda itu, jadi diteruskan sesudah server mati
     tidak menulis baris kedua, apa pun yang berubah di rollnya di sela itu; dibaca lagi oleh `dilepas_dari`."""
     barang = {"product_id": product_id} if product_id else {}
+    pilih = None if hanya is None else {str(x) for x in hanya}
     if not product_id:
         await lepas_tahanan_lot(order_id)
-    held = await db.inventory_rolls.find(
+    held = [r for r in await db.inventory_rolls.find(
         {"reserved_ref.id": order_id, "status": {"$in": RELEASABLE_HELD_STATUSES}, **barang}, {"_id": 0},
-    ).to_list(10000)
+    ).to_list(10000) if pilih is None or r["id"] in pilih]
     back = set(return_to_rack_ids or [])
     segments = set()
     total = 0.0
     # WM-02 — reservasi panjang (belum dipotong) cukup ditarik dari induk; tidak ada roll anak.
     async for p in db.inventory_rolls.find({"length_reservations.ref.id": order_id, **barang}, {"_id": 0}):
-        mine = [x for x in p["length_reservations"] if x["ref"]["id"] == order_id]
+        mine = [x for x in p["length_reservations"] if x["ref"]["id"] == order_id and (pilih is None or x["id"] in pilih)]
+        if not mine:
+            continue
         q = round(sum(float(x["qty"]) for x in mine), 2)
         # G7-T2 — mutasinya ditulis dulu ber-id cadangannya, seperti roll utuh di bawah: mati di antaranya tidak menghilangkannya.
         mov = f"lps_{order_id}_{p['id']}_{'_'.join(sorted(str(x['id']) for x in mine))}"
@@ -1890,7 +1902,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
         res = await db.inventory_rolls.update_one(
             {"id": p["id"]},
             [{"$set": {"length_reservations": {"$filter": {"input": "$length_reservations", "as": "r",
-                                                           "cond": {"$ne": ["$$r.ref.id", order_id]}}},
+                                                           "cond": {"$and": [{"$ne": ["$$r.id", x["id"]]} for x in mine]}}},
                        "updated_at": now_iso()}}, _recompute_reserved_stage()])
         if res.modified_count:
             total += q
@@ -2002,7 +2014,7 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
     Mengembalikan total qty yang benar-benar dilepas.
 
     FIX-3b (STM-OUT-1) — hanya roll yang BELUM berangkat (`RELEASABLE_HELD_STATUSES`) dan bukan
-    `exclude_roll_ids` (roll yang sudah dipindai/terkirim di tugas itu). Sisa selisih yang lebih pendek dari satu roll
+    `exclude_roll_ids` (roll yang sudah dipindai/terkirim di tugas itu, atau id reservasi potongnya). Sisa selisih yang lebih pendek dari satu roll
     TIDAK lagi memecah roll fisik diam-diam (fragmen tanpa tag): roll dilepas utuh lalu bagian yang masih dibutuhkan
     pesanan dicadangkan sebagai RESERVASI POTONG di roll itu (WM-02) — roll anak lahir saat potong fisik dikonfirmasi."""
     qty = round(float(qty), 2)
@@ -2020,7 +2032,7 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
     async for p in db.inventory_rolls.find(
             {"length_reservations.ref.id": order_id, "product_id": product_id, "warehouse_id": warehouse_id},
             {"_id": 0}):
-        for x in sorted([x for x in p["length_reservations"] if x["ref"]["id"] == order_id], key=lambda x: x["qty"]):
+        for x in sorted([x for x in p["length_reservations"] if x["ref"]["id"] == order_id and x["id"] not in skip], key=lambda x: x["qty"]):
             if remaining <= 0.01:
                 break
             take = round(min(float(x["qty"]), remaining), 2)
@@ -3134,7 +3146,7 @@ async def create_inbound_roll(
     roll = existing or {
         "id": roll_id or new_id("roll"), "product_id": product_id, "owner_entity_id": owner_entity_id,
         "ownership_type": "internal", "consignor_ref": None,
-        "warehouse_id": warehouse_id, "bin_id": bin_id,
+        "warehouse_id": warehouse_id, "bin_id": bin_id, **({"bin_code": await kode_rak(warehouse_id, bin_id)} if bin_id else {}),   # PP-18 (PG-348)
         "lot": _lot_doc["lot_number"], "lot_id": _lot_doc["id"],
         "supplier_lot": supplier_lot, "dye_lot": dye_lot or lot,
         "batch": batch or (lot.replace("LOT", "BATCH") if lot else ""),
@@ -3173,6 +3185,13 @@ async def create_inbound_roll(
     await _lots.recompute(_lot_doc["id"])
     await rebuild_balance(product_id, warehouse_id, owner_entity_id)
     return roll
+
+
+async def kode_rak(warehouse_id: str, bin_id: str) -> str:
+    """Kode rak yang ditulis bersama `bin_id`: layar HP membaca kodenya, tanpa itu raknya tampil "Belum punya rak"."""
+    from services.location_service import flatten_bins
+    wh = await db.warehouses.find_one({"id": warehouse_id}, {"_id": 0}) or {}
+    return next((b.get("code") or "" for b in flatten_bins(wh) if b["bin_id"] == bin_id), "")
 
 
 def roll_value_cents(roll: Dict[str, Any]) -> int:
@@ -3260,12 +3279,18 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
     wh = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1, "city": 1}).to_list(200)}
     ent = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(200)}
     items = []
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "base_unit": 1, "unit": 1, "name": 1, "sku": 1, "grade": 1})
+    kode_grade = (prod or {}).get("grade") or "A"
     for r in rolls:
         w = wh.get(r.get("warehouse_id"), {})
         e = ent.get(r.get("owner_entity_id"), {})
         ename = e.get("short_name") or e.get("name") or e.get("legal_name") or r.get("owner_entity_id", "")
         items.append({
             "id": r["id"], "roll_no": r.get("roll_no"), "lot": r.get("lot"),
+            # PP-17 — disebut hanya bila berbeda dari grade kode barangnya. `grade_label` dibuang bagi yang tidak boleh melihat mutu; `beda_mutu` tetap,
+            # supaya ia tidak memilih roll itu tanpa tahu mutunya lain
+            "beda_mutu": (r.get("grade") or kode_grade) != kode_grade,
+            "grade_label": f"Grade {r['grade']}" if (r.get("grade") or kode_grade) != kode_grade else "",
             "dye_lot": r.get("dye_lot") or r.get("lot"),
             # WM-02 — picker menawarkan PANJANG BEBAS (sisa fisik − reservasi potong tertunda)
             "length_remaining": round(bebas[r["id"]], 2),
@@ -3287,16 +3312,17 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
             "makloon_lock": _mlk.roll_summary(r, visible=(visible_entity_ids is None
                                                           or r.get("owner_entity_id") in visible_entity_ids)),
         })
-    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "base_unit": 1, "unit": 1, "name": 1, "sku": 1})
     # FIX-2 (B3a SSOT-4) — angka "Tersedia" pemilih = definisi tunggal untuk cakupan yang sama (cadangan makloon
     # dikurangi). FIX-9 — bagian TERKUNCI sudah tidak ditawarkan (panjang bebas roll); `makloon_unlocked_qty` = sisa
     # cadangan yang belum terkunci di roll (stok kurang saat mengunci) — tetap dijaga `makloon_guard`.
     _segs = [x for x in await _sf.segments([product_id])
              if (all_entities or not owner_entity_id or x["owner_entity_id"] == owner_entity_id)
              and (not warehouse_id or x["warehouse_id"] == warehouse_id) and x["warehouse_id"] not in _kota_lain]
+    from services.stok_pilih_roll import untuk_layar
     _tot = _sf.sum_segments(_segs)
     return {"items": items, "total": total,
             "available_total": _tot["available_qty"], "available_rolls": int(_tot["available_rolls"]),
+            "pilih_roll": untuk_layar(_tot["pilih_roll"]),
             "makloon_reserved_qty": round(_tot["makloon_reserved_qty"], 2),
             "makloon_locked_qty": round(_tot.get("makloon_locked_qty", 0.0), 2),
             "makloon_unlocked_qty": round(max(_tot["makloon_reserved_qty"] - _tot.get("makloon_locked_qty", 0.0), 0.0), 2),
@@ -3574,6 +3600,10 @@ async def compute_roll_reconcile(product_id: str, target_qty: float, selling_ent
     data = await list_available_rolls(product_id, selling_entity_id if not all_entities else "",
                                        all_entities=all_entities, sort="fefo", skip=0, limit=0)
     rolls = await _tanpa_draf_perbaikan(data["items"])
+    # PP-17 — saran hanya dari yang terhitung Tersedia: kain di bawah grade kodenya dipilih sendiri rollnya, tidak pernah disarankan
+    from services.bs_penjualan import di_bawah_kode
+    turun = await di_bawah_kode(await db.inventory_rolls.find({"id": {"$in": [r["id"] for r in rolls]}}, {"_id": 0, "id": 1, "product_id": 1, "grade": 1}).to_list(None))
+    rolls = [r for r in rolls if r["id"] not in turun]
     for r in rolls:
         r["is_cross_entity"] = bool(selling_entity_id and r.get("owner_entity_id") != selling_entity_id)
     target = round(float(target_qty or 0), 2)

@@ -106,8 +106,9 @@ async def scan_receive_item(
     # FIX-3a (B2a FLW-IN-01/06) — DAFTAR-IZIN status asal: tugas yang sudah diputus QC (`qc_pending`/`qc_rejected`),
     # selesai, batal, atau sedang dieskalasi TIDAK bisa menerima barang lagi (dulu daftar-larang completed/cancelled).
     _its.assert_can(task, "scan_receive")
-    from services.goods_receipt_service import guard_legacy_receiving
+    from services.goods_receipt_service import guard_legacy_receiving, wajib_gudang_mau
     await guard_legacy_receiving(task)
+    await wajib_gudang_mau(task)
     
     # Validate product match
     if payload.product_id != task["product_id"]:

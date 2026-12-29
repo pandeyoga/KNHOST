@@ -707,6 +707,34 @@ async def _sj_belum_jalan(order_id: str, roll_id: str) -> str:
     return (s.get("shipment_no") or "") if s and stage_of(s) in ("", "prepared", "loaded") else ""
 
 
+async def kabari_turun_mutu(roll_id: str, riwayat: Dict[str, Any]) -> None:
+    """PP-17 — roll yang dipesan, dijanjikan dipotong, atau disisihkan turun mutunya: sales tiap pesanannya dikabari. Pesanannya tidak diubah sendiri."""
+    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or {}
+    refs = [roll.get("reserved_ref") or {}, *((x.get("ref") or {}) for x in roll.get("length_reservations") or [])]
+    no, lama, baru, masa = roll.get("roll_no") or roll_id, riwayat["grade_before"] or "-", riwayat["grade_after"], riwayat["changed_at"]
+    isi = f"Roll {no} ({await _barang(roll)}) turun mutu dari {lama} menjadi {baru}, {str(riwayat.get('source_label') or '').lower() or 'diubah di gudang'}."
+    for oid in dict.fromkeys(r["id"] for r in refs if r.get("type") == "sales_order" and r.get("id")):
+        order = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
+        if order and roll.get("status") != "delivered":
+            await _kabari_sales(order, f"turun_mutu:{oid}:{roll_id}:{masa}", f"Roll pesanan {order.get('number', '')} turun mutu", (
+                f"{isi} Rollnya masih dipegang {order.get('number', '')}. Ganti rollnya di pesanan itu, atau sepakati mutu dan harganya dengan toko sebelum dikirim."))
+    if (roll.get("earmarked_for") or {}).get("id"):
+        await _kabari_penyisih(roll, (no, f"turun mutu dari {lama} menjadi {baru}", ""), masa, " Sisihkan roll lain bila mutunya tidak sesuai.")
+
+
+async def kabari_beda_ukuran(roll: Dict[str, Any], ukuran: Optional[float], opname: Dict[str, Any]) -> None:
+    """PP-18 (PG-312, 915) — roll pesanan atau sisihan ini beda ukuran, atau tidak ketemu (`ukuran` None), saat opname. Stoknya tidak diubah; salesnya yang
+    memilih jalannya sebelum barangnya dimuat."""
+    from services.pdf_resolvers import fmt_num
+    no, u, refs = roll.get("roll_no") or roll["id"], roll.get("unit") or "", [roll.get("reserved_ref") or {}, *((x.get("ref") or {}) for x in roll.get("length_reservations") or [])]
+    hasil = "tidak ketemu saat opname" if ukuran is None else f"diukur {fmt_num(ukuran)} {u} saat opname, catatannya {fmt_num(float(roll.get('length_remaining') or 0))} {u}"
+    for oid in dict.fromkeys(r["id"] for r in refs if r.get("id") and r.get("type") in ("sales_order", None)):
+        if order := await db.sales_orders.find_one({"id": oid}, {"_id": 0}):
+            await _kabari_sales(order, f"opname_roll:{oid}:{roll['id']}:{opname['id']}", f"Roll pesanan {order.get('number', '')} {'tidak ketemu' if ukuran is None else 'beda ukuran'}", (
+                f"Roll {no} ({await _barang(roll)}) {hasil}. Ganti rollnya atau ubah jumlah pesanannya sebelum barangnya dimuat. Sesudah rollnya lepas dari pesanan "
+                "ini, gudang membetulkan stoknya."))
+
+
 async def kabari_sisihan_habis(roll: Dict[str, Any], sebab: str) -> None:
     """PP-06 — roll sisihan keluar dari stok atas keputusan orang (mis. penghapusan BS): sales pemilik sisihannya tahu."""
     await _kabari_penyisih(roll, (roll.get("roll_no") or roll["id"], sebab, ""), "habis", " Sisihkan roll lain bila barangnya masih dibutuhkan.")

@@ -230,6 +230,24 @@ async def _tutup_penolakan(order: Dict[str, Any], entry: Dict[str, Any], actor: 
         await _phs.start(approved, actor)   # LB-T2 — wajib bayar dulu: tahan + kode bayar sejak disetujui
 
 
+async def lanjut_bila_tuntas(order_id: str, actor: Dict[str, Any], why: str) -> bool:
+    """PP-27 (PG-1256) — persetujuan yang ditunggu pesanan ini habis karena barangnya diubah atau dihapus, bukan karena diputus: pesanannya
+    jalan seperti saat persetujuan terakhirnya diberikan. Aman diulang. → True bila naik ke Disetujui."""
+    from services.roll_service import set_order_rolls_status
+    from services.sales_order_helpers import so_transition
+    order = await _load(order_id)
+    gugur = any(p.get("type") == "special_price" and p.get("status") == "cancelled" for p in order.get("pending_approvals") or [])
+    if order.get("status") != "waiting_approval" or not gugur or not so_approvals.all_approved(order):
+        return False
+    naik = await so_transition(order_id, ["waiting_approval"], "approved", actor.get("name", ""), "order_approved",
+                               {"approved_by": actor.get("name", ""), "approval_note": why})
+    await set_order_rolls_status(order_id, "committed")
+    from services import pay_hold_service as _phs
+    await _phs.start(naik, actor)
+    await auto_release(order_id, actor, why=why)
+    return True
+
+
 async def continue_normal_price(order_id: str, approval_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Harga khusus DITOLAK → sales lanjut dengan harga normal: entri penolakan ditutup (riwayat tetap), pesanan naik
     ke Disetujui bila tak ada gerbang lain, lalu dilepas otomatis bila Admin Sales sudah memeriksa."""

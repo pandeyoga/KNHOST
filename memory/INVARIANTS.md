@@ -359,8 +359,14 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-CASH-03 — uang yang batal mundur di semua tempat, tepat sekali.** Batal kas hanya lewat `services/kas_void_klaim.py`; kas yang sudah
   cocok dengan mutasi bank tidak bisa dibatalkan. Saldo (titipan, uang muka) berkurang dulu, baru kas atau pelunasannya ditulis. Kelebihan bayar pemasok yang
   sudah jadi uang muka ikut ditarik lewat `services/uang_muka_mundur.py`; sudah dipakai = 409. Batal retur menahan kas
-  pengembaliannya sebelum jurnalnya dibalik; kas yang sudah cocok dengan mutasi bank menolak batalnya. Pemeriksa:
-  `scripts/guardrails/verify_uang_mundur.py`. Uji: `tests_mem/test_GB_P1-F_*.py`.
+  pengembaliannya sebelum jurnalnya dibalik; kas yang sudah cocok dengan mutasi bank menolak batalnya. Kas batal menyimpan
+  tanggal batalnya (`void_date`): di buku kas barisnya tetap di tanggalnya dan pembatalannya baris baru, jadi saldo per tanggal lama sama dengan buku besar. Pemeriksa:
+  `scripts/guardrails/verify_uang_mundur.py`. Uji: `tests_mem/test_GB_P1-F_*.py`, `tests_mem/test_GB_PP41_saldo_lama.py`.
+- **INV-CASH-04 — uang yang tercatat selalu bisa dibatalkan dari dokumennya.** Tiap jenis kas (`cash_transactions.ref_type`) terdaftar di
+  `services/pembatalan.py::KAS` beserta pintu batal dan tempat tombolnya. Pembatalnya satu mesin (periksa, klaim, kas ditahan, jurnal dibalik, kas
+  batal, dokumen terbuka lagi; mati di tengah diteruskan) dengan aturan orang kedua yang sama seperti saat uangnya keluar. Penolakannya menyebut sebab
+  dan jalan keluarnya. Pemeriksa: `scripts/guardrails/verify_pembatal_kas.py` (daftar BELUM hanya boleh mengecil). Uji:
+  `tests_mem/test_GB_PP41_*.py`, `scripts/uji_mati/batal_uang.py`.
 - **INV-KE-GUDANG-01 — pesanan yang dilepas ke gudang, penerimaan pindah gudang, dan angka stoknya lewat satu pintu.** Lepas lewat
   `so_lifecycle_service.lepas_ke_gudang` (jumlah tugas dihitung dari alokasi), terima lewat `transfer_receipt_service._jalankan_terima` (niat
   `terima_pindah`), dan satu baris saldo per barang, gudang, dan PT lewat `services/baris_saldo.py`. Pemeriksa:
@@ -389,6 +395,16 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   disambung terus, tetapi dihitung (`tahan_ke`, `tahan_sejak`) dan ditampilkan. Pemeriksa:
   `scripts/guardrails/verify_jalan_pesanan.py`. Uji: `tests_mem/test_PP28_*.py`, `tests/test_bp_PP28_lepas_roll_mongo.py` (MongoDB asli),
   `scripts/uji_mati/lepas_roll.py`.
+- **INV-UBAH-PESANAN-01 — pesanan bisa diubah sampai batas yang benar-benar sudah diambil gudang, per barang, per kiriman, dan per roll (PP-27,
+  keputusan 6 dan A13, C04).** Penilainya satu, `services/ubah_sebagian.py`: yang sudah diambil atau dikirim tetap, selebihnya boleh dikurangi,
+  ditambah, dihapus, dan diganti, juga selagi tugasnya berjalan. Roll dilepas lewat `so_override_service._release`, yang selalu mengecualikan roll
+  yang sudah diambil. Barang yang dibeli per roll diubah lewat rollnya (`services/ubah_roll.py`); penggantinya sebanyak roll semula dan utuh.
+  Roll yang di jalan antar gudang tetap dihitung dipegang dan tidak dilepas sampai diterima; itu dan kendala ambil yang menunggu keputusan menunda
+  permintaan, tidak menutupnya (`ubah_sebagian.batas`). Alamat dan tanggal sesudah gudang mulai milik logistik; harga barang yang sudah disiapkan lewat koreksi harga. Selama permintaan yang
+  mengurangi barang menunggu, barang itu tidak diambil (`tolak_bila_ditahan`), dan pengambilan barang lain tidak menutup permintaannya.
+  Pesanan yang sedang diajukan batal atau tutup sisa tidak diubah dari pintu mana pun. Barang yang sama di dua baris: Tutup sisa dan batal satu
+  barang dihitung per baris (`baris_pesanan`). Pemeriksa: `scripts/guardrails/verify_ubah_pesanan.py`. Uji: `tests_mem/test_PP27_*.py`,
+  `tests/test_bp_PP27_ubah_mongo.py` (MongoDB asli), `scripts/uji_mati/koreksi_pesanan.py sebagian|roll|kirim_sebagian`.
 - **INV-ROLL-02 — status roll hanya berpindah lewat `services/roll_state.py`, dan roll yang dipegang retur ke pemasok hanya dipindah retur itu.**
   Retur lewat pemasok yang disetujui menahan rollnya (`services/retur_beli_roll.py`, tanda `supplier_return_ref`); pintu lain ditolak di
   `roll_state.transition`. Lepasnya lewat retur itu sendiri: dibatalkan, ditolak pemasok lalu barang kembali, atau sisa roll yang diretur
@@ -475,7 +491,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   orang yang sandinya cocok; salah sandi lima kali mengunci apa pun hurufnya. Uji: `tests_mem/test_masuk_huruf_email.py`.
 - **INV-UI-20 — jendela yang dibuka terakhir selalu tampil paling atas, dan Esc menutup yang teratas saja.** Satu pintu lapisan
   `utils/lapisan.useZLapis` dan satu pintu Esc `utils/escapeLayers.useEscapeClose`, juga untuk jendela bawaan pustaka
-  (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
+  (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri, dan semuanya digambar di luar isi halaman (`components/JendelaPortal.jsx`), jadi
+  tidak tertutup kepala tabel atau kolom Aksi yang menempel. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
   pilihan. Pemeriksa: `scripts/guardrails/verify_satu_lapisan.py`; bukti titik tengahnya terlihat di komputer dan HP: `scripts/ui/uji_lapisan.js`.
   Uji: `components/__tests__/lapisanSatuPengatur.test.js`.
 - **INV-PRODUK-01 — catatan kerja pendaftaran bukan keterangan produk.** Nama berkas, batch, pemasok, dan "PERKIRAAN" ada di `catatan_kerja` (hanya
@@ -622,10 +639,20 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   terbaca hanya PT penugasan akunnya (petugas gudang: semua PT di gudangnya), dan PT pemilik adalah saringan (`components/SaringanPt.jsx`).
   Layar gudang tidak mengirim PT sendiri; unduhan memakai saringan yang sama; di luar menu itu semuanya tetap per PT. Bila bilah atas menunjuk
   satu gudang, saringan dan kolom Gudang hilang di semua layar itu (`components/SaringanGudang.jsx`, `hooks/useKolomMenuGudang.js`). Keadaan stok
-  ("Tersedia", "Stok rendah", "Untuk pesanan", "Tertahan", "Habis") dihitung sekali di `stock_figures.keadaan_stok`; "Habis" hanya bila fisiknya
+  ("Tersedia", "Stok rendah", "Pilih rollnya", "Untuk pesanan", "Tertahan", "Habis") dihitung sekali di `stock_figures.keadaan_stok`; "Habis" hanya bila fisiknya
   nol. Unduhan memuat semua PT hanya untuk daftar yang disebut di `lingkup_gudang.UNDUHAN_GUDANG`; daftar lain dan daftar baru tetap menurut
   PT orangnya, dan hak berkas latarnya dinilai dengan aturan yang sama saat diunduh. Pemeriksa:
   `scripts/guardrails/verify_menu_gudang.py`. Uji: `tests_mem/test_GUDANG1_menu_gudang.py`, `features/__tests__/gudang1MenuGudang.test.js`.
+- **INV-RAK-01 — susunan gudang dan letak roll tidak saling menimpa (GUDANG-2, T-40).** Susunan (`warehouses.zones`) hanya ditulis lewat
+  `location_service.save_warehouse_structure` dengan nomor yang dilihat pengirimnya (`zones_rev`); berbeda = 409 dan layar memasang perubahannya di
+  susunan terbaru, kecuali bagian yang sama sudah diubah orang lain sejak jendelanya dibuka (`awal`, dibandingkan di setiap simpan). Denah: yang
+  dikirim hanya rak dan tanda yang digeser sendiri. Mengganti kode rak ikut mengganti kode di rollnya lewat `selaraskan_kode_rak` (diteruskan saat
+  server menyala, di latar, dan oleh tugas `kode_rak_selaras` bila terhenti): jejaknya ditulis dulu (`location_migrations`, `jenis` "kode_rak"; dikembalikan
+  dengan `kembalikan_kode_rak`), bedanya dihitung ulang sesudah menulis, dan rak yang susunannya tanpa kode tidak menghapus kode di rollnya. Rak yang dihapus atau diganti kodenya dikunci dengan kunci yang sama dengan menaruh roll, jadi tidak
+  ada roll di alamat yang sudah tidak ada. Menaruh roll lewat `putaway_roll`: roll yang sedang dipindah gudang ditolak. Lokasi Rak paling banyak empat
+  tab dan gudangnya dipilih di bilah atas saja. Alamat rak = baris dan nomor rak (A-01); tingkat dan kotak hanya tampil di rak yang memang dibagi.
+  Letak rak di denah (`racks[].pos`) disimpan lewat pintu yang sama; yang belum digeser diatur otomatis. Pemeriksa: `scripts/guardrails/verify_susunan_gudang.py`.
+  Uji: `tests_mem/test_GUDANG2_rak.py`, `tests/test_bp_GUDANG2_mongo.py` (MongoDB asli), `features/__tests__/gudang2SusunanGudang.test.js`.
 - **INV-HPP-ROLL-01 — harga pokok roll yang masih kosong diisi Keuangan lewat satu pintu (U08).** `services/harga_pokok_roll.isi`, izin
   `costing.set`: per PT, per artikel, warna, dan mutu roll (BS terpisah), ditulis hanya ke roll yang harga barangnya masih kosong
   (`tanpa_harga`, satu saringan untuk layar, pengingat, dan Tutup Buku). Yang diisi harga barangnya; ongkos perbaikan yang sudah tercatat
@@ -662,6 +689,23 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   tertahan yang belum diizinkan (`roll_ditolak_pesanan.periksa_berangkat`). Menahan, melepas, dan menghapus BS satu tulisan per roll tanpa kunci: saldonya dihitung ulang penyapu
   (`saldo_tertinggal.sapu`) bila servernya mati sebelum sempat.
   Penjaga: `scripts/guardrails/verify_pemegang_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP06_pemegang_roll.py`, `scripts/uji_mati/pemegang_roll.py` (MongoDB asli).
+- **INV-OPNAME-ROLL-01 — opname membetulkan roll yang dihitung, satu kali** (PP-18, 29 Des 2026). Stok hanya berubah lewat opname per roll (A03): yang keluar adalah roll yang dinyatakan tidak ada,
+  bukan yang dipilih sistem. Dua opname atas roll yang sama: yang kedua dihitung lagi (syarat panjang dan rak saat dipindai). Roll yang jumlahnya dipegang dokumen lain tidak diubah, salesnya
+  dikabari (`opname_aturan.sebab_ukuran_tertahan`, `kabari_sales`); roll yang pergi sesudah dihitung dilewati, tidak menahan opnamenya. Jurnal dan mutasi selisih bertanggal hari dihitung
+  selama bulannya belum ditutup (`opname_aturan.tanggal_hitung`, C17), tidak lebih tua dari saat stok opname itu dicatat dan tidak di masa depan (`saat_dihitung`). Hitungan yang diganti tinggal di `riwayat`, tidak hilang.
+  Uji: `tests_mem/test_PP18_opname_roll.py`; dua proses dan server mati di MongoDB asli: `scripts/uji_mati/opname.py roll|balap roll|dua|pindai`. Alamat per barang: `alamat_ditutup.py`.
+- **INV-MUTU-ROLL-01 — mutu roll hanya ditulis lewat pintu mutu** (PP-17, 29 Des 2026). `services/grade_service.py`: `set_roll_grade` untuk perubahan mutu saja; `tulisan` (kolom dan
+  riwayatnya) lalu `tuntaskan` (pindah kode grade, nilai BS turun, kabar ke sales pemakainya) untuk pekerjaan yang sekaligus mengganti status rollnya: hasil perbaikan, keputusan QC, lepas
+  karantina retur, potongan retur. Orang yang mengoreksi mutu (`KOREKSI`) ditolak bila rollnya dipegang dokumen lain; hasil pemeriksaan tetap diterima dan salesnya dikabari. Mutu yang dihitung
+  petugas saat barang datang atau hasil makloon tersimpan apa adanya. Roll yang mutunya di bawah grade kode barangnya tidak dibagikan sendiri ke pesanan (`bs_penjualan.di_bawah_kode`).
+  "Tersedia" di semua layar = yang bisa dipesan tanpa memilih roll: roll itu dipisah satu kali di `stock_figures.segments` (`stok_pilih_roll.pisahkan`) dan disebut dengan satu kalimat
+  (`PilihRoll.jsx`); stok fisiknya tetap. Pembaca angka stok tidak menguranginya lagi. Turun ke grade yang belum punya persen harga ditolak.
+  Penjaga: `scripts/guardrails/verify_mutu_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP17_mutu_roll.py` (`test_tersedia_satu_arti_di_semua_layar`), `scripts/uji_mati/pemegang_roll.py mati perbaikan_mutu`.
+- **INV-ATURAN-GUDANG-01 — gudang yang diatur menolak barang lain di semua jalan masuk, lewat satu pemeriksa** (pemilik, 29 Des 2026). `services/placement_rules.py`:
+  `tolak_bila_melanggar` sebelum apa pun ditulis, `sebab_ditolak` untuk peringatan dini. Tidak ada daftar aturan atau pemeriksa kedua. Bawaan semua gudang: semua barang; aturan yang
+  dipilih tanpa isi tidak bisa disimpan. Transit, penerimaan, dan inspeksi hanya disinggahi; barang yang sudah ada, pulang ke gudang asalnya, atau dokumennya sudah berjalan tidak ditahan.
+  Penjaga: `scripts/guardrails/verify_aturan_gudang.py` (+ `--self-test`, alasannya di `baselines/aturan_gudang.json`). Uji: `tests_mem/test_ATURAN_GUDANG.py`. Cek data (hanya membaca):
+  `scripts/cek_data_2026_12_29_aturan_gudang.py`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
   lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu

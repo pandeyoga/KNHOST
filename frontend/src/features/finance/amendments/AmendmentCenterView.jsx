@@ -31,6 +31,7 @@ const STATUS_TABS = [
   { key: "applied", label: "Diterapkan" },
   { key: "auto_applied", label: "Diterapkan otomatis" },
   { key: "rejected", label: "Ditolak" },
+  { key: "withdrawn", label: "Ditarik pengusul" },
 ];
 
 function when(iso) {

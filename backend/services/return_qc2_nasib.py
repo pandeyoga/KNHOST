@@ -173,14 +173,11 @@ async def _stok(ret: Dict[str, Any], fate: Dict[str, Any], who: str, at: str) ->
     roll = await db.inventory_rolls.find_one({"id": fate["stock_roll_id"]}, {"_id": 0}) or {}
     grade, old = fate["grade"], roll.get("grade") or "A"
     if roll.get("status") == "quarantine":
-        extra = {"qc_status": "released", "grade": grade, "released_by": who, "released_at": at,
-                 "return_fate_id": fate["id"]}
-        hist = None
-        if grade != old:
-            extra.update(regraded_from=old, regraded_at=at, grade_source="quarantine_release", grade_updated_at=at)
-            hist = grade_service.history_entry(old, grade, "quarantine_release",
-                                               f"Nasib QC retur {fate.get('return_number', '')}: masuk stok",
-                                               {"name": who}, {"roll_no": roll.get("roll_no", "")})
+        kolom_mutu, hist = grade_service.tulisan({**roll, "grade": old}, grade, "quarantine_release",
+                                                 f"Nasib QC retur {fate.get('return_number', '')}: masuk stok", {"id": fate.get("by_id") or "", "name": who})
+        extra = {"qc_status": "released", **kolom_mutu, "released_by": who, "released_at": at, "return_fate_id": fate["id"]}
+        if hist:
+            extra.update(regraded_from=old, regraded_at=at)
         await _set(fate["id"], at, **{"steps.value": "started"})
         if not await _rs.transition(roll["id"], "available", from_="quarantine", actor=who,
                                     action="return_qc2_fate_stock", ref=_ref(fate), extra_set=extra,
@@ -412,6 +409,13 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
         if any(baru.get(k) != fate.get(k) for k in ov):
             raise HTTPException(status_code=409,
                                 detail=PESAN_TERKUNCI.format(roll=no, nasib=FATES.get(fate["fate"], "-")))
+    if decision and decision.get("fate") in ("stok", "potong"):      # PP-17 (PG-1062) — sebelum apa pun ditulis, bukan berhenti di tengah
+        from services.return_grade_impairment import wajib_berpersen
+        try:
+            for g in dict.fromkeys([decision.get("grade"), *(["BS"] if decision["fate"] == "potong" else [])]):
+                await wajib_berpersen(_sold_grade(ret, stock), g, stock.get("owner_entity_id") or ret.get("entity_id") or "")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     if decision and decision.get("fate") == "buang" and alasan is not None:   # None = niat dari sebelum aturan ini, sudah diputus orang
         _wajib_beralasan(alasan, no)
         decision["alasan"] = alasan.strip()

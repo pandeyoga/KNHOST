@@ -9,6 +9,9 @@ const mockPost = jest.fn();
 jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } } }));
 jest.mock("../../utils/feedback", () => ({ notifySuccess: jest.fn(), notifyError: jest.fn() }));
 jest.mock("../../components/JanjiTerdampak", () => () => null);
+jest.unmock("../../components/JendelaPortal");   // letak aslinya: di luar tabel (lihat `src/setupTests.js`)
+const mockTanya = jest.fn();
+jest.mock("../../utils/penjagaIsian", () => ({ ...jest.requireActual("../../utils/penjagaIsian"), tanyaBuang: () => mockTanya() }));
 
 import SelesaikanWO, { isianSelesai } from "../production/SelesaikanWO";
 import RollHoldControl from "../wms/inventory/RollHoldControl";
@@ -97,8 +100,13 @@ test("cara lama tidak punya tombol lagi", () => {
 test("dialog Tahan digambar di luar tabelnya, jadi kepala tabel tidak menutupinya", async () => {
   await mount(<table><tbody><tr><td data-testid="sel"><RollHoldControl roll={{ id: "r1", status: "available", aksi_tahan: { aksi: "hold", minimal: 5 } }} /></td></tr></tbody></table>);
   await klik("roll-hold-btn-r1");
-  expect(q("roll-hold-dialog-overlay").parentElement).toBe(document.body);
+  expect(document.body.contains(q("roll-hold-dialog-overlay"))).toBe(true);
   expect(q("sel").contains(q("roll-hold-dialog"))).toBe(false);
+  // alasan yang sudah diketik ditanya SEKALI, oleh jendelanya
+  await isi("roll-hold-reason-input", "Belang warna");
+  mockTanya.mockResolvedValueOnce(true);
+  await klik("roll-hold-dialog-cancel");
+  expect([mockTanya.mock.calls.length, q("roll-hold-dialog")]).toEqual([1, null]);
 });
 
 test("Ditahan: judulnya dijumlah dari daftarnya, termasuk yang ditahan dari kartu roll", async () => {

@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { HandCoins } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import BatalkanUang from "../../../components/BatalkanUang";   // PP-41
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import HelpTip from "../../../components/HelpTip";
@@ -166,8 +167,15 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
           filtered={Boolean(status || cari.trim())} onReset={() => { setStatus(""); setCari(""); setPage(1); }} empty="Belum ada tagihan insentif antar-PT." activeKey={focusId || undefined}
           rows={items} rowTestId={(c) => `charge-row-${c.id}`} columns={KOLOM_TAGIHAN} stickyActions actions={(c) => {
             const alasan = alasanLunas(c, { canSettle, allowed: allowedEntityIds });
-            if (alasan) return <span className="text-fs-12 text-kn-text-2" data-testid={`charge-why-${c.id}`}>{alasan}</span>;
-            return c.status === "open" ? <Button kecil testId={`charge-settle-${c.id}`} onClick={() => setLunas(c)}>Catat pelunasan</Button> : null;
+            const lunasnya = (c.settlements || []).filter((x) => !x.voided);
+            const terakhir = lunasnya[lunasnya.length - 1];
+            return (
+              <>
+                {alasan ? <span className="text-fs-12 text-kn-text-2" data-testid={`charge-why-${c.id}`}>{alasan}</span>
+                  : c.status === "open" ? <Button kecil testId={`charge-settle-${c.id}`} onClick={() => setLunas(c)}>Catat pelunasan</Button> : null}
+                {terakhir && <BatalkanUang jenis="bayar_tagihan_insentif" docId={c.id} butir={String(terakhir.seq)} label={`Batalkan pelunasan ${formatCurrency(terakhir.amount)}`}
+                  onDone={() => { setMsg(`Pelunasan ${c.number} dibatalkan.`); load(); }} />}
+              </>);
           }}
           footer={(data.total || 0) > UKURAN ? <KNPager page={page} pageSize={UKURAN} total={data.total} onChange={setPage} testId="icc-pager" /> : null} />
       </div>

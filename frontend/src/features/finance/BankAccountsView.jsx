@@ -374,7 +374,7 @@ function LedgerPanel({ ledger, loading, akun = null, caraBayar, onMatch = null, 
               { key: "masuk", header: "Masuk (Rp)", align: "right", priority: 1, render: (t) => (t.direction === "in" ? <Angka v={t.amount} nada="beres" /> : "–") },
               { key: "keluar", header: "Keluar (Rp)", align: "right", priority: 1, render: (t) => (t.direction === "out" ? <Angka v={t.amount} nada="bahaya" /> : "–") },
               { key: "running_balance", header: "Saldo (Rp)", align: "right", mobile: "amount", render: (t) => <Angka v={t.running_balance} tebal /> },
-              { key: "recon", header: "Rekonsiliasi", mobile: "badge", render: (t) => <ReconBadge txn={t} /> },
+              { key: "recon", header: "Rekonsiliasi", mobile: "badge", render: (t) => (t.pembatalan ? "Pembatalan" : t.dibatalkan ? `Dibatalkan ${formatDate(t.tanggal_batal)}` : <ReconBadge txn={t} />) },
             ]} />
         </>)}
       </div>

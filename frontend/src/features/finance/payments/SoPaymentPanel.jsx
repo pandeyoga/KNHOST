@@ -15,7 +15,8 @@ import { formatDate } from "../../../utils/formatters";
 import { CalendarClock, Loader2, PencilLine, RefreshCw, Timer } from "lucide-react";
 import PaymentPlanBuilder from "./PaymentPlanBuilder";
 import PenaltyPanel from "./PenaltyPanel";
-import { accrueNow, errText, fetchMeta, lineMeta, money, planByDoc } from "./paymentApi";
+import { accrueNow, errText, fetchMeta, lineMeta, money, planByDoc, voidPlan } from "./paymentApi";
+import { askReason } from "../../../services/confirmService";
 import { can } from "../../../config/roles";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { billingTotal } from "../../../utils/orderBilling";   // PK-32 — nilai tagihan
@@ -32,6 +33,7 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const accrueIntent = useIntentKey("pp-denda");   // PK-12 — satu niat hitung denda = satu Idempotency-Key
+  const voidIntent = useIntentKey("rcvoid");
   const [receive, setReceive] = useState(false);
   const { selectedEntity } = useEntityScope();
   const allPt = !selectedEntity || selectedEntity === "all";
@@ -63,6 +65,20 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
   const penalties = data?.penalties || [];
   const canReceive = can(currentUser?.permissions, "ar_receipt", "create") && Boolean(order?.customer_id)
     && order?.payment_status !== "paid" && !DEAD.has(order?.status);
+
+  /** PP-41 (PG-489) — rencana yang salah buat dibatalkan: pesanannya kembali ke jatuh tempo biasa. Jadwal dari termin tidak dibatalkan. */
+  const bisaBatal = Boolean(plan?.id) && plan.origin !== "term" && can(currentUser?.permissions, "payment_plan", "void");
+  const batalkanRencana = async () => {
+    const reason = await askReason({ title: `Batalkan rencana ${plan.number || "cicilan"}?`, danger: true, confirmLabel: "Batalkan rencana", testId: "sop-void-alasan",
+      message: "Pesanan ini kembali ke jatuh tempo biasa. Pembayaran yang sudah masuk tidak berubah." });
+    if (reason === null) return;
+    setBusy(true); setErr("");
+    try {
+      await voidIntent.send({ id: plan.id, reason }, (k) => voidPlan(plan.id, reason, k));
+      await load();
+      if (onChanged) onChanged();
+    } catch (e) { setErr(errText(e, "Rencananya belum dibatalkan. Coba lagi.")); } finally { setBusy(false); }
+  };
 
   const runAccrual = async () => {
     if (!plan?.id) return;
@@ -97,6 +113,7 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
               {busy ? <Loader2 size={12} className="animate-spin" /> : <Timer size={12} />} Hitung Denda
             </button>
           )}
+          {bisaBatal && <button type="button" className="ghost-button btn-sm" onClick={batalkanRencana} disabled={busy} data-testid="sop-void">Batalkan rencana</button>}
           {canEdit && (
             <button type="button" className="secondary-button btn-sm" onClick={() => setEdit((v) => !v)}
               data-testid="sop-edit">

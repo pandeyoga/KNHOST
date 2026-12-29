@@ -18,6 +18,7 @@ export const AMD_STATUS_META = {
   applied: { label: "Diterapkan", tone: "success" },
   auto_applied: { label: "Diterapkan otomatis", tone: "info" },
   rejected: { label: "Ditolak", tone: "danger" },
+  withdrawn: { label: "Ditarik pengusul", tone: "neutral" },
 };
 
 export function statusMeta(status) {

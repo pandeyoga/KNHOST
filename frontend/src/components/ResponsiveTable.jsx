@@ -121,7 +121,7 @@ function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardField
     .filter(({ k }) => roles[k] === "field")
     .sort((a, b) => (a.c.priority ?? 99) - (b.c.priority ?? 99) || a.k - b.k)
     .map(({ c }) => c);
-  const shown = more ? fields : fields.slice(0, cardFields);
+  const shown = more ? fields : fields.filter((c, n) => n < cardFields || c.diKartu);   // `diKartu` = selalu tampil walau urutannya paling akhir (PT pemilik di menu gudang)
   const rest = fields.length - shown.length;
   const clickable = typeof onRowClick === "function";
   const open = () => clickable && onRowClick(row);

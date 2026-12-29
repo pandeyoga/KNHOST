@@ -283,6 +283,8 @@ STATIK=(
   "guard:harga_roll (INV-HPP-ROLL-02, panjang roll berubah hanya bila harga yang dibaca masih sama)|python scripts/guardrails/verify_harga_roll.py"
   "guard:menu_gudang SELF-TEST (19 kasus)|python scripts/guardrails/verify_menu_gudang.py --self-test"
   "guard:menu_gudang (INV-GUDANG-MENU-01, menu gudang menurut gudang · harga pokok lewat satu pintu)|python scripts/guardrails/verify_menu_gudang.py"
+  "guard:susunan_gudang SELF-TEST (18 kasus)|python scripts/guardrails/verify_susunan_gudang.py --self-test"
+  "guard:susunan_gudang (INV-RAK-01, susunan gudang tidak saling menimpa · Lokasi Rak satu bentuk)|python scripts/guardrails/verify_susunan_gudang.py"
   # Des 2026 (unit U1) — layar memakai komponen baku (docs/gelombang-besar/KOMPONEN.md): tabel, isian, pop-up, tombol
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"
@@ -381,6 +383,8 @@ STATIK=(
   "guard:cash_single_door (INV-CASH-01, kas lewat satu pembuat)|python scripts/guardrails/verify_cash_single_door.py"
   "guard:uang_mundur SELF-TEST (bukti-merah dua arah, 15 kasus)|python scripts/guardrails/verify_uang_mundur.py --self-test"
   "guard:uang_mundur (INV-CASH-03, batal kas satu pintu + titipan bertanda langkah)|python scripts/guardrails/verify_uang_mundur.py"
+  "guard:pembatal_kas SELF-TEST (bukti-merah dua arah, 14 kasus)|python scripts/guardrails/verify_pembatal_kas.py --self-test"
+  "guard:pembatal_kas (INV-CASH-04, tiap jenis kas punya pembatal dan tombolnya)|python scripts/guardrails/verify_pembatal_kas.py"
   # Kas & Bank 1 (§5.1) — INV-CASH-02. Akun kas di baris jurnal hanya dari `gl_service.akun_kas` (sub-akun rekening
   # bila PT memakai akun per rekening); kode 1-1100/1-1110 harfiah, ACC_KAS_BESAR/KECIL, dan kunci pemetaan kas_bank.*
   # di luar daftar pengecualian berkomentar (bagan akun, katalog pemetaan, pembaca) = MERAH; pengecualian basi = MERAH.
@@ -416,6 +420,8 @@ STATIK=(
   "guard:hutang_terbuka SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_hutang_terbuka.py --self-test"
   "guard:hutang_terbuka (INV-HUTANG-01, satu daftar hutang + potongan + harga PO sah)|python scripts/guardrails/verify_hutang_terbuka.py"
   # PP-14 — INV-UANG-KELUAR-01. Kode baru yang mengeluarkan kas tanpa bertanya ke aturan orang kedua = MERAH.
+  "guard:ubah_pesanan SELF-TEST (tiap aturan bisa memerah, 10 kasus)|python scripts/guardrails/verify_ubah_pesanan.py --self-test"
+  "guard:ubah_pesanan (INV-UBAH-PESANAN-01, pesanan bisa diubah sampai yang sudah diambil gudang)|python scripts/guardrails/verify_ubah_pesanan.py"
   "guard:uang_keluar SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_uang_keluar.py --self-test"
   "guard:uang_keluar (INV-UANG-KELUAR-01, orang kedua sebelum kas keluar)|python scripts/guardrails/verify_uang_keluar.py"
   # PP-15 — INV-SATU-FAKTUR-01. Pintu tagihan, ongkir, atau barang masuk yang tidak bertanya "sudah pernah dicatat?" = MERAH.
@@ -458,6 +464,10 @@ STATIK=(
   "guard:alur_kirim (INV-KIRIM-01/02, satu jalan dari rak sampai berangkat)|python scripts/guardrails/verify_alur_kirim.py"
   "guard:pemegang_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_pemegang_roll.py --self-test"
   "guard:pemegang_roll (INV-PEMEGANG-01, satu roll satu pemegang)|python scripts/guardrails/verify_pemegang_roll.py"
+  "guard:aturan_gudang SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_aturan_gudang.py --self-test"
+  "guard:aturan_gudang (INV-ATURAN-GUDANG-01, barang masuk gudang lewat satu pemeriksa aturan)|python scripts/guardrails/verify_aturan_gudang.py"
+  "guard:mutu_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_mutu_roll.py --self-test"
+  "guard:mutu_roll (INV-MUTU-ROLL-01, mutu roll lewat satu pintu)|python scripts/guardrails/verify_mutu_roll.py"
   # FASE P5 — baseline UX (loading/empty/chart) akhirnya jadi GATE. Sebelum ini
   # `ux_audit.py` hanya dijalankan manual, tak punya `--self-test`, dan angkanya tak
   # pernah dibuktikan: dari 22 "ERROR" yang dilaporkannya, 17 ternyata TUDUHAN PALSU

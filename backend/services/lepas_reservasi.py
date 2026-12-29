@@ -121,6 +121,13 @@ async def tujuan(order: Dict[str, Any], product_id: str, roll_ids: List[str], ca
                          "created_at": o.get("created_at")} for o in calon if pakai.get(o["id"], 0.0) > EPS]}
 
 
+async def _bukan_diajukan_batal(order_id: str, actor: Dict[str, Any]) -> None:
+    """PP-27 (PG-034) — orang tidak melepas roll pesanan yang sedang diajukan batal atau tutup sisa; batas tahan yang lewat tetap berjalan."""
+    if actor.get("role") != SISTEM["role"]:
+        from services import so_cancel_service
+        await so_cancel_service.assert_not_pending(order_id)
+
+
 # ── melepas ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def lepas(order: Dict[str, Any], product_id: str, roll_ids: List[str], alasan: str, actor: Dict[str, Any],
                 penerima: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -128,6 +135,7 @@ async def lepas(order: Dict[str, Any], product_id: str, roll_ids: List[str], ala
     yang menunggu paling lama. → pesanan asal sesudahnya, dengan `dialihkan` bila ada penerima pilihan."""
     async with kunci_pesanan(order["id"], "melepas roll"):
         order = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0})
+        await _bukan_diajukan_batal(order["id"], actor)
         _baris_barang(order, product_id)
         dilepas, _ = await _yang_dilepas(order, product_id, roll_ids)
         lewat: List[str] = []
@@ -287,6 +295,7 @@ async def lepas_semua(order: Dict[str, Any], alasan: str, actor: Dict[str, Any],
     async with kunci_pesanan(order["id"], "melepas roll", tunggu=tunggu):   # PINDAH-1 — rollnya tidak keburu dikirim ke gudang lain di tengahnya
         if order.get("status") not in BISA:
             raise HTTPException(status_code=409, detail="Roll hanya bisa dilepas sebelum pesanannya dikonfirmasi atau diambil gudang.")
+        await _bukan_diajukan_batal(order["id"], actor)
         if not batas_tunggu and not await _memegang(order):   # ditekan dua kali, atau semuanya memang masih Pending
             raise HTTPException(status_code=409, detail="Pesanan ini tidak sedang menahan roll apa pun. Muat ulang untuk melihat keadaannya.")
         kunci = await saga.claim("sales_orders", order["id"], AKSI_SEMUA, precondition={"status": order["status"], **(syarat or {})}, actor=actor["name"],

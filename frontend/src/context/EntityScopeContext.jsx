@@ -25,9 +25,10 @@ const EntityScopeContext = createContext({
   saringPt: "",
   gudangIds: null,
   gudangTunggal: "",
+  pilihGudang: null,
 });
 
-export function EntityScopeProvider({ selectedEntity, entities, canSwitch, lingkupGudang = false, menuGudang = false, saringPt = "", gudangIds = null, pickEntity, children }) {
+export function EntityScopeProvider({ selectedEntity, entities, canSwitch, lingkupGudang = false, menuGudang = false, saringPt = "", gudangIds = null, pickEntity, pilihGudang = null, children }) {
   const value = useMemo(() => {
     // Pengguna yang terkunci di satu badan usaha tidak pernah berada di mode
     // gabungan — jangan pernah mematikan tombolnya karena alasan ini.
@@ -44,8 +45,9 @@ export function EntityScopeProvider({ selectedEntity, entities, canSwitch, lingk
       saringPt: saringPt || "",
       gudangIds: menuGudang ? gudangIds : null,   // gudang yang dilihat menurut bilah atas (null = semua)
       gudangTunggal: menuGudang && gudangIds?.length === 1 ? gudangIds[0] : "",
+      pilihGudang: menuGudang && pilihGudang ? (id) => pilihGudang(`wh:${id}`) : null,   // sama dengan memilihnya di bilah atas
     };
-  }, [selectedEntity, entities, canSwitch, lingkupGudang, menuGudang, saringPt, gudangIds, pickEntity]);
+  }, [selectedEntity, entities, canSwitch, lingkupGudang, menuGudang, saringPt, gudangIds, pickEntity, pilihGudang]);
 
   return (
     <EntityScopeContext.Provider value={value}>{children}</EntityScopeContext.Provider>

@@ -151,8 +151,11 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001
         import logging
         logging.getLogger("server").warning("[scheduler] start dilewati: %s", exc)
+    from services.location_service import sapu_kode_rak_saat_menyala
+    _rak_task = _asyncio.create_task(sapu_kode_rak_saat_menyala())   # GUDANG-2 — di latar: data lama puluhan ribu roll tidak menahan server
     yield
     _grade_task.cancel()
+    _rak_task.cancel()
     try:
         from services.scheduler_service import shutdown as sched_shutdown
         sched_shutdown()
@@ -516,6 +519,8 @@ from routers import manual_receipt_import as _manual_receipt_import  # noqa: E40
 app.include_router(_manual_receipt_import.router)
 from routers import manual_issue as _manual_issue  # noqa: E402 — ADAPTASI P1b Barang Keluar Manual (BKL)
 app.include_router(_manual_issue.router)
+from routers import pembatalan as _pembatalan  # noqa: E402 — PP-41 membatalkan uang yang sudah tercatat, dari dokumennya
+app.include_router(_pembatalan.router)
 from routers import penyimpanan_foto as _penyimpanan_foto  # G9-A — penyimpanan foto di Cloudflare (bawaan mati)
 app.include_router(_penyimpanan_foto.router)
 

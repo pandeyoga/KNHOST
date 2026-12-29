@@ -24,6 +24,18 @@ async def grade_factors(entity_id: str = "") -> Dict[str, float]:
     return {k: float(v) for k, v in (a.get("grade_price_factors") or {}).items()}
 
 
+async def wajib_berpersen(lama: Any, baru: Any, entity_id: str = "") -> None:
+    """PP-17 (PG-1062) — grade yang ditambah di Master Grade belum tentu ada di tabel harga per grade. Dulu dianggap 100%, jadi barang retur yang turun
+    mutu tetap bernilai penuh. Diperiksa sebelum apa pun ditulis; `ValueError` menyebut tempat mengisinya."""
+    lama, baru = str(lama or "A").strip().upper(), str(baru or "").strip().upper()
+    if not baru or baru == lama:
+        return
+    ada = await grade_factors(entity_id)
+    if kurang := [g for g in (lama, baru) if g not in ada]:
+        raise ValueError(f"Grade {' dan '.join(kurang)} belum punya persen harga, jadi turun nilainya tidak bisa dihitung. Minta Admin mengisinya di "
+                         "Pengaturan, Harga per grade, lalu ulangi.")
+
+
 def compute(list_price: float, book_unit: float, f_old: float, f_new: float, qty: float) -> Dict[str, Any]:
     drop = max(float(f_old) - float(f_new), 0.0) / 100.0
     unit_diff = round(float(list_price or 0) * drop, 2)
@@ -41,7 +53,8 @@ async def record(ret: Dict[str, Any], roll: Dict[str, Any], old_grade: str, new_
         return await _tuntaskan(prior, roll) if prior.get("proses") else prior
     owner = roll.get("owner_entity_id") or ret.get("entity_id", "")
     factors = await grade_factors(owner)
-    f_old, f_new = factors.get(old_grade, 100.0), factors.get(new_grade, 100.0)
+    await wajib_berpersen(old_grade, new_grade, owner)
+    f_old, f_new = factors[str(old_grade or "A").upper()], factors[str(new_grade).upper()]
     if f_new >= f_old:
         return None
     prod = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0, "price": 1}) or {}

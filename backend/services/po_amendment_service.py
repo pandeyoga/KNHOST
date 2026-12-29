@@ -567,6 +567,10 @@ async def _peringatan(lama: Dict[str, Any], baru: Dict[str, Any], ganti_pemasok:
     naik = [i["product_id"] for i in baru.get("items") or [] if float(i.get("quantity_base") or i.get("quantity") or 0) > dulu.get(i["product_id"], 0.0) + 0.001]
     milik = {x for x in [*(baru.get("pr_ids") or []), baru.get("pr_id"), baru.get("source_pr_id")] if x}
     out = await peringatan_permintaan(naik, baru.get("entity_id") or "", kecuali=milik) if naik else []
+    from services import placement_rules as pr   # ATURAN-GUDANG
+    if sebab := await pr.sebab_ditolak(baru.get("warehouse_id"), [{"product_id": i["product_id"], "owner_entity_id": baru.get("entity_id")} for i in baru.get("items") or []],
+                                       singgah=pr.DATANG, mutu=False):
+        out.append(sebab)
     diskon = float(baru.get("order_discount_percent") or 0)
     if ganti_pemasok and diskon and payload.order_discount_percent is None:
         out.append(f"Diskon pesanan {diskon:g}% masih dari kesepakatan dengan {lama.get('supplier_name')}. Periksa lagi untuk {baru.get('supplier_name')}.")

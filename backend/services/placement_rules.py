@@ -11,14 +11,19 @@ Keputusan pemilik (DEC-10, 2026-10-11):
 - Campur SKU/lot dalam satu bin BOLEH, kecuali node diberi aturan `single_sku` / `single_lot` (diwarisi).
 - Saran bin: utamakan bin berisi SKU+lot sama, lalu SKU sama, lalu bin kosong, lalu sisanya.
 - Struktur & kapasitas diubah oleh warehouse_admin, manager, admin.
+- ATURAN-GUDANG (pemilik, 29 Des 2026) — gudang yang diatur menolak barang lain di SEMUA jalan masuk, lewat satu pintu:
+  `tolak_bila_melanggar`. Bawaannya semua barang boleh; transit, penerimaan, dan inspeksi hanya disinggahi. Barang yang sudah
+  ada di gudang, atau pulang ke gudang asalnya, tidak diusir.
 - PREP-C (K-GDG-08, 8 Nov 2026) — aturan juga bisa membatasi ARTIKEL (`template_ids` → `products.template_id`) dan
   PT PEMILIK roll (`owner_entity_ids`); tetap AND dengan aturan lain di setiap lapis (gudang/zona/lemari/tingkat/bin).
   K-GDG-05 — `storage_form` (rak/petak lantai) per gedung/zona hanya informasi; arti bin & kapasitas tetap.
 """
+import asyncio
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Union
 
 from fastapi import HTTPException
+from pymongo.errors import DuplicateKeyError
 
 from db import db
 from core_utils import now_iso
@@ -26,6 +31,12 @@ from core_utils import now_iso
 PLACEABLE = {"available", "reserved", "committed", "picked", "packed", "hold", "wip", "quarantine", "blocked", "damaged"}
 QC_STATUSES = {"quarantine", "hold", "blocked", "damaged"}
 NODE_FUNCTIONS = {"storage", "qc", "staging", "return"}
+#: Fungsi gudang yang hanya disinggahi barang: aturan simpannya tidak berlaku bagi barang yang baru datang ke sana.
+DATANG: FrozenSet[str] = frozenset({"transit", "central_inbound", "staging", "inspection"})
+#: Untuk barang retur, gudang Retur juga hanya disinggahi sampai barangnya diputus.
+RETUR: FrozenSet[str] = DATANG | {"return"}
+SIMPAN = frozenset({"storage", "material"})
+DAFTAR_ATURAN = ("categories", "grades", "fabric_types", "template_ids", "owner_entity_ids")
 
 
 def _norm(v: Any) -> str:
@@ -49,6 +60,27 @@ def warehouse_rules(wh: Dict[str, Any]) -> Dict[str, Any]:
     if (sr.get("mode") or "none") == "none":
         return node_rules({})
     return node_rules({"rules": sr})
+
+
+def belum_diisi(wh: Dict[str, Any]) -> bool:
+    """Data lama: aturannya dipilih tetapi daftarnya kosong, jadi gudang ini menerima semua barang."""
+    return ((wh.get("storage_rules") or {}).get("mode") or "none") != "none" and not beraturan(wh)
+
+
+def beraturan(wh: Dict[str, Any]) -> bool:
+    """Gudang ini membatasi barangnya: ada daftar yang terisi. Aturan yang dipilih tetapi kosong = menerima semua."""
+    return any(warehouse_rules(wh)[k] for k in DAFTAR_ATURAN)
+
+
+def hanya_disinggahi(wh: Dict[str, Any]) -> bool:
+    """Gudang transit, penerimaan, atau inspeksi yang tidak dipakai menyimpan."""
+    fungsi = set(wh.get("roles") or [])
+    return bool(fungsi & DATANG) and not fungsi & (SIMPAN | {"return"})
+
+
+def sebut_gudang(wh: Dict[str, Any]) -> str:
+    nama = str(wh.get("name") or wh.get("code") or "").strip()
+    return nama if any(x in nama.lower() for x in ("gudang", "gedung")) else f"Gudang {nama}".strip()
 
 
 async def is_supervisor(actor: Optional[Dict[str, Any]]) -> bool:
@@ -92,7 +124,7 @@ def resolve_bin(wh: Dict[str, Any], ref: str) -> Optional[Dict[str, Any]]:
 
 def effective(wh: Dict[str, Any], node: Dict[str, Any]) -> Dict[str, Any]:
     wr = warehouse_rules(wh)
-    layers = [("Gudang " + (wh.get("name") or ""), wr)]
+    layers = [(sebut_gudang(wh), wr)]
     func, single_sku, single_lot = "storage", wr["single_sku"], wr["single_lot"]
     for n in node["chain"]:
         r = node_rules(n)
@@ -116,6 +148,11 @@ def effective_view(wh: Dict[str, Any], node: Dict[str, Any]) -> Dict[str, Any]:
                        if any(r.values())]}
 
 
+def _jenis(fab: str) -> str:
+    import domain_registry as dr
+    return dr.label_of("fabric_type", fab) or fab or "belum diisi"
+
+
 def _attr_violations(layers, product: Dict[str, Any], grade: str, owner: str = "",
                      owner_label: str = "") -> List[str]:
     cat, fab, g = str(product.get("category") or ""), _norm(product.get("fabric_type")), (grade or "A").upper()
@@ -127,7 +164,7 @@ def _attr_violations(layers, product: Dict[str, Any], grade: str, owner: str = "
         if r["grades"] and g not in r["grades"]:
             out.append(f"Grade '{g}' tidak diizinkan di {label} (hanya grade {', '.join(r['grades'])}).")
         if r["fabric_types"] and fab not in r["fabric_types"]:
-            out.append(f"Jenis kain '{fab or '—'}' tidak diizinkan di {label} (hanya {', '.join(r['fabric_types'])}).")
+            out.append(f"Jenis kain '{_jenis(fab)}' tidak diizinkan di {label} (hanya {', '.join(_jenis(f) for f in r['fabric_types'])}).")
         if r.get("template_ids") and tpl not in r["template_ids"]:
             what = product.get("name") or product.get("sku") or "produk ini"
             out.append(f"Artikel {what} tidak termasuk artikel yang diizinkan di {label}.")
@@ -163,10 +200,10 @@ def status_violation(roll: Dict[str, Any], extra_ok: tuple = ()) -> Optional[str
 
 
 async def warehouse_violations(wh: Dict[str, Any], roll: Dict[str, Any], product: Dict[str, Any],
-                               *, attrs: bool = True) -> List[str]:
+                               *, attrs: Optional[bool] = None) -> List[str]:
     """Level gudang (dipakai PA & transfer): owner shared/dedicated + rules gudang (DEV-F05, DEV-G04).
     `attrs=False` (PREP-C, PA ke gedung INSPEKSI) — hanya izin pakai gudang; aturan simpan (kategori/grade/…)
-    tidak berlaku untuk roll yang singgah diperiksa, bukan disimpan."""
+    tidak berlaku untuk roll yang singgah diperiksa, bukan disimpan. Bawaannya berlaku, kecuali gudangnya `hanya_disinggahi`."""
     from services.warehouse_scope_service import is_usable
     out = []
     owner = roll.get("owner_entity_id")
@@ -175,13 +212,101 @@ async def warehouse_violations(wh: Dict[str, Any], roll: Dict[str, Any], product
         ent = await db.business_entities.find_one({"id": owner}, {"_id": 0, "short_name": 1, "name": 1}) or {}
         owner_name = ent.get("short_name") or ent.get("name") or owner
         out.append(f"Gudang {wh.get('name', '')} khusus untuk badan usaha lain — barang milik {owner_name} tidak boleh masuk.")
-    if not attrs:
-        return out
-    wr = warehouse_rules(wh)
-    label = await _owner_label(owner or "") if wr.get("owner_entity_ids") else ""
-    out += _attr_violations([("Gudang " + (wh.get("name") or ""), wr)], product, roll.get("grade", "A"),
-                            owner or "", label)
+    if attrs or (attrs is None and not hanya_disinggahi(wh)):
+        out += await aturan_dilanggar(wh, roll, product)
     return out
+
+
+async def aturan_dilanggar(wh: Dict[str, Any], roll: Dict[str, Any], product: Dict[str, Any], *, mutu: bool = True) -> List[str]:
+    """Aturan barang gudang ini yang dilanggar satu roll, [] = boleh. `mutu=False` = gradenya belum dihitung, jadi tidak dinilai."""
+    wr = warehouse_rules(wh) if mutu else {**warehouse_rules(wh), "grades": []}
+    owner = roll.get("owner_entity_id") or ""
+    return _attr_violations([(sebut_gudang(wh), wr)], product, roll.get("grade", "A"), owner,
+                            await _owner_label(owner) if wr["owner_entity_ids"] else "")
+
+
+# ─── ATURAN-GUDANG: satu pintu penolakan untuk semua jalan masuk ───────────────────────────────────────────
+_GUDANG = {"_id": 0, "id": 1, "name": 1, "code": 1, "site_id": 1, "roles": 1, "storage_rules": 1, "sharing_mode": 1, "entity_ids": 1}
+
+
+async def _barang_terlarang(wh: Dict[str, Any], barang: List[Dict[str, Any]], produk: Dict[str, Dict[str, Any]],
+                            singgah: FrozenSet[str], mutu: bool) -> List[tuple]:
+    fungsi = set(wh.get("roles") or [])
+    if not beraturan(wh) or hanya_disinggahi(wh):
+        return []
+    lewat = bool(singgah & fungsi)
+    if lewat and (singgah == RETUR or not fungsi & SIMPAN):
+        return []
+    out = []
+    for b in barang:
+        if b.get("gudang_asal") == wh["id"]:   # pulang ke gudang asalnya: tidak diusir
+            continue
+        sebab = await aturan_dilanggar(wh, b, produk.get(b["product_id"]) or {}, mutu=mutu)
+        # Penerimaan sekaligus gudang simpan (satu gedung): barangnya boleh singgah selama ada gudang simpan lain di lokasi itu yang menerimanya
+        if sebab and not (lewat and await _gudang_lain(wh, [b], produk, frozenset(), mutu)):
+            out.append((b, sebab[0]))
+    return out
+
+
+async def sebab_ditolak(wh: Union[str, Dict[str, Any], None], barang: Iterable[Dict[str, Any]], *,
+                        singgah: FrozenSet[str] = frozenset(), mutu: bool = True, saran: str = "") -> str:
+    """Kalimat kenapa gudang ini tidak menerima `barang`, "" = boleh. Tidak menulis apa pun; dipakai juga untuk peringatan dini.
+
+    `barang` = [{product_id, grade, owner_entity_id, gudang_asal}] (isi secukupnya). `singgah` = fungsi gudang yang hanya disinggahi untuk pekerjaan ini
+    (`DATANG` barang datang, `RETUR` barang retur, kosong = barangnya disimpan). `saran` = kalimat cara mengganti gudangnya di dokumen itu."""
+    wid = wh if isinstance(wh, str) else (wh or {}).get("id")
+    w = await db.warehouses.find_one({"id": wid or ""}, _GUDANG) if wid else None
+    if not w or not beraturan(w):
+        return ""
+    beda = {(b.get("product_id") or "", str(b.get("grade") or "A").upper(), b.get("owner_entity_id") or "", b.get("gudang_asal") or ""): b for b in barang}
+    isi = [{"product_id": p, "grade": g, "owner_entity_id": o, "gudang_asal": a} for p, g, o, a in beda if p]
+    produk = {p["id"]: p async for p in db.products.find({"id": {"$in": sorted({b["product_id"] for b in isi})}}, {
+        "_id": 0, "id": 1, "name": 1, "sku": 1, "category": 1, "fabric_type": 1, "template_id": 1})}
+    langgar = await _barang_terlarang(w, isi, produk, singgah, mutu)
+    if not langgar:
+        return ""
+    nama = list(dict.fromkeys((produk.get(b["product_id"]) or {}).get("name") or "Barang ini" for b, _ in langgar))
+    lain = await _gudang_lain(w, [b for b, _ in langgar], produk, singgah, mutu)
+    tujuan = (f"Yang menerimanya di lokasi yang sama: {', '.join(lain)}. {saran}" if lain else
+              f"Belum ada gudang lain di lokasi ini yang menerimanya. {saran} Atau minta Admin Gudang mengubah barang yang boleh disimpan di Data Gudang.")
+    return f"{', '.join(nama[:3])}{f' dan {len(nama) - 3} barang lain' if len(nama) > 3 else ''} tidak bisa masuk {sebut_gudang(w)}. {langgar[0][1]} {tujuan}".strip()
+
+
+async def _gudang_lain(wh: Dict[str, Any], barang: List[Dict[str, Any]], produk: Dict[str, Dict[str, Any]], singgah: FrozenSet[str], mutu: bool) -> List[str]:
+    from services.warehouse_scope_service import is_usable
+    if not wh.get("site_id"):
+        return []
+    out = []
+    async for w in db.warehouses.find({"site_id": wh["site_id"], "id": {"$ne": wh["id"]}, "active": {"$ne": False}, "is_test": {"$ne": True}}, _GUDANG).sort("code", 1):
+        fungsi = set(w.get("roles") or [])
+        cocok = fungsi & (SIMPAN | singgah) and all(is_usable(w, b["owner_entity_id"]) for b in barang)
+        if cocok and not await _barang_terlarang(w, barang, produk, singgah, mutu):
+            out.append(sebut_gudang(w))
+    return out[:4]
+
+
+async def tolak_bila_melanggar(wh: Union[str, Dict[str, Any], None], barang: Iterable[Dict[str, Any]], **cara: Any) -> None:
+    """SATU pintu: dipanggil sebelum apa pun ditulis oleh setiap pekerjaan yang membawa barang masuk ke sebuah gudang (penjaga
+    `verify_aturan_gudang.py`). Ditolak dengan nama gudang, barangnya, dan gudang lain yang menerimanya. Isiannya lihat `sebab_ditolak`."""
+    sebab = await sebab_ditolak(wh, barang, **cara)
+    if sebab:
+        raise galat(sebab)
+
+
+def galat(sebab: str) -> HTTPException:
+    return HTTPException(status_code=400, detail={"code": "GUDANG_MENOLAK_BARANG", "message": sebab})
+
+
+async def di_luar_aturan(wh: Dict[str, Any]) -> int:
+    """Banyak roll yang sudah ada di gudang ini tetapi tidak sesuai aturannya. Hanya dilaporkan: barangnya tidak diusir."""
+    if not beraturan(wh) or hanya_disinggahi(wh):
+        return 0
+    kel = [g async for g in db.inventory_rolls.aggregate([
+        {"$match": {"warehouse_id": wh["id"], "status": {"$in": sorted(PLACEABLE)}, "length_remaining": {"$gt": 0}}},
+        {"$group": {"_id": {"product_id": "$product_id", "grade": "$grade", "owner_entity_id": "$owner_entity_id"}, "n": {"$sum": 1}}}])]
+    produk = {p["id"]: p async for p in db.products.find({"id": {"$in": sorted({g["_id"].get("product_id") or "" for g in kel})}}, {
+        "_id": 0, "id": 1, "category": 1, "fabric_type": 1, "template_id": 1})}
+    return sum([g["n"] for g in kel if await aturan_dilanggar(wh, g["_id"], produk.get(g["_id"].get("product_id")) or {})])
 
 
 async def bin_contents(warehouse_id: str, bin_ids: Optional[List[str]] = None, exclude_roll: str = "") -> Dict[str, Dict[str, Any]]:
@@ -212,7 +337,7 @@ def evaluate_pure(wh: Dict[str, Any], node: Dict[str, Any], roll: Dict[str, Any]
     if sv:
         blocks.append(sv)
     if roll.get("warehouse_id") and roll["warehouse_id"] != wh.get("id"):
-        blocks.append("Bin tujuan bukan di gudang roll ini — pindah gudang lewat transfer/PA.")
+        blocks.append("Rak tujuannya di gudang lain. Pindahkan dulu rollnya lewat Pindah Gudang.")
     blocks += wh_blocks
     blocks += _attr_violations(eff["layers"][1:], product, roll.get("grade", "A"),
                                roll.get("owner_entity_id") or "", owner_label)
@@ -258,23 +383,33 @@ async def recommend(wh: Dict[str, Any], roll: Dict[str, Any], product: Dict[str,
         cap = res["capacity"]["limit"]
         rows.append({"bin_id": n["bin"]["id"], "bin_code": n["bin"].get("code", ""), "path": n["path"],
                      "function": res["function"], "tier": tier,
-                     "reason": ["Berisi SKU & lot yang sama", "Berisi SKU yang sama", "Bin kosong", "Masih ada ruang"][tier],
+                     "reason": ["Berisi barang dan lot yang sama", "Berisi barang yang sama", "Masih kosong", "Masih ada tempat"][tier],
                      "roll_count": c["count"], "capacity_rolls": cap,
                      "free_rolls": (cap - c["count"]) if cap else None})
-    rows.sort(key=lambda r: (r["tier"], -(r["free_rolls"] if r["free_rolls"] is not None else 10 ** 6), r["bin_code"]))
+    # Rak pemeriksaan, retur, dan singgah selalu terakhir (GUDANG-2): dulu bisa menjadi saran pertama untuk roll biasa. Roll yang ditahan memang hanya boleh ke sana.
+    rows.sort(key=lambda r: (r["function"] not in ("", "storage"), r["tier"], -(r["free_rolls"] if r["free_rolls"] is not None else 10 ** 6), r["bin_code"]))
     return {"suggestions": rows[:limit], "valid_count": len(rows), "rejected_count": rejected,
             "warehouse_blocks": wh_blocks}
 
 
 # ─── Kunci per bin (MongoDB standalone tanpa transaksi) — cegah dua petugas melewati kapasitas ───
+#: Lama menunggu bin yang sedang dipakai orang lain sebelum menyerah (detik). Satu taruhan selesai dalam puluhan milidetik.
+TUNGGU_BIN = 2.0
+
+
 async def acquire_bin_lock(bin_id: str, holder: str) -> None:
-    now = time.time()
-    await db.bin_locks.delete_many({"bin_id": bin_id, "expires": {"$lt": now}})
-    try:
-        await db.bin_locks.insert_one({"_id": f"lock:{bin_id}", "bin_id": bin_id, "holder": holder,
-                                       "expires": now + 15, "at": now_iso()})
-    except Exception:
-        raise HTTPException(status_code=409, detail="Bin ini sedang diisi petugas lain — coba lagi beberapa detik lagi.")
+    batas = time.time() + TUNGGU_BIN
+    while True:
+        now = time.time()
+        await db.bin_locks.delete_many({"bin_id": bin_id, "expires": {"$lt": now}})
+        try:
+            await db.bin_locks.insert_one({"_id": f"lock:{bin_id}", "bin_id": bin_id, "holder": holder,
+                                           "expires": now + 15, "at": now_iso()})
+            return
+        except DuplicateKeyError:
+            if now >= batas:
+                raise HTTPException(status_code=409, detail="Rak ini sedang diisi petugas lain. Coba lagi beberapa detik lagi.")
+        await asyncio.sleep(0.1)
 
 
 async def release_bin_lock(bin_id: str) -> None:
@@ -293,7 +428,7 @@ async def check_override(actor: Optional[Dict[str, Any]], override: Optional[Dic
     if not reason:
         raise HTTPException(status_code=409, detail={
             "code": "BIN_CAPACITY_FULL", "limit": c["limit"], "count": c["count"],
-            "message": f"Bin penuh: {c['count']}/{c['limit']} roll. Pilih bin lain atau minta supervisor gudang memberi pengecualian beralasan."})
+            "message": f"Rak ini penuh: {c['count']} dari {c['limit']} roll. Pilih rak lain, atau minta Admin Gudang menaruhnya dengan alasan."})
     if not await is_supervisor(actor):
         raise HTTPException(status_code=403, detail=(
             "Pengecualian kapasitas hanya oleh supervisor gudang (akses 'Setujui' Operasi Gudang, bawaan Admin Gudang, "

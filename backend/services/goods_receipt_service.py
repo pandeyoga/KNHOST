@@ -124,6 +124,24 @@ async def public_view(grn: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, An
     return out
 
 
+async def ditolak_gudang(task: Dict[str, Any]) -> str:
+    """ATURAN-GUDANG — kenapa gudang tugas penerimaan PO ini tidak menerima barangnya, "" = boleh. Gradenya belum dihitung, jadi tidak dinilai. PO yang
+    sebagian barangnya sudah diterima tidak bisa ganti gudang lagi: sisanya tetap diterima di sana."""
+    from services import placement_rules as pr
+    if await db.purchase_orders.find_one({"id": task.get("po_id") or "", "items.received_qty": {"$gt": 0}}, {"_id": 1}):
+        return ""
+    return await pr.sebab_ditolak(task.get("warehouse_id"), [{"product_id": task.get("product_id"), "owner_entity_id": task.get("entity_id")}], singgah=pr.DATANG,
+                                  mutu=False, saran="Ganti lokasi kirimnya lewat Revisi PO, lalu catat kedatangannya lagi.")
+
+
+async def wajib_gudang_mau(task: Dict[str, Any]) -> None:
+    """ATURAN-GUDANG — penerimaan tanpa layar Kedatangan, sebelum roll pertamanya dihitung. Yang sudah mulai dihitung diteruskan sampai selesai: barangnya
+    sudah diterima waktu aturannya dipasang."""
+    from services.placement_rules import galat
+    if not task.get("scan_log") and (sebab := await ditolak_gudang(task)):
+        raise galat(sebab)
+
+
 async def guard_legacy_receiving(task: Dict[str, Any]) -> None:
     """Jalur lama (scan-receive/scan-label/complete): tolak tugas milik GRN aktif & entitas mode `grn`."""
     if not task:
@@ -816,6 +834,10 @@ async def start_count(grn_id: str, expected_version: int, actor: Dict[str, Any],
         if other:
             errors.append(f"Baris {ln['line_no']}: langkah MKO ini sedang dihitung di {other.get('number')}. "
                           "Tutup kedatangan itu dulu — tandai 'Terima sebagian' bila kiriman ini menyusul.")
+        from services import placement_rules as pr   # ATURAN-GUDANG
+        if sebab := await pr.sebab_ditolak(grn["warehouse_id"], [{"product_id": tgt.get("product_id"), "owner_entity_id": grn["entity_id"]}], singgah=pr.DATANG,
+                                           mutu=False, saran="Batalkan kedatangan ini, lalu catat lagi di gudang lain."):
+            errors.append(f"Baris {ln['line_no']}: {sebab}")
     for tid in task_ids:
         t = await db.wms_tasks.find_one({"id": tid}, {"_id": 0}) or {}
         if t.get("status") not in ACTIVE_TASK:
@@ -826,6 +848,8 @@ async def start_count(grn_id: str, expected_version: int, actor: Dict[str, Any],
                 {"grn_task_id": tid, "status": "receiving", "grn_id": {"$ne": grn_id}}):
             errors.append(f"Tugas {t.get('po_number')} / {t.get('sku')} sudah setengah jalan lewat penerimaan lama — "
                           "selesaikan dulu di layar Barang Masuk.")
+        elif sebab := await ditolak_gudang(t):   # ATURAN-GUDANG
+            errors.append(sebab)
     if errors:
         raise HTTPException(status_code=400, detail={"code": "NOT_READY", "message": " ".join(errors),
                                                      "errors": errors})

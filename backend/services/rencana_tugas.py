@@ -52,12 +52,12 @@ def _pas(panjang: List[int], target: int) -> List[int]:
 
 
 def rancang(rencana: List[Dict[str, Any]], allocs: List[Dict[str, Any]], mulai: Set[str], *,
-            utuh: Iterable[str] = (), kota_gudang: Optional[Dict[str, str]] = None) \
+            utuh: Iterable[str] = (), kota_gudang: Optional[Dict[str, str]] = None, jalan: Iterable[str] = ()) \
         -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """→ (alokasi baru, roll yang harus dibagi `[{roll_id, reservation_id, jadi: [{id, qty}]}]`). `mulai` = id alokasi yang
-    tugasnya sudah dikerjakan; `utuh` = barang yang dibeli per roll."""
+    tugasnya sudah dikerjakan; `utuh` = barang yang dibeli per roll; `jalan` = roll yang di jalan antar gudang (tidak dibagi sampai diterima)."""
     from services.kota import sama_kota
-    utuh, kota_gudang = set(utuh), kota_gudang or {}
+    utuh, kota_gudang, jalan = set(utuh), kota_gudang or {}, set(jalan)
     urut = rk.urut_tanggal(rencana)
     per_id = {r["id"]: r for r in rencana}
     butuh: Dict[Tuple[str, str], int] = {}
@@ -122,7 +122,7 @@ def rancang(rencana: List[Dict[str, Any]], allocs: List[Dict[str, Any]], mulai: 
                         b["rid"] = r["id"]
                         butuh[k] -= b["n"]
                         continue
-                    if not b["e"] or pid in utuh:
+                    if not b["e"] or pid in utuh or b["e"].get("roll_id") in jalan:
                         continue
                     lain = {**b, "n": b["n"] - sisa}
                     asal = b["e"].get("reservation_id") if potong else ""
@@ -258,6 +258,10 @@ async def rencana_mulai(order: Dict[str, Any]) -> Set[str]:
     return out
 
 
+async def _di_jalan(order_id: str) -> List[str]:
+    return await db.inventory_rolls.distinct("id", {"reserved_ref.id": order_id, "status": "in_transit_transfer"})
+
+
 async def bagi(order_id: str) -> Dict[str, List[str]]:
     """Bagi alokasi pesanan ini menurut kirimannya. → {id alokasi lama: [id alokasi baru yang lahir darinya]}. Aman
     diulang; pesanan satu kiriman langsung kembali."""
@@ -274,7 +278,7 @@ async def bagi(order_id: str) -> Dict[str, List[str]]:
         baru, belah = rancang(
             rk.baca(order, await rencana_mulai(order)), dasar, mulai,
             utuh=[i["product_id"] for i in order.get("items") or [] if i.get("purchase_mode") == "roll"],
-            kota_gudang={k: kota_gudang(w, situs) for k, w in gudang.items()})
+            kota_gudang={k: kota_gudang(w, situs) for k, w in gudang.items()}, jalan=await _di_jalan(order_id))
         if baru == lama:
             return {}
         for op in belah:
@@ -297,7 +301,7 @@ async def sisihkan(order_id: str, batas: Dict[str, float]) -> Dict[str, Tuple[st
     sama dengan jumlah 0 = rollnya tidak bisa dibagi, jadi seluruhnya menunggu. Rollnya dipilih seperti membagi kiriman (`rancang`), dan aman diulang bila terhenti di tengah."""
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
     utuh = {i["product_id"] for i in order.get("items") or [] if i.get("purchase_mode") == "roll"}
-    lama, out, jadi = order.get("allocations") or [], [], {}
+    lama, out, jadi, jalan = order.get("allocations") or [], [], {}, await _di_jalan(order_id)
     for a in await _samakan(order_id, lama):
         boleh, semua = _sen(batas.get(a.get("id"), a.get("quantity"))), _sen(a.get("quantity"))
         if semua <= boleh:
@@ -307,7 +311,7 @@ async def sisihkan(order_id: str, batas: Dict[str, float]) -> Dict[str, Tuple[st
             isi, belah = [{**a, "quantity": boleh / 100}, {**a, "quantity": (semua - boleh) / 100}], []
         else:
             isi, belah = rancang([{"id": k, "cara": "kirim", "baris": [{"product_id": a["product_id"], "qty_dasar": n / 100}]}
-                                  for k, n in (("jalan", boleh), ("tunggu", semua - boleh))], [{**a, "rencana_id": ""}], set(), utuh=utuh)
+                                  for k, n in (("jalan", boleh), ("tunggu", semua - boleh))], [{**a, "rencana_id": ""}], set(), utuh=utuh, jalan=jalan)
             isi.sort(key=lambda x: x["rencana_id"] != "jalan")
         if len(isi) != 2 or _sen(isi[0]["quantity"]) > boleh:
             jadi[a["id"]] = (a["id"], 0.0)

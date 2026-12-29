@@ -3,7 +3,7 @@
  * uji_lapisan.js — INV-UI-20 di peramban: jendela, pemilih, kalender, menu, pertanyaan, pemberitahuan, dan panduan yang dibuka terakhir
  * BENAR-BENAR terlihat di atas. Yang diuji titik tengahnya (`elementFromPoint`), bukan angka z-index, di komputer dan HP.
  *
- *   ALAMAT=http://127.0.0.1:3000 SANDI=… node scripts/ui/uji_lapisan.js [--hp] [--hanya hasil,produk] [--foto dir]
+ *   ALAMAT=http://127.0.0.1:3000 SANDI=… node scripts/ui/uji_lapisan.js [--hp] [--hanya tabel,hasil,produk] [--foto dir]
  *
  * Tidak menyimpan apa pun: semua permintaan selain baca ditolak sebelum sampai ke server. Keluar 1 bila ada yang tertutup.
  */
@@ -75,6 +75,7 @@ async function penutup(p, sel) {
   /** Esc menutup `atas` saja; `bawah` tetap terbuka. */
   const esc = async (ket, atas, bawah) => {
     await p.keyboard.press("Escape"); await tidur(450);
+    for (let i = 0; i < 10 && await ada(atas); i += 1) await tidur(250);   // mesin yang sibuk: gerak menutupnya selesai belakangan
     const [a, z] = [await ada(atas), await ada(bawah)];
     catat(`${nama}: Esc menutup ${ket} saja`, a === 0 && z > 0, `yang atas ${a ? "masih terbuka" : "tertutup"}, yang bawah ${z ? "terbuka" : "ikut tertutup"}`);
   };
@@ -93,6 +94,25 @@ async function penutup(p, sel) {
   const tanya = async (form, tutup = `${T(form)} .kn-modal-head [aria-label^="Tutup"]`) => { await klik(tutup); await terlihat("pertanyaan Buang isian di atas form", `${T("buang-isian")} [role="dialog"]`); await esc("pertanyaan", T("buang-isian"), T(form)); };
 
   const SKENARIO = {
+    async tabel() {   // jendela yang dibuka dari kolom Aksi yang menempel (Tahan roll, 28 Des): dulu kepala tabel dan Aksi baris lain di atasnya
+      await buka("operations"); await p.getByRole("tab", { name: "Roll", exact: true }).first().click(); await p.locator('[data-testid^="roll-hold-btn-"]').first().waitFor({ timeout: 20000 }); await tidur(900);
+      const F = "roll-hold-dialog", lekat = await ada("td.rt-sticky");
+      if (!HP) catat("tabel: kolom Aksi memang menempel pada data ini", lekat > 0, "perkecil layarnya supaya tabelnya bergeser");
+      await klik('[data-testid^="roll-hold-btn-"]'); await terlihat("jendela Tahan roll di atas tabel", T(F));
+      const lain = await p.locator(T(F)).evaluate((e) => {
+        const tutup = [...document.querySelectorAll("thead th, td.rt-sticky")].filter((c) => { const g = c.getBoundingClientRect(), n = document.elementFromPoint(g.left + g.width / 2, g.top + g.height / 2); return g.width && n && c.contains(n); }).length;
+        const teks = e.querySelector(".kn-modal-body");
+        return { tutup, di: e.closest("td, tr, table") ? "di dalam tabel" : "", samping: teks.scrollWidth - teks.clientWidth };
+      });
+      catat("tabel: kepala dan kolom Aksi tabel ada di belakang jendela", lain.tutup === 0 && !lain.di, `${lain.tutup} sel masih di atas ${lain.di}`);
+      catat("tabel: kalimat di jendela turun baris, tidak bergeser ke samping", lain.samping <= 1, `lebih ${lain.samping} piksel`);
+      await p.locator(`${T(F)} .kn-modal-body`).click({ position: { x: 8, y: 8 } }); await tidur(600);
+      catat("tabel: menekan isi jendela tidak membuka rincian barisnya", await ada('[role="dialog"]') === 1 && await ada(T(F)) === 1);
+      await p.locator(`${T(F)} textarea`).fill("uji lapisan"); await tanya(F, `${T(F)} .kn-modal-foot button:first-child`);
+      await klik(`${T(F)} .kn-modal-foot button:first-child`); await p.locator(T("buang-isian")).waitFor(); await p.locator(`${T("buang-isian")} .kn-modal-foot button`).last().click(); await tidur(500);
+      catat("tabel: buang isian menutup jendelanya, tabelnya tetap", !await ada(T(F)) && await ada('[data-testid^="roll-hold-btn-"]') > 0);
+      if (HP) { await klik('[data-testid^="roll-hold-btn-"]'); await p.locator(T(F)).waitFor(); await tidur(400); await p.goBack().catch(() => {}); await tidur(600); catat("tabel: Kembali di HP menutup jendela saja", !await ada(T(F)) && await ada('[data-testid^="roll-hold-btn-"]') > 0); }
+    },
     async hasil() {
       await buka("makloon-yield-rules"); await klik(T("yield-rules-add"));
       const F = "yield-rule-modal"; await terlihat("form aturan hasil", T(F));

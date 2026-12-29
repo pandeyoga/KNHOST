@@ -140,6 +140,7 @@ export default function RollCorrectionDialog({ roll, expected, aturan, canReprin
   return (
     <section className="rounded-lg border border-kn-divider p-3" data-testid="roll-correction">
       <p className="mb-2 flex items-center gap-1.5 text-fs-14 font-bold"><Pencil size={14} className="text-kn-action" /> Ubah data roll</p>
+      {roll.opname && step !== "selesai" && <p className="notice-bar warning mb-2" data-testid="roll-correction-opname"><span>Roll ini sedang dihitung di {roll.opname}. Bila diubah sekarang, rollnya harus dihitung lagi di opname itu.</span></p>}
       {berubah && <p className="mb-2 rounded bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text" role="alert"
         data-testid="roll-correction-changed">{berubah}</p>}
       {error && <p className="mb-2 rounded bg-kn-danger-soft px-2 py-1.5 text-fs-12 text-kn-danger-text" role="alert"

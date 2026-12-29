@@ -122,18 +122,14 @@ async def test_kiriman_lama_yang_cocok_dengan_keadaan_kini_diterima(klien, db, h
 
 
 async def test_opname_per_barang_kiriman_lama_tidak_mengisi_hitung_ulang(klien, db, h, roll):
-    j = "/api/cycle-count/sessions"
-    sid = (await _ok(await klien.post(j, headers=h["petugas"], json={"warehouse_id": WH, "name": "Per barang"})))["id"]
-    it = await _ok(await klien.post(f"{j}/{sid}/items", headers=h["petugas"], json={"product_id": roll["product_id"], "owner_entity_id": KSC}))
-    jalur = f"{j}/{sid}/items/{it['id']}"
-    await _ok(await klien.patch(jalur, headers=h["petugas"], json={"actual_qty": 48}))
-    await _ok(await klien.post(f"{j}/{sid}/submit", headers=h["petugas"], json={}))
-    await _dipotong(db, roll, 40.0)
-    await _ok(await klien.post(f"{j}/{sid}/reopen", headers=h["kepala"], json={}))
-    r = await klien.patch(jalur, headers=antre(h["petugas"], 3600), json={"actual_qty": 48})
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "HITUNG_LAGI", r.text
-    assert (await db.cycle_count_sessions.find_one({"id": sid}))["items"][0]["status"] == "pending"
-    await _ok(await klien.patch(jalur, headers=antre(h["petugas"], 0), json={"actual_qty": 39}))
+    """PP-18 (A03) — cara per barang ditutup: hitungan yang tertinggal di antrean HP dijawab 410 beserta jalan penggantinya, dan tidak mengisi apa pun."""
+    from pembantu_opname_lama import sesi_barang
+    sid = await sesi_barang(klien, h["petugas"], WH, roll["product_id"], {KSC: None}, nama="Per barang", kirim=False)
+    [it] = (await db.cycle_count_sessions.find_one({"id": sid}))["items"]
+    for r in (await klien.patch(f"/api/cycle-count/sessions/{sid}/items/{it['id']}", headers=antre(h["petugas"], 3600), json={"actual_qty": 48}),
+              await klien.post(f"/api/cycle-count/sessions/{sid}/items", headers=h["petugas"], json={"product_id": roll["product_id"]})):
+        assert r.status_code == 410 and "per roll" in r.text, r.text
+    assert (await db.cycle_count_sessions.find_one({"id": sid}))["items"] == [it]
 
 
 @pytest.mark.parametrize("isi", ["-5", "abc", "nan", "1e999"])
@@ -192,7 +188,7 @@ async def test_roll_salah_ukur_bisa_dihitung_lagi_sesudah_dibuka_kembali(klien, 
     assert len(baris) == 1 and (baris[0]["measured_qty"], baris[0]["bin_id"]) == (49, BIN2)
     rek = await _ok(await klien.get(f"/api/cycle-count/sessions/{dibuka_lagi}/roll-reconcile", headers=h["petugas"]))
     assert rek["lines"][0]["hitung_lagi"] is False
-    assert (await _ok(await _pindai(klien, dibuka_lagi, h["petugas"], roll, 30)))["duplicate"] is True, "sekali per hitung ulang"
+    assert (await _ok(await _pindai(klien, dibuka_lagi, h["petugas"], roll, 49, BIN2)))["duplicate"] is True, "isinya sama: pindaian ganda"
     await _setujui(klien, h, dibuka_lagi)
     d = await db.inventory_rolls.find_one({"id": roll["id"]})
     assert (d["length_remaining"], d["bin_id"]) == (49.0, BIN2)
@@ -219,10 +215,12 @@ async def test_yang_pernah_beda_panjang_harus_diukur_lagi(klien, db, h, roll, di
 
 
 async def test_sesi_yang_belum_pernah_dikirim_tetap_menolak_pindai_ganda(klien, db, h, roll):
+    """PP-18 (PG-930, 931) — pindaian yang isinya sama tetap ganda; ukuran yang berbeda menjadi hitungan kedua, dan yang pertama tidak hilang."""
     sid = await _sesi_roll(klien, h["petugas"])
     await _ok(await _pindai(klien, sid, h["petugas"], roll, 48))
-    assert (await _ok(await _pindai(klien, sid, h["petugas"], roll, 30)))["duplicate"] is True
-    assert (await _baris(db, sid))[0]["measured_qty"] == 48
+    for ukur in (48, None):
+        assert (await _ok(await _pindai(klien, sid, h["petugas"], roll, ukur)))["duplicate"] is True
+    assert [(x["measured_qty"], x.get("riwayat")) for x in await _baris(db, sid)] == [(48, None)]
 
 
 async def test_roll_yang_stoknya_sudah_mulai_disesuaikan_tidak_diganti(klien, db, h, roll, dibuka_lagi):

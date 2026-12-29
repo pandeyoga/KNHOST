@@ -18,6 +18,7 @@ import { HandCoins, Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import CashAccountField, { accountCashType, cashAccountBlocked, cashAccountBlockReason, cashAccountLabel }
   from "../../../components/CashAccountField";
+import BatalkanUang from "../../../components/BatalkanUang";
 import Button from "../../../components/Button";
 import EmptyState, { listStateKind } from "../../../components/EmptyState";
 import EntityGatedButton from "../../../components/EntityGatedButton";
@@ -317,11 +318,17 @@ export default function SupplierPrepaymentsPanel({ pihakJenis = "pemasok", pihak
           { key: "sisa", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (r) => (
             <span data-testid={`ump-sisa-${r.id}`}>{r.status === "paid" ? <Angka v={r.sisa} tebal /> : "–"}</span>) },
         ]}
-          actions={(r) => (aksiBaris(r).length ? <span className="inline-flex flex-wrap justify-end gap-1.5">{aksiBaris(r).map((a) => (
+          actions={(r) => (aksiBaris(r).length || r.status === "paid" ? <span className="inline-flex flex-wrap items-start justify-end gap-1.5">{aksiBaris(r).map((a) => (
             <Button key={a.key} kecil jenis={a.danger ? "bahaya" : "biasa"} disabled={Boolean(busy)} testId={`ump-act-${a.key}-${r.id}`} onClick={() => jalankan(r, a.key)}>
               {busy === `${r.id}:${a.key}` ? "Memproses…" : a.label}
             </Button>
-          ))}</span> : null)} />
+          ))}
+            {(r.pengembalian || []).map((p) => (   /* PP-41 — pengembalian dibatalkan satu per satu, baru pembayarannya */
+              <BatalkanUang key={p.id} jenis="kembali_uang_muka" docId={r.id} butir={p.id} biaya={ledger === BIAYA} label={`Batalkan pengembalian ${rupiahText(p.nominal)}`}
+                onDone={() => selesai(`Pengembalian ${r.number} dibatalkan.`)} />))}
+            {r.status === "paid" && !(r.pengembalian || []).length && (
+              <BatalkanUang jenis="bayar_uang_muka" docId={r.id} biaya={ledger === BIAYA} label="Batalkan pembayaran" onDone={() => selesai(`Pembayaran ${r.number} dibatalkan. Uang mukanya kembali menunggu dibayar.`)} />)}
+          </span> : null)} />
       )}
       {!keadaan && rows.some((r) => r.gl_status === "failed") && (
         <p className="mt-1 text-fs-13 text-kn-danger-text">Ada jurnal uang muka yang belum terbit — ulang di Keuangan › Posting Gagal.</p>

@@ -46,6 +46,9 @@ OTOMATIS_HARI = 7
 
 #: aksi `saga_lock` → pelanjut `(dokumen, aktor)`.
 PELANJUT_KUNCI: Dict[str, str] = {
+    "batal_uang": "services.pembatalan:lanjutkan",   # PP-41 — semua pembatalan uang dari dokumennya
+    "pd_kembali_utuh": "services.cash_advance_service:lanjutkan_kembali_utuh",   # PP-41
+    "pelunasan_kurang_kas": "services.cash_count_service:lanjutkan_pelunasan",   # PP-41
     "dispatch": "services.shipment_service:lanjutkan_kirim",   # UANG-06
     "inbound_complete": "services.inbound_complete_service:lanjutkan_terima",   # UANG-05
     "grn_close": "services.goods_receipt_close_service:lanjutkan_tutup",   # KB-04
@@ -241,11 +244,13 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
     "ongkir_retur": ("Ongkir retur", "services.ongkir_retur_niat:lanjutkan"),   # G4-B
     "buat_pindah": ("Pembuatan pindah gudang", "services.pindah_gudang:lanjutkan_buat"),   # PINDAH-1, rollnya ditahan sebelum dokumennya lahir
+    "lepas_tertahan": ("Melepas roll yang tertahan", "services.pindah_gudang:lanjutkan_lepas"),
     "terima_pindah": ("Penerimaan pindah gudang", "services.transfer_receipt_service:lanjutkan_terima"),   # P2-B
     "bawa_transit": ("Barang dibawa ke Transit", "services.bawa_transit:lanjutkan"),   # ALUR-KIRIM
     "kembali_bawaan": ("Barang kembali ke gudang asal", "services.bawa_transit:lanjutkan_kembali"),   # ALUR-KIRIM
     "rencana_pemenuhan": ("Rencana pemenuhan pesanan", "services.fulfillment_plan_service:lanjutkan"),   # transaksi antar-PT dan PR lahir sebelum tercatat
     "jemput_retur": ("Perjalanan barang retur", "services.jemput_niat:lanjutkan"),   # G4-B
+    "turun_bs": ("Turunkan ke BS", "services.bs_regrade:lanjutkan"),   # PP-06, nilainya turun sebelum karungnya jadi
 }
 
 #: jenis niat → pembatalnya `(niat, aktor)`, untuk jenis yang bisa dibatalkan sebelum tuntas.
@@ -607,9 +612,8 @@ async def sapu() -> Dict[str, Any]:
     from services.special_order_phase2 import sapu_harga
     from services.syarat_kirim import sapu as sapu_syarat
     from services.bs_penghapusan import sapu as sapu_hapus_bs
-    from services.bs_regrade import sapu as sapu_turun_bs
     from services.inspection_service import sapu_tahan
-    turun_bs, gagal_qc, hapus_bs = await sapu_turun_bs(basi), await sapu_tahan(tua, basi), await sapu_hapus_bs(tua, basi)
+    gagal_qc, hapus_bs = await sapu_tahan(tua, basi), await sapu_hapus_bs(tua, basi)
     return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua),   # G6-A
             "pesanan_khusus_disamakan": await sapu_tautan(tua), "harga_khusus_diteruskan": await sapu_harga(tua),
             "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
@@ -617,6 +621,6 @@ async def sapu() -> Dict[str, Any]:
             "putusan_batal_dicatat": await sapu_putusan(tua, basi),   # G7-T2
             "selisih_bayar_diputus": await sapu_putusan_selisih(tua, basi),   # PP-13
             "retur_antar_pt_ditahan_lagi": await sapu_tugas_gugur(tua, basi),   # P1-A
-            "turun_bs_dilepas": turun_bs, "gagal_qc_ditahan": gagal_qc, "hapus_bs_dituntaskan": hapus_bs,   # PP-06
+            "gagal_qc_ditahan": gagal_qc, "hapus_bs_dituntaskan": hapus_bs,   # PP-06
             "tugas_gudang_diturunkan": await sapu_syarat(),   # C5
             "saldo_dihitung_ulang": await saldo_tertinggal.sapu()}   # PP-06 — terakhir: juga sesudah semua kelanjutan di atas

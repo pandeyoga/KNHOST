@@ -9,7 +9,7 @@ import { sebabMuatan } from "../muat/muatTruk";
 export function sebabBelumBolehKirim({ task, cekMuat, naik, isian, user }) {
   if (task?.tahan_kirim) return task.tahan_kirim.kalimat;   // C5 — belum dibayar atau menunggak, tanpa angka uang
   if (task?.payment_hold?.blocked) return task.payment_hold.message || "Pesanan ini belum dibayar sesuai syarat bayarnya.";
-  if (task?.held_reason) return `${task.held_reason}.`.replace("..", ".");
+  if (task?.held_reason && !task.tahan_ubah) return `${task.held_reason}.`.replace("..", ".");
   if (!cekMuat || cekMuat.terhenti) return "";
   const rolls = naik || cekMuat.rolls || [];
   const ikut = new Set(rolls.map((r) => r.roll_no));
