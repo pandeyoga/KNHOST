@@ -9,7 +9,7 @@
  *  · Kode yang masih menunggu di antrean HP dianggap sudah tercatat: dipindai lagi = "sudah dipindai", tidak dikirim dua kali.
  *    Kecuali yang ditolak karena hitungannya sudah kedaluwarsa (`usang`): pindaian baru menggantikannya.
  *  · `antre` = daftar kode milik layar ini yang belum terkirim (`cocokAntre(butir)` → kode); `belumTerkirim(kode)`.
- *  · `gagal(e, kode)` (boleh kosong) → `{ jenis, teks, rinci }` untuk penolakan yang perlu kalimat sendiri.
+ *  · `gagal(e, kode, tambahan)` (boleh kosong) → `{ jenis, teks, rinci }` untuk penolakan yang perlu kalimat sendiri.
  *  · `nama(kode, tambahan)` (boleh kosong) → sebutan di layar bila `kode` yang dikirim bukan nomor yang dikenal petugas.
  *  · `langsung` = tanpa antrean HP (layar komputer): yang gagal terkirim langsung dikabarkan.
  *  · Pindai yang datang beruntun dikerjakan berurutan, tidak ada yang hilang.
@@ -49,15 +49,15 @@ export default function usePindai({ kirim, berhasil, sudah, cocokAntre, gagal, n
     const sama = pending().filter((it) => samaKode(cocokRef.current?.(it), kode));
     if (sama.some((it) => !usang(it))) { kabar("ganda", `${sebutan} sudah dipindai`, "Masih menunggu dikirim dari HP ini."); return null; }
     try {
-      const { url, params, data, label } = a.kirim(kode, tambahan);
-      const r = a.langsung ? await axios.post(url, data ?? null, { params }) : await offlinePost(url, data ?? null, { params, label });
+      const { url, params, data, label, pt } = a.kirim(kode, tambahan);
+      const r = a.langsung ? await axios.post(url, data ?? null, { params }) : await offlinePost(url, data ?? null, { params, label, ...(pt ? { pt } : {}) });
       sama.forEach((it) => removePending(it.key));
       if (r.queued) { kabar("antre", `${sebutan} tersimpan di HP`, "Dikirim sendiri begitu sinyal kembali."); return { queued: true }; }
       const s = await a.berhasil(r.data, kode, tambahan);
       if (s) kabar(s.jenis || "cocok", s.teks, s.rinci);
       return r.data;
     } catch (e) {
-      const g = a.gagal?.(e, kode) || { jenis: "gagal", teks: apiErrorText(e, "Belum berhasil. Coba lagi."), rinci: sebutan };
+      const g = a.gagal?.(e, kode, tambahan) || { jenis: "gagal", teks: apiErrorText(e, "Belum berhasil. Coba lagi."), rinci: sebutan };
       kabar(g.jenis, g.teks, g.rinci); return null;
     }
   }, [kabar]);

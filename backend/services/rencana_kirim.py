@@ -5,7 +5,7 @@ Isinya di `sales_orders.rencana_kirim[]`:
 
     {id, baris: [{line_id, qty}], cara: kirim|ambil, address_id, alamat{potret}, alamat_ringkas, lokasi_ambil, kota,
      tanggal, kurir: {jenis: ""|armada|ekspedisi|kurir_pelanggan, ekspedisi_id, ekspedisi_nama, layanan},
-     ongkir: {perkiraan, ditanggung: kn|pelanggan}, catatan, status: rencana|final|batal, versi, final{}, riwayat[]}
+     ongkir: {perkiraan, ditanggung: kn|pelanggan|pelanggan_langsung}, catatan, status: rencana|final|batal, versi, final{}, riwayat[]}
 
 `qty` dalam satuan jual baris pesanan (yang dibaca sales); `qty_dasar` hasil hitung dalam satuan stok. Yang disimpan hanya
 KEPUTUSAN orang. Keadaan barangnya (disiapkan, surat jalan terbit, berangkat, diterima) dibaca dari tugas gudang, surat
@@ -30,7 +30,9 @@ from services.book_date import tanggal_buku
 CARA: Dict[str, str] = {"kirim": "Dikirim", "ambil": "Ambil sendiri"}
 KURIR: Dict[str, str] = {"": "Ditentukan logistik", "armada": "Armada sendiri", "ekspedisi": "Ekspedisi",
                          "kurir_pelanggan": "Kurir pelanggan"}
-PENANGGUNG: Dict[str, str] = {"kn": "Ditanggung kita", "pelanggan": "Ditagih ke pelanggan"}
+#: C4 — `pelanggan` = kita bayar dulu lalu ditagihkan; `pelanggan_langsung` = pelanggan membayar kurirnya sendiri: tidak ada biaya dan tidak ada tagihan
+PENANGGUNG: Dict[str, str] = {"kn": "Ditanggung perusahaan", "pelanggan": "Kita talangi dulu", "pelanggan_langsung": "Pelanggan bayar langsung"}
+LANGSUNG = "pelanggan_langsung"
 RENCANA, FINAL, BATAL = "rencana", "final", "batal"
 MAKS = 20          # kiriman per pesanan; lebih dari ini hampir pasti salah ketik
 EPS = 0.005
@@ -233,13 +235,27 @@ def _tanggal(nilai: Any, sebutan: str, lama: str) -> str:
     return d
 
 
-async def periksa_kurir(k: Any, sebutan: str, entity_id: str = "") -> Dict[str, Any]:
+def _pilihan(k: Any) -> Tuple[str, str, str]:
+    k = _kurir(k)
+    return k["jenis"], k["ekspedisi_id"], k["layanan"]
+
+
+def melengkapi(lama: Any, baru: Any) -> bool:
+    """Kurir yang tadinya belum disebut (atau baru sebagian) diisi: bukan mengganti pilihan sales, jadi tidak perlu alasan."""
+    a, b = _pilihan(lama), _pilihan(baru)
+    return all(not x or x == y for x, y in zip(a, b))
+
+
+async def periksa_kurir(k: Any, sebutan: str, entity_id: str = "", *, wajib: bool = False) -> Dict[str, Any]:
+    """`wajib` = sales yang memilih ekspedisi menyebut nama dan layanannya; yang belum tahu memilih "Ditentukan logistik"."""
     kurir = _kurir(k)
     if kurir["jenis"] not in KURIR:
         raise galat("KURIR_TIDAK_DIKENAL", f"{sebutan}: pilih kurir dari daftar.")
     if kurir["jenis"] != "ekspedisi":
         return {**_kurir({}), "jenis": kurir["jenis"]}
     if not kurir["ekspedisi_id"]:
+        if wajib:
+            raise galat("EKSPEDISI_KOSONG", f"{sebutan}: pilih nama ekspedisinya, atau pilih {KURIR['']}.")
         return {**kurir, "ekspedisi_nama": ""}
     from services import ekspedisi_service
     e = await ekspedisi_service.pilihan_satu(kurir["ekspedisi_id"])
@@ -249,10 +265,12 @@ async def periksa_kurir(k: Any, sebutan: str, entity_id: str = "") -> Dict[str, 
     if kurir["layanan"] and layanan and kurir["layanan"] not in layanan:
         raise galat("LAYANAN_TIDAK_ADA", f"{sebutan}: {e['nama']} tidak punya layanan {kurir['layanan']}. "
                                          f"Pilih salah satu: {', '.join(layanan)}.")
+    if wajib and layanan and not kurir["layanan"]:
+        raise galat("LAYANAN_KOSONG", f"{sebutan}: pilih layanan {e['nama']}: {', '.join(layanan)}.")
     return {**kurir, "ekspedisi_nama": e["nama"]}
 
 
-def periksa_ongkir(o: Any, sebutan: str) -> Dict[str, Any]:
+def periksa_ongkir(o: Any, sebutan: str, kurir: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     import math
     try:
         ongkir = _ongkir(o)
@@ -262,7 +280,18 @@ def periksa_ongkir(o: Any, sebutan: str) -> Dict[str, Any]:
         raise galat("ONGKIR_SALAH", f"{sebutan}: perkiraan ongkir tidak boleh kurang dari nol.")
     if ongkir["ditanggung"] not in PENANGGUNG:
         raise galat("ONGKIR_SALAH", f"{sebutan}: pilih siapa yang menanggung ongkir.")
+    if ongkir["ditanggung"] == LANGSUNG:
+        if (kurir or {}).get("jenis") != "ekspedisi":
+            raise galat("ONGKIR_LANGSUNG", f"{sebutan}: pelanggan hanya bisa membayar langsung bila dikirim lewat ekspedisi. Pilih ekspedisinya, atau penanggung ongkir yang lain.")
+        ongkir["perkiraan"] = 0.0
     return ongkir
+
+
+def dibayar_langsung(order: Dict[str, Any], rencana_id: str) -> bool:
+    """Ongkir kiriman ini dibayar pelanggan ke kurirnya. Cukup `rencana_kirim` pesanannya, tanpa isi barangnya."""
+    semua = hidup(order)
+    r = next((x for x in semua if x.get("id") == rencana_id), semua[0] if len(semua) == 1 else {})
+    return _ongkir(r.get("ongkir"))["ditanggung"] == LANGSUNG
 
 
 async def periksa_tujuan(m: Dict[str, Any], sebutan: str, customer: Dict[str, Any], *, kota: str = "", site_id: str = "",
@@ -349,8 +378,10 @@ async def susun(masukan: List[Dict[str, Any]], *, customer: Dict[str, Any], item
         if len(masukan) == 1 and not m.get("baris"):
             baris = [{"line_id": lid, "qty": round(float(it.get("quantity") or 0), 4)} for lid, it in kunci_baris(items)]
         tujuan = await periksa_tujuan(m, sebutan, customer, kota=kota, site_id=site_id, lama=asal, lanjutan=lanjutan)
-        kurir = await periksa_kurir(m.get("kurir") if tujuan["cara"] == "kirim" else {}, sebutan, entity_id)
-        ongkir = periksa_ongkir(m.get("ongkir") if tujuan["cara"] == "kirim" else {}, sebutan)
+        # pesanan dari sebelum nama ekspedisinya wajib: yang tidak diganti tidak ditagih
+        kurir = await periksa_kurir(m.get("kurir") if tujuan["cara"] == "kirim" else {}, sebutan, entity_id,
+                                    wajib=not asal or _pilihan(asal.get("kurir")) != _pilihan(m.get("kurir")))
+        ongkir = periksa_ongkir(m.get("ongkir") if tujuan["cara"] == "kirim" else {}, sebutan, kurir)
         r = {"id": asal["id"] if asal else new_id("rk"), "baris": baris, **tujuan, "kurir": kurir, "ongkir": ongkir,
              "catatan": str(m.get("catatan") or "").strip()[:300], "status": (asal or {}).get("status") or RENCANA,
              "versi": int((asal or {}).get("versi") or 0), "final": (asal or {}).get("final"),

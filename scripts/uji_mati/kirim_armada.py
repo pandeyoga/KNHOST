@@ -16,9 +16,9 @@ APA = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("batal", "ulang") else "ba
 DARI = int(sys.argv[2]) if sys.argv[2:] else 1       # ekornya saja: tulisan ke-DARI sampai habis
 
 
-def ekspedisi(resi):
+def ekspedisi():
     eks = mdb.ekspedisi.find_one({"aktif": {"$ne": False}}) or wajib(post("/logistics/ekspedisi", {"nama": "Ekspedisi Uji Mati"}, **LOG), "ekspedisi")
-    return {"mode": "expedition", "ekspedisi_id": eks["id"], "tracking_no": resi, "vehicle_plate": "", "driver_name": "", "alasan": "lewat ekspedisi"}
+    return {"mode": "expedition", "ekspedisi_id": eks["id"], "vehicle_plate": "", "driver_name": "", "alasan": "lewat ekspedisi"}
 
 
 def gagal_kirim(rolls):
@@ -33,7 +33,7 @@ def gagal_kirim(rolls):
     wajib(konfirmasi(so), "konfirmasi")
     ambil(so)
     ke_tempat_muat(so)
-    p = izinkan(buat_pengiriman(siap_dimuat(so), **ekspedisi("RESI-1")))
+    p = izinkan(buat_pengiriman(siap_dimuat(so), **ekspedisi()))
     if len(p["muatan"]) != len(rolls):
         raise RuntimeError(("muatan", len(p["muatan"])))
     wajib(berangkatkan(p), "berangkat")
@@ -48,7 +48,7 @@ def siap():
         so, satu = gagal_kirim([a])
         r = wajib(get(f"/sales-orders/{so}/rencana-kirim"), "rencana")["rencana"][0]
         # yang gagal dibawa lagi menurut surat jalannya: tidak ada roll yang dipilih
-        p = wajib(post("/logistics/perjalanan", {**ekspedisi("RESI-2"), "tanggal": hari(3), "muatan": [{"order_id": so, "rencana_id": r["id"], "versi": r["versi"]}]}, **LOG), "perjalanan")
+        p = wajib(post("/logistics/perjalanan", {**ekspedisi(), "tanggal": hari(3), "muatan": [{"order_id": so, "rencana_id": r["id"], "versi": r["versi"]}]}, **LOG), "perjalanan")
         return {"so": so, "satu": satu, "pjl": p["id"], "rolls": [a[0]["id"]]}
     a, b = roll_bebas(1), roll_bebas(1)
     while a[0]["product_id"] == b[0]["product_id"] or a[0]["warehouse_id"] != b[0]["warehouse_id"]:

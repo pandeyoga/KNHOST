@@ -15,9 +15,23 @@ export const MAKS_KIRIMAN = 20;
 export const KURIR = [
   { value: "", label: "Ditentukan logistik" }, { value: "armada", label: "Armada sendiri" },
   { value: "ekspedisi", label: "Ekspedisi" }, { value: "kurir_pelanggan", label: "Kurir pelanggan" }];
-export const PENANGGUNG = [{ value: "kn", label: "Ditanggung kita" }, { value: "pelanggan", label: "Ditagih ke pelanggan" }];
+/** Siapa yang membayar ongkir. "Pelanggan bayar langsung" hanya untuk ekspedisi: armada sendiri tidak punya kurir yang dibayar. */
+export const LANGSUNG = "pelanggan_langsung";
+export const PENANGGUNG = [{ value: "kn", label: "Ditanggung perusahaan", ket: "Kita membayar kurir. Tercatat sebagai biaya kita." },
+  { value: LANGSUNG, label: "Pelanggan bayar langsung", ket: "Pelanggan membayar ke kurir. Di surat jalan tertulis ongkir dibayar penerima. Kita tidak mencatat biaya." },
+  { value: "pelanggan", label: "Kita talangi dulu", ket: "Kita membayar kurir, lalu ongkirnya ditagihkan ke pelanggan." }];
+export const namaPenanggung = (v) => (PENANGGUNG.find((x) => x.value === v) || PENANGGUNG[0]).label;
 export const KURIR_KOSONG = { jenis: "", ekspedisi_id: "", layanan: "" };
 export const ONGKIR_KOSONG = { ditanggung: "kn", perkiraan: "" };
+
+/** Yang belum dipilih bila kirimannya lewat ekspedisi, atau "". */
+export function kurangKurir(kurir, ekspedisi = []) {
+  if (kurir?.jenis !== "ekspedisi") return "";
+  if (!kurir.ekspedisi_id) return "pilih nama ekspedisinya, atau pilih Ditentukan logistik.";
+  return !kurir.layanan && ekspedisi.find((e) => e.id === kurir.ekspedisi_id)?.layanan?.length ? "pilih layanan ekspedisinya." : "";
+}
+/** Kurirnya diganti dari permintaan sales. Yang tadinya kosong lalu diisi bukan perubahan: aturan yang sama dengan `melengkapi` di server. */
+export const kurirDiganti = (lama, baru) => ["jenis", "ekspedisi_id", "layanan"].some((k) => lama?.[k] && lama[k] !== (baru?.[k] || ""));
 
 let nomor = 0;
 const kunciBaru = () => `k${(nomor += 1)}`;
@@ -58,7 +72,7 @@ export const pindahkanBarang = (barang, kiriman, line_id, kunci) => kiriman.map(
   [line_id]: k.kunci === kunci ? toDecimalText(barang.find((b) => b.line_id === line_id)?.jumlah || 0, 4) : "" } }));
 
 /** Kalimat yang masih kurang, satu per kiriman/barang; kosong = siap disimpan. */
-export function kurangKiriman(barang, kiriman, { customer = null, hariIni = "", terkunci = [] } = {}) {
+export function kurangKiriman(barang, kiriman, { customer = null, hariIni = "", terkunci = [], ekspedisi = [] } = {}) {
   const out = [];
   kiriman.forEach((k, i) => {
     const s = `Kiriman ${i + 1}`;
@@ -72,6 +86,7 @@ export function kurangKiriman(barang, kiriman, { customer = null, hariIni = "", 
       if (!k.lokasi_ambil) out.push(`${s}: pilih tempat ambil.`);
       if (!k.tanggal) out.push(`${s}: isi tanggal ambil.`);
     } else if (customer && !alamatSiapKirim(customer, k.address_id)) out.push(`${s}: lengkapi alamat kirimnya.`);
+    if (k.cara !== "ambil" && !k.id && kurangKurir(k.kurir, ekspedisi)) out.push(`${s}: ${kurangKurir(k.kurir, ekspedisi)}`);
     if (k.tanggal && hariIni && k.tanggal < hariIni) out.push(`${s}: tanggalnya sudah lewat.`);
   });
   const sisa = sisaBarang(barang, kiriman);

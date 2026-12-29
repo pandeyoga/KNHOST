@@ -292,7 +292,9 @@ async def _list_cutting(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[st
         {"task_subtype": "sample_cut", "status": {"$in": ["created", "picking"]}, "warehouse_id": {"$in": ctx.warehouse_ids},
          "entity_id": {"$in": ctx.entity_ids}, "$or": [{"picked_qty": {"$in": [0, None]}}, {"picked_qty": {"$exists": False}}]},
         {"_id": 0}).sort("created_at", 1).to_list(limit)
-    return [_task(kind, t["id"], t.get("order_number"), f"{t.get('product_name')} · {t.get('quantity')} {t.get('unit')}",
+    from services.sample_sale_service import tandai_potong
+    await tandai_potong(rows)
+    return [_task(kind, t["id"], t.get("order_number"), f"{t.get('product_name')} · {t['sample_potong']['teks']}",
                   t.get("warehouse_id"), t.get("status"), ctx, 1, 0, subtitle=t.get("customer_name") or "",
                   suggested_roll_no=t.get("suggested_roll_no")) for t in rows]
 
@@ -577,10 +579,12 @@ async def _exp_cutting(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, An
                  sku=t.get("sku"), product_name=t.get("product_name")) for c in cands]
     rows.sort(key=lambda r: not r["suggested"])
     cut = t.get("status") not in ("created", "picking") or float(t.get("picked_qty") or 0) > 0
-    return {"rows": rows, "number": t.get("order_number"), "title": f"Potong {t.get('product_name')}", "status": t.get("status"),
+    from services.sample_sale_service import tandai_potong
+    await tandai_potong([t])
+    return {"rows": rows, "number": t.get("order_number"), "title": f"Potong {t.get('product_name')}: {t['sample_potong']['teks']}", "status": t.get("status"),
             "status_label": label(t.get("status")), "warehouse_id": t.get("warehouse_id"), "closed": cut, "labels_allowed": True,
             "task": {k: t.get(k) for k in ("id", "order_id", "order_number", "customer_name", "product_id", "product_name", "sku",
-                                           "quantity", "unit", "suggested_roll_id", "suggested_roll_no", "status")},
+                                           "quantity", "unit", "suggested_roll_id", "suggested_roll_no", "status", "sample_potong")},
             "version_extra": t.get("suggested_roll_id")}
 
 

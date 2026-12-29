@@ -9,7 +9,7 @@ from db import db
 from dependencies import audit, has_permission, require_any_permission, require_permission
 from entity_scope import entity_ctx
 from schemas_goods_receipt import (GRNArrivalIn, GRNCatalogIn, GRNCountRollIn, GRNCreateIn, GRNDnPatch, GRNLineIn, GRNLinePatch,
-                                   GRNModeIn, GRNProfilePatch, GRNReasonIn, GRNResolveIn, GRNScanIn, GRNVersionIn)
+                                   GRNFinishIn, GRNModeIn, GRNProfilePatch, GRNReasonIn, GRNResolveIn, GRNScanIn, GRNVersionIn)
 from services import goods_receipt_close_service as gc
 from services import goods_receipt_ocr_service as go
 from services import goods_receipt_service as gs
@@ -294,9 +294,9 @@ async def delete_roll(grn_id: str, roll_id: str, request: Request) -> Dict[str, 
 
 
 @router.post("/goods-receipts/{grn_id}/finish-count")
-async def finish_count(grn_id: str, body: GRNVersionIn, request: Request) -> Dict[str, Any]:
+async def finish_count(grn_id: str, body: GRNFinishIn, request: Request) -> Dict[str, Any]:
     actor, ctx = await _act(request, "count")
-    return await _out(await gc.finish_count(grn_id, body.expected_version, actor, ctx), actor)
+    return await _out(await gc.finish_count(grn_id, body.expected_version, actor, ctx, body.roll_di_lantai), actor)
 
 
 @router.post("/goods-receipts/{grn_id}/reopen-count")

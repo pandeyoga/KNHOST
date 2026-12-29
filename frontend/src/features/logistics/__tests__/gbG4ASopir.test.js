@@ -45,12 +45,13 @@ test("kiriman yang ditugaskan kepadanya tetap bisa diurus", async () => {
   expect(q("logistics-bukan-tugas")).toBeNull();
 });
 
-test("rincian ekspedisi: biaya yang tidak dikirim server tidak ditulis seolah nol", async () => {
-  await rincian({ mode: "expedition", boleh_diurus: false });
-  expect(q("logistics-val-courier_name")).not.toBeNull(); expect(q("logistics-info").textContent).not.toMatch(/Biaya kirim/);
-  act(() => root.unmount()); document.body.innerHTML = "";
-  await rincian({ mode: "expedition", boleh_diurus: false, shipping_cost: 90000 });
-  expect(q("logistics-val-shipping_cost").textContent).toMatch(/90\.000/);
+test("rincian ekspedisi: biaya kirimnya tidak diisi atau ditulis di sini, tetapi lewat Catat ongkir", async () => {
+  for (const isi of [{}, { shipping_cost: 90000 }]) {
+    await rincian({ mode: "expedition", boleh_diurus: false, ...isi });
+    expect(q("logistics-val-courier_name")).not.toBeNull(); expect(q("logistics-info").textContent).not.toMatch(/Biaya kirim|90\.000/);
+    act(() => root.unmount()); document.body.innerHTML = "";
+  }
+  await rincian({ mode: "expedition" });
 });
 
 test("pengirimannya sendiri: sopir melihat isinya, tetapi tidak menekan Berangkat atau menyerahkan dengan kode", async () => {
@@ -67,9 +68,9 @@ test("pengirimannya sendiri: sopir melihat isinya, tetapi tidak menekan Berangka
 test("riwayat: biaya ekspedisi tidak tampil bagi yang tidak berhak melihatnya", async () => {
   jawab["/logistics/history"] = { rows: [], total: 0, stats: { total: 3, delivered: 2, failed: 1, avg_lead_days: 1 } };
   await pasang(<HistoryPanel params={{}} onOpen={() => {}} />);
-  expect(q("history-stats").textContent).toMatch(/Terkirim atau selesai/); expect(q("history-stats").textContent).not.toMatch(/Biaya/);
+  expect(q("history-stats").textContent).toMatch(/Terkirim atau selesai/); expect(q("history-stats").textContent).not.toMatch(/Ongkir/);
   act(() => root.unmount()); document.body.innerHTML = "";
   jawab["/logistics/history"].stats.shipping_cost_total = 90000;
   await pasang(<HistoryPanel params={{}} onOpen={() => {}} />);
-  expect(q("history-stats").textContent).toMatch(/Biaya ekspedisi/);
+  expect(q("history-stats").textContent).toMatch(/Ongkir tercatat/);
 });

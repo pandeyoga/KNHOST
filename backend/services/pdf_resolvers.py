@@ -1072,12 +1072,12 @@ async def _baris_ambil(db, doc) -> list:
         for r in sorted(w["rolls"], key=lambda x: (x["kiriman_ke"], x["bin"], x["roll_no"])):
             tolak = r.get("ditolak")
             ket = (f"JANGAN DIAMBIL: {tolak['label']}" if tolak and not tolak.get("izin") else SUDAH_AMBIL if r["picked"] else "Potong dulu" if r["potong"] else BELUM_AMBIL)
-            out.append({"product_name": r["product_name"], "sku": sku.get((r["product_id"], r["rencana_id"])) or satu.get(r["product_id"]) or "", "warehouse_name": w["warehouse_name"],
+            out.append({"product_name": ", ".join(filter(None, [r["product_name"], r.get("contoh")])), "sku": sku.get((r["product_id"], r["rencana_id"])) or satu.get(r["product_id"]) or "", "warehouse_name": w["warehouse_name"],
                         "kiriman": f"Ke-{r['kiriman_ke']}" if r["kiriman_ke"] else "", "bin_id": r["bin"] or "-", "roll_no": r["roll_no"] or r["roll_id"], "lot": r["lot"] or "-",
                         "qty": float(r["length"] or 0), "unit": r["unit"] or "", "ket": ket})
         for x in w["tanpa_roll"]:
             out.append({"product_name": x["product_name"], "sku": x["sku"], "warehouse_name": w["warehouse_name"], "kiriman": f"Ke-{x['kiriman_ke']}" if x["kiriman_ke"] else "",
-                        "bin_id": "-", "roll_no": "-", "lot": "-", "qty": x["qty"], "unit": x["unit"] or "", "ket": "Roll dipilih saat diambil"})
+                        "bin_id": "-", "roll_no": "-", "lot": "-", "qty": x["qty"], "unit": x["unit"] or "", "ket": f"Potong contoh: {x['contoh']}" if x.get("contoh") else "Roll dipilih saat diambil"})
     if out:
         return out
     rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id"), **({"warehouse_id": {"$in": gudang}} if gudang is not None else {})}, "outbound")
@@ -1367,7 +1367,7 @@ async def _surat_siap(muatan_id: str):
 
 async def resolve_surat_siap(doc, db):
     """Lembar yang sama dengan Surat Jalan, dari roll yang sekarang dipilih untuk truknya. Sudah berlaku → lembar surat jalannya sendiri."""
-    from services.perjalanan_service import sebut
+    from services.perjalanan_service import layanan, sebut
     m = doc["muatan"][0]
     s = m["surat"]
     sj = await db.shipments.find_one({"$or": [{"batch_id": s["batch_id"] or "__none__"}, {"id": {"$in": (m.get("surat_lama") or {}).get("shipment_ids") or []}}],
@@ -1382,12 +1382,12 @@ async def resolve_surat_siap(doc, db):
     if not per:
         raise ValueError(f"{s['nomor']} belum berisi roll. Pilih dulu rollnya di pengirimannya.")
     nama = {p["id"]: p for p in await db.products.find({"id": {"$in": list(per)}}, {"_id": 0, "id": 1, "name": 1, "sku": 1}).to_list(len(per))}
-    docs = [{"id": f"{s['batch_id']}:{pid}", "shipment_no": s["nomor"], "batch_id": s["batch_id"], "entity_id": m["entity_id"], "order_id": m["order_id"], "order_number": m["order_number"],
+    docs = [{"id": f"{s['batch_id']}:{pid}", "shipment_no": s["nomor"], "batch_id": s["batch_id"], "entity_id": m["entity_id"], "order_id": m["order_id"], "order_number": m["order_number"], "rencana_id": m["rencana_id"],
              "customer_id": doc.get("customer_id"), "customer_name": doc.get("customer_name"), "warehouse_id": doc.get("warehouse_id"), "warehouse_name": wh.get("name", ""), "product_id": pid,
              "product_name": (nama.get(pid) or {}).get("name", ""), "sku": (nama.get(pid) or {}).get("sku", ""), "qty": round(sum(float(r["length_remaining"]) for r in rs), 2), "unit": rs[0].get("unit") or "",
              "qty_rolls": len(rs), "ship_to": doc.get("ship_to") or {}, "fulfillment_method": doc.get("cara"), "status": "disiapkan", "created_at": s.get("dibuat_pada") or doc.get("created_at"), "created_by": s.get("oleh") or "",
              "rolls": [{"roll_id": r["id"], "lot": r.get("lot") or "", "length": float(r["length_remaining"]), "unit": r.get("unit") or ""} for r in rs]} for pid, rs in per.items()]
-    return await _surat_jalan(docs, db, pengangkut={"number": doc.get("number"), "carrier": sebut(doc), "driver_name": doc.get("driver_name"), "courier_name": doc.get("courier_name")},
+    return await _surat_jalan(docs, db, pengangkut={"number": doc.get("number"), "mode": doc.get("mode"), "carrier": sebut({**doc, "service_level": layanan(doc, m)}), "driver_name": doc.get("driver_name"), "courier_name": doc.get("courier_name")},
                               cetakan=int(s.get("cetakan") or 1))
 
 
@@ -1402,7 +1402,7 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
     head = docs[0]
     # Kirim balik retur tidak punya pesanan sendiri (`order_id` ""), pesanannya ada di rujukan.
     so = await db.sales_orders.find_one({"id": head.get("order_id") or head.get("ref_order_id")}, {
-        "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1,
+        "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1, "rencana_kirim": 1,
         "entity_id": 1, "items.category": 1}) or {}
     from services.return_policy_service import ketentuan_surat_jalan   # C43 — hari yang tercetak = batas yang dipakai
     balik = _KIRIM_BALIK.get(head.get("kind") or "")
@@ -1439,6 +1439,7 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
                  {"label": "Pengiriman", "value": pengiriman},
                  {"label": "Gudang Asal", "value": load["warehouse_name"] or "-"},
                  {"label": "Kendaraan / Pengangkut", "value": _carrier_text(lg)},
+                 *([{"label": "Ongkos kirim", "value": "Dibayar penerima ke ekspedisi"}] if not balik and _ongkir_langsung(so, head, lg) else []),
                  {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages
                                                  else "-")},
                  # G4-A — surat jalan batal dan penggantinya saling menyebut
@@ -1458,6 +1459,12 @@ async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
         "appendix": appendix, "_kemasan": {"number": number, "keterangan": keterangan},   # P1-E (N2) — dibagi ulang `pdf_lampiran`
         "_amount": 0,
     }
+
+
+def _ongkir_langsung(so, head, lg) -> bool:
+    """C4 — barangnya dibawa ekspedisi dan ongkirnya dibayar pelanggan ke kurirnya."""
+    from services.rencana_kirim import dibayar_langsung
+    return (lg or {}).get("mode") == "expedition" and dibayar_langsung(so, head.get("rencana_id") or "")
 
 
 def _tanda_sj_batal(docs) -> str:
@@ -1612,13 +1619,16 @@ async def resolve_trip_recap(doc, db):
     groups = sorted(sls.group_docs(ships), key=lambda g: (urut.get((g[0]["order_id"], g[0].get("rencana_id") or ""), 99),
                                                           g[0].get("shipment_no", "")))
     items, per = [], {}
+    ekspedisi = doc.get("mode") == "expedition"      # C4 — layanan dan resinya per surat jalan
+    antar = {d["id"]: d async for d in db.logistics_deliveries.find({"id": {"$in": [s.get("logistics_id") for s in ships if s.get("logistics_id")]}}, {"_id": 0, "id": 1, "service_level": 1, "tracking_no": 1})} if ekspedisi else {}
     for g in groups:
         head, load = sls.head_of(g), sls.summarize(g)
-        tuju = head.get("ship_to") or {}
+        tuju, kurir = head.get("ship_to") or {}, antar.get(head.get("logistics_id")) or {}
         items.append({"no": len(items) + 1, "sj": load["shipment_no"] or "-", "pt": pts.get(head.get("entity_id"), "-"),
                       "pelanggan": head.get("customer_name") or next((m["customer_name"] for m in doc.get("muatan") or [] if m["order_id"] == head["order_id"]), "-"),
                       "pesanan": head.get("order_number") or "-",
                       "tujuan": tuju.get("city") or next((m["kota"] for m in doc.get("muatan") or [] if m["order_id"] == head["order_id"]), "") or "-",
+                      "layanan": kurir.get("service_level") or "-", "resi": kurir.get("tracking_no") or "-",
                       "rolls": _rolls_cell(load["qty_rolls"]), "jumlah": load["qty_text"]})
         for p in load["products"]:
             b = per.setdefault((p.get("product_id"), p["unit"]), {"nama": p["product_name"] or "-", "kode": p["sku"] or "-", "rolls": [], "qty": 0.0})
@@ -1627,8 +1637,7 @@ async def resolve_trip_recap(doc, db):
     total: dict = {}
     for (_, unit), b in per.items():
         total[unit] = round(total.get(unit, 0.0) + b["qty"], 2)
-    pengangkut = ([{"label": "Ekspedisi", "value": " ".join(x for x in (doc.get("courier_name"), doc.get("service_level")) if x) or "-"},
-                   {"label": "No. Resi", "value": doc.get("tracking_no") or "-"}] if doc.get("mode") == "expedition" else
+    pengangkut = ([{"label": "Ekspedisi", "value": doc.get("courier_name") or "-"}] if ekspedisi else
                   [{"label": "Kendaraan", "value": doc.get("vehicle_plate") or "-"}, {"label": "Sopir", "value": doc.get("driver_name") or "-"}])
     return {
         "title": "Surat Rekap Perjalanan", "number": doc.get("number") or doc["id"], "date": fmt_date(doc.get("tanggal") or doc.get("created_at")),
@@ -1638,7 +1647,8 @@ async def resolve_trip_recap(doc, db):
                  *([{"label": "Keterangan", "value": f"{doc['jumlah_lain']} tujuan lain di kendaraan ini tidak ditampilkan"}] if doc.get("jumlah_lain") else []),
                  {"label": "Dicetak", "value": fmt_now(seconds=True)}],
         "columns": [_col("no", "No", "num"), _col("sj", "No. Surat Jalan"), *([_col("pt", "Milik PT")] if len(pts) > 1 else []),
-                    _col("pelanggan", "Pelanggan"), _col("pesanan", "Pesanan"), _col("tujuan", "Tujuan"), _col_rolls(), _col("jumlah", "Jumlah", "num")],
+                    _col("pelanggan", "Pelanggan"), _col("pesanan", "Pesanan"), _col("tujuan", "Tujuan"),
+                    *([_col("layanan", "Layanan"), _col("resi", "No. Resi")] if ekspedisi else []), _col_rolls(), _col("jumlah", "Jumlah", "num")],
         "items": items,
         "totals": [{"label": "Surat Jalan", "value": str(len(groups))}, {"label": "Pelanggan", "value": str(len({i["pelanggan"] for i in items}))},
                    {"label": "Total Roll", "value": _sum_rolls([r for b in per.values() for r in b["rolls"]]) if per else "0"},

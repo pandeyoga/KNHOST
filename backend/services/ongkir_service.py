@@ -7,7 +7,8 @@ Catatan ini tidak menjurnal apa pun. Uangnya berjalan lewat pintu yang sudah ada
   * dibayar KN ke ekspedisi  → draf tagihan biaya (`expense_bill_service`), disetujui dan dibayar bagian keuangan;
   * dibayar tunai            → draf pengeluaran kas kecil (`petty_expense_service`);
   * ditanggung pelanggan     → tagihan tambahan pesanannya (`ongkir_nota.py`), bila sakelar PT itu menyala.
-Ongkir yang ditanggung pelanggan tetap dibayar KN dulu ke ekspedisi, jadi keduanya bisa terjadi pada catatan yang sama.
+Ongkir yang ditanggung pelanggan tetap dibayar KN dulu ke ekspedisi, jadi keduanya bisa terjadi pada catatan yang sama. Yang dibayar pelanggan
+langsung ke kurirnya (`rencana_kirim.LANGSUNG`) tidak pernah masuk catatan: bukan biaya kita dan tidak ada yang ditagihkan.
 
 KLIK DUA KALI. Id catatan, tagihan, dan pengeluaran kas ditentukan dari sumbernya, dan setiap perubahan memeriksa `versi`.
 Satu catatan hanya punya satu dokumen bayar yang masih berlaku; yang dibatalkan boleh diganti.
@@ -146,7 +147,7 @@ async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
     eks = await db.ekspedisi.find_one({"id": p.get("ekspedisi_id") or "__none__"}, {"_id": 0, "id": 1, "nama": 1, "supplier_id": 1}) or {}
     return {"jenis": jenis, "id": sumber_id, "number": p.get("number", ""), "mode": p.get("mode", ""), "warehouse_id": gudang,
             "ekspedisi_id": eks.get("id", ""), "pengangkut": eks.get("nama") or p.get("courier_name") or p.get("vehicle_plate") or "",
-            "supplier_id": eks.get("supplier_id") or "", "tracking_no": p.get("tracking_no") or "",
+            "supplier_id": eks.get("supplier_id") or "", "tracking_no": ", ".join(dict.fromkeys(k["tracking_no"] for k in kiriman if k.get("tracking_no"))),
             "perkiraan": round(sum(float(k.get("shipping_cost") or 0) for k in kiriman), 2), "kiriman": kiriman}
 
 
@@ -202,13 +203,21 @@ def bagi(total: float, bobot: List[float]) -> List[float]:
     return [from_cents(x) for x in out]
 
 
+def _bagikan(total: float, rows: List[Dict[str, Any]]) -> None:
+    """Isi `amount` tiap kiriman sebanding jumlah barangnya. Yang dibayar pelanggan langsung ke kurirnya tidak mendapat bagian."""
+    kita = [r for r in rows if r["ditanggung"] != rk.LANGSUNG]
+    for r in rows:
+        r["amount"] = 0.0
+    for r, n in zip(kita, bagi(total, [r["qty"] for r in kita])):
+        r["amount"] = n
+
+
 async def rancang(jenis: str, sumber_id: str, amount: float = 0) -> Dict[str, Any]:
     """Isian awal form: kiriman yang dibawa dan pembagian ongkirnya. Tidak menulis apa pun."""
     s = await sumber(jenis, sumber_id)
     rows = await _baris(s["kiriman"])
     total = _uang(amount, "Ongkir") or s["perkiraan"]
-    for r, n in zip(rows, bagi(total, [r["qty"] for r in rows])):
-        r["amount"] = n
+    _bagikan(total, rows)
     ada = await db[COLL].find({"sumber.jenis": s["jenis"], "sumber.id": s["id"], "status": "dicatat"}, {"_id": 0}).to_list(20)
     return {"sumber": {k: v for k, v in s.items() if k != "kiriman"}, "amount": total, "baris": rows, "tercatat": await lengkapi(ada)}
 
@@ -270,14 +279,22 @@ async def catat(isi: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[str, An
     asing = set(masukan) - {r["id"] for r in rows}
     if asing:
         raise rk.galat("STATE_CHANGED", "Kiriman di perjalanan ini baru saja berubah. Muat ulang dulu.", 409)
-    otomatis = bagi(total, [r["qty"] for r in rows])
-    for r, n in zip(rows, otomatis):
-        b = masukan.get(r["id"]) or {}
-        r["amount"] = _uang(b.get("amount"), f"Ongkir {r['customer_name']}") if masukan else n
-        r["ditanggung"] = b.get("ditanggung") or r["ditanggung"]
+    for r in rows:
+        r["ditanggung"] = (masukan.get(r["id"]) or {}).get("ditanggung") or r["ditanggung"]
         if r["ditanggung"] not in rk.PENANGGUNG:
             raise rk.galat("ONGKIR_SALAH", f"Pilih siapa yang menanggung ongkir {r['customer_name']}.")
+    _bagikan(total, rows)
+    for r in rows:
+        if masukan:
+            r["amount"] = _uang((masukan.get(r["id"]) or {}).get("amount"), f"Ongkir {r['customer_name']}")
+        if r["ditanggung"] == rk.LANGSUNG and r["amount"] > EPS:
+            raise rk.galat("ONGKIR_LANGSUNG", f"Ongkir {r['customer_name']} dibayar pelanggan langsung ke ekspedisi, jadi bukan biaya kita. Kosongkan nominalnya, atau ganti "
+                                              "penanggungnya bila ternyata kita yang membayar.")
         r["nota"] = None
+    rows = [r for r in rows if r["ditanggung"] != rk.LANGSUNG]
+    if not rows:
+        raise rk.galat("ONGKIR_LANGSUNG", f"Ongkir {s['number']} dibayar pelanggan langsung ke ekspedisi, jadi tidak ada yang dicatat. Bila ternyata kita yang membayar, ganti "
+                                          "penanggungnya di sini.", 409)
     if to_cents(sum(r["amount"] for r in rows)) != to_cents(total):
         raise rk.galat("PEMBAGIAN_SALAH", "Jumlah ongkir tiap kiriman belum sama dengan total yang dibayar.")
     await _tolak_bila_di_retur(rows)
@@ -578,6 +595,15 @@ async def daftar(cakupan: Dict[str, Any], *, kelompok: str = "", dari: str = "",
     cocok = [r for r in rows if pilih.get(kelompok, pilih[""])(r)]
     return {**envelope(cocok[(page - 1) * page_size:page * page_size], len(cocok), page, page_size), "counts": hitung,
             "total_amount": round(sum(r["amount"] for r in cocok), 2)}
+
+
+async def per_pengiriman(ids: List[str]) -> Dict[str, float]:
+    """{pengiriman: ongkir yang tercatat dibayar untuknya}, dibaca riwayat pengiriman."""
+    out: Dict[str, float] = {}
+    async for d in db[COLL].find({"status": "dicatat", "rincian.logistics_id": {"$in": ids}}, {"_id": 0, "rincian": 1}):
+        for r in d["rincian"]:
+            out[r["logistics_id"]] = round(out.get(r["logistics_id"], 0.0) + r["amount"], 2)
+    return out
 
 
 async def per_pesanan(order_ids: List[str]) -> Dict[str, Dict[str, float]]:

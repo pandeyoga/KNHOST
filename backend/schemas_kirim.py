@@ -38,6 +38,7 @@ class MuatanIn(BaseModel):
     baris: List[BarisMuatanIn] = Field(default_factory=list, max_length=200)   # kosong = seluruh sisa kiriman itu
     roll_ids: Optional[List[str]] = Field(None, max_length=5000)   # roll yang dipilih di Siap dimuat; null = tidak berubah (atau belum dipilih)
     surat_lama: str = Field("", max_length=60)   # nomor surat jalan versi lama yang belum diangkut
+    layanan: Optional[str] = Field(None, max_length=60)   # layanan ekspedisi surat jalan ini; null = pilihan salesnya
 
 
 class PerjalananIn(BaseModel):
@@ -49,8 +50,7 @@ class PerjalananIn(BaseModel):
     vehicle_plate: str = Field("", max_length=20)      # truk sewaan; diabaikan bila `vehicle_id` diisi
     driver_name: str = Field("", max_length=60)        # sopir tanpa akun; diabaikan bila `driver_user_id` diisi
     ekspedisi_id: str = ""
-    service_level: str = ""
-    tracking_no: str = ""
+    service_level: str = ""                            # layanan untuk kiriman yang tidak menyebut layanannya sendiri
     warehouse_id: str = ""
     catatan: str = Field("", max_length=300)
     alasan: str = Field("", max_length=300)
@@ -78,6 +78,24 @@ class SerahkanIn(BaseModel):
     catatan: str = Field("", max_length=300)
     tahap: str = Field("serahkan", pattern="^(serahkan|surat_jalan)$")
     roll_ids: Optional[List[str]] = Field(None, max_length=20000)
+
+
+class ResiIn(BaseModel):
+    """`dilihat` = resi yang tampil di layarnya, supaya yang baru diisi orang lain tidak tertimpa."""
+    id: str
+    resi: str = Field("", max_length=60)
+    dilihat: str = Field("", max_length=60)
+
+
+class IsiResiIn(BaseModel):
+    isian: List[ResiIn] = Field(min_length=1, max_length=200)
+
+
+class SampaiIn(BaseModel):
+    ids: List[str] = Field(min_length=1, max_length=200)
+    tanggal: str = ""
+    penerima: str = Field("", max_length=80)
+    catatan: str = Field("", max_length=300)
 
 
 class EkspedisiIn(BaseModel):

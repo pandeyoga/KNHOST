@@ -35,7 +35,7 @@ SAMPLE_LIMITS = {"woven": {"max_qty": 5.0, "unit": "yard", "label": "woven"},
 SAMPLE_KINDS = {
     "standard": {"label": "Standar", "limits": {"woven": 5.0, "knit": 2.0}},
     "hanger": {"label": "Hanger", "limits": {"woven": 0.5, "knit": 2.0}},
-    "catalogue": {"label": "Catalogue", "limits": {}},
+    "catalogue": {"label": "Katalog", "limits": {}},      # G2-19 — satu istilah di semua layar
 }
 # KF-T7 (#51) — isi katalog sample: yard per warna tersedia (dulu 1) dan tambahan satu warna soft (komponen TERPISAH,
 # dulu 2) kini pengaturan `sales.sample_catalogue_base_qty` / `sales.sample_catalogue_soft_qty` per PT (`catalogue_qty`).
@@ -46,7 +46,7 @@ SAMPLE_BILLINGS = ("free", "paid")
 def norm_kind(kind: Optional[str]) -> str:
     k = (kind or "standard").strip().lower()
     if k not in SAMPLE_KINDS:
-        raise HTTPException(status_code=400, detail=f"Jenis sample '{kind}' tidak dikenal (standard/hanger/catalogue).")
+        raise HTTPException(status_code=400, detail=f"Jenis sample '{kind}' tidak dikenal (standar, hanger, atau katalog).")
     return k
 
 
@@ -144,14 +144,14 @@ async def build_catalogue(template_id: str, entity_id: str, soft_product_id: str
     base_qty, soft_qty = q["base"], q["soft"]
     if any((p.get("base_unit") or "yard") != "yard" for p in prods):
         raise HTTPException(status_code=400, detail={"code": "CATALOGUE_UNIT",
-                            "message": f"Catalogue memakai {_yd(base_qty)} yard per warna — artikel ini bukan satuan "
+                            "message": f"Katalog memakai {_yd(base_qty)} yard per warna — artikel ini bukan satuan "
                                        "yard (pakai sample standar/hanger)."})
     free = await _free_by_product([p["id"] for p in prods], entity_id, await warehouses_for("catalogue"))
     from services.versi_warna import satu_versi   # VP-3 — satu warna satu potong, bukan satu potong per pemasok
     prods = satu_versi(prods, free, base_qty - 0.0001, soft_product_id)
     avail = [p for p in prods if free.get(p["id"], 0) >= base_qty - 0.0001]
     if not avail:
-        raise HTTPException(status_code=409, detail="Tidak ada warna artikel ini yang tersedia di lokasi catalogue badan usaha ini.")
+        raise HTTPException(status_code=409, detail="Tidak ada warna artikel ini yang tersedia di lokasi katalog badan usaha ini.")
     soft = next((p for p in avail if p["id"] == soft_product_id), None) if soft_product_id else None
     if soft_product_id and not soft:
         raise HTTPException(status_code=400, detail="Warna soft harus salah satu warna yang tersedia.")
@@ -287,9 +287,55 @@ async def _fallback_warehouse(product_id: str, entity_id: str) -> Optional[str]:
     return (wh or {}).get("id")
 
 
+# ── Yang dipotong: jenis, banyak potong, dan ukurannya ──────────────────────────────────────────────────────────────
+KUNCI_BARIS = "sample_line"      # `wms_tasks`: baris pesanan yang dipotong (`rencana_kirim.kunci_baris`); satu barang bisa dua baris, dua jenis
+
+
+def baris_tugas(order: Dict[str, Any], task: Dict[str, Any]) -> tuple:
+    """(urutan, baris) contoh di pesanannya yang dikerjakan tugas ini. Tugas lama tidak menyebut barisnya: dikenali dari
+    hasil potongnya, lalu dari jumlahnya, lalu baris contoh barang itu yang pertama."""
+    from services.rencana_kirim import kunci_baris
+    isi = [(n, k, it) for n, (k, it) in enumerate(kunci_baris(order.get("items"))) if it.get("is_sample") and it.get("product_id") == task.get("product_id")]
+    roll, jumlah = task.get("roll_id"), float(task.get("quantity") or 0)
+    isi.sort(key=lambda x: (x[1] != task.get(KUNCI_BARIS), not (roll and x[2].get("child_roll_id") == roll), abs(float(x[2].get("base_quantity") or x[2].get("quantity") or 0) - jumlah) > 0.001, x[0]))
+    return (isi[0][0], isi[0][2]) if isi else (None, {})
+
+
+def rincian_potong(order: Dict[str, Any], task: Dict[str, Any], dipotong: Optional[float] = None) -> Dict[str, Any]:
+    """Yang harus dipotong untuk satu tugas: `{jenis, label, potong: [{ukuran, unit, soft}], teks}`. Dibaca dari pesanannya, jadi jenis yang diubah
+    sales sebelum dipotong langsung terlihat; sesudah dipotong dibekukan di tugasnya (`sample_potong`). `dipotong` = panjang sebenarnya."""
+    if task.get("sample_potong"):
+        return task["sample_potong"]
+    _n, item = baris_tugas(order, task)
+    jenis = item.get("sample_kind") or ("catalogue" if order.get("catalogue") else "standard")
+    unit, cat = task.get("unit") or "", order.get("catalogue") or {}
+    potong = [{"ukuran": round(float(c.get("quantity") or 0), 2), "unit": c.get("unit") or unit, "soft": soft} for soft, isi in ((False, cat.get("base") or []), (True, [cat["soft"]] if cat.get("soft") else []))
+              for c in isi if c.get("product_id") == task.get("product_id")] if jenis == "catalogue" else []
+    jumlah = round(float((task.get("quantity") if dipotong is None else dipotong) or 0), 2)
+    if len(potong) < 2:      # satu potongan: ukurannya jumlah tugasnya sendiri, atau yang benar-benar dipotong
+        potong = [{"ukuran": jumlah, "unit": unit, "soft": bool(potong and potong[0]["soft"])}]
+    label = (SAMPLE_KINDS.get(jenis) or {}).get("label", jenis)
+    return {"jenis": jenis, "label": label, "potong": potong,
+            "teks": f"{label}, " + " dan ".join(f"1 potong {qty_num_id(p['ukuran'])} {p['unit']}".strip() + (" (soft)" if p["soft"] else "") for p in potong)
+            + (f", jumlah {qty_num_id(jumlah)} {unit}".rstrip() if len(potong) > 1 else "")}
+
+
+async def tandai_potong(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Tugas potong contoh membawa `sample_potong`, satu kueri untuk semuanya; tugas lain tidak disentuh. Hanya membaca."""
+    kena = [t for t in tasks if t.get("task_subtype") == "sample_cut"]
+    ids = list({t["order_id"] for t in kena if t.get("order_id") and not t.get("sample_potong")})
+    pesanan = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "items": 1, "catalogue": 1})} if ids else {}
+    for t in kena:
+        t["sample_potong"] = rincian_potong(pesanan.get(t.get("order_id")) or {}, t)
+    return tasks
+
+
 async def create_sample_cut_tasks(order: Dict[str, Any], actor_name: str, init_status: str, stages: List[str],
-                                  warehouses: Dict[str, Any], method: str, hold_until: str) -> List[Dict[str, Any]]:
-    """Tugas outbound bersubtipe `sample_cut` per baris sample (dipanggil saat SO confirmed)."""
+                                  warehouses: Dict[str, Any], method: str, hold_until: str, semua: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Tugas outbound bersubtipe `sample_cut` per baris sample (dipanggil saat SO confirmed). `semua` = seluruh baris pesanannya, bila `order["items"]`
+    hanya yang belum bertugas."""
+    from services.rencana_kirim import kunci_baris
+    kunci = {id(it): k for k, it in kunci_baris(semua or order.get("items"))}
     created: List[Dict[str, Any]] = []
     for item in order.get("items", []):
         if not item.get("is_sample"):
@@ -313,7 +359,7 @@ async def create_sample_cut_tasks(order: Dict[str, Any], actor_name: str, init_s
             "flow_type": "outbound", "source_type": "sales_order", "task_subtype": "sample_cut",
             "order_type": order.get("order_type") or "regular", "sample_billing": order.get("sample_billing") or "",
             "order_id": order["id"], "order_number": order["number"], "customer_name": order.get("customer_name"),
-            "allocation_id": None, "line_product_id": item["product_id"],
+            "allocation_id": None, "line_product_id": item["product_id"], KUNCI_BARIS: kunci.get(id(item), item["product_id"]),
             "product_id": item["product_id"], "product_name": item.get("product_name", ""), "sku": item.get("sku", ""),
             "quantity": round(float(cut_qty), 2),
             "picked_qty": 0.0, "shipped_qty": 0.0, "unit": cut_unit,
@@ -378,14 +424,14 @@ async def _resolve_roll(product_id: str, sku: str, take: float, unit: str, roll_
     return {**roll, "sisakan": (await hak_roll.tolak({roll["id"]: take})).get(roll["id"], 0.0)}
 
 
-async def _reprice_order_line(order: Dict[str, Any], product_id: str, take: float, actor_name: str, note: str) -> None:
-    """Panjang aktual ≠ permintaan → qty baris & total pesanan dihitung ulang (pola eskalasi gudang)."""
+async def _reprice_order_line(order: Dict[str, Any], product_id: str, take: float, actor_name: str, note: str, urutan: Optional[int] = None) -> None:
+    """Panjang aktual ≠ permintaan → qty baris & total pesanan dihitung ulang (pola eskalasi gudang). `urutan` = baris yang dipotong (`baris_tugas`);
+    tanpa itu baris contoh barang itu yang pertama."""
     items = [dict(i) for i in order.get("items", [])]
-    for it in items:
-        if it.get("product_id") == product_id and it.get("is_sample"):
-            it["quantity"] = take
-            it["base_quantity"] = take
-            break
+    if urutan is None:
+        urutan = baris_tugas(order, {"product_id": product_id})[0]
+    if urutan is not None:
+        items[urutan].update({"quantity": take, "base_quantity": take})
     from services.config_service import compute_order_pricing
     from services.tax_config_service import potret_dokumen
     pricing = await compute_order_pricing(items, order.get("entity_id"), 0,
@@ -502,7 +548,8 @@ async def cut_sample_task(task_id: str, payload: Dict[str, Any], actor: Dict[str
     klaim = await _saga.claim("wms_tasks", task_id, "sample_cut", precondition={"status": {"$in": ["created", "picking"]}}, actor=actor.get("name", ""), niat={
         "sisakan": roll.pop("sisakan", 0.0), "roll": {k: v for k, v in roll.items() if k not in ("status_history", "belah_tertunda")}, "take": take,
         "requested": requested, "unit": unit, "anak": new_id("roll"), "alokasi": new_id("alloc"), "epc": (payload.get("epc") or "").strip(),
-        "alasan": reason if off_suggestion else "", "pelaku": _niat.pelaku(actor), "at": now_iso()})
+        "alasan": reason if off_suggestion else "", "pelaku": _niat.pelaku(actor), "at": now_iso(), "potong": rincian_potong(order, task, take),
+        "baris": baris_tugas(order, task)[0]})
     return await _niat.jalankan("wms_tasks", klaim, _tuntaskan_potong)
 
 
@@ -522,7 +569,7 @@ async def _tuntaskan_potong(task: Dict[str, Any], n: Dict[str, Any]) -> Dict[str
     order = await db.sales_orders.find_one({"id": task["order_id"]}, {"_id": 0})
     child = {**roll, "id": n["anak"], "length_initial": take, "length_remaining": take, "status": "reserved",
              "reserved_ref": {"type": "sales_order", "id": order["id"]}, "earmarked_for": None,
-             "is_remnant": False, "is_sample_cut": True, "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"),
+             "is_remnant": False, "is_sample_cut": True, "sample_jenis": (n.get("potong") or {}).get("label", ""), "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"),
              "created_at": now, "updated_at": now}
     tanda = tanda_belah(child, roll, order["id"])
     if not await db.inventory_rolls.find_one({"$or": [{"id": child["id"]}, {"id": roll["id"], "belah_tertunda.id": child["id"]}]}, {"_id": 1}):
@@ -549,21 +596,25 @@ async def _tuntaskan_potong(task: Dict[str, Any], n: Dict[str, Any]) -> Dict[str
         (task["id"], child["id"], "potong"))
     await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id") or order.get("entity_id"))
 
+    urutan = n["baris"] if n.get("baris") is not None else baris_tugas(order, task)[0]
     payment_adj, langkah = None, task[_saga.LOCK].get("langkah") or {}
     if abs(take - n["requested"]) > 0.005 and not langkah.get("harga"):
         catatan = f"{task.get('product_name')}: {qty_num_id(n['requested'])} → {qty_num_id(take)} {unit} (roll {roll.get('roll_no')})"
         if any(e.get("event") == "qty_adjusted" and e.get("note") == catatan and str(e.get("at") or "") >= now for e in order.get("timeline") or []):
             await _segarkan_tagihan(order["id"], actor.get("name", ""))   # nilainya sudah tersimpan sebelum server mati
         else:
-            await _reprice_order_line(order, task["product_id"], take, actor.get("name", ""), catatan)
+            await _reprice_order_line(order, task["product_id"], take, actor.get("name", ""), catatan, urutan)
         payment_adj = await payment_after_reprice(order["id"], actor.get("name", ""))   # F-15
         await _saga.catat("wms_tasks", task, harga=True)
     alloc = {"id": n["alokasi"], "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
              "quantity": take, "roll_ids": [child["id"]], "lots": [roll.get("lot")] if roll.get("lot") else [],
              "lot": roll.get("lot"), "source": "sample_cut"}
     await db.sales_orders.update_one({"id": order["id"], "allocations.id": {"$ne": alloc["id"]}}, {"$push": {"allocations": alloc}})
+    # barang yang sama bisa dua baris contoh: yang ditandai baris tugas ini, dikenali dari jenis dan jumlahnya sesudah dihitung ulang
+    baris = ((await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0, "items": 1}) or {}).get("items") or []) if urutan is not None else []
+    ciri = {k: baris[urutan].get(k) for k in ("sample_kind", "quantity")} if urutan is not None and urutan < len(baris) else {}
     await db.sales_orders.update_one(
-        {"id": order["id"], "items": {"$elemMatch": {"product_id": task["product_id"], "is_sample": True}}},
+        {"id": order["id"], "items": {"$elemMatch": {"product_id": task["product_id"], "is_sample": True, "child_roll_id": {"$in": [None, "", child["id"]]}, **ciri}}},
         {"$set": {"items.$.reserved_qty": take, "items.$.sample_cut_status": "cut", "items.$.cut_roll_id": roll["id"],
                   "items.$.cut_roll_no": roll.get("roll_no"), "items.$.child_roll_id": child["id"], "items.$.child_roll_no": child.get("roll_no"),
                   "items.$.cut_by": actor.get("name", ""), "items.$.cut_at": now,
@@ -575,7 +626,8 @@ async def _tuntaskan_potong(task: Dict[str, Any], n: Dict[str, Any]) -> Dict[str
             {"$set": {"status": "packing", "picked_qty": take, "quantity": take, "roll_id": child["id"],
                       "allocation_id": alloc["id"], "warehouse_id": roll["warehouse_id"], "lot": roll.get("lot") or "",
                       "parent_roll_id": roll["id"], "parent_roll_no": roll.get("roll_no"), "child_roll_no": child.get("roll_no"),
-                      "off_suggestion_reason": n["alasan"], "cut_by": actor.get("name", ""), "cut_at": now, "updated_at": now},
+                      "off_suggestion_reason": n["alasan"], "cut_by": actor.get("name", ""), "cut_at": now, "updated_at": now,
+                      **({"sample_potong": n["potong"]} if n.get("potong") else {})},      # sejak ini tidak ikut berubah lagi
              "$push": {"scan_log": {"id": new_id("scan"), "scan_type": "cut", "actual_qty": take, "epc": n["epc"],
                                     "roll_id": roll["id"], "roll_no": roll.get("roll_no"), "actor": actor.get("name", ""), "timestamp": now}}},
             aktor=actor, catatan="Sample dipotong", hanya_dari=task["status"])
@@ -589,7 +641,7 @@ async def _tuntaskan_potong(task: Dict[str, Any], n: Dict[str, Any]) -> Dict[str
     return {"task": updated, "cut": {
         "cut_roll_no": roll.get("roll_no"), "child_roll_no": child.get("roll_no"), "child_roll_id": child["id"],
         "length": take, "unit": unit, "requested_length": n["requested"], "customer_name": order.get("customer_name"),
-        "product_name": task.get("product_name"), "sku": task.get("sku"), "sales_order_number": order.get("number"),
+        "product_name": task.get("product_name"), "sku": task.get("sku"), "sales_order_number": order.get("number"), "sample_potong": n.get("potong"),
         "parent_remaining": round(float(parent.get("length_remaining") or 0), 2)}, "payment_adjustment": payment_adj}
 
 

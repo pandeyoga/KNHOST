@@ -441,14 +441,15 @@ async def pengiriman(k: Dict[str, Any], baris: List[Dict[str, Any]], actor: Dict
     if any(s.get("logistics_id") and s["logistics_id"] != k["delivery_id"] for s in baris):
         return None
     p = await perjalanan_service.ambil(k["perjalanan_id"])
+    m = next((m for m in p["muatan"] if (m.get("surat") or {}).get("delivery_id") == k["delivery_id"]), {})
     # pengaitan surat jalan yang tertinggal dari percobaan sebelumnya dilepas dulu, supaya klaimnya bisa diulang
     await db.shipments.update_many({"logistics_id": k["delivery_id"]}, {"$set": {"logistics_id": None}})
     try:
         return await lg.create_delivery({
             **{f: p.get(f) or "" for f in ("vehicle_id", "vehicle_plate", "driver_user_id", "driver_name", "courier_name",
-                                           "service_level", "tracking_no", "ekspedisi_id")},
+                                           "tracking_no", "ekspedisi_id")}, "service_level": perjalanan_service.layanan(p, m),
             "mode": "self_pickup" if p["mode"] == "diambil" else p["mode"], "pickup_code": p.get("kode_ambil") or "",
-            "id": k["delivery_id"], "perjalanan_id": p["id"], "rencana_id": k["rencana_id"], "eta": p.get("tanggal") or "",
+            "id": k["delivery_id"], "perjalanan_id": p["id"], "rencana_id": k["rencana_id"], "eta": await perjalanan_service.perkiraan_tiba(p, m),
             "shipment_ids": [s["id"] for s in baris]}, actor, baris[0].get("entity_id") or "", armada_bersama=True)
     except ValueError as exc:
         raise rk.galat("PENGIRIMAN_GAGAL", str(exc), 409)

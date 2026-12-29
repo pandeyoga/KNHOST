@@ -11,6 +11,19 @@ export const SAMPLE_KINDS = {
   hanger: { label: "Hanger", limits: { woven: 0.5, knit: 2 } },
 };
 
+/** Nama jenis contoh di semua layar; katalog dibuat lewat jendelanya sendiri, jadi tidak ada di pilihan `SAMPLE_KINDS`. */
+export const namaJenisSample = (kind) => (kind === "catalogue" ? "Katalog" : (SAMPLE_KINDS[kind || "standard"]?.label || kind));
+
+/** Kalimat potongan dari server, angkanya tidak terpisah dari satuannya saat barisnya patah. */
+export const rapatPotong = (teks) => String(teks || "").replace(/(\d+) potong (\S+) (\S+)/g, "$1\u00a0potong\u00a0$2\u00a0$3");
+
+/** Isi satu paket potong menurut jenisnya: "2 Hanger, 1 Standar" (banyaknya = potongan). `tugas` = tugas potong yang membawa `sample_potong` dari server. */
+export function ringkasJenisPotong(tugas) {
+  const n = new Map();
+  (tugas || []).forEach((t) => { const p = t.sample_potong; if (p) n.set(p.label, (n.get(p.label) || 0) + (p.potong?.length || 1)); });
+  return [...n].map(([label, banyak]) => `${banyak}\u00a0${label}`).join(", ");
+}
+
 // Benang (tahap yarn) bukan kain — tidak bisa dipotong jadi sample (cermin backend SAMPLE_NOT_ALLOWED).
 export const SAMPLE_BLOCKED_STAGES = ["yarn"];
 export const canSample = (product) => !SAMPLE_BLOCKED_STAGES.includes(String(product?.stage || "").toLowerCase());

@@ -145,7 +145,7 @@ export async function syncQueue() {
       } catch (e) {
         const status = e.response?.status || 0;
         const ke = (it.percobaan || 0) + 1;
-        const detail = apiErrorText(e, "Server menolak aksi ini.");
+        const detail = e.response?.data?.detail?.tanya || apiErrorText(e, "Server menolak aksi ini.");   // BM-1 — pertanyaan yang tombolnya ada di kartunya
         if (isNetworkError(e) || TAK_TERJANGKAU.has(status)) {
           ubah(it.key, (x) => ({ ...x, percobaan: ke, catatan: status === 401 ? "Sesi berakhir. Masuk lagi supaya aksi ini terkirim."
             : "Server belum menjawab. Dicoba lagi otomatis." }));

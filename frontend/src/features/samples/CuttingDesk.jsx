@@ -12,6 +12,7 @@ import { useAppNav } from "../../context/AppNavContext";
 import { entityShortById } from "../../utils/entityLabel";
 import { apiErrorText } from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
+import { namaJenisSample, rapatPotong } from "../../utils/sampleOrder";
 import { toast } from "@/hooks/use-toast";
 import DeskQueueCard, { DESK_CARD_CLASS, DESK_CARD_BODY, DeskQueueCardSkeleton, inPlaceOf } from "../sales_admin/DeskQueueCard";
 import { queueMeta } from "../sales_admin/workDeskApi";
@@ -20,7 +21,6 @@ import { cuttingDesk, cuttingLocations } from "./sampleApi";
 import CuttingReceiveDialog from "./CuttingReceiveDialog";
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-02)
 
-const KIND = { standard: "Standar", hanger: "Hanger", catalogue: "Katalog" };   // G2-19 — satu istilah "Katalog"
 const P = "cutting";
 const IN_PLACE = inPlaceOf(["receive_cut"]);
 const KEYS = ["awaiting_internal", "to_receive", "ready"];
@@ -45,8 +45,7 @@ export function toCuttingQueues(data, { canReceive = false, entities = [] } = {}
       ref_type: "wms_task", ref_id: r.task_id, row_key: r.task_id, number: r.order_number, title: r.customer_name || "—",
       subtitle: [
         [r.product_name, r.sku].filter(Boolean).join(" · "),
-        KIND[r.sample_kind] || r.sample_kind,
-        `${formatQty(r.quantity)} ${r.unit || ""}`.trim(),
+        ...(r.sample_potong ? [rapatPotong(r.sample_potong.teks)] : [namaJenisSample(r.sample_kind), `${formatQty(r.quantity)} ${r.unit || ""}`.trim()]),
         wait,
         r.warehouse_name || r.warehouse_id,
         r.child_roll_no ? `potongan ${r.child_roll_no} dari ${r.parent_roll_no}` : "",

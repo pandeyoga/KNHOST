@@ -111,6 +111,12 @@ async def _makloon_tenggat_job():
     return await job_tenggat_reminder()
 
 
+async def _ekspedisi_job():
+    """C4 — resi, tanda sampai, dan biaya kiriman ekspedisi yang belum diisi (impor tunda: tanpa siklus)."""
+    from services.kirim_ekspedisi import job_pengingat
+    return await job_pengingat()
+
+
 async def _todo_recurring_job():
     """G4-E (N5-1) — tugas berulang + pemberitahuan lewat tenggat (impor tunda: layanan tugas memuat pengaturan & notifikasi)."""
     from services.todo_berulang_service import job_todo_recurring
@@ -285,6 +291,13 @@ JOBS: List[Dict[str, Any]] = [
                     "(mendekati, lewat) per orang, jadi boleh dijalankan berkali-kali.",
      "kind": "daily", "hour": 7, "minute": 25, "fn": _makloon_tenggat_job,
      "link": "makloon-wip"},
+    # ── C4 ───────────────────────────────────────────────────────────────
+    {"id": "ekspedisi_pengingat", "label": "Pengingat Kiriman Ekspedisi",
+     "description": "Mengingatkan admin logistik tiap pagi bila kiriman yang dibawa ekspedisi belum diisi nomor resinya, belum ditandai sampai "
+                    "padahal perkiraan harinya sudah lewat, atau biaya kirimnya belum dicatat. Berapa hari menunggunya diatur per PT di Pengaturan › Stok & "
+                    "gudang › Kiriman lewat ekspedisi. Penerimanya bisa diatur di tabel penerima pengingat. Satu pemberitahuan per PT per hari, jadi boleh "
+                    "dijalankan berkali-kali.",
+     "kind": "daily", "hour": 7, "minute": 20, "fn": _ekspedisi_job, "link": "logistics"},
     # ── G4-E (N5-1) ──────────────────────────────────────────────────────
     {"id": "todo_recurring", "label": "Tugas Berulang & Tugas Lewat Tenggat",
      "description": "Membuat tugas dari templat tugas berulang (harian, mingguan, bulanan) untuk periode berjalan dan memberi "
@@ -554,6 +567,7 @@ JOB_REMINDERS: Dict[str, tuple] = {
     "po_arrival": ("po_arrival", "po_arrival_gudang"), "backorder_ready": ("backorder_ready",),
     "ar_due_soon": ("ar_due_soon",),
     "makloon_tenggat_reminder": ("makloon_tenggat",),   # G2-F
+    "ekspedisi_pengingat": ("ekspedisi_belum_lengkap",),   # C4
 }
 #: Kunci pengaturan yang menjadi ambang tiap job → kolom "Ambang" (kunci yang tidak terdaftar dilewati).
 JOB_THRESHOLDS: Dict[str, tuple] = {
@@ -581,6 +595,7 @@ JOB_THRESHOLDS: Dict[str, tuple] = {
     "contra_bon_reminder": ("contra_bon.reminder_days_before",),
     "lpj_tenggat_reminder": ("kas.lpj_tenggat_hari",),
     "makloon_tenggat_reminder": ("makloon.peringatan_sebelum_tenggat_hari",),   # G2-F
+    "ekspedisi_pengingat": ("logistik.ingatkan_resi_hari", "logistik.ingatkan_sampai_hari", "logistik.ingatkan_biaya_hari"),   # C4
     "depreciation_auto": ("aset.tanggal_penyusutan_otomatis",),   # G3-E2 (O6-4)
     "tugas_otomatis": ("tugas.aturan_otomatis",),   # G8-B
     "todo_recurring": ("tugas.berulang_hari_kerja", "tugas.lewat_tenggat_beri_tahu"),   # G4-E (N5-1)

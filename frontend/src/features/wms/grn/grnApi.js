@@ -66,6 +66,8 @@ export const grnApi = {
   deleteFile: (id, page, v) => axios.delete(`${GRN}/${id}/files/${page}`, { params: { expected_version: v } }).then((r) => r.data),
   post: (id, path, body, idemKey) => axios.post(`${GRN}/${id}/${path}`, body, idemKey ? { headers: { "Idempotency-Key": idemKey } } : undefined).then((r) => r.data),
   patch: (id, path, body) => axios.patch(`${GRN}/${id}/${path}`, body).then((r) => r.data),
+  catatRoll: (id, lineNo, isi, idemKey) => grnApi.post(id, `lines/${lineNo}/rolls`, isi, idemKey),   // satu-satunya pengirim roll yang diukur
+  batalkanRoll: (id, rollId) => axios.delete(`${GRN}/${id}/rolls/${rollId}`).then((r) => r.data),   // satu-satunya pengirim: tombol di daftar roll dan pertanyaan hitungan lantai
   del: (id, path, params) => axios.delete(`${GRN}/${id}/${path}`, { params }).then((r) => r.data),
 };
 

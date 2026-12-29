@@ -248,7 +248,8 @@ def _snapshot(roll: Dict[str, Any], product_name: str, sku: str, epc: Optional[s
             "roll_no": roll.get("roll_no", ""), "lot": roll.get("lot") or roll.get("supplier_lot") or "",
             "qty": float(roll.get("length_remaining") or 0), "unit": roll.get("unit", "meter"),
             "grade": roll.get("grade") or p.get("grade") or "", "epc": epc or "",
-            "kata": "Karung" if roll.get("bentuk") == "karung" else "Roll"}   # BSK — kata di label ("Roll" bawaan)
+            # BSK — kata di label ("Roll" bawaan); potongan contoh menyebut jenisnya ("Hanger RL-1-1")
+            "kata": "Karung" if roll.get("bentuk") == "karung" else (roll.get("is_sample_cut") and roll.get("sample_jenis")) or "Roll"}
     # PRN-LABEL3 — lot persis + angka besar (satuan singkat) dibekukan untuk SEMUA snapshot baru
     snap["lot_text"] = roll_lot_text(roll)
     snap["qty_big"] = tpl.qty_big_text(snap["qty"], snap["unit"])

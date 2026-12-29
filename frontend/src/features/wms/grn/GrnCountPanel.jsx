@@ -6,6 +6,8 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { ErrorBox, inputCls } from "./GrnBits";
 import { errText, grnApi } from "./grnApi";
 import PackingChecklist from "./GrnPackingChecklist";
+import { kirimSambilTanya } from "./rollTadi";
+import { selesaiGrn } from "./selesaiGrn";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { formatQty } from "../../../utils/formatters";
 
@@ -20,12 +22,11 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
   const [lenUnit, setLenUnit] = useState(unitChoices[0] || "");
   const intent = useIntentKey(`grn-${grn.id}-${ln.line_no}`);
   const scan = async () => {
-    const body = { raw: raw.trim() };
-    if (body.raw && await run(() => intent.send({ scan: body }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/scan-label`, body, k)))) setRaw("");
+    if (raw.trim() && await run(() => kirimSambilTanya((scan) => intent.send({ scan }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/scan-label`, scan, k)), { raw: raw.trim() }))) setRaw("");
   };
   const add = async () => {
     const body = { length: Number(m.length || 0), length_unit: sisa ? "" : lenUnit, weight_kg: Number(m.weight_kg || 0), lot: m.lot, grade: m.grade, expected_seq: seq };
-    const ok = await run(() => intent.send({ roll: body }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/rolls`, body, k)));
+    const ok = await run(() => kirimSambilTanya((roll) => intent.send({ roll }, (k) => grnApi.catatRoll(grn.id, ln.line_no, roll, k)), body));
     if (ok) { setM((x) => ({ ...x, length: "", weight_kg: "" })); setSeq(null); }
   };
   const editable = canCount && grn.status === "counting";
@@ -86,7 +87,7 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
               : `${formatQty(r.length_initial)} ${r.unit}`}{r.weight_kg ? ` · ${formatQty(r.weight_kg)} kg` : ""} · lot {r.lot || "-"} · {r.grade}</span>
             <span className="text-fs-12 text-kn-text-2">{r.scan_source === "count" ? "hitung" : "label"}</span>
             {editable && ["receiving", "makloon"].includes(r.status) && (
-              <button data-testid={`grn-count-undo-${r.id}`} aria-label="Batalkan roll" onClick={() => run(() => grnApi.del(grn.id, `rolls/${r.id}`))}><Undo2 size={13} className="text-kn-danger-text" /></button>
+              <button data-testid={`grn-count-undo-${r.id}`} aria-label="Batalkan roll" onClick={() => run(() => grnApi.batalkanRoll(grn.id, r.id))}><Undo2 size={13} className="text-kn-danger-text" /></button>
             )}
           </li>
         ))}
@@ -124,7 +125,7 @@ export default function GrnCountPanel({ grn, onChange, canCount }) {
       {grn.status === "counting" && canCount && (
         <div className="flex items-center justify-between rounded-xl bg-kn-neutral-soft p-3">
           <span data-testid="grn-count-roll-total" className="text-fs-12 font-semibold">{total} roll dihitung</span>
-          <button data-testid="grn-finish-count" className="primary-button" onClick={() => run(() => grnApi.post(grn.id, "finish-count", { expected_version: grn.version }))}>Selesai hitung</button>
+          <button data-testid="grn-finish-count" className="primary-button" onClick={() => run(() => selesaiGrn(grn, onChange))}>Selesai hitung</button>
         </div>
       )}
     </div>

@@ -354,6 +354,11 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   perjalanan pesanan, kartu pelanggan, dan rincian pengiriman; layarnya `features/orders/kiriman/PosisiPesanan.jsx`. Terkirim = truknya sudah berangkat;
   yang gagal diantar terhitung sisa. `sales_orders.fulfillment` tetap milik mesin status (surat jalan terbit) dan tidak ditampilkan di layar pesanan.
   Penjaga: `scripts/guardrails/verify_alur_kirim.py`; uji: `tests_mem/test_C6_posisi_kirim.py`.
+- **INV-KIRIM-04 — kiriman ekspedisi: resi dan sampainya lewat satu pintu, dan ongkir yang dibayar pelanggan langsung tidak pernah tercatat (C4, pemilik 29 Des 2026).**
+  Resi milik tiap surat jalan (`logistics_deliveries.tracking_no`), menyusul sesudah diserahkan ke kurir; yang sudah diisi orang lain tidak tertimpa. Ditandai sampai tanpa
+  foto oleh pemegang `logistics.manage`, satu atau beberapa sekaligus. Pintu: `services/kirim_ekspedisi.py` (`isi_resi`, `sampai`). Penanggung ongkir tiga
+  (`rencana_kirim.PENANGGUNG`); `pelanggan_langsung` hanya untuk ekspedisi, disaring di `ongkir_service.catat`. Lamanya menunggu sebelum diingatkan: `logistik.ingatkan_*`, per PT.
+  Pemeriksa yang sama; uji `tests_mem/test_C4_ekspedisi.py`, `tests/test_bp_C4_ekspedisi_mongo.py` (dua orang, MongoDB asli), `scripts/uji_mati/ongkir_catat.py`.
 - **INV-QC-PESANAN-01 — barang yang QC-nya diminta sales baru dimuat dan berangkat setelah rollnya lulus, dan hasilnya tidak bisa diundi ulang.**
   SPK lahir sendiri saat pesanannya dikerjakan gudang, satu per gudang, dan mengikuti roll yang dipegang pesanan. Petugas QC memutus per roll dan
   mengirim hasilnya sendiri; roll yang tidak lolos ditahan, diganti, dan gantinya diperiksa. Contoh yang tidak lolos membuat semua roll diperiksa.
@@ -719,7 +724,10 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-DATANG-LOT-01 — kartu lot menyebut nomor lot pemasok milik rollnya, dan satu roll surat jalan dicatat sekali** (BM-1, 29 Des 2026). Nomor lot dibaca dari rollnya
   (`lot_service.lot_pemasok_per_celup`, dipakai penutup penerimaan dan pemeriksaan sebelum menutup). Yang rollnya tidak bernomor memakai nomor yang diketik orang; tebakan dari surat jalan tidak
   pernah memakai nomor lot lain di penerimaan yang sama. Mencatat roll bernomor urut, diukur atau dari label, memegang kunci pendek nomor itu dan membaca rollnya. Roll baru terhitung sesudah masuk ke
-  tugasnya (`receiving_roll_service.roll_di_tugasnya`); yang tertinggal karena server mati dibuang sebelum hitungan ditutup. Label pemasok dianggap sama bila nomor dan lotnya sama. Kode pemasok dikenali
+  tugasnya (`receiving_roll_service.roll_di_tugasnya`); yang tertinggal karena server mati dibuang sebelum hitungan ditutup. Label pemasok dianggap sama bila nomor dan lotnya sama. Label yang cocok
+  dengan roll yang sudah diukur tanpa label, dan ukuran yang cocok dengan roll yang sudah dicatat dari labelnya, tidak dicatat sebelum orangnya menjawab (409 `ROLL_TADI`; kapan ditanya:
+  `goods_receipt_service._perlu_ditanya`). Kedatangan atau tugas terima yang rollnya dicatat dengan dua cara, atau oleh lebih dari satu orang, tidak bisa selesai dihitung sebelum jumlah roll di lantai sama dengan yang tercatat
+  (`services/hitung_lantai.periksa`). Yang dibandingkan hanya lot yang tertulis (`hitung_lantai.lot_tertulis`), bukan cadangan dari surat jalan. Hasil ukur mengganti ukuran label hanya lewat `receiving_roll_service.konfirmasi_ukuran`. Kode pemasok dikenali
   bersama warnanya (`dn_rules.desc_key`), dibandingkan utuh; yang ragu tidak pernah "exact" dan membawa `match.alasan` ke layar. Uji: `tests_mem/test_BM1_barang_masuk.py`,
   `scripts/uji_mati/terima.py sama`. Cek data (hanya membaca): `scripts/cek_data_2026_12_29_lot_pemasok.py`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
@@ -733,6 +741,10 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `services/cara_bayar_toko.py`: termin kredit toko, cara bayar di kartu toko, termin bawaan PT, lalu yang diizinkan; sumbernya disimpan (`payment_term_source`, `tax_source`) dan yang bukan dari
   tokonya disebut kalimatnya (`payment_term_note`). Tanda "tanpa PPN" di kartu toko diubah pemegang `order.tax_override` beserta alasannya. Pesanan Khusus menyimpan termin dan PPN sejak dibuat
   (`services/special_order_bayar.py`), diperiksa lagi sebelum harganya dikunci. Pemeriksa: `scripts/guardrails/verify_syarat_toko.py`. Uji: `tests_mem/test_PP10_syarat_toko.py`.
+- **INV-JENIS-CONTOH-01 — tugas potong contoh selalu menyebut jenis, banyak potong, dan ukurannya** (catatan lapangan pemilik no. 11, 29 Des 2026). Satu daftar jenis (`sample_sale_service.SAMPLE_KINDS`)
+  dan satu perakit kalimatnya (`rincian_potong`, untuk daftar lewat `tandai_potong`), dipakai Cutting, Meja Cutting, HP, C5, picking list, Surat Pengambilan, dan label. Selama belum dipotong dibaca dari
+  pesanannya; begitu dipotong dibekukan di `wms_tasks.sample_potong`. Baris pesanannya dikenali `wms_tasks.sample_line`, jadi satu barang dengan dua jenis tidak tertukar. Uji:
+  `tests_mem/test_SAMPLE_jenis_potong.py`, `frontend/src/features/__tests__/jenisSamplePotong.test.js`.
 - **INV-RETUR-BATAS-01 — batas hari retur pelanggan dihitung sejak toko menerima barang, menurut kirimannya sendiri** (C43, LN-083, 29 Des 2026). Satu perhitungan,
   `services/return_policy_service.py` (`tanggal_kiriman`, `customer_reference`): tanggal terima di surat jalan yang ditandatangani toko (`pod.received_at`), lalu saat ditandai diterima; belum
   ditandai = tanggal berangkat, lalu tanggal surat jalannya. Dibaca form ajukan retur, rincian retur, persetujuan lewat batas, dan ketentuan yang tercetak di surat jalan (`ketentuan_surat_jalan`:

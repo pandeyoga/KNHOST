@@ -17,6 +17,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatDateTime, todayWib } from "../../../utils/formatters";
 import { notifySuccess } from "../../../utils/feedback";
 import { teksAlamat } from "../../../utils/alamatPelanggan";
+import { kurangKurir, kurirDiganti } from "../../../utils/rencanaKirim";
 import { satuRencana, tetapkanRencana } from "./rencanaApi";
 
 const CARA = [{ value: "kirim", label: "Dikirim" }, { value: "ambil", label: "Ambil sendiri" }];
@@ -41,9 +42,9 @@ export default function TetapkanKiriman({ baris, canManage = false, onClose, onS
   const boleh = Boolean(canManage && r?.bisa_diubah);
   // sama dengan aturan server: yang tadinya kosong lalu diisi bukan perubahan
   const berbeda = f && r && (f.cara !== r.cara || (f.cara === "kirim" && !sama(f.address_id, r.address_id)) || (f.cara === "ambil" && !sama(f.lokasi_ambil, r.lokasi_ambil))
-    || (r.tanggal && !sama(f.tanggal, r.tanggal)) || (r.kurir?.jenis && f.cara === "kirim" && !sama([f.kurir.jenis, f.kurir.ekspedisi_id], [r.kurir.jenis, r.kurir.ekspedisi_id])));
+    || (r.tanggal && !sama(f.tanggal, r.tanggal)) || (f.cara === "kirim" && (kurirDiganti(r.kurir, f.kurir) || (f.ongkir?.ditanggung || "kn") !== (r.ongkir?.ditanggung || "kn"))));
   const kurang = !f ? "" : f.cara === "ambil" && (!f.lokasi_ambil || !f.tanggal) ? "Isi tempat dan tanggal ambilnya."
-    : f.cara === "kirim" && !f.address_id ? "Pilih alamat kirimnya." : berbeda && f.alasan.trim().length < 5 ? "Isi alasan perubahannya, supaya sales bisa memberi tahu toko." : "";
+    : f.cara === "kirim" && !f.address_id ? "Pilih alamat kirimnya." : f.cara === "kirim" && kurangKurir(f.kurir, ekspedisi) ? `Kurir: ${kurangKurir(f.kurir, ekspedisi)}` : berbeda && f.alasan.trim().length < 5 ? "Isi alasan perubahannya, supaya sales bisa memberi tahu toko." : "";
   const simpan = async () => {
     setSibuk(true); setGalat("");
     try {

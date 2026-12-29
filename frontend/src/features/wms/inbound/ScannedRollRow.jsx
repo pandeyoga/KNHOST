@@ -8,6 +8,7 @@ import { reprintRollLabel } from "../../../utils/rollLabels";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import KNSelect from "../../../components/KNSelect";
 import DecimalInput from "../../../components/DecimalInput";
+import { batalkanTerima, ukurRollTerima } from "../../../services/hitungLantai";
 
 const num = (v) => (v === "" || v === null || v === undefined ? "" : String(v));
 
@@ -37,7 +38,7 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
   const confirm = async () => {
     setBusy(true); setErr("");
     try {
-      const r = await axios.post(`${API}/inbound/rolls/${roll.id}/confirm-measure`, {
+      const r = await ukurRollTerima(roll.id, {
         actual_length: len === "" ? null : Number(len),
         actual_weight_kg: wt === "" ? null : Number(wt),
         grade,
@@ -65,7 +66,7 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
   const undo = async () => {
     setBusy(true); setErr("");
     try {
-      const r = await axios.delete(`${API}/inbound/rolls/${roll.id}/scan`);
+      const r = await batalkanTerima(roll.id);
       onRemoved?.(roll.id, r.data.task);
     } catch (e) { setErr(apiErrorText(e, "Tidak bisa dibatalkan.")); }
     finally { setBusy(false); }

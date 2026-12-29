@@ -15,6 +15,7 @@ class ManualLabelIn(BaseModel):
     color_code: str = ""
     reason: str = "label_unreadable"      # label_unreadable | label_damaged | no_barcode | other
     reason_note: str = ""
+    tanpa_label: bool = False             # BM-1 — rollnya tidak berlabel: nomornya dibuatkan layar, yang diisi hasil ukur
 
 
 class ScanLabelIn(BaseModel):
@@ -28,6 +29,7 @@ class ConfirmMeasureIn(BaseModel):
     actual_weight_kg: Optional[float] = Field(None, ge=0)
     grade: str = ""
     defects: List[str] = []
+    satukan_dari: str = ""                # BM-1 — ukurannya diambil dari roll ini, lalu roll ini dibatalkan
 
 
 class PutawayIn(BaseModel):

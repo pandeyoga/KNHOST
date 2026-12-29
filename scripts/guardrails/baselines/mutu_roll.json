@@ -1,6 +1,5 @@
 {
  "routers/inbound_receiving.py::scan_receive_item": "roll lahir selagi barang datang dihitung; mutunya hitungan petugas, baru sah saat penerimaannya ditutup",
- "routers/inbound_scan_label.py::confirm_measure": "roll yang masih dihitung (receiving): membetulkan hitungan sebelum barangnya menjadi stok",
  "services/grade_variant_service.py::pindah_varian_grade": "grade di sini syarat tulis (roll belum berubah sejak dibaca), bukan nilai baru",
  "services/inbound_complete_service.py::complete_task": "roll lahir saat penerimaan ditutup, dengan mutu hitungan petugasnya",
  "services/bs_karung.py::terima_karung": "grade dipakai menilai aturan gudang sebelum karungnya dicatat; bukan mutu yang ditulis",

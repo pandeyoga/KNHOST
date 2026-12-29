@@ -8,7 +8,7 @@ import EmptyState from "../../../components/EmptyState";
 import QtyDual from "../../../components/QtyDual";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
-import { formatPct, formatQty } from "../../../utils/formatters";
+import { formatDateTime, formatPct, formatQty } from "../../../utils/formatters";
 
 // UAT 24 Okt (P16.1b) — selisih resmi baru dihitung sesudah "Selesai hitung". Sebelum itu layar dulu menulis
 // "Tidak ada selisih — cocok" walau SJ 1.000 yd baru terhitung 50 yd. Kini: pratinjau selisih sementara.
@@ -74,6 +74,7 @@ export default function GrnReconPanel({ grn, onChange, canReview, canClose }) {
   const lines = (grn.lines || []).filter((ln) => !ln.is_non_stock);
   return (
     <div className="space-y-3" data-testid="grn-recon-panel">
+      {grn.hitung_lantai && <p className="text-fs-13 text-kn-text-2" data-testid="grn-hitung-lantai">Dihitung di lantai: <b>{grn.hitung_lantai.roll} roll</b>, oleh {grn.hitung_lantai.oleh}, {formatDateTime(grn.hitung_lantai.at)}.</p>}
       <ResponsiveTable testId="grn-recon-table" rows={lines} rowKey="line_no" rowTestId={(ln) => `grn-recon-row-${ln.line_no}`} what="baris"
         empty="Belum ada baris barang." columns={[
           { key: "line_no", header: "No", mobile: "field", priority: 9 },
