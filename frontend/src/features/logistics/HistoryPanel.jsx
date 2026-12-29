@@ -3,6 +3,7 @@
  * dari bilah Daftar; cara kirim, angka ringkas, unduhan, dan halaman ada di sini. Tanggal = hari selesai atau terkirim (WIB).
  */
 import { useEffect, useState } from "react";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import { formatDateId } from "../../components/KNDatePicker";
@@ -20,7 +21,7 @@ import SaringanPt from "../../components/SaringanPt";
 const SIZE = 25;
 const when = (r) => wibDate(r.completed_at || r.delivered_at || r.created_at);   // tanggal WIB
 
-export default function HistoryPanel({ params, onOpen, refreshKey, status = "", dateFrom = "", dateTo = "", q = "" }) {
+export default function HistoryPanel({ params, onOpen, onBukaPengiriman, refreshKey, status = "", dateFrom = "", dateTo = "", q = "" }) {
   const [mode, setMode] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -58,7 +59,7 @@ export default function HistoryPanel({ params, onOpen, refreshKey, status = "", 
         filtered={!!(dateFrom || dateTo || mode || q || status)} empty="Belum ada pengiriman yang selesai." onRowClick={(r) => onOpen(r.id)}
         footer={data && <PaginationBar page={page} pageSize={SIZE} total={data.total || 0} hasMore={page * SIZE < (data.total || 0)} loading={loading} onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} label="pengiriman" testId="history-pager" exportSpec={unduh} />} columns={[
           { key: "tanggal", header: "Tanggal", render: (r) => (when(r) ? formatDateId(when(r), "dd MMM yyyy") : null) },
-          { key: "number", header: "Nomor", mobile: "title", render: (r) => <b>{r.number}</b> },
+          { key: "number", header: "Nomor", mobile: "title", render: (r) => (r.perjalanan_number ? <Button jenis="teks" kecil className="!px-0" testId={`history-pengiriman-${r.id}`} title="Buka pengirimannya" onClick={(e) => { e.stopPropagation(); onBukaPengiriman?.(r.perjalanan_id); }}>{r.perjalanan_number}</Button> : <b>{r.number}</b>) },
           { key: "customer_name", header: "Pelanggan", mobile: "subtitle", lebar: 210 },
           { key: "order_number", header: "Pesanan" },
           { key: "carrier", header: "Dibawa oleh", wrap: true, mobileWrap: true, lebar: 230, render: (r) => <>{r.mode_label}, {carrierText(r)}

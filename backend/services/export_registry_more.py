@@ -449,7 +449,8 @@ MORE += [
       "|delivered_at:Terkirim:t|entity_id:ID badan usaha",
       "created_at:Tanggal dibuat:t|delivered_at:Tanggal terkirim:t", location_clause="delivery",
       search_fields=["number", "order_number", "customer_name", "tracking_no", "courier_name", "vehicle_plate",
-                     "driver_name", "shipment_nos"]),   # = logistics_service.list_deliveries `q`
+                     "driver_name", "shipment_nos"], search_trip_paths=["perjalanan_id"],   # = logistics_service.history `q`
+      joins=[ENTITY_JOIN(), J("perjalanan", "Pengiriman", "perjalanan_kirim", "perjalanan_id", [C("number", "No. pengiriman")])]),
     S("po_variance_tasks", "Tugas Selisih Penerimaan PO", "Pembelian", "po_variance_tasks", ("purchase_order", "view"),
       "po_number:No. PO|supplier_name:Supplier|product_name:Produk|ordered_qty:Dipesan|received_qty:Diterima|short_qty:Kurang|"
       "unit:Satuan|status:Status|assignee_name:Penanggung jawab|entity_id:ID badan usaha"),

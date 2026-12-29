@@ -415,6 +415,13 @@ def _search_clause(q: str) -> Dict[str, Any]:
     return {"$or": [{k: rx} for k in SEARCH_FIELDS]}
 
 
+async def _cari(q: str) -> Dict[str, Any]:
+    """`_search_clause` + nomor pengiriman (JLN) yang membawanya. Unduhannya memakai aturan yang sama (`search_trip_paths`)."""
+    import re as _re
+    truk = await db.perjalanan_kirim.distinct("id", {"number": {"$regex": _re.escape(q.strip()), "$options": "i"}})
+    return {"$or": [*_search_clause(q)["$or"], *([{"perjalanan_id": {"$in": truk}}] if truk else [])]}
+
+
 def _list_query(scope: Dict[str, Any], status: str, q: str, order_id: str, driver_user_id: str, mode: str,
                 active_only: bool) -> Dict[str, Any]:
     query: Dict[str, Any] = dict(scope or {})
@@ -534,7 +541,7 @@ async def history(scope: Dict[str, Any], date_from: str = "", date_to: str = "",
     if mode:
         query["mode"] = mode
     if (q or "").strip():
-        query = {"$and": [query, _search_clause(q)]}
+        query = {"$and": [query, await _cari(q)]}
 
     def _first_set(*fields: str) -> Any:
         # setara `a or b or c or ""` Python: nilai kosong/None/tidak ada dilewati (string kosong < string berisi)
@@ -545,7 +552,7 @@ async def history(scope: Dict[str, Any], date_from: str = "", date_to: str = "",
     when_full = _first_set("completed_at", "delivered_at", "updated_at")
     pipeline: List[Dict[str, Any]] = [{"$match": query},
                                       {"$addFields": {"_kn_when": {"$toString": when_full}}},
-                                      {"$addFields": {"_kn_day": {"$substrCP": ["$_kn_when", 0, 10]}}}]
+                                      {"$addFields": {"_kn_day": {"$substr": ["$_kn_when", 0, 10]}}}]
     day: Dict[str, Any] = {}
     if date_from:
         day["$gte"] = date_from
@@ -579,7 +586,8 @@ async def history(scope: Dict[str, Any], date_from: str = "", date_to: str = "",
              "avg_lead_days": round(sum(lead) / len(lead), 1) if lead else None,
              "shipping_cost_total": round(sum(float(r.get("shipping_cost") or 0) for r in rows), 2),
              "by_mode": {m: sum(1 for r in rows if r.get("mode") == m) for m in MODES}}
-    return {"rows": [_compact(_enrich(safe_doc(r))) for r in page_rows],
+    truk = {p["id"]: p["number"] async for p in db.perjalanan_kirim.find({"id": {"$in": [r["perjalanan_id"] for r in page_rows if r.get("perjalanan_id")]}}, {"_id": 0, "id": 1, "number": 1})}
+    return {"rows": [{**_compact(_enrich(safe_doc(r))), "perjalanan_id": r.get("perjalanan_id") or "", "perjalanan_number": truk.get(r.get("perjalanan_id"), "")} for r in page_rows],
             "total": total, "page": page, "size": size, "stats": stats}
 
 

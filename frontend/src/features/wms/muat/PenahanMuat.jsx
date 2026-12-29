@@ -13,6 +13,7 @@ import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { apiErrorText } from "../../../utils/apiError";
 import { batalkanCekMuat } from "./muatTruk";
+import { mengunci } from "../../logistics/rencana/rencanaApi";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 
 const kelas = (hp) => (hp ? "btn-touch w-full" : "");
@@ -64,7 +65,7 @@ export function Ditahan({ x, m, l, bolehCek, bolehKeluar, onCek, onBerubah, hp =
         : m && (<>
           {x.kode === "BELUM_BERTAG" && x.roll_ids?.length > 0 && <CetakLabel ids={x.roll_ids} hp={hp} testId={testId} onBerubah={onBerubah} />}
           {["CEK_WAJIB", "CEK_BELUM_COCOK"].includes(x.kode) && bolehCek && <Button kecil={!hp} jenis="utama" className={kelas(hp)} icon={ScanLine} onClick={() => onCek(m)} testId={`${testId}-cek`}>Cek roll</Button>}
-          {bolehKeluar && !m.surat?.berlaku && x.kode !== "CEK_BERJALAN" && <Button kecil={!hp} className={kelas(hp)} disabled={Boolean(l.sibuk)} onClick={() => l.keluarkan(m)} testId={keluarTestId || `${testId}-keluar`}>Keluarkan dari pengiriman</Button>}
+          {bolehKeluar && !mengunci(m) && x.kode !== "CEK_BERJALAN" && <Button kecil={!hp} className={kelas(hp)} disabled={Boolean(l.sibuk)} onClick={() => l.keluarkan(m)} testId={keluarTestId || `${testId}-keluar`}>Keluarkan dari pengiriman</Button>}
         </>)}
     </div>
   );

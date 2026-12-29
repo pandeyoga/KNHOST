@@ -425,7 +425,8 @@ async def _search_clause(ds: Dict[str, Any], text: Optional[str], dasar: Optiona
     ors: List[Dict[str, Any]] = list((await klausa_cari(ds["collection"], dasar, text, ds.get("search_fields") or [], user)).get("$or", []))
     lookups = (("search_product_paths", "products", ("name", "sku")),
                ("search_warehouse_paths", "warehouses", ("name", "code", "city")),
-               ("search_entity_paths", "business_entities", ("short_name", "legal_name")))
+               ("search_entity_paths", "business_entities", ("short_name", "legal_name")),
+               ("search_trip_paths", "perjalanan_kirim", ("number",)))
     for key, coll, fields in lookups:
         paths = ds.get(key) or []
         if not paths:

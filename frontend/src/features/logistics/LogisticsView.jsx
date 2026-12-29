@@ -104,11 +104,11 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       {tab === "selesai" && (
         <div className="grid gap-3">
           <ListToolbar testId="logistics-toolbar">
-            <SearchInput value={cari} onChange={setCari} placeholder="Cari nomor, pelanggan, resi, plat, atau sopir" testId="logistics-search" />
+            <SearchInput value={cari} onChange={setCari} placeholder="Cari nomor pengiriman, surat jalan, pesanan, pelanggan, resi, plat, atau sopir" testId="logistics-search" />
             <FilterSelect testId="logistics-status-filter" ariaLabel="Keadaan" value={status} onChange={(v) => setStatus(v || "")} options={[{ key: "", label: "Semua yang selesai" }, ...TERMINAL.map((k) => ({ key: k, label: STATUS_LABEL[k] }))]} />
             <DateRangeFilter testId="logistics-tanggal" startTestId="logistics-from" endTestId="logistics-to" start={rentang.start} end={rentang.end} onChange={setRentang} />
           </ListToolbar>
-          <HistoryPanel params={params} onOpen={setOpenId} refreshKey={tick} status={status} dateFrom={rentang.start} dateTo={rentang.end} q={cari} />
+          <HistoryPanel params={params} onOpen={setOpenId} onBukaPengiriman={setJalanId} refreshKey={tick} status={status} dateFrom={rentang.start} dateTo={rentang.end} q={cari} />
         </div>)}
       {tab === "rencana" && <RencanaKirimPanel params={params} canManage={canManage} />}
       {tab === "ongkir" && <OngkirPanel currentUser={currentUser} params={params} />}
