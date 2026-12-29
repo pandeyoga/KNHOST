@@ -30,6 +30,19 @@ Layar yang mengisi formulirnya:
   dipakai jendela Ubah (`rencana/isianPengiriman.jsx`).
 * Rincian pengiriman (`rencana/PerjalananRinci.jsx`) dan Muat di HP (`mobile/gudang/Muat.jsx`): satu tombol yang ditentukan server (`tombol`), lewat `rencana/berangkat.jsx`.
 
+### Jumlah pintunya, sebelum dan sesudah
+"Pintu" di sini = alamat server yang bisa melakukannya. Beberapa tombol boleh menuju satu pintu; aturannya tetap satu.
+
+| Pekerjaan | Sebelum | Sesudah |
+|---|---|---|
+| Menerbitkan surat jalan | **4**: Kirim di komputer dan Berangkatkan di HP (`dispatch-batch`), Kirim satu barang (`tasks/…/dispatch`), Terbitkan di rincian perjalanan (`perjalanan/…/surat-jalan`), Serahkan (`surat-jalan/…/terbit`). Ditambah satu alamat tanpa tombol, "maju satu tahap" | **2**: Berangkat atau Diserahkan ke kurir (`perjalanan/…/berangkat`), dan Serahkan dengan kode (`perjalanan/…/serahkan`). Keduanya memakai satu fungsi, `terbit_sj.berlakukan` |
+| Membuat pengiriman | **3**: Buat pengiriman untuk surat jalan yang sudah terbit (`deliveries`), Susun perjalanan (`perjalanan`), dan Serahkan, yang membuatnya sendiri | **1**: Buat pengiriman dari Siap dimuat (`perjalanan`). Meja Admin Gudang membuka isian yang sama |
+| Mengambil roll | **1**: `tasks/…/scan-pick`, dipanggil komputer, HP, isian darurat, dan antrean tanpa sinyal | **1**: alamat yang sama. Aturan layarnya juga satu, `features/wms/alur/usePickingList.js` |
+
+"Terbitkan surat jalan" di gudang bergerbang (Soreang) bukan pintu ketiga: itu tekan pertama dari Berangkat, di alamat yang sama.
+Yang belum ditutup: dua alamat lama tanpa tombol, `wms/tasks/outbound-from-order/…` dan `wms/tasks/…/advance`. Keduanya tidak mengambil roll dan tidak lagi bisa
+menerbitkan surat jalan, tetapi "maju satu tahap" masih bisa mengubah status tugas. Tercatat di buku daftar sebagai "ditutup nanti" karena masih dipakai uji lama.
+
 ## 4. Siapa lagi yang memanggil
 * Komputer dan HP gudang: rute yang sama. Alat pindai C5: menerima bawaan lewat daftar terima pindah gudang; cek muat hanya di tempat muatnya.
 * Gerbang RFID: membaca dokumen bawaan dan surat jalan seperti pindah gudang dan pengiriman; logikanya tidak diubah.
