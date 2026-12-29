@@ -1,10 +1,14 @@
 """P1-B G-5 — armada sendiri: rencana boleh tanpa kendaraan dan sopir, jalannya tidak; akun sopir dan kendaraan bisa diganti sesudahnya;
-yang sedang di jalan boleh dipakai untuk tanggal lain, dengan aturan yang sama bagi keduanya."""
+yang sedang di jalan boleh dipakai untuk tanggal lain, dengan aturan yang sama bagi keduanya.
+
+ALUR-KIRIM — kiriman yang berdiri sendiri (tanpa pengiriman) hanya tersisa dari surat jalan versi lama. Pintu membuatnya sudah ditutup, tetapi yang
+sudah ada tetap diubah dan diberangkatkan lewat pintu yang sama, jadi aturannya tetap diuji. Pintu barunya (Buat pengiriman, Berangkat) dituntut
+aturan yang sama."""
 from __future__ import annotations
 
 import pytest
 
-from tests_mem.pembantu_kirim import PNG, ambil_semua, armada, barang, buat_dunia, hari, kirim_muatan, perjalanan, pesan, rencana, sj, surat_lama, uid
+from tests_mem.pembantu_kirim import PNG, ambil_semua, armada, barang, buat_dunia, hari, kirim_muatan, pengiriman_lama, perjalanan, pesan, rencana, sj, surat_lama, uid
 
 LG = "/api/logistics/deliveries"
 
@@ -35,9 +39,28 @@ async def surat_jalan(klien, db, d):
 
 
 async def buat(klien, db, d, *, status=200, **isi):
-    r = await klien.post(LG, headers=d["h_log"], json={"shipment_ids": [await surat_jalan(klien, db, d)], "mode": "own_fleet", **isi})
-    assert r.status_code == status, r.text
-    return r.json()
+    """Kiriman versi lama untuk satu surat jalan; `status` 400 = aturannya menolak, isinya kalimat tolakannya."""
+    try:
+        k = await pengiriman_lama([await surat_jalan(klien, db, d)], **isi)
+    except ValueError as exc:
+        assert status == 400, exc
+        return {"detail": str(exc)}
+    assert status == 200, k
+    return k
+
+
+async def siap_berangkat(klien, db, d, **isi):
+    """Pengiriman lewat pintu baru: rollnya dipilih dan surat jalannya sudah berlaku, tinggal menekan Berangkat."""
+    so = await pesan(klien, db, d, [(await barang(db, d, "Katun Truk Siap", rol=(50,)), 50)])
+    await ambil_semua(klien, db, d, so["id"])
+    p = await perjalanan(klien, d, armada(d, **{"tanggal": hari(0), **isi}), [{"order_id": so["id"], "rencana_id": (await rencana(klien, d, so["id"]))["rencana"][0]["id"]}])
+    x = await kirim_muatan(klien, d, so["id"], pj=p["id"])
+    assert x.status_code == 200 and x.json()["perjalanan"]["status"] == "disusun", x.text
+    return p
+
+
+def berangkat(klien, d, p):
+    return klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"], json={"tahap": "berangkat"})
 
 
 async def ubah(klien, d, k, isi, status=200):
@@ -219,6 +242,25 @@ async def _berangkat_berdua(klien, db, d, monkeypatch, sama, nilai):
     assert await db.logistics_deliveries.count_documents({sama: nilai, "status": "in_transit"}) == 1
 
 
+async def _pengiriman_berdua(klien, db, d, monkeypatch, sama, nilai):
+    a = await siap_berangkat(klien, db, d)
+    b = await siap_berangkat(klien, db, d, **{"vehicle_id": "", "vehicle_plate": "D 7 BRS", "driver_user_id": "", "driver_name": "Sopir lepas", sama: nilai})
+    with monkeypatch.context() as m:
+        r = await _bersamaan(m)(berangkat(klien, d, a), berangkat(klien, d, b))
+    assert sorted(x.status_code for x in r) == [200, 409], [x.text for x in r]
+    assert "masih di jalan" in next(x.text for x in r if x.status_code == 409)
+    assert await db.logistics_deliveries.count_documents({sama: nilai, "status": "in_transit"}) == 1
+    assert sorted([p["status"] async for p in db.perjalanan_kirim.find({"id": {"$in": [a["id"], b["id"]]}})]) == ["berangkat", "disusun"]
+
+
+async def test_dua_pengiriman_bersamaan_memakai_satu_truk(klien, db, d, monkeypatch):
+    await _pengiriman_berdua(klien, db, d, monkeypatch, "vehicle_id", d["mobil"][0])
+
+
+async def test_dua_pengiriman_bersamaan_memakai_satu_sopir(klien, db, d, monkeypatch):
+    await _pengiriman_berdua(klien, db, d, monkeypatch, "driver_user_id", d["sopir"]["id"])
+
+
 async def test_dua_keberangkatan_bersamaan_memakai_satu_truk(klien, db, d, monkeypatch):
     await _berangkat_berdua(klien, db, d, monkeypatch, "vehicle_id", d["mobil"][0])
 
@@ -241,12 +283,7 @@ async def test_ganti_sopir_kiriman_yang_jalan_bersamaan_dengan_keberangkatannya(
 async def test_perjalanan_dan_kiriman_bersamaan_memakai_truk_yang_sama(klien, db, d, monkeypatch):
     b = await buat(klien, db, d, vehicle_id=d["mobil"][0], driver_user_id=d["sopir2"]["id"], eta=hari(0))
     await ke(klien, d, b, "loaded")
-    so = await pesan(klien, db, d, [(await barang(db, d, "Katun Jalan Bareng", rol=(50,)), 50)])
-    p = await perjalanan(klien, d, armada(d, tanggal=hari(0)), [{"order_id": so["id"], "rencana_id": (await rencana(klien, d, so["id"]))["rencana"][0]["id"]}])
-    await ambil_semua(klien, db, d, so["id"])
-    assert (await kirim_muatan(klien, d, so['id'])).status_code == 200
-    await klien.post(f"/api/logistics/perjalanan/{p['id']}/foto", headers=d["h_log"], files={"file": ("a.png", PNG, "image/png")})
-    r = await _bersamaan(monkeypatch)(klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"], json={}),
-                                      klien.post(f"{LG}/{b['id']}/transition", headers=d["h_log"], json={"to": "in_transit"}))
+    p = await siap_berangkat(klien, db, d)
+    r = await _bersamaan(monkeypatch)(berangkat(klien, d, p), klien.post(f"{LG}/{b['id']}/transition", headers=d["h_log"], json={"to": "in_transit"}))
     assert sorted(x.status_code for x in r) in ([200, 400], [200, 409]), [x.text for x in r]
     assert await db.logistics_deliveries.count_documents({"vehicle_id": d["mobil"][0], "status": "in_transit"}) == 1

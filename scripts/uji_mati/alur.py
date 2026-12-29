@@ -152,6 +152,14 @@ def buat_pengiriman(baris, ent="ent_ksc", **kw):
     return p
 
 
+def izinkan(p, ent="ent_ksc"):
+    """Roll uji tidak bertag: manajer mengizinkan muatan truk ini tanpa cek. Izinnya untuk truk ini saja, jadi diberikan sesudah pengirimannya dibuat."""
+    for m in p["muatan"]:
+        wajib(post(f"/outbound/so/{m['order_id']}/loading-check/override", {"reason": "uji titik mati tanpa tag RFID dicek manual", "warehouse_id": p["warehouse_id"], "rencana_id": m["rencana_id"],
+                                                                            "perjalanan_id": p["id"], "roll_ids": [r["roll_id"] for r in m["rolls"]]}, u="manager", ent=ent), "izin muat")
+    return p
+
+
 def berangkatkan(p, ent="ent_ksc", srv=None):
     """Tekan tombol utamanya sampai truknya jalan (dua kali di gudang langsung yang bergerbang). → jawaban terakhir."""
     x = (0, {})
@@ -165,9 +173,8 @@ def berangkatkan(p, ent="ent_ksc", srv=None):
 def terbit(oid, ent="ent_ksc"):
     """Kirim semua kiriman pesanan ini yang barangnya sudah diambil: tiap kiriman satu pengiriman."""
     ke_tempat_muat(oid, ent)
-    lewati_cek_muat(oid, ent)
     for k in siap_dimuat(oid, ent):
-        wajib(berangkatkan(buat_pengiriman([k], ent), ent), "berangkat")
+        wajib(berangkatkan(izinkan(buat_pengiriman([k], ent), ent), ent), "berangkat")
 
 
 def siap_kirim(n=1, **k):

@@ -71,12 +71,11 @@ def pesan(rolls, ent=PT):
     so = wajib(post("/sales-orders", alur.badan_so(rolls, ent=ent), ent=ent), "pesanan")
     alur.konfirmasi(so["id"], ent)
     alur.ambil(so["id"], ent)
-    alur.lewati_cek_muat(so["id"], ent)
     return so["id"]
 
 
 def kirimkan(oid, ent=PT):
-    wajib(post(f"/outbound/tasks/{alur.tugas(oid)[0]['id']}/dispatch", {}, ent=ent), "kirim")
+    alur.terbit(oid, ent)
 
 
 def kirim():

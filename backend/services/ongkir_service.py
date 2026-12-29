@@ -109,6 +109,13 @@ def bisa_dicatat(k: Dict[str, Any]) -> bool:
     return pernah_gagal(k) if k.get("mode") == "self_pickup" or k.get("status") in MATI else bool(k.get("shipment_ids"))
 
 
+def tanpa_ongkir(p: Dict[str, Any]) -> bool:
+    """Pelanggan atau kurirnya mengambil sendiri di tempat muat: pengiriman "Diambil pelanggan" (ALUR-KIRIM), atau pengiriman lama yang diambil
+    sendiri dan truknya tidak pernah jalan."""
+    from services.perjalanan_service import DIAMBIL
+    return p.get("mode") == DIAMBIL or (p.get("mode") == "self_pickup" and not pernah_gagal(p))
+
+
 async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
     """Perjalanan/pengiriman beserta kiriman yang benar-benar dibawanya."""
     if jenis == "perjalanan":
@@ -128,7 +135,7 @@ async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
             p = {**p, **(p.get("angkut_gagal") or {})}
     else:
         raise HTTPException(status_code=404, detail="Pengiriman tidak ditemukan.")
-    if p.get("mode") == "self_pickup" and not pernah_gagal(p):
+    if tanpa_ongkir(p):
         raise rk.galat("TANPA_ONGKIR", "Barang ini diambil sendiri oleh pelanggan, jadi tidak ada ongkirnya.")
     if not kiriman:
         raise rk.galat("SJ_BELUM_TERBIT", f"Surat jalan {p.get('number', '')} belum terbit. Ongkirnya dicatat sesudah itu.")
