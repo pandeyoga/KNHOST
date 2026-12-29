@@ -62,8 +62,8 @@ Sudah diukur lalu labelnya dipindai: uji yang sama, `terima.py sama` (dua orang 
 Kebalikannya, label dan ukuran yang ditekan dua orang pada saat yang sama, dan server mati sesudah hasil ukurnya tercatat tetapi jumlah tugasnya belum: di uji yang sama. Yang tertunda diselesaikan
 tepat sekali oleh Selesai hitung. Memindai label dan mengukur tanpa nomor di satu baris bergantian; bila servernya mati, baris itu terkunci paling lama 60 detik.
 
-Satukan: ukurannya dipindah lebih dulu, lalu roll hasil ukurnya dibatalkan. Server mati di tiap titik (`terima.py satukan`): stok, kedatangan, dan PO benar di semua titik. Di dua titik di dalam
-"Batalkan roll" jumlah di tugas terimanya tertinggal; kelemahan tombol Batalkan yang sudah ada sebelumnya, belum dibetulkan di sini.
+Satukan: ukurannya dipindah lebih dulu, lalu roll hasil ukurnya dibatalkan. Server mati di tiap titik (`terima.py satukan`): stok, kedatangan, dan PO benar di semua titik. Jumlah di tugas terimanya
+ikut benar (kartu `BATAL-ROLL.md`).
 
 Berapa kali orangnya ditanya, 20 roll 50 yard dikerjakan satu orang (`test_dua_puluh_roll_sama_satu_orang`, dengan dan tanpa daftar roll sama hasilnya):
 

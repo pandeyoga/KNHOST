@@ -49,11 +49,15 @@ _ROLL_SEQ_KEY = {"entity_id": "_global", "doc_type": "ROLL"}
 
 
 async def tulis_hasil_ukur(roll: Dict[str, Any], panjang: float, isi: Dict[str, Any], riwayat_mutu: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-    """Barang datang: hasil ukur mengganti panjang dari label selama rollnya belum menjadi stok dan ukurannya belum diubah orang lain. None = sudah berubah."""
-    return await db.inventory_rolls.find_one_and_update(
-        {"id": roll["id"], "status": "receiving", "actual_task_qty": roll.get("actual_task_qty")},
-        {"$set": {**isi, "length_initial": round(panjang, 2), "length_remaining": round(panjang, 2)},
-         **({"$push": {"grade_history": riwayat_mutu}} if riwayat_mutu else {})}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    """Barang datang: hasil ukur mengganti panjang dari label selama rollnya belum menjadi stok dan ukurannya belum diubah orang lain. None = sudah berubah.
+    Nilainya: roll `receiving` belum dihitung sebagai persediaan (`gl_service.OWNED_ROLL_STATUSES`). Harga per satuannya bisa sudah terisi (pengisi harga saat server menyala);
+    harga itu tidak bergantung pada panjangnya, dan diganti harga PO saat penerimaannya diposting."""
+    async def tulis(r: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return await db.inventory_rolls.find_one_and_update(
+            {"id": r["id"], "status": "receiving", "actual_task_qty": roll.get("actual_task_qty"), **harga_roll.syarat(r)},
+            {"$set": {**isi, "length_initial": round(panjang, 2), "length_remaining": round(panjang, 2), "updated_at": now_iso()},
+             **({"$push": {"grade_history": riwayat_mutu}} if riwayat_mutu else {})}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    return (await harga_roll.dengan_harga_terbaru(roll, tulis))[0]
 
 
 async def next_roll_no(prefix: str = ROLL_NO_PREFIX, width: int = 5) -> str:

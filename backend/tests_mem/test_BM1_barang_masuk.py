@@ -523,7 +523,7 @@ async def test_label_dulu_baru_diukur(db, klien, kepala_admin, daftar):
     d = await _ok(await _hitung(klien, kepala_admin, url, 1, length=49.5, lot="L1", grade="B", roll_tadi=satu["id"]))
     r = await db.inventory_rolls.find_one({"id": satu["id"]})
     assert d["roll"]["id"] == satu["id"] and (r["length_initial"], r["grade"], r["supplier_roll_no"]) == (49.5, "B", satu["supplier_roll_no"])
-    assert (r["label_variance"]["length_declared"], r["label_variance"]["length_actual"]) == (50, 49.5) and r["ukur_dilekatkan"]["by"] and not r.get("ukur_tertunda")
+    assert (r["label_variance"]["length_declared"], r["label_variance"]["length_actual"]) == (50, 49.5) and r["ukur_dilekatkan"]["by"]
     assert await _keadaan(db, url, t) == (1, status, 49.5)      # jumlah di tugasnya ikut hasil ukur
     d = await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, lot="L1"))      # yang tadi sudah diukur: ini pasti roll lain
     assert d["roll"]["id"] != satu["id"] and await db.inventory_rolls.count_documents({"grn_id": url.rsplit("/", 1)[1]}) == 2
@@ -591,25 +591,123 @@ async def test_ukur_di_terima_per_po(db, klien, kepala_admin):
         assert (tugas["received_qty"], tugas["status"], tugas["label_variance_flagged"], d["task"]["received_qty"]) == (panjang, "receiving", 1, panjang)
 
 
+async def _hilang(db, roll_id):
+    """Server mati sesudah rollnya terhapus, sebelum jumlah di tugasnya ikut."""
+    await db.inventory_rolls.delete_one({"id": roll_id})
+
+
+async def _jumlah(db, t):
+    tugas = await db.wms_tasks.find_one({"id": t})
+    return tugas["received_qty"], tugas["qty_rolls_scanned"], tugas["status"]
+
+
+@pytest.mark.parametrize("saat", ["sebelum", "di sela"])
+async def test_harga_yang_terisi_selama_diterima(db, klien, kepala_admin, monkeypatch, saat):
+    """Roll yang sedang diterima bisa sudah berharga (server yang menyala mengisinya dari harga pokok barang), juga tepat di sela mengukurnya. Nilainya tetap: panjang hasil ukur
+    dikali harga PO, sama di stok dan di jurnal penerimaannya; selama belum diposting rollnya tidak ikut dihitung sebagai persediaan."""
+    from services import gl_service, roll_service
+    assert "receiving" not in gl_service.OWNED_ROLL_STATUSES
+    po, (t,), sid, _ = await _po(db, ("Katun berharga", 50.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 50.0, 1, "", [])])
+    a = (await _ok(await _scan(klien, kepala_admin, url, uid("R"), 50, "L1")))["roll"]["id"]
+    harga = {"$set": {"unit_cost": 9_999.0, "base_unit_cost": 9_999.0, "cost_basis": "proxy_demo"}}
+    if saat == "sebelum":
+        await db.inventory_rolls.update_one({"id": a}, harga)
+    else:
+        asli = roll_service.tulis_hasil_ukur
+
+        async def sela(*x, **k):
+            await db.inventory_rolls.update_one({"id": a}, harga)
+            return await asli(*x, **k)
+        monkeypatch.setattr(roll_service, "tulis_hasil_ukur", sela)
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=49.5, lot="L1", roll_tadi=a))
+    await _tutup(klien, kepala_admin, db, url)
+    r = await db.inventory_rolls.find_one({"id": a})
+    assert (r["length_remaining"], r["unit_cost"], r["base_unit_cost"]) == (49.5, 20_000.0, 20_000.0) and roll_service.roll_value_cents(r) == 99_000_000
+    j = await db.journal_entries.find_one({"source_type": "goods_receipt", "source_id": t}) or {}
+    assert sum(x.get("debit") or 0 for x in j.get("lines") or []) == 990_000.0, j
+
+
+async def test_batal_yang_terputus_di_kedatangan(db, klien, kepala_admin):
+    """Jumlah di tugasnya dihitung ulang dari rollnya: ditekan lagi, sesudah batal berikutnya, atau saat Selesai hitung."""
+    po, (t,), sid, _ = await _po(db, ("Katun batal putus", 200.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 200.0, 4, "", [])])
+    a, b, c, d = [(await _ok(await _scan(klien, kepala_admin, url, uid("R"), p, "L1")))["roll"]["id"] for p in (50, 40, 30, 20)]
+    assert await _jumlah(db, t) == (140.0, 4, "receiving")
+    await _hilang(db, a)
+    await _batalkan(klien, kepala_admin, url, a)                                    # ditekan lagi
+    assert await _jumlah(db, t) == (90.0, 3, "receiving") and not await db.rfid_tags.count_documents({"roll_id": a, "status": "active"})
+    await _hilang(db, b)
+    g = await _batalkan(klien, kepala_admin, url, c)                                # roll lain dibatalkan
+    assert await _jumlah(db, t) == (20.0, 1, "receiving") and g["lines"][0]["counted"]["qty"] == 20.0
+    assert (await klien.delete(f"{url}/rolls/roll_tidak_ada", headers=kepala_admin)).status_code == 404
+    await _hilang(db, d)
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=60))
+    await _ok(await _selesai(klien, kepala_admin, db, url))                         # Selesai hitung
+    assert await _jumlah(db, t) == (60.0, 1, "receiving")
+
+
+async def test_batal_yang_terputus_di_terima_per_po(db, klien, kepala_admin):
+    """Jumlah yang tertinggal dulu menolak roll berikutnya sebagai kelebihan pesanan, atau meloloskan penerimaan yang kurang."""
+    _, (t,), _, _ = await _po(db, ("Katun batal putus PO", 100.0))
+    kirim = lambda p: _label(klien, kepala_admin, f"/api/inbound/tasks/{t}/scan-label", uid("R"), p, "L1")      # noqa: E731
+    selesai = lambda: klien.post(f"/api/inbound/tasks/{t}/complete", headers=kepala_admin, json={})             # noqa: E731
+    a, b = [(await _ok(await kirim(50)))["roll"]["id"] for _ in (1, 2)]
+    assert await _jumlah(db, t) == (100.0, 2, "qc_check")
+    await _hilang(db, a)
+    r = await selesai()                                                             # tugasnya kembali kurang, jadi belum bisa diselesaikan
+    assert r.status_code == 400 and await _jumlah(db, t) == (50.0, 1, "receiving"), r.text
+    c = (await _ok(await kirim(50)))["roll"]["id"]
+    await _hilang(db, b)
+    d = (await _ok(await kirim(50)))["roll"]["id"]                                  # tidak ditolak sebagai kelebihan
+    assert await _jumlah(db, t) == (100.0, 2, "qc_check")
+    await _hilang(db, c)
+    await _ok(await klien.delete(f"/api/inbound/rolls/{c}/scan", headers=kepala_admin))      # ditekan lagi
+    assert await _jumlah(db, t) == (50.0, 1, "receiving")
+    await _ok(await klien.delete(f"/api/inbound/rolls/{d}/scan", headers=kepala_admin))
+    assert await _jumlah(db, t) == (0.0, 0, "waiting_goods")
+    assert (await klien.delete("/api/inbound/rolls/roll_tidak_ada/scan", headers=kepala_admin)).status_code == 400
+
+
+async def test_batal_po_dan_tolak_baris_yang_terputus(db, klien, kepala_admin):
+    from routers.purchase_orders_extra import cancel_open_inbound_tasks
+    po, (t,), _, _ = await _po(db, ("Katun batal PO", 100.0))
+    r = (await _ok(await _label(klien, kepala_admin, f"/api/inbound/tasks/{t}/scan-label", uid("R"), 50, "L1")))["roll"]["id"]
+    await _hilang(db, r)
+    await cancel_open_inbound_tasks(po["id"], "Uji", "batal")
+    assert await _jumlah(db, t) == (0.0, 0, "cancelled")
+    po, (t, t2), sid, _ = await _po(db, ("Katun tolak baris", 100.0), ("Katun baris lain", 100.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 50.0, 1, "", []), (t2, 50.0, 1, "", [])])
+    r = [(await _ok(await _hitung(klien, kepala_admin, url, n, length=50)))["roll"]["id"] for n in (1, 2)][0]
+    g = await _ok(await _selesai(klien, kepala_admin, db, url))
+    await _hilang(db, r)
+    from services.goods_receipt_close_service import _undo_line_rolls
+    await _undo_line_rolls(await db.goods_receipts.find_one({"id": g["id"]}, {"_id": 0}), 1)
+    assert (await _jumlah(db, t))[:2] == (0.0, 0) and (await _jumlah(db, t2))[:2] == (50.0, 1)
+
+
+async def test_jumlah_tanpa_roll_tidak_hilang(db, klien, kepala_admin):
+    """Barang yang diterima sebagai jumlah saja (pindai lama, tanpa roll) tetap terhitung sesudah satu roll dibatalkan. Tugas yang tidak pernah punya roll tidak disentuh."""
+    from services.receiving_roll_service import hitung_ulang_tugas
+    po, (t, t2), _, _ = await _po(db, ("Katun jumlah saja", 100.0), ("Katun data lama", 100.0))
+    pid = po["items"][0]["product_id"]
+    await _ok(await klien.post(f"/api/inbound/tasks/{t}/scan-receive", headers=kepala_admin, json={"product_id": pid, "actual_qty": 30, "grade": "A"}))
+    r = (await _ok(await _label(klien, kepala_admin, f"/api/inbound/tasks/{t}/scan-label", uid("R"), 50, "L1")))["roll"]["id"]
+    await _ok(await klien.delete(f"/api/inbound/rolls/{r}/scan", headers=kepala_admin))
+    assert await _jumlah(db, t) == (30.0, 0, "receiving")
+    await db.wms_tasks.update_one({"id": t2}, {"$set": {"received_qty": 80.0, "status": "receiving"}})
+    assert (await hitung_ulang_tugas(t2))["received_qty"] == 80.0
+
+
 async def test_ukuran_yang_belum_masuk_ke_tugas(db, klien, kepala_admin):
-    """Server mati sesudah hasil ukurnya tercatat di roll, sebelum jumlah tugasnya ikut: yang datang berikutnya menyelesaikannya, tepat sekali."""
-    from services.receiving_roll_service import konfirmasi_ukuran, terapkan_ukur
+    """Server mati sesudah hasil ukurnya tercatat di roll, sebelum jumlah tugasnya ikut: dihitung ulang saat diukur lagi atau saat Selesai hitung."""
     po, (t,), sid, _ = await _po(db, ("Katun ukur putus", 100.0))
-    g, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [])])
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [])])
     satu = (await _ok(await _scan(klien, kepala_admin, url, uid("R"), 50, "L1")))["roll"]
     await _ok(await _hitung(klien, kepala_admin, url, 1, length=49, lot="L1", roll_tadi=satu["id"]))
-    tunda = {"id": uid("ukr"), "selisih": -1.0, "ditandai": False}
-    await db.inventory_rolls.update_one({"id": satu["id"]}, {"$set": {"ukur_tertunda": tunda}})
-    await db.wms_tasks.update_one({"id": t}, {"$inc": {"received_qty": 1.0}})
-    g = await db.goods_receipts.find_one({"id": g["id"]})
-    await _ok(await klien.post(f"{url}/finish-count", headers=kepala_admin, json={"expected_version": g["version"]}))
-    assert (await db.wms_tasks.find_one({"id": t}))["received_qty"] == 49.0
-    await terapkan_ukur({**await db.inventory_rolls.find_one({"id": satu["id"]}, {"_id": 0}), "ukur_tertunda": tunda})
-    lagi = {**await db.inventory_rolls.find_one({"id": satu["id"]}, {"_id": 0}), "ukur_tertunda": {**tunda, "id": uid("ukr"), "selisih": -2.0}}      # diukur lagi selagi yang tadi belum masuk
-    await konfirmasi_ukuran(lagi, await db.wms_tasks.find_one({"id": t}, {"_id": 0}), AKTOR_UJI, panjang=48)
-    assert (await db.wms_tasks.find_one({"id": t}))["received_qty"] == 46.0
-    await db.wms_tasks.update_one({"id": t}, {"$inc": {"received_qty": 3.0}})
-    assert (await db.wms_tasks.find_one({"id": t}))["received_qty"] == 49.0
+    await db.inventory_rolls.update_one({"id": satu["id"]}, {"$set": {"actual_task_qty": 47.0, "length_initial": 47.0, "length_remaining": 47.0}})
+    await _ok(await _selesai(klien, kepala_admin, db, url))
+    assert await _jumlah(db, t) == (47.0, 1, "receiving")
 
 
 # ═══ Kain kilo ══════════════════════════════════════════════════════════════════════════════════════════════════════

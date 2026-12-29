@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 import domain_registry as _dr
-from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
+from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, qty_num_id, safe_doc
 from db import db
 from services import pintu_status
 from dependencies import audit, has_permission
@@ -90,6 +90,9 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         from services.goods_receipt_service import bereskan_tertinggal, wajib_gudang_mau
         await wajib_gudang_mau(task)
         await bereskan_tertinggal({"grn_task_id": task_id})   # BM-1
+        task = await db.wms_tasks.find_one({"id": task_id}, {"_id": 0}) or task
+        if task["status"] not in _its.allowed_from(_action):      # sesudah dihitung ulang ternyata masih kurang
+            raise HTTPException(status_code=400, detail=f"Barang yang diterima baru {qty_num_id(task.get('received_qty') or 0)} dari {qty_num_id(task.get('expected_qty') or 0)} {task.get('unit') or ''}. Catat roll yang belum tercatat, atau laporkan kekurangannya.")
         from services import hitung_lantai
         lantai = hitung_lantai.periksa(await db.inventory_rolls.find({"grn_task_id": task_id, "status": "receiving"}, {"_id": 0}).to_list(None),
                                        payload.roll_di_lantai if payload else None, actor)
