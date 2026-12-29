@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import BACKEND, Guard  # noqa: E402
+from _common import BACKEND, Guard, tanpa_basis_data  # noqa: E402
 
 BASIS = "99bf0e7"
 BERKAS = Path(__file__).resolve().parent / "data" / "konvensi_kunci_lama.json"
@@ -35,6 +35,7 @@ NAMA = {"permission": "izin pengubah (`permission=`)", "scopes": "lingkup (`scop
 def muat() -> Dict[str, frozenset]:
     """kunci → bidang konvensi yang ditulis eksplisit (registry termuat utuh)."""
     sys.path.insert(0, str(BACKEND))
+    tanpa_basis_data()
     import config_registry as reg  # noqa: WPS433
     return {k: reg.eksplisit(k) for k in reg.keys()}
 

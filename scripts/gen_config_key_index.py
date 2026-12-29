@@ -24,7 +24,9 @@ OUT = ROOT / "frontend" / "src" / "features" / "settings" / "config" / "configKe
 
 
 def build() -> dict:
-    sys.path.insert(0, str(ROOT / "backend"))
+    sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "scripts" / "guardrails")]
+    from _common import tanpa_basis_data
+    tanpa_basis_data()
     import config_registry as reg  # noqa: WPS433
     return {
         "_catatan": "Dibangkitkan scripts/gen_config_key_index.py dari backend/config_registry.py — jangan diubah tangan.",
