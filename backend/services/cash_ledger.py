@@ -14,6 +14,7 @@ Pendamping di berkas yang sama:
 Cara memakai: laporan unit `docs/reviews/2026-11-13/hasil/PK-20.md` bagian "Cara memakai pembuat kas".
 """
 import hashlib
+import math
 from typing import Any, Dict, Optional, Tuple
 
 from fastapi import HTTPException
@@ -324,7 +325,7 @@ async def create_cash(*, entity_id: str, direction: str, amount: float, ref_type
     from services.cash_entity_service import assert_owned
     # ── 1. PERIKSA ─────────────────────────────────────────────────────────────────────────────────────────────────
     amt = round(float(amount or 0), 2)
-    if amt <= EPS:
+    if not math.isfinite(amt) or amt <= EPS:   # NaN lolos dari setiap pembanding
         raise CashRejected("Nominal kas harus lebih dari 0.", 400)
     if direction not in ("in", "out"):
         raise CashRejected("Arah kas harus masuk atau keluar.", 400)

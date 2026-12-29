@@ -9,11 +9,12 @@ Rute yang mengurai badannya sendiri memakai `baca_json(request)`, bukan `request
 """
 from __future__ import annotations
 
-import json
 from email.message import Message
 from typing import Any, Optional
 
 from fastapi import HTTPException
+
+from angka_sah import urai
 
 
 def berisi_json(kepala: Optional[str]) -> bool:
@@ -34,6 +35,6 @@ async def baca_json(request: Any) -> Any:
     if not berisi_json(request.headers.get("content-type")):
         raise HTTPException(status_code=415, detail="Isian harus dikirim sebagai JSON.")
     try:
-        return json.loads(mentah)
+        return urai(mentah)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Isian tidak terbaca. Muat ulang halaman lalu coba lagi.") from exc
