@@ -192,6 +192,12 @@ async def seq_of(doc: Dict[str, Any]) -> int:
     return urutan(group_docs(rows)).get(load_key(doc), 1)
 
 
+async def nomor_berikut(order_id: str) -> int:
+    """Urutan surat jalan berikutnya pesanan ini: untuk lembar yang dicetak sebelum suratnya berlaku."""
+    rows = await _order_docs(order_id, {"_id": 0, "id": 1, "entity_id": 1, "shipment_no": 1, "batch_id": 1, "created_at": 1, "status": 1, "batal.pada": 1})
+    return max(urutan(group_docs(rows)).values(), default=0) + 1
+
+
 async def lg_info(logistics_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
     """Kendaraan/sopir/ekspedisi pengiriman logistik — untuk SJ dan Rekap ("dari LG bila ada")."""
     ids = [i for i in dict.fromkeys(logistics_ids) if i]

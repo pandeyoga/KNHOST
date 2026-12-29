@@ -215,3 +215,19 @@ async def test_batal_pesanan_sesudah_dibuatkan_pengiriman(klien, db, d):
     draf = await db.putaway_orders.find_one({"items.roll_id": k["rolls"][0]["roll_id"]}, {"_id": 0, "status": 1})
     assert draf and draf["status"] == "draft", draf
     assert hari(0)
+
+
+async def test_surat_jalan_dicetak_sebelum_berangkat(klien, db, d):
+    so, k = await _siap(klien, db, d, "Dicetak", 40, 41, 42)
+    p = await buat_pengiriman(klien, d, [muat(k)], db=db)
+    m = p["muatan"][0]
+    r = await klien.get(m["surat"]["cetak"], headers=d["h_log"], params={"format": "html", "download": False})
+    assert r.status_code == 200 and m["surat"]["nomor"] in r.text and "D 8800 AK" in r.text and all(x["roll_no"] in r.text for x in k["rolls"]) and "menggantikan cetakan" not in r.text, r.text[:300]
+    r = await klien.get(m["surat"]["cetak"], headers=d["h"]["woven"], params={"format": "html"})
+    assert r.status_code in (403, 404), "gudang lain tidak mencetaknya"
+    p = await buat_pengiriman(klien, d, [{**muat(k, [x["roll_id"] for x in k["rolls"][:2]]), "versi": None}], pid=p["id"], versi=p["versi"])
+    r = await klien.get(m["surat"]["cetak"], headers=d["h_log"], params={"format": "html"})
+    assert r.status_code == 200 and "ke-2, menggantikan cetakan sebelumnya" in r.text and k["rolls"][2]["roll_no"] not in r.text
+    await tekan(klien, d, p["id"])
+    r = await klien.get(m["surat"]["cetak"], headers=d["h_log"], params={"format": "html"})
+    assert r.status_code == 200 and m["surat"]["nomor"] in r.text and "Pengiriman ke-1" in r.text

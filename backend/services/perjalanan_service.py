@@ -301,7 +301,7 @@ async def _susun_muatan(masukan: List[Dict[str, Any]], perjalanan_id: str, semul
                 raise rk.galat("GAGAL_GABUNGAN", f"{nama} gagal kirim bersama kiriman lain ({gabungan[0]['number']}). Batalkan surat jalannya "
                                                  "dulu, lalu terbitkan lagi untuk truk ini.", 409)
             raise rk.galat("SUDAH_DIKIRIM", f"{nama}: semua barangnya sudah dikirim.", 409)
-        out.append({"id": m.get("id") or new_id("mu"), "order_id": order["id"], "order_number": order.get("number", ""),
+        out.append({"id": m.get("id") or (lama_ini or {}).get("id") or new_id("mu"), "order_id": order["id"], "order_number": order.get("number", ""),
                     "customer_name": order.get("customer_name", ""), "entity_id": order.get("entity_id", ""),
                     "rencana_id": r["id"], "tujuan": r["alamat_ringkas"], "kota": r["kota"], "baris": baris, "urut": urut,
                     **_isi_surat(lama_ini or {}, rolls, tempat, oleh),

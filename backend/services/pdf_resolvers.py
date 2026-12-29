@@ -1347,18 +1347,66 @@ def _carrier_text(lg) -> str:
 _KIRIM_BALIK = {"return_back": "Kirim balik retur", "cutloss_return": "Kirim balik potongan"}
 
 
+async def _surat_siap(muatan_id: str):
+    """ALUR-KIRIM — surat jalan yang nomornya sudah ada tetapi belum berlaku: satu muatan pengiriman yang belum berangkat. Bentuknya disamakan
+    dengan perjalanannya, jadi pagar PT dan gudangnya sama."""
+    from db import db
+    from services.alamat_cetak import potret_alamat
+    from services.rencana_kirim import satu
+    p = await db.perjalanan_kirim.find_one({"muatan.id": muatan_id or "__none__"}, {"_id": 0, "timeline": 0, "photos": 0, "kode_ambil": 0})
+    m = next((m for m in (p or {}).get("muatan") or [] if m["id"] == muatan_id and m.get("surat")), None)
+    if not m:
+        return None
+    so = await db.sales_orders.find_one({"id": m["order_id"]}, {"_id": 0}) or {}
+    r = satu(so, m["rencana_id"]) if so else None
+    cust = await db.customers.find_one({"id": so.get("customer_id")}, {"_id": 0, "addresses": 1, "pic_name": 1, "phone": 1, "contacts": 1})
+    return {**p, "id": muatan_id, "entity_id": m["entity_id"], "entity_ids": [m["entity_id"]], "muatan": [m], "order_id": m["order_id"], "customer_id": so.get("customer_id"), "customer_name": m.get("customer_name", ""),
+            "ship_to": potret_alamat(r["alamat"], cust) if r and r["cara"] == "kirim" else {}, "cara": (r or {}).get("cara") or "kirim"}
+
+
+async def resolve_surat_siap(doc, db):
+    """Lembar yang sama dengan Surat Jalan, dari roll yang sekarang dipilih untuk truknya. Sudah berlaku → lembar surat jalannya sendiri."""
+    from services.perjalanan_service import sebut
+    m = doc["muatan"][0]
+    s = m["surat"]
+    sj = await db.shipments.find_one({"$or": [{"batch_id": s["batch_id"] or "__none__"}, {"id": {"$in": (m.get("surat_lama") or {}).get("shipment_ids") or []}}],
+                                      "status": {"$nin": ["cancelled", "void"]}}, {"_id": 0})
+    if sj:
+        return await resolve_shipment(sj, db)
+    ids = [x["roll_id"] for isi in (m.get("roll") or {}).values() for x in isi]
+    wh = await db.warehouses.find_one({"id": doc.get("warehouse_id")}, {"_id": 0, "name": 1}) or {}
+    per = {}
+    for r in await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "product_id": 1, "length_remaining": 1, "unit": 1, "lot": 1}).sort("roll_no", 1).to_list(None):
+        per.setdefault(r["product_id"], []).append(r)
+    if not per:
+        raise ValueError(f"{s['nomor']} belum berisi roll. Pilih dulu rollnya di pengirimannya.")
+    nama = {p["id"]: p for p in await db.products.find({"id": {"$in": list(per)}}, {"_id": 0, "id": 1, "name": 1, "sku": 1}).to_list(len(per))}
+    docs = [{"id": f"{s['batch_id']}:{pid}", "shipment_no": s["nomor"], "batch_id": s["batch_id"], "entity_id": m["entity_id"], "order_id": m["order_id"], "order_number": m["order_number"],
+             "customer_id": doc.get("customer_id"), "customer_name": doc.get("customer_name"), "warehouse_id": doc.get("warehouse_id"), "warehouse_name": wh.get("name", ""), "product_id": pid,
+             "product_name": (nama.get(pid) or {}).get("name", ""), "sku": (nama.get(pid) or {}).get("sku", ""), "qty": round(sum(float(r["length_remaining"]) for r in rs), 2), "unit": rs[0].get("unit") or "",
+             "qty_rolls": len(rs), "ship_to": doc.get("ship_to") or {}, "fulfillment_method": doc.get("cara"), "status": "disiapkan", "created_at": s.get("dibuat_pada") or doc.get("created_at"), "created_by": s.get("oleh") or "",
+             "rolls": [{"roll_id": r["id"], "lot": r.get("lot") or "", "length": float(r["length_remaining"]), "unit": r.get("unit") or ""} for r in rs]} for pid, rs in per.items()]
+    return await _surat_jalan(docs, db, pengangkut={"number": doc.get("number"), "carrier": sebut(doc), "driver_name": doc.get("driver_name"), "courier_name": doc.get("courier_name")},
+                              cetakan=int(s.get("cetakan") or 1))
+
+
 async def resolve_shipment(doc, db):
     from services import shipment_load_service as sls
-    docs = await sls.siblings(doc)
+    return await _surat_jalan(await sls.siblings(doc), db)
+
+
+async def _surat_jalan(docs, db, *, pengangkut=None, cetakan=1):
+    """Isi lembar surat jalan. `pengangkut` = belum berlaku: truknya dari pengirimannya, dan nomor urutnya yang berikutnya."""
+    from services import shipment_load_service as sls
     head = docs[0]
     # Kirim balik retur tidak punya pesanan sendiri (`order_id` ""), pesanannya ada di rujukan.
     so = await db.sales_orders.find_one({"id": head.get("order_id") or head.get("ref_order_id")}, {
         "_id": 0, "number": 1, "customer_id": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1}) or {}
     balik = _KIRIM_BALIK.get(head.get("kind") or "")
     so_no = so.get("number") or head.get("order_number") or head.get("ref_order_number") or "-"
-    seq = None if balik else await sls.seq_of(head)
+    seq = None if balik else await sls.nomor_berikut(head["order_id"]) if pengangkut else await sls.seq_of(head)
     pengiriman = f"{balik} · {head.get('return_number') or '-'}" if balik else f"Pengiriman ke-{seq} · {so_no}"
-    lg = (await sls.lg_info([head.get("logistics_id")])).get(head.get("logistics_id")) if head.get("logistics_id") else None
+    lg = pengangkut or ((await sls.lg_info([head.get("logistics_id")])).get(head.get("logistics_id")) if head.get("logistics_id") else None)
     rolls = await sls.roll_rows(docs)
     load = sls.summarize(docs, seq=seq, rolls=rolls)
     lama = list(dict.fromkeys(d["menggantikan"].get("shipment_no") or "-" for d in docs if d.get("menggantikan")))
@@ -1393,6 +1441,7 @@ async def resolve_shipment(doc, db):
                  # G4-A — surat jalan batal dan penggantinya saling menyebut
                  *([{"label": "Menggantikan", "value": ", ".join(lama)}] if lama else []),
                  *([{"label": "Status", "value": _tanda_sj_batal(docs)}] if _tanda_sj_batal(docs) else []),
+                 *([{"label": "Cetakan", "value": f"ke-{cetakan}, menggantikan cetakan sebelumnya"}] if cetakan > 1 else []),
                  {"label": "Dicetak", "value": fmt_now(seconds=True)}],
         "columns": _kolom_barang_sj(),
         "items": items,
@@ -2411,7 +2460,7 @@ KODE_TERSEMBUNYI_PELANGGAN = frozenset({"origin", "supplier", "grade"})
 #: daftar kemasan) termasuk SJ Barang Keluar Manual, rekap pengiriman, retur & nota kredit/denda, kwitansi, rencana bayar,
 #: pesanan khusus. Dokumen internal & ke pemasok (PO, GRN, bukti terima PO, transfer, picking, put-away, opname, SPK
 #: makloon, label roll) TIDAK di sini → mencetak kode lengkap.
-DOKUMEN_PELANGGAN = frozenset({"quotation", "sales_order", "invoice", "tax_invoice", "shipment", "manual_issue",
+DOKUMEN_PELANGGAN = frozenset({"quotation", "sales_order", "invoice", "tax_invoice", "shipment", "surat_jalan_siap", "manual_issue",
                                "delivery_note", "sales_return", "credit_note", "penalty", "ar_receipt", "payment_plan",
                                "special_order"})
 
@@ -2477,6 +2526,11 @@ DOC_REGISTRY = {
                                    "pengiriman_ke": _tok("Pengiriman ke-n", "Pengiriman"),
                                    "gudang_asal": _tok("Gudang asal", "Gudang Asal"),
                                    "ekspedisi": _tok("Kendaraan / ekspedisi pengangkut", "Kendaraan / Pengangkut")}},
+    # ALUR-KIRIM — surat jalan yang sudah bernomor sebelum truknya berangkat, dibawa sopir. Naskah dan kopnya dari templat Surat Jalan.
+    "surat_jalan_siap": {"label": "Surat Jalan (disiapkan)", "collection": "perjalanan_kirim", "module": "logistics", "esignable": False,
+                         "resolver": resolve_surat_siap, "sumber": _surat_siap, "template_of": "shipment",
+                         "tokens": {"no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"), "pengiriman_ke": _tok("Pengiriman ke-n", "Pengiriman"),
+                                    "gudang_asal": _tok("Gudang asal", "Gudang Asal"), "ekspedisi": _tok("Kendaraan / ekspedisi pengangkut", "Kendaraan / Pengangkut")}},
     # G1-E (SJ-2) — manifest satu kendaraan (nomor LG, semua SJ + roll), ditandatangani gudang & sopir.
     # ADAPTASI P1b — surat jalan + daftar kemasan Barang Keluar Manual (BKL). K-75 "bukan templat baru": `template_of` =
     # naskah/kop/tanda tangan dibaca dari templat Surat Jalan (`pdf_service.template_type`; tidak tampil & tidak bisa

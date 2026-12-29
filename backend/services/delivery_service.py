@@ -115,7 +115,7 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
     hidden = None
     nominal_hidden = None
     if user:
-        source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
+        source = await pdfsvc.ambil_sumber(doc_type, source_id)
         await pastikan_izin(user, doc_type, source)   # izin dulu, baru "tidak ditemukan"
         if not source:
             raise LookupError("Dokumen sumber tidak ditemukan")
@@ -227,13 +227,13 @@ async def resolve_recipient(doc_type: str, source_id: str,
     reg = DOC_REGISTRY.get(doc_type)
     if not reg:
         return {"phone": "", "name": "", "mode": None}
-    src = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0}) or {}
+    src = await pdfsvc.ambil_sumber(doc_type, source_id) or {}
     phone = (src.get("customer_phone") or src.get("supplier_phone")
              or src.get("vendor_phone") or src.get("phone") or "")
     name = (src.get("customer_name") or src.get("supplier_name")
             or src.get("vendor_name") or src.get("makloon_name") or "")
     mode = None
-    if doc_type == "shipment":      # P1-B (W-2) — penerima di alamat kirimannya, lalu pelanggannya
+    if doc_type in ("shipment", "surat_jalan_siap"):      # P1-B (W-2) — penerima di alamat kirimannya, lalu pelanggannya
         from services.logistics_service import penerima_surat_jalan
         k = await penerima_surat_jalan(src)
         phone, name, mode = k["phone"], k["name"] or name, "customer"
