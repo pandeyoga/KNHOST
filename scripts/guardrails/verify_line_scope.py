@@ -46,6 +46,7 @@ Usage:
 """
 from __future__ import annotations
 
+import ast
 import asyncio
 import os
 import sys
@@ -90,8 +91,8 @@ MUST_USE_LINE_SCOPE: Dict[str, str] = {
     "services/rnd_spec_service.py": "lini spesifikasi",
     "services/rnd_sample_service.py": "lini sample (warisi spesifikasi)",
     "services/design_gallery_service.py": "lini desain",
-    "services/pr_sourcing_service.py": "PO hasil realisasi PR (stamp_doc)",
-    "services/rfq_service.py": "PO hasil award RFQ (stamp_doc)",
+    "services/po_susun.py": "penyusun semua PO baru (`rakit`): lini baris dari barangnya, lini kepala dari barisnya",
+    "services/po_amendment_service.py": "revisi PO: lini kepala ikut barang yang ditambah atau diganti",
     "services/blanket_po_service.py": "blanket PO / call-off (stamp_doc)",
     "services/cutting_service.py": "transfer serah-terima hasil potong (codes_from_items)",
     "services/interco_service.py": "transaksi & transfer antar-PT (stamp_doc)",
@@ -99,6 +100,14 @@ MUST_USE_LINE_SCOPE: Dict[str, str] = {
     "services/internal_request_service.py": "permintaan internal antar-PT (stamp_doc)",
     "services/user_admin_service.py": "validasi `allowed_line_codes` ke master",
 }
+
+#: PP-07 — pintu PO yang dokumennya dari penyusun bersama (`po_susun.rakit`), jadi tidak menstempel sendiri. Yang berhenti memakainya = merah.
+LEWAT_PENYUSUN: Dict[str, str] = {
+    "routers/purchase_orders.py": "PO dari form",
+    "services/pr_sourcing_service.py": "PO hasil realisasi PR",
+    "services/rfq_service.py": "PO hasil award RFQ",
+}
+PENYUSUN = "services/po_susun.py"
 
 #: Koleksi ber-`items[]` yang wajib konsisten (turunan & snapshot).
 ITEM_COLLECTIONS = ("sales_orders", "purchase_orders", "purchase_requisitions",
@@ -121,7 +130,19 @@ def check_static(sources: Dict[str, str]) -> List[str]:
             continue
         if "line_scope" not in text:
             bad.append(f"{rel}: tidak menyebut `line_scope` — {why}")
+    for rel, why in LEWAT_PENYUSUN.items():
+        if not memanggil(sources.get(rel) or "", "rakit"):
+            bad.append(f"{rel}: tidak lagi memakai `po_susun.rakit` — {why} lahir tanpa lini produk")
+    rakit = next((n for n in ast.walk(ast.parse(sources.get(PENYUSUN) or "")) if isinstance(n, ast.AsyncFunctionDef) and n.name == "rakit"), None)
+    if not (rakit and memanggil(rakit, "codes_from_items")):
+        bad.append(f"{PENYUSUN}: `rakit` tidak mengisi `line_codes` lewat `line_scope.codes_from_items` — semua PO baru lahir tanpa lini produk")
     return bad
+
+
+def memanggil(sumber: Any, nama: str) -> bool:
+    """`sumber` (isi berkas atau simpul `ast`) memanggil fungsi `nama`, dengan atau tanpa awalan modulnya."""
+    pohon = ast.parse(sumber) if isinstance(sumber, str) else sumber
+    return any(isinstance(n, ast.Call) and nama in (getattr(n.func, "attr", ""), getattr(n.func, "id", "")) for n in ast.walk(pohon))
 
 
 def check_unknown_codes(rows: List[Tuple[str, str, List[str]]],
@@ -260,10 +281,16 @@ def self_test() -> int:
 
     # S1 — statik
     fake_ok = {rel: "from services import line_scope\n" for rel in MUST_USE_LINE_SCOPE}
+    fake_ok |= {rel: "from services import line_scope\nasync def f():\n    po = await po_susun.rakit([])\n" for rel in LEWAT_PENYUSUN}
+    fake_ok[PENYUSUN] = "async def rakit(items):\n    return {'line_codes': line_scope.codes_from_items(items)}\n"
     case("S1 bersih → 0 pelanggaran", check_static(fake_ok) == [])
     fake_bad = dict(fake_ok)
     fake_bad["routers/products.py"] = "hanya query mongo biasa\n"
     case("S1 memerah bila satu berkas melepas pagar", len(check_static(fake_bad)) == 1)
+    case("S1 memerah bila pintu PO merakit sendiri lagi", len(check_static(
+        {**fake_ok, "services/rfq_service.py": "async def f():\n    # po_susun.rakit\n    po = {'items': []}\n"})) == 1)
+    case("S1 memerah bila penyusunnya berhenti mengisi lini", len(check_static(
+        {**fake_ok, PENYUSUN: "from services import line_scope\nasync def rakit(items):\n    return {'items': items}\n"})) == 1)
     fake_missing = dict(fake_ok)
     fake_missing.pop("routers/lots.py")
     case("S1 memerah bila berkas wajib hilang", len(check_static(fake_missing)) == 1)
@@ -331,8 +358,8 @@ def main() -> int:
     guard = Guard("INV-LINE-01/02", "Pagar lini produk (kode dikenal · turunan jujur · "
                                     "snapshot lengkap · lini vs fisika kain)")
     sources = {rel: (BE / rel).read_text(encoding="utf-8")
-               for rel in MUST_USE_LINE_SCOPE if (BE / rel).exists()}
-    guard.bump(len(MUST_USE_LINE_SCOPE))
+               for rel in {**MUST_USE_LINE_SCOPE, **LEWAT_PENYUSUN} if (BE / rel).exists()}
+    guard.bump(len(MUST_USE_LINE_SCOPE) + len(LEWAT_PENYUSUN) + 1)
     for v in check_static(sources):
         guard.add(v)
     if os.environ.get("MONGO_URL"):
