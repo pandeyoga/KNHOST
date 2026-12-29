@@ -24,7 +24,7 @@ BARANG = {"product_id": "prod_g1g", "sku": "G1G-01", "product_name": "Katun Uji 
 
 
 def _so(sid, **ubah):
-    return {"id": sid, "number": f"KSC/SO-{sid[-8:]}", "entity_id": PT, "customer_id": "cust_g1g", "order_date": "2026-12-05",
+    return {"id": sid, "number": f"KSC/SO-{sid[-3:]}", "entity_id": PT, "customer_id": "cust_g1g", "order_date": "2026-12-05",
             "customer_name": "Toko Mirna", "customer_phone": "6281311112222", "customer_city": "Kota Bandung",
             "shipping_address": dict(ALAMAT), "status": "confirmed", "payment_status": "pending", "created_by": BY,
             "sales_name": "Ayu", "payment_term": {"code": "NET30", "name": "Kredit NET 30 Hari", "type": "credit", "net_days": 30},
@@ -35,7 +35,7 @@ def _so(sid, **ubah):
 
 
 def _po(pid, **ubah):
-    return {"id": pid, "po_number": f"KSC/PO-{pid[-8:]}", "entity_id": PT, "supplier_id": "sup_g1g", "supplier_name": "CV Pemasok G1G",
+    return {"id": pid, "po_number": f"KSC/PO-{pid[-3:]}", "entity_id": PT, "supplier_id": "sup_g1g", "supplier_name": "CV Pemasok G1G",
             "supplier_contact": "Pak Dadan | 62811999", "warehouse_id": "wh_g1g", "warehouse_name": "Gudang G1G",
             "items": [{**BARANG, "quantity": 60.0, "quantity_base": 60.0, "base_unit": "yard", "price": 20000.0,
                        "subtotal": 1200000.0, "line_total": 1200000.0}],
@@ -328,6 +328,15 @@ async def test_isi_cetakan_sama_dengan_dokumen(jenis, klien, kepala_admin, data)
     assert not kurang, f"{jenis}: tidak tercetak {kurang}\n{teks[:1500]}"
     for sampah in ("None", "undefined", "{'", "[{", "NaN"):
         assert sampah not in teks, f"{jenis}: ada tulisan mentah {sampah!r}\n{teks[:1500]}"
+
+
+@pytest.mark.parametrize("jenis", ["shipment", "surat_jalan_siap", "manual_issue"])
+async def test_surat_jalan_selalu_menyebut_jumlah_roll(jenis, klien, kepala_admin, data):
+    """Permintaan pemilik: jumlah roll selalu ada. Kolomnya sendiri di samping jumlah kain, dan totalnya di bawah."""
+    sid = KASUS[jenis][0]
+    teks = await _cetak(klien, kepala_admin, jenis, sid)
+    assert re.search(r"Kode Brg Roll Jumlah", teks) and re.search(r"\b1 40 yard\b", teks), f"kolom Roll tidak tercetak\n{teks[:1500]}"
+    assert re.search(r"Total Roll\s*:?\s*1\b", teks), f"jumlah roll tidak tercetak\n{teks[:1500]}"
 
 
 async def test_surat_pengambilan_tanpa_tugas_yang_dibatalkan(klien, db, kepala_admin, data):

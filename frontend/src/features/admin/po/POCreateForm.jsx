@@ -18,6 +18,7 @@ import { adaHarga, cariHarga, kalimatDiskonLepas, kalimatHarga, ketikHarga, lepa
 import POBudgetPanel from "./POBudgetPanel";
 import ProductColorChip from "../../../components/ProductColorChip";
 import ProductSelect from "../../../components/ProductSelect";
+import { rollsText } from "../../../components/QtyDual";
 import GroupEntityBadge, { GroupEntityNotice, isGroupEntityPartner }
   from "../../../components/GroupEntityBadge";
 
@@ -31,7 +32,7 @@ function CatatanBaris({ r }) {
     r.dulu && <span key="dulu" data-testid={`po-item-dulu-${r.i}`} className="text-kn-warning-text">Jumlah dan satuannya mengikuti permintaan, tadinya {r.dulu}</span>,
     r.pr?.length > 0 && parseDecimal(r.quantity) > r.sisa + 0.0005 && <span key="lebih" data-testid={`po-item-lebih-${r.i}`} className="text-kn-warning-text">
       Lebih {formatQty(Math.round((parseDecimal(r.quantity) - r.sisa) * 1000) / 1000)} {r.unit} dari permintaannya. Boleh, dengan alasan</span>,
-    r.qty_rolls != null && <span key="roll" data-testid={`po-item-qty-${r.i}`}>{formatQty(r.qty_rolls)} roll</span>,
+    rollsText(r.qty_rolls) && <span key="roll" data-testid={`po-item-qty-${r.i}`}>{rollsText(r.qty_rolls)}</span>,
     r.inspection_requested && <span key="periksa" data-testid={`po-item-inspection-${r.i}`}>Minta diperiksa dulu</span>,
     kalimatDiskonLepas(r) && <span key="diskon" data-testid={`po-item-diskon-lepas-${r.i}`} className="text-kn-warning-text">{kalimatDiskonLepas(r)}</span>,
     harga && <span key="harga" data-testid={`po-item-price-source-${r.i}`} className={ragu ? "text-kn-warning-text" : ""}>{harga}</span>,

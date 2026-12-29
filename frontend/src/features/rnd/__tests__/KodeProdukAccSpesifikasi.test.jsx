@@ -20,6 +20,10 @@ jest.mock("../../../components/KNSelect", () => (p) => (
     {(p.options || []).map((o) => <option key={String(o.value)} value={o.value}>{o.label}</option>)}
   </select>
 ));
+jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: (...a) => mockAmbil(...a), post: jest.fn() } }));
+const mockAmbil = (url) => Promise.resolve({ data: url === "/api/uom-conversions/catalog"
+  ? { units: [["yard", "Yard (yd)"], ["kg", "Kilogram (kg)"], ["cone", "Cone (benang)"], ["dozen", "Lusin (12 pcs)"]].map(([code, label]) => ({ code, label })) }
+  : url === "/api/enums" ? { enums: { tariff_basis: { values: [{ value: "yard" }, { value: "kg" }, { value: "cone" }, { value: "lumpsum" }] } } } : {} });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const KODE = "KF-WV26000001-L-ABC";
@@ -116,4 +120,11 @@ test("keputusan pemenang + ACC spesifikasi — induk format lama: SKU produk waj
   await ketik("decide-product-sku", "knwvn0012-navy");
   expect(q("decide-impact").textContent).toContain("KNWVN0012-NAVY");
   expect(q("decide-missing").textContent).not.toContain("kode barang");
+});
+
+test("satuan harga pemasok dari master satuan, sebatas yang diterima kontrak; satuan barangnya sendiri selalu ada", async () => {
+  const s = { ...sampel(OTOMATIS), decision: {}, unit: "panel", rounds: [{ supplier_id: "sup1", result: "acc", score: 90 }], participants: [{ supplier_id: "sup1", supplier_name: "PT Uji" }] };
+  await pasang(<DecideModal sample={s} reasons={[{ value: "harga", label: "Harga" }]} onClose={() => {}} onConfirm={() => {}} busy={false} />);
+  expect([...q("decide-supplier-uom").options].map((o) => o.value).join(" ")).toBe("yard kg cone panel");      // lusin tidak bisa menjadi dasar harga kontrak
+  expect(q("decide-supplier-uom").value).toBe("panel");
 });

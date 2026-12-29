@@ -11,7 +11,7 @@ jest.mock("../../components/KNSelect", () => ({ __esModule: true, default: ({ op
 jest.mock("../../components/SiteSelect", () => ({ __esModule: true, default: ({ onChange, testId }) => <button type="button" data-testid={testId} onClick={() => onChange("situs1")} /> }));
 jest.mock("../../components/ProductSelect", () => ({ __esModule: true,
   default: ({ onSelect }) => <button type="button" data-testid="pilih-barang" onClick={() => onSelect({ id: "p1", sku: "K-1", name: "Kain", base_unit: "yard", grade: "A", price: 95000, harga_pokok: 40000 })} /> }));
-jest.mock("../../hooks/useUomConversions", () => ({ __esModule: true, default: () => ({ unitOptions: () => [{ value: "meter", label: "meter" }, { value: "yard", label: "yard" }], perDocFactorUnits: [], convert: () => null }) }));
+jest.mock("../../hooks/useUomConversions", () => ({ __esModule: true, default: () => ({ unitOptions: () => ["meter", "yard"].map((v) => ({ value: v, label: v })), perDocFactorUnits: [], convert: () => null }) }));
 const mockFetch = jest.fn(); const mockConfirm = jest.fn();
 jest.mock("../tanya/tanyaApi", () => ({ __esModule: true, fetchAction: (...a) => mockFetch(...a), confirmAction: (...a) => mockConfirm(...a), dismissAction: jest.fn() }));
 jest.mock("../../hooks/use-toast", () => ({ __esModule: true, toast: jest.fn() }));
@@ -60,8 +60,8 @@ test("harga mengikuti satuan yang dipilih, dan asalnya disebut; harga jual baran
   expect(q("po-price-hint").textContent).toMatch(/KSC\/PO-1.*per yard, belum termasuk PPN, dihitung dari .*60\.000 per meter/);
   await isi("item-unit-select", "meter");
   expect(q("item-price-input").value.replace(/\D/g, "")).toBe("60000");
-  await isi("item-qty-input", "10");
-  await klik("add-item-button");
+  await isi("item-qty-input", "10"); await isi("item-qty-rolls-input", "3");
+  await klik("add-item-button"); expect(q("po-item-qty-0").textContent).toBe("3 roll");      // yang diketik terbaca lagi di barisnya
   await klik("po-ship-to-site");
   await klik("submit-po-button");
   const [alamat, badan, opsi] = mockApi.post.mock.calls[0];
