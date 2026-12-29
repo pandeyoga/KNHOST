@@ -55,23 +55,6 @@ async def satu_picking_list(warehouse_id: str, order_id: str, rencana_id: str, r
     return await picking_list.rinci(warehouse_id, order_id, picking_list.rid_alamat(rencana_id))
 
 
-class PindaiIn(BaseModel):
-    kode: str = Field(min_length=1, max_length=200)
-
-
-@router.post("/picking-list/{warehouse_id}/{order_id}/{rencana_id}/pindai")
-async def pindai_picking_list(warehouse_id: str, order_id: str, rencana_id: str, payload: PindaiIn, request: Request) -> Dict[str, Any]:
-    """Satu pindaian untuk seluruh picking list; tugas barangnya dicari sendiri, aturannya sama dengan memindai di tugasnya."""
-    await require_permission(request, "wms", "update")
-    await _milik(warehouse_id, order_id, request, "mengambil barang di gudang ini")
-    rid = picking_list.rid_alamat(rencana_id)
-    task_id, roll_id = await picking_list.cari_tugas(warehouse_id, order_id, rid, payload.kode)
-    from routers.outbound_picking import scan_pick_item
-    await scan_pick_item(task_id, request, roll_id=roll_id)
-    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "roll_no": 1}) or {}
-    return {"task_id": task_id, "roll_id": roll_id, "roll_no": roll.get("roll_no") or "", "picking_list": await picking_list.rinci(warehouse_id, order_id, rid)}
-
-
 class BawaIn(BaseModel):
     roll_ids: List[str] = Field(min_length=1, max_length=5000)
 

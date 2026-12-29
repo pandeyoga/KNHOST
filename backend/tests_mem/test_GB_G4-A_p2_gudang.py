@@ -51,29 +51,30 @@ async def test_petugas_hanya_dari_gudangnya(klien, db, d):
     so, r = await _siap(klien, db, d, "Pagar Satu", KSC, d["wid"])
     h = d["h"][d["lain"]]
     isi = {"warehouse_id": d["wid"], "rencana_id": r["id"]}
-    for jalan, badan in ((f"{LG}/surat-jalan/{so['id']}/terbit", isi), (f"/api/outbound/so/{so['id']}/loading-check/rolls", isi),
+    for jalan, badan in ((f"/api/outbound/so/{so['id']}/loading-check/rolls", isi),
                          (f"{LG}/perjalanan", {**armada(d, warehouse_id=d["wid"]), "muatan": [_muat(so, r)]})):
         x = await klien.post(jalan, headers=h, json=badan)
         assert x.status_code == 403 and "Gudang Kopo A" in x.text, (jalan, x.status_code, x.text)
     assert not await sj(db, so["id"]) and not await db.perjalanan_kirim.find_one({"muatan.order_id": so["id"]})
-    # menyebut gudangnya sendiri untuk barang gudang lain: tidak ada tugas ambil di sana, jadi tidak ada yang keluar
-    x = await klien.post(f"{LG}/surat-jalan/{so['id']}/terbit", headers=h, json={**isi, "warehouse_id": d["lain"]})
-    assert x.status_code in (400, 409) and not await sj(db, so["id"]), x.text
+    # pengirimannya dibuat admin logistik: petugas gudang lain tidak bisa memberangkatkannya
+    p = await pk.susun_truk(klien, d, so["id"], (await pk.rencana(klien, d, so["id"]))["rencana"][0])
+    assert (await pk.isi_pengiriman(klien, d, p["id"])).status_code == 200
+    x = await pk.berangkatkan(klien, d, p["id"], h=h, terbit=True)
+    assert x.status_code == 403 and "Gudang Kopo A" in x.text and not await sj(db, so["id"]), x.text
     x = await pk.kirim_muatan(klien, d, so["id"], h=d["h"][d["wid"]])
     assert x.status_code == 200 and len(await sj(db, so["id"])) == 1, x.text
 
 
 async def test_stok_tidak_terkurung_di_gudang_khusus_pt_lain(klien, db, d):
-    """Gudangnya baru dikhususkan untuk PT lain: barang yang sudah di dalamnya tetap bisa dikirim, juga dengan truk gudang PT lain."""
+    """Gudangnya baru dikhususkan untuk PT lain: barang yang sudah di dalamnya tetap bisa dikirim."""
     so, r = await _siap(klien, db, d, "Khusus Satu", KSC, d["wid"])
     so2, r2 = await _siap(klien, db, d, "Khusus Dua", KANDA, d["lain"])
     await db.warehouses.update_one({"id": d["wid"]}, {"$set": {"sharing_mode": "dedicated", "entity_ids": [KANDA]}})
     await db.warehouses.update_one({"id": d["lain"]}, {"$set": {"sharing_mode": "dedicated", "entity_ids": [KSC]}})
     try:
-        p = await pk.perjalanan(klien, d, armada(d, warehouse_id=d["wid"]), [_muat(so, r), _muat(so2, r2)])
         assert len((await pk.layar_muat(klien, d, so["id"], h=d["h"][d["wid"]]))["rolls"]) == 1
-        for w, s in ((d["wid"], so), (d["lain"], so2)):
-            x = await pk.terbit_truk(klien, d, p["id"], h=d["h"][w])
+        for w, s in ((d["wid"], so), (d["lain"], so2)):      # ALUR-KIRIM: satu truk dimuat di satu tempat, jadi masing-masing pengirimannya
+            x = await pk.kirim_muatan(klien, d, s["id"], wid=w, h=d["h"][w])
             assert x.status_code == 200 and len(x.json()["terbit"]) == 1 and len(await sj(db, s["id"])) == 1, x.text
     finally:
         await db.warehouses.update_many({"id": {"$in": [d["wid"], d["lain"]]}}, {"$unset": {"sharing_mode": "", "entity_ids": ""}})

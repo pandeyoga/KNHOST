@@ -74,7 +74,7 @@ async def ambil(klien, d, gudang: str, so, *, banyak: int = 0) -> List[str]:
     p = await buka(klien, d, gudang, so)
     belum = [x for x in p["rolls"] if x["keadaan"] == "belum_diambil"]
     for x in belum[:banyak or None]:
-        r = await klien.post(alamat(d, gudang, so, "/pindai"), headers=d["h"][gudang], json={"kode": x["roll_no"]})
+        r = await klien.post(f"/api/outbound/tasks/{x['task_id']}/scan-pick", headers=d["h"][gudang], params={"roll_id": x["roll_no"]})
         assert r.status_code == 200, r.text
     return [x["roll_id"] for x in belum[:banyak or None]]
 

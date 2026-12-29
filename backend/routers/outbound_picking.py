@@ -246,22 +246,22 @@ async def _resolve_pick_roll(task: Dict[str, Any], code: str, bin_id: str, lot: 
     from services.roll_service import SHIPPABLE_STATUSES
     problems = []
     if roll.get("product_id") != task.get("product_id"):
-        problems.append("produk berbeda")
+        problems.append(f"bukan {task.get('product_name') or 'barang yang diminta'}")
     if roll.get("warehouse_id") != task.get("warehouse_id"):
-        problems.append("gudang berbeda")
+        problems.append("tercatat di gudang lain")
     if task.get("entity_id") and roll.get("owner_entity_id") and roll["owner_entity_id"] != task["entity_id"]:
-        problems.append("pemilik berbeda")
+        problems.append("milik PT lain")
     if (roll.get("reserved_ref") or {}).get("id") != task.get("order_id") or roll.get("status") not in SHIPPABLE_STATUSES:
         from services import makloon_roll_lock as _mlk   # FIX-9 — sebut MKO/PR bila roll dikunci cadangan makloon
         held = _mlk.hold_text(roll, [task["entity_id"]] if task.get("entity_id") else None)             if _mlk.roll_locked_qty(roll) > 0 else ""
-        problems.append("tidak ter-alokasi untuk order ini" + (f" ({held})" if held else ""))
+        problems.append("bukan untuk pesanan ini" + (f" ({held})" if held else ""))
     if bin_id and roll.get("bin_id") and roll["bin_id"] != bin_id:
-        problems.append("bin berbeda")
+        problems.append("tercatat di rak lain")
     rlen = round(float(roll.get("length_remaining") or 0), 4)
     if qty is not None and qty > rlen + 0.01:
         problems.append(f"qty {qty} > panjang roll {roll.get('length_remaining')}")
     if problems:
-        raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no') or code} ditolak: {', '.join(problems)}.")
+        raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no') or code} ditolak: {', '.join(problems)}. Kembalikan ke raknya, lalu ambil roll yang ada di daftar.")
     if qty is not None and qty + 0.01 < rlen:
         raise HTTPException(status_code=400, detail=(
             f"Roll {roll.get('roll_no') or code} panjangnya {rlen:g} — ambil roll UTUH. Mengambil sebagian roll sama "

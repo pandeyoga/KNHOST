@@ -48,7 +48,7 @@ async def _semua_pintu(klien, d, p, h):
     return {
         "ubah": (await klien.put(f"{PJ}/{p['id']}", headers=h, json=isi)).status_code,
         "foto": (await klien.post(f"{PJ}/{p['id']}/foto", headers=h, files={"file": ("a.png", PNG, "image/png")})).status_code,
-        "surat jalan": (await pk.terbit_truk(klien, d, p['id'], h=h, status=None)).status_code,
+        "surat jalan": (await klien.post(f"{PJ}/{p['id']}/berangkat", headers=h, json={"tahap": "surat_jalan"})).status_code,
         "berangkat": (await klien.post(f"{PJ}/{p['id']}/berangkat", headers=h, json={})).status_code,
         "batal": (await klien.post(f"{PJ}/{p['id']}/batal", headers=h, json={"alasan": "Truknya tidak jadi dipakai"})).status_code,
     }

@@ -205,9 +205,9 @@ def _sejatah(rolls: List[Dict[str, Any]], jatah: Dict[str, float]) -> List[str]:
     return ids
 
 
-async def isi_pengiriman(klien, d, pid: str, *, roll: Optional[Dict[str, List[str]]] = None, h=None):
+async def isi_pengiriman(klien, d, pid: str, *, roll: Optional[Dict[str, List[str]]] = None, h=None, tambah: bool = False):
     """Buat pengiriman pada truk yang sudah direncanakan: barang yang siap dimuat dipilihkan rollnya, jadi suratnya bernomor. `roll` = {id
-    pesanan: roll}; tanpa itu roll yang siap, sebanyak jatah truknya. → jawaban mentah."""
+    pesanan: roll}; tanpa itu roll yang siap, sebanyak jatah truknya. `tambah` = yang sudah dipilih, ditambah semua yang siap. → jawaban mentah."""
     from db import db
     from services import perjalanan_service as ps
     p = await ps.ambil(pid)
@@ -223,7 +223,11 @@ async def isi_pengiriman(klien, d, pid: str, *, roll: Optional[Dict[str, List[st
             jatah: Dict[str, float] = {}
             for b in m.get("baris") or []:
                 jatah[per.get(b["line_id"], b["line_id"])] = jatah.get(per.get(b["line_id"], b["line_id"]), 0.0) + float(b["qty"])
-            ids = punya or _sejatah(k["rolls"] if k else [], jatah)
+            if tambah and punya:
+                milik = {x["id"] async for x in db.inventory_rolls.find({"id": {"$in": punya}, "reserved_ref.id": m["order_id"]}, {"_id": 0, "id": 1})}
+                ids = [*(i for i in punya if i in milik), *(x["roll_id"] for x in (k["rolls"] if k else []))]
+            else:
+                ids = punya or _sejatah(k["rolls"] if k else [], jatah)
         r = next(x for x in await kiriman(klien, d, m["order_id"]) if x["id"] == m["rencana_id"])
         muatan.append({"id": m["id"], "order_id": m["order_id"], "rencana_id": m["rencana_id"], "versi": r["versi"], "roll_ids": ids,
                        **({"surat_lama": m["surat_lama"]["shipment_no"]} if m.get("surat_lama") else {})})
@@ -248,7 +252,7 @@ async def berangkatkan(klien, d, pid: str, *, h=None, setuju_kurang: bool = True
     p, h = await db.perjalanan_kirim.find_one({"id": pid}, {"_id": 0}), h or d["h_log"]
     lama = {s["id"] async for s in db.shipments.find({"perjalanan_id": pid}, {"_id": 0, "id": 1})}
     from services import jalur_kirim
-    if terbit and (await jalur_kirim.satu(p["warehouse_id"]))["lewat_gerbang"]:
+    if terbit and p.get("warehouse_id") and (await jalur_kirim.satu(p["warehouse_id"]))["lewat_gerbang"]:
         r = await klien.post(f"/api/logistics/perjalanan/{pid}/{'serahkan' if p['mode'] == 'diambil' else 'berangkat'}", headers=h, json={"tahap": "surat_jalan", "roll_ids": roll_ids})
     elif p["mode"] == "diambil":
         r = await klien.post(f"/api/logistics/perjalanan/{pid}/serahkan", headers=h, json={"kode": p["kode_ambil"], "nama_pengambil": "Pak Joko"})
@@ -282,14 +286,18 @@ async def pengiriman_lama(ids: List[str], pt: str = KSC, **isi) -> Dict[str, Any
 
 async def kirim_muatan(klien, d, oid: str, *, rid: str = "", pj: str = "", wid: str = "", roll_ids=None, h=None, izin: bool = False):
     """Satu kiriman yang barangnya sudah di tempat muatnya: Buat pengiriman, lalu Berangkat (atau Serahkan). `pj` = pengiriman yang sudah
-    direncanakan. → `Jawaban`, atau jawaban mentah yang menolaknya."""
+    direncanakan; ditekan lagi memakai pengirimannya yang belum berangkat. → `Jawaban`, atau jawaban mentah yang menolaknya."""
     from db import db
-    h, ks = h or d["h_log"], await kiriman(klien, d, oid)
+    h, ks, lagi = h or d["h_log"], await kiriman(klien, d, oid), False
     if not pj:
         k = next((k for k in await siap_dimuat(klien, d, oid) if (not rid or k["rencana_id"] == rid) and (not wid or k["tempat"] == wid)), None)
         r = next(x for x in ks if x["id"] == (rid or (k or {}).get("rencana_id") or ks[0]["id"]))
-        pj = (await susun_truk(klien, d, oid, r, **({"warehouse_id": k["tempat"]} if k else {"warehouse_id": wid} if wid else {})))["id"]
-    x = await isi_pengiriman(klien, d, pj, roll={oid: roll_ids} if roll_ids is not None else None)
+        ada = await db.perjalanan_kirim.find({"status": "disusun", "muatan": {"$elemMatch": {"order_id": oid, "rencana_id": r["id"]}}, **({"warehouse_id": wid} if wid else {})}, {"_id": 0, "id": 1}).to_list(None)
+        terbit = await db.shipments.distinct("perjalanan_id", {"order_id": oid, "status": {"$ne": "cancelled"}})
+        pj = next((x["id"] for x in ada if x["id"] not in terbit), "")
+        lagi = bool(pj)
+        pj = pj or (await susun_truk(klien, d, oid, r, **({"warehouse_id": k["tempat"]} if k else {"warehouse_id": wid} if wid else {})))["id"]
+    x = await isi_pengiriman(klien, d, pj, roll={oid: roll_ids} if roll_ids is not None else None, tambah=lagi)
     if izin and x.status_code == 200:      # roll tanpa tag: izin kirim untuk muatan ini saja
         for w, ids in ((w, [y["roll_id"] for y in isi]) for m in (await db.perjalanan_kirim.find_one({"id": pj}))["muatan"] for w, isi in (m.get("roll") or {}).items()):
             z = await klien.post(f"/api/outbound/so/{oid}/loading-check/override", headers=h, json={"warehouse_id": w, "rencana_id": rid, "perjalanan_id": pj, "roll_ids": ids, "reason": "Dicek satu per satu, belum bertag"})
@@ -317,10 +325,12 @@ async def pilih_roll(klien, d, oid: str, pj: str, *, rid: str = "", wid: str = "
     return r.json()
 
 
-async def surat_lama(klien, d, oid: str, *, wid: str = "") -> Dict[str, Any]:
+async def surat_lama(klien, d, oid: str, *, wid: str = "", izin: bool = False) -> Dict[str, Any]:
     """FIXTURE: surat jalan versi lama, terbit sebelum ada pengirimannya. Dibuat dengan mesin yang sama, lalu tautan pengirimannya dilepas."""
     from db import db
-    x = (await kirim_muatan(klien, d, oid, wid=wid)).json()
+    x = await kirim_muatan(klien, d, oid, wid=wid, izin=izin)
+    assert x.status_code == 200, x.text
+    x = x.json()
     pj = x["shipments"][0]["perjalanan_id"]
     await db.shipments.update_many({"perjalanan_id": pj}, {"$unset": {"perjalanan_id": "", "logistics_id": "", "logistics_status": "", "delivery_id": ""}})
     await db.logistics_deliveries.delete_many({"perjalanan_id": pj})

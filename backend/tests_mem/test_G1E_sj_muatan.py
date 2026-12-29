@@ -85,7 +85,7 @@ async def _ambil(db, so: Dict[str, Any], nos: Sequence[str]) -> None:
 
 async def _kirim_muatan(klien, h, so: Dict[str, Any], gudang: str = WH1) -> Dict[str, Any]:
     from tests_mem.pembantu_kirim import surat_lama
-    return await surat_lama(klien, {"h_log": h, "wid": gudang}, so["id"], wid=gudang)
+    return await surat_lama(klien, {"h_log": h, "wid": gudang}, so["id"], wid=gudang, izin=True)
 
 
 @pytest.fixture(scope="module")
@@ -95,8 +95,8 @@ async def siap(db, klien, kepala_admin):
                                       "price": 25_000, "is_active": True})
     for wid, nama in ((WH1, "Gudang Soreang"), (WH2, "Gudang Rancamalang")):
         await db.warehouses.insert_one({"id": wid, "name": nama, "entity_id": KSC, "is_active": True})
-    await db.customers.insert_one({"id": "cus_g1e", "name": "Toko Kain Sejahtera", "entity_id": KSC,
-                                   "status": "active"})
+    await db.customers.insert_one({"id": "cus_g1e", "name": "Toko Kain Sejahtera", "entity_id": KSC, "status": "active", "addresses": [
+        {"id": "adr_g1e", "label": "Toko", "recipient_name": "Bu Ani", "phone": "6281211112222", "address": "Jl. Cibaduyut 12", "city": "Bandung", "is_primary": True}]})
     so = await _pesanan(db, "A", [
         (SATIN, WH1, 300.0, [{"no": "A1", "panjang": 100.0, "grade": "A"}, {"no": "A2", "panjang": 100.0, "grade": "A"},
                              {"no": "A3", "panjang": 100.0, "grade": "B"}]),
@@ -187,7 +187,7 @@ async def test_G1E_U3_cetak_sj_per_muatan(siap, db, klien, kepala_admin, akun, s
     assert [r["roll"] for r in lamp["items"]] == ["RL-A-A3", "RL-A-K2"]
     assert ctx["status"] is None and ctx["party_to"]["name"] == "Bu Ani"
     assert [s["label"] for s in ctx["signatures"]] == ["Dikirim Oleh", "Pengemudi / Ekspedisi", "Diterima Oleh"]
-    assert ctx["signatures"][0]["name"] == "Eko Gudang"
+    assert ctx["signatures"][0]["name"] == "Budi Santoso", "yang memberangkatkannya"
     # lewat pintu cetak: HTML tanpa harga, roll muatan lain tidak ikut
     head = m2["shipments"][0]["id"]
     r = await klien.get(f"/api/pdf/render/shipment/{head}", headers=kepala_admin, params={"format": "html"})

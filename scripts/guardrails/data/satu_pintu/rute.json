@@ -825,7 +825,6 @@
   "POST /api/penalties/{penalty_id}/pay": {"kelas": "pintu", "pekerjaan": ["denda.bayar"]},
   "POST /api/penalties/{penalty_id}/waive": {"kelas": "pintu", "pekerjaan": ["denda.hapus"]},
   "POST /api/picking-list/{warehouse_id}/{order_id}/{rencana_id}/bawa": {"kelas": "pintu", "pekerjaan": ["barang_bawaan.kirim"]},
-  "POST /api/picking-list/{warehouse_id}/{order_id}/{rencana_id}/pindai": {"kelas": "langkah", "pekerjaan": ["barang_keluar.ambil"]},
   "POST /api/po-variance-tasks/{task_id}/decide": {"kelas": "pintu", "pekerjaan": ["po.tutup"]},
   "POST /api/price-approvals": {"kelas": "pintu", "pekerjaan": ["harga_khusus.ajukan"]},
   "POST /api/price-approvals/{approval_id}/approve": {"kelas": "pintu", "pekerjaan": ["harga_khusus.setujui"]},

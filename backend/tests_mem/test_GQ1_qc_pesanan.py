@@ -127,9 +127,9 @@ async def test_petugas_qc_mengirim_hasil_dan_pesanan_lulus(klien, db, d):
     so = await pesan(klien, db, d, [(pid, 100)], qc_request="full")
     await ambil_semua(klien, db, d, so["id"])
     x = await berangkat(klien, d, so["id"])
-    assert x.status_code == 400 and "meminta QC" in x.text and "2 roll belum diperiksa" in x.text, x.text
+    assert x.status_code == 409 and "meminta QC" in x.text and "2 roll belum diperiksa" in x.text, x.text
     m = await layar_muat(klien, d, so["id"])
-    assert m["sebab"] == x.json()["detail"], "layar muat menyebut sebab yang sama sebelum tombolnya ditekan"
+    assert m["sebab"] == x.json()["detail"]["muatan"][0]["sebab"], "layar muat menyebut sebab yang sama sebelum tombolnya ditekan"
     assert m["semua"] and m["tahan_muat"] and set(m["per"].values()) == {"belum"} and len(m["per"]) == 2
     doc, = await spk(db, so["id"])
     a, b = [ln["roll_id"] for ln in doc["lines"]]
@@ -192,7 +192,7 @@ async def test_contoh_yang_tidak_lolos_membuat_semua_roll_diperiksa(klien, db, d
     lagi, = await spk(db, so["id"])
     assert {ln["roll_id"] for ln in lagi["lines"]} == pegang - {contoh[1]}
     await ambil_semua(klien, db, d, so["id"])
-    assert (await berangkat(klien, d, so["id"])).status_code == 400
+    assert (await berangkat(klien, d, so["id"])).status_code == 409
     await lulus(klien, db, d, so["id"])
     assert qr(await so_kini(db, so["id"]))["status"] == "passed"
     x = await berangkat(klien, d, so["id"])
@@ -239,7 +239,7 @@ async def test_roll_yang_sudah_diambil_ditolak_diganti_sendiri_dan_gantinya_dipe
     t = next(t for t in ts if t["picked_qty"] < t["quantity"])
     assert (await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": ganti})).status_code == 200
     x = await berangkat(klien, d, so["id"])
-    assert x.status_code == 400 and "1 roll belum diperiksa" in x.text, x.text
+    assert x.status_code == 409 and "1 roll belum diperiksa" in x.text, x.text
     await lulus(klien, db, d, so["id"])
     assert (await berangkat(klien, d, so["id"])).status_code == 200
 
@@ -273,7 +273,7 @@ async def test_kirim_sebagian_hanya_yang_sudah_lulus(klien, db, d):
     await periksa(klien, d, doc, tolak=(doc["lines"][0]["roll_id"],))
     assert (await kirim_hasil(klien, d, doc)).status_code == 200
     x = await berangkat(klien, d, so["id"])
-    assert x.status_code == 400 and "2 roll belum diperiksa" in x.text, x.text
+    assert x.status_code == 409 and "2 roll belum diperiksa" in x.text, x.text
     await lulus(klien, db, d, so["id"])
     assert (await berangkat(klien, d, so["id"])).status_code == 200
     kini = await so_kini(db, so["id"])
@@ -303,7 +303,7 @@ async def test_periksa_ulang_menahan_barangnya_lagi(klien, db, d):
     await ambil_semua(klien, db, d, so["id"])
     x = await klien.post("/api/inspections", headers=ent, json=isi)
     assert x.status_code == 200, x.text
-    assert qr(await so_kini(db, so["id"]))["status"] == "required" and (await berangkat(klien, d, so["id"])).status_code == 400
+    assert qr(await so_kini(db, so["id"]))["status"] == "required" and (await berangkat(klien, d, so["id"])).status_code == 409
     await lulus(klien, db, d, so["id"])
     assert (await berangkat(klien, d, so["id"])).status_code == 200
 
@@ -320,7 +320,7 @@ async def test_roll_yang_diizinkan_dikirim_tidak_ditahan_qc(klien, db, d):
     x = await klien.post(f"/api/outbound/so/{so['id']}/roll/{rid}/izin-kirim", headers=d["adm"], json={"reason": "Toko mau menerima bungkusnya sobek"})
     assert x.status_code == 200, x.text
     x = await berangkat(klien, d, so["id"])
-    assert x.status_code == 400 and "belum diperiksa" in x.text, "izin bungkus sobek bukan izin tanpa QC"
+    assert x.status_code == 409 and "belum diperiksa" in x.text, "izin bungkus sobek bukan izin tanpa QC"
     assert rdt.izin_sah(await db.inventory_rolls.find_one({"id": rid}, {"_id": 0}), so["id"])
 
 
@@ -391,7 +391,7 @@ async def test_daftar_ambil_menandai_dan_area_muat_menunggu(klien, db, d):
     await set_value("qc.pesanan_sebelum_muat", False, scope_type="global", actor="Uji", reason="uji GQ-1")
     try:
         assert (await maju()).status_code == 200, "pengaturannya mati: hanya surat jalannya yang menunggu"
-        assert (await berangkat(klien, d, so["id"])).status_code == 400
+        assert (await berangkat(klien, d, so["id"])).status_code == 409
     finally:
         await set_value("qc.pesanan_sebelum_muat", True, scope_type="global", actor="Uji", reason="uji GQ-1")
     await lulus(klien, db, d, so["id"])
@@ -490,7 +490,7 @@ async def test_diubah_ke_contoh_roll_yang_sudah_ditandai_tidak_lolos_tidak_beran
     assert r.status_code == 200, r.text
     q = qr(await so_kini(db, so["id"]))
     assert q["status"] == "required" and q["ringkas"]["belum"] == 1, "hasil roll itu belum dikirim, jadi pesanannya belum lulus"
-    assert (await berangkat(klien, d, so["id"])).status_code == 400
+    assert (await berangkat(klien, d, so["id"])).status_code == 409
     doc, = await spk(db, so["id"])
     assert [ln["roll_id"] for ln in doc["lines"]] == [buruk], "SPK-nya tetap terbuka supaya petugas bisa mengirim hasilnya"
     assert (await kirim_hasil(klien, d, doc)).status_code == 200
@@ -600,7 +600,7 @@ async def test_hasil_lama_tetap_berlaku(klien, db, d, putusan, boleh):
                                      "lines": [{"id": pk.uid("ln"), "roll_id": r, "inspected_at": now_iso()} for r in await dipegang(db, so["id"])]})
     await qc_pesanan.selaraskan(so["id"])
     assert len(await spk(db, so["id"])) == (0 if boleh else 1), "yang dulu ditolak tetapi tidak pernah ditahan diperiksa ulang"
-    assert (await berangkat(klien, d, so["id"])).status_code == (200 if boleh else 400)
+    assert (await berangkat(klien, d, so["id"])).status_code == (200 if boleh else 409)
 
 
 async def test_contoh_yang_lulus_di_versi_lama_boleh_dimuat_sesudah_pemasangan(klien, db, d):

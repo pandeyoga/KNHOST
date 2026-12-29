@@ -129,8 +129,11 @@ async def test_soreang_dua_tahap_gerbang_hijau_sesudah_surat_berlaku(klien, db, 
     p = await tekan(klien, d, p["id"], tahap="surat_jalan")
     assert p["status"] == "disusun" and p["muatan"][0]["surat"]["berlaku"] and p["tombol"]["aksi"] == "berangkat" and [await gerbang(db, d, "soreang", i) for i in ids] == ["hijau"] * 2
     assert len(await sj(db, so["id"])) == 1 and (await so_kini(db, so["id"]))["status"] == "shipped"
-    assert (await tekan(klien, d, p["id"], tahap="surat_jalan", status=409))["code"] == "SURAT_SUDAH_BERLAKU"
-    p = await tekan(klien, d, p["id"])
+    p = await tekan(klien, d, p["id"], tahap="surat_jalan")      # ditekan lagi: keadaannya sama, tidak ada surat kedua
+    assert p["tombol"]["aksi"] == "berangkat" and len(await sj(db, so["id"])) == 1
+    lihat = p["muatan"][0]["rolls"]
+    assert all(r["dimuat"] and r["terkunci"] for r in lihat)
+    p = await tekan(klien, d, p["id"], roll_ids=[r["roll_id"] for r in lihat if r["dimuat"]])      # yang tampil di layarnya sendiri tidak ditolak
     assert p["status"] == "berangkat" and len(await sj(db, so["id"])) == 1
     # surat yang sudah berlaku dibatalkan sebelum truknya berangkat: nomornya batal, penggantinya nomor baru
     so2, k2 = await _siap(klien, db, d, "Soreang Batal", 30, 31, gudang="soreang")

@@ -272,6 +272,7 @@ async def ubah(order_id: str, warehouse_id: str, rencana_id: str, perjalanan_id:
         pj = pilih_truk(r, await truk(order, r["id"], warehouse_id), perjalanan_id)
         if not pj:
             raise rk.galat("TANPA_TRUK", "Barang ini tidak diantar truk kita, jadi rollnya dipilih langsung saat diserahkan.", 409)
+        await _di_tempat_muat(pj, warehouse_id)
         kini = await isi(order, r, warehouse_id, pj)
         await pastikan_belum_terbit(order_id, r["id"], pj, warehouse_id)
         tambah = list(tambah)
@@ -306,6 +307,18 @@ async def ubah(order_id: str, warehouse_id: str, rencana_id: str, perjalanan_id:
             "ditolak": ditolak}
 
 
+async def _di_tempat_muat(perjalanan_id: str, warehouse_id: str) -> None:
+    """Truk yang direncanakan tanpa gudang asal dimuat di gudang pertama yang mengisinya; sesudah itu hanya di sana. Gudang yang lewat Transit tidak
+    memuat truk (ALUR-KIRIM)."""
+    from services.perjalanan_service import periksa_tempat
+    p = await db.perjalanan_kirim.find_one({"id": perjalanan_id, "status": "disusun"}, {"_id": 0, "warehouse_id": 1, "muatan.roll": 1})
+    if not p:
+        return      # `_simpan` yang menolaknya
+    await periksa_tempat(warehouse_id, p)
+    if not p.get("warehouse_id"):
+        await db.perjalanan_kirim.update_one({"id": perjalanan_id, "status": "disusun", "warehouse_id": {"$in": ["", None]}}, {"$set": {"warehouse_id": warehouse_id, "gudang_otomatis": True}})
+
+
 async def _tulis_muatan(order_id: str, rencana_id: str, perjalanan_id: str, ubah: Any) -> bool:
     """Ubah satu muatan perjalanan yang masih disusun. Muatan pesanan LAIN di truk yang sama bisa keluar bersamaan (kuncinya lain), jadi
     letaknya diperiksa di tulisannya dan dicari lagi bila bergeser. Nomor versi perjalanannya tetap: layar yang sedang mengubah sopirnya
@@ -331,6 +344,8 @@ async def tetapkan(order_id: str, rencana_id: str, perjalanan_id: str, warehouse
     bawah kunci pesanan, sesudah rollnya diperiksa. `lunak` = truk yang sudah tidak disusun tidak menggagalkan pemanggilnya."""
     if not perjalanan_id:
         return
+    if not lunak:
+        await _di_tempat_muat(perjalanan_id, warehouse_id)
     try:
         await _simpan(order_id, rencana_id, perjalanan_id, warehouse_id, [{"roll_id": i, "oleh": oleh, "pada": now_iso(), "cara": cara} for i in dict.fromkeys(roll_ids)])
     except HTTPException:

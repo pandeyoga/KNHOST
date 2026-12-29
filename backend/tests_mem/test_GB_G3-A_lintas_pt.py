@@ -120,9 +120,10 @@ async def test_ambil_lalu_kirim(klien, db, uji, ent):
     assert t["status"] == "packing" and t["entity_id"] == ent
     from tests_mem import pembantu_kirim as pk
     d = {"h_gdg": h, "h_log": uji["admin"], "wid": WH}      # PP-03 (A08): lewat truknya
-    r = _ok(await pk.kirim_muatan(klien, d, t["order_id"], h=h))
+    x = await pk.kirim_muatan(klien, d, t["order_id"], h=h)
+    r = _ok(x)
     assert r["shipments"][0]["entity_id"] == ent, "surat jalan milik PT pesanannya"
-    assert not {MODAL, JUAL} & set(_angka(r))
+    assert not {MODAL, JUAL} & set(_angka(x.r.json())), "jawaban yang dilihat petugas gudang"
     assert await _seimbang(db, ent) >= 1, "jurnal keluar barang di buku PT-nya"
     roll = await db.inventory_rolls.find_one({"id": f"rl_jual_{ent}"}, {"_id": 0})
     assert roll["owner_entity_id"] == ent and roll["status"] not in ("available", "committed", "picked")

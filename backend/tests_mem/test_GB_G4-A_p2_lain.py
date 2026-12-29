@@ -174,19 +174,13 @@ async def test_ambil_sendiri_dari_papan_sampai_serah_terima(klien, db, d):
                     if r["order_id"] == so["id"])
     r = await baris()
     assert r["cara"] == "ambil" and r["keadaan"] == "siap" and r["gudang"][0]["id"] == d["wid"]
-    x = await klien.post(f"{LG}/surat-jalan/{so['id']}/terbit", headers=d["h_gdg"], json={
-        "warehouse_id": d["wid"], "rencana_id": r["rencana_id"], "roll_ids": [y["id"] for y in (await pk.layar_muat(klien, d, so["id"]))["rolls"]]})
+    x = await pk.kirim_muatan(klien, d, so["id"], rid=r["rencana_id"])
     assert x.status_code == 200, x.text
-    r = await baris()
-    s, = r["surat_jalan"]
-    if not s["logistics_id"]:
-        x = await klien.post(f"{LG}/deliveries", headers=d["h_log"], json={"mode": "self_pickup", "shipment_ids": s["shipment_ids"]})
-        assert x.status_code == 200, x.text
-        s, = (await baris())["surat_jalan"]
+    p = await db.perjalanan_kirim.find_one({"id": x.json()["perjalanan"]["id"]})
+    s, = (await baris())["surat_jalan"]
     kirim = await db.logistics_deliveries.find_one({"id": s["logistics_id"]}, {"_id": 0})
-    assert kirim["mode"] == "self_pickup" and kirim["pickup_code"]
-    x = await klien.post(f"{LG}/deliveries/{kirim['id']}/pickup-handover", headers=d["h_log"], json={
-        "pickup_code": kirim["pickup_code"], "picker_name": "Bu Rina", "picker_id_no": "3273010101010001"})
+    assert kirim["mode"] == "self_pickup" and kirim["pickup_code"] == p["kode_ambil"], "satu kode, di pengirimannya dan di yang dipegang pelanggan"
+    x = await klien.post(f"{LG}/perjalanan/{p['id']}/serahkan", headers=d["h_log"], json={"kode": p["kode_ambil"], "nama_pengambil": "Bu Rina", "no_identitas": "3273010101010001"})
     assert x.status_code == 200, x.text
     assert (await _kiriman(klien, d, so))[0]["keadaan"] == "selesai" and (await so_kini(db, so["id"]))["status"] in ("delivered", "done", "completed")
 
