@@ -173,10 +173,10 @@ async def test_menetapkan_harga_baru_dari_layar_usang(klien, db, dua, jalur, isi
 async def test_gudang_tanpa_izin_data_pribadi_tidak_melihat_nilainya_di_penolakan(klien, db, dua, akun, sesi, peran_tanpa_acuan):
     """Penolakan tidak boleh membuka rekening karyawan kepada orang yang tidak melihatnya di layar."""
     lain = await sesi(await akun(await peran_tanpa_acuan({"hr": ["view", "update"]}, label="SDM P1C")))
-    await klien.patch("/api/hr/employees/emp_u", headers=dua["a"], json={"data": {"bank_acc_no": "777"}, "dilihat": {"bank_acc_no": "555"}})
+    await klien.patch("/api/hr/employees/emp_u", headers=dua["a"], json={"data": {"bank_acc_no": "77712340099887"}, "dilihat": {"bank_acc_no": "555"}})
     r = await klien.patch("/api/hr/employees/emp_u", headers=lain, json={"data": {"phone": "0899", "bank_acc_no": None}, "dilihat": {"phone": "0811", "bank_acc_no": None}})
-    assert r.status_code == 200 and "777" not in r.text, r.text[:300]
-    assert (await db.hr_employees.find_one({"id": "emp_u"}))["bank_acc_no"] == "777"
+    assert r.status_code == 200 and "77712340099887" not in r.text, r.text[:300]
+    assert (await db.hr_employees.find_one({"id": "emp_u"}))["bank_acc_no"] == "77712340099887"
 
 
 async def test_harga_sample_satu_isian(klien, db, dua):
