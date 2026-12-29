@@ -51,14 +51,14 @@ export const tungguCair = (gate) => Boolean(gate?.blocked) && Number(gate.paid_g
 export function GateSummary({ gate, testPrefix = "gate", held = false }) {
   if (!gate?.applies) return null;
   const rel = gate.released;
-  const cair = tungguCair(gate);
+  const cair = tungguCair(gate), batal = gate.blocked && !cair && Number(gate.paid_giro_batal || 0) > 0;
   const samar = isMasked(gate.required);   // pembacanya tidak melihat uang (gudang): kalimatnya tanpa angka
   const tone = gate.blocked ? "bg-kn-danger-soft text-kn-danger-text" : rel ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-success-soft text-kn-success-text";
   return (
     <div className={`rounded-lg p-2.5 text-fs-13 ${tone}`} data-testid={`${testPrefix}-summary`}>
       <p className="flex items-center gap-1.5 font-semibold" data-testid={`${testPrefix}-state`}>
         {gate.blocked ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
-        {cair ? "Tertahan, menunggu giro cair" : gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
+        {cair ? "Tertahan, menunggu giro cair" : batal ? "Tertahan, gironya batal dan belum diganti" : gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
       </p>
       {samar ? <p className="mt-0.5" data-testid={`${testPrefix}-samar`}>Termin <b>{gate.term_name}</b>{gate.blocked ? ". Tunggu Finance mencatat pembayarannya." : "."}</p> : <p className="mt-0.5">
         Termin <b>{gate.term_name}</b>: wajib dibayar {formatCurrency(gate.required)} ({formatDecimal(gate.dp_percent)}%) sebelum kirim ·
@@ -75,6 +75,9 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
           {samar ? `Izin dari ${gate.release_exceeded.by} tidak berlaku lagi karena nilai pesanannya naik. Perlu izin baru dari Finance.`
             : `Izin dari ${gate.release_exceeded.by} hanya sampai kekurangan ${formatCurrency(gate.release_exceeded.shortfall_at_release)}. Kekurangannya sekarang lebih besar, jadi perlu izin baru.`}
         </p>
+      )}
+      {batal && (   // PP-28 — ditolak bank atau dibatalkan: yang pernah dihitung bayaran tidak dihitung lagi
+        <p className="mt-0.5" data-testid={`${testPrefix}-giro-batal`}>Giro {formatCurrency(gate.paid_giro_batal)} ditolak atau dibatalkan, jadi pesanan ini kembali belum dibayar.</p>
       )}
       {gate.blocked && (
         <p className="mt-0.5 text-fs-12" data-testid={`${testPrefix}-hint`}>

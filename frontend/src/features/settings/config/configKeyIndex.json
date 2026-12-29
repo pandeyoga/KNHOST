@@ -3104,6 +3104,10 @@
    "pembayaran-pelanggan",
    "kredit"
   ],
+  "ar.giro_belum_cair_tetap_telat": [
+   "pembayaran-pelanggan",
+   "kredit"
+  ],
   "ar.eksposur_titipan_mengurangi": [
    "pembayaran-pelanggan",
    "kredit"

@@ -294,7 +294,7 @@ POLA_BUKAN_UANG = (r"(percent|_pct$|^pct|rate$|_rate|factor|_days$|^days|count|q
 #: C5 — isian uang di gerbang bayar (`dispatch_payment_gate.evaluate`), izin kirim tanpa lunas, tahan bayar, dan izin kredit. Satu daftar untuk dua
 #: pembaca: masuk ke `KUNCI_PENJUALAN` dan `KUNCI_UANG_GUDANG`. Isian baru di sana: `tests_mem/test_C5_samaran.py` merah sampai didaftarkan.
 KUNCI_GERBANG_BAYAR = frozenset({
-    "grand_total", "required", "shortfall", "paid", "paid_recorded", "paid_titipan_pending", "paid_giro_pending",
+    "grand_total", "required", "shortfall", "paid", "paid_recorded", "paid_titipan_pending", "paid_giro_pending", "paid_giro_batal",
     "paid_at_release", "required_at_release", "shortfall_at_release", "extra_at_release",
     "overdue_amount", "blocking_amount", "order_amount",
 })

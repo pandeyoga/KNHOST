@@ -173,6 +173,24 @@ async def test_yang_menunggu_lebih_lama_didahulukan(klien, db, siap):
     assert _dipesan(await _so(db, lain["id"])) == 70 and ulang["ditahan"] == 30 and ulang["kurang"] == 70
 
 
+@pytest.mark.parametrize("pemegang", ["disisihkan untuk toko lain", "ditahan", "sedang diperbaiki"])
+async def test_pesan_ulang_tidak_mengambil_roll_yang_dipegang_pihak_lain(klien, db, siap, pemegang):
+    """PP-06 — roll yang dilepas lalu dipegang pihak lain bukan lagi milik pesanan ini: pesan ulang bertanya ke pintu yang sama."""
+    from services import pemegang_roll, roll_hold_service as rh
+    _cus, prd, oid = await _biasa(klien, db, siap)
+    await _lepas_semua(klien, siap["h"], oid)
+    [roll] = await db.inventory_rolls.find({"product_id": prd}, {"_id": 0}).to_list(None)
+    assert pemegang_roll.catatan(roll) == [] and roll["status"] == "available", "lepas roll membebaskannya sepenuhnya"
+    if pemegang == "ditahan":
+        await rh.hold_roll(roll, "cek noda", {"id": "u", "name": "QC"})
+    elif pemegang == "sedang diperbaiki":
+        await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"status": "wip", "repair_open": "rpr_x", "bucket_ref": {"type": "repair", "id": "rpr_x"}}})
+    else:
+        await pemegang_roll.sisihkan(roll, {"type": "customer", "id": "cus_lain", "name": "Toko Lain", "by": "MD", "at": now_iso()})
+    ulang = await _pesan_ulang(klien, siap["h"], oid)
+    assert (ulang["ditahan"], ulang["kurang"]) == (0, 100) and await _roll(db, oid) == 0 and (await _so(db, oid))["status"] == "waiting_stock"
+
+
 # ── pesanan draf lama (PG-002, PG-718, PG-726) ───────────────────────────────────────────────────────────────────────
 async def _draf_lama(klien, db, siap, masih: float = 0.0) -> tuple:
     """Pesanan 100 yang dulu "Lepas reservasi"; `masih` = panjang yang terkunci lagi karena drafnya sempat diubah."""
@@ -421,6 +439,67 @@ async def test_giro_dianggap_uang_bila_sakelarnya_dimatikan(klien, db, siap, gir
     assert len(await _tugas(db, oid)) == 1
 
 
+async def test_giro_ditolak_kembali_belum_dibayar_dan_sempat_diganti(klien, db, siap, giro_boleh):
+    from services import ar_receipt_service as ars
+    from services import dispatch_payment_gate as dpg
+    cus, _prd, oid = await _biasa(klien, db, siap, "CBD")
+    await _lepas(klien, siap, oid)
+    rc = await _giro(siap, cus, oid, JUTA)
+    await db.sales_orders.update_one({"id": oid}, {"$set": {"pay_hold.due_at": _jam(-30)}})   # batasnya lewat selagi gironya ditunggu
+    await ars.void_receipt(rc["id"], siap["finance"], "giro ditolak bank")
+    so, st = await _so(db, oid), await dpg.evaluate(await _so(db, oid))
+    assert st["blocked"] and (st["paid"], st["paid_giro_pending"], st["paid_giro_batal"]) == (0, 0, JUTA) and not await _tugas(db, oid)
+    assert "ditolak atau dibatalkan, jadi pesanan ini kembali belum dibayar" in st["message"] and "belum cair" not in st["message"]
+    assert so["pay_hold"]["due_at"] > _jam(0) and any("uang masuk" in (h.get("note") or "") for h in so["status_history"])
+    await _sapu()
+    assert (await _so(db, oid))["status"] == "approved", "toko sempat mengganti pembayarannya"
+    await ars.create_receipt({"customer_id": cus, "entity_id": KSC, "amount": JUTA, "method": "transfer", "account_id": siap["rek"],
+                              "reference_no": f"TR-{next(_n)}", "allocations": [{"order_id": oid, "amount": JUTA}]}, siap["finance"])
+    assert (await _so(db, oid))["status"] == "confirmed" and len(await _tugas(db, oid)) == 1
+
+
+async def test_giro_tidak_menahan_yang_barangnya_sudah_berangkat(klien, db, siap, giro_boleh):
+    from services import dispatch_payment_gate as dpg
+    cus, _prd, oid = await _biasa(klien, db, siap, "CBD")
+    await _lepas(klien, siap, oid)
+    await _giro(siap, cus, oid, JUTA)
+    so = await _so(db, oid)
+    assert [(await dpg.evaluate({**so, "status": s}))["blocked"] for s in ("confirmed", "partially_shipped", "shipped", "done")] == [True, True, False, False]
+
+
+async def _toko_menunggak_bergiro(db, siap, telat: int = 40) -> str:
+    """Tagihan telat yang seluruhnya dibayar giro belum cair."""
+    from pembantu_crt3 import pesanan_terkirim, profil
+    from services import customer_balance_service as cbs
+    cid = _id("cus_giro")
+    await db.customers.insert_one({"id": cid, "name": f"Toko {cid[-4:]}", "status": "active", "entity_ids": [KSC]})
+    await profil(db, cid, KSC, plafon=100 * JUTA)
+    await _giro(siap, cid, await pesanan_terkirim(db, cid, KSC, JUTA, telat=telat), JUTA)
+    await cbs.refresh(cid, KSC)
+    return cid
+
+
+async def test_tunggakan_bergiro_menurut_sakelarnya_bawaan_mati(klien, db, siap, giro_boleh):
+    from services import credit_gate as cg
+    from pembantu_crt3 import atur, cabut
+    cid = await _toko_menunggak_bergiro(db, siap)
+
+    async def nilai():
+        h = await cg.evaluate(customer_id=cid, entity_id=KSC, checkpoint=cg.PESANAN_DIBUAT, order_amount=JUTA, term_code="NET30")
+        return h["result"], h["overdue"]["days"], h["overdue"]["blocking_amount"], " ".join(r["message"] for r in h["reasons"])
+    assert (await nilai())[:3] == ("lolos", 0, 0), "bawaan: sama dengan sebelum versi ini"
+    await atur(cg.KUNCI_GIRO_TELAT, True, KSC)
+    try:
+        hasil, hari, menahan, kalimat = await nilai()
+        assert (hasil, hari, menahan) == ("tahan", 40, JUTA) and "termasuk yang dibayar giro belum cair" in kalimat
+        await db.ar_receipts.update_many({"customer_id": cid}, {"$set": {"bank_verified": True}})   # cair
+        from services import customer_balance_service as cbs
+        await cbs.refresh(cid, KSC)
+        assert (await nilai())[:3] == ("lolos", 0, 0)
+    finally:
+        await cabut(cg.KUNCI_GIRO_TELAT, KSC)
+
+
 async def test_uang_dari_kasus_dan_titipan_bank_langsung_melepas(klien, db, siap, monkeypatch):
     from services import bank_recon_service as brs
     from services import finance_case_actions as fca
@@ -494,12 +573,17 @@ async def test_skrip_menyebut_pesanan_terjebak_tanpa_mengubahnya(klien, db, siap
     cus, _p, giro = await _biasa(klien, db, siap, "CBD")
     await _lepas(klien, siap, giro)
     await _giro(siap, cus, giro, JUTA)
+    toko = await _toko_menunggak_bergiro(db, siap)
+    from pembantu_crt3 import pesanan_terbuka
+    andai = await pesanan_terbuka(db, toko, KSC, JUTA, status="reserved")
     sebelum = {o["id"]: o async for o in db.sales_orders.find({}, {"_id": 0})}
     nomor = {k: sebelum[v]["number"] for k, v in {"draf": draf, "tugas": tanpa_tugas, "gantung": gantung, "sehat": sehat, "giro": giro}.items()}
     rows = {r["nomor"]: r for r in await terjebak.lapor(KSC)}
     assert rows[nomor["draf"]]["terkunci"] == 30 and "Pesan ulang" in rows[nomor["draf"]]["jalan_keluar"]
     assert "Buat tugas ambil" in rows[nomor["tugas"]]["jalan_keluar"] and "Pusat Persetujuan" in rows[nomor["gantung"]]["jalan_keluar"]
     assert nomor["sehat"] not in rows
-    [g] = [r for r in await tertahan.lapor(KSC) if r["nomor"] == nomor["giro"]]
-    assert g["sebab"] == "Giro belum cair" and "gironya cair" in g["jalan_keluar"]
+    semua = {r["nomor"]: r for r in await tertahan.lapor(KSC)}
+    g, a = semua[nomor["giro"]], semua[sebelum[andai]["number"]]
+    assert g["bagian"] == tertahan.GIRO and g["sebab"] == "Giro belum cair" and "gironya cair" in g["jalan_keluar"]
+    assert a["bagian"] == tertahan.ANDAI and a["telat_hari"] == 40 and "gironya cair" in a["jalan_keluar"]
     assert {o["id"]: o async for o in db.sales_orders.find({}, {"_id": 0})} == sebelum

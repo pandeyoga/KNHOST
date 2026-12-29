@@ -17,7 +17,7 @@ pytestmark = pytest.mark.anyio
 
 KUNCI_CRT3 = ("ar.periksa_kredit_pesanan_dibuat", "ar.periksa_kredit_pesanan_diubah", "ar.periksa_kredit_lepas_gudang",
               "ar.periksa_kredit_surat_jalan", "ar.periksa_plafon_di_gudang", "ar.eksposur_pesanan_belum_kirim", "ar.eksposur_giro_belum_cair",
-              "ar.eksposur_titipan_mengurangi", "ar.izin_kredit_masa_berlaku_hari", "finance.tahan_kirim_tunai")
+              "ar.giro_belum_cair_tetap_telat", "ar.eksposur_titipan_mengurangi", "ar.izin_kredit_masa_berlaku_hari", "finance.tahan_kirim_tunai")
 SIMPAN: dict = {}
 
 
@@ -217,7 +217,7 @@ async def test_CRT3_kunci_terdaftar_sesuai_spesifikasi():
     assert bawaan == {"ar.periksa_kredit_pesanan_dibuat": True, "ar.periksa_kredit_pesanan_diubah": False,
                       "ar.periksa_kredit_lepas_gudang": True, "ar.periksa_kredit_surat_jalan": True,   # C5, catatan pemilik 28 Des
                       "ar.periksa_plafon_di_gudang": False,
-                      "ar.eksposur_pesanan_belum_kirim": True, "ar.eksposur_giro_belum_cair": True,
+                      "ar.eksposur_pesanan_belum_kirim": True, "ar.eksposur_giro_belum_cair": True, "ar.giro_belum_cair_tetap_telat": False,   # PP-28
                       "ar.eksposur_titipan_mengurangi": True, "ar.izin_kredit_masa_berlaku_hari": 0,
                       "finance.tahan_kirim_tunai": False}
     e = registry.require("ar.izin_kredit_masa_berlaku_hari")

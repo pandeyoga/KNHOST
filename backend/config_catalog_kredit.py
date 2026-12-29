@@ -69,7 +69,18 @@ E("ar.eksposur_giro_belum_cair", group="uang-masuk", section="kredit", type="boo
        "pesanan yang wajib bayar dulu ke gudang.",
   impact="Bila dimatikan, giro dianggap lunas saat diterima, juga untuk pesanan yang wajib bayar dulu.",
   example="Giro Rp 3 jt belum cair menambah eksposur Rp 3 jt",
-  consumers=(*_GATE, "services/dispatch_payment_gate.py:_giro_dianggap_belum_uang"), related=("ar.eksposur_pesanan_belum_kirim",), **_IZIN)
+  consumers=(*_GATE, "services/dispatch_payment_gate.py:_giro_dianggap_belum_uang"), 
+  related=("ar.eksposur_pesanan_belum_kirim", "ar.giro_belum_cair_tetap_telat"), **_IZIN)
+
+# PP-28 (PG-1090, bagian kedua) — terpisah dari kunci di atas karena jawabannya berbeda: C19 hanya memutus pesanan bayar di muka. Bawaan
+# mati = kelakuan selama ini, menunggu keputusan pemilik.
+E("ar.giro_belum_cair_tetap_telat", group="uang-masuk", section="kredit", type="bool", default=False, scopes=_GE, bertanggal=False,
+  label="Tagihan bergiro tetap telat sampai cair",
+  help="Tagihan telat yang dibayar giro atau cek tetap dihitung telat sampai gironya cair di bank. Bila mati, tagihannya dianggap lunas "
+       "begitu gironya diterima.",
+  impact="Bila menyala, toko yang menunggak lalu menyerahkan giro mundur tetap ditahan pesanan dan kirimannya sampai giro itu cair.",
+  example="Tagihan telat 40 hari dibayar giro cair 10 Jan → sampai 10 Jan toko itu masih dihitung menunggak",
+  consumers=_GATE, related=("ar.eksposur_giro_belum_cair", "ar.overdue_block_days"), **_IZIN)
 
 E("ar.eksposur_titipan_mengurangi", group="uang-masuk", section="kredit", type="bool", default=True, scopes=_GE,
   label="Titipan pelanggan mengurangi eksposur",

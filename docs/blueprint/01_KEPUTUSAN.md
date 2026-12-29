@@ -186,4 +186,5 @@ Dasar: A15, C19, C32 di `docs/audit/pintu-2026-12-27/KEPUTUSAN_PEMILIK.md`. Isi 
 * "Lepas reservasi" (pesanan kembali ke draf) ditutup. Lepas roll, satu atau semua, beralasan dan berizin pemenuhan; pesanannya tetap hidup sebagai Pending dan bisa dipesan ulang.
 * Selama menunggu keputusan manajer barangnya ditahan paling lama 7 hari (`sales.tahan_tunggu_putusan_hari`), bukan 3 hari. Lewat itu rollnya lepas, pesanannya tidak gugur.
 * Giro yang belum cair tidak lagi melepas pesanan bayar dulu; manajer bisa memberi izin kirim tanpa lunas dengan alasan. Sakelarnya satu dengan batas kredit (`ar.eksposur_giro_belum_cair`).
+  Tagihan telat yang dibayar giro belum cair belum diputus pemilik: sakelar `ar.giro_belum_cair_tetap_telat`, bawaan mati (kelakuan lama).
 * Pesanan khusus yang persetujuannya belum diputus atau sedang diajukan batal tidak lagi masuk gudang begitu barangnya datang (mengubah butir 9 di `docs/kartu/C5.md`).

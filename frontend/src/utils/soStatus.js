@@ -38,7 +38,7 @@ export function subStatusLabel(key) {
 
 /** PP-28 (C19) — yang tercatat sudah penuh, tetapi lewat giro atau cek yang belum cair: yang ditunggu bank, bukan bayaran toko. */
 const lewatGiro = (o) => Number(o?.grand_total || 0) > 0 && Number(o?.paid_total || 0) + 0.01 >= Number(o.grand_total)
-  && (o.payments || []).some((p) => ["giro", "cek", "bilyet_giro"].includes(p.method) && Number(p.amount || 0) > 0);
+  && (o.payments || []).some((p) => ["giro", "cek", "bilyet_giro"].includes(p.method) && Number(p.amount || 0) > 0 && !p.reversed_by);
 
 /** Kalimat alasan berhenti untuk satu pesanan: sama dengan `subStatusLabel`, kecuali menunggu bayar yang sebenarnya menunggu cair. */
 export const labelAlasan = (order, key) => (key === "menunggu_bayar" && lewatGiro(order) ? "Menunggu giro cair" : subStatusLabel(key));

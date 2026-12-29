@@ -103,8 +103,13 @@ test("giro belum cair: tertulis menunggu cair dan jalannya, bukan belum dibayar 
   expect(q("gate-hint").textContent).toMatch(/cocok dengan mutasi bank, atau pemegang izin .* alasan/);
   expect(tungguCair({ ...gate, paid_giro_pending: 400000 })).toBe(false);
   expect(tungguCair({ ...gate, blocked: false })).toBe(false);
+  await act(async () => { root.render(<GateSummary gate={{ ...gate, paid_giro_pending: 0, paid_giro_batal: 1000000 }} held />); });
+  expect(q("gate-state").textContent).toMatch(/gironya batal dan belum diganti/);
+  expect(q("gate-giro-batal").textContent).toMatch(/Giro Rp\s?1\.000\.000 ditolak atau dibatalkan, jadi pesanan ini kembali belum dibayar/);
+  expect(q("gate-hint").textContent).toMatch(/Lapor bayar/);
   const o = { status: "approved", grand_total: 1000000, paid_total: 1000000, pay_hold: {}, payments: [{ method: "giro", amount: 1000000 }] };
   expect(labelAlasan(o, "menunggu_bayar")).toBe("Menunggu giro cair");
   expect(labelAlasan({ ...o, paid_total: 400000 }, "menunggu_bayar")).toBe("Menunggu bayar");
+  expect(labelAlasan({ ...o, payments: [{ method: "giro", amount: 1000000, reversed_by: "x" }, { method: "transfer", amount: 1000000 }] }, "menunggu_bayar")).toBe("Menunggu bayar");
   expect(labelAlasan({ ...o, payments: [{ method: "transfer", amount: 1000000 }] }, "menunggu_bayar")).toBe("Menunggu bayar");
 });

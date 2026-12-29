@@ -225,7 +225,7 @@ BATAS_BAYAR, BATAS_BOOKING = "bayar", "booking"
 
 
 async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, Any]] = None, *,
-                                     laporan: str = "", putusan: str = "") -> Optional[Dict[str, str]]:
+                                     laporan: str = "", putusan: str = "", jenis_bukti: str = "laporan bayar") -> Optional[Dict[str, str]]:
     """R18-c (pengendali, 26 Nov) — Finance baru saja memutus laporan bayar (`putusan` = "diterima"/"ditolak", nomor
     `laporan`) pada pesanan yang BATASNYA SUDAH LEWAT. Selama laporan menunggu, penyapu tidak mengedaluwarsakan pesanan
     (§7-2); tanpa tenggang, putaran penyapu berikutnya (≤ 30 menit) langsung mengedaluwarsakannya — sales tidak sempat
@@ -237,6 +237,7 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
     * `reserved` / `waiting_approval` wajib bayar dulu yang masa reservasinya lewat (dijaga laporan yang menunggu,
       putaran 1 penyapu) → `reservation_expires_at` baru — Terima pun tidak boleh berujung kedaluwarsa.
 
+    PP-28 — juga dipanggil sesudah uang masuk dibatalkan (giro ditolak bank): selama gironya ditunggu, batas yang lewat dibiarkan.
     Batas yang belum lewat tidak disentuh. Satu tulisan CAS pada batas lama (penyapu yang mengklaim memakai batas yang
     sama sebagai prasyarat) + riwayat status pesanan (`stage: batas_diperpanjang`) + jejak audit (`pay_hold_extended` /
     `reservation_extended`). → `{jenis, dari, sampai}` bila digeser, `None` bila tidak."""
@@ -263,7 +264,7 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
     sampai = (sekarang + await tenggang_sesudah_putusan(so.get("entity_id"))).isoformat()
     pelaku = actor or AKTOR_SISTEM
     nama = "Batas bayar" if jenis == BATAS_BAYAR else "Masa reservasi"
-    catatan = (f"{nama} diperpanjang sesudah laporan bayar {laporan or '-'} {putusan or 'diputus'} "
+    catatan = (f"{nama} diperpanjang sesudah {jenis_bukti} {laporan or '-'} {putusan or 'diputus'} "
                f"(batas lama sudah lewat)")
     from services import status_history as sh
     res = await db.sales_orders.update_one(

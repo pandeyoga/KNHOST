@@ -84,7 +84,7 @@ async def _baris_pembayaran(order: Dict[str, Any]) -> list:
 
 
 async def _kwitansi_kas(order: Dict[str, Any], rows: list, cache: Dict) -> None:
-    """Isi `cache[("rc", id)] = {verified, tunai, titipan_terbuka, giro}` untuk kwitansi baris uang baru (`kind` kas) pesanan:
+    """Isi `cache[("rc", id)] = {verified, tunai, titipan_terbuka, giro, batal}` untuk kwitansi baris uang baru (`kind` kas) pesanan:
     `verified` = `bank_verified`; `giro` = giro atau cek yang belum cair; `tunai` = cara bayar tunai (daftar induk); `titipan_terbuka` = kwitansi titipan PM-T4
     (`cash_holding_id`) yang titipannya BELUM `disetor` penuh — uangnya masih di tangan sales (10-CC-01). Gagal-tertutup
     (perbaikan putaran 1): kwitansi titipan yang dokumen titipannya tidak ditemukan juga dianggap belum disetor; titipan
@@ -101,13 +101,13 @@ async def _kwitansi_kas(order: Dict[str, Any], rows: list, cache: Dict) -> None:
         return
     titipan: Dict[str, str] = {}
     async for rc in db.ar_receipts.find({"id": {"$in": belum}},
-                                        {"_id": 0, "id": 1, "bank_verified": 1, "method": 1, "payment_method_code": 1, "entity_id": 1,
+                                        {"_id": 0, "id": 1, "bank_verified": 1, "method": 1, "payment_method_code": 1, "entity_id": 1, "status": 1,
                                          "cash_holding_id": 1}):
         cara = str(rc.get("payment_method_code") or rc.get("method") or "").lower()
         cache[("rc", rc["id"])] = {"verified": bool(rc.get("bank_verified")),
                                    "tunai": await is_cash(rc.get("entity_id") or eid, rc.get("method") or ""),
                                    "titipan_terbuka": bool(rc.get("cash_holding_id")),
-                                   "giro": cara in GIRO and not rc.get("bank_verified")}
+                                   "giro": cara in GIRO and not rc.get("bank_verified"), "batal": rc.get("status") == "void"}
         if rc.get("cash_holding_id"):
             titipan[rc["cash_holding_id"]] = rc["id"]
     if titipan:
@@ -119,20 +119,21 @@ async def _kwitansi_kas(order: Dict[str, Any], rows: list, cache: Dict) -> None:
 
 
 async def _belum_uang(order: Dict[str, Any], cache: Dict) -> tuple:
-    """(tunai yang masih di tangan sales, giro yang belum cair) di pesanan ini; tiap kwitansi hanya di salah satunya.
+    """(tunai yang masih di tangan sales, giro yang belum cair, giro yang batal) di pesanan ini; tiap kwitansi hanya di salah satunya.
     Tunai (10-CC-01, M3) = kwitansi titipan yang BELUM disetor penuh (`dipegang`/`sebagian_disetor`). Giro (PP-28, C19) = giro atau cek
     yang belum cocok dengan mutasi bank. Pembalik (nominal negatif) mengikuti kwitansinya, jadi yang dibatalkan bernilai bersih 0."""
     from services.ar_allocation_service import payment_kind
     rows = await _baris_pembayaran(order)
     await _kwitansi_kas(order, rows, cache)
-    tunai = giro = 0.0
+    tunai = giro = batal = 0.0
     for r in rows:
         rc = (cache.get(("rc", r.get("receipt_id"))) or {}) if payment_kind(r) == "kas" and r.get("receipt_id") else {}
         if rc.get("titipan_terbuka"):
             tunai += float(r.get("amount", 0) or 0)
         elif rc.get("giro"):
             giro += float(r.get("amount", 0) or 0)
-    return round(tunai, 2), round(giro, 2)
+            batal += max(0.0, float(r.get("amount", 0) or 0)) if rc.get("batal") else 0.0   # ditolak bank: yang pernah dihitung bayaran
+    return round(tunai, 2), round(giro, 2), round(batal, 2)
 
 
 async def _verified_paid(order: Dict[str, Any], cache: Dict) -> float:
@@ -173,7 +174,7 @@ async def _tunai_dihitung(entity_id: str, cache: Dict) -> bool:
 
 
 async def _giro_dianggap_belum_uang(entity_id: str, cache: Dict) -> bool:
-    """PP-28 (keputusan pemilik C19) — giro yang belum cair belum menjadi uang: pesanan bayar dulu menunggu cairnya, atau izin kirim tanpa
+    """PP-28 (keputusan pemilik C19, bawaan) — giro yang belum cair belum menjadi uang: pesanan bayar dulu menunggu cairnya, atau izin kirim tanpa
     lunas beralasan. Sakelarnya sama dengan batas kredit (`ar.eksposur_giro_belum_cair`, per PT), supaya tidak ada dua anggapan."""
     key = ("giro", entity_id or "")
     if key not in cache:
@@ -190,7 +191,9 @@ def _message(st: Dict[str, Any]) -> str:
     if titipan > EPS and st.get("paid_recorded", 0) > st["paid"] + EPS:
         msg += (f"Tunai {rupiah(titipan)} masih di tangan sales (belum disetor) — barang dilepas sesudah setorannya "
                 "diterima kasir/Finance. ")
-    giro = float(st.get("paid_giro_pending") or 0)
+    giro, batal = float(st.get("paid_giro_pending") or 0), float(st.get("paid_giro_batal") or 0)
+    if batal > EPS:
+        msg += f"Giro {rupiah(batal)} ditolak atau dibatalkan, jadi pesanan ini kembali belum dibayar. "
     if giro > EPS:
         msg += (f"Giro {rupiah(giro)} belum cair: barang dilepas sesudah gironya cair dan cocok dengan mutasi bank. ")
     if st.get("basis") == "terverifikasi" and st.get("paid_recorded", 0) > st["paid"] + titipan + giro + EPS:
@@ -204,21 +207,22 @@ def _message(st: Dict[str, Any]) -> str:
 
 
 async def _dibayar(order: Dict[str, Any], cache: Dict) -> tuple:
-    """(yang dihitung terbayar, tunai yang masih di tangan sales, dasar hitungnya, giro belum cair yang tidak dihitung) menurut
-    pengaturan PT pesanan."""
+    """(yang dihitung terbayar, tunai yang masih di tangan sales, dasar hitungnya, giro belum cair yang tidak dihitung, giro yang batal)
+    menurut pengaturan PT pesanan. Yang barangnya sudah berangkat semua tidak ditinjau lagi karena gironya (PP-28)."""
     tercatat = round(float(order.get("paid_total") or 0), 2)
     basis = await _basis(order.get("entity_id") or "", cache)
     # 10-CC-01 (keputusan M3 "Kamis") — tunai titipan yang belum disetor tidak membuka tahan: pada dasar `terverifikasi`
     # tidak pernah dihitung; pada dasar `tercatat` dikurangkan kecuali PT memilih `finance.tunai_belum_disetor_dihitung`.
-    titipan, giro = await _belum_uang(order, cache)
+    titipan, giro, batal = await _belum_uang(order, cache)
     if basis == "terverifikasi":
-        return min(tercatat, await _verified_paid(order, cache)), titipan, basis, giro
-    if giro > EPS and not await _giro_dianggap_belum_uang(order.get("entity_id") or "", cache):
+        return min(tercatat, await _verified_paid(order, cache)), titipan, basis, giro, batal
+    from services.so_status import TANPA_TAHAN
+    if order.get("status") in TANPA_TAHAN or giro > EPS and not await _giro_dianggap_belum_uang(order.get("entity_id") or "", cache):
         giro = 0.0
     kurang = giro
     if titipan > EPS and not await _tunai_dihitung(order.get("entity_id") or "", cache):
         kurang += titipan
-    return round(max(0.0, tercatat - kurang), 2), titipan, basis, giro
+    return round(max(0.0, tercatat - kurang), 2), titipan, basis, giro, batal
 
 
 async def dijaga_lunas(order: Dict[str, Any]) -> bool:
@@ -249,7 +253,7 @@ async def evaluate(order: Dict[str, Any], cache: Optional[Dict] = None) -> Dict[
     mode = await _mode(order.get("entity_id") or "", cache)
     release = order.get("dispatch_payment_release") or None
     applies = pct > 0 and grand > 0 and mode != "off" and not order.get("is_sample")
-    paid, titipan, basis, giro = await _dibayar(order, cache) if applies else (paid_recorded, 0.0, "tercatat", 0.0)
+    paid, titipan, basis, giro, batal = await _dibayar(order, cache) if applies else (paid_recorded, 0.0, "tercatat", 0.0, 0.0)
     shortfall = round(max(0.0, required - paid), 2)
     # C5 — izinnya berlaku sampai kekurangan yang dilihat pemberinya: pesanan yang dinaikkan sesudahnya perlu izin baru
     # (ongkir yang ditagihkan sesudahnya tidak dihitung: barangnya tetap yang tadi diizinkan)
@@ -259,7 +263,7 @@ async def evaluate(order: Dict[str, Any], cache: Optional[Dict] = None) -> Dict[
     if lampau:
         release = None
     st = {"applies": applies, "mode": mode, "basis": basis, "paid_recorded": paid_recorded, "term_code": code,
-          "paid_titipan_pending": titipan, "paid_giro_pending": giro,
+          "paid_titipan_pending": titipan, "paid_giro_pending": giro, "paid_giro_batal": batal,
           "term_name": order.get("payment_term_name") or (term or {}).get("name") or code,
           "dp_percent": pct, "grand_total": grand, "required": required, "paid": paid, "shortfall": shortfall,
           "released": release, "release_exceeded": lampau, "blocked": bool(applies and shortfall > EPS and not release)}
