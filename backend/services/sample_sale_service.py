@@ -352,13 +352,13 @@ async def _resolve_roll(product_id: str, sku: str, take: float, unit: str, roll_
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
     if roll.get("product_id") != product_id:
         raise HTTPException(status_code=400, detail={"code": "ROLL_WRONG_PRODUCT", "message": f"Roll {roll.get('roll_no')} bukan produk {sku} — ambil roll produk yang benar."})
-    if ditahan(roll) or roll.get("status") == "blocked":
-        raise HTTPException(status_code=409, detail={"code": "ROLL_NOT_AVAILABLE", "message": f"Roll {roll.get('roll_no')} sedang ditahan. Ambil roll lain."})
+    from services import pemegang_roll, roll_state   # PP-06 — kalimatnya menyebut bengkel, retur, pesanan, atau tahanannya
+    berhak = await pemegang_roll.berhak({"type": "sales_order", "id": order_id})
+    if ditahan(roll) or roll.get("status") != "available":
+        raise HTTPException(status_code=409, detail={"code": "ROLL_NOT_AVAILABLE", "message": await pemegang_roll.alasan([roll], milik=[x for x in berhak if x != order_id])
+                            or f"Roll {roll.get('roll_no')} berstatus {roll_state.label(roll.get('status') or '')}. Ambil roll lain."})
     if (roll.get("earmarked_for") or {}).get("id"):
-        from services import pemegang_roll
-        await pemegang_roll.tolak([roll], milik=await pemegang_roll.berhak({"type": "sales_order", "id": order_id}))
-    if roll.get("status") != "available":
-        raise HTTPException(status_code=409, detail={"code": "ROLL_NOT_AVAILABLE", "message": f"Roll {roll.get('roll_no')} berstatus {roll.get('status')} (terikat pesanan) — tidak boleh dipotong untuk sample."})
+        await pemegang_roll.tolak([roll], milik=berhak)
     if entity_id and roll.get("owner_entity_id") and roll.get("owner_entity_id") != entity_id:
         raise HTTPException(status_code=400, detail={"code": "ROLL_WRONG_ENTITY", "message": f"Roll {roll.get('roll_no')} milik badan usaha lain — pesanan sample ini milik {entity_id}."})
     if float(roll.get("length_remaining") or 0) < take:

@@ -28,6 +28,7 @@ G5-B: menahan roll tetap boleh walau rollnya sudah dijanjikan ke pesanan (kainny
 barang lain dan salesnya dikabari; begitu lepas, rollnya ditawarkan lagi ke pesanan yang menunggu (`hak_roll.sesudah_fakta`).
 """
 import logging
+import re
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from db import db
@@ -90,6 +91,32 @@ def aktif(roll: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return {p: ada[p] for p in PEMILIK if p in ada}
 
 
+def per_spk(tahanan: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Catatan tahanan satu pemilik, satu per SPK, yang terbaru di depan. Tahanan QC mencatat SPK lain di `lain`; roll baru bebas sesudah semuanya lepas."""
+    return [{k: v for k, v in tahanan.items() if k != "lain"}, *(tahanan.get("lain") or [])] if tahanan else []
+
+
+def semua(roll: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
+    """`[(pemilik, catatan)]` semua tahanan yang berlaku, termasuk QC dari SPK yang berbeda."""
+    return [(p, x) for p, v in aktif(roll).items() for x in per_spk(v)]
+
+
+def _satukan(catatan: List[Dict[str, Any]]) -> Dict[str, Any]:
+    return {**catatan[0], **({"lain": catatan[1:]} if catatan[1:] else {})} if catatan else {}
+
+
+def milik_spk(catatan: Dict[str, Any], spk: str) -> bool:
+    """Catatan lama belum menyimpan nomor SPK-nya sendiri; nomornya tertulis di alasannya."""
+    if catatan.get("spk") or not spk:
+        return (catatan.get("spk") or "") == spk
+    return bool(re.search(rf"(?<![\w/-]){re.escape(spk)}(?![\w/-])", str(catatan.get("reason") or "")))
+
+
+def tahanan_spk(roll: Dict[str, Any], spk: str) -> Optional[Dict[str, Any]]:
+    """Tahanan QC di roll ini yang dipasang SPK `spk`; None = SPK itu tidak menahannya."""
+    return next((x for x in per_spk(aktif(roll).get(QC)) if milik_spk(x, spk)), None)
+
+
 def _status(roll: Dict[str, Any], ada: Iterable[str]) -> Tuple[str, str]:
     """(status menurut tahanan yang berlaku, status sesudah semuanya lepas). Status di luar Tersedia/Karantina/Ditahan tetap."""
     st = roll.get("status") or ""
@@ -111,7 +138,7 @@ def _kolom(roll: Dict[str, Any], ada: Dict[str, Dict[str, Any]], ke: str, asal: 
     hold = roll.get("hold") or {}
     if ada and (ke == HOLD_STATUS or (hold.get("held") and ke not in HOLDABLE_STATUSES)):
         utama = next(iter(ada))
-        out["hold"] = {"held": True, "reason": " · ".join(dict.fromkeys(str(v.get("reason") or PEMILIK[p]) for p, v in ada.items())),
+        out["hold"] = {"held": True, "reason": " · ".join(dict.fromkeys(str(x.get("reason") or PEMILIK[p]) for p, v in ada.items() for x in per_spk(v))),
                        "source": _SUMBER.get(utama, utama), "by": ada[utama].get("by") or "", "at": ada[utama].get("at") or now_iso(),
                        "prev_status": asal if ke == HOLD_STATUS else hold.get("prev_status") or "available"}
     elif hold.get("held"):
@@ -195,6 +222,9 @@ async def ikutkan(induk_id: str, anak_id: str, actor: Optional[Dict[str, Any]] =
     def rancang(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         punya = aktif(roll)
         baru = {p: {**v, "ikut": induk_id} for p, v in aktif(induk).items() if p not in punya and p in hanya}
+        ada_spk = {x.get("spk") or "" for x in per_spk(punya.get(QC))}
+        if QC in punya and QC in hanya and (kurang := [{**x, "ikut": induk_id} for x in per_spk(aktif(induk).get(QC)) if (x.get("spk") or "") not in ada_spk]):
+            baru[QC] = _satukan([*kurang, *per_spk(punya[QC])])
         if not baru:
             return None
         alasan = " · ".join(str(v.get("reason") or PEMILIK[p]) for p, v in baru.items())
@@ -219,32 +249,38 @@ async def pasang(roll_id: str, pemilik: str, reason: str, actor: Dict[str, Any],
                  syarat: Optional[Callable[[Dict[str, Any]], None]] = None, pesanan: str = "") -> Dict[str, Any]:
     """Pasang (atau perbarui) tahanan satu pemilik; tahanan pemilik lain tidak disentuh. `syarat(roll)` melempar `ValueError` bila
     roll yang terbaru tidak boleh ditahan. Tahanan MD Quality lahir bersama hasilnya (`tulis_mutu`). `pesanan` = tidak lolos QC yang
-    diminta pesanan itu: rollnya diganti sendiri di sana walau sudah disiapkan (`roll_ditolak_pesanan`)."""
+    diminta pesanan itu: rollnya diganti sendiri di sana walau sudah disiapkan (`roll_ditolak_pesanan`). Tahanan QC dicatat per SPK."""
     def rancang(roll: Dict[str, Any]) -> Dict[str, Any]:
         if syarat:
             syarat(roll)
         isi = {"reason": reason, "by": actor.get("name", ""), "by_id": actor.get("id", ""), "at": now_iso(), **({"spk": spk} if spk else {}), **({"pesanan": pesanan} if pesanan else {})}
-        return {"ada": {**aktif(roll), pemilik: isi}, "catatan": reason, "aksi": ("hold", "hold"), "sebab": f"ditahan: {reason}"}
+        ada = aktif(roll)
+        if pemilik == QC:
+            isi = _satukan([isi, *(x for x in per_spk(ada.get(QC)) if not milik_spk(x, spk))])
+        return {"ada": {**ada, pemilik: isi}, "catatan": reason, "aksi": ("hold", "hold"), "sebab": f"ditahan: {reason}"}
     return await _tulis(roll_id, rancang, actor)
 
 
-async def lepas(roll_id: str, pemilik: Iterable[str], note: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Lepas tahanan milik `pemilik` saja. Roll kembali ke status semula hanya bila tidak ada tahanan lain yang tersisa."""
+async def lepas(roll_id: str, pemilik: Iterable[str], note: str, actor: Dict[str, Any], spk: str = "") -> Dict[str, Any]:
+    """Lepas tahanan milik `pemilik` saja; `spk` = hanya tahanan QC yang dipasang SPK itu. Roll kembali ke status semula hanya bila tidak ada
+    tahanan lain yang tersisa."""
     milik = set(pemilik)
 
     def rancang(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         ada = aktif(roll)
-        if not milik & set(ada):
+        sisa = [x for x in per_spk(ada.get(QC)) if not milik_spk(x, spk)] if spk else []
+        if not milik & set(ada) or (spk and milik & set(ada) == {QC} and len(sisa) == len(per_spk(ada[QC]))):
             return None
         hanya_md = milik & set(ada) == {MD}
         isi = {f"inspection.hold.{k}": v for k, v in (("held", False), ("released_by", actor.get("name", "")), ("released_at", now_iso()),
                                                       ("release_reason", note))} if MD in milik & set(ada) else {}
-        return {"ada": {p: v for p, v in ada.items() if p not in milik}, "set": isi, "catatan": note,
+        return {"ada": {**{p: v for p, v in ada.items() if p not in milik}, **({QC: _satukan(sisa)} if QC in milik and sisa else {})}, "set": isi, "catatan": note,
                 "aksi": ("release_inspection_hold",) * 2 if hanya_md else ("release", "hold_release"),
                 "sebab": f"tahanan {'inspeksi ' if hanya_md else ''}dilepas: {note}"}
     roll = await _tulis(roll_id, rancang, actor)
     from services.inspection_service import catat_tahanan_lepas
-    await catat_tahanan_lepas(roll_id, milik - set(aktif(roll)), note, actor)   # PP-06 — baris SPK-nya tidak lagi tertulis ditahan
+    lepas_ = {p for p in milik if p not in aktif(roll) or (p == QC and spk and not tahanan_spk(roll, spk))}
+    await catat_tahanan_lepas(roll_id, lepas_, note, actor, spk)   # PP-06 — baris SPK-nya tidak lagi tertulis ditahan
     if MD in milik and MD not in aktif(roll):
         for anak in await db.inventory_rolls.distinct("id", {"inspection.hold.ikut": roll_id, "inspection.hold.held": True, "parent_roll_id": roll_id}):
             await lepas(anak, [MD], note, actor)

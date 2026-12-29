@@ -1,7 +1,7 @@
 """PP-06 — satu roll hanya punya satu pemegang.
 
 Hitungan tangan (roll 50 m, modal 4.000 per meter):
-  disisihkan untuk toko A      → produksi, antar-PT, pindah gudang, makloon, contoh, perbaikan, dan pesanan toko B ditolak; pesanan toko A boleh;
+  disisihkan untuk toko A      → produksi, antar-PT, makloon, contoh, perbaikan, dan pesanan toko B ditolak; pesanan toko A boleh;
   R1 dipesan utuh lalu ditahan → pesanan 100 memegang R2 + R3, R1 Ditahan, sales dikabari;
   gagal QC di atas truk        → truknya tidak berangkat; surat jalannya dibatalkan → R1 tetap tertahan dan tidak naik surat jalan kedua;
   perbaikan roll menunggu QC   → pulang ke antrean QC, bukan ke stok jual;
@@ -86,18 +86,17 @@ async def test_roll_sisihan_tidak_diambil_pihak_lain(db, d):
     for nama, kerja in {
         "antar-PT": rol.reserve_rolls_for_transfer(pid, KSC, 50, "ict_x"),
         "antar-PT pilih roll": rol.reserve_rolls_for_transfer(pid, KSC, 50, "ict_x", roll_ids=[rid]),
-        "pindah gudang": rol.reserve_rolls_for_wh_transfer(pid, w, 50, "wt_x", KSC, roll_ids=[rid]),
         "pesanan toko lain": rol.reserve_specific_rolls([{"roll_id": rid, "take_qty": 0}], {"type": "sales_order", "id": "so_lain"}, pid),
         "potong untuk pesanan toko lain": rol.reserve_specific_rolls([{"roll_id": rid, "take_qty": 20}], {"type": "sales_order", "id": "so_lain"}, pid),
         "makloon menurut jumlah": sb.move_rolls_by_qty(pid, w, KSC, 50, "available", "subcon", {"type": "makloon", "id": "mko_x"}),
         "produksi": prod._consume_material(pid, w, KSC, 50, "wo_x", "op_x"),
         "produksi pilih roll": prod._pilihan_cukup(wo, {"material_product_id": pid, "unit": "meter"}, {"qty": 50, "roll_ids": [rid]}),
         "contoh pesanan toko lain": ss._resolve_roll(pid, "SKU", 2, "meter", rid, "", KSC, "so_lain"),
-                "perbaikan": ro.create({"kind": "perbaikan", "roll_ids": [rid]}, UJI, KSC),
+        "perbaikan": ro.create({"kind": "perbaikan", "roll_ids": [rid]}, UJI, KSC),
     }.items():
         assert await galat(kerja), nama
         assert {k: v for k, v in (await satu(db, rid)).items() if k != "updated_at"} == {k: v for k, v in semula.items() if k != "updated_at"}, nama
-    for ke in ("reserved", "subcon", "wip", "hold", "returned_supplier"):
+    for ke in ("reserved", "subcon", "wip", "hold", "returned_supplier", "consumed"):
         assert await rs.transition(rid, ke, from_="available", reason="uji", ref={"type": "x", "id": "x"}) == 0, f"mesin status menolak ke {ke}"
 
 
@@ -535,3 +534,243 @@ def test_penilaian_dua_pemegang():
     assert nilai(length_reservations=dua) == [], "dua pesanan berbagi satu roll memang boleh selama cukup"
     assert nilai(length_reservations=dua, length_remaining=40) == ["lebih dari isinya"]
     assert nilai(status="wip", bucket_ref={"type": "wip", "id": "w1"}) == ["cara lama"] and nilai(status="consumed", reserved_ref=so, repair_open="x") == []
+
+
+# ── tinjauan: tahanan QC dicatat per SPK, keputusan orang dihormati ─────────────────────────────────────────────────
+def _spk_qc(r: dict) -> list:
+    return [x.get("spk") for x in rh.per_spk(rh.aktif(r).get(rh.QC))]
+
+
+async def _isi(db, i: str, putus: str) -> dict:
+    """Menyimpan hasil satu baris, lewat pintu yang sama dengan `inspect_line` sesudah hasilnya tertulis."""
+    from services import inspection_service as ins
+    lama = (await db.inspections.find_one({"id": i}, {"_id": 0}))["lines"][0]
+    await db.inspections.update_one({"id": i}, {"$set": {"lines.0.decision": putus}})
+    return await ins._tahan_saat_disimpan(await db.inspections.find_one({"id": i}, {"_id": 0}), "l1", UJI, lama)
+
+
+@pytest.mark.parametrize("pesanan", ["", "so_qc"])
+async def test_tahanan_qc_dicatat_per_spk(db, d, pesanan):
+    from services import roll_ditolak_pesanan as rdt
+    pid = await barang(db, d, "Kain Dua SPK", rol=(50,))
+    r, = await rolls(db, pid)
+    a, b = await _spk4(db, r["id"]), await _spk4(db, r["id"])
+    na, nb = [(await db.inspections.find_one({"id": i}))["number"] for i in (a, b)]
+    if pesanan:                                   # SPK QC pesanan memakai pintu yang sama
+        await rdt.tahan_gagal_qc(r["id"], "Bolong", UJI, na, pesanan=pesanan)
+        await db.inspections.update_one({"id": a}, {"$set": {"kind": "sales_order", "lines.0.hold": True}})
+    else:
+        await _isi(db, a, "tolak")
+    await _isi(db, b, "tolak")
+    assert _spk_qc(await satu(db, r["id"])) == [nb, na] and na in (await satu(db, r["id"]))["hold"]["reason"]
+    out = await _isi(db, b, "terima")
+    r = await satu(db, r["id"])
+    assert (r["status"], _spk_qc(r), out["lines"][0]["hold"]) == ("blocked", [na], False) and na in out["warnings"][0]
+    assert (await db.inspections.find_one({"id": a}))["lines"][0]["hold"] is True
+    await rh.lepas(r["id"], [rh.QC], ALASAN, UJI, nb)                       # SPK yang tidak menahan apa pun tidak melepas apa pun
+    assert (await satu(db, r["id"]))["status"] == "blocked"
+    await rh.lepas(r["id"], [rh.QC], ALASAN, UJI, na)
+    assert (await satu(db, r["id"]))["status"] == "available"
+    assert (await db.inspections.find_one({"id": a}))["lines"][0]["hold_release_reason"] == ALASAN
+
+
+async def test_tahanan_qc_lama_dikenali_dari_alasannya(db, d):
+    pid = await barang(db, d, "Kain QC Lama", rol=(50,))
+    r, = await rolls(db, pid)
+    await atur(db, r["id"], status="blocked", hold={"held": True, "reason": "QC 4-point GAGAL — SPK KSC/INS-0001: Bolong", "prev_status": "available"})
+    assert rh.tahanan_spk(await satu(db, r["id"]), "KSC/INS-0001") and not rh.tahanan_spk(await satu(db, r["id"]), "KSC/INS-000")
+    await rh.pasang(r["id"], rh.QC, "QC 4-point GAGAL — SPK B: Bolong", UJI, "B")
+    await rh.lepas(r["id"], [rh.QC], ALASAN, UJI, "B")
+    assert (await satu(db, r["id"]))["status"] == "blocked"
+    await rh.lepas(r["id"], [rh.QC], ALASAN, UJI, "KSC/INS-0001")
+    assert (await satu(db, r["id"]))["status"] == "available"
+
+
+@pytest.mark.parametrize("tercatat", [True, False])
+async def test_roll_yang_dilepas_orang_tidak_ditahan_lagi_saat_spk_ditutup(db, d, tercatat):
+    """`tercatat=False` = server mati sesudah rollnya lepas, sebelum baris SPK-nya ikut tertulis lepas."""
+    from services import inspection_service as ins
+    pid = await barang(db, d, "Kain Dilepas Orang", rol=(50,))
+    r, = await rolls(db, pid)
+    i = await _spk4(db, r["id"])
+    await _isi(db, i, "tolak")
+    await rh.release_roll(await satu(db, r["id"]), ALASAN, UJI)
+    if not tercatat:
+        await db.inspections.update_one({"id": i}, {"$set": {"lines.0.hold": True}, "$unset": {"lines.0.hold_released_at": "", "lines.0.hold_released_by": ""}})
+    await _isi(db, i, "tolak")                                            # disimpan ulang dengan hasil yang sama
+    assert (await satu(db, r["id"]))["status"] == "available"
+    await db.inspections.update_one({"id": i}, {"$set": {"status": "done"}})
+    await ins._close_qc_4point(await ins._load(i), "tolak", {"id": "u2", "name": "Budi"})
+    await db.inspections.update_one({"id": i}, {"$set": {"status": "in_progress"}})
+    ln = (await ins._load(i))["lines"][0]
+    assert (await satu(db, r["id"]))["status"] == "available" and ln["hold"] is False
+    assert (ln["hold_released_by"], ln["hold_release_reason"]) == ("Lestari", ALASAN) and "Lestari" in ln["qc4_result"]
+    await _isi(db, i, "terima")
+    await _isi(db, i, "tolak")                                            # hasilnya berganti lagi: keputusan baru, ditahan
+    assert (await satu(db, r["id"]))["status"] == "blocked"
+
+
+# ── tinjauan: turunkan ke BS, retur beli, kalimat, pindah gudang ────────────────────────────────────────────────
+async def _roll_bs(db, d) -> tuple:
+    pid = await barang(db, d, "Kain Jadi Karung", rol=(50,))
+    r, = await rolls(db, pid)
+    return await atur(db, r["id"], unit_cost=4000, base_unit_cost=4000), {"type": "customer", "id": "cus_bs", "name": "Toko Lain"}
+
+
+async def _jadi_karung(db, rid: str, kunci: str = ""):
+    from services import bs_karung, bs_regrade
+    jenis = (await bs_karung.pastikan_jenis_bawaan())["id"]
+    admin = await db.users.find_one({"role": "admin"}, {"_id": 0})
+    return await bs_regrade.turunkan_ke_bs(roll_ids=[rid], hasil="karung", karung=[{"berat_kg": 20, "product_id": jenis}], alasan="Sobek di tengah", actor=admin, kunci=kunci or uid("k"))
+
+
+async def test_disisihkan_selagi_diturunkan_ke_karung(db, d, monkeypatch):
+    """Yang kalah cepat ditolak sebelum nilainya berubah; yang menang memegang rollnya."""
+    from services import bs_nilai
+    r, toko = await _roll_bs(db, d)
+    asli = bs_nilai.periksa_jurnal
+
+    async def sela(*a, **k):
+        await pg.sisihkan(await satu(db, r["id"]), toko)
+        return await asli(*a, **k)
+    monkeypatch.setattr(bs_nilai, "periksa_jurnal", sela)
+    assert "Toko Lain" in await galat(_jadi_karung(db, r["id"]))
+    kini = await satu(db, r["id"])
+    assert (kini["status"], kini["unit_cost"], kini["earmarked_for"]["id"], kini.get("bs_nilai")) == ("available", 4000, "cus_bs", None)
+    assert not await db.bs_penurunan_nilai.count_documents({"roll_id": r["id"]}) and not await db.inventory_movements.count_documents({"roll_id": r["id"], "movement_type": "bs_jadi_kiloan"})
+    monkeypatch.undo()
+    r, toko = await _roll_bs(db, d)
+    turun = bs_nilai.turunkan_nilai
+
+    async def sela2(*a, **k):
+        assert "diturunkan ke BS" in await galat(pg.sisihkan(await satu(db, r["id"]), toko))
+        return await turun(*a, **k)
+    monkeypatch.setattr(bs_nilai, "turunkan_nilai", sela2)
+    out = await _jadi_karung(db, r["id"])
+    assert (out["rolls"][0]["status"], out["rolls"][0].get("bucket_ref"), len(out["karung"])) == ("consumed", None, 1)
+
+
+async def test_turun_bs_yang_terhenti_kembali_tersedia(db, d, monkeypatch):
+    from services import bs_nilai, bs_regrade
+    r, _ = await _roll_bs(db, d)
+
+    async def mati(*a, **k):
+        raise SystemExit
+    monkeypatch.setattr(bs_nilai, "turunkan_nilai", mati)
+    kunci = uid("k")
+    with pytest.raises(SystemExit):
+        await _jadi_karung(db, r["id"], kunci)
+    assert (await satu(db, r["id"]))["status"] == "hold" and "sedang diturunkan ke BS" in await galat(_jadi_karung(db, r["id"]))
+    monkeypatch.undo()
+    assert await bs_regrade.sapu("2000-01-01") == 0 and await bs_regrade.sapu("2999-01-01") == 1
+    kini = await satu(db, r["id"])
+    assert (kini["status"], kini["bucket_ref"], kini["unit_cost"]) == ("available", None, 4000)
+    assert (await _jadi_karung(db, r["id"], kunci))["rolls"][0]["status"] == "consumed"
+
+
+@pytest.mark.parametrize("minta,jadi", [(50.0, 47.0), (20.0, 20.0)])
+async def test_retur_beli_mengikuti_panjang_yang_ditahan(db, d, monkeypatch, minta, jadi):
+    """Dipotong contoh 3 m sesudah dibaca, sebelum ditahan: 50 − 3 = 47 m × 4.000 = 188.000."""
+    from schemas_purchasing import PurchaseReturnCreate, PurchaseReturnItem
+    from services import nilai_retur_beli, purchase_return_service as prs
+    pid = await barang(db, d, "Kain Klaim Contoh", rol=(50,))
+    r, = await rolls(db, pid)
+    await db.suppliers.insert_one({"id": (sup := uid("sup")), "name": "Pemasok Uji", "status": "active", "entity_id": KSC})
+    asli = nilai_retur_beli.hargai
+
+    async def sela(*a, **k):
+        await db.inventory_rolls.update_one({"id": r["id"], "length_remaining": 50}, {"$set": {"length_remaining": 47.0}})
+        return await asli(*a, **k)
+    monkeypatch.setattr(nilai_retur_beli, "hargai", sela)
+    ret = await prs.create_purchase_return(PurchaseReturnCreate(
+        supplier_id=sup, warehouse_id=d["wid"], entity_id=KSC, submit_now=True, supplier_flow=True, reason="cacat", notes="", created_by="uji", bypass_import_policy=True,
+        items=[PurchaseReturnItem(product_id=pid, quantity=minta, unit="meter", price=4000, reason="cacat", condition="damaged", roll_ids=[r["id"]])]), created_by="uji")
+    it = ret["items"][0]
+    assert (it["quantity"], it["subtotal"], ret["total_amount"], it["roll_qtys"]) == (jadi, jadi * 4000, jadi * 4000, {r["id"]: 47.0})
+    assert "50 menjadi 47" in ret["panjang_disesuaikan"][0] and (await satu(db, r["id"]))["status"] == "quarantine"
+
+
+async def test_kalimat_penolakan_menyebut_pemegangnya(db, d):
+    from services import bs_penghapusan as bh, sample_sale_service as ss
+    pid = await barang(db, d, "Kain Bengkel", rol=(50,))
+    r, = await rolls(db, pid)
+    await atur(db, r["id"], grade="BS", status="wip", repair_open="rpr_9", bucket_ref={"type": "repair", "id": "rpr_9", "number": "RPR-00099"})
+    admin = await db.users.find_one({"role": "admin"}, {"_id": 0})
+    for kerja in (bh.ajukan(entity_id=KSC, roll_ids=[r["id"]], alasan="Lapuk semua", actor=admin, kunci=uid("k")), ss._resolve_roll(pid, "SKU", 2, "meter", r["id"], "", KSC, "so_x")):
+        assert "RPR-00099" in await galat(kerja)
+    await atur(db, r["id"], status="quarantine", repair_open="", bucket_ref=None, supplier_return_ref={"id": "pret_9", "no": "KSC/PRET-0009"})
+    assert "KSC/PRET-0009" in await galat(ss._resolve_roll(pid, "SKU", 2, "meter", r["id"], "", KSC, "so_x"))
+
+
+async def test_roll_sisihan_boleh_pindah_gudang(klien, db, d):
+    """Pemilik ingin aturan longgar dulu: gudangnya berganti, sisihannya tetap milik toko itu selama dan sesudah perjalanan."""
+    from services import roll_service as rol
+    pid, rid = await _sisihan(db, d, rol=(50, 50))
+    bebas = next(r["id"] for r in await rolls(db, pid) if r["id"] != rid)
+    ambil, = await rol.reserve_rolls_for_wh_transfer(pid, d["wid"], KSC, 50, "wt_1")
+    assert ambil["id"] == bebas, "tanpa memilih roll, yang tidak disisihkan diambil dulu"
+    await rol.reserve_rolls_for_wh_transfer(pid, d["wid"], KSC, 50, "wt_2", roll_ids=[rid])
+    pemilik = {"type": "customer", "id": d["toko"][KSC]["id"], "name": "Toko Sinar", "note": ""}
+    for langkah, st in ((rol.dispatch_wh_transfer_rolls("wt_2"), "in_transit_transfer"), (rol.receive_wh_transfer_rolls("wt_2", "wh_tujuan"), "available")):
+        assert (await satu(db, rid))["earmarked_for"] == pemilik
+        await langkah
+        assert ((await satu(db, rid))["status"], (await satu(db, rid))["earmarked_for"]) == (st, pemilik)
+    assert "Toko Sinar" in await galat(rol.reserve_specific_rolls([{"roll_id": rid, "take_qty": 0}], {"type": "sales_order", "id": "so_lain"}, pid))
+    await rol.release_wh_transfer_rolls("wt_1")
+
+
+async def test_daftar_ditahan_sama_dengan_saldonya(klien, db, d):
+    from services import stock_bucket_service as sb
+    pid = await barang(db, d, "Kain Daftar Ditahan", rol=(50, 30, 20, 10))
+    a, b, c, bebas = await rolls(db, pid)
+    await rh.hold_roll(a, "Basah kena hujan", UJI)
+    await atur(db, b["id"], status="hold", bs_hapus_id="hbs_1")
+    await db.bs_penghapusan.insert_one({"id": "hbs_1", "number": "KSC/HBS-0077", "entity_id": KSC, "status": "menunggu", "items": []})
+    await atur(db, c["id"], active_movement={"id": "mv_1", "type": "relokasi"})
+    daftar = {x["roll_nos"][0]: x for x in await sb.list_rolls_in_bucket({"product_id": pid}, "hold")}
+    saldo = await db.inventory_balances.find_one({"product_id": pid})
+    assert sum(x["quantity"] for x in daftar.values()) == saldo["hold_qty"] + saldo["blocked_qty"] == 100 and bebas["roll_no"] not in daftar
+    assert "Basah kena hujan" in daftar[a["roll_no"]]["reason"] and "KSC/HBS-0077" in daftar[b["roll_no"]]["reason"] and "perpindahan" in daftar[c["roll_no"]]["reason"]
+    r = await klien.get("/api/stock/holds", headers=d["adm"])
+    assert {x["ref_id"] for x in r.json()} >= {a["id"], b["id"], c["id"]}
+
+
+async def test_setujui_hapus_roll_sisihan_menyebut_tokonya_dulu(klien, db, d):
+    """RL-16484 di data contoh: diajukan hapus sebelum aturan ini, padahal disisihkan."""
+    from services import bs_penghapusan as bh
+    pid, rid = await _sisihan(db, d, rol=(10,))
+    r = await atur(db, rid, grade="BS", unit_cost=0, base_unit_cost=None)
+    x = {"id": uid("hbs"), "number": uid("HBS"), "entity_id": KSC, "status": "menunggu", "alasan": "Lapuk semua", "total_nilai": 0, "diajukan_oleh": {"id": "u_x", "name": "Gudang"},
+         "items": [{"roll_id": rid, "roll_no": r["roll_no"], "product_id": pid, "qty": 10, "unit": "meter", "nilai": 0, "unit_cost": 0, "base_unit_cost": None, "status_sebelum": "available"}]}
+    await db.bs_penghapusan.insert_one(dict(x))
+    await atur(db, rid, status="hold", bs_hapus_id=x["id"])
+    lihat = (await klien.get(f"/api/bs/penghapusan/{x['id']}", headers=d["adm"])).json()
+    assert lihat["items"][0]["disisihkan_untuk"] == "Toko Sinar"
+    j = await klien.post(f"/api/bs/penghapusan/{x['id']}/putuskan", headers=d["adm"], json={"setuju": True})
+    assert j.status_code == 409 and j.json()["detail"]["code"] == "ROLL_DISISIHKAN" and "Toko Sinar" in j.json()["detail"]["message"]
+    assert (await satu(db, rid))["status"] == "hold"
+    j = await klien.post(f"/api/bs/penghapusan/{x['id']}/putuskan", headers=d["adm"], json={"setuju": True, "sisihan_dilihat": [rid]})
+    kini = await satu(db, rid)
+    assert j.status_code == 200 and (kini["status"], kini["earmarked_for"]) == ("consumed", None), j.text
+    assert await bh.disisihkan(await bh._ambil(x["id"])) == {}
+
+
+async def test_saldo_yang_tertinggal_dihitung_ulang_penyapu(db, d, monkeypatch):
+    """Menahan hanya satu tulisan, jadi tidak punya kunci yang bisa diteruskan: penyapu menghitung saldonya dari rollnya."""
+    from services import niat
+    pid = await barang(db, d, "Kain Saldo Tertinggal", rol=(50,))
+    r, = await rolls(db, pid)
+    await atur(db, r["id"], length_initial=50)      # saldo awalnya dihitung
+
+    async def mati(*a, **k):
+        raise SystemExit
+    monkeypatch.setattr(rs, "rebuild_segments", mati)
+    with pytest.raises(SystemExit):
+        await rh.hold_roll(r, "Basah kena hujan", UJI)
+    monkeypatch.undo()
+    s = await db.inventory_balances.find_one({"product_id": pid})
+    assert (s["available_qty"], s["blocked_qty"], (await satu(db, r["id"]))["status"]) == (50, 0, "blocked")
+    assert (await niat.sapu())["saldo_dihitung_ulang"] >= 1
+    s = await db.inventory_balances.find_one({"product_id": pid})
+    assert (s["available_qty"], s["blocked_qty"]) == (0, 50)
+    assert (await niat.sapu())["saldo_dihitung_ulang"] == 0

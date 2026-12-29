@@ -155,7 +155,7 @@ BEBAS: Dict[str, Any] = boleh_diambil()
 #: Tujuan yang berarti "stok bebas diambil orang": tahanannya diperiksa lagi di tulisan yang sama.
 DIAMBIL = ("reserved", "subcon")
 #: Tujuan yang memindahkan rollnya ke pemegang lain: sisihannya diperiksa lagi di tulisan yang sama (`sisihan=`).
-BERPINDAH_TANGAN = ("reserved", "subcon", "wip", "hold", "returned_supplier", "quarantine")
+BERPINDAH_TANGAN = ("reserved", "subcon", "wip", "hold", "returned_supplier", "quarantine", "consumed")
 HISTORY_MAX = 30
 ULANG_TAHANAN = 5
 SEGMENT_FIELDS = ("product_id", "warehouse_id", "owner_entity_id")

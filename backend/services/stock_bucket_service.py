@@ -556,6 +556,11 @@ async def bucket_board(scope: Dict[str, Any], product_id: Optional[str] = None) 
     return out
 
 
+#: PP-06 — kantong "Ditahan" di layar: ditahan dari kartu roll, QC, atau MD Quality (`blocked`), ditahan dokumen (`hold`), dan yang sedang berpindah rak.
+#: Sama dengan `hold_qty` + `blocked_qty` di saldo, jadi jumlah daftarnya sama dengan judulnya.
+DITAHAN: Dict[str, Any] = {"$or": [{"status": {"$in": ["hold", "blocked"]}}, {"status": "available", "active_movement.id": {"$gt": ""}}]}
+
+
 def _keterangan(roll: Dict[str, Any], isi: str) -> str:
     """Untuk daftar Ditahan dan Diproses: dokumen yang memegangnya, atau cara melepasnya bila masih memakai cara lama (PP-06)."""
     from services.roll_hold_service import cara_lama
@@ -566,15 +571,16 @@ def _keterangan(roll: Dict[str, Any], isi: str) -> str:
 
 
 async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[str, Any]]:
-    """Daftar roll aktif pada bucket tertentu (hold/wip) ter-scope owner."""
-    q = dict(scope or {})
-    q["status"] = status
+    """Daftar roll aktif pada bucket tertentu (hold/wip) ter-scope owner. "hold" = semua yang ditahan (`DITAHAN`)."""
+    from services import pemegang_roll
+    q = {"$and": [dict(scope or {}), DITAHAN if status == "hold" else {"status": status}]}
     rolls = await db.inventory_rolls.find(q, {"_id": 0}).sort("updated_at", -1).to_list(None)
+    sebab = await pemegang_roll.sebab_ditahan(rolls) if status == "hold" else {}
     warehouses, products, entities = await _enrich_maps(rolls)
     # Group per bucket_ref.id (1 hold/wip = banyak roll)
     grouped: Dict[str, Dict[str, Any]] = {}
     for r in rolls:
-        ref = r.get("bucket_ref") or {}
+        ref = (r.get("bucket_ref") or {}) if r.get("status") == status else {}      # sisa rujukan lama di roll yang ditahan dari kartunya
         rid = ref.get("id") or r["id"]
         p = products.get(r.get("product_id"), {})
         wh = warehouses.get(r.get("warehouse_id"), {})
@@ -586,7 +592,7 @@ async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[
             "owner_entity_id": r.get("owner_entity_id"),
             "owner_entity_name": ent.get("short_name") or ent.get("legal_name", r.get("owner_entity_id", "")),
             "unit": r.get("unit", "meter"), "quantity": 0.0, "roll_count": 0,
-            "reason": _keterangan(r, ref.get("reason") or ""), "note": _keterangan(r, ref.get("note") or ""),
+            "reason": _keterangan(r, ", ".join(x for x in (ref.get("reason") or "", sebab.get(r["id"], "")) if x)), "note": _keterangan(r, ref.get("note") or ""),
             "hold_type": ref.get("hold_type", "general"),
             "ref_type": ref.get("ref_type", ""), "ref_doc_id": ref.get("ref_id", ""),
             "expires_at": ref.get("expires_at", ""), "created_by": ref.get("created_by", ""),

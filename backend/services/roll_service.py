@@ -2299,21 +2299,21 @@ async def _ambil_untuk_transfer(roll: Dict[str, Any], butuh: float, ref: Dict[st
                                 why: str) -> Optional[Dict[str, Any]]:
     """Pegang satu roll untuk transfer: utuh, atau dibelah sebesar `butuh` / panjang yang boleh dipakai (G5-B: sisanya sudah
     dijanjikan ke pesanan). None = rollnya keburu berubah."""
-    ada = float(roll["length_remaining"])
+    ada, sisih = float(roll["length_remaining"]), (roll.get("earmarked_for") or {}).get("id")   # sisihan yang boleh ikut sudah disaring pemanggilnya
     asli = {k: v for k, v in roll.items() if k not in ("physical_length", "sisakan", "asal_dijanjikan")}
     asli["length_remaining"] = float(roll.get("physical_length", ada))
     if ada <= butuh + 0.01 and not roll.get("physical_length"):
         return await _rs.transition(
             roll["id"], "reserved", from_="available", reason=why, action="reserve",
             ref=ref, extra_filter={"length_reserved": NO_LENGTH_RESERVED, "active_movement": None},
-            extra_set={"reserved_ref": ref}, rebuild=False, return_doc=True)
+            extra_set={"reserved_ref": ref}, rebuild=False, return_doc=True, sisihan=[sisih])
     take = round(min(ada, butuh), 2)
     child = _split_roll_for_ref(asli, take, ref)
 
     async def tulis(r: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         child.update(harga_roll.foto(r))
         return await db.inventory_rolls.find_one_and_update(
-            {"id": r["id"], "status": "available", **_rs.BEBAS, "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
+            {"id": r["id"], "status": "available", **_rs.boleh_diambil(sisih), "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
              "length_remaining": r["length_remaining"], **harga_roll.syarat(r)},
             {"$set": {"length_remaining": round(r["length_remaining"] - take, 2),
                       "length_initial": round(float(r["length_initial"]) - take, 2), "updated_at": now_iso()},
@@ -2649,7 +2649,9 @@ async def reserve_rolls_for_wh_transfer(
 ) -> List[Dict[str, Any]]:
     """Reservasi roll milik `owner` di gudang SUMBER untuk transfer antar-gudang (FEFO, split).
     available→reserved, reserved_ref={type:'wh_transfer', id}. Raise 409 bila stok kurang. `punya` (PINDAH-1) = yang sudah ditahannya sebelum
-    server mati: dipakai dulu, hanya kurangnya yang ditahan lagi."""
+    server mati: dipakai dulu, hanya kurangnya yang ditahan lagi.
+    PP-06 — roll yang disisihkan boleh ikut pindah (pemilik dan sisihannya tetap sama, hanya gudangnya yang berganti); tanpa memilih roll, yang
+    tidak disisihkan diambil dulu."""
     from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan tidak ikut dipindah
     ref = {"type": "wh_transfer", "id": transfer_id}
     punya = [r for r in punya or [] if not roll_ids or r["id"] in roll_ids]
@@ -2662,7 +2664,7 @@ async def reserve_rolls_for_wh_transfer(
         # Operator memilih roll eksplisit (picker): pindahkan roll utuh, tanpa FEFO/split.
         # AX-04 — pilihan eksplisit divalidasi dimensi yang SAMA dengan jalur FEFO (termasuk owner)
         chosen = await db.inventory_rolls.find(
-            {"id": {"$in": list(roll_ids)}, "product_id": product_id, "status": "available", **_rs.BEBAS,
+            {"id": {"$in": list(roll_ids)}, "product_id": product_id, "status": "available", **_rs.TIDAK_DITAHAN,
              "length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
              "owner_entity_id": owner_entity_id, "length_remaining": {"$gt": 0}},
             {"_id": 0}).to_list(len(roll_ids))
@@ -2670,7 +2672,7 @@ async def reserve_rolls_for_wh_transfer(
             from services import pemegang_roll   # PP-06 — sebutkan pemegangnya bila roll PT ini
             lepas = await db.inventory_rolls.find({"id": {"$in": [r for r in roll_ids if r not in {x["id"] for x in chosen}]},
                                                    "owner_entity_id": owner_entity_id}, {"_id": 0}).to_list(None)
-            raise HTTPException(status_code=409, detail=await pemegang_roll.alasan(lepas) or "Sebagian roll yang dipilih tidak tersedia atau bukan milik badan usaha transfer. Muat ulang daftar roll.")
+            raise HTTPException(status_code=409, detail=await pemegang_roll.alasan(lepas, abaikan=("sisihan",)) or "Sebagian roll yang dipilih tidak tersedia atau bukan milik badan usaha transfer. Muat ulang daftar roll.")
         periksa = await hak_roll.tolak(dict.fromkeys(roll_ids, 0.0))
         wrong = [r["roll_no"] for r in chosen if r.get("warehouse_id") != source_warehouse_id]
         if wrong:
@@ -2681,7 +2683,7 @@ async def reserve_rolls_for_wh_transfer(
                 r["id"], "reserved", from_="available", reason="dipesan transfer antar-gudang", action="reserve",
                 ref=ref, extra_filter={"length_reserved": NO_LENGTH_RESERVED, "active_movement": None,
                                        "owner_entity_id": owner_entity_id, "warehouse_id": source_warehouse_id},
-                extra_set={"reserved_ref": ref}, rebuild=False)
+                extra_set={"reserved_ref": ref}, rebuild=False, sisihan=[(r.get("earmarked_for") or {}).get("id")])
             if not ok:
                 # lepas HANYA reservasi milik operasi ini (id yang barusan dipesan + ref sama)
                 if out:
@@ -2701,10 +2703,10 @@ async def reserve_rolls_for_wh_transfer(
         return out
     rolls = (await hak_roll.hitung([product_id], owner_entity_id)).terapkan(await db.inventory_rolls.find(
         {"product_id": product_id, "warehouse_id": source_warehouse_id,
-         "owner_entity_id": owner_entity_id, "status": "available", **_rs.BEBAS, "length_reserved": NO_LENGTH_RESERVED,
+         "owner_entity_id": owner_entity_id, "status": "available", **_rs.TIDAK_DITAHAN, "length_reserved": NO_LENGTH_RESERVED,
          "active_movement": None, "length_remaining": {"$gt": 0}}, {"_id": 0},
     ).to_list(10000))
-    rolls.sort(key=lambda r: (r.get("created_at", ""), -float(r.get("length_remaining", 0))))
+    rolls.sort(key=lambda r: (bool((r.get("earmarked_for") or {}).get("id")), r.get("created_at", ""), -float(r.get("length_remaining", 0))))
     total = sum(float(r["length_remaining"]) for r in [*rolls, *punya])
     if total + 0.01 < quantity:
         raise HTTPException(

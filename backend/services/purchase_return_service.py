@@ -238,7 +238,8 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
     doc.pop("_id", None)
     if doc.get("saga_lock"):
         await _ajukan_dan_lepas(doc)
-        doc.pop("saga_lock")
+        doc = await db.purchase_returns.find_one({"id": ret_id}, {"_id": 0}) or doc      # jumlahnya mengikuti panjang roll yang ditahan
+        doc.pop("saga_lock", None)
     return await _taut_asal(doc)
 
 
@@ -402,6 +403,8 @@ async def _tuntaskan_setuju(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
         return
     try:
         await _pegang.tahan(ret, n["actor"])
+        if beda := (await _pegang.ikuti_panjang(ret)).get("panjang_disesuaikan"):      # retur lama yang belum memegang rollnya sejak diajukan
+            raise ValueError(f"Panjang roll di retur ini sudah berubah: {', '.join(beda)}. Tolak retur ini, lalu buat lagi dengan panjang yang sekarang.")
     except ValueError as exc:      # yang sudah ditahan sejak diajukan tetap ditahan: returnya masih menunggu
         await _pegang.lepas(ret, n["actor"], f"persetujuan retur {ret.get('number', '')} tidak jadi",
                             [r for r in _pegang.roll_ids(ret) if r not in (n.get("sejak_diajukan") or [])])

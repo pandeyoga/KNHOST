@@ -212,7 +212,7 @@ async def _satu_kali(order_id: str, roll_id: str, actor: Dict[str, Any], ganti: 
         return None
     rencana = _rencana(order, roll, bagian)
     tugas = await _tugas(order_id, roll, rencana, ganti)
-    if tugas is None and not ganti and any(v.get("pesanan") == order_id for v in rh.aktif(roll).values()):
+    if tugas is None and not ganti and any(v.get("pesanan") == order_id for _, v in rh.semua(roll)):
         ganti = True      # GQ-1 — tidak lolos QC pesanan ini sendiri: gantinya tidak menunggu gudang menekan Ganti roll
         tugas = await _tugas(order_id, roll, rencana, ganti)
     if tugas is None:
@@ -556,7 +556,7 @@ def _angka(x: Any) -> str:
 
 def _sejak(roll: Dict[str, Any]) -> str:
     """Penanda satu masa tahanan: tahanan lain yang menyusul tidak membuat kabar kedua, tahanan baru sesudah lepas membuatnya."""
-    return min((str(v.get("at") or "") for v in rh.aktif(roll).values()), default="")
+    return min((str(v.get("at") or "") for _, v in rh.semua(roll)), default="")
 
 
 async def _kabar(ref: str, **kw: Any) -> None:
@@ -683,18 +683,24 @@ async def _sj_belum_jalan(order_id: str, roll_id: str) -> str:
     return (s.get("shipment_no") or "") if s and stage_of(s) in ("", "prepared", "loaded") else ""
 
 
-async def _kabari_penyisih(roll: Dict[str, Any]) -> None:
+async def kabari_sisihan_habis(roll: Dict[str, Any], sebab: str) -> None:
+    """PP-06 — roll sisihan keluar dari stok atas keputusan orang (mis. penghapusan BS): sales pemilik sisihannya tahu."""
+    await _kabari_penyisih(roll, (roll.get("roll_no") or roll["id"], sebab, ""), "habis", " Sisihkan roll lain bila barangnya masih dibutuhkan.")
+
+
+async def _kabari_penyisih(roll: Dict[str, Any], bahan: Optional[Tuple[str, str, str]] = None, masa: str = "", ekor: str = (
+        " Sisihannya tetap tercatat, tetapi rollnya belum bisa dipakai sampai tahanannya dilepas. Sisihkan roll lain bila barangnya mendesak.")) -> None:
     """Sales pemilik sisihan: pesanan atau pelanggan yang untuknya roll ini disisihkan."""
     from services.alert_ops_service import _sales_owner, _sales_pesanan
     ear = roll["earmarked_for"]
-    no, sebab, alasan = _bahan(roll)
+    no, sebab, alasan = bahan or _bahan(roll)
     if ear.get("type") == "order":
         order = await db.sales_orders.find_one({"id": ear.get("id")}, {"_id": 0}) or {}
         ids, dok = await _sales_pesanan(order) if order else [], {"doc_type": "sales_order", "doc_id": ear.get("id") or "", "link": "orders"}
     else:
         ids, dok = [x for x in [(await _sales_owner(ear.get("id") or "")).get("id")] if x], {"link": "customers"}
     for uid in ids:
-        await _kabar(f"sisihan_ditolak:{roll['id']}:{_sejak(roll)}#{uid}", title=f"Roll sisihan untuk {ear.get('name') or 'pelanggan'} {sebab}",
+        await _kabar(f"sisihan_ditolak:{roll['id']}:{masa or _sejak(roll)}#{uid}", title=f"Roll sisihan untuk {ear.get('name') or 'pelanggan'} {sebab}",
                      body=_titik(f"Roll {no} ({await _barang(roll)}) {sebab}" + (f": {alasan}" if alasan else ""))
-                     + " Sisihannya tetap tercatat, tetapi rollnya belum bisa dipakai sampai tahanannya dilepas. Sisihkan roll lain bila barangnya mendesak.",
+                     + ekor,
                      entity_id=roll.get("owner_entity_id"), recipient_role="", recipient_user=uid, **dok)

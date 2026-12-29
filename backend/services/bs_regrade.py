@@ -51,6 +51,7 @@ DIPESAN = ("reserved", "committed", "picked", "packed", "in_transit_transfer")
 SUMBER_GRADE = "regrade_bs"
 KAIT_GRADE_LEWAT = ("quarantine_release", SUMBER_GRADE)
 MUTASI = "bs_jadi_kiloan"
+PEGANG = "turun_bs"      # `bucket_ref.type` roll yang sedang diturunkan menjadi karung
 REF_TYPE = "bs_regrade"
 PESAN = {
     "ROLL_DIPESAN": "Roll {nomor} sedang dipesan atau dipindah — lepas dulu sebelum diproses.",
@@ -111,10 +112,12 @@ def _sudah_oleh(roll: Dict[str, Any], hasil: str, kunci: str) -> bool:
         (h or {}).get("bs_regrade_kunci") == kunci for h in roll.get("grade_history") or [])
 
 
-def _tolak(roll: Dict[str, Any], hasil: str) -> str:
+def _tolak(roll: Dict[str, Any], hasil: str, kunci: str = "") -> str:
     """Kode galat PERIKSA satu roll ("" = lolos)."""
     if roll.get("bs_hapus_id") or (roll.get("bs_po") or {}).get("keputusan") == "klaim":
         return "BARANG_BERUBAH"
+    if (roll.get("bucket_ref") or {}).get("type") == PEGANG and roll["bucket_ref"].get("id") != kunci:
+        return "BARANG_BERUBAH"      # sedang diturunkan permintaan lain
     from services import pemegang_roll
     if any(c["jenis"] in (*pemegang_roll.MENENTUKAN, "sisihan", "ember") for c in pemegang_roll.catatan(roll)):   # PP-06 — retur, perbaikan, sisihan, …
         return "ROLL_DIPEGANG"
@@ -167,14 +170,10 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
     # ── PERIKSA (tanpa tulisan) ──
     selesai = {r for r in ids if _sudah_oleh(rolls[r], hasil, kunci)}
     for rid in ids:
-        kode = "" if rid in selesai else _tolak(rolls[rid], hasil)
-        if kode == "ROLL_DIPEGANG":
-            from services import pemegang_roll
-            await pemegang_roll.tolak([rolls[rid]], abaikan=("tahanan",))
+        kode = "" if rid in selesai else _tolak(rolls[rid], hasil, kunci)
         if kode:
-            from services import pemegang_roll   # PP-06 — "ROLL_DIPESAN" menyebut pesanan atau pindahannya
-            sebab = pemegang_roll.alasan([rolls[rid]], abaikan=("tahanan",)) if kode == "ROLL_DIPESAN" else None
-            raise _galat(409, kode, _nomor(rolls[rid]), pesan=(await sebab) if sebab else "")
+            from services import pemegang_roll   # PP-06 — kalimatnya menyebut dokumen yang memegangnya
+            raise _galat(409, kode, _nomor(rolls[rid]), pesan="" if kode == "SUDAH_BS" else await pemegang_roll.alasan([rolls[rid]], abaikan=("tahanan",)))
     from services import registration_freeze as rfz   # PP-06 — gudang yang sedang didaftarkan beku untuk semua perubahan rollnya
     await rfz.assert_rolls_movable([rolls[r] for r in ids if r not in selesai], "menurunkan ke BS")
     if hasil == "roll":   # KODE Task 7 (P-13) — roll berkode-grade pindah ke varian `…-BS`: varian nonaktif → 409 di sini
@@ -201,12 +200,19 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
         penurunan = await bs_nilai.turunkan_nilai(ids, sumber=sumber, ref=ref, actor=actor, alasan=alasan,
                                                   hari_ini=tanggal)
         return {"rolls": await _segar(ids), "karung": [], "penurunan": penurunan}
-    sisa = [r for r in ids if r not in selesai]
-    if sisa:
-        await bs_nilai.turunkan_nilai(sisa, sumber=sumber, ref=ref, actor=actor, alasan=alasan, pct=pct,
-                                      hari_ini=tanggal)
-    for rid in sisa:
-        await _konsumsi(rolls[rid], kunci, alasan, (actor or {}).get("name") or "Sistem")
+    sisa, nama = [r for r in ids if r not in selesai], (actor or {}).get("name") or "Sistem"
+    pegang = {}
+    try:
+        for rid in sisa:
+            pegang[rid] = await _pegang(rolls[rid], kunci, alasan, nama)
+        if sisa:
+            await bs_nilai.turunkan_nilai(sisa, sumber=sumber, ref=ref, actor=actor, alasan=alasan, pct=pct,
+                                          hari_ini=tanggal)
+        for rid in sisa:
+            await _konsumsi(pegang[rid], kunci, alasan, nama)
+    except Exception:
+        await lepas_pegangan({"id": {"$in": sisa}, "bucket_ref.id": kunci}, "Turun ke BS tidak jadi", nama)
+        raise
     await hak_roll.sesudah_fakta([rolls[r] for r in sisa if rolls[r].get("status") == "available"])
     # GRG-BSK-FIX (review akhir, M1) — roll yang jadi karung tidak boleh meninggalkan tag RFID aktif (label ikut ke
     # karung → gerbang OUT membaca "roll habis bertag hidup" = merah). Pola penghapusan BS (`retire_roll_tag`); untuk SEMUA
@@ -232,6 +238,43 @@ async def _segar(ids: List[str]) -> List[Dict[str, Any]]:
     return [rows[r] for r in ids if r in rows]
 
 
+async def _pegang(roll: Dict[str, Any], kunci: str, alasan: str, nama: str) -> Dict[str, Any]:
+    """PP-06 — roll bebas dipegang permintaan ini dulu, baru nilainya diturunkan dan rollnya dihabiskan: yang kalah cepat dari penyisihan, pesanan,
+    atau pemakai lain ditolak sebelum satu rupiah pun berubah. → roll seperti sekarang."""
+    from services import pemegang_roll, roll_state
+    if roll.get("status") != "available":      # yang tidak tersedia tidak bisa diambil siapa pun; pemegangnya sudah diperiksa
+        return roll
+    if won := await roll_state.transition(
+            roll["id"], "hold", from_="available", reason=f"Turun ke BS, jadi kiloan — {alasan}", actor=nama, action="bs_regrade_pegang",
+            ref={"type": REF_TYPE, "id": kunci}, extra_filter={"length_remaining": roll.get("length_remaining"), **roll_state.TANPA_PEMEGANG},
+            extra_set={"bucket_ref": {"type": PEGANG, "id": kunci}}, return_doc=True, projection={"_id": 0}):
+        return won
+    kini = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}) or roll
+    if kini.get("status") == "hold" and (kini.get("bucket_ref") or {}).get("id") == kunci:   # kiriman yang sama, ditekan dua kali
+        return kini
+    raise _galat(409, "BARANG_BERUBAH", _nomor(roll), pesan=await pemegang_roll.alasan([kini], abaikan=("tahanan",)))
+
+
+async def lepas_pegangan(saring: Dict[str, Any], sebab: str, nama: str = "Sistem") -> int:
+    """Roll yang dipegang `_pegang` tetapi tidak jadi menjadi karung kembali tersedia."""
+    from services import roll_state
+    rolls = await db.inventory_rolls.find({**saring, "status": "hold", "bucket_ref.type": PEGANG}, {"_id": 0}).to_list(None)
+    n = 0
+    for r in rolls:
+        n += await roll_state.transition(r["id"], "available", from_="hold", reason=sebab, actor=nama, action="bs_regrade_dilepas",
+                                         ref={"type": REF_TYPE, "id": r["bucket_ref"].get("id") or ""},
+                                         extra_filter={"bucket_ref.id": r["bucket_ref"].get("id")}, extra_set={"bucket_ref": None})
+    if rolls:
+        await hak_roll.sesudah_fakta(rolls)
+    return n
+
+
+async def sapu(basi: str) -> int:
+    """Penyapu berkala (`niat.sapu`): server mati selagi rollnya diturunkan. Isian karungnya tidak tersimpan, jadi rollnya kembali tersedia dan
+    pekerjaannya diulang orangnya. → jumlah roll yang kembali."""
+    return await lepas_pegangan({"updated_at": {"$lt": basi}}, "Turun ke BS terhenti di tengah jalan, rollnya kembali tersedia")
+
+
 async def _konsumsi(roll: Dict[str, Any], kunci: str, alasan: str, nama: str) -> None:
     """Roll (seluruh sisanya) → `consumed` + mutasi `bs_jadi_kiloan`. Mutasi ber-id tetap ditulis lebih dulu
     (`$setOnInsert`), lalu status lewat `roll_state.transition` ber-CAS sisa; kalah CAS dari perubahan lain → mutasi
@@ -249,8 +292,8 @@ async def _konsumsi(roll: Dict[str, Any], kunci: str, alasan: str, nama: str) ->
         roll["id"], "consumed", from_=roll["status"], reason=f"Turun ke BS, jadi kiloan — {alasan}", actor=nama,
         action=MUTASI, ref={"type": REF_TYPE, "id": kunci},
         # GUDANG-1 — nilainya sudah diturunkan habis; harga yang baru diisi di selanya diturunkan dulu, bukan hilang bersama rollnya
-        extra_filter={"length_remaining": qty, "bs_jadi_karung": {"$exists": False}, "unit_cost": {"$in": [0, None]}},
-        extra_set={"length_remaining": 0, "bs_jadi_karung": kunci})
+        extra_filter={"length_remaining": qty, "bs_jadi_karung": {"$exists": False}, "unit_cost": {"$in": [0, None]}, **roll_state.TANPA_PEMEGANG},
+        extra_set={"length_remaining": 0, "bs_jadi_karung": kunci, "bucket_ref": None})
     if not ok:
         kini = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0, "bs_jadi_karung": 1}) or {}
         if kini.get("bs_jadi_karung") != kunci:   # bukan panggilan bersamaan berkunci sama → roll berubah di sela

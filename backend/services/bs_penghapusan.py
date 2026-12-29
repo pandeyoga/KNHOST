@@ -30,7 +30,7 @@ panel Posting Gagal. Akun hanya lewat pemetaan; modul ini tidak menulis kode aku
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
@@ -61,6 +61,7 @@ PESAN = {
     "PENGHAPUSAN_SUDAH_DIPUTUS": "Pengajuan ini sudah diputus oleh {nama}. Muat ulang daftar.",
     "PENGHAPUSAN_TIDAK_DITEMUKAN": "Pengajuan penghapusan tidak ditemukan.",
     "BARANG_WAJIB": "Pilih barang yang dihapus.",
+    "ROLL_DISISIHKAN": "{nomor} disisihkan untuk {nama}. Kabari dulu, lalu buka lagi pengajuan ini dan setujui. Kalau disetujui, sisihannya hilang.",
     "KUNCI_WAJIB": "Kunci kirim wajib diisi.",
     "KUNCI_BENTROK": "Permintaan ini sudah dipakai untuk barang lain — muat ulang layar lalu simpan lagi.",
 }
@@ -161,7 +162,8 @@ async def _tahan(doc: Dict[str, Any], nama: str, *, baru: bool) -> None:
         from services import doc_refs_service as _refs
         await _refs.safe_unlink_all("bs_penghapusan", doc["id"])   # INV-REF-04 — tautan balik sebelum niat dicabut
         await db[COLL].delete_one({"id": doc["id"], "status": "menunggu"})
-        raise galat(409, "BARANG_BERUBAH", it["roll_no"])
+        from services import pemegang_roll
+        raise galat(409, "BARANG_BERUBAH", it["roll_no"], pesan=await pemegang_roll.alasan([await db.inventory_rolls.find_one({"id": it["roll_id"]}, {"_id": 0}) or {"id": it["roll_id"]}]))
 
 
 async def _kirim_ulang(lama: Dict[str, Any], entity_id: str, ids: List[str], nama: str) -> Dict[str, Any]:
@@ -199,7 +201,7 @@ async def ajukan(*, entity_id: str, roll_ids: List[str], alasan: str, actor: Dic
     for rid in ids:
         kode = _tolak_ajukan(rolls[rid])
         # PP-06 — di bengkel, dipegang retur, disisihkan: ditolak dengan kalimat yang sama dengan layar lain
-        sebab = await pemegang_roll.alasan([rolls[rid]], abaikan=("tahanan", "hapus_bs", "klaim_bs", "qc_datang")) if kode in ("", "ROLL_DIPESAN") else ""
+        sebab = "" if kode == "BUKAN_BS" else await pemegang_roll.alasan([rolls[rid]], abaikan=() if kode else ("tahanan", "hapus_bs", "klaim_bs", "qc_datang"))
         if kode or sebab:
             raise galat(409, kode or "ROLL_DIPEGANG", _nomor(rolls[rid]), pesan=sebab)
     items = [_barang(rolls[rid]) for rid in ids]
@@ -245,8 +247,15 @@ async def _periksa_jurnal(doc: Dict[str, Any], nilai: float, tanggal: str) -> st
     return ""
 
 
+async def disisihkan(doc: Dict[str, Any]) -> Dict[str, str]:
+    """PP-06 — {id roll: untuk siapa} barang di pengajuan ini yang masih disisihkan untuk pelanggan atau pesanan."""
+    return {r["id"]: r["earmarked_for"].get("name") or "pelanggan" async for r in db.inventory_rolls.find(
+        {"id": {"$in": [it["roll_id"] for it in doc.get("items") or []]}, "bs_hapus_id": doc["id"], "status": "hold", "earmarked_for.id": {"$gt": ""}},
+        {"_id": 0, "id": 1, "earmarked_for": 1})}
+
+
 async def putuskan(doc_id: str, *, setuju: bool, alasan: str, actor: Dict[str, Any],
-                   hari_ini: Optional[str] = None) -> Dict[str, Any]:
+                   hari_ini: Optional[str] = None, sisihan_dilihat: Iterable[str] = ()) -> Dict[str, Any]:
     """Setujui / tolak pengajuan yang `menunggu` (lihat docstring modul). Sudah diputus → 409
     `PENGHAPUSAN_SUDAH_DIPUTUS` (pengajuan ditolak yang barangnya belum sempat dilepas — proses mati — dilepas dulu,
     idempoten). `hari_ini` None = `tanggal_buku()` (tanggal buku jurnal). → dokumen sesudah putusan."""
@@ -268,6 +277,9 @@ async def putuskan(doc_id: str, *, setuju: bool, alasan: str, actor: Dict[str, A
                                               dua_orang=dual_control.dua_orang_dari(doc.get("kontrol_potret")),
                                               tindakan=tindakan)
     if setuju:
+        for rid, untuk in (await disisihkan(doc)).items():      # penyetuju melihat dulu untuk siapa barangnya disisihkan
+            if rid not in set(sisihan_dilihat):
+                raise galat(409, "ROLL_DISISIHKAN", next(it["roll_no"] for it in doc["items"] if it["roll_id"] == rid), nama=untuk)
         return await _setujui(doc, alasan, actor, hari_ini)
     return await _tolak(doc, alasan, actor)
 
@@ -325,7 +337,8 @@ async def _hapus_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str) -> str
     perubahan lain sesudah PERIKSA: mutasi dicabut, barang dikembalikan / penandanya dibersihkan)."""
     did, rid = doc["id"], it["roll_id"]
     kini = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "status": 1, "bs_hapus_id": 1,
-                                                           "warehouse_id": 1, "lot": 1, "lot_id": 1}) or {}
+                                                           "warehouse_id": 1, "lot": 1, "lot_id": 1, "roll_no": 1, "product_id": 1,
+                                                           "owner_entity_id": 1, "earmarked_for": 1}) or {}
     if kini.get("status") == "consumed" and kini.get("bs_hapus_id") == did:
         return "dihapus"   # sudah dikonsumsi dokumen ini (proses sebelumnya mati sebelum mencatat hasilnya)
     mid = f"mov_{did}_{rid}"
@@ -342,8 +355,11 @@ async def _hapus_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str) -> str
         actor=nama, action=MUTASI, ref={"type": COLL, "id": did},
         extra_filter={"bs_hapus_id": did, "length_remaining": it["qty"], "unit_cost": it["unit_cost"],
                       "base_unit_cost": it["base_unit_cost"]},
-        extra_set={"length_remaining": 0})
+        extra_set={"length_remaining": 0, "earmarked_for": None})
     if ok:
+        if (kini.get("earmarked_for") or {}).get("id"):
+            from services.roll_ditolak_pesanan import kabari_sisihan_habis
+            await kabari_sisihan_habis({**kini, "id": rid}, f"dihapus dari stok ({doc['number']})")
         return "dihapus"
     kini = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0, "status": 1, "bs_hapus_id": 1}) or {}
     if kini.get("status") == "consumed" and kini.get("bs_hapus_id") == did:
