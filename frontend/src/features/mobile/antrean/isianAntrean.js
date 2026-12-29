@@ -6,7 +6,7 @@ import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { formatCurrency } from "../../../utils/formatters";
 import { perbaikiIsi } from "../../../utils/offlineQueue";
 import { INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "../../inspections/inspectionsApi";
-import { batalkanTerima, jawabLantai, KODE_LANTAI } from "../../../services/hitungLantai";
+import { aksiTerima, jawabLantai, KODE_LANTAI } from "../../../services/hitungLantai";
 import { KODE_ROLL_TADI } from "../../wms/grn/rollTadi";
 
 const KOLOM = [
@@ -56,7 +56,7 @@ export const jawabanLabel = (it) => (it.galat?.kode === KODE_ROLL_TADI && it.gal
 /** Selesai menerima yang terkirim belakangan dan servernya meminta hitungan roll di lantai: dijawab dari kartunya. */
 export const mintaLantai = (it) => KODE_LANTAI.includes(it.galat?.kode);
 export async function jawabLantaiAntrean(it) {
-  const isi = await jawabLantai({ code: it.galat.kode, message: it.galat.detail, options: it.galat.opsi }, batalkanTerima, it.data?.roll_di_lantai);
+  const isi = await jawabLantai({ code: it.galat.kode, message: it.galat.detail, options: it.galat.opsi }, aksiTerima, it.data?.roll_di_lantai);
   return isi && jawabLabel(it, isi);
 }
 export const jawabLabel = (it, isi) => perbaikiIsi(it.key, { data: { ...it.data, ...isi }, params: it.params, baris: it.baris });

@@ -726,7 +726,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   pernah memakai nomor lot lain di penerimaan yang sama. Mencatat roll bernomor urut, diukur atau dari label, memegang kunci pendek nomor itu dan membaca rollnya. Roll baru terhitung sesudah masuk ke
   tugasnya (`receiving_roll_service.roll_di_tugasnya`); yang tertinggal karena server mati dibuang sebelum hitungan ditutup. Label pemasok dianggap sama bila nomor dan lotnya sama. Label yang cocok
   dengan roll yang sudah diukur tanpa label, dan ukuran yang cocok dengan roll yang sudah dicatat dari labelnya, tidak dicatat sebelum orangnya menjawab (409 `ROLL_TADI`; kapan ditanya:
-  `goods_receipt_service._perlu_ditanya`). Kedatangan atau tugas terima yang rollnya dicatat dengan dua cara tidak bisa selesai dihitung sebelum jumlah roll di lantai sama dengan yang tercatat
+  `goods_receipt_service._perlu_ditanya`). Kedatangan atau tugas terima yang rollnya dicatat dengan dua cara, atau oleh lebih dari satu orang, tidak bisa selesai dihitung sebelum jumlah roll di lantai sama dengan yang tercatat
   (`services/hitung_lantai.periksa`). Yang dibandingkan hanya lot yang tertulis (`hitung_lantai.lot_tertulis`), bukan cadangan dari surat jalan. Hasil ukur mengganti ukuran label hanya lewat `receiving_roll_service.konfirmasi_ukuran`. Kode pemasok dikenali
   bersama warnanya (`dn_rules.desc_key`), dibandingkan utuh; yang ragu tidak pernah "exact" dan membawa `match.alasan` ke layar. Uji: `tests_mem/test_BM1_barang_masuk.py`,
   `scripts/uji_mati/terima.py sama`. Cek data (hanya membaca): `scripts/cek_data_2026_12_29_lot_pemasok.py`.

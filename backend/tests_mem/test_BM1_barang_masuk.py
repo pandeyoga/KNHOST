@@ -593,7 +593,7 @@ async def test_ukur_di_terima_per_po(db, klien, kepala_admin):
 
 async def test_ukuran_yang_belum_masuk_ke_tugas(db, klien, kepala_admin):
     """Server mati sesudah hasil ukurnya tercatat di roll, sebelum jumlah tugasnya ikut: yang datang berikutnya menyelesaikannya, tepat sekali."""
-    from services.receiving_roll_service import terapkan_ukur
+    from services.receiving_roll_service import konfirmasi_ukuran, terapkan_ukur
     po, (t,), sid, _ = await _po(db, ("Katun ukur putus", 100.0))
     g, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [])])
     satu = (await _ok(await _scan(klien, kepala_admin, url, uid("R"), 50, "L1")))["roll"]
@@ -605,6 +605,10 @@ async def test_ukuran_yang_belum_masuk_ke_tugas(db, klien, kepala_admin):
     await _ok(await klien.post(f"{url}/finish-count", headers=kepala_admin, json={"expected_version": g["version"]}))
     assert (await db.wms_tasks.find_one({"id": t}))["received_qty"] == 49.0
     await terapkan_ukur({**await db.inventory_rolls.find_one({"id": satu["id"]}, {"_id": 0}), "ukur_tertunda": tunda})
+    lagi = {**await db.inventory_rolls.find_one({"id": satu["id"]}, {"_id": 0}), "ukur_tertunda": {**tunda, "id": uid("ukr"), "selisih": -2.0}}      # diukur lagi selagi yang tadi belum masuk
+    await konfirmasi_ukuran(lagi, await db.wms_tasks.find_one({"id": t}, {"_id": 0}), AKTOR_UJI, panjang=48)
+    assert (await db.wms_tasks.find_one({"id": t}))["received_qty"] == 46.0
+    await db.wms_tasks.update_one({"id": t}, {"$inc": {"received_qty": 3.0}})
     assert (await db.wms_tasks.find_one({"id": t}))["received_qty"] == 49.0
 
 
@@ -723,11 +727,21 @@ async def test_dua_cara_lalu_ditanya_berapa_di_lantai(db, klien, kepala_admin, u
     r = await _selesai(klien, kepala_admin, db, url, roll_di_lantai=2)
     d = r.json()["detail"]
     assert r.status_code == 409 and d["code"] == "LANTAI_BEDA" and [(p["label"]["id"], p["ukur"]["id"]) for p in d["pasangan"]] == [(a["id"], b["id"])]      # c lotnya beda
-    assert [o["key"] for o in d["options"]] == [b["id"], a["id"], "hitung"]
+    assert [o["key"] for o in d["options"]] == [f"satukan:{a['id']}:{b['id']}", b["id"], a["id"], "hitung"] and d["options"][0]["label"] == "Satukan, pakai ukuran hasil ukur"
     assert (await db.goods_receipts.find_one({"id": url.rsplit("/", 1)[1]}))["status"] == "counting"
     await _batalkan(klien, kepala_admin, url, b["id"])
     g = await _ok(await _selesai(klien, kepala_admin, db, url, roll_di_lantai=2))
     assert g["status"] == "reconcile" and g["hitung_lantai"]["roll"] == 2 and g["hitung_lantai"]["oleh"] and c
+
+
+async def test_dua_orang_satu_cara_ditanya(db, klien, kepala_admin, akun, sesi):
+    kedua = await sesi(await akun("warehouse_admin"))
+    po, (t,), sid, _ = await _po(db, ("Katun dua pemindai", 100.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [])])
+    for siapa in (kepala_admin, kedua):
+        await _ok(await _scan(klien, siapa, url, uid("R"), 50, "L1"))
+    assert (await _selesai(klien, kepala_admin, db, url)).json()["detail"]["code"] == "HITUNG_LANTAI"
+    await _ok(await _selesai(klien, kepala_admin, db, url, roll_di_lantai=2))
 
 
 async def test_satu_cara_tidak_ditanya(db, klien, kepala_admin):
@@ -742,6 +756,78 @@ async def test_satu_cara_tidak_ditanya(db, klien, kepala_admin):
                 if cara == "tadi":
                     await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, roll_tadi=r["id"]))
         assert (await _ok(await _selesai(klien, kepala_admin, db, url)))["status"] == "reconcile", cara
+
+
+async def test_dua_orang_mengetik_roll_yang_sama(db, klien, kepala_admin, akun, sesi):
+    """Semuanya diketik, tetapi dua orang: nomor 1 dan nomor 2 bisa roll yang sama. Keduanya hasil ukur, jadi yang ditawarkan membatalkan salah satu."""
+    kedua = await sesi(await akun("warehouse_admin"))
+    po, (t,), sid, _ = await _po(db, ("Katun dua pengetik", 100.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [(50, "L1"), (50, "L1")])])
+    a = (await _ok(await _hitung(klien, kepala_admin, url, 1, length=50, expected_seq=1)))["roll"]
+    b = (await _ok(await _hitung(klien, kedua, url, 1, length=49.8, expected_seq=2)))["roll"]
+    r = await _selesai(klien, kepala_admin, db, url)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "HITUNG_LANTAI" and "lebih dari satu orang" in r.json()["detail"]["message"], r.text
+    d = (await _selesai(klien, kepala_admin, db, url, roll_di_lantai=1)).json()["detail"]
+    assert [o["key"] for o in d["options"]] == [b["id"], a["id"], "hitung"] and all(" oleh " in o["label"] for o in d["options"][:2])
+    await _batalkan(klien, kepala_admin, url, b["id"])
+    assert (await _ok(await _selesai(klien, kepala_admin, db, url, roll_di_lantai=1)))["hitung_lantai"]["roll"] == 1
+
+
+@pytest.mark.parametrize("kilo", [False, True])
+async def test_satukan_label_dan_ukuran(db, klien, kepala_admin, kilo):
+    """Satu roll tercatat dua, dari label dan dari ukuran yang jauh bedanya: jadi satu roll, nomor labelnya dan ukuran hasil ukurnya dipakai."""
+    no = uid("R")
+    if kilo:
+        po, t, sid = await _po_kilo(db, "Rajut satukan", 41.0)
+        url = await _mulai_kilo(klien, kepala_admin, po, t, sid, 41.0, 2)
+        a = (await _ok(await _scan(klien, kepala_admin, url, no, kg=20.5)))["roll"]
+        b = (await _ok(await _timbang(klien, kepala_admin, url, 18.0, grade="B")))["roll"]
+        ukuran, berat = 18.0, 18.0
+    else:
+        po, (t,), sid, _ = await _po(db, ("Katun satukan", 200.0))
+        _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 200.0, 3, "", [(80, "L1"), (58, "L1")])])
+        a = (await _ok(await klien.post(f"{url}/lines/1/scan-label", headers=kepala_admin, json={"raw": "", "manual": {
+            "supplier_roll_no": no, "declared_length": 60, "length_unit": "yard", "declared_weight_kg": 17.5, "lot": "L1"}})))["roll"]
+        b = (await _ok(await _hitung(klien, kepala_admin, url, 1, length=58, grade="B", expected_seq=2)))["roll"]
+        ukuran, berat = 58.0, 17.5      # berat yang tercetak di label tetap, karena tidak ditimbang
+    d = (await _selesai(klien, kepala_admin, db, url, roll_di_lantai=1)).json()["detail"]
+    pilih = d["options"][0]
+    assert pilih["satukan"] == {"label": a["id"], "ukur": b["id"], "baris": 1}
+    kirim = lambda: klien.post(f"{url}/lines/1/rolls", headers=kepala_admin, json={"roll_tadi": a["id"], "satukan_dari": b["id"]})      # noqa: E731
+    d = await _ok(await kirim())
+    r = await db.inventory_rolls.find_one({"id": a["id"]})
+    assert (r["length_remaining"], r["weight_kg"], r["grade"], r["supplier_roll_no"], r["disatukan_dari"]["roll_no"]) == (ukuran, berat, "B", no, b["roll_no"])
+    assert r["label_variance"]["length_actual"] == ukuran and (kilo or r["grn_expected_seq"] == 2)      # nomor di daftar yang dipilih saat mengukur ikut
+    assert not await db.inventory_rolls.find_one({"id": b["id"]}) and not await db.rfid_tags.find_one({"roll_id": b["id"], "status": "active"})
+    assert (await _keadaan(db, url, t))[::2] == (1, ukuran) and d["grn"]["lines"][0]["counted"]["rolls"] == 1
+    r = await kirim()
+    assert r.status_code == 409 and "Muat ulang" in r.text      # ditekan lagi
+    assert (await _ok(await _selesai(klien, kepala_admin, db, url, roll_di_lantai=1)))["hitung_lantai"]["roll"] == 1
+
+
+async def test_satukan_yang_terputus_di_tengah(db, klien, kepala_admin):
+    """Server mati sesudah ukurannya pindah, sebelum roll keduanya dibatalkan: masih tercatat dua, Selesai hitung menawarkannya lagi, dan ditekan lagi beres."""
+    from services import receiving_roll_service as RR
+    po, (t,), sid, _ = await _po(db, ("Katun satukan putus", 200.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 200.0, 3, "", [])])
+    a = (await _ok(await _scan(klien, kepala_admin, url, uid("R"), 60, "L1")))["roll"]
+    b = (await _ok(await _hitung(klien, kepala_admin, url, 1, length=58)))["roll"]
+    await RR.konfirmasi_ukuran(await db.inventory_rolls.find_one({"id": a["id"]}, {"_id": 0}), await db.wms_tasks.find_one({"id": t}, {"_id": 0}), AKTOR_UJI, panjang=58)
+    pilih = (await _selesai(klien, kepala_admin, db, url, roll_di_lantai=1)).json()["detail"]["options"][0]
+    assert pilih["satukan"]["ukur"] == b["id"]
+    await _ok(await klien.post(f"{url}/lines/1/rolls", headers=kepala_admin, json={"roll_tadi": a["id"], "satukan_dari": b["id"]}))
+    assert (await _keadaan(db, url, t))[::2] == (1, 58.0)
+
+
+async def test_satukan_hanya_pasangan_yang_sah(db, klien, kepala_admin):
+    po, (t,), sid, _ = await _po(db, ("Katun satukan sah", 300.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 300.0, 5, "", [])])
+    a, c = [(await _ok(await _scan(klien, kepala_admin, url, uid("R"), p, lt)))["roll"]["id"] for p, lt in ((60, "L1"), (70, "L2"))]
+    b, _ = [(await _ok(await _hitung(klien, kepala_admin, url, 1, length=p, lot="L1")))["roll"]["id"] for p in (50, 40)]
+    for tadi, dari in ((c, b), (b, a), (a, c), (a, a), (a, "roll_tidak_ada")):      # lotnya beda; terbalik; dua-duanya berlabel; roll yang sama; tidak ada
+        r = await klien.post(f"{url}/lines/1/rolls", headers=kepala_admin, json={"roll_tadi": tadi, "satukan_dari": dari})
+        assert r.status_code == 409, (tadi, dari, r.text)
+    assert (await _keadaan(db, url, t))[::2] == (4, 220.0)
 
 
 async def test_kiriman_kurang_tertangkap_di_lantai(db, klien, kepala_admin):
@@ -771,11 +857,39 @@ async def test_terima_per_po_ditanya_berapa_di_lantai(db, klien, kepala_admin):
     r = await selesai()
     assert r.status_code == 409 and r.json()["detail"]["code"] == "HITUNG_LANTAI", r.text
     d = (await selesai(roll_di_lantai=1)).json()["detail"]
-    assert d["code"] == "LANTAI_BEDA" and [o["key"] for o in d["options"]] == [b["id"], a["id"], "hitung"]
+    assert d["code"] == "LANTAI_BEDA" and [o["key"] for o in d["options"]] == [f"satukan:{a['id']}:{b['id']}", b["id"], a["id"], "hitung"]
     await _ok(await klien.delete(f"/api/inbound/rolls/{b['id']}/scan", headers=kepala_admin))
     await _ok(await kirim(supplier_roll_no=uid("PO/T"), declared_length=50, tanpa_label=True))      # roll kedua yang sungguhan
     await _ok(await selesai(roll_di_lantai=2))
     assert (await db.wms_tasks.find_one({"id": t}))["hitung_lantai"]["roll"] == 2 and await db.inventory_rolls.count_documents({"grn_task_id": t}) == 2
+
+
+async def test_satukan_di_terima_per_po(db, klien, kepala_admin):
+    _, (t,), _, _ = await _po(db, ("Katun satukan PO", 100.0))
+    kirim = lambda **m: klien.post(f"/api/inbound/tasks/{t}/scan-label", headers=kepala_admin, json={"raw": "", "manual": {"length_unit": "yard", "lot": "L1", **m}})      # noqa: E731
+    a = (await _ok(await kirim(supplier_roll_no=uid("R"), declared_length=50)))["roll"]
+    b = (await _ok(await kirim(supplier_roll_no=uid("PO/T"), declared_length=48.5, tanpa_label=True)))["roll"]
+    d = (await klien.post(f"/api/inbound/tasks/{t}/complete", headers=kepala_admin, json={"roll_di_lantai": 1})).json()["detail"]
+    assert d["options"][0]["satukan"]["label"] == a["id"] and d["options"][0]["satukan"]["ukur"] == b["id"]
+    d = await _ok(await klien.post(f"/api/inbound/rolls/{a['id']}/confirm-measure", headers=kepala_admin, json={"satukan_dari": b["id"]}))
+    r = await db.inventory_rolls.find_one({"id": a["id"]})
+    assert (r["length_remaining"], r["supplier_roll_no"], d["task"]["received_qty"], await db.inventory_rolls.count_documents({"grn_task_id": t})) == (48.5, a["supplier_roll_no"], 48.5, 1)
+
+
+async def test_pesan_untuk_aplikasi_versi_lama(db, klien, kepala_admin):
+    """Aplikasi HP yang belum diperbarui hanya menampilkan `message`: kalimatnya menyuruh memuat ulang. Yang baru memakai `tanya`, tanpa kalimat itu."""
+    po, (t,), sid, _ = await _po(db, ("Katun versi lama", 100.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 100.0, 2, "", [])])
+    await _ok(await _scan(klien, kepala_admin, url, uid("R"), 50, "L1"))
+    tolak = [await _hitung(klien, kepala_admin, url, 1, length=50)]
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=40))
+    tolak += [await _selesai(klien, kepala_admin, db, url), await _selesai(klien, kepala_admin, db, url, roll_di_lantai=1)]
+    for r, kode in zip(tolak, ("ROLL_TADI", "HITUNG_LANTAI", "LANTAI_BEDA")):
+        d = r.json()["detail"]
+        assert d["code"] == kode and d["message"].startswith(d["tanya"]) and "buka lagi" in d["message"] and "buka lagi" not in d["tanya"]
+    for alamat in (f"{url}/rolls/satukan:a:b", "/api/inbound/rolls/satukan:a:b/scan"):      # mengenal pertanyaannya, belum mengenal "Satukan"
+        r = await klien.delete(alamat, headers=kepala_admin)
+        assert r.status_code == 409 and "versi lama" in r.json()["detail"]
 
 
 @pytest.mark.parametrize("label_dulu", [True, False])

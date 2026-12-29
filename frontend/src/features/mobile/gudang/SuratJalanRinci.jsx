@@ -83,7 +83,7 @@ function Hitung({ grn, onUbah, onSegar }) {
   };
   const tambah = async () => {
     const isi = { length: parseDecimal(f.panjang) || 0, length_unit: sisa ? "" : satuan, weight_kg: parseDecimal(f.kg) || 0, lot: f.lot, grade: f.grade, expected_seq: urut };
-    const kirim = (roll) => niat.send({ roll }, (k) => grnApi.post(grn.id, `lines/${l.line_no}/rolls`, roll, k));
+    const kirim = (roll) => niat.send({ roll }, (k) => grnApi.catatRoll(grn.id, l.line_no, roll, k));
     const kalimat = (r) => (r?.roll?.ukur_dilekatkan ? { ...tercatat(r), teks: `Hasil ukur dipakai untuk ${r.roll.roll_no}` } : tercatat(r));
     if (await jalan(() => kirimSambilTanya(kirim, isi), kalimat)) { setF((x) => ({ ...x, panjang: "", kg: "" })); setUrut(null); }
   };

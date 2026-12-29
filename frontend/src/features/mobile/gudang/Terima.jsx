@@ -17,7 +17,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
-import { batalkanTerima, selesaiDihitung } from "../../../services/hitungLantai";
+import { aksiTerima, batalkanTerima, selesaiDihitung, ukurRollTerima } from "../../../services/hitungLantai";
 import { offlinePost } from "../../../utils/offlineQueue";
 import { printInboundRollLabels } from "../../../utils/rollLabels";
 import JendelaKendala from "../../manager/JendelaKendala";
@@ -102,7 +102,7 @@ export default function Terima({ task, user, buka, onTutup, onBerubah }) {
     if (!r) return;
     setF((x) => ({ ...KOSONG, lot: x.lot, grade: x.grade }));
     if (r.roll && f.grade !== (r.roll.grade || "A")) {
-      await axios.post(`${API}/inbound/rolls/${r.roll.id}/confirm-measure`, { ...(kg ? { actual_weight_kg: ukuran } : { actual_length: r.roll.length_initial }), grade: f.grade }).then(segarkan)
+      await ukurRollTerima(r.roll.id, { ...(kg ? { actual_weight_kg: ukuran } : { actual_length: r.roll.length_initial }), grade: f.grade }).then(segarkan)
         .catch((e) => setGalat(apiErrorText(e, "Grade belum tersimpan.")));
     }
   };
@@ -117,7 +117,7 @@ export default function Terima({ task, user, buka, onTutup, onBerubah }) {
   const selesai = async () => {
     setSibuk(true); setGalat("");
     try {
-      const r = await selesaiDihitung((isi) => offlinePost(`${API}/inbound/tasks/${task.id}/complete`, { rolls: [], ...isi }, { label: `Selesai terima ${task.product_name || ""}`.trim() }), batalkanTerima);
+      const r = await selesaiDihitung((isi) => offlinePost(`${API}/inbound/tasks/${task.id}/complete`, { rolls: [], ...isi }, { label: `Selesai terima ${task.product_name || ""}`.trim() }), aksiTerima);
       if (r.queued) { notifySuccess("Tersimpan di HP", "Diselesaikan begitu sinyal kembali."); onTutup(); return; }
       const dibuat = (r.data.created_rolls || []).map((x) => ({ ...x, warehouse_id: task.warehouse_id, product_id: task.product_id, product_name: task.product_name, length_remaining: x.length }));
       setHasil({ rolls: dibuat, karantina: r.data.status === "qc_pending" || dibuat.some((x) => x.status === "quarantine"), peringatan: r.data.placement_warnings || [] });
