@@ -193,6 +193,7 @@ async def _susun_pesanan(task: Dict[str, Any], order: Dict[str, Any], niat: Dict
         items, order.get("entity_id"), float(order.get("order_discount_percent") or 0),
         tax_override=(order.get("tax_override") or "").strip().lower() or None, snapshot=potret_dokumen(order))
     pegang = await _pegangan(order["id"], pid, task.get("warehouse_id"))
+    await _tidak_di_jalan(order, task, pegang, jumlah)
     # FIX-3b (STM-OUT-1) — roll yang sudah dipindai atau di Surat Jalan tidak pernah dilepas
     tetap = [e.get("roll_id") for e in task.get("scan_log") or [] if e.get("roll_id")]
     tetap += [r for e in task.get("scan_log") or [] if e.get("scan_type") == "dispatch" for r in e.get("rolls") or []]
@@ -209,6 +210,21 @@ async def _susun_pesanan(task: Dict[str, Any], order: Dict[str, Any], niat: Dict
                  "putusan_id": niat["putusan_id"], "grand_total_before": order.get("grand_total"), "grand_total_after": harga["grand_total"],
                  "note": f"{task.get('product_name', pid)}: {niat['asal']:g} → {jumlah:g} (roll dilepas {lepas:g}). {catatan}".strip()}}}
     return niat, tulis, order
+
+
+async def _tidak_di_jalan(order: Dict[str, Any], task: Dict[str, Any], pegang: List[Dict[str, Any]], jumlah: float) -> None:
+    """Roll tugas ini yang sedang di jalan antar gudang tidak bisa dilepas, jadi jumlahnya belum bisa turun di bawahnya: pesanannya akan tetap memegang
+    lebih dari yang dipesan. Aturan dan kalimatnya sama dengan Ubah pesanan (`ubah_sebagian.batas`)."""
+    from dataclasses import replace
+    from services import ubah_sebagian as us
+    siap = await us.baca(order)
+    jalan = {p["roll_id"]: (task["product_id"], p["qty"]) for p in pegang if p["roll_id"] in siap.jalan}
+    if not jalan:
+        return
+    ini = [replace(t, beku=False, kendala=0.0, diambil=round(max(float(task.get("picked_qty") or 0), t.keluar), 2)) for t in siap.tugas if t.id == task["id"]]
+    h = us.batas(us.Siap(tugas=ini, tetap=siap.tetap, jalan=jalan), task["product_id"], task.get("product_name") or "Barang ini", task.get("unit") or "", 1.0, float(jumlah))
+    if h and h["code"] == "roll_di_jalan":
+        raise HTTPException(status_code=409, detail=h)
 
 
 async def _pegangan(order_id: str, product_id: Any, warehouse_id: Any) -> List[Dict[str, Any]]:

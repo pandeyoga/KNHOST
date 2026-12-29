@@ -493,7 +493,7 @@ async def _kabari_transit(t: Dict[str, Any]) -> None:
 
 async def _kabari_asal(t: Dict[str, Any]) -> None:
     await _kabar(t["source_warehouse_id"], "bawaan_kembali", f"{len(isi_roll(t))} roll {t['sales_order_number']} dibawa kembali",
-                 "Pesanannya batal. Terima lagi rollnya di gudang asal, lalu taruh di raknya.", "bawaan", f"{t['id']}:kembali", t)
+                 "Pesanannya batal. Terima lagi rollnya di gudang asal, lalu taruh di raknya.", "wms-outbound", f"{t['id']}:kembali", t)
 
 
 async def _kabari_lengkap(t: Dict[str, Any]) -> None:

@@ -966,9 +966,13 @@ async def _boleh_melangkah(p: Dict[str, Any], tahap: str, baru: List[Dict[str, A
         raise rk.galat("ISI_KOSONG", f"{', '.join(dict.fromkeys(m['order_number'] for m in kosong)) or p['number']}: belum ada barang yang dimuat. Pilih rollnya, atau keluarkan kirimannya dari pengiriman ini.", 409)
 
 
-async def _lewat_gerbang(p: Dict[str, Any]) -> bool:
+async def _jalur_muat(p: Dict[str, Any]) -> Dict[str, Any]:
     from services import jalur_kirim
-    return bool(p.get("warehouse_id")) and (await jalur_kirim.semua([p["warehouse_id"]])).get(p["warehouse_id"], {}).get("lewat_gerbang", False)
+    return (await jalur_kirim.semua([p["warehouse_id"]])).get(p["warehouse_id"]) or {} if p.get("warehouse_id") else {}
+
+
+async def _lewat_gerbang(p: Dict[str, Any]) -> bool:
+    return (await _jalur_muat(p)).get("lewat_gerbang", False)
 
 
 async def _armada_siap(p: Dict[str, Any]) -> None:
@@ -1096,7 +1100,8 @@ async def surat_dan_tombol(p: Dict[str, Any], *, lihat_kode: bool = False) -> Di
     """Surat jalan tiap muatan, yang menahannya, dan satu tombol berikutnya. Tombolnya mengikuti aturan `_melangkah`, jadi yang tertulis boleh memang boleh."""
     from services import roll_ditolak_pesanan, siap_dimuat, so_cancel_service, syarat_kirim, terbit_sj
     from services.dispatch_payment_gate import holds_for_orders
-    lewat, sudah = await _lewat_gerbang(p), await _surat_terbit(p)
+    jalur, sudah = await _jalur_muat(p), await _surat_terbit(p)
+    lewat = jalur.get("lewat_gerbang", False)
     macet = (await terbit_sj.truk_terhenti([p["id"]])).get(p["id"], "")
     ids = [x["roll_id"] for m in p["muatan"] for isi in (m.get("roll") or {}).values() for x in isi]
     buku = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": [*ids, *(i for m in p["muatan"] for i in m.get("dipilih") or [])]}}, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "length_remaining": 1, "unit": 1})}
@@ -1129,7 +1134,7 @@ async def surat_dan_tombol(p: Dict[str, Any], *, lihat_kode: bool = False) -> Di
     sebab = ("" if macet or not aksi else f"{', '.join(dict.fromkeys(belum))}: belum ada barang yang dimuat." if belum else tertahan[0] if tertahan else
              "Isi kendaraan dan sopirnya dulu." if aksi == "berangkat" and p["mode"] == "own_fleet" and not (p["vehicle_plate"] and p["driver_name"]) else
              "Ambil foto muat dulu." if aksi == "berangkat" and p["mode"] == "own_fleet" and p["muatan"] and not p["photos"] else "")
-    return {"per_muatan": out, "lewat_gerbang": lewat, "terhenti": bool(macet), "surat_batal": p.get("surat_batal") or [],
+    return {"per_muatan": out, "lewat_gerbang": lewat, "peringatan_gerbang": jalur.get("peringatan", "") if disusun else "", "terhenti": bool(macet), "surat_batal": p.get("surat_batal") or [],
             "kode_ambil": (p.get("kode_ambil") or "") if lihat_kode else "", "kode_ambil_tersembunyi": bool(p.get("kode_ambil")) and not lihat_kode,
             "tombol": {"aksi": macet or aksi, "label": "Lanjutkan" if macet else label_tombol(p["mode"], aksi), "boleh": bool(macet or aksi) and not sebab, "sebab": sebab}}
 

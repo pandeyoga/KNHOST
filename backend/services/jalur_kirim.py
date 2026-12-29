@@ -41,9 +41,12 @@ def hitung(w: Dict[str, Any], semua: Iterable[Dict[str, Any]], lokasi: Optional[
         tujuan = sini[0] if sini else None
         sebab = f"Ada {tujuan['name']}" + (f" di {di}" if di else "") if tujuan else f"Tidak ada gedung Transit di {di or 'lokasinya'}"
     if tujuan:
-        return {"cara": TRANSIT, "transit_id": tujuan["id"], "transit_nama": tujuan["name"], "lewat_gerbang": False, "sebab": sebab}
+        return {"cara": TRANSIT, "transit_id": tujuan["id"], "transit_nama": tujuan["name"], "lewat_gerbang": False, "sebab": sebab, "peringatan": ""}
     p = gate_policy_of(w)
-    return {"cara": LANGSUNG, "transit_id": "", "transit_nama": "", "lewat_gerbang": bool(p["effective_mode"] == "gate" and p["device_ids_out"]), "sebab": sebab}
+    gerbang = p["effective_mode"] == "gate"
+    # gudangnya dinyatakan bergerbang tetapi alat pintu keluarnya belum diisi: disebut, supaya tidak dikira gerbangnya ikut menjaga
+    ingat = f"Gerbang {w.get('name') or 'gudang ini'} belum punya alat di pintu keluar, jadi surat jalan terbit saat Berangkat." if gerbang and not p["device_ids_out"] and not _transit(w) else ""
+    return {"cara": LANGSUNG, "transit_id": "", "transit_nama": "", "lewat_gerbang": bool(gerbang and p["device_ids_out"]), "sebab": sebab, "peringatan": ingat}
 
 
 async def semua(ids: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, Any]]:
