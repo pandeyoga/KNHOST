@@ -6,7 +6,7 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { ErrorBox, inputCls } from "./GrnBits";
 import { errText, grnApi } from "./grnApi";
 import PackingChecklist from "./GrnPackingChecklist";
-import { tanyaRollTadi } from "./rollTadi";
+import { kirimSambilTanya } from "./rollTadi";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { formatQty } from "../../../utils/formatters";
 
@@ -20,14 +20,13 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
   const unitChoices = [...new Set([t.unit, t.base_unit].filter((u) => u && u.toLowerCase() !== "kg"))];
   const [lenUnit, setLenUnit] = useState(unitChoices[0] || "");
   const intent = useIntentKey(`grn-${grn.id}-${ln.line_no}`);
+  const kirim = (jenis, ujung) => (body) => intent.send({ [jenis]: body }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/${ujung}`, body, k));
   const scan = async () => {
-    const kirim = (body) => intent.send({ scan: body }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/scan-label`, body, k))
-      .catch(async (e) => { const jawaban = await tanyaRollTadi(e); if (!jawaban) throw e; return kirim({ ...body, ...jawaban }); });
-    if (raw.trim() && await run(() => kirim({ raw: raw.trim() }))) setRaw("");
+    if (raw.trim() && await run(() => kirimSambilTanya(kirim("scan", "scan-label"), { raw: raw.trim() }))) setRaw("");
   };
   const add = async () => {
     const body = { length: Number(m.length || 0), length_unit: sisa ? "" : lenUnit, weight_kg: Number(m.weight_kg || 0), lot: m.lot, grade: m.grade, expected_seq: seq };
-    const ok = await run(() => intent.send({ roll: body }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/rolls`, body, k)));
+    const ok = await run(() => kirimSambilTanya(kirim("roll", "rolls"), body));
     if (ok) { setM((x) => ({ ...x, length: "", weight_kg: "" })); setSeq(null); }
   };
   const editable = canCount && grn.status === "counting";

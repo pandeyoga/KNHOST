@@ -55,6 +55,12 @@ async def receiving_cfg(key: str, entity_id: str) -> Any:
 _receiving_cfg = receiving_cfg
 
 
+async def toleransi_label(entity_id: str) -> float:
+    # KF-T3 — kunci ditulis utuh (sama dengan `receiving_cfg`): pemeriksa kesehatan pengaturan memindai badan pembacanya.
+    from services.config_resolver import value_of
+    return float(await value_of("receiving.label_variance_tolerance_percent", {"entity_id": entity_id or ""}) or 0)
+
+
 async def build_receiving_roll(task: Dict[str, Any], product: Dict[str, Any], owner_entity_id: str,
                                actor: Dict[str, Any], *, length_base: float, weight_kg: float, lot: str,
                                supplier_lot: str, dye_lot: str, grade: str, supplier_id: str, supplier_name: str,
@@ -231,7 +237,7 @@ async def lekatkan_label(roll: Dict[str, Any], decoded: Dict[str, Any], sitem: D
                "supplier_sku": roll.get("supplier_sku") or sitem.get("supplier_sku") or decoded.get("supplier_sku") or "",
                "supplier_color_code": roll.get("supplier_color_code") or decoded.get("color_code") or sitem.get("supplier_color_code") or "",
                "declared_length_label": decoded.get("length") or None, "declared_length_unit": decoded.get("length_unit") or "yard", "raw_label": decoded.get("raw", ""),
-               "label_dilekatkan": {"by": actor["name"], "at": now_iso()}, "updated_at": now_iso(),
+               "label_dilekatkan": {"by_id": actor.get("id") or "", "by": actor["name"], "at": now_iso()}, "updated_at": now_iso(),
                **({"supplier_lot": lot, "lot": roll.get("lot") or lot, "dye_lot": roll.get("dye_lot") or lot} if lot and not roll.get("supplier_lot") else {})}
         baru = await db.inventory_rolls.find_one_and_update({"id": roll["id"], "status": "receiving", "supplier_roll_no": {"$in": [None, ""]}}, {"$set": isi},
                                                             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
@@ -357,15 +363,90 @@ async def _create_label_roll_claimed(*, task, decoded, sitem, product, po, sup, 
     return {"roll": roll_doc, "task": updated}
 
 
-async def create_counted_roll(*, task: Dict[str, Any], product: Dict[str, Any], owner_entity_id: str,
-                              actor: Dict[str, Any], length: float = 0.0, weight_kg: float = 0.0,
-                              lot: str = "", grade: str = "A", supplier_id: str = "", supplier_name: str = "",
-                              extra: Optional[Dict[str, Any]] = None, length_unit: str = "") -> Dict[str, Any]:
-    """Masukan HITUNG MANUAL: panjang / berat AKTUAL dari gudang, deklarasi kosong. Return {roll, task}.
+async def konfirmasi_ukuran(roll: Dict[str, Any], task: Dict[str, Any], actor: Dict[str, Any], *, panjang: Optional[float] = None, berat: Optional[float] = None,
+                            grade: str = "", cacat: Any = None, lot: str = "", jejak: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """Hasil ukur mengganti ukuran di label pada roll yang masih `receiving` (kosong = ukuran di label). Selisihnya disimpan di `label_variance`; lewat toleransi = periksa mutu.
+    Dipakai Terima per PO dan Kedatangan. → (roll, tugas)."""
+    base_unit = roll.get("unit") or "meter"
+    task_unit = task.get("unit") or base_unit
+    tol = await toleransi_label(roll.get("owner_entity_id") or "")
+    decl_len = float(roll.get("declared_length") or 0)
+    decl_wt = float(roll.get("declared_weight_kg") or 0)
+    act_len = decl_len if panjang is None else float(panjang)
+    act_wt = decl_wt if berat is None else float(berat)
+    if act_len <= 0 and act_wt <= 0:
+        raise HTTPException(status_code=400, detail="Panjang atau berat aktual harus lebih dari 0.")
 
-    Trial 22 Okt (D2) — `length` dalam `length_unit` (kosong = satuan dasar produk). Dulu angka yang diketik di
-    kolom "Panjang (meter)" (satuan SJ/PO) disimpan mentah sebagai satuan dasar (yard) → selisih palsu ±8,6%.
-    """
+    def _pct(a: float, d: float) -> Optional[float]:
+        return None if d <= 0 else round(abs(a - d) / d * 100, 2)
+
+    var_len, var_wt = _pct(act_len, decl_len), _pct(act_wt, decl_wt)
+    worst = max([v for v in (var_len, var_wt) if v is not None] or [0.0])
+    flagged = worst > tol
+    variance = {"length_declared": decl_len, "length_actual": act_len, "length_pct": var_len,
+                "weight_declared": decl_wt, "weight_actual": act_wt, "weight_pct": var_wt,
+                "tolerance_pct": tol, "flagged": flagged,
+                "message": (f"Selisih label vs aktual {worst:g}% > toleransi {tol:g}% — masuk QC."
+                            if flagged else "Dalam toleransi."), "confirmed_by": actor["name"],
+                "confirmed_at": now_iso()}
+    from services.receiving_uom_service import barang_tugas
+    product = await barang_tugas({**task, "product_id": roll.get("product_id")}) or {"base_unit": base_unit}   # PP-11 — isi satuan menurut PO
+    new_task_qty = round(act_wt if task_unit.lower() == "kg"
+                         else conv_qty(product, act_len, base_unit, task_unit, await uom_engine()), 2)  # IX-13
+    prev_task_qty = float(roll.get("actual_task_qty") if roll.get("actual_task_qty") is not None
+                          else roll.get("declared_task_qty") or 0)
+    from services import grade_service
+    from services.roll_service import tulis_hasil_ukur
+    mutu, riwayat_mutu = grade_service.tulisan(roll, grade or roll.get("grade") or "A", "receiving_count", "Hasil hitung barang datang", actor)
+    upd = {**mutu, "weight_kg": round(act_wt, 3), "secondary_measures": {"kg": round(act_wt, 3)} if act_wt > 0 else None, "defects": list(cacat or []),
+           "measure_confirmed": True, "label_variance": variance, "needs_qc": flagged,
+           "actual_task_qty": new_task_qty, "updated_at": now_iso(), **(jejak or {}),
+           **({"supplier_lot": lot, "lot": roll.get("lot") or lot, "dye_lot": roll.get("dye_lot") or lot} if lot and not roll.get("supplier_lot") else {}),
+           "ukur_tertunda": {"id": new_id("ukr"), "selisih": round(new_task_qty - prev_task_qty, 2), "ditandai": flagged}}
+    # INV-ATOMIC-01 — CAS di pintunya: roll wajib masih 'receiving' & ukuran aktual seperti yang dibaca; selisih ke tugas ditulis $inc
+    # (bukan $set hasil baca) supaya konfirmasi paralel tak saling timpa.
+    updated = await tulis_hasil_ukur(roll, act_len, upd, riwayat_mutu)
+    if not updated:
+        raise HTTPException(status_code=409, detail="Roll sudah dikonfirmasi/berubah oleh proses lain. Muat ulang.")
+    task_after = await terapkan_ukur(updated)
+    updated.pop("ukur_tertunda", None)
+    await audit(actor["name"], "inbound_confirm_measure", "inventory_roll", roll["id"], variance,
+                "FASE SL — konfirmasi ukuran aktual vs label supplier")
+    return updated, task_after
+
+
+async def terapkan_ukur(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Selisih hasil ukur satu roll masuk ke jumlah di tugasnya, tepat sekali. Dipanggil lagi oleh yang datang berikutnya bila servernya mati sebelum ini jalan."""
+    tunda = roll.get("ukur_tertunda")
+    task = safe_doc(await db.wms_tasks.find_one({"id": roll.get("grn_task_id")}, {"_id": 0})) or {}
+    if not tunda:
+        return task
+    delta = float(tunda.get("selisih") or 0)
+    t_upd: Dict[str, Any] = {"updated_at": now_iso()}
+    ops: Dict[str, Any] = {"$set": t_upd, "$addToSet": {"ukur_masuk": tunda["id"]}}
+    if delta:
+        new_recv = round(float(task.get("received_qty") or 0) + delta, 2)
+        ops["$inc"] = {"received_qty": delta}
+        from services.config_service import get_effective_settings
+        _s = await get_effective_settings(roll.get("owner_entity_id") or None)
+        _tol_recv = float((_s.get("purchasing", {}) or {}).get("receive_tolerance_percent", 2.0) or 0)
+        _exp = float(task.get("expected_qty") or 0)
+        if _exp > 0 and new_recv >= _exp * (1 - _tol_recv / 100):
+            t_upd["status"], t_upd["quantity"] = "qc_check", new_recv
+        elif task.get("status") == "qc_check":
+            t_upd["status"] = "receiving"
+    if tunda.get("ditandai"):
+        t_upd["needs_review"] = True
+        t_upd["label_variance_flagged"] = int(task.get("label_variance_flagged") or 0) + 1
+    sesudah = await pintu_status.ambil(
+        "wms_tasks", {"id": task.get("id"), "status": {"$in": ["waiting_goods", "receiving", "qc_check"]}, "ukur_masuk": {"$ne": tunda["id"]}}, ops,
+        projection={"_id": 0})
+    await db.inventory_rolls.update_one({"id": roll["id"], "ukur_tertunda.id": tunda["id"]}, {"$unset": {"ukur_tertunda": ""}})
+    return safe_doc(sesudah or await db.wms_tasks.find_one({"id": task.get("id")}, {"_id": 0}))
+
+
+async def ukuran_hitung(task: Dict[str, Any], product: Dict[str, Any], length: float, length_unit: str, weight_kg: float) -> Tuple[float, float, float]:
+    """Yang diketik orang saat mengukur → (panjang satuan dasar, berat kg, jumlah dalam satuan tugas). Yang kosong dihitung dari pasangannya; 400 bila keduanya kosong."""
     from services.uom_service import kg_per_base_unit, load_fixed_factors
     base_unit = product.get("base_unit") or "meter"
     task_unit = task.get("unit") or base_unit
@@ -384,6 +465,19 @@ async def create_counted_roll(*, task: Dict[str, Any], product: Dict[str, Any], 
         weight_kg = round(length_base * kgpb, 3)
     task_qty = round(weight_kg if task_unit.lower() == "kg"
                      else conv_qty(product, length_base, base_unit, task_unit, await uom_engine()), 2)  # IX-13
+    return length_base, weight_kg, task_qty
+
+
+async def create_counted_roll(*, task: Dict[str, Any], product: Dict[str, Any], owner_entity_id: str,
+                              actor: Dict[str, Any], length: float = 0.0, weight_kg: float = 0.0,
+                              lot: str = "", grade: str = "A", supplier_id: str = "", supplier_name: str = "",
+                              extra: Optional[Dict[str, Any]] = None, length_unit: str = "") -> Dict[str, Any]:
+    """Masukan HITUNG MANUAL: panjang / berat AKTUAL dari gudang, deklarasi kosong. Return {roll, task}.
+
+    Trial 22 Okt (D2) — `length` dalam `length_unit` (kosong = satuan dasar produk). Dulu angka yang diketik di
+    kolom "Panjang (meter)" (satuan SJ/PO) disimpan mentah sebagai satuan dasar (yard) → selisih palsu ±8,6%.
+    """
+    length_base, weight_kg, task_qty = await ukuran_hitung(task, product, length, length_unit, weight_kg)
     grade = _dr.require_grade(grade, "A")
     roll_doc = await build_receiving_roll(
         task, product, owner_entity_id, actor, length_base=length_base, weight_kg=weight_kg,
@@ -483,6 +577,8 @@ async def retire_roll_tag(roll: Dict[str, Any], reason: str) -> None:
 
 async def undo_receiving_roll(roll: Dict[str, Any], task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Batalkan roll `receiving` (hapus + kurangi received_qty tugas). Return tugas terbaru."""
+    if roll.get("ukur_tertunda"):
+        task = await terapkan_ukur(roll) or task
     qty = float(roll.get("actual_task_qty") if roll.get("actual_task_qty") is not None else roll.get("declared_task_qty") or 0)
     # INV-ATOMIC-01 — hapus berprasyarat status (dua "batalkan" bersamaan → satu yang menang
     # dan hanya satu yang mengurangi received_qty lewat $inc).

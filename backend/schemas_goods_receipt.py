@@ -117,9 +117,9 @@ class GRNProfilePatch(BaseModel):
 class GRNScanIn(BaseModel):
     raw: str = ""
     manual: Optional[ManualLabelIn] = None
-    # BM-1 — jawaban atas 409 `ROLL_TADI`: labelnya milik roll yang sudah diukur ini (id rollnya), atau memang roll lain.
+    # BM-1 — jawaban atas 409 `ROLL_TADI`: ini roll yang ditanyakan (`roll_tadi` = id rollnya), atau roll lain dari yang ditanyakan (`roll_lain` = id rollnya).
     roll_tadi: str = ""
-    roll_lain: bool = False
+    roll_lain: str = ""
     expected_version: Optional[int] = None
 
 
@@ -132,6 +132,8 @@ class GRNCountRollIn(BaseModel):
     lot: str = ""
     grade: str = "A"
     expected_seq: Optional[int] = None       # Fase 6 — roll packing list yang sedang diukur
+    roll_tadi: str = ""                      # BM-1 — sama dengan di GRNScanIn
+    roll_lain: str = ""
     expected_version: Optional[int] = None
 
 

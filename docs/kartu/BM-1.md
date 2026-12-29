@@ -15,6 +15,7 @@ Kejadian usahanya: satu truk pemasok membawa beberapa lot dan beberapa warna, da
 | Dua petugas mencatat roll surat jalan yang sama: tercatat dua roll | Yang kedua ditolak dan diberi tahu nomor roll yang sudah ada |
 | Label pemasok yang dipindai selalu menambah roll di luar daftar surat jalan | Mengisi nomor di daftar yang ukuran dan lotnya cocok; yang tidak cocok tetap di luar daftar |
 | Roll diukur di komputer, lalu labelnya dipindai di HP: tercatat dua roll | Belum dicatat; layarnya bertanya "Ini roll yang tadi, atau roll lain?". "Roll yang tadi" melekatkan nomor labelnya ke roll itu, "Roll lain" mencatat seperti biasa |
+| Labelnya dipindai dulu, lalu roll itu diukur tanpa memilih nomornya (atau surat jalannya tidak punya daftar roll): tercatat dua roll | Pertanyaan yang sama. "Roll yang tadi" memakai hasil ukurnya untuk roll itu; selisih dari labelnya tersimpan. "Roll lain" mencatat seperti biasa |
 | Label yang dipindai di HP saat sinyal mati ditolak dan harus dipindai lagi | Tersimpan di antrean HP. Bila perlu dijawab, pertanyaannya muncul sesudah terkirim: di layar hitungnya, atau di kartu antreannya. Selesai hitung menunggu antreannya kosong |
 | Nomor roll pemasok yang mulai dari 1 lagi di lot lain ditolak kembar | Lotnya ikut dibandingkan. Label tanpa lot tidak bisa dibedakan, jadi tetap ditolak |
 | Roll yang tertinggal karena server mati terlihat sudah dihitung dan bisa ikut masuk stok | Tidak terhitung, tidak tampil, bisa dicatat ulang, dan dibuang saat menekan Selesai hitung (Kedatangan) atau Selesai (Terima per PO) |
@@ -56,9 +57,17 @@ Data lama: kartu lot yang terlanjur salah hanya didaftar (`scripts/cek_data_2026
 
 Sudah diukur lalu labelnya dipindai: uji yang sama, `terima.py sama` (dua orang menjawab bersamaan, server mati di tengah), dan `features/__tests__/bm1RollTadi.test.js` (dua tombol di komputer dan HP, antrean HP).
 
-Belum tertutup, ikut pekerjaan Kedatangan yang baru:
-* **Label dipindai dulu, baru rollnya diukur (komputer atau HP) tanpa memilih nomornya di daftar**, atau surat jalannya tidak punya daftar roll. Layarnya belum bertanya, jadi roll itu masih bisa tercatat dua kali.
-  Bila nomornya dipilih, sudah ditolak.
+Kebalikannya, label dan ukuran yang ditekan dua orang pada saat yang sama, dan server mati sesudah hasil ukurnya tercatat tetapi jumlah tugasnya belum: di uji yang sama. Yang tertunda diselesaikan
+tepat sekali oleh Selesai hitung. Memindai label dan mengukur tanpa nomor di satu baris bergantian; bila servernya mati, baris itu terkunci paling lama 60 detik.
+
+Berapa kali orangnya ditanya, 20 roll 50 yard dikerjakan satu orang (`test_dua_puluh_roll_sama_satu_orang`, dengan dan tanpa daftar roll sama hasilnya):
+
+| Urutan | Ditanya | Tanpa aturan nomor 8 di bawah |
+|---|---|---|
+| Pindai dan ketik selang-seling | 2 | 19 |
+| Tiap tiga pindai, satu diketik (label rusak) | 2 | 9 |
+| Sepuluh diketik, lalu sepuluh dipindai | 2 | 10 |
+| Sepuluh dipindai, lalu sepuluh diketik | 1 | 1 |
 
 ## 10. Yang belum pasti
 Keputusan yang diambil dan bisa diubah pemilik:
@@ -69,3 +78,9 @@ Keputusan yang diambil dan bisa diubah pemilik:
 5. Yang ditanyakan hanya roll tanpa label yang ukurannya sama (beda paling banyak 0,05 dari hasil ukurnya atau dari daftar surat jalan) dan lotnya sama atau salah satunya kosong. Bila ada beberapa, yang
    disebut nomor terkecil. Pada "Roll yang tadi" ukurannya tetap yang diukur orang; lot yang kosong diisi dari labelnya.
 6. Pertanyaannya ditutup tanpa dijawab: tidak ada yang tercatat, dan labelnya bisa dipindai lagi.
+7. Saat mengukur, yang ditanyakan hanya roll berlabel yang belum diukur dan dicatat orang lain, atau roll terakhir yang dicatat orang itu sendiri di baris yang sama. "Sama ukuran" antara label dan hasil
+   ukur memakai toleransi yang sudah ada (`receiving.label_variance_tolerance_percent`, bawaan 2%).
+8. Satu roll ditanyakan paling banyak sekali ke orang yang sama. Sesudah dua kali berturut-turut menjawab "Roll lain" tentang roll miliknya sendiri, orang itu tidak ditanya lagi tentang rollnya sendiri di
+   baris itu. Keduanya batal begitu yang tercatat melebihi jumlah roll atau jumlah kain di surat jalan. Surat jalan tanpa jumlah tidak punya pengaman itu, jadi pertanyaannya tetap muncul.
+   Risikonya: sesudah dua jawaban itu, satu roll yang ia pindai lalu ia ukur sendiri bisa tercatat dua, dan tidak kelihatan bila kirimannya memang kurang.
+9. Dua orang yang memakai satu akun dianggap satu orang.

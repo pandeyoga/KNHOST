@@ -6,11 +6,9 @@ Prinsip: manusia hanya mengonfirmasi/mengoreksi PENGUKURAN FISIK; semua IDENTITA
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
 
 from core_utils import DEFAULT_ENTITY_ID, now_iso, safe_doc
 from db import db
-from services import pintu_status
 from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
 from schemas_scan_label import (ConfirmMeasureIn, LabelPatternTestIn,
@@ -20,14 +18,8 @@ from services import label_decoder_service as ldec
 router = APIRouter(prefix="/api")
 
 from services.receiving_roll_service import (  # noqa: E402 — GRN Fase 1: satu sumber helper
-    from_meter as _from_meter, receiving_cfg as _receiving_cfg, to_meter as _to_meter)
+    from_meter as _from_meter, receiving_cfg as _receiving_cfg, to_meter as _to_meter, toleransi_label)
 from services.inbound_complete_service import grade_or_400 as _grade_or_400  # noqa: E402
-
-
-async def _tolerance_pct(entity_id: str) -> float:
-    # KF-T3 — kunci ditulis utuh (sama dengan `receiving_cfg`): pemeriksa kesehatan pengaturan memindai badan pembacanya.
-    from services.config_resolver import value_of
-    return float(await value_of("receiving.label_variance_tolerance_percent", {"entity_id": entity_id or ""}) or 0)
 
 
 async def _load_task(task_id: str, request: Request, perm: str = "update") -> Dict[str, Any]:
@@ -113,7 +105,7 @@ async def list_scanned_rolls(task_id: str, request: Request) -> Dict[str, Any]:
         "sum_task_qty": round(sum(float(r.get("declared_task_qty") or 0) if not r.get("measure_confirmed")
                                   else float(r.get("actual_task_qty") or r.get("declared_task_qty") or 0)
                                   for r in scanned), 2),
-        "tolerance_pct": await _tolerance_pct(po.get("entity_id") or task.get("entity_id") or ""),
+        "tolerance_pct": await toleransi_label(po.get("entity_id") or task.get("entity_id") or ""),
         "label_pattern": ldec.normalize_pattern(sup.get("label_pattern")),
         # FASE SL — pola khusus per Barang Supplier (dicoba lebih dulu saat scan)
         "item_label_patterns": [{"supplier_item_id": it["id"], "supplier_sku": it["supplier_sku"],
@@ -159,73 +151,9 @@ async def confirm_measure(roll_id: str, payload: ConfirmMeasureIn, request: Requ
     await guard_legacy_receiving(task)
     if payload.grade:
         payload.grade = _grade_or_400(payload.grade)
-    tol = await _tolerance_pct(roll.get("owner_entity_id") or "")
-    base_unit = roll.get("unit") or "meter"
-    task_unit = task.get("unit") or base_unit
-    decl_len = float(roll.get("declared_length") or 0)
-    decl_wt = float(roll.get("declared_weight_kg") or 0)
-    act_len = decl_len if payload.actual_length is None else float(payload.actual_length)
-    act_wt = decl_wt if payload.actual_weight_kg is None else float(payload.actual_weight_kg)
-    if act_len <= 0 and act_wt <= 0:
-        raise HTTPException(status_code=400, detail="Panjang atau berat aktual harus lebih dari 0.")
-
-    def _pct(a: float, d: float) -> Optional[float]:
-        return None if d <= 0 else round(abs(a - d) / d * 100, 2)
-
-    var_len, var_wt = _pct(act_len, decl_len), _pct(act_wt, decl_wt)
-    worst = max([v for v in (var_len, var_wt) if v is not None] or [0.0])
-    flagged = worst > tol
-    variance = {"length_declared": decl_len, "length_actual": act_len, "length_pct": var_len,
-                "weight_declared": decl_wt, "weight_actual": act_wt, "weight_pct": var_wt,
-                "tolerance_pct": tol, "flagged": flagged,
-                "message": (f"Selisih label vs aktual {worst:g}% > toleransi {tol:g}% — masuk QC."
-                            if flagged else "Dalam toleransi."), "confirmed_by": actor["name"],
-                "confirmed_at": now_iso()}
-    from services.receiving_roll_service import conv_qty, uom_engine
-    from services.receiving_uom_service import barang_tugas
-    product = await barang_tugas({**task, "product_id": roll.get("product_id")}) or {"base_unit": base_unit}   # PP-11 — isi satuan menurut PO
-    new_task_qty = round(act_wt if task_unit.lower() == "kg"
-                         else conv_qty(product, act_len, base_unit, task_unit, await uom_engine()), 2)  # IX-13
-    prev_task_qty = float(roll.get("actual_task_qty") if roll.get("actual_task_qty") is not None
-                          else roll.get("declared_task_qty") or 0)
-    upd = {"length_initial": round(act_len, 2), "length_remaining": round(act_len, 2),
-           "weight_kg": round(act_wt, 3), "secondary_measures": {"kg": round(act_wt, 3)} if act_wt > 0 else None,
-           "grade": payload.grade or roll.get("grade") or "A", "defects": list(payload.defects or []),
-           "measure_confirmed": True, "label_variance": variance, "needs_qc": flagged,
-           "actual_task_qty": new_task_qty, "updated_at": now_iso()}
-    # INV-ATOMIC-01 — CAS: roll wajib masih 'receiving' & ukuran aktual seperti yang dibaca;
-    # selisih ke tugas ditulis $inc (bukan $set hasil baca) supaya konfirmasi paralel tak saling timpa.
-    updated = await db.inventory_rolls.find_one_and_update(
-        {"id": roll_id, "status": "receiving", "actual_task_qty": roll.get("actual_task_qty")},
-        {"$set": upd}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not updated:
-        raise HTTPException(status_code=409, detail="Roll sudah dikonfirmasi/berubah oleh proses lain. Muat ulang.")
+    from services.receiving_roll_service import konfirmasi_ukuran
+    updated, task_after = await konfirmasi_ukuran(roll, task, actor, panjang=payload.actual_length, berat=payload.actual_weight_kg, grade=payload.grade, cacat=payload.defects)
     await _attach_epc([updated])
-    delta = round(new_task_qty - prev_task_qty, 2)
-    t_upd: Dict[str, Any] = {"updated_at": now_iso()}
-    t_inc: Dict[str, Any] = {}
-    if delta:
-        new_recv = round(float(task.get("received_qty") or 0) + delta, 2)
-        t_inc["received_qty"] = delta
-        from services.config_service import get_effective_settings
-        _s = await get_effective_settings(roll.get("owner_entity_id") or None)
-        _tol_recv = float((_s.get("purchasing", {}) or {}).get("receive_tolerance_percent", 2.0) or 0)
-        _exp = float(task.get("expected_qty") or 0)
-        if _exp > 0 and new_recv >= _exp * (1 - _tol_recv / 100):
-            t_upd["status"], t_upd["quantity"] = "qc_check", new_recv
-        elif task.get("status") == "qc_check":
-            t_upd["status"] = "receiving"
-    if flagged:
-        t_upd["needs_review"] = True
-        t_upd["label_variance_flagged"] = int(task.get("label_variance_flagged") or 0) + 1
-    _t_ops: Dict[str, Any] = {"$set": t_upd}
-    if t_inc:
-        _t_ops["$inc"] = t_inc
-    task_after = await pintu_status.ambil(
-        "wms_tasks", {"id": task["id"], "status": {"$in": ["waiting_goods", "receiving", "qc_check"]}}, _t_ops,
-        projection={"_id": 0})
-    await audit(actor["name"], "inbound_confirm_measure", "inventory_roll", roll_id, variance,
-                "FASE SL — konfirmasi ukuran aktual vs label supplier")
     return {"roll": _roll_view(updated), "task": safe_doc(task_after)}
 
 

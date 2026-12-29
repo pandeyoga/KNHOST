@@ -19,8 +19,8 @@ const GRN = { id: "g1", number: "SJM/1", status: "counting", version: 3, entity_
   lines: [{ line_no: 1, decision: "accept", target: { type: "po_task", product_name: "Katun Permisalan", unit: "yard", base_unit: "yard" }, counted: { rolls: 1, qty: 50 } }] };
 const TANYA = { response: { status: 409, data: { detail: { code: "ROLL_TADI", message: "RL-1 (roll nomor 1), 50 yard, sudah diukur tanpa label. Ini roll yang tadi, atau roll lain?",
   roll: { id: "r1", roll_no: "RL-1", nomor: 1 }, options: [
-    { key: "roll_tadi", label: "Roll yang tadi", description: "", isi: { roll_tadi: "r1", roll_lain: false } },
-    { key: "roll_lain", label: "Roll lain", description: "", isi: { roll_tadi: "", roll_lain: true } }] } } } };
+    { key: "roll_tadi", label: "Roll yang tadi", description: "", isi: { roll_tadi: "r1", roll_lain: "" } },
+    { key: "roll_lain", label: "Roll lain", description: "", isi: { roll_tadi: "", roll_lain: "r1" } }] } } } };
 const TERCATAT = { data: { roll: { id: "r1", roll_no: "RL-1", length_initial: 50, unit: "yard" }, grn: { ...GRN, version: 4 } } };
 let host; let root;
 const tunggu = async () => { for (let i = 0; i < 8; i += 1) await act(async () => { await Promise.resolve(); }); };
@@ -39,10 +39,13 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { root?.unmount(); }); document.body.innerHTML = ""; });
 
+const JALUR_UKUR = "/api/goods-receipts/g1/lines/1/rolls";
 const LAYAR = {
-  komputer: { layar: <GrnCountPanel grn={GRN} onChange={() => {}} canCount />, pindai: async (kode) => { await isi("grn-count-scan-1", kode); await klik("grn-count-scan-btn-1"); } },
+  komputer: { layar: <GrnCountPanel grn={GRN} onChange={() => {}} canCount />, pindai: async (kode) => { await isi("grn-count-scan-1", kode); await klik("grn-count-scan-btn-1"); },
+    ukur: async () => { await isi("grn-count-length-1", "50"); await klik("grn-count-add-1"); } },
   hp: { layar: <SuratJalanRinci id="g1" user={{ permissions: { goods_receipt: ["view", "count"] } }} buka={() => {}} onTutup={() => {}} />,
-    pindai: async (kode) => { await isi("hp-sj-pindai-isian", kode); await klik("hp-sj-pindai-kirim"); } },
+    pindai: async (kode) => { await isi("hp-sj-pindai-isian", kode); await klik("hp-sj-pindai-kirim"); },
+    ukur: async () => { await isi("hp-sj-panjang", "50"); await klik("hp-sj-tambah"); } },
 };
 const kasus = Object.keys(LAYAR).flatMap((l) => [[l, "roll_tadi"], [l, "roll_lain"]]);
 
@@ -58,6 +61,18 @@ test.each(kasus)("%s: tombol %s mengirim ulang label yang sama dengan jawabannya
   expect(dua[2].headers["Idempotency-Key"]).not.toBe(satu[2].headers["Idempotency-Key"]);
   expect(q("roll-tadi")).toBeNull();
   if (l === "hp") expect(q("hp-sj-pindai-hasil").textContent).toContain(pilihan === "roll_tadi" ? "Label dilekatkan ke RL-1" : "RL-1 tercatat");
+});
+
+test.each(kasus)("%s: mengukur roll yang tadi dipindai, tombol %s mengirim ulang ukuran yang sama dengan jawabannya", async (l, pilihan) => {
+  const tanya = { response: { status: 409, data: { detail: { ...TANYA.response.data.detail, title: "Ukuran ini cocok dengan roll yang sudah dicatat" } } } };
+  mockPost.mockRejectedValueOnce(tanya).mockResolvedValue({ data: { ...TERCATAT.data, roll: { ...TERCATAT.data.roll, ...(pilihan === "roll_tadi" ? { ukur_dilekatkan: { by: "Sari" } } : {}) } } });
+  await pasang(LAYAR[l].layar); await LAYAR[l].ukur();
+  expect(q("roll-tadi").textContent).toContain("Ukuran ini cocok dengan roll yang sudah dicatat");
+  await klik(`roll-tadi-choice-${pilihan}`);
+  const [satu, dua] = mockPost.mock.calls.filter(([u]) => u === JALUR_UKUR);
+  expect(dua[1]).toEqual({ ...satu[1], ...tanya.response.data.detail.options.find((o) => o.key === pilihan).isi });
+  expect(dua[2].headers["Idempotency-Key"]).not.toBe(satu[2].headers["Idempotency-Key"]);
+  if (l === "hp") expect(q("hp-sj-pindai-hasil").textContent).toContain(pilihan === "roll_tadi" ? "Hasil ukur dipakai untuk RL-1" : "RL-1 tercatat");
 });
 
 test.each(Object.keys(LAYAR))("%s: pertanyaannya ditutup → tidak ada yang tercatat, dan itu tertulis", async (l) => {
@@ -83,7 +98,7 @@ test("HP tanpa sinyal: labelnya antre, pertanyaannya muncul saat terkirim dan ti
   expect(kiriman()).toHaveLength(2); expect(q("roll-tadi")).toBeNull();  // ditutup: tidak ditanyakan terus-menerus, tetapi tetap tertulis
   expect(q("hp-sj-pindai-hasil").textContent).toContain("belum dicatat");
   await klik("hp-sj-jawab"); await klik("roll-tadi-choice-roll_lain");
-  expect(kiriman()[2][1]).toEqual({ raw: "ROLL#7#50YD", roll_tadi: "", roll_lain: true });
+  expect(kiriman()[2][1]).toEqual({ raw: "ROLL#7#50YD", roll_tadi: "", roll_lain: "r1" });
   expect(kiriman()[2][2].headers["Idempotency-Key"]).not.toBe(kiriman()[1][2].headers["Idempotency-Key"]);
   expect(q("hp-sj-antre")).toBeNull();
 });
@@ -97,6 +112,6 @@ test("Antrean HP di layar lain: dua tombol jawaban di kartunya, tanpa Kirim lagi
   expect(jawab.textContent).toContain("Roll yang tadi"); expect(document.querySelector('[data-testid^="antrean-jawab-roll_lain-"]').textContent).toContain("Roll lain");
   expect(document.querySelector('[data-testid^="antrean-ulang-"]')).toBeNull();
   await act(async () => { jawab.click(); }); await tunggu();
-  expect(kiriman()[2][1]).toEqual({ raw: "ROLL#7#50YD", roll_tadi: "r1", roll_lain: false });
+  expect(kiriman()[2][1]).toEqual({ raw: "ROLL#7#50YD", roll_tadi: "r1", roll_lain: "" });
   expect(document.querySelector('[data-testid^="antrean-jawab-"]')).toBeNull();
 });

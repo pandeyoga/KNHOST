@@ -21,7 +21,7 @@ import GrnPackingChecklist from "../../wms/grn/GrnPackingChecklist";
 import GrnReconPanel from "../../wms/grn/GrnReconPanel";
 import GrnReviewPanel from "../../wms/grn/GrnReviewPanel";
 import { errText, GRN, grnApi } from "../../wms/grn/grnApi";
-import { KODE_ROLL_TADI, pilihRoll, tanyaRollTadi } from "../../wms/grn/rollTadi";
+import { KODE_ROLL_TADI, kirimSambilTanya, pilihRoll, tanyaRollTadi } from "../../wms/grn/rollTadi";
 import { useAntrean } from "../antrean/DaftarAntrean";
 import { jawabanLabel, jawabLabel } from "../antrean/isianAntrean";
 import KotakPindai from "../pindai/KotakPindai";
@@ -82,7 +82,9 @@ function Hitung({ grn, onUbah, onSegar }) {
   };
   const tambah = async () => {
     const isi = { length: parseDecimal(f.panjang) || 0, length_unit: sisa ? "" : satuan, weight_kg: parseDecimal(f.kg) || 0, lot: f.lot, grade: f.grade, expected_seq: urut };
-    if (await jalan(() => niat.send({ roll: isi }, (k) => grnApi.post(grn.id, `lines/${l.line_no}/rolls`, isi, k)), tercatat)) { setF((x) => ({ ...x, panjang: "", kg: "" })); setUrut(null); }
+    const kirim = (roll) => niat.send({ roll }, (k) => grnApi.post(grn.id, `lines/${l.line_no}/rolls`, roll, k));
+    const kalimat = (r) => (r?.roll?.ukur_dilekatkan ? { ...tercatat(r), teks: `Hasil ukur dipakai untuk ${r.roll.roll_no}` } : tercatat(r));
+    if (await jalan(() => kirimSambilTanya(kirim, isi), kalimat)) { setF((x) => ({ ...x, panjang: "", kg: "" })); setUrut(null); }
   };
   const milik = rolls.filter((r) => r.grn_line_no === l.line_no);
   const total = baris.reduce((s, x) => s + (x.counted?.rolls || 0), 0);
