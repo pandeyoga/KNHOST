@@ -7,6 +7,7 @@ from pembantu_pp41 import ANGKA, JENIS_DARI, KANDA, KSC, REK, REK_B, SELESAI, SK
 
 pytestmark = pytest.mark.anyio
 ALASAN = {"alasan": "salah rekening tujuan"}
+TANPA_BEDA = {"neraca": {}, "kas": {}, "eliminasi": {}}
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +39,11 @@ async def potret(db):
     for coll, kolom in ANGKA.items():
         async for x in db[coll].find({}, {"_id": 0}):
             dok[(coll, x.get("id"))] = tuple(str(ambil(x, k)) for k in kolom)
-    return {"neraca": {k: v for k, v in neraca.items() if v}, "kas": {k: v for k, v in kas.items() if v}, "dok": dok}
+    elim = {}
+    async for x in db.intercompany_eliminations.find({}, {"_id": 0}):
+        k = str(x.get("source_non_trade_key") or (x.get("source_interco_pair_id") or x.get("pair_id"), x.get("period") or x.get("effective_date")))
+        elim[k] = round(elim.get(k, 0) + float(x.get("total_debit") or 0), 2)
+    return {"eliminasi": elim, "neraca": {k: v for k, v in neraca.items() if v}, "kas": {k: v for k, v in kas.items() if v}, "dok": dok}
 
 
 async def maju(d, nama):
@@ -85,7 +90,7 @@ async def batal(d, nama, did, butir, siapa=0, isi=ALASAN):
 
 def beda(a, b):
     """Selisih dua potret; dokumen yang baru lahir (atau selesai karena dibatalkan) dilaporkan terpisah oleh pemanggil."""
-    return {k: {x: (a[k].get(x), b[k].get(x)) for x in {*a[k], *b[k]} if a[k].get(x) != b[k].get(x)} for k in ("neraca", "kas")}
+    return {k: {x: (a[k].get(x), b[k].get(x)) for x in {*a[k], *b[k]} if a[k].get(x) != b[k].get(x)} for k in ("neraca", "kas", "eliminasi")}
 
 
 # ═══ Maju lalu mundur ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -101,7 +106,7 @@ async def test_maju_lalu_mundur(d, nama):
     r = await batal(d, nama, did, butir)
     assert r.status_code == 200, r.text
     akhir = await potret(d["db"])
-    assert beda(awal, akhir) == {"neraca": {}, "kas": {}}
+    assert beda(awal, akhir) == TANPA_BEDA
     lain = {k: (awal["dok"][k], v) for k, v in akhir["dok"].items() if k in awal["dok"] and v != awal["dok"][k]}
     if nama in ("biaya_masuk", "lpj", "cair_pinjaman"):   # dokumennya selesai "dibatalkan", bukan terbuka lagi
         lain = {k: v for k, v in lain.items() if k[0] != j.coll}
@@ -138,7 +143,29 @@ async def test_sesudah_batal_dicatat_ulang(d, nama):
     r = await post(d, *bayar[1:])
     assert r.status_code == 200, r.text
     akhir = await potret(d["db"])
-    assert beda(tengah, akhir) == {"neraca": {}, "kas": {}} and akhir["dok"] == tengah["dok"]
+    assert beda(tengah, akhir) == TANPA_BEDA and akhir["dok"] == tengah["dok"]
+
+
+async def test_pelunasan_bulan_lalu_dibatalkan_bulan_ini(d):
+    """Eliminasi grup bulan lalu mengikuti jurnal bulan lalu (lunas), dan terbuka lagi sejak tanggal pembaliknya."""
+    from datetime import date, timedelta
+
+    from services import interco_elimination_engine as mesin
+    db = d["db"]
+    did, _b, _a = await maju(d, "pelunasan_antar_pt")
+    lalu = (date.fromisoformat(hari()).replace(day=1) - timedelta(days=1)).isoformat()
+    s = await db.interco_settlements.find_one({"id": did}, {"_id": 0})
+    pasangan = s["applied"][0]["pair_id"]
+    await db.interco_settlements.update_one({"id": did}, {"$set": {"settle_date": lalu}})
+    await db.journal_entries.update_many({"source_type": "interco_settlement", "source_id": {"$regex": f"^{did}"}}, {"$set": {"entry_date": lalu, "date": lalu}})
+    await db.interco_transactions.update_many({"pair_id": pasangan}, {"$set": {"created_at": lalu, "confirmed_at": lalu, "doc_date": lalu}})
+    sebelum = mesin.state_at(await mesin.facts(pasangan), lalu)["ic_balance"]
+    assert mesin.state_at(await mesin.facts(pasangan), hari())["ic_balance"] == 0        # terjual dan lunas
+    r = await batal(d, "pelunasan_antar_pt", did, "")
+    assert r.status_code == 200, r.text
+    f = await mesin.facts(pasangan)
+    assert mesin.state_at(f, lalu)["ic_balance"] == sebelum
+    assert mesin.state_at(f, hari())["ic_balance"] == 20_000_000
 
 
 # ═══ Penolakan: sebab dan jalan keluarnya ═════════════════════════════════════════════════════════════════════════════
@@ -240,6 +267,13 @@ async def test_pinjaman_dari_salah_transfer_ditolak(d):
     await d["db"].interco_loans.update_one({"id": did}, {"$set": {"kind": "salah_transfer"}})
     r = await batal(d, "cair_pinjaman", did, "")
     assert r.status_code == 409 and "Kasus" in r.json()["detail"], r.text
+
+
+async def test_pemegang_setoran_dikabari_sekali(d):
+    did, butir, _ = await maju(d, "terima_setoran")
+    assert (await batal(d, "terima_setoran", did, butir)).status_code == 200
+    kabar = [x async for x in d["db"].notifications.find({"type": "setoran_dibatalkan", "ref": did})]
+    assert len(kabar) == 1 and kabar[0]["recipient_user"] == "usr_pp41_sales" and "salah rekening tujuan" in kabar[0]["body"], kabar
 
 
 async def test_transaksi_kas_menyebut_dokumennya(d):
@@ -405,7 +439,7 @@ async def test_biaya_masuk_gagal_di_tengah_diteruskan(d, monkeypatch):
     from services.pembatalan import lanjutkan
     monkeypatch.setattr(niat, "BASI_MENIT", 0)
     await lanjutkan(await d["db"].landed_cost_vouchers.find_one({"id": v}, {"_id": 0}), {})
-    assert beda(awal, await potret(d["db"])) == {"neraca": {}, "kas": {}}
+    assert beda(awal, await potret(d["db"])) == TANPA_BEDA
     x = await d["db"].landed_cost_vouchers.find_one({"id": v})
     assert x["status"] == "cancelled" and "saga_lock" not in x
 

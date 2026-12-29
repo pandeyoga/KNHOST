@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 7ed69dbb pada 2026-12-29 -->
+<!-- Dihasilkan dari commit: 74b50f3c pada 2026-12-29 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -160,7 +160,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `budgets.py` | 10 | 207 | `/finance/budget-check`, `/finance/budget-keys`, `/finance/budget-rules`, `/finance/budget-vs-actual`, `/finance/budgets`, `/finance/budgets/{budget_id}` … |
 | `cash.py` | 4 | 367 | `/cash-transactions`, `/cash-transactions/summary`, `/cash-transactions/{txn_id}/void` |
 | `cash_account_cutover.py` | 5 | 94 | `/usulan`, `/usulan/{usulan_id}/setujui`, `/usulan/{usulan_id}/tolak`, `/{entity_id}/pratinjau`, `/{entity_id}/siapkan` |
-| `cash_advances.py` | 27 | 257 | `/cash-advance-settlements`, `/cash-advance-settlements/reimburse-payables`, `/cash-advance-settlements/{stl_id}`, `/cash-advance-settlements/{stl_id}/approve`, `/cash-advance-settlements/{stl_id}/attachments`, `/cash-advance-settlements/{stl_id}/attachments/{att_id}` … |
+| `cash_advances.py` | 27 | 258 | `/cash-advance-settlements`, `/cash-advance-settlements/reimburse-payables`, `/cash-advance-settlements/{stl_id}`, `/cash-advance-settlements/{stl_id}/approve`, `/cash-advance-settlements/{stl_id}/attachments`, `/cash-advance-settlements/{stl_id}/attachments/{att_id}` … |
 | `cash_counts.py` | 6 | 146 | `/karyawan`, `/{count_id}`, `/{count_id}/approve`, `/{count_id}/batal`, `/{count_id}/pelunasan`, `/{count_id}/reject` |
 | `cash_holdings.py` | 7 | 132 | `/cash-deposits`, `/cash-deposits/{dep_id}/cancel`, `/cash-deposits/{dep_id}/receive`, `/cash-deposits/{dep_id}/reject`, `/cash-holdings`, `/cash-holdings/me/summary` |
 | `cash_out_requests.py` | 5 | 108 | `/batas`, `/{pengajuan_id}`, `/{pengajuan_id}/approve`, `/{pengajuan_id}/cancel`, `/{pengajuan_id}/reject` |
@@ -677,7 +677,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `inspection_state.py` | 77 | FIX-10 — TABEL TRANSISI status SPK inspeksi / QC penerimaan (`inspections`: `po_receipt`, `makloon_output`, |
 | `integrations_service.py` | 154 | H5 service — Integrasi pihak ketiga (config runtime di system_settings). |
 | `interco_charge_service.py` | 524 | KM-T4 (K-26) — **tagihan antar-PT non-dagang** (`interco_charges`, nomor `ICC-` per PT penagih). |
-| `interco_elimination_engine.py` | 482 | PK-31 (IC-03, IC-04, RP-10) — MESIN ELIMINASI ANTAR-PT PER PERIODE dari data BERTANGGAL. |
+| `interco_elimination_engine.py` | 484 | PK-31 (IC-03, IC-04, RP-10) — MESIN ELIMINASI ANTAR-PT PER PERIODE dari data BERTANGGAL. |
 | `interco_loan_service.py` | 432 | FASE E-7 (E7f) — **PINJAMAN UANG ANTAR-PT** (`<ENT>/ICL-#####`). |
 | `interco_margin.py` | 414 | FASE G-6b — **RAPOR MARGIN GRUP** antar-PT (realized vs unrealized). |
 | `interco_money_service.py` | 251 | FASE E-7 (E7f + E7g) — **UANG & ASET ANTAR-PT** yang bukan jual-beli. |
@@ -725,7 +725,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `label_decoder_service.py` | 268 | FASE SL — Decoder LABEL SUPPLIER (GS1-128 · QR JSON · teks berpemisah · regex). |
 | `label_printer_service.py` | 201 | Label printer service: Generate ZPL and ESC/POS commands for barcode labels. |
 | `lampiran_tagihan.py` | 85 | Lampiran bukti tagihan pemasok (faktur, nota, foto), satu tempat untuk semua jenis tagihan (PP-12, PG-1127; po |
-| `landed_cost_service.py` | 407 | Landed Cost service (Fase 5.4 — P0-5). |
+| `landed_cost_service.py` | 410 | Landed Cost service (Fase 5.4 — P0-5). |
 | `lepas_reservasi.py` | 299 | AS-03 / G5-B (putaran 6) — melepas sebagian roll satu baris pesanan, untuk pesanan lain. |
 | `line_scope.py` | 434 | FASE L — PAGAR LINI PRODUK (woven · knit · printing · dan lini baru berikutnya). |
 | `lingkup_gudang.py` | 648 | LINGKUP GUDANG — orang gudang bekerja per GUDANG, bukan per PT (keputusan pemilik, unit G3-A). |
@@ -797,7 +797,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `notification_doc_ref.py` | 241 | notification_doc_ref — DOKUMEN yang dituju sebuah notifikasi (bukan hanya layarnya). |
 | `notification_read.py` | 35 | Status DIBACA per orang. |
 | `notification_scope.py` | 56 | notification_scope — SATU aturan "notifikasi mana yang relevan untuk pengguna ini". |
-| `notification_service.py` | 891 | Notification service — pembuatan notifikasi + generator dari event REAL. |
+| `notification_service.py` | 903 | Notification service — pembuatan notifikasi + generator dari event REAL. |
 | `obrolan_service.py` | 161 | Obrolan Kotak Kerja (G8-B): satu bentuk pesan untuk dokumen, tugas, dan kanal tim. |
 | `ocr_openai_client.py` | 168 | GRN Fase 4 — satu-satunya modul yang meng-import `openai` (§4.8). |
 | `ocr_sample_service.py` | 245 | Sample Uji OCR — foto SJ nyata + kunci jawaban yang dicek manusia, untuk mengukur ketepatan baca sebelum dipak |
@@ -833,9 +833,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pegangan.py` | 285 | G7-T — pegangan: proses yang hidup memperpanjang kuncinya; proses yang sudah kehilangan kuncinya berhenti menu |
 | `pemasok_barang.py` | 70 | PP-07 — pemasok yang biasa memasok sebuah barang, untuk mengisi Saran Beli, permintaan, dan kartu Tanya KN. |
 | `pembagian.py` | 257 | G5-B (putaran 6) — membagikan barang yang baru bebas ke pesanan yang menunggu, di satu tempat. |
-| `pembatalan.py` | 295 | PP-41 — SATU pintu membatalkan uang yang sudah tercatat, dari dokumennya. |
+| `pembatalan.py` | 296 | PP-41 — SATU pintu membatalkan uang yang sudah tercatat, dari dokumennya. |
 | `pembatalan_antar_pt.py` | 173 | PP-41 (PG-577) — uang antar-PT yang salah catat dibatalkan di DUA buku sekaligus: kas kembar, jurnal kembar, d |
-| `pembatalan_dokumen.py` | 402 | PP-41 — aturan batal per dokumen untuk pintu `pembatalan.py`: apa yang dibalik, kapan ditolak, dan bagaimana d |
+| `pembatalan_dokumen.py` | 405 | PP-41 — aturan batal per dokumen untuk pintu `pembatalan.py`: apa yang dibalik, kapan ditolak, dan bagaimana d |
 | `pemegang_roll.py` | 187 | PP-06 — SIAPA MEMEGANG satu roll: satu jawaban dan satu kalimat untuk semua layar. |
 | `pemilik_dokumen.py` | 143 | G1-C — SATU penyaring kepemilikan per koleksi, dipakai daftar layar DAN unduhan Pusat Export. |
 | `penalty_service.py` | 930 | FASE G-2 — **DENDA KETERLAMBATAN SEBAGAI DOKUMEN** (`penalties`). |

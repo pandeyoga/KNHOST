@@ -254,7 +254,8 @@ async def _jalankan(doc: Dict[str, Any], n: Dict[str, Any]) -> None:
             await j.pesan(doc, n)
         await kvk.tahan(n["kas"], pemilik=pemilik, dokumen=AKSI)   # dicocokkan di sela pemeriksaan → berhenti tanpa perubahan
         for tipe, sid, _pt in n["jurnal"]:
-            await gl.reverse_document(tipe, sid, reason=n["alasan"][:200], actor_name=oleh, date=tgl)
+            await gl.post_durable(j.coll, doc["id"], lambda tipe=tipe, sid=sid: gl.jurnal_pertama(gl.reverse_document(tipe, sid, reason=n["alasan"][:200], actor_name=oleh, date=tgl)),
+                                  source_type=gl.jenis_pembalik(tipe), source_id=sid, field="batal_gl_status", raise_on_fail=True)
         if j.jurnal_sendiri:
             await j.jurnal_sendiri(doc, n)
         for k in await _kas(n["kas"]):
@@ -287,7 +288,7 @@ async def _jalankan(doc: Dict[str, Any], n: Dict[str, Any]) -> None:
 
 def jejak(n: Dict[str, Any]) -> Dict[str, Any]:
     """Isian baku "siapa, kapan, kenapa" untuk dokumen yang uangnya dibatalkan."""
-    return {"at": now_iso(), "oleh": n["pelaku"].get("name") or "", "oleh_id": n["pelaku"].get("id") or "", "alasan": n["alasan"], "nominal": n["nominal"],
+    return {"at": now_iso(), "tgl": n["tgl"] or now_iso(), "oleh": n["pelaku"].get("name") or "", "oleh_id": n["pelaku"].get("id") or "", "alasan": n["alasan"], "nominal": n["nominal"],
             "kas": n["kas"]}
 
 

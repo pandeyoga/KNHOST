@@ -274,14 +274,18 @@ def compute_allocation(rolls: List[Dict[str, Any]], total_cost: float, basis: st
             "allocated_total": round(sum(a["alloc_amount"] for a in allocations), 2)}
 
 
-async def _tulis_harga_roll(saring: Dict[str, Any], ubah: Dict[str, Any], *, naik: Optional[Dict[str, float]] = None, harga: Optional[Dict[str, float]] = None) -> int:
-    """Satu penulis harga pokok roll untuk biaya masuk: `naik` saat dibebankan, `harga` (nilai jadinya) saat dibatalkan. → 1 bila tertulis."""
-    ubah = {**ubah, "$set": {**ubah.get("$set", {}), "updated_at": now_iso()}}
+async def _tulis_harga_roll(saring: Dict[str, Any], nomor: str, *, naik: Optional[Dict[str, Any]] = None, turun: Optional[Dict[str, Any]] = None,
+                            jejak: Optional[Dict[str, Any]] = None) -> int:
+    """Satu penulis harga pokok roll untuk biaya masuk `nomor`: `naik` saat dibebankan (ditambahkan), `turun` saat dibatalkan (nilai jadinya, beserta
+    `jejak` turunnya). Hanya harganya yang berubah, bukan pemegang atau panjangnya. → 1 bila tertulis."""
     if naik:
-        ubah["$inc"] = {"unit_cost": naik["unit_cost"], "landed_cost_total": naik["landed_cost_total"]}
-    if harga:
-        ubah["$set"].update({"unit_cost": harga["unit_cost"], "landed_cost_total": harga["landed_cost_total"]})
-    return (await db.inventory_rolls.update_one(saring, ubah)).modified_count
+        res = await db.inventory_rolls.update_one(saring, {
+            "$inc": {"unit_cost": naik["per_unit"], "landed_cost_total": naik["alloc_amount"]}, "$set": {"updated_at": now_iso()}, "$push": {"landed_cost_refs": nomor}})
+    else:
+        res = await db.inventory_rolls.update_one(saring, {
+            "$set": {"unit_cost": turun["unit_cost"], "landed_cost_total": turun["landed_cost_total"], "updated_at": now_iso()},
+            "$pull": {"landed_cost_refs": nomor}, "$push": {"landed_cost_batal": jejak}})
+    return res.modified_count
 
 
 async def apply_allocation_to_rolls(voucher_number: str, allocations: List[Dict[str, Any]]) -> int:
@@ -299,8 +303,7 @@ async def apply_allocation_to_rolls(voucher_number: str, allocations: List[Dict[
         # FN-01 — tiap fragmen menerima alokasinya SENDIRI tepat sekali per voucher (guard
         # landed_cost_refs = idempotent retry). Propagasi KN-B17 ke turunan dihapus: turunan kini
         # sudah menjadi target alokasi sendiri (resolve_target_rolls), jadi propagasi = hitung ganda.
-        tertulis = await _tulis_harga_roll({"id": a["roll_id"], "landed_cost_refs": {"$ne": voucher_number}}, {"$push": {"landed_cost_refs": voucher_number}},
-                                           naik={"unit_cost": a["per_unit"], "landed_cost_total": a["alloc_amount"]})
+        tertulis = await _tulis_harga_roll({"id": a["roll_id"], "landed_cost_refs": {"$ne": voucher_number}}, voucher_number, naik=a)
         # T7 DIBAYAR (2026-06c): jejak ditulis SESUDAH nilainya benar-benar berubah.
         if before and tertulis:
             await roll_cost_history.record(
@@ -336,9 +339,9 @@ async def lepas_dari_roll(v: Dict[str, Any], oleh: str) -> Dict[str, int]:
             turun = 0 if treatment_of(r) == TREATMENT_KELUAR else max(roll_value_cents(r) - roll_value_cents({**r, "unit_cost": baru}), 0)
             lain = [x for x in r["landed_cost_refs"] if x != nomor]
             tertulis = await _tulis_harga_roll(   # roll dipotong, dijual, atau dinilai ulang di sela → dihitung lagi
-                {"id": rid, "landed_cost_refs": nomor, **{k: r.get(k) for k in ("unit_cost", "length_remaining", "status")}},
-                {"$pull": {"landed_cost_refs": nomor}, "$push": {"landed_cost_batal": {"nomor": nomor, "turun_sen": turun, "golongan": treatment_of(r), "dari": lama, "at": now_iso()}}},
-                harga={"unit_cost": baru, "landed_cost_total": round(max(float(r.get("landed_cost_total") or 0) - float(a.get("alloc_amount") or 0), 0.0), 2) if lain else 0.0})
+                {"id": rid, "landed_cost_refs": nomor, **{k: r.get(k) for k in ("unit_cost", "length_remaining", "status")}}, nomor,
+                jejak={"nomor": nomor, "turun_sen": turun, "golongan": treatment_of(r), "dari": lama, "at": now_iso()},
+                turun={"unit_cost": baru, "landed_cost_total": round(max(float(r.get("landed_cost_total") or 0) - float(a.get("alloc_amount") or 0), 0.0), 2) if lain else 0.0})
             if tertulis:
                 await roll_cost_history.record(r, baru, "landed_cost_allocation", actor=oleh, ref_type="landed_cost_voucher", ref_id=v["id"], ref_number=nomor,
                                                note="biaya masuk dibatalkan", kunci=f"lcbatal_{v['id']}_{rid}")

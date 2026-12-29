@@ -273,6 +273,7 @@ def bayar_tagihan_insentif(nilai=2 * JT):
     yield "sisip", "interco_charges", {"id": c, "number": c.upper(), "kind": "insentif", "entity_id": KSC, "from_entity_id": KSC, "from_entity_name": "KSC", "to_entity_id": KANDA, "to_entity_name": "Kanda", "amount": nilai,
                                        "outstanding": nilai, "status": "open", "source": {"run_id": c, "run_number": "PAY-X"}, "journals": [], "gl_status": "posted", "settle_status": "none", "settlements": [], "history": [],
                                        "created_by": "Orang Lain", "created_at": kini(), "updated_at": kini()}
+    yield "post", f"/api/interco/charges/{c}/settle", {"amount": nilai // 4, "account_id_from": REK_B, "account_id_to": REK, "date": hari()}, KANDA
     yield ("potret",)
     r = yield "post", f"/api/interco/charges/{c}/settle", {"amount": nilai // 2, "account_id_from": REK_B, "account_id_to": REK, "date": hari()}, KANDA
     return c, str((r.get("charge") or r)["settlements"][-1]["seq"])
@@ -300,7 +301,7 @@ ANGKA = {"landed_cost_vouchers": ("status", "amount_paid", "payment_status"), "s
          "hr_payroll_runs": ("status", "paid_date"), "hr_payslips": ("status",), "cash_counts": ("status", "piutang_dibayar"), "penalties": ("status", "paid_amount"),
          "interco_transactions": ("status", "settled_amount", "refund_paid", "settlement_ids", "refund_ids"), "interco_loans": ("status", "outstanding", "repaid_amount"),
          "interco_charges": ("status", "outstanding"), "fin_fixed_assets": ("status", "transfer.settled", "transfer.settle_status"), "inventory_rolls": ("unit_cost", "landed_cost_total", "landed_cost_refs"),
-         "interco_eliminations": ("amount", "status"), "consolidation_eliminations": ("amount", "status")}
+         "interco_accounts": ("balance",)}
 
 
 def ambil(d: Dict[str, Any], jalur: str) -> Any:

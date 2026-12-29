@@ -181,13 +181,15 @@ async def facts(pair_id: str, seller: Optional[Dict[str, Any]] = None,
                                      if r.get("roll_id") in ids)))
     async for st in db.interco_settlements.find(
             {"$or": [{"applied.pair_id": pair_id}, {"netted_against.pair_id": pair_id}],
-             "status": {"$ne": "cancelled"}},
-            {"_id": 0, "kind": 1, "status": 1, "settle_date": 1, "created_at": 1, "applied": 1, "netted_against": 1}):
+             "$and": [{"$or": [{"status": {"$ne": "cancelled"}}, {"batal.tgl": {"$exists": True}}]}]},
+            {"_id": 0, "batal": 1, "kind": 1, "status": 1, "settle_date": 1, "created_at": 1, "applied": 1, "netted_against": 1}):
         tanda = 1 if (st.get("kind") or "settlement") == "refund" else -1
         d = _tgl(st.get("settle_date") or st.get("created_at"))
         for row in (st.get("applied") or []) + (st.get("netted_against") or []):
             if row.get("pair_id") == pair_id and (st.get("status") == "posted" or row.get("applied_at")):
                 f["ic"].append((d, tanda * float(row.get("applied_amount") or 0)))
+                if (st.get("batal") or {}).get("tgl"):   # PP-41 — dibatalkan: bulan lunasnya tetap seperti jurnalnya, terbuka lagi sejak tanggal pembaliknya
+                    f["ic"].append((_tgl(st["batal"]["tgl"]), -tanda * float(row.get("applied_amount") or 0)))
     f["months"] = sorted({d[:7] for k in ("revenue", "cogs", "ic", "receipt", "moved", "returned", "sold")
                           for d, _v in f[k] if d})
     return f

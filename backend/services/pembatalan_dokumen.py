@@ -67,7 +67,8 @@ async def _jurnal_biaya_masuk(v: Dict[str, Any], n: Dict[str, Any]) -> None:
     from services import gl_service as gl
     from services import landed_cost_service as lcs
     turun = await lcs.lepas_dari_roll(v, n["pelaku"].get("name") or "")
-    await gl.balik_landed_cost(v, turun, alasan=n["alasan"], oleh=n["pelaku"].get("name") or "system", date=n["tgl"])
+    await gl.post_durable("landed_cost_vouchers", v["id"], lambda: gl.balik_landed_cost(v, turun, alasan=n["alasan"], oleh=n["pelaku"].get("name") or "system", date=n["tgl"]),
+                          source_type="landed_cost_reversal", source_id=v["id"], field="batal_gl_status", raise_on_fail=True)
 
 
 async def _mulai_biaya_masuk(v: Dict[str, Any]) -> bool:
@@ -196,8 +197,10 @@ async def _tulis_terima_setoran(d: Dict[str, Any], n: Dict[str, Any]) -> None:
 
 
 async def _sesudah_setoran(d: Dict[str, Any], n: Dict[str, Any]) -> None:
-    """Titipan pelanggan yang dulu menjadi pasti karena setoran ini menunggu lagi."""
+    """Titipan pelanggan yang dulu menjadi pasti karena setoran ini menunggu lagi, dan pemegangnya dikabari."""
     from services import customer_deposit_service as cds
+    from services import notification_service as ns
+    await ns.notify_setoran_dibatalkan(d, oleh=n["pelaku"].get("name") or "", alasan=n["alasan"])
     ids = [a.get("holding_id") for a in d.get("allocations") or []]
     async for h in db.cash_holdings.find({"id": {"$in": ids}}, {"_id": 0, "receipt_id": 1}):
         if h.get("receipt_id"):

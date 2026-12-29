@@ -238,7 +238,8 @@ async def return_remainder(stl_id: str, payload: ReturnRemainderIn, request: Req
 async def return_cash_advance_in_full(ca_id: str, payload: ReturnRemainderIn, request: Request) -> Dict[str, Any]:
     """PP-41 (PG-554) — uang muka yang tidak jadi dipakai dan kembali seluruhnya: kas masuk, PD selesai tanpa LPJ."""
     actor = await require_permission(request, "cash_advance", "disburse")
-    return await svc.terima_kembali_utuh(ca_id, payload, await entity_ctx(request), actor)
+    ctx = await entity_ctx(request)
+    return await svc.terima_kembali_utuh(ca_id, payload, ctx, actor)
 
 
 @router.post("/cash-advance-settlements/{stl_id}/approve")

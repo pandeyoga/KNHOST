@@ -574,6 +574,18 @@ OPNAME_LINK = "/?view=cash-counts"
 _OPNAME_HASIL = {"disetujui": "disetujui", "ditolak": "ditolak", "dibatalkan": "dibatalkan"}
 
 
+async def notify_setoran_dibatalkan(dep: Dict[str, Any], *, oleh: str, alasan: str) -> Optional[Dict[str, Any]]:
+    """PP-41 — penerimaan setoran dibatalkan → pemegangnya: uangnya kembali tercatat ia pegang. Sekali per setoran."""
+    if not dep.get("holder_user_id"):
+        return None
+    nomor = dep.get("number") or dep.get("id") or ""
+    return await create_notification(
+        notif_type="setoran_dibatalkan", ref=str(dep.get("id") or ""), dedupe_scope="ever", recipient_role="", recipient_user=dep["holder_user_id"],
+        title=f"Penerimaan setoran {nomor} dibatalkan",
+        body=f"{_rupiah_aman(dep.get('amount'))} kembali tercatat Anda pegang dan perlu disetor lagi. Dibatalkan {oleh}: {alasan}"[:400],
+        severity="warning", link="cash-holdings", entity_id=dep.get("entity_id") or None)
+
+
 async def notify_opname_selisih_menunggu(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     """KB-3 T3 (§5.3) — SATU penyusun `opname_kas_menunggu`: opname kas BERSELISIH → pemegang `cash.approve` di PT opname
     (per orang; penghitung dikecualikan; tanpa siaran peran), sekali per opname per orang."""
