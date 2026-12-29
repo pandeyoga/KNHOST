@@ -59,7 +59,7 @@ async def _kelompok(tugas: List[Dict[str, Any]], bawa: List[Dict[str, Any]]) -> 
     kiriman = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0, "id": 1, "rencana_kirim": 1})}
     alok = await _roll_alokasi(tugas)
     rolls = {x["id"]: x async for x in db.inventory_rolls.find({"id": {"$in": [x["roll_id"] for b in bawa for x in bawa_transit.isi_roll(b)]}},
-                                                               {"_id": 0, "id": 1, "status": 1, "last_transfer": 1})} if bawa else {}
+                                                               bawa_transit.KOLOM_ROLL)} if bawa else {}
     jalan = {i for i, x in rolls.items() if x.get("status") == "in_transit_transfer"}
     out: Dict[Kunci, Dict[str, Any]] = {}
 
@@ -85,8 +85,7 @@ async def _kelompok(tugas: List[Dict[str, Any]], bawa: List[Dict[str, Any]]) -> 
         b = baris(y["source_warehouse_id"], y["sales_order_id"], y.get("rencana_id") or "")
         b["bawaan"].append(y)
         for x in bawa_transit.isi_roll(y):
-            r = rolls.get(x["roll_id"]) or {}
-            k = "tiba" if (r.get("last_transfer") or {}).get("ref_id") == y["id"] or y["status"] == "completed" else "dibawa" if x["roll_id"] in jalan else ""
+            k = {"tiba": "tiba", "kembali": ""}.get(bawa_transit.keadaan_roll(y, x["roll_id"], rolls.get(x["roll_id"]) or {}), "dibawa")
             if k:
                 b["roll"][k] += 1
                 b["roll"]["total"] += 1
@@ -121,7 +120,7 @@ async def _rapikan(kel: Dict[Kunci, Dict[str, Any]], jalur: Dict[str, Dict[str, 
                     "tujuan": k["alamat_tujuan"], "penerima": k["penerima"], "terlambat": bool(k["tanggal"] and k["tanggal"] < kini and st not in ("dibawa", "selesai")), "_pengantar": b["pengantar"],
                     "roll": b["roll"], "jumlah": [{"qty": q, "unit": u} for u, q in b["jumlah"].items() if q > EPS], "status": st,
                     "status_label": "Terjadwal" if jadwal and len(jadwal) == len(b["tugas"]) else "Siap dimuat" if st == "diambil" and langsung else LABEL[st],
-                    "terjadwal": {"mulai": min(t.get("pickup_date") or "" for t in jadwal)} if jadwal else None,
+                    "terjadwal": {"mulai": min(t.get("hold_until") or t.get("pickup_date") or "" for t in jadwal)} if jadwal else None,
                     "tahan": {"kalimat": tahan[oid]["kalimat"], "bayar": bool(tahan[oid].get("bayar"))} if tahan.get(oid) else None,
                     "ditolak": sum(1 for t in b["tugas"] for i in picked_roll_ids(t) if ditolak.get(i) and not ditolak[i].get("izin")), "terhenti": sum(1 for t in b["tugas"] if t.get("status") == "escalated"),
                     "menunggu_potong": any(t.get("task_subtype") == "sample_cut" and not t.get("roll_id") for t in b["tugas"]),
@@ -187,21 +186,22 @@ async def rinci(warehouse_id: str, order_id: str, rencana_id: str) -> Dict[str, 
     qc = await qc_pesanan.untuk_layar(order) or {}
     per_qc = qc.pop("per", {})
     qc.pop("rolls", None)
-    terbawa = [(b, x) for b in bawa for x in bawa_transit.isi_roll(b)]
-    tiba = {x["id"] async for x in db.inventory_rolls.find({"id": {"$in": [x["roll_id"] for _b, x in terbawa]}, "last_transfer.ref_id": {"$in": [b["id"] for b in bawa]}}, {"_id": 0, "id": 1})}
-    sudah = {x["roll_id"] for _b, x in terbawa}
+    buku = {x["id"]: x async for x in db.inventory_rolls.find({"id": {"$in": [x["roll_id"] for b in bawa for x in bawa_transit.isi_roll(b)]}}, bawa_transit.KOLOM_ROLL)}
+    terbawa = [(bawa_transit.keadaan_roll(b, x["roll_id"], buku.get(x["roll_id"]) or {}), x) for b in bawa for x in bawa_transit.isi_roll(b)]
+    terbawa = [("tiba" if k == "tiba" else "dibawa", x) for k, x in terbawa if k != "kembali"]
+    sudah = {x["roll_id"] for _k, x in terbawa}
     rolls = [{"roll_id": x["roll_id"], "roll_no": x["roll_no"], "task_id": milik.get(x["roll_id"]) or per_barang.get(x["product_id"], ""), "product_id": x["product_id"], "product_name": x["product_name"],
               "lot": x["lot"] or "", "bin": x["bin"], "panjang": x["length"], "satuan": x["unit"] or "", "diambil": x["picked"], "bertag": x["tagged"], "potong": x["potong"], "ditolak": x["ditolak"],
               "qc": per_qc.get(x["roll_id"]) or None, "keadaan": "diambil" if x["picked"] else "belum_diambil"} for x in isi["rolls"] if x["roll_id"] not in sudah]
     rolls += [{"roll_id": x["roll_id"], "roll_no": x.get("roll_no") or "", "task_id": milik.get(x["roll_id"], ""), "product_id": x["product_id"], "product_name": x["product_name"], "lot": x.get("lot") or "", "bin": "",
-               "panjang": x.get("length"), "satuan": x["unit"], "diambil": True, "bertag": True, "potong": False, "ditolak": None, "qc": None, "keadaan": "tiba" if x["roll_id"] in tiba else "dibawa"} for _b, x in terbawa]
+               "panjang": x.get("length"), "satuan": x["unit"], "diambil": True, "bertag": True, "potong": False, "ditolak": None, "qc": None, "keadaan": k} for k, x in terbawa]
     siap = await roll_siap(order_id, warehouse_id, r["id"], so=order)
     ditolak = await roll_ditolak_pesanan.tanda_banyak(x["id"] for x in siap)
     bisa = [x["id"] for x in siap if not ditolak.get(x["id"]) or ditolak[x["id"]].get("izin")]
     lewat = (jalur.get(warehouse_id) or {}).get("cara") == jalur_kirim.TRANSIT
     return {**kepala, **_jalur(jalur, warehouse_id),
             "barang": [{"task_id": t["id"], "product_id": t["product_id"], "product_name": t.get("product_name", ""), "sku": t.get("sku", ""), "unit": t.get("unit", ""), "qty": t.get("quantity"), "diambil": t.get("picked_qty"),
-                        "picked_qty": t.get("picked_qty"), "shipped_qty": t.get("shipped_qty"), "dibawa": round(sum(float(x.get("length") or 0) for b, x in terbawa if x["product_id"] == t["product_id"]), 2),
+                        "picked_qty": t.get("picked_qty"), "shipped_qty": t.get("shipped_qty"), "dibawa": round(sum(float(x.get("length") or 0) for _k, x in terbawa if x["product_id"] == t["product_id"]), 2),
                         "versi_warna": t.get("versi_warna"), "status": t.get("status"), "terhenti": t.get("status") == "escalated", "escalation": t.get("escalation"), "contoh": t.get("task_subtype") == "sample_cut"} for t in tugas],
             "rolls": rolls, "tanpa_roll": isi["tanpa_roll"], "qc": qc,
             "bawaan": [{"id": b["id"], "kode": b["code"], "status": bawa_transit.keadaan(b), "status_label": bawa_transit.LABEL[bawa_transit.keadaan(b)], "roll": len(bawa_transit.isi_roll(b)), "pada": b["created_at"],

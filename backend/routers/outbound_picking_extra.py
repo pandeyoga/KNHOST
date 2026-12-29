@@ -100,23 +100,3 @@ async def minta_izin_muat(order_id: str, payload: MintaIzinIn, request: Request)
     wid = await _gudang_muat(ctx, payload.warehouse_id, order_id=order_id, aksi="memuat barang dari gudang ini") or ""
     from services import izin_muat
     return await izin_muat.minta(order_id, wid, payload.rencana_id, payload.perjalanan_id, payload.roll_ids, actor)
-
-
-class KabarSiapIn(BaseModel):
-    warehouse_id: str = Field("", max_length=100)
-    rencana_id: str = Field("", max_length=100)
-
-
-@router.post("/outbound/so/{order_id}/kabari-logistik")
-async def kabari_logistik(order_id: str, payload: KabarSiapIn, request: Request) -> Dict[str, Any]:
-    """PP-03 — barangnya siap tetapi penekan tombolnya tidak berwenang menyusun perjalanan: bagian logistik dikabari, dan kabarnya tampil."""
-    actor = await require_permission(request, "wms", "update")
-    so = await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number"))
-    if not so:
-        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    ctx = await entity_ctx(request)
-    await pastikan_akses(so, "sales_orders", ctx)
-    from routers.outbound_picking import _gudang_muat
-    wid = await _gudang_muat(ctx, payload.warehouse_id, order_id=order_id, aksi="memuat barang dari gudang ini") or ""
-    from services import kabar_siap
-    return await kabar_siap.kabari(order_id, wid, payload.rencana_id, actor)

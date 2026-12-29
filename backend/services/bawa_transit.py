@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
+from pymongo import ReturnDocument
 
 from core_utils import new_id, next_doc_number, now_iso
 from db import db
@@ -48,6 +49,21 @@ def keadaan(t: Dict[str, Any]) -> str:
 
 def isi_roll(t: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [{**x, "product_id": it["product_id"], "product_name": it.get("product_name", ""), "unit": it.get("unit", "")} for it in t.get("items") or [] for x in it.get("rolls") or []]
+
+
+KOLOM_ROLL = {"_id": 0, "id": 1, "status": 1, "reserved_ref": 1, "transfer_ref": 1, "last_transfer": 1, "returned_from_transfer": 1}
+
+
+def keadaan_roll(t: Dict[str, Any], rid: str, r: Dict[str, Any], kendala: Iterable[str] = ()) -> str:
+    """Satu roll di dokumen bawa ini: `di_jalan`, `kendala` (tidak ada saat dihitung), `tiba`, atau `kembali`. `r` = rollnya sekarang (`KOLOM_ROLL`)."""
+    from services.roll_service import owned_by_transfer
+    if (r.get("last_transfer") or {}).get("ref_id") == t["id"]:
+        return "tiba"
+    if r.get("status") == "in_transit_transfer" and owned_by_transfer(r, t["id"]):
+        return "kendala" if rid in kendala else "di_jalan"
+    if (r.get("returned_from_transfer") or {}).get("ref_id") == t["id"]:
+        return "kembali"
+    return "tiba" if t["status"] == "completed" else "kembali"      # sudah berpindah lagi sesudahnya
 
 
 # ── membawa ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -100,14 +116,14 @@ async def bawa(warehouse_id: str, order_id: str, rencana_id: str, roll_ids: Iter
 async def _kerjakan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Semua langkahnya aman diulang: roll ditandai, dokumennya lahir, rollnya berangkat, lalu isi dokumen disamakan dengan yang berangkat."""
     from dependencies import audit
-    from services import niat as _niat, pindah_gudang, pintu_status, roll_service, status_history as _sh
+    from services import niat as _niat, pindah_gudang, roll_service, status_history as _sh
     from services.loading_check_service import EXPECTED_STATUSES
     tid, isi = n["doc_id"], n["isi"]
     t = await db[COLL].find_one({"id": tid}, {"_id": 0}) or await _lahirkan(n, actor)
     if t["status"] == "approved":
         await roll_service.dispatch_wh_transfer_rolls(tid, source_document=f"transfer_{t['code']}", lanjut=True, status=EXPECTED_STATUSES)
         berangkat = await pindah_gudang.isi_berangkat(t)
-        await pintu_status.tulis(COLL, {"id": tid, "status": "approved"}, {
+        await db[COLL].update_one({"id": tid, "status": "approved"}, {
             "$set": {**berangkat, "status": "dispatched", "dispatched_at": now_iso(), "updated_at": now_iso()},
             "$push": {"status_history": _sh.entry("dispatched", user=actor.get("name", ""), note="dibawa ke Transit", action="bawa")}})
     await db.sales_orders.update_one({"id": isi["order_id"]}, {"$addToSet": {"linked_transfer_ids": tid}})
@@ -153,12 +169,12 @@ async def _lahirkan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
 
 async def _tidak_jadi(n: Dict[str, Any], exc: Exception) -> bool:
     """Belum ada satu roll pun yang berangkat dan penolakannya aturan: tandanya dilepas, dokumennya batal, niatnya ditutup. False = diteruskan nanti."""
-    from services import niat as _niat, pintu_status, roll_service
+    from services import niat as _niat, roll_service
     tid = n["doc_id"]
     if not isinstance(exc, HTTPException) or await roll_service.transfer_held_rolls(tid, ["in_transit_transfer"]):
         return False
     await db.inventory_rolls.update_many({"id": {"$in": n["isi"]["roll_ids"]}, "transfer_ref.id": tid}, {"$set": {"transfer_ref": None}})
-    await pintu_status.tulis(COLL, {"id": tid, "status": "approved"}, {"$set": {"status": "cancelled", "cancelled_at": now_iso(), "cancelled_reason": _niat._pesan(exc)[:300]}})
+    await db[COLL].update_one({"id": tid, "status": "approved"}, {"$set": {"status": "cancelled", "cancelled_at": now_iso(), "cancelled_reason": _niat._pesan(exc)[:300]}})
     await _niat.tutup(n, batal=True)
     return True
 
@@ -345,7 +361,7 @@ async def _tugas_transit(asal: Dict[str, Any], allocation_id: str, entri: List[D
 async def batal(t: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Dokumennya berhenti berlaku sekarang juga (gerbang tidak lagi meluluskannya); rollnya ditunggu di gudang asal (`kembali`)."""
     from input_rules import require_reason
-    from services import pintu_status, status_history as _sh
+    from services import status_history as _sh
     alasan = require_reason(alasan, label="Alasan membatalkan")
     if t["status"] == "returning":
         return t
@@ -353,9 +369,9 @@ async def batal(t: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[s
         raise rk.galat("SEBAGIAN_TIBA", "Sebagian rollnya sudah tiba di Transit. Sisanya dikembalikan lewat Sudah kembali di gudang asal.", 409)
     if t["status"] != "dispatched":
         raise rk.galat("SUDAH_SELESAI", f"{t['code']} {LABEL[keadaan(t)].lower()}. Muat ulang daftarnya.", 409)
-    res = await pintu_status.ambil(COLL, {"id": t["id"], "status": "dispatched", "saga_lock": {"$exists": False}}, {
+    res = await db[COLL].find_one_and_update({"id": t["id"], "status": "dispatched", "saga_lock": {"$exists": False}}, {
         "$set": {"status": "returning", "return_requested": {"by": actor.get("name", ""), "at": now_iso(), "reason": alasan, "from_status": t["status"]}, "updated_at": now_iso()},
-        "$push": {"status_history": _sh.entry("returning", user=actor.get("name", ""), note=alasan, action="cancel_in_transit")}}, aktor=actor, catatan=alasan)
+        "$push": {"status_history": _sh.entry("returning", user=actor.get("name", ""), note=alasan, action="cancel_in_transit")}}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not res:
         raise rk.galat("STATE_CHANGED", "Bawaan ini baru saja berubah. Muat ulang daftarnya.", 409)
     return res
@@ -451,31 +467,19 @@ async def _kabari_lengkap(t: Dict[str, Any]) -> None:
 
 
 # ── membaca ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _keadaan_roll(t: Dict[str, Any], rid: str, r: Dict[str, Any], kendala: set) -> str:
-    from services.roll_service import owned_by_transfer
-    if (r.get("last_transfer") or {}).get("ref_id") == t["id"]:
-        return "tiba"
-    if (r.get("returned_from_transfer") or {}).get("ref_id") == t["id"]:
-        return "kembali"
-    if r.get("status") == "in_transit_transfer" and owned_by_transfer(r, t["id"]):
-        return "kendala" if rid in kendala else "di_jalan"
-    return "tiba" if t["status"] == "completed" else "kembali"
-
-
 async def tampil(rows: List[Dict[str, Any]], boleh: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
     """Dokumen bawa untuk layar. `boleh` = gudang tugas pembacanya (None = semua): tombolnya hanya di sisi gudangnya sendiri."""
     from services.handheld_tasks import wh_names
     if not rows:
         return []
     nama = await wh_names(list({w for t in rows for w in (t["source_warehouse_id"], t["dest_warehouse_id"])}))
-    rolls = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": [x["roll_id"] for t in rows for x in isi_roll(t)]}}, {
-        "_id": 0, "id": 1, "status": 1, "reserved_ref": 1, "transfer_ref": 1, "last_transfer": 1, "returned_from_transfer": 1})}
+    rolls = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": [x["roll_id"] for t in rows for x in isi_roll(t)]}}, KOLOM_ROLL)}
     gudang = None if boleh is None else set(boleh)
     out = []
     for t in rows:
         kendala = {e.get("roll_id") for e in t.get("exceptions") or [] if e.get("status") == "open"}
         isi = [{"roll_id": x["roll_id"], "roll_no": x.get("roll_no") or "", "product_name": x["product_name"], "lot": x.get("lot") or "", "panjang": round(float(x.get("length") or 0), 2), "satuan": x["unit"],
-                "keadaan": _keadaan_roll(t, x["roll_id"], rolls.get(x["roll_id"]) or {}, kendala)} for x in isi_roll(t)]
+                "keadaan": keadaan_roll(t, x["roll_id"], rolls.get(x["roll_id"]) or {}, kendala)} for x in isi_roll(t)]
         jumlah: Dict[str, float] = {}
         for x in isi:
             jumlah[x["satuan"]] = round(jumlah.get(x["satuan"], 0.0) + x["panjang"], 2)
@@ -495,8 +499,8 @@ async def tampil(rows: List[Dict[str, Any]], boleh: Optional[Iterable[str]] = No
 STATUS = {"dibawa": ["approved", *JALAN], "kembali": ["returning"], "selesai": ["completed", "cancelled", "returned"]}
 
 
-async def daftar(arah: str, gudang: Optional[List[str]], *, status: str = "", cari: str = "", boleh: Optional[Iterable[str]] = None, pesanan: Optional[List[str]] = None, batas: int = 300) -> List[Dict[str, Any]]:
-    """`gudang` = gudang yang sedang dilihat (None = semua); `boleh` = gudang tugas akunnya."""
+async def daftar(arah: str, gudang: Optional[List[str]], pts: Iterable[str], *, status: str = "", cari: str = "", boleh: Optional[Iterable[str]] = None, pesanan: Optional[List[str]] = None, batas: int = 300) -> List[Dict[str, Any]]:
+    """`gudang` = gudang yang sedang dilihat (None = semua); `pts` = PT pembacanya; `boleh` = gudang tugas akunnya."""
     from pagination import build_search
     sisi = {"masuk": ["dest_warehouse_id"], "keluar": ["source_warehouse_id"]}.get(arah, ["dest_warehouse_id", "source_warehouse_id"])
     dan: List[Dict[str, Any]] = [{"$or": [{k: {"$in": list(gudang)}} for k in sisi]}] if gudang is not None else []
@@ -505,5 +509,5 @@ async def daftar(arah: str, gudang: Optional[List[str]], *, status: str = "", ca
     s = build_search(cari, ["code", "sales_order_number", "sales_order_customer", "items.rolls.roll_no"])
     if s:
         dan.append(s)
-    q = {"jenis": BAWA, "status": {"$in": STATUS.get(status, [*STATUS["dibawa"], *STATUS["kembali"]])}, **({"$and": dan} if dan else {})}
+    q = {"jenis": BAWA, "entity_id": {"$in": list(pts)}, "status": {"$in": STATUS.get(status, [*STATUS["dibawa"], *STATUS["kembali"]])}, **({"$and": dan} if dan else {})}
     return await tampil(await db[COLL].find(q, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).to_list(batas), boleh)

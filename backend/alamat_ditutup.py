@@ -28,6 +28,9 @@ PENUTUP = "Bila tombolnya masih tampak, muat ulang aplikasinya."
 
 #: jalan penggantinya, dalam kalimat untuk pemakainya → "METODE alamat" yang ditutup.
 _PENGGANTI: Dict[str, Tuple[str, ...]] = {
+    "Barang pesanan sekarang berangkat dari Pengiriman, bagian Siap dimuat: pilih barangnya, tekan Buat pengiriman, lalu Berangkat. Gudang penyimpanan cukup menekan Bawa ke Transit.": (
+        "POST /api/outbound/so/{order_id}/dispatch-batch", "POST /api/outbound/so/{order_id}/kabari-logistik", "POST /api/logistics/perjalanan/{perjalanan_id}/surat-jalan",
+        "POST /api/logistics/surat-jalan/{order_id}/terbit", "POST /api/logistics/deliveries",),
     "Pengaturannya sekarang diubah di Pusat Pengaturan, supaya tercatat siapa yang mengubah, kapan, dan alasannya.": (
         "PUT /api/settings", "PUT /api/lots/settings", "PUT /api/uom-conversions/settings", "PUT /api/receiving/uom-settings",
         "PUT /api/supplier-contracts/policy", "PUT /api/hr/settings", "PUT /api/hr/payroll/settings",),

@@ -69,13 +69,12 @@ async def _asal(kunci: Iterable[Kunci], pesanan: Dict[str, Dict[str, Any]], jalu
         if k in per and n:
             per[k].setdefault(asal, {"tiba": 0, "dibawa": 0, "belum": 0})[kolom] += n
     bawa = await db[bawa_transit.COLL].find({"jenis": bawa_transit.BAWA, "sales_order_id": {"$in": oids}, "status": {"$nin": ["cancelled", "returned"]}}, {"_id": 0}).to_list(None)
-    rolls = {x["id"]: x async for x in db.inventory_rolls.find({"id": {"$in": [x["roll_id"] for b in bawa for x in bawa_transit.isi_roll(b)]}}, {"_id": 0, "id": 1, "status": 1, "last_transfer": 1})} if bawa else {}
+    rolls = {x["id"]: x async for x in db.inventory_rolls.find({"id": {"$in": [x["roll_id"] for b in bawa for x in bawa_transit.isi_roll(b)]}}, bawa_transit.KOLOM_ROLL)} if bawa else {}
     jalan = {i for i, x in rolls.items() if x.get("status") == "in_transit_transfer"}
     for b in bawa:
-        n = [x["roll_id"] for x in bawa_transit.isi_roll(b)]
-        tiba = [i for i in n if (rolls.get(i, {}).get("last_transfer") or {}).get("ref_id") == b["id"] or b["status"] == "completed"]
-        catat(b["dest_warehouse_id"], b["sales_order_id"], b.get("rencana_id") or "", b["source_warehouse_id"], "tiba", len(tiba))
-        catat(b["dest_warehouse_id"], b["sales_order_id"], b.get("rencana_id") or "", b["source_warehouse_id"], "dibawa", sum(1 for i in n if i in jalan))
+        k = [bawa_transit.keadaan_roll(b, x["roll_id"], rolls.get(x["roll_id"]) or {}) for x in bawa_transit.isi_roll(b)]
+        for kolom, n in (("tiba", k.count("tiba")), ("dibawa", k.count("di_jalan"))):
+            catat(b["dest_warehouse_id"], b["sales_order_id"], b.get("rencana_id") or "", b["source_warehouse_id"], kolom, n)
     tugas = await db.wms_tasks.find({**TUGAS, "order_id": {"$in": oids}, "status": {"$nin": list(SELESAI_KELUAR)}}, {"_id": 0}).to_list(None)
     alok = await _roll_alokasi(tugas)
     for t in tugas:
@@ -126,7 +125,7 @@ async def _baris(kel: Dict[Kunci, List[Dict[str, Any]]], pesanan: Dict[str, Dict
     rencana: Dict[tuple, Dict[str, Any]] = {}
     async for p in db.perjalanan_kirim.find({"status": "disusun", "muatan.order_id": {"$in": oids}}, {"_id": 0, "id": 1, "number": 1, "vehicle_plate": 1, "driver_name": 1, "courier_name": 1, "warehouse_id": 1, "muatan": 1}):
         for m in p["muatan"]:
-            if not m.get("roll"):
+            if not m.get("roll") and not m.get("surat_lama"):
                 rencana[(m["order_id"], m["rencana_id"])] = {"id": p["id"], "number": p["number"], "armada": p.get("vehicle_plate") or p.get("courier_name") or ""}
     out = []
     for k, rolls in kel.items():

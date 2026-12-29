@@ -24,6 +24,9 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/inbound/", ["wms", "inventory", "sales-orders"], False),
     ("/api/wms/", ["wms", "inventory", "sales-orders"], False),
     ("/api/transfers", ["wms", "inventory"], False),
+    # ALUR-KIRIM — barang pesanan diambil, dibawa, tiba di Transit: layar gudang, pindah gudang (stok di jalan), dan Pengiriman
+    ("/api/picking-list", ["wms", "outbound", "transfers", "inventory", "sales-orders", "logistics"], False),
+    ("/api/bawaan", ["wms", "outbound", "transfers", "inventory", "sales-orders", "logistics"], False),
     # Ulasan akhir B1 — transfer antar-PT (TRF kedua PT) dan serah terima potong (cutting_service membuat TRF) mengubah
     # daftar transfer & tugas C5; sesi registrasi yang diubah dari web mengubah layar registrasi C5 (topik handheld).
     ("/api/interco/transactions", ["transfers", "wms"], False),

@@ -2238,18 +2238,22 @@ async def _coba_berangkat(order_id: str, plan: List[Dict[str, Any]]) -> List[Dic
     return []
 
 
-async def angkat_roll(order_id: str, baris: List[Dict[str, Any]], sebelum: Optional[Callable[[], Awaitable[None]]] = None) -> None:
-    """PP-03 (PG-981) — seluruh isi satu truk keluar gudang bersama-sama, sebelum surat jalan pertamanya ditulis. `baris` =
-    `[{product_id, warehouse_id, qty, roll_ids, shipment_id}]`. Semua barang diperiksa dulu; satu yang belum boleh jalan → tidak ada
-    satu roll pun yang bergerak. Aman diulang: roll yang sudah berangkat dengan surat jalannya dilewati, dan `ship_order_rolls`
+async def angkat_roll(per_pesanan: Dict[str, List[Dict[str, Any]]], sebelum: Optional[Callable[[], Awaitable[None]]] = None) -> None:
+    """PP-03 (PG-981), ALUR-KIRIM — seluruh isi satu truk keluar gudang bersama-sama, sebelum surat jalan pertamanya ditulis. `per_pesanan` =
+    `{pesanan: [{product_id, warehouse_id, qty, roll_ids, shipment_id}]}`. Semua barang semua pesanan diperiksa dulu; satu yang belum boleh jalan →
+    tidak ada satu roll pun yang bergerak. Aman diulang: roll yang sudah berangkat dengan surat jalannya dilewati, dan `ship_order_rolls`
     menuntaskan mutasi serta saldonya. `sebelum` = dijalankan sesudah semuanya lolos, tepat sebelum roll pertama bergerak."""
-    plan: List[Dict[str, Any]] = []
-    for b in baris:
-        plan += [{**r, "_sj": b["shipment_id"]} for r in await _rencana_kirim(
-            order_id, b["product_id"], b["warehouse_id"], round(float(b["qty"]), 2), b["roll_ids"], b["shipment_id"])]
+    rencana: List[Tuple[str, List[Dict[str, Any]]]] = []
+    for order_id, baris in per_pesanan.items():
+        plan: List[Dict[str, Any]] = []
+        for b in baris:
+            plan += [{**r, "_sj": b["shipment_id"]} for r in await _rencana_kirim(
+                order_id, b["product_id"], b["warehouse_id"], round(float(b["qty"]), 2), b["roll_ids"], b["shipment_id"])]
+        rencana.append((order_id, plan))
     if sebelum:
         await sebelum()
-    await _berangkatkan(order_id, plan)
+    for order_id, plan in rencana:
+        await _berangkatkan(order_id, plan)
 
 
 def status_sebelum_kirim(roll: Dict[str, Any]) -> str:

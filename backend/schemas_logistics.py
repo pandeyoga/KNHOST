@@ -4,23 +4,6 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
-class DeliveryCreateIn(BaseModel):
-    shipment_ids: List[str] = Field(min_length=1)   # Surat Jalan (SJ-) yang diangkut
-    mode: str = "expedition"                        # expedition | own_fleet | self_pickup
-    courier_name: str = ""
-    service_level: str = ""
-    tracking_no: str = ""
-    shipping_cost: float = Field(default=0, ge=0)   # biaya kirim ekspedisi (Rp)
-    vehicle_id: str = ""                            # armada sendiri: kendaraan dari master
-    vehicle_plate: str = ""
-    driver_name: str = ""
-    driver_user_id: str = ""
-    eta: str = ""                                   # YYYY-MM-DD
-    destination: str = ""
-    receiver_phone: str = ""                        # kosong → otomatis dari alamat kirim SO / kontak pelanggan
-    notes: str = ""
-
-
 class DeliveryUpdateIn(BaseModel):
     mode: Optional[str] = None
     courier_name: Optional[str] = None
