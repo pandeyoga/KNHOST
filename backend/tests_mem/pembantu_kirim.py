@@ -24,7 +24,9 @@ def hari(n: int) -> str:
     return (dt.date.fromisoformat(tanggal_buku()) + dt.timedelta(days=n)).isoformat()
 
 
-async def buat_dunia(db, akun, sesi, kepala_admin) -> Dict[str, Any]:
+async def buat_dunia(db, akun, sesi, kepala_admin, *, gerbang: bool = True) -> Dict[str, Any]:
+    """`gerbang` = gudangnya bergerbang dan mengirim langsung, seperti Soreang: surat jalannya terbit dulu (`terbit_truk`, `kirim_muatan`), truknya
+    berangkat kemudian (`/berangkat`). False = satu tekan: surat jalannya berlaku saat truknya berangkat."""
     from tests_mem.pembantu_plg import pelanggan
     pt = (KSC, KANDA)
     sales, sales2 = await akun("sales", entitas=pt), await akun("sales", entitas=pt)
@@ -32,7 +34,8 @@ async def buat_dunia(db, akun, sesi, kepala_admin) -> Dict[str, Any]:
     situs, wid = uid("site"), uid("wh")
     await db.warehouse_sites.insert_one({"id": situs, "name": "Gudang Kopo", "city": "Bandung", "is_active": True})
     await db.warehouses.insert_one({"id": wid, "name": "Gudang Kopo A", "entity_id": KSC, "city": "Bandung", "site_id": situs,
-                                    "is_active": True, "created_at": now_iso()})
+                                    "is_active": True, "created_at": now_iso(), **({"gate_config": {"has_gate": True, "confirm_mode": "gate", "pairs": [
+                                        {"name": "Pintu 1", "in_device_id": "", "out_device_id": f"dev_{wid}", "layout": "terpisah"}]}} if gerbang else {})})
     toko = {}
     for ent in pt:
         cus = await pelanggan(db, nama=f"Toko Sinar {ent}", ent=ent, sales_id=sales["id"], npwp="82.613.905.4-441.000")
@@ -187,7 +190,7 @@ async def susun_truk(klien, d, oid: str, r: Dict[str, Any], *, status: int = 200
 
 async def siap_dimuat(klien, d, oid: str, *, h=None) -> List[Dict[str, Any]]:
     """Baris Siap dimuat pesanan ini, dari semua tempat muat."""
-    r = await klien.get("/api/logistics/siap-dimuat", headers=h or d["adm"])
+    r = await klien.get("/api/logistics/siap-dimuat", headers=h or d["h_log"])
     assert r.status_code == 200, r.text
     return [{**k, "tempat": t["warehouse_id"]} for t in r.json()["tempat"] for k in t["kiriman"] if k["order_id"] == oid and not k["surat_lama"]]
 
@@ -216,7 +219,7 @@ async def isi_pengiriman(klien, d, pid: str, *, roll: Optional[Dict[str, List[st
         ids = (roll or {}).get(m["order_id"])
         if ids is None:
             so = await so_kini(db, m["order_id"])
-            per = {x["id"]: x["product_id"] for x in so["items"]}
+            per = {x.get("id") or x["product_id"]: x["product_id"] for x in so["items"]}
             jatah: Dict[str, float] = {}
             for b in m.get("baris") or []:
                 jatah[per.get(b["line_id"], b["line_id"])] = jatah.get(per.get(b["line_id"], b["line_id"]), 0.0) + float(b["qty"])
@@ -238,31 +241,40 @@ async def isi_sesuai_jatah(klien, d, pid: str, *, h=None) -> None:
     assert r.status_code == 200, r.text
 
 
-async def berangkatkan(klien, d, pid: str, *, h=None, setuju_kurang: bool = True) -> Jawaban:
-    """Tekan tombol utamanya: Berangkat, Diserahkan ke kurir, atau Serahkan dengan kode."""
+async def berangkatkan(klien, d, pid: str, *, h=None, setuju_kurang: bool = True, roll_ids: Optional[List[str]] = None, terbit: bool = False) -> Jawaban:
+    """Tekan tombol utamanya: Berangkat, Diserahkan ke kurir, atau Serahkan dengan kode. `terbit` = berhenti sesudah surat jalannya berlaku, bila
+    gudangnya bergerbang dan mengirim langsung."""
     from db import db
     p, h = await db.perjalanan_kirim.find_one({"id": pid}, {"_id": 0}), h or d["h_log"]
     lama = {s["id"] async for s in db.shipments.find({"perjalanan_id": pid}, {"_id": 0, "id": 1})}
-    if p["mode"] == "diambil":
+    from services import jalur_kirim
+    if terbit and (await jalur_kirim.satu(p["warehouse_id"]))["lewat_gerbang"]:
+        r = await klien.post(f"/api/logistics/perjalanan/{pid}/{'serahkan' if p['mode'] == 'diambil' else 'berangkat'}", headers=h, json={"tahap": "surat_jalan", "roll_ids": roll_ids})
+    elif p["mode"] == "diambil":
         r = await klien.post(f"/api/logistics/perjalanan/{pid}/serahkan", headers=h, json={"kode": p["kode_ambil"], "nama_pengambil": "Pak Joko"})
     else:
-        r = await klien.post(f"/api/logistics/perjalanan/{pid}/berangkat", headers=h, json={"tahap": "berangkat", "setuju_kurang": setuju_kurang})
+        r = await klien.post(f"/api/logistics/perjalanan/{pid}/berangkat", headers=h, json={"tahap": "berangkat", "setuju_kurang": setuju_kurang, "roll_ids": roll_ids})
     if r.status_code != 200:
         return Jawaban(r)
     s = [x async for x in db.shipments.find({"perjalanan_id": pid, "id": {"$nin": list(lama)}, "status": {"$ne": "cancelled"}}, {"_id": 0})]
     return Jawaban(r, {"shipment_no": s[0]["shipment_no"] if s else "", "lines": len(s), "qty": round(sum(x["qty"] for x in s), 2), "shipments": s, "perjalanan": r.json(), "belum": []})
 
 
-async def kirim_muatan(klien, d, oid: str, *, rid: str = "", pj: str = "", wid: str = "", roll_ids=None, h=None):
+async def kirim_muatan(klien, d, oid: str, *, rid: str = "", pj: str = "", wid: str = "", roll_ids=None, h=None, izin: bool = False):
     """Satu kiriman yang barangnya sudah di tempat muatnya: Buat pengiriman, lalu Berangkat (atau Serahkan). `pj` = pengiriman yang sudah
     direncanakan. → `Jawaban`, atau jawaban mentah yang menolaknya."""
+    from db import db
     h, ks = h or d["h_log"], await kiriman(klien, d, oid)
     if not pj:
         k = next((k for k in await siap_dimuat(klien, d, oid) if (not rid or k["rencana_id"] == rid) and (not wid or k["tempat"] == wid)), None)
         r = next(x for x in ks if x["id"] == (rid or (k or {}).get("rencana_id") or ks[0]["id"]))
         pj = (await susun_truk(klien, d, oid, r, **({"warehouse_id": k["tempat"]} if k else {"warehouse_id": wid} if wid else {})))["id"]
     x = await isi_pengiriman(klien, d, pj, roll={oid: roll_ids} if roll_ids is not None else None)
-    return Jawaban(x) if x.status_code != 200 else await berangkatkan(klien, d, pj, h=h)
+    if izin and x.status_code == 200:      # roll tanpa tag: izin kirim untuk muatan ini saja
+        for w, ids in ((w, [y["roll_id"] for y in isi]) for m in (await db.perjalanan_kirim.find_one({"id": pj}))["muatan"] for w, isi in (m.get("roll") or {}).items()):
+            z = await klien.post(f"/api/outbound/so/{oid}/loading-check/override", headers=h, json={"warehouse_id": w, "rencana_id": rid, "perjalanan_id": pj, "roll_ids": ids, "reason": "Dicek satu per satu, belum bertag"})
+            assert z.status_code == 200, z.text
+    return Jawaban(x) if x.status_code != 200 else await berangkatkan(klien, d, pj, h=h, terbit=True)
 
 
 async def kirim_semua(klien, d, oid: str, *, wid: str = "", h=None) -> List[Any]:
@@ -271,9 +283,9 @@ async def kirim_semua(klien, d, oid: str, *, wid: str = "", h=None) -> List[Any]
 
 
 async def terbit_truk(klien, d, pid: str, *, h=None, status: Optional[int] = 200):
-    """Isi truk yang sudah direncanakan dengan barang yang siap, lalu tekan Berangkat. `status` None = jawaban mentah."""
+    """Isi truk yang sudah direncanakan dengan barang yang siap, lalu berlakukan surat jalannya. `status` None = jawaban mentah."""
     r = await isi_pengiriman(klien, d, pid)
-    r = Jawaban(r) if r.status_code != 200 else await berangkatkan(klien, d, pid, h=h)
+    r = Jawaban(r) if r.status_code != 200 else await berangkatkan(klien, d, pid, h=h, terbit=True)
     assert status is None or r.status_code == status, r.text
     return r
 

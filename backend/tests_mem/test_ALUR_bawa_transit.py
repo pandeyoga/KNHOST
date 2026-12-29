@@ -230,3 +230,21 @@ async def test_roll_yang_dibawa_tidak_dianggap_tertahan(klien, db, d):
     await db.niat_transaksi.delete_one({"id": n["id"]})
     assert await tertahan() == [ids[1]], "yang benar-benar yatim tetap terdaftar"
     await db.inventory_rolls.update_one({"id": ids[1]}, {"$set": {"transfer_ref": None}})
+
+
+async def test_fungsi_gudang_tanpa_staging_dan_inspeksi_sekaligus_retur(klien, db, d, kepala_admin):
+    """Pemilik 29 Des 2026: "Staging" dihapus dari fungsi gudang (data lama dibaca sebagai Transit), dan satu gedung boleh Inspeksi sekaligus Retur."""
+    from services import jalur_kirim
+    lokasi = (await db.warehouses.find_one({"id": d["w"]["woven"]}))["site_id"]
+    await db.warehouses.update_one({"id": d["w"]["transit"]}, {"$set": {"roles": ["staging"]}})      # data lama
+    try:
+        assert (await jalur_kirim.satu(d["w"]["woven"]))["transit_id"] == d["w"]["transit"]
+        w = {w["id"]: w for w in (await klien.get("/api/warehouses?scope=all", headers=kepala_admin)).json()}
+        assert w[d["w"]["transit"]]["roles"] == ["transit"]
+    finally:
+        await db.warehouses.update_one({"id": d["w"]["transit"]}, {"$set": {"roles": ["transit"]}})
+    r = await klien.patch(f"/api/warehouses/{d['w']['soreang']}", headers=kepala_admin, json={"data": {"roles": ["inspection", "return", "storage", "staging"]}})
+    assert r.status_code == 200, r.text
+    assert (await db.warehouses.find_one({"id": d["w"]["soreang"]}))["roles"] == ["inspection", "return", "storage", "transit"]
+    r = await klien.patch(f"/api/warehouses/{d['w']['soreang']}", headers=kepala_admin, json={"data": {"roles": ["storage"]}})
+    assert r.status_code == 200 and lokasi, r.text

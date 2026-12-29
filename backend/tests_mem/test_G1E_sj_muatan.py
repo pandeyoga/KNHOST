@@ -5,7 +5,7 @@ Sumber: `docs/audit/permintaan-pemilik-2026-11-29/16_dokumen_pengiriman_sj_packi
 T8 Rekap Pengiriman, T11 cetakan HTML lama dipensiunkan).
 
 Alur dibangun nyata: pesanan + tugas + roll disisipkan sebagai FIXTURE; "ambil" = entri pindai `pick` di tugas (fixture,
-setara `scan-pick`); "kirim satu muatan" = ALUR `shipment_service.dispatch_order_batch` (roll pindah lewat
+setara `scan-pick`); "kirim satu muatan" = ALUR Buat pengiriman dan Berangkat, lalu dilepas dari pengirimannya: surat jalan versi lama (roll pindah lewat
 `ship_order_rolls` asli, nomor SJ dari penomoran yang bisa diatur).
 
 Hitung tangan pesanan utama (SO-A, satu gudang, Soreang):
@@ -83,13 +83,13 @@ async def _ambil(db, so: Dict[str, Any], nos: Sequence[str]) -> None:
         await db.inventory_rolls.update_one({"id": rid}, {"$set": {"status": "picked"}})
 
 
-async def _kirim_muatan(so: Dict[str, Any], gudang: str = WH1) -> Dict[str, Any]:
-    from services import shipment_service as shs
-    return await shs.dispatch_order_batch(so["id"], gudang, "Eko Gudang")
+async def _kirim_muatan(klien, h, so: Dict[str, Any], gudang: str = WH1) -> Dict[str, Any]:
+    from tests_mem.pembantu_kirim import surat_lama
+    return await surat_lama(klien, {"h_log": h, "wid": gudang}, so["id"], wid=gudang)
 
 
 @pytest.fixture(scope="module")
-async def siap(db, klien):
+async def siap(db, klien, kepala_admin):
     for pid, (nama, sku, warna) in PRODUK.items():
         await db.products.insert_one({"id": pid, "name": nama, "sku": sku, "color": warna, "base_unit": "yard",
                                       "price": 25_000, "is_active": True})
@@ -103,9 +103,9 @@ async def siap(db, klien):
         (KATUN, WH1, 300.0, [{"no": "K1", "panjang": 100.0}, {"no": "K2", "panjang": 100.0, "kg": 21.5},
                              {"no": "K3", "panjang": 100.0}])])
     await _ambil(db, so, ["A1", "A2", "K1"])
-    m1 = await _kirim_muatan(so)
+    m1 = await _kirim_muatan(klien, kepala_admin, so)
     await _ambil(db, so, ["A3", "K2"])
-    m2 = await _kirim_muatan(so)
+    m2 = await _kirim_muatan(klien, kepala_admin, so)
     return {"so": so, "m1": m1, "m2": m2}
 
 
@@ -208,14 +208,14 @@ async def test_G1E_U3_cetak_sj_per_muatan(siap, db, klien, kepala_admin, akun, s
                             params={"format": "html"})).status_code == 403
 
 
-async def test_G1E_U4_lampiran_berlembar_dan_kolom_bersyarat(siap, db):
+async def test_G1E_U4_lampiran_berlembar_dan_kolom_bersyarat(siap, db, klien, kepala_admin):
     from services import pdf_resolvers as pr
     from services.field_visibility import redact
     # 45 roll tanpa grade, satu roll berberat → 2 lembar (30 + 15), kolom Grade tidak ada, kolom Berat ada
     so = await _pesanan(db, "B", [(KATUN, WH1, 4500.0, [{"no": f"R{i:02d}", "panjang": 100.0,
                                                          **({"kg": 19.25} if i == 7 else {})} for i in range(1, 46)])])
     await _ambil(db, so, [f"R{i:02d}" for i in range(1, 46)])
-    m = await _kirim_muatan(so)
+    m = await _kirim_muatan(klien, kepala_admin, so)
     ctx = await pr.resolve_shipment(m["shipments"][0], db)
     a, b = ctx["appendix"]
     assert a["title"].startswith("Lampiran 1/2 ·") and b["title"].startswith("Lampiran 2/2 ·")
@@ -236,15 +236,15 @@ async def test_G1E_U4_lampiran_berlembar_dan_kolom_bersyarat(siap, db):
     assert red["appendix"][0]["items"][0]["lot"] == "LOT-7"
 
 
-async def test_G1E_U5_tanda_tangan_sj1_tidak_gugur_oleh_sj2(siap, db):
+async def test_G1E_U5_tanda_tangan_sj1_tidak_gugur_oleh_sj2(siap, db, klien, kepala_admin):
     from services import pdf_service
     so = await _pesanan(db, "C", [(SATIN, WH1, 200.0, [{"no": "C1", "panjang": 100.0}, {"no": "C2", "panjang": 100.0}])])
     await _ambil(db, so, ["C1"])
-    m1 = await _kirim_muatan(so)
+    m1 = await _kirim_muatan(klien, kepala_admin, so)
     head1 = m1["shipments"][0]["id"]
     sebelum = (await pdf_service.build_document("shipment", head1, KSC))["content_hash"]
     await _ambil(db, so, ["C2"])
-    m2 = await _kirim_muatan(so)
+    m2 = await _kirim_muatan(klien, kepala_admin, so)
     sesudah = (await pdf_service.build_document("shipment", head1, KSC))["content_hash"]
     assert sebelum == sesudah          # dulu SJ per SO: hash berubah begitu muatan ke-2 dipindai/dikirim
     sj2 = await pdf_service.build_document("shipment", m2["shipments"][0]["id"], KSC)
@@ -313,10 +313,9 @@ async def test_G1E_U7_cetakan_tingkat_so_bukan_sj(siap, klien, kepala_admin):
 
 # ── Tugas 4 — muatan sebagai satuan: satu nomor SJ satu truk, manifest resmi, Perjalanan Pesanan ───────────────────
 async def _buat_lg(klien, h, ids, **lain) -> Dict[str, Any]:
-    r = await klien.post("/api/logistics/deliveries", headers=h, json={
-        "shipment_ids": ids, "mode": "expedition", "courier_name": "JNE Cargo", "tracking_no": "RESI-77", **lain})
-    assert r.status_code == 200, r.text
-    return r.json()
+    """FIXTURE: pengiriman yang tidak lahir dari Buat pengiriman (data dari versi sebelumnya). Pintunya sudah ditutup (ALUR-KIRIM)."""
+    from services import logistics_service as lg
+    return await lg.create_delivery({"shipment_ids": ids, "mode": "expedition", "courier_name": "JNE Cargo", "tracking_no": "RESI-77", **lain}, {"id": "u_g1e", "name": "Eko Gudang"}, KSC)
 
 
 async def test_G1E_U14_meja_gudang_satu_baris_per_nomor(siap, klien, kepala_admin):
@@ -328,7 +327,7 @@ async def test_G1E_U14_meja_gudang_satu_baris_per_nomor(siap, klien, kepala_admi
     nos = [row["number"] for row in q["rows"]]
     assert len(nos) == len(set(nos)) and nos.count(siap["m1"]["shipment_no"]) == 1
     row = next(x for x in q["rows"] if x["number"] == siap["m1"]["shipment_no"])
-    assert row["ref_id"] == siap["m1"]["shipments"][0]["id"] and row["value"] == 300
+    assert row["ref_id"] == siap["m1"]["shipments"][0]["id"] and row["value"] == 3      # ALUR-KIRIM: antreannya "Barang siap dimuat", jumlahnya roll
 
 
 async def test_G1E_U15_perjalanan_pesanan_satu_baris_per_nomor(siap, klien, kepala_admin):
@@ -345,7 +344,7 @@ async def test_G1E_U8_dua_gudang_dua_sj_satu_truk(siap, db, klien, kepala_admin)
     so = await _pesanan(db, "D", [(SATIN, WH1, 100.0, [{"no": "D1", "panjang": 100.0}]),
                                   (KATUN, WH2, 100.0, [{"no": "D2", "panjang": 100.0}])])
     await _ambil(db, so, ["D1", "D2"])
-    a, b = await _kirim_muatan(so, WH1), await _kirim_muatan(so, WH2)
+    a, b = await _kirim_muatan(klien, kepala_admin, so, WH1), await _kirim_muatan(klien, kepala_admin, so, WH2)
     assert a["shipment_no"] != b["shipment_no"]            # T2: gudang asal berbeda = dua SJ
     lg = await _buat_lg(klien, kepala_admin, [a["shipments"][0]["id"], b["shipments"][0]["id"]])
     m = (await klien.get(f"/api/logistics/deliveries/{lg['id']}/manifest", headers=kepala_admin)).json()

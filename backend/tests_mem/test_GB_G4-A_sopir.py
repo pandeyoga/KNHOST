@@ -124,7 +124,7 @@ async def test_sopir_melihat_semua_kirimannya_untuk_pt_mana_pun(klien, db, d, ak
         a = await barang(db, d, f"Katun Antar {ent}", ent=ent)
         so = await pesan(klien, db, d, [(a, 50)], ent=ent)
         await ambil_semua(klien, db, d, so["id"])
-        await pk.sj_tanpa_truk(d, so["id"])
+        await pk.surat_lama(klien, d, so["id"])
         s, = await sj(db, so["id"])
         x = await klien.post("/api/logistics/deliveries", headers=d["h_log"], json={
             "mode": "own_fleet", "shipment_ids": [s["id"]], "vehicle_id": d["mobil"][1], "driver_user_id": d["sopir"]["id"]})
