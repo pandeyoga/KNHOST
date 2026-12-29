@@ -349,6 +349,10 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   PT tidak berubah, dan rollnya tetap milik pesanannya. Yang lewat Transit atau langsung ditentukan `jalur_kirim`. Pintu: `services/bawa_transit.py`.
   Pindah Gudang menolak barang pesanan yang tujuannya Transit gudang itu (`pindah_gudang.buat`).
   Pemeriksa yang sama; uji `tests_mem/test_ALUR_bawa_transit.py`, `scripts/uji_mati/kirim_transit.py bawa|tiba`.
+- **INV-KIRIM-03 — dipesan, terkirim, dan sisa satu pesanan dihitung di satu tempat (C6).** `services/posisi_kirim.py`, dibaca rincian dan daftar pesanan,
+  perjalanan pesanan, kartu pelanggan, dan rincian pengiriman; layarnya `features/orders/kiriman/PosisiPesanan.jsx`. Terkirim = truknya sudah berangkat;
+  yang gagal diantar terhitung sisa. `sales_orders.fulfillment` tetap milik mesin status (surat jalan terbit) dan tidak ditampilkan di layar pesanan.
+  Penjaga: `scripts/guardrails/verify_alur_kirim.py`; uji: `tests_mem/test_C6_posisi_kirim.py`.
 - **INV-QC-PESANAN-01 — barang yang QC-nya diminta sales baru dimuat dan berangkat setelah rollnya lulus, dan hasilnya tidak bisa diundi ulang.**
   SPK lahir sendiri saat pesanannya dikerjakan gudang, satu per gudang, dan mengikuti roll yang dipegang pesanan. Petugas QC memutus per roll dan
   mengirim hasilnya sendiri; roll yang tidak lolos ditahan, diganti, dan gantinya diperiksa. Contoh yang tidak lolos membuat semua roll diperiksa.
