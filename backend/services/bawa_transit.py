@@ -303,7 +303,8 @@ async def pindah_alamat(so_id: str, rolls: List[Dict[str, Any]], dest: Dict[str,
         dst["quantity"] = round(float(dst["quantity"]) + ln, 2)
         pindah = True
     if pindah:
-        await db.sales_orders.update_one({"id": so_id}, {"$set": {"allocations": [a for a in allocs if a.get("rolls") or float(a.get("quantity") or 0) > EPS], "updated_at": now_iso()}})
+        from services import alokasi_pesanan
+        await alokasi_pesanan.simpan_pesanan({"id": so_id}, {"$set": {"allocations": [a for a in allocs if a.get("rolls") or float(a.get("quantity") or 0) > EPS], "updated_at": now_iso()}}, aktor=actor)
     ke = {x["roll_id"]: a for a in allocs if a.get("warehouse_id") == dest["id"] for x in a.get("rolls") or [] if x.get("roll_id")}
     ids = {r["id"] for r in rolls}
     for t in [t for t in tugas if t["warehouse_id"] != dest["id"]]:
