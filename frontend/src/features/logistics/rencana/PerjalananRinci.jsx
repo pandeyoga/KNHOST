@@ -139,7 +139,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
   const ambil = p?.mode === "diambil";
   const ekspedisi = p?.mode === "expedition";
   // Surat jalan yang masih dibawa kurir ini; yang gagal lalu diteruskan truk lain tidak ikut dihitung.
-  const suratKurir = ekspedisi ? p.muatan.flatMap((m) => (m.surat_jalan || []).filter((s) => s.kirim && !s.pindah).map((s) => ({ ...s.kirim, surat_jalan: s.shipment_no, nama: m.customer_name }))) : [];
+  const suratKurir = ekspedisi ? p.muatan.flatMap((m) => (m.surat_jalan || []).filter((s) => s.kirim && !s.pindah).map((s) => ({ ...s.kirim, surat_jalan: s.shipment_no, nama: m.customer_name, berangkat: p.berangkat_pada }))) : [];
   const penyerah = (p?.timeline || []).filter((x) => x.aksi === "berangkat").pop()?.oleh;
   const belumSampai = suratKurir.filter((k) => k.status === "in_transit");
   const petugas = canUpdate && categoryOf(currentUser?.role) !== "sopir";      // Berangkat ditekan Transit atau logistik, bukan sopir

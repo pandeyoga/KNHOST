@@ -746,7 +746,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   pesanannya; begitu dipotong dibekukan di `wms_tasks.sample_potong`. Baris pesanannya dikenali `wms_tasks.sample_line`, jadi satu barang dengan dua jenis tidak tertukar. Uji:
   `tests_mem/test_SAMPLE_jenis_potong.py`, `frontend/src/features/__tests__/jenisSamplePotong.test.js`.
 - **INV-RETUR-BATAS-01 — batas hari retur pelanggan dihitung sejak toko menerima barang, menurut kirimannya sendiri** (C43, LN-083, 29 Des 2026). Satu perhitungan,
-  `services/return_policy_service.py` (`tanggal_kiriman`, `customer_reference`): tanggal terima di surat jalan yang ditandatangani toko (`pod.received_at`), lalu saat ditandai diterima; belum
+  `services/return_policy_service.py` (`tanggal_kiriman`, `customer_reference`): tanggal terima di surat jalan yang ditandatangani toko (`pod.received_at`; ditanyakan di semua layar bukti terima, dari hari berangkat sampai hari ini, `logistics_service.waktu_terima`), lalu saat ditandai diterima; belum
   ditandai = tanggal berangkat, lalu tanggal surat jalannya. Dibaca form ajukan retur, rincian retur, persetujuan lewat batas, dan ketentuan yang tercetak di surat jalan (`ketentuan_surat_jalan`:
   harinya dari kebijakan yang berlaku, dulu tertulis 7). Retur yang sudah diajukan memakai penilaian saat diajukan. Uji: `tests_mem/test_OKT1_batas_retur.py`.
 - **INV-EKSPOR-UANG-01 — kolom uang di Pusat Export = angka di layarnya** (PG-463, PG-1244, PG-1245, 29 Des 2026). "Ditagih" = piutang tercatat layar piutang

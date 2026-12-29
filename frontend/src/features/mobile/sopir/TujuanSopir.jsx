@@ -10,9 +10,10 @@ import StatusBadge from "../../../components/StatusBadge";
 import { askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
-import { formatDateTime } from "../../../utils/formatters";
+import { formatDateTime, todayWib } from "../../../utils/formatters";
 import DeliveryPhoto from "../../logistics/DeliveryPhoto";
 import { addPosition, mapsUrl, photoUrl, telUrl, transitionDelivery, uploadPhoto, waUrl } from "../../logistics/logisticsApi";
+import TanggalTerima, { sebutTerima } from "../../logistics/TanggalTerima";
 import { barangTeks } from "../../logistics/rencana/rencanaApi";
 import Obrolan from "../../kerja/Obrolan";
 import TombolFoto from "../gudang/TombolFoto";
@@ -43,6 +44,7 @@ export default function TujuanSopir({ id, onTutup, onBerubah }) {
   const muat = useMuat(`/logistics/deliveries/${id}`, { topik: ["logistics"] });
   const isi = useMuat(`/logistics/deliveries/${id}/manifest`);
   const [nama, setNama] = useState(null);
+  const [tanggal, setTanggal] = useState(null);      // null = hari ini
   const [sibuk, setSibuk] = useState("");
   const [galat, setGalat] = useState("");
   const d = muat.data?.id ? muat.data : null;
@@ -55,7 +57,7 @@ export default function TujuanSopir({ id, onTutup, onBerubah }) {
     catch (e) { setGalat(apiErrorText(e, "Belum tersimpan. Coba lagi.")); setSibuk(""); return false; }
   };
   const sampai = () => jalan("tiba", async () => addPosition(id, { location: d.destination || d.customer_name || "Tujuan", note: TIBA, ...(await koordinat()) }), "Waktu tiba tercatat.");
-  const serahkan = () => jalan("serah", () => transitionDelivery(id, { to: "delivered", receiver_name: penerima.trim() }), `Diserahkan ke ${penerima.trim()}.`).then((ok) => { if (ok) onTutup(); });
+  const serahkan = () => jalan("serah", () => transitionDelivery(id, { to: "delivered", receiver_name: penerima.trim(), received_at: tanggal || todayWib() }), `Diserahkan ke ${penerima.trim()}.`).then((ok) => { if (ok) onTutup(); });
   const gagal = async () => {
     const reason = await askReason({ title: "Barang tidak bisa diserahkan?", description: "Barangnya dibawa kembali ke gudang. Sales dan logistik langsung diberi tahu.", confirmLabel: "Catat gagal kirim",
       reasonPlaceholder: "Contoh: toko tutup, alamat tidak ketemu", danger: true });
@@ -87,11 +89,12 @@ export default function TujuanSopir({ id, onTutup, onBerubah }) {
             <section className="m-card space-y-3 p-3" data-testid="sopir-serah">
               <label className="block"><span className="field-label">Nama penerima</span>
                 <input className="kn-input-touch" value={penerima} maxLength={80} autoComplete="off" onChange={(e) => setNama(e.target.value)} data-testid="sopir-penerima" /></label>
+              <TanggalTerima value={tanggal || todayWib()} onChange={setTanggal} berangkat={d.departed_at} className="kn-input-touch" testId="sopir-tanggal-terima" />
               {bukti.length > 0 && <div className="flex flex-wrap gap-2">{bukti.map((f) => <div key={f.id} className="h-24 w-24 overflow-hidden rounded-lg"><DeliveryPhoto url={photoUrl(id, f.id)} alt="Foto serah terima" /></div>)}</div>}
               <TombolFoto jenis={bukti.length ? "biasa" : "utama"} testId="sopir-foto-serah" onFoto={([f]) => jalan("foto", () => uploadPhoto(id, f, "pod"), "Foto tersimpan.")}>
                 {sibuk === "foto" ? "Menyimpan foto…" : bukti.length ? "Tambah foto" : "Foto serah terima"}</TombolFoto>
             </section>)}
-          {d.pod && <p className="notice-bar success" data-testid="sopir-diterima">Diterima {d.pod.receiver_name}, {formatDateTime(d.pod.received_at)}</p>}
+          {d.pod && <p className="notice-bar success" data-testid="sopir-diterima">Diterima {d.pod.receiver_name}, {sebutTerima(d.pod)}</p>}
           {d.fail_reason && d.status === "failed" && <p className="notice-bar danger" data-testid="sopir-gagal-sebab">Gagal kirim: {d.fail_reason}. Bawa barangnya kembali ke gudang.</p>}
           <Obrolan tipe="logistics_delivery" id={d.id} judul="Obrolan kiriman ini" />
           {d.status === "in_transit" && (<>

@@ -9,7 +9,7 @@ Tahapan ambil sendiri: prepared (menunggu diambil) → delivered (serah terima t
 """
 import logging
 import secrets
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -730,6 +730,24 @@ async def delete_position(delivery_id: str, pos_id: str, actor_name: str) -> Dic
     return {"id": pos_id, "deleted": True}
 
 
+def waktu_terima(doc: Dict[str, Any], isian: Any) -> str:
+    """C43 — kapan barangnya diterima menurut surat jalan yang ditandatangani, bukan kapan buktinya diunggah: batas retur dihitung dari sini. Kosong
+    atau hari ini → sekarang; hari lain → pukul 12.00 WIB hari itu. Paling jauh ke hari berangkatnya, tidak bisa ke depan (`TanggalTerima.jsx`)."""
+    from services.book_date import tanggal_buku, tanggal_panjang
+    hari_ini = tanggal_buku()
+    try:
+        hari = tanggal_buku(isian)
+        date.fromisoformat(hari)
+    except ValueError:
+        raise ValueError("Tanggal diterimanya tidak dikenali. Pilih dari kalender.")
+    if hari > hari_ini:
+        raise ValueError("Tanggal diterimanya belum tiba.")
+    berangkat = tanggal_buku(doc["departed_at"]) if doc.get("departed_at") else ""
+    if berangkat and hari < berangkat:
+        raise ValueError(f"Tanggal diterimanya sebelum barangnya berangkat ({tanggal_panjang(berangkat)}).")
+    return now_iso() if hari == hari_ini else f"{hari}T12:00:00+07:00"
+
+
 async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str, *, dinilai: bool = False) -> Dict[str, Any]:
     doc = await _get(delivery_id)
     cur, to = doc.get("status"), (payload.get("to") or "").strip()
@@ -767,7 +785,7 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str,
             missing.append("NAMA PENERIMA")
         if missing:
             raise ValueError(f"Sebelum menandai Terkirim wajib: {' + '.join(missing)}.")
-        upd["pod"] = {"receiver_name": receiver, "received_at": (payload.get("received_at") or now_iso()),
+        upd["pod"] = {"receiver_name": receiver, "received_at": waktu_terima(doc, payload.get("received_at")),
                       "note": note, "by": actor_name, "at": now_iso()}
         upd["delivered_at"] = now_iso()
     elif to == "failed":

@@ -100,3 +100,33 @@ async def test_surat_jalan_menulis_batas_yang_dipakai(db, d):
     await db.sales_return_policies.update_one({"scope_ref": so["customer_id"]}, {"$set": {"window_days": 12}})
     isi = await resolve_shipment(await db.shipments.find_one({"order_id": so["id"]}, {"_id": 0}), db)
     assert "12 hari sejak barang diterima" in isi["notes"], isi["notes"]
+
+
+async def _kirim_dengan_foto(db, berangkat: str) -> str:
+    lid = uid("lgs")
+    await db.logistics_deliveries.insert_one({"id": lid, "number": lid, "entity_id": KSC, "mode": "own_fleet", "status": "in_transit", "departed_at": jam(berangkat), "created_at": jam(berangkat),
+                                              "photos": [{"id": "f1", "kind": "pod"}], "shipment_ids": [], "timeline": []})
+    return lid
+
+
+async def test_bukti_terima_memakai_tanggal_yang_diisi_bukan_tanggal_unggah(klien, db, d):
+    lid = await _kirim_dengan_foto(db, hari(-6))
+    tandai = lambda **k: klien.post(f"/api/logistics/deliveries/{lid}/transition", headers=d["h_log"], json={"to": "delivered", "receiver_name": "Bu Rina", **k})   # noqa: E731
+    for salah, sebab in ((hari(1), "belum tiba"), (hari(-7), "sebelum barangnya berangkat"), ("kemarin", "tidak dikenali")):
+        r = await tandai(received_at=salah)
+        assert r.status_code in (400, 409, 422) and sebab in r.text, (salah, r.status_code, r.text)
+    assert (await db.logistics_deliveries.find_one({"id": lid}))["status"] == "in_transit"
+    r = await tandai(received_at=hari(-6))   # paling jauh: hari berangkatnya sendiri
+    assert r.status_code == 200, r.text
+    x = await db.logistics_deliveries.find_one({"id": lid})
+    from services.book_date import tanggal_buku
+    assert tanggal_buku(x["pod"]["received_at"]) == hari(-6) and tanggal_buku(x["pod"]["at"]) == hari(0)
+
+
+async def test_tanpa_tanggal_atau_hari_ini_memakai_jam_sekarang(klien, db, d):
+    for isi in ({}, {"received_at": hari(0)}):
+        lid = await _kirim_dengan_foto(db, hari(-1))
+        r = await klien.post(f"/api/logistics/deliveries/{lid}/transition", headers=d["h_log"], json={"to": "delivered", "receiver_name": "Bu Rina", **isi})
+        assert r.status_code == 200, r.text
+        pod = (await db.logistics_deliveries.find_one({"id": lid}))["pod"]
+        assert pod["received_at"][:16] == pod["at"][:16]
