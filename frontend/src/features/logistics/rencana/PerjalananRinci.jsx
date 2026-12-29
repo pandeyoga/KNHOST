@@ -170,8 +170,8 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
       {!p && !galatMuat && <LoadingLine />}
       {p && (
         <div className="grid grid-cols-1 gap-4">
-          {l.ditahan.length > 0 && <ul className="grid gap-2" data-testid="perjalanan-ditahan">{l.ditahan.map((x) => { const m = p.muatan.find((y) => y.id === x.muatan_id); return (
-            <li key={x.muatan_id}><Ditahan x={x} m={m} l={l} bolehCek={bolehCek} bolehKeluar={canManage} onCek={setCek} onBerubah={muat} testId={`perjalanan-ditahan-${m?.urut || x.muatan_id}`} keluarTestId={`perjalanan-keluarkan-${m?.urut}`} /></li>); })}</ul>}
+          {l.ditahan.length > 0 && <ul className="grid gap-2" data-testid="perjalanan-ditahan">{l.ditahan.map((x, i) => { const m = p.muatan.find((y) => y.id === x.muatan_id); return (
+            <li key={x.muatan_id}><Ditahan x={x} m={m} l={l} bolehCek={bolehCek} bolehKeluar={canManage} onCek={setCek} onBerubah={muat} testId={`perjalanan-ditahan-${m?.urut || i + 1}`} keluarTestId={`perjalanan-keluarkan-${m?.urut}`} /></li>); })}</ul>}
           {ekspedisi && p.status !== "batal" && <LangkahEkspedisi diserahkan={p.berangkat_pada} surat={suratKurir} testId="perjalanan-langkah" />}
           <p className="text-fs-13 text-kn-text" data-testid="perjalanan-gudang">{[p.gudang_asal && `Dimuat di ${p.gudang_asal}`, isiPengiriman(p), ekspedisi && penyerah && `Diserahkan ${penyerah}`].filter(Boolean).join(". ")}</p>
           {disusun && p.peringatan_gerbang && <p className="notice-bar warning" data-testid="perjalanan-peringatan-gerbang"><span>{p.peringatan_gerbang}</span></p>}

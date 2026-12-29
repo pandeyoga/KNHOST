@@ -11,7 +11,7 @@
  */
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useCallback, useEffect, useState } from "react";
-import { formatDate } from "../../../utils/formatters";
+import { diffMoney, formatDate, isMasked } from "../../../utils/formatters";
 import { CalendarClock, Loader2, PencilLine, RefreshCw, Timer } from "lucide-react";
 import PaymentPlanBuilder from "./PaymentPlanBuilder";
 import PenaltyPanel from "./PenaltyPanel";
@@ -61,7 +61,8 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
   const plan = data?.plan;
   const tagihan = plan ? [] : data?.tagihan || [];      // tagihan dari termin pesanan; ada walau rencananya belum disusun
   // Sisir gerbang peran (2026-10-20): susun/ubah rencana = payment_plan.create/update, hitung denda = penalty.issue.
-  const canEdit = can(currentUser?.permissions, "payment_plan", plan?.id ? "update" : "create");
+  // Rencana yang nominalnya tidak tampil bagi akun ini tidak dibuka untuk diubah: penandanya akan ikut tersimpan.
+  const canEdit = can(currentUser?.permissions, "payment_plan", plan?.id ? "update" : "create") && !isMasked(plan?.total_amount);
   const canAccrue = can(currentUser?.permissions, "penalty", "issue");
   const penalties = data?.penalties || [];
   const canReceive = can(currentUser?.permissions, "ar_receipt", "create") && Boolean(order?.customer_id)
@@ -160,7 +161,7 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
             { key: "due_date", header: "Jatuh tempo", mobile: "subtitle", render: (l) => formatDate(l.due_date) || "Belum ada" },
             { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (l) => money(l.amount) },
             { key: "paid_amount", header: "Terbayar", align: "right", render: (l) => money(l.paid_amount) },
-            { key: "outstanding", header: "Sisa", align: "right", mobile: "badge", render: (l) => (l.outstanding > 0 ? <b>{money(l.outstanding)}</b> : "Lunas") },
+            { key: "outstanding", header: "Sisa", align: "right", mobile: "badge", render: (l) => (isMasked(l.outstanding) || l.outstanding > 0 ? <b>{money(l.outstanding)}</b> : "Lunas") },
           ]} />
         </div>
       )}
@@ -172,7 +173,7 @@ export default function SoPaymentPanel({ order, currentUser, onChanged }) {
             <span>Terbayar <b className="tabular-nums">{money(plan.paid_total)}</b> dari {money(plan.total_amount)}</span>
             {data?.next_due && (
               <span data-testid="sop-next-due">· berikutnya {formatDate(data.next_due.due_date)}
-                {" "}<b className="tabular-nums">{money(Number(data.next_due.amount || 0) - Number(data.next_due.paid_amount || 0))}</b></span>
+                {" "}<b className="tabular-nums">{money(diffMoney(data.next_due.amount, data.next_due.paid_amount))}</b></span>
             )}
             {(data?.overdue || []).length > 0 && (
               <span data-testid="sop-overdue" className="rounded bg-kn-danger-soft px-1.5 py-0.5 font-semibold text-kn-danger-text">

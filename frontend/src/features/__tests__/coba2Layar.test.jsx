@@ -28,6 +28,19 @@ test("rincian pesanan: tagihan dari termin tampil walau rencananya belum disusun
   expect(q("sop-tagihan").textContent).toContain("Surat jalan SJ-1");
   expect(q("sop-tagihan").textContent).toContain("900.000");
 });
+test("rincian pesanan: nominal yang tidak tampil bagi akunnya ditulis tertutup, bukan lunas, dan rencananya tidak dibuka untuk diubah", async () => {
+  const S = "••••";
+  jawab({ "/by-doc/": { plan: null, penalties: [], tagihan: [{ line_id: "l1", label: "Surat jalan SJ-1", amount: S, paid_amount: S, outstanding: S, due_date: "2027-01-28" }] } });
+  await pasang(<SoPaymentPanel order={SO} currentUser={{ permissions: {} }} />);
+  expect(q("sop-tagihan").textContent).toContain("Surat jalan SJ-1");
+  expect(q("sop-tagihan").textContent.match(/Rp ••••/g)).toHaveLength(3);
+  expect(q("sop-tagihan").textContent).not.toContain("Lunas");
+  await act(async () => root.unmount()); document.body.innerHTML = "";
+  jawab({ "/by-doc/": { plan: { id: "p1", number: "RPB-1", mode_label: "Cicilan", total_amount: S, paid_total: S, lines: [] }, penalties: [], tagihan: [], next_due: { due_date: "2027-01-28", amount: S, paid_amount: S } } });
+  await pasang(<SoPaymentPanel order={SO} currentUser={{ permissions: { payment_plan: ["update", "create"] } }} />);
+  expect(q("sop-next-due").textContent).toContain("Rp ••••");
+  expect(q("sop-edit")).toBeNull();
+});
 test("rincian pesanan: belum ada tagihan disebut apa adanya", async () => {
   jawab({ "/by-doc/": { plan: null, penalties: [], tagihan: [] } });
   await pasang(<SoPaymentPanel order={SO} currentUser={{ permissions: {} }} />);
