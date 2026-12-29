@@ -1270,7 +1270,8 @@ async def output_reconciliation(entity_id: str, period: str) -> Dict[str, Any]:
 
     `faktur_ppn` = Σ PPN faktur terbit (`normal`/`pengganti`, belum diganti; antar-PT ikut) bermasa itu; `retur_ppn` =
     Σ PPN dokumen pajak retur `normal`; `gl_ppn` = kredit − debit akun `penjualan.ppn_keluaran` (pemetaan PT, semua kode
-    yang pernah dipakai) pada jurnal tidak batal bertanggal buku masa itu; `difference` = `gl_ppn` − (`faktur_ppn` −
+    yang pernah dipakai) pada jurnal tidak batal bertanggal buku masa itu, tanpa jurnal setor pajak (aturan yang sama dengan
+    `input_tax_service._gl_ppn_masa`: menyetor mengurangi hutangnya, bukan PPN keluarannya); `difference` = `gl_ppn` − (`faktur_ppn` −
     `retur_ppn`). Selisih dijelaskan per satuan sumber (surat jalan / pesanan / nota kredit / pasangan antar-PT):
     `surat_jalan_tanpa_faktur` (jurnal > dokumen), `faktur_tanpa_jurnal` (dokumen > jurnal, termasuk dokumen retur
     tanpa jurnal), `retur_tanpa_dokumen` (PPN dibalik jurnal nota > dokumen retur). Tiap baris membawa `effect` = sumbangan
@@ -1278,8 +1279,10 @@ async def output_reconciliation(entity_id: str, period: str) -> Dict[str, Any]:
     (`unexplained_journals`)."""
     from services.config_resolver import value_of
     from services.input_tax_service import period_of, _jendela_masa
+    from services.tax_remittance_service import jurnal_setor, kas_setor_pajak_ids
     period = _periksa_masa(period)
     ppn_codes, _rev = await _kode_akun(entity_id)
+    setor = await kas_setor_pajak_ids({"entity_id": entity_id})
     pemicu = str(await value_of(KUNCI_PEMICU, {"entity_id": entity_id}))
     awal, akhir = _batas_masa(period)
     units: Dict[tuple, Dict[str, Any]] = {}
@@ -1296,7 +1299,7 @@ async def output_reconciliation(entity_id: str, period: str) -> Dict[str, Any]:
             {"_id": 0, "id": 1, "number": 1, "date": 1, "source_type": 1, "source_id": 1, "source_label": 1,
              "ref": 1, "lines": 1, "description": 1}):
         net = round(_mutasi(je.get("lines"), ppn_codes), 2)
-        if abs(net) <= _EPS:
+        if abs(net) <= _EPS or jurnal_setor(je, setor):
             continue
         gl_ppn += net
         u = await _unit_jurnal(je, pemicu, cache)
