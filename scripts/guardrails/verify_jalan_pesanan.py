@@ -11,7 +11,10 @@ APA YANG DIPERIKSA (statik, `ast`):
       atau pintunya menulis keadaan berikutnya;
   [4] dari keadaan mana pun, jalan maju sampai ke `done`;
   [5] pesanan tidak pernah ditulis menjadi `draft` lagi, kecuali saat lahir (`LAHIR`);
-  [6] fungsi di `WAJIB` tetap memanggil langkahnya: batas menunggu manajer melepas rollnya, bukan menggugurkan pesanannya.
+  [6] fungsi di `WAJIB` tetap memanggil langkahnya: batas menunggu manajer melepas rollnya, bukan menggugurkan pesanannya; batas bayar dan lepas
+      otomatis ditentukan hasil akhirnya (pesanannya memegang roll), bukan bentuk tulisannya;
+  [7] pembagian roll pesanan (`allocations`) ditulis lewat `alokasi_pesanan.simpan_pesanan`, yang menjalankan [6]. Yang menulis langsung hanya
+      `ALOKASI_LANGSUNG`: memindah yang sudah dipegang, tidak pernah membuat pesanan tanpa roll mulai memegang.
 Lokasi yang tidak ditemukan lagi juga MERAH.
 
 Pakai:  python3 scripts/guardrails/verify_jalan_pesanan.py [--self-test]
@@ -39,8 +42,15 @@ WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/lepas_reservasi.py", "_isi_tanpa_roll"): {"status_tanpa_roll", "susun"},
     ("services/lepas_reservasi.py", "_simpan"): {"status_tanpa_roll"},
     ("services/syarat_kirim.py", "cabut_bila_berakhir"): {"_batas_ikut"},
-    ("services/syarat_kirim.py", "_batas_ikut"): {"ubahan"},
+    ("services/syarat_kirim.py", "_batas_ikut"): {"ubahan", "memegang", "hitung_lagi", "tanda_lanjut", "menyusul"},
     ("routers/so_approvals.py", "_persist_pending"): {"ubahan"},
+}
+
+ALOKASI_LANGSUNG = {
+    ("services/transfer_receipt_service.py", "_rehome_allocation"): "roll yang sudah dipegang pindah alamat gudang",
+    ("services/rencana_tugas.py", "bagi"): "pembagian yang ada dipecah per kiriman",
+    ("services/rencana_tugas.py", "sisihkan"): "sebagian pembagian yang ada dipisahkan ke kiriman lain",
+    ("services/sample_sale_service.py", "_tuntaskan_potong"): "potongan contoh: pesanan contoh tidak berbatas waktu dan tidak memakai gerbang ini",
 }
 
 
@@ -126,11 +136,22 @@ def _tulis_draf(tree: ast.Module) -> Iterator[Tuple[str, int]]:
                 yield atas.name, d.lineno
 
 
+def _tulis_alokasi(tree: ast.Module) -> Iterator[Tuple[str, int]]:
+    """Fungsi yang menulis `allocations` langsung ke `db.sales_orders`."""
+    for f in tree.body:
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for c in ast.walk(f):
+                if isinstance(c, ast.Call) and _nama(c) in ("update_one", "update_many", "find_one_and_update", "replace_one") \
+                        and isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Attribute) and c.func.value.attr == "sales_orders" \
+                        and any(isinstance(k, ast.Constant) and k.value == "allocations" for x in c.args[1:] for d in ast.walk(x) if isinstance(d, ast.Dict) for k in d.keys):
+                    yield f.name, c.lineno
+
+
 @lru_cache(maxsize=None)
-def _satu(isi: str) -> Tuple[ast.Module, Dict[str, ast.AST], Tuple[Tuple[str, int], ...]]:
+def _satu(isi: str) -> Tuple[ast.Module, Dict[str, ast.AST], Tuple[Tuple[str, int], ...], Tuple[Tuple[str, int], ...]]:
     """Satu berkas, diingat supaya uji sendiri tidak membaca ulang semuanya."""
     t = ast.parse(isi)
-    return t, _isi(t), tuple(_tulis_draf(t))
+    return t, _isi(t), tuple(_tulis_draf(t)), tuple(_tulis_alokasi(t))
 
 
 def periksa(sumber: Dict[str, str]) -> Tuple[List[str], int]:
@@ -179,6 +200,11 @@ def periksa(sumber: Dict[str, str]) -> Tuple[List[str], int]:
             n += 1
             if (b, fn) not in LAHIR:
                 out.append(f"[5] {b}:{baris} `{fn}` — pesanan ditulis menjadi `draft`; melepas roll membuatnya Pending (`lepas_reservasi`)")
+    langsung = {(b, fn): baris for b, x in satu.items() for fn, baris in x[3]}
+    n += len(langsung)
+    out += [f"[7] {b}:{baris} `{fn}` — menulis `allocations` langsung; pakai `alokasi_pesanan.simpan_pesanan` supaya batas waktu dan lepas otomatisnya ikut"
+            for (b, fn), baris in sorted(langsung.items()) if (b, fn) not in ALOKASI_LANGSUNG]
+    out += [f"[7] {b} `{fn}` tidak lagi menulis `allocations` — hapus dari `ALOKASI_LANGSUNG`" for b, fn in sorted(set(ALOKASI_LANGSUNG) - set(langsung))]
     for (b, fn), wajib in WAJIB.items():
         n += 1
         f = isi.get(b, {}).get(fn)
@@ -207,6 +233,9 @@ UJI: List[Tuple[str, str, Optional[str], str]] = [   # (nama, berkas, teks lama 
     ("[5]", "services/lepas_reservasi.py", None, "async def x(o):\n    await ap.simpan_pesanan({'id': o}, {'$set': {'status': 'draft'}}, hanya_dari='reserved')\n"),
     ("[5]", "routers/wms.py", None, "async def x(o):\n    await so_transition(o, ['reserved'], 'draft', 'a', 'b')\n"),
     ("[6]", "services/inventory_service.py", "                await _lepas_menunggu(order)\n", "                pass\n"),
+    ("[6]", "services/syarat_kirim.py", "        ikut.update(masa_tahan.hitung_lagi(lama))\n", ""),
+    ("[7]", "routers/wms.py", None, "async def x(o, a):\n    await db.sales_orders.update_one({'id': o}, {'$push': {'allocations': a}})\n"),
+    ("[7]", "services/transfer_receipt_service.py", "async def _rehome_allocation(", "async def _rehome_lain("),
     ("[6]", "routers/so_approvals.py", "    batas = await masa_tahan.ubahan(order, ", "    batas = dict(order, "),
 ]
 

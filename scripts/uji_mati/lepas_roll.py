@@ -1,5 +1,5 @@
 """Titik mati lepas roll dan gerbang ke gudang (PP-28): servernya mati di antara dua tulisan, lalu menyala lagi.
-    lepas_roll.py lepas|lepas_dp|ulang|ulang_disetujui|setujui_khusus|batas [k,k,… | n]
+    lepas_roll.py lepas|lepas_dp|ulang|ulang_disetujui|setujui_khusus|batas|giro_batal [k,k,… | n]
 Sesudah itu semuanya terjadi atau belum sama sekali; menekan lagi tidak menggandakan.
 
 lepas            semua roll pesanan dilepas → pesanannya Pending, rollnya bebas
@@ -7,8 +7,10 @@ lepas_dp         sama, pesanan CBD yang sudah disetujui dan dibayar sebagian →
 ulang            pesanan Pending yang rollnya dilepas → dipesan ulang
 ulang_disetujui  sama, sudah disetujui dan diperiksa → dipesan ulang lalu turun ke gudang
 setujui_khusus   pesanan khusus yang barangnya sudah datang dan hanya menunggu manajer → disetujui, tugasnya turun
+giro_batal       giro ditolak bank sesudah manajer memberi izin kirim → kwitansinya batal, izinnya gugur, pemberi izin dan Finance dikabari sekali
 batas            batas menunggu manajer lewat → penyapu melepas rollnya, pesanannya tetap ada
 """
+import collections
 import sys
 
 import mati
@@ -30,12 +32,20 @@ def putusan(jam=0):
 
 
 def siap():
-    h = sk.pesan("CBD" if JENIS == "lepas_dp" else "NET30", 100)
+    h = sk.pesan("CBD" if JENIS in ("lepas_dp", "giro_batal") else "NET30", 100)
     so = {"id": h["so"]}
     if JENIS == "lepas_dp":
         konfirmasi(h["so"])
         wajib(post("/ar-receipts", {"customer_id": h["cus"], "entity_id": PT, "amount": 400_000, "method": "transfer", "account_id": BANK[PT],
                                     "reference_no": h["kunci"], "allocations": [{"order_id": h["so"], "amount": 400_000}]}, key=h["kunci"], u="finance"), "uang muka")
+    if JENIS == "giro_batal":
+        konfirmasi(h["so"])
+        mdb.bank_accounts.update_one({"id": BANK[PT]}, {"$addToSet": {"payment_method_codes": "giro"}})
+        h["rc"] = wajib(post("/ar-receipts", {"customer_id": h["cus"], "entity_id": PT, "amount": 1_110_000, "method": "giro", "account_id": BANK[PT],
+                                              "reference_no": h["kunci"], "giro_due_date": "2027-01-10",
+                                              "allocations": [{"order_id": h["so"], "amount": 1_110_000}]}, key=h["kunci"], u="finance"), "giro")["id"]
+        wajib(post(f"/sales-orders/{h['so']}/dispatch-payment-release", {"reason": "giro bank besar, toko lama"}, u="manager"), "izin")
+        assert len(tugas(h["so"])) == 1
     if JENIS == "ulang_disetujui":
         mdb.sales_orders.update_one(so, {"$set": {"status": "approved", "release": {"requested": True, "by": "Admin"}, "verification": {"status": "verified"}}})
     if JENIS.startswith("ulang"):
@@ -60,9 +70,16 @@ def aksi(h):
         return "POST", f"/sales-orders/{h['so']}/extend-reservation", {"pesan_ulang": True}, {}
     if JENIS == "setujui_khusus":
         return "POST", f"/sales-orders/{h['so']}/approvals/{h['putusan']}/decide", {"decision": "approve", "notes": "sudah dicek"}, {"u": "manager"}
+    if JENIS == "giro_batal":
+        return "POST", f"/ar-receipts/{h['rc']}/void", {"reason": "giro ditolak bank"}, {}
     if JENIS == "batas":
         return "POST", "/scheduler/jobs/reservation_expiry/run", {}, {}
     return "POST", f"/sales-orders/{h['so']}/items/semua/release-rolls", ISI, {}
+
+
+def gerbang(oid):
+    st = wajib(get(f"/sales-orders/{oid}/dispatch-payment-gate"), "gerbang")
+    return st["blocked"], st["paid"], (st["release_exceeded"] or {}).get("sebab")
 
 
 def lihat(h):
@@ -81,6 +98,8 @@ def lihat(h):
             "mutasi": round(sum(m["quantity"] * {"reservation": 1, "release_reservation": -1}.get(m["movement_type"], 0)
                                 for m in mdb.inventory_movements.find({"source_document": h["so"]})), 2),
             "tugas": sorted((t["quantity"], t["status"]) for t in tugas(h["so"])),
+            "giro": (gerbang(h["so"]), (mdb.ar_receipts.find_one({"id": h["rc"]}) or {}).get("status"), sorted(
+                collections.Counter(n["recipient_user"] for n in mdb.notifications.find({"doc_id": h["so"], "type": "izin_giro_gugur"})).values())) if "rc" in h else None,
             "kabar": mdb.notifications.count_documents({"doc_id": h["so"], "ref": {"$regex": "^lepas_tunggu"}}) > 0}
 
 

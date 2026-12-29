@@ -10,6 +10,10 @@ SATU KOLOM. Batasnya tetap `sales_orders.reservation_expires_at`, jadi semua lay
   barangnya baru ditahan lagi       masa tahan biasa dari awal (pesanan Pending yang barangnya datang; pesanan yang dipesan ulang)
 Penulisnya memanggil `ubahan` di tulisan yang sama; yang terlewat (pesanan lama) dibetulkan penyapu sebelum apa pun dilepas.
 
+BATASNYA BISA DISAMBUNG TERUS (pemilik ingin longgar dulu): Perpanjang, Pesan ulang, dan batas bayar yang mulai lagi tidak dibatasi. Yang
+ada catatannya: sudah berapa kali dan sejak kapan stoknya ditahan (`tahan_ke`, `tahan_sejak`; `tercatat`), tampil di Keep & Pending dan
+di layar keputusan manajer.
+
 SESUDAH BATASNYA LEWAT pesanannya tidak gugur: rollnya dilepas dan pesanannya hidup sebagai Pending (`lepas_reservasi.lepas_semua`),
 jadi keputusan manajer yang menyusul tetap berarti dan sales cukup menekan Pesan ulang barangnya.
 """
@@ -76,6 +80,27 @@ async def ubahan(lama: Dict[str, Any], baru: Dict[str, Any]) -> Dict[str, str]:
     elif not dari_awal:
         return {}
     return {"reservation_expires_at": kini.isoformat()} if kini else {}
+
+
+def memegang(alokasi: Any) -> bool:
+    return any(float(a.get("quantity") or 0) > 0.01 for a in alokasi or [])
+
+
+def tercatat(order: Dict[str, Any]) -> Dict[str, Any]:
+    """`{kali, sejak}` — sudah berapa kali stoknya ditahan atau diperpanjang untuk pesanan ini, dan sejak kapan pertama kalinya. 0 = belum
+    pernah. Pesanan dari versi lama (tanpa `tahan_ke`): sejak dibuat, ditambah perpanjangan yang ada di riwayatnya."""
+    if order.get("tahan_ke"):
+        return {"kali": int(order["tahan_ke"]), "sejak": order.get("tahan_sejak") or order.get("created_at") or ""}
+    if not (memegang(order.get("allocations")) or order.get("reservation_releases") or order.get("status") == "draft"):
+        return {"kali": 0, "sejak": ""}
+    sambung = sum(h.get("stage") == "batas_diperpanjang" for h in order.get("status_history") or [])
+    return {"kali": 1 + sambung, "sejak": order.get("created_at") or ""}
+
+
+def hitung_lagi(order: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi `$set` untuk tulisan yang membuat stoknya mulai ditahan (lagi) atau batasnya disambung. `order` = isinya sebelum tulisan itu."""
+    t = tercatat(order)
+    return {"tahan_ke": t["kali"] + 1, "tahan_sejak": t["sejak"] or datetime.now(timezone.utc).isoformat()}
 
 
 async def geser_bila_menunggu(order: Dict[str, Any]) -> bool:

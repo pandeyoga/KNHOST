@@ -1405,11 +1405,11 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
                                               "outstanding_after": ringkas.get("outstanding_after"),
                                               "payment_status": ringkas.get("payment_status")}}})
             done_orders.add(oid)
-        # PP-28 — giro ditolak bank: pesanannya kembali belum dibayar. Batas bayar yang lewat selagi gironya ditunggu mulai lagi, supaya
-        # toko sempat mengganti pembayarannya dan pesanannya tidak gugur di putaran penyapu berikutnya. Aman diulang.
-        from services import pay_hold_service as _phs
+        # PP-28 — giro ditolak bank: pesanannya kembali belum dibayar, dan izin kirim yang bertumpu pada giro itu gugur. Aman diulang.
+        from services import dispatch_payment_gate as _dpg, pay_hold_service as _phs
         for oid in sorted(done_orders):
-            await _phs.perpanjang_sesudah_putusan(oid, actor, laporan=r.get("number", ""), putusan="dibatalkan", jenis_bukti="uang masuk")
+            await _phs.mulai_lagi_sesudah_batal(oid, r, actor)
+            await _dpg.kabari_izin_gugur(oid, r)
 
         # EFEK 4 — kas kwitansi di-void (saldo kas tak lagi menghitungnya); jurnal pembalik di langkah JURNAL.
         async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id,

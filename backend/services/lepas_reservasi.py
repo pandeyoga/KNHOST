@@ -230,7 +230,7 @@ async def _simpan(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
     tunggu = [b for b in order.get("backorders") or [] if b.get("product_id") != pid] + kurang
     catatan = {"id": n["id"], "product_id": pid, "sku": item.get("sku", ""), "product_name": item.get("product_name", ""),
                "roll_ids": n["roll_ids"], "roll_nos": [r["roll_no"] or "" for r in n["rolls"]], "qty": dilepas, "unit": item.get("unit", ""),
-               "by": who, "by_id": n["pelaku"].get("id") or "", "at": n["waktu"], "reason": n["alasan"], "untuk": n["untuk"]}
+               "by": who, "by_id": n["pelaku"].get("id") or "", "at": n["waktu"], "reason": n["alasan"], "untuk": n["untuk"], **_siap(order)}
     ubah = {"items": order["items"], "allocations": alokasi, "backorders": tunggu,
             "has_backorder": any(float(b.get("backorder_qty") or 0) > EPS for b in tunggu),
             "is_split_warehouse": len({a["warehouse_id"] for a in alokasi}) > 1,
@@ -332,6 +332,11 @@ async def _tuntaskan_lepas_semua(order: Dict[str, Any], n: Dict[str, Any]) -> Di
     return hasil
 
 
+def _siap(order: Dict[str, Any]) -> Dict[str, bool]:
+    """Pesanan khusus yang tugasnya tinggal menunggu bayar atau putusan saat rollnya dilepas (`syarat_kirim.khusus_siap`)."""
+    return {"siap": True} if order.get("source_special_order_id") and order.get("tugas_tertahan") else {}
+
+
 async def _isi_tanpa_roll(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
     """Tulisan pesanan yang semua rollnya baru saja lepas: tiap barisnya ditunggu penuh, dan catatan siapa, kapan, dan alasannya."""
     who, kapan = n["pelaku"]["name"], n.get("waktu") or now_iso()
@@ -347,7 +352,7 @@ async def _isi_tanpa_roll(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str,
                 "product_name": it.get("product_name", ""), "roll_ids": [r.get("roll_id") for a in semula.get(pid, []) for r in a.get("rolls") or []],
                 "roll_nos": [r.get("roll_no") or "" for a in semula.get(pid, []) for r in a.get("rolls") or []],
                 "qty": round(sum(float(a.get("quantity") or 0) for a in semula.get(pid, [])), 2), "unit": it.get("base_unit") or it.get("unit", ""),
-                "by": who, "by_id": n["pelaku"].get("id") or "", "at": kapan, "reason": n.get("alasan") or "", "untuk": None}
+                "by": who, "by_id": n["pelaku"].get("id") or "", "at": kapan, "reason": n.get("alasan") or "", "untuk": None, **_siap(order)}
                for pid in barang or [""] for it in [next((i for i in order.get("items") or [] if i.get("product_id") == pid), {})]]
     isi = {"items": order.get("items") or [], "allocations": [], "backorders": tunggu, "has_backorder": bool(tunggu), "is_split_warehouse": False,
            "has_mixed_lot": False, "updated_at": now_iso(), "status": status_tanpa_roll(n["dari"])}
@@ -408,7 +413,8 @@ async def _bagikan_yang_diminta(order: Dict[str, Any], actor: Dict[str, Any]) ->
     order_id = order["id"]
     for pid in dict.fromkeys(i["product_id"] for i in order.get("items") or [] if i.get("product_id") and not i.get("is_sample")):
         await auto_fulfill_backorders(pid, order.get("entity_id") or "", reason=f"Dipesan ulang oleh {actor.get('name') or 'Sistem'}")
-    if (await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "status": 1}) or {}).get("status") == "approved":
+    kini = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    if kini.get("status") == "approved" or syarat_kirim.khusus_siap(kini):
         await syarat_kirim.lanjutkan_aman(order_id, actor, "barangnya dipesan ulang")   # sudah diperiksa: langsung ke gudang bila syarat bayarnya terpenuhi
     await db.sales_orders.update_one({"id": order_id}, {"$unset": {DIMINTA: ""}})
     return await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}

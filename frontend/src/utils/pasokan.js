@@ -49,5 +49,6 @@ export function kalimatTerikat(pasokan) {
   return (pasokan || []).map((p) => `${p.product_name || p.sku}: ${[
     ...(p.kedatangan || []).map((k) => `${formatQty(k.qty)} ${p.unit} dari ${k.source === "stok" ? k.label : `kedatangan ${k.number || k.label}`}${TEKS_TAHAP[k.tahap] || k.eta ? ` (${TEKS_TAHAP[k.tahap] || formatDateShort(k.eta)})` : ""}`),
     p.ditahan_lot > 0 && `${formatQty(p.ditahan_lot)} ${p.unit} ditahan dari lot lain, menunggu persetujuan toko`,
+    p.dilepas > 0 && `${formatQty(p.dilepas)} ${p.unit} belum ditahan lagi sejak rollnya dilepas`,
     p.belum_ada_pasokan > 0 && `${formatQty(p.belum_ada_pasokan)} ${p.unit} belum ada pasokannya`].filter(Boolean).join(", ")}`).join("; ");
 }

@@ -495,7 +495,8 @@ def kekurangan_pesanan(order: Dict[str, Any]) -> Dict[str, float]:
 
 async def pasokan_pesanan(order: Dict[str, Any], rows: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Per barang yang kurang di satu pesanan: berapa yang ditutup kedatangan (yang mana, kapan), berapa yang rollnya sudah
-    ada tetapi menunggu persetujuan toko (lot lain), dan berapa yang belum ada pasokannya. Satu bentuk untuk jawaban simpan pesanan, rincian pesanan, dan layar mana pun yang menyebut Pending."""
+    ada tetapi menunggu persetujuan toko (lot lain), berapa yang rollnya dilepas orang dan belum dipesan ulang (PP-28: stoknya bisa jadi masih
+    di rak, jadi tidak disebut perlu dibeli), dan berapa yang belum ada pasokannya. Satu bentuk untuk jawaban simpan pesanan, rincian pesanan, dan layar mana pun yang menyebut Pending."""
     from services.backorder_service import ACTIVE
     kurang = kekurangan_pesanan(order) if order.get("status") in ACTIVE else {}
     if not kurang:
@@ -510,9 +511,12 @@ async def pasokan_pesanan(order: Dict[str, Any], rows: Optional[List[Dict[str, A
         ada, it = round(sum(d["qty"] for d in datang), 2), nama.get(pid) or {}
         lot = min(sum(float((b.get("lot_hold") or {}).get("qty") or 0) for b in order["backorders"]
                       if b.get("product_id") == pid and b.get("status") != "fulfilled"), max(n - ada, 0.0))
+        lepas = min(sum(float(b.get("backorder_qty") or 0) for b in order["backorders"]
+                        if b.get("product_id") == pid and b.get("stok_sejak") and b.get("status") != "fulfilled"), max(n - ada - lot, 0.0))
         out.append({"product_id": pid, "product_name": it.get("product_name") or "", "sku": it.get("sku") or "",
                     "unit": it.get("base_unit") or it.get("unit") or "", "kurang": n, "dari_kedatangan": ada,
-                    "ditahan_lot": round(lot, 2), "belum_ada_pasokan": round(max(n - ada - lot, 0.0), 2), "kedatangan": datang})
+                    "ditahan_lot": round(lot, 2), "dilepas": round(lepas, 2), "belum_ada_pasokan": round(max(n - ada - lot - lepas, 0.0), 2),
+                    "kedatangan": datang})
     return out
 
 

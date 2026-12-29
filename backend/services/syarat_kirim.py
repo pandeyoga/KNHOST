@@ -258,26 +258,56 @@ async def cabut_bila_berakhir(saring: Dict[str, Any], ubah: Dict[str, Any]) -> D
     return out
 
 
+def khusus_siap(order: Dict[str, Any]) -> bool:
+    """Pesanan khusus yang barangnya sudah pernah datang dan siap diturunkan, lalu rollnya dilepas orang: begitu ditahan lagi, jalurnya sama
+    dengan saat barangnya datang (pesanan khusus tidak menunggu "Periksa & lepas")."""
+    return bool(order.get("source_special_order_id")) and any(e.get("siap") for e in order.get("reservation_releases") or [])
+
+
+def _dilepas_orang(order: Dict[str, Any]) -> bool:
+    """Masih ada barang yang rollnya dilepas orang dan belum ditahan atau dipesan lagi."""
+    return any(b.get("stok_sejak") and b.get("status") != "fulfilled" and float(b.get("backorder_qty") or 0) > 0.01 for b in order.get("backorders") or [])
+
+
+def _tinggal_barangnya(order: Dict[str, Any]) -> bool:
+    """Sudah boleh turun sendiri begitu barangnya ada: disetujui, sudah diperiksa Admin Sales, atau pesanan khusus yang siap."""
+    rel = order.get("release") or {}
+    return order.get("status") == "approved" or khusus_siap(order) or bool(rel.get("requested") and not rel.get("hold"))
+
+
+_KOLOM_BATAS = {"_id": 0, "id": 1, "status": 1, "entity_id": 1, "order_type": 1, "pending_approvals": 1, "pay_hold": 1, "reservation_expires_at": 1,
+                "allocations.quantity": 1, "backorders": 1, "source_special_order_id": 1, "release": 1, "reservation_releases.siap": 1,
+                "created_at": 1, "tahan_ke": 1, "tahan_sejak": 1, "status_history.stage": 1}
+
+
 async def _batas_ikut(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
-    """PP-28 — batas waktu yang berganti karena tulisan ini, di tulisan yang sama:
+    """PP-28 — batas waktu yang berganti karena tulisan ini, di tulisan yang sama. Yang menentukan HASIL AKHIRNYA (pesanannya memegang roll
+    atau tidak), bukan pintu atau bentuk tulisannya: barang datang, pesan ulang, Ganti roll, Rencana pemenuhan, dan koreksi pesanan sama.
       * barangnya mulai ditahan (pesanan Pending terisi, draf dihidupkan), atau mulai dan selesai menunggu manajer: `masa_tahan.ubahan`;
-      * pesanan yang sudah disetujui tidak memegang apa pun lalu mendapat barang: batas bayarnya mulai sekarang, dan lepas otomatisnya
-        diteruskan sesaat sesudahnya (tandanya `lepas_lanjut`, jadi server yang mati di antaranya diteruskan `sapu`)."""
+      * pesanan yang tidak memegang apa pun lalu memegang roll: batas bayarnya mulai sekarang, dan lepas otomatisnya diteruskan sesaat
+        sesudahnya (tandanya `lepas_lanjut`, jadi server yang mati di antaranya diteruskan `sapu`). Selagi masih ada barang lain yang dilepas
+        dan belum dipilih lagi, orangnya dibiarkan memilih: yang meneruskan barang terakhirnya, atau `sapu` di putaran berikutnya."""
     from services import masa_tahan
-    isi, dapat = ubah.get("$set") or {}, "allocations" in (ubah.get("$push") or {})
-    if not (dapat or isi.get("status") in masa_tahan.BERBATAS or ("pending_approvals" in isi and "status" not in isi)):
+    isi, tambah = ubah.get("$set") or {}, (ubah.get("$push") or {}).get("allocations")
+    if not (tambah is not None or "allocations" in isi or isi.get("status") in masa_tahan.BERBATAS or ("pending_approvals" in isi and "status" not in isi)):
         return ubah
-    lama = await db.sales_orders.find_one(saring, {"_id": 0, "id": 1, "status": 1, "entity_id": 1, "order_type": 1, "pending_approvals": 1, "pay_hold": 1,
-                                                   "reservation_expires_at": 1, "allocations.quantity": 1, "source_special_order_id": 1})
+    lama = await db.sales_orders.find_one(saring, _KOLOM_BATAS)
     if not lama:
         return ubah
-    ikut: Dict[str, Any] = await masa_tahan.ubahan(lama, {**lama, **isi})
-    if dapat and lama.get("status") == "approved" and not any(float(a.get("quantity") or 0) > 0.01 for a in lama.get("allocations") or []):
-        ikut.update(tanda_lanjut("barangnya sudah ditahan"))
+    tambah = tambah.get("$each", [tambah]) if isinstance(tambah, dict) else tambah or []
+    baru = {**lama, **isi, "allocations": [*(isi.get("allocations", lama.get("allocations")) or []), *tambah]}
+    ikut: Dict[str, Any] = await masa_tahan.ubahan(lama, baru)
+    pegang, mulai = masa_tahan.memegang(baru["allocations"]), False
+    if pegang and not masa_tahan.memegang(lama.get("allocations")):
+        mulai = True
+        ikut.update(masa_tahan.hitung_lagi(lama))
         if (lama.get("pay_hold") or {}).get("since") and not lama["pay_hold"].get("due_at") and not lama.get("source_special_order_id"):
             from services.pay_hold_service import due_at
             ikut["pay_hold.due_at"] = (await due_at(lama.get("entity_id"))).isoformat()
-        menyusul(lambda oid: lanjutkan_aman(oid, SISTEM, "barangnya sudah ditahan"), [lama["id"]])
+    if pegang and (mulai or _dilepas_orang(lama) and not _dilepas_orang(baru)) and _tinggal_barangnya(baru):
+        ikut.update(tanda_lanjut("barangnya sudah ditahan"))
+        if not _dilepas_orang(baru):
+            menyusul(lambda oid: lanjutkan_aman(oid, SISTEM, "barangnya sudah ditahan"), [lama["id"]])
     return {**ubah, "$set": {**isi, **ikut}} if ikut else ubah
 
 
@@ -357,7 +387,8 @@ async def lanjutkan(order_id: str, actor: Optional[Dict[str, Any]], why: str) ->
         await bereskan(order_id)
         return False
     pelaku = actor or SISTEM
-    if not so.get(TERTAHAN):   # belum masuk gudang: jalur lepas otomatis yang sama dengan sesudah ACC
+    khusus = so["status"] in PRE_FULFILL and khusus_siap(so) and bool(so.get("allocations"))
+    if not so.get(TERTAHAN) and not khusus:   # belum masuk gudang: jalur lepas otomatis yang sama dengan sesudah ACC
         turun = rel.dilepas(await rel.auto_release(order_id, pelaku, why=why))
         kini = await _muat(order_id)
         if turun or not rel.tinggal_lepas(kini):   # menunggu orang (Admin Sales, Manajer) atau syarat lain: punya pemicunya sendiri
@@ -369,7 +400,10 @@ async def lanjutkan(order_id: str, actor: Optional[Dict[str, Any]], why: str) ->
             if so["status"] == "approved":   # PP-28 — server mati sesudah disetujui, sebelum roll dan saldonya mengikuti
                 from services.roll_service import set_order_rolls_status
                 await set_order_rolls_status(order_id, "committed")
-            return await lanjut_kirim(so)
+            turun = await lanjut_kirim(so)
+            if not turun:   # tertahan lagi: yang membuka sebabnya yang meneruskan
+                await db.sales_orders.update_one({"id": order_id}, {"$unset": {LANJUT: ""}})
+            return turun
         return bool(await lahirkan_tugas(order_id, pelaku))
     except Tertahan:           # syarat yang lain masih menahan
         await db.sales_orders.update_one({"id": order_id}, {"$unset": {LANJUT: ""}})

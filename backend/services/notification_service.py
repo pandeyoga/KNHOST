@@ -318,7 +318,7 @@ async def generate_system_notifications() -> int:
                         f"{_wib(order.get('reservation_expires_at')) or f'≤ {jam_ingat} jam'}. " + (
                             "Lewat dari itu barangnya dilepas, tetapi pesanannya tetap ada sebagai Pending dan bisa dipesan ulang." if waiting_mgr else
                             "Lewat dari itu pesanan gugur dan barangnya dilepas. Bisa diperpanjang di Keep & Pending.")),
-                  severity="warning", link="orders", entity_id=order.get("entity_id"))
+                  severity="warning", link="orders", entity_id=order.get("entity_id"), dedupe_scope="day")   # sekali per hari, dibaca atau belum
         sales_user = order.get("sales_id") or order.get("assigned_sales_id") or ""
         notes = await create_addressed(permission=("order", "confirm"), also_users=(sales_user,), **kw)
         if waiting_mgr:

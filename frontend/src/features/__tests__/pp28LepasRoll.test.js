@@ -13,6 +13,9 @@ import { deriveStageSub, getSubStatus, labelAlasan, masaPesanBerjalan, menungguP
 import { kalimatKekurangan, namaKekurangan } from "../orders/soStatusView";
 import PasokanPesanan from "../orders/PasokanPesanan";
 import { GateSummary, tungguCair } from "../orders/DispatchPaymentGatePanel";
+import ApprovalDecisionModal from "../approvals/ApprovalDecisionModal";
+import { barisUnduhBarang, kolomPemegang, kolomPendingBarang, teksKedatangan } from "../sales_admin/keepPendingKolom";
+import { kalimatBatas, teksTahan } from "../../utils/keepPending";
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -87,11 +90,11 @@ test("disetujui tanpa satu roll pun = Pending, bukan Sebagian Pending; menunggu 
 
 test("rollnya baru dilepas: tidak disebut perlu dibeli, karena stoknya bisa jadi masih ada", async () => {
   const o = { ...KOSONG, backorders: [{ ...KOSONG.backorders[0], product_id: "p1" }] };
-  mockGet.mockResolvedValue({ data: { pasokan: [{ product_id: "p1", product_name: "Denim", unit: "meter", kurang: 60, kedatangan: [], belum_ada_pasokan: 60 }] } });
+  mockGet.mockResolvedValue({ data: { pasokan: [{ product_id: "p1", product_name: "Denim", unit: "meter", kurang: 60, kedatangan: [], dilepas: 60, belum_ada_pasokan: 0 }] } });
   await mount(<PasokanPesanan order={o} testId="pas" />);
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-  expect(q("pas-kosong-p1").textContent).toMatch(/belum ditahan lagi sejak rollnya dilepas/);
-  expect(q("pas-kosong-p1").textContent).not.toMatch(/perlu dibeli/);
+  expect(q("pas-dilepas-p1").textContent).toMatch(/60 meter belum ditahan lagi sejak rollnya dilepas/);
+  expect(q("pas-kosong-p1")).toBeNull();
   expect(kalimatKekurangan(o)).toMatch(/sebelum dipesan ulang atau ada kedatangan baru/);
   expect(kalimatKekurangan({ backorders: [{ backorder_qty: 5 }] })).toMatch(/menunggu barang masuk/);
 });
@@ -107,9 +110,44 @@ test("giro belum cair: tertulis menunggu cair dan jalannya, bukan belum dibayar 
   expect(q("gate-state").textContent).toMatch(/gironya batal dan belum diganti/);
   expect(q("gate-giro-batal").textContent).toMatch(/Giro Rp\s?1\.000\.000 ditolak atau dibatalkan, jadi pesanan ini kembali belum dibayar/);
   expect(q("gate-hint").textContent).toMatch(/Lapor bayar/);
+  await act(async () => { root.render(<GateSummary gate={{ ...gate, paid_giro_pending: 0, paid_giro_batal: 2000000, giro_batal_lembar: 2 }} />); });
+  expect(q("gate-giro-batal").textContent).toBe("2 giro ditolak atau dibatalkan, jadi pesanan ini kembali belum dibayar.");
+  await act(async () => { root.render(<GateSummary gate={{ ...gate, paid_giro_pending: 400000, paid_giro_batal: 1000000, giro_batal_lembar: 1, release_exceeded: { by: "Dewi", sebab: "giro" } }} />); });
+  expect(q("gate-giro-batal").textContent).toMatch(/penggantinya masih ditunggu cair/);
+  expect(q("gate-release-exceeded").textContent).toMatch(/Izin kirim tanpa lunas dari Dewi gugur karena giro/);
   const o = { status: "approved", grand_total: 1000000, paid_total: 1000000, pay_hold: {}, payments: [{ method: "giro", amount: 1000000 }] };
   expect(labelAlasan(o, "menunggu_bayar")).toBe("Menunggu giro cair");
   expect(labelAlasan({ ...o, paid_total: 400000 }, "menunggu_bayar")).toBe("Menunggu bayar");
   expect(labelAlasan({ ...o, payments: [{ method: "giro", amount: 1000000, reversed_by: "x" }, { method: "transfer", amount: 1000000 }] }, "menunggu_bayar")).toBe("Menunggu bayar");
   expect(labelAlasan({ ...o, payments: [{ method: "transfer", amount: 1000000 }] }, "menunggu_bayar")).toBe("Menunggu bayar");
+});
+
+test("layar keputusan manajer: roll yang sudah dilepas tidak disebut masih ditahan; yang disambung disebut berapa kali", async () => {
+  const p = { id: "a1", type: "special_price", status: "pending", product_id: "p1", normal_price: 10000, requested_price: 9000 };
+  const item = { id: "a1", isSO: true, orderId: "s1", title: "SO-1" };
+  const doc = { ...KOSONG, pending_approvals: [p], items: [{ product_id: "p1", quantity: 60, unit: "meter" }], reservation_expires_at: "2027-01-05T01:00:00+00:00", tahan: { kali: 2, sejak: "2026-12-12T01:00:00+00:00" } };
+  mockGet.mockResolvedValue({ data: doc });
+  await mount(<ApprovalDecisionModal item={item} onClose={() => {}} />);
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(q("decision-keadaan-barang").textContent).toMatch(/Rollnya sudah dilepas/);
+  expect(document.body.textContent).not.toMatch(/ditahan sampai/);
+  await act(async () => { root.unmount(); });
+  mockGet.mockResolvedValue({ data: { ...doc, status: "waiting_approval", allocations: [{ quantity: 60 }], backorders: [], has_backorder: false, tahan: { kali: 3, sejak: "2026-12-12T01:00:00+00:00" } } });
+  await mount(<ApprovalDecisionModal item={{ ...item }} onClose={() => {}} />);
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(q("decision-keadaan-barang").textContent).toMatch(/Barang ditahan sampai 0?5 Jan 2027.*Stoknya sudah ditahan 3 kali sejak 12 Des/);
+});
+
+test("Keep & Pending: yang rollnya dilepas bukan belum ada pasokan; batas menunggu manajer dan jumlah penahanannya disebut", () => {
+  const o = { order_id: "s1", number: "SO-1", kedatangan: [], terikat: 0, perkiraan: 0, ditahan_lot: 0, dilepas: 100, belum_ada_pasokan: 0, short_qty: 100, sejak: "2026-12-29T01:00:00+00:00" };
+  const b = { ...o, product_name: "Denim", unit: "meter", orders: [o] };
+  expect(teksKedatangan(o, "meter")).toBe("100 meter rollnya dilepas, belum dipesan ulang");
+  const sel = kolomPendingBarang().find((k) => k.key === "belum_ada_pasokan").render(b);
+  expect(JSON.stringify(sel)).toMatch(/rollnya dilepas, belum dipesan ulang/); expect(JSON.stringify(sel)).not.toMatch(/danger/);
+  expect(barisUnduhBarang([b], "pending")[0]).toMatchObject({ dilepas: 100, belum_ada: 0 });
+  expect(teksTahan({ kali: 1, sejak: "2026-12-12T01:00:00+00:00" })).toBe("");
+  const sampai = kolomPemegang("keep", "meter", "kp", []).find((k) => k.key === "sampai").render({ order_id: "s1", tahan: { kali: 4, sejak: "2026-12-12T01:00:00+00:00" } });
+  expect(JSON.stringify(sampai)).toMatch(/ditahan 4 kali sejak 12 Des/);
+  expect(kalimatBatas({ hari_tahan: 3, hari_umur: 0, hari_tunggu: 7 })).toMatch(/menunggu keputusan manajer paling lama 7 hari/);
+  expect(kalimatBatas({ hari_tahan: 3, hari_umur: 0 })).not.toMatch(/manajer/);
 });

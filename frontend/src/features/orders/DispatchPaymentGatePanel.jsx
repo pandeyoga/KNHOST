@@ -48,6 +48,10 @@ const teksBatas = (dueAt) => {
 export const tungguCair = (gate) => Boolean(gate?.blocked) && Number(gate.paid_giro_pending || 0) > 0
   && Number(gate.shortfall || 0) <= Number(gate.paid_giro_pending) + 0.01;
 
+/** Giro yang ditolak atau dibatalkan. Lebih dari satu lembar: jumlahnya tidak disebut, karena bisa melebihi nilai pesanannya. */
+const kalimatGiroBatal = (gate) => `${gate.giro_batal_lembar > 1 ? `${gate.giro_batal_lembar} giro` : `Giro ${formatCurrency(gate.paid_giro_batal)}`} ditolak atau dibatalkan, ${
+  Number(gate.paid_giro_pending || 0) > 0 ? "penggantinya masih ditunggu cair." : "jadi pesanan ini kembali belum dibayar."}`;
+
 export function GateSummary({ gate, testPrefix = "gate", held = false }) {
   if (!gate?.applies) return null;
   const rel = gate.released;
@@ -72,12 +76,13 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
       )}
       {gate.release_exceeded && (   // C5 — izinnya berlaku sampai kekurangan yang dilihat pemberinya
         <p className="mt-0.5" data-testid={`${testPrefix}-release-exceeded`}>
-          {samar ? `Izin dari ${gate.release_exceeded.by} tidak berlaku lagi karena nilai pesanannya naik. Perlu izin baru dari Finance.`
+          {gate.release_exceeded.sebab === "giro" ? `Izin kirim tanpa lunas dari ${gate.release_exceeded.by} gugur karena giro yang mendasarinya ditolak atau dibatalkan. Perlu izin baru, atau bayaran pengganti.`
+            : samar ? `Izin dari ${gate.release_exceeded.by} tidak berlaku lagi karena nilai pesanannya naik. Perlu izin baru dari Finance.`
             : `Izin dari ${gate.release_exceeded.by} hanya sampai kekurangan ${formatCurrency(gate.release_exceeded.shortfall_at_release)}. Kekurangannya sekarang lebih besar, jadi perlu izin baru.`}
         </p>
       )}
       {batal && (   // PP-28 — ditolak bank atau dibatalkan: yang pernah dihitung bayaran tidak dihitung lagi
-        <p className="mt-0.5" data-testid={`${testPrefix}-giro-batal`}>Giro {formatCurrency(gate.paid_giro_batal)} ditolak atau dibatalkan, jadi pesanan ini kembali belum dibayar.</p>
+        <p className="mt-0.5" data-testid={`${testPrefix}-giro-batal`}>{kalimatGiroBatal(gate)}</p>
       )}
       {gate.blocked && (
         <p className="mt-0.5 text-fs-12" data-testid={`${testPrefix}-hint`}>

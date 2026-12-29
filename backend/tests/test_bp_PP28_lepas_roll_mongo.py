@@ -5,6 +5,7 @@ gudang untuk pesanan yang belum disetujui atau sudah dilepas.
 Uji HTTP terhadap server yang sedang berjalan (`REACT_APP_BACKEND_URL`) di database uji lokal (`MONGO_URL`/`DB_NAME`). Tidak untuk data nyata.
 Titik mati tiap tulisan: `scripts/uji_mati/lepas_roll.py`.
 """
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -27,10 +28,14 @@ def _dipegang(oid):
 
 def _utuh(oid, tanda=""):
     """Yang dipegang = yang tertulis; dipegang + ditunggu = yang dipesan (kecuali pesanannya mati); kuncinya lepas."""
-    so = _so(oid)
+    for _ in range(50):   # pembagian stok sesudah jawabannya terkirim (`pembagian`) memegang kunci sesaat; yang tertinggal tetap ketahuan
+        so = _so(oid)
+        if "saga_lock" not in so:
+            break
+        time.sleep(0.1)
     tulis = round(sum(a["quantity"] for a in so.get("allocations") or []), 2)
     tunggu = round(sum(b["backorder_qty"] for b in so.get("backorders") or [] if b.get("status") != "fulfilled"), 2)
-    assert "saga_lock" not in so and _dipegang(oid) == (0 if so["status"] == "cancelled" else tulis), (tanda, so["status"], _dipegang(oid), tulis)
+    assert "saga_lock" not in so and _dipegang(oid) == (0 if so["status"] == "cancelled" else tulis), (tanda, so["status"], _dipegang(oid), tulis, so.get("saga_lock"))
     assert so["status"] in ("cancelled", "expired") or tulis + tunggu == 100, (tanda, so["status"], tulis, tunggu)
     if so["status"] not in ("confirmed", "partially_picked", "picked"):
         assert not _tugas(oid), (tanda, so["status"])
@@ -153,3 +158,44 @@ def test_cara_lama_ditolak(u, ditolak):  # noqa: F811
     r = _post(u["adm"], f"/sales-orders/{oid}/items/semua/release-rolls", {"roll_ids": [], "reason": ""}) if ditolak == "alasan kosong" else _post(
         u["adm"], f"/sales-orders/{oid}/release-reservation")
     assert r.status_code == (422 if ditolak == "alasan kosong" else 410) and _utuh(oid)["status"] == "reserved" and _dipegang(oid) == 100
+
+
+def test_surat_jalan_lawan_giro_ditolak(u):  # noqa: F811
+    """Manajer mengizinkan kirim karena ada giro, lalu gironya dibatalkan saat barangnya hendak berangkat: berangkat sebelum gironya batal, atau
+    ditolak. Izinnya gugur dan pemberi izinnya dikabari tepat sekali."""
+    DB.bank_accounts.update_one({"id": u["rek"]}, {"$addToSet": {"payment_method_codes": "giro"}})
+    hasil = set()
+    for jeda in JEDA:
+        c, oid, gt = _pesan(u, "CBD")
+        assert _lepas(u, oid).status_code == 200
+        rc = _post(u["fin"], "/ar-receipts", {"customer_id": c, "entity_id": "ent_ksc", "amount": gt, "method": "giro", "account_id": u["rek"], "reference_no": _uid("BG"),
+                                              "giro_due_date": "2027-01-10", "allocations": [{"order_id": oid, "amount": gt}]})
+        assert rc.status_code == 200, rc.text
+        assert _post(u["mgr"], f"/sales-orders/{oid}/dispatch-payment-release", {"reason": "giro bank besar"}).status_code == 200
+        (t,), roll = _tugas(oid), DB.inventory_rolls.find_one({"reserved_ref.id": oid})
+        assert requests.post(f"{BASE}/outbound/tasks/{t['id']}/scan-pick", params={"roll_id": roll["id"], "actual_qty": 100}, headers=u["adm"], timeout=60).status_code == 200
+        assert _post(u["mgr"], f"/outbound/so/{oid}/loading-check/override", {"reason": "uji tanpa alat baca label"}).status_code == 200
+        a, b = _bersama(jeda, lambda: _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch"), lambda: _post(u["adm"], f"/ar-receipts/{rc.json()['id']}/void", {}))
+        assert b.status_code == 200 and a.status_code in (200, 409), (jeda, a.text[:300], b.text[:300])
+        gerbang = requests.get(f"{BASE}/sales-orders/{oid}/dispatch-payment-gate", headers=u["adm"], timeout=60).json()
+        assert gerbang["blocked"] and gerbang["release_exceeded"]["sebab"] == "giro", (jeda, gerbang)
+        izin = _so(oid)["dispatch_payment_release"]
+        assert DB.notifications.count_documents({"doc_id": oid, "type": "izin_giro_gugur", "recipient_user": izin["by_id"]}) == 1, jeda
+        if a.status_code == 409:
+            assert "gugur" in a.text and _post(u["adm"], f"/outbound/tasks/{t['id']}/dispatch").status_code == 409, a.text[:300]
+        hasil.add(a.status_code)
+    assert hasil == {200, 409}, hasil
+
+
+def test_ganti_roll_lawan_pesan_ulang(u):  # noqa: F811
+    """Rollnya dilepas semua, lalu dua orang menahannya lagi lewat dua pintu: rollnya dipegang sekali dan batas bayarnya berjalan."""
+    for jeda in JEDA:
+        _c, oid, _gt = _pesan(u, "CBD")
+        assert _lepas(u, oid).status_code == 200 and _lepas_semua(u, oid).status_code == 200
+        pid = _so(oid)["items"][0]["product_id"]
+        roll = DB.inventory_rolls.find_one({"product_id": pid, "status": "available"})
+        a, b = _bersama(jeda, lambda: _pesan_ulang(u, oid), lambda: _post(u["adm"], f"/sales-orders/{oid}/items/{pid}/reallocate", {
+            "roll_lines": [{"roll_id": roll["id"], "take_qty": 100}]}))
+        assert {a.status_code, b.status_code} <= {200, 409} and 200 in (a.status_code, b.status_code), (jeda, a.text[:200], b.text[:200])
+        so = _utuh(oid, jeda)
+        assert so["status"] == "approved" and _dipegang(oid) == 100 and so["pay_hold"]["due_at"] > _jam(70), (jeda, so.get("pay_hold"))

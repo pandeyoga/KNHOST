@@ -971,6 +971,8 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
             "E9.2 janji pasokan antar-PT gagal dimuat utk order %s: %s", order_id, exc)
         doc["interco_supply"] = []
     from services.pasokan_bebas import pasokan_pesanan
+    from services.masa_tahan import tercatat
+    doc["tahan"] = tercatat(order)   # PP-28 — sudah berapa kali dan sejak kapan stoknya ditahan pesanan ini
     doc["pasokan"] = await pasokan_pesanan(order)   # G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
     return doc
 

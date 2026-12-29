@@ -355,14 +355,16 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   memakai gerbang bayar Meja Sample; surat jalan pengembalian barang retur tidak dinilai. PP-28 — di gerbang yang sama, untuk semua pemicu:
   persetujuan yang belum diputus atau ditolak, permintaan batal yang menunggu, dan pesanan yang belum menahan barang sama sekali; giro yang
   belum cair belum dihitung sebagai uang pesanan bayar di muka (C19, sakelar `ar.eksposur_giro_belum_cair`), kecuali barangnya sudah berangkat
-  semua. Tunggakan yang ditutup giro belum cair punya sakelar sendiri (`ar.giro_belum_cair_tetap_telat`, bawaan mati). Pemeriksa:
+  semua. Izin kirim tanpa lunas yang diberikan dengan melihat giro itu gugur bersama gironya (`dispatch_payment_gate._izin_berlaku`). Tunggakan yang ditutup giro belum cair punya sakelar sendiri (`ar.giro_belum_cair_tetap_telat`, bawaan mati). Pemeriksa:
   `scripts/guardrails/verify_syarat_kirim.py`. Uji: `tests_mem/test_C5_*.py`, `tests/test_bp_C5_syarat_kirim_mongo.py` (MongoDB asli).
 - **INV-JALAN-PESANAN-01 — tiap keadaan pesanan punya jalan maju dan jalan batal; melepas roll tidak mematikan pesanan (PP-28, A15, C32).**
   Daftarnya `services/so_status.py: JALAN`; status baru di `doc_status_registry` tanpa jalan = merah. Melepas roll, satu atau semua, lewat
   `services/lepas_reservasi.py`: pesanannya Pending (yang sudah disetujui tetap disetujui), tidak pernah `draft`. Barangnya ditahan lagi lewat
   `pesan_ulang` tanpa pesanan baru, juga untuk draf lama. Selama menunggu manajer barangnya ditahan paling lama
   `sales.tahan_tunggu_putusan_hari` (`services/masa_tahan.py`); lewat itu rollnya lepas dan pesanannya tetap ada. Batasnya satu kolom,
-  `reservation_expires_at`, ditulis bersama perubahan yang menyebabkannya (`syarat_kirim._batas_ikut`, `so_approvals._persist_pending`). Pemeriksa:
+  `reservation_expires_at`, ditulis bersama perubahan yang menyebabkannya (`syarat_kirim._batas_ikut`, `so_approvals._persist_pending`). Batas bayar
+  dan lepas otomatis ditentukan hasil akhirnya (pesanannya memegang roll atau tidak), bukan pintu atau bentuk tulisannya. Batasnya boleh
+  disambung terus, tetapi dihitung (`tahan_ke`, `tahan_sejak`) dan ditampilkan. Pemeriksa:
   `scripts/guardrails/verify_jalan_pesanan.py`. Uji: `tests_mem/test_PP28_*.py`, `tests/test_bp_PP28_lepas_roll_mongo.py` (MongoDB asli),
   `scripts/uji_mati/lepas_roll.py`.
 - **INV-ROLL-02 — status roll hanya berpindah lewat `services/roll_state.py`, dan roll yang dipegang retur ke pemasok hanya dipindah retur itu.**

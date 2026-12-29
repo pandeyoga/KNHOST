@@ -24,6 +24,7 @@ from fastapi import HTTPException
 from core_utils import now_iso
 from db import db
 from services.lepas_reservasi import BISA as BISA_DILEPAS, bisa_dipesan_ulang   # satu daftar dengan pintunya
+from services.masa_tahan import tercatat
 from services.so_release_service import OPEN_FOR_REVIEW
 from services.so_status import sudah_diverifikasi
 
@@ -39,7 +40,8 @@ BATAS_PESAN, BATAS_BAYAR = "pesan", "bayar"
 _KOLOM = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, "status": 1, "entity_id": 1, "created_at": 1,
           "grand_total": 1, "sales_name": 1, "created_by": 1, "order_type": 1, "verification.status": 1, "admin_verified": 1,
           "backorders": 1, "items": 1, "allocations": 1, "linked_transfer_ids": 1, "reservation_expires_at": 1,
-          "pay_hold": 1, "fulfillment_decision": 1, "fulfillment_decisions": 1}
+          "pay_hold": 1, "fulfillment_decision": 1, "fulfillment_decisions": 1, "tahan_ke": 1, "tahan_sejak": 1,
+          "reservation_releases.id": 1, "status_history.stage": 1, "pesan_ulang_pada": 1}
 
 
 # ── Batas waktu ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -65,8 +67,10 @@ def batas_pesanan(o: Dict[str, Any]) -> Tuple[str, str]:
 
 async def batas_pt(entity_id: str) -> Dict[str, int]:
     """Batas waktu yang ditampilkan di layar: lama barang ditahan, batas umur pesanan (0 = tanpa batas), dan jam pengingat."""
+    from services import masa_tahan
     from services import nilai_pengaturan as np
     return {"hari_tahan": int(await np.nilai("sales.reservation_days", entity_id or None)),
+            "hari_tunggu": await masa_tahan.hari_tunggu(entity_id or ""),
             "hari_umur": int(await np.nilai("sales.keep_max_age_days", entity_id or None)),
             "jam_ingat": int(await np.nilai("notif.reservation_expiry_warn_hours"))}
 
@@ -144,15 +148,16 @@ def kekurangan(o: Dict[str, Any]) -> Dict[str, float]:
     return out
 
 
-PASOKAN = ("terikat", "perkiraan", "ditahan_lot", "belum_ada_pasokan")
+PASOKAN = ("terikat", "perkiraan", "ditahan_lot", "dilepas", "belum_ada_pasokan")
 
 
 async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, float]]) -> Dict[Tuple[str, str], Dict[str, Any]]:
     """{(pesanan, barang): dari mana kekurangannya akan ditutup}. Pembagiannya sama dengan rincian pesanan
-    (`pasokan_bebas.pasokan_pesanan`), dihitung dari SEMUA pesanan yang menunggu. Jumlah empat bagian = yang ditunggu:
+    (`pasokan_bebas.pasokan_pesanan`), dihitung dari SEMUA pesanan yang menunggu. Jumlah lima bagian = yang ditunggu:
       terikat            kedatangannya sudah diikat ke pesanan ini saat disimpan; pesanan lain tidak bisa mengambilnya
       perkiraan          kebagian menurut antrean, belum diikat
       ditahan_lot        barangnya ada di lot lain, menunggu persetujuan toko
+      dilepas            rollnya dilepas orang dan belum dipesan ulang (PP-28): stoknya bisa jadi masih ada, jadi bukan "belum ada pasokan"
       belum_ada_pasokan  belum ada kedatangan yang bisa menutupnya"""
     from services import pasokan_bebas as pb
     per_barang: Dict[str, List[Dict[str, Any]]] = {}
@@ -169,10 +174,10 @@ async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, flo
                 j["qty"] for j in r.get("dijanjikan") or [] if j["so_id"] == o["id"])), 2)} for d, r in zip(p["kedatangan"], sumber)]
             ikat = round(sum(d["terikat"] for d in datang), 2)
             out[(o["id"], p["product_id"])] = {
-                "terikat": ikat, "perkiraan": round(p["dari_kedatangan"] - ikat, 2), "ditahan_lot": p["ditahan_lot"],
+                "terikat": ikat, "perkiraan": round(p["dari_kedatangan"] - ikat, 2), "ditahan_lot": p["ditahan_lot"], "dilepas": p["dilepas"],
                 "belum_ada_pasokan": p["belum_ada_pasokan"], "kedatangan": datang}
         for pid, n in kurang[o["id"]].items():   # pesanan yang belum masuk antrean (draf lama): belum ada yang menutupnya
-            out.setdefault((o["id"], pid), {**dict.fromkeys(PASOKAN, 0.0), "belum_ada_pasokan": n, "kedatangan": []})
+            out.setdefault((o["id"], pid), {**dict.fromkeys(PASOKAN, 0.0), "dilepas" if o.get("status") == "draft" else "belum_ada_pasokan": n, "kedatangan": []})
     return out
 
 
@@ -202,6 +207,7 @@ def _baris(o: Dict[str, Any], batas: Dict[str, int], sekarang: datetime) -> Dict
             "belum_verifikasi": belum_diverifikasi(o),
             # Yang masuk akal menurut keadaan pesanannya; izin orangnya diperiksa layar dan pintunya sendiri. "Jadikan
             # pesanan jalan" = diajukan (sales) atau diperiksa lalu dilepas ke gudang (Admin Sales).
+            "tahan": tercatat(o),   # PP-28 — sudah berapa kali dan sejak kapan stoknya ditahan
             "pesan_ulang": bisa_dipesan_ulang(o),   # PP-28 — barangnya dilepas orang, atau pesanan draf lama: bisa ditahan lagi
             "bisa": {"perpanjang": jenis == BATAS_PESAN, "lepas": o.get("status") in BISA_DILEPAS,
                      "ajukan": o.get("status") in ("reserved", "waiting_stock") and o.get("order_type") != "sample",
@@ -344,7 +350,7 @@ async def perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama
     catatan = f"Batas tahan diperpanjang sampai {_jam(sampai)}" + (f" (sebelumnya {_jam(lama)})" if lama else "")
     res = await db.sales_orders.update_one(
         {"id": order["id"], "status": status, "reservation_expires_at": lama, saga.LOCK: {"$exists": False}},
-        {"$set": {"reservation_expires_at": sampai, "updated_at": now_iso()},
+        {"$set": {"reservation_expires_at": sampai, "updated_at": now_iso(), **masa_tahan.hitung_lagi(order)},
          "$push": {"status_history": sh.entry(status, user=actor.get("name", ""), note=catatan, stage="batas_diperpanjang")}})
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Pesanan ini baru saja diubah orang lain. Muat ulang lalu periksa batasnya.")

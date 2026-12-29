@@ -266,10 +266,11 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
     nama = "Batas bayar" if jenis == BATAS_BAYAR else "Masa reservasi"
     catatan = (f"{nama} diperpanjang sesudah {jenis_bukti} {laporan or '-'} {putusan or 'diputus'} "
                f"(batas lama sudah lewat)")
+    from services import masa_tahan
     from services import status_history as sh
     res = await db.sales_orders.update_one(
         {"id": order_id, "status": status, medan: lama},
-        {"$set": {medan: sampai, "updated_at": now_iso()},
+        {"$set": {medan: sampai, "updated_at": now_iso(), **masa_tahan.hitung_lagi(so)},
          "$push": {"status_history": sh.entry(status, user=pelaku.get("name", ""), note=catatan,
                                               stage="batas_diperpanjang")}})
     if not res.modified_count:
@@ -285,6 +286,18 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
 
 
 #: LB-T5 — nasib pesanan tertahan yang batas bayarnya lewat (tanpa laporan bayar menunggu), lihat `nasib_lewat_batas`.
+async def mulai_lagi_sesudah_batal(order_id: str, receipt: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, str]]:
+    """PP-28 — uang masuk dibatalkan (giro ditolak bank). Batas bayar yang lewat selagi uang itu ditunggu mulai lagi supaya toko sempat
+    menggantinya, HANYA bila uang itu yang membuat syarat bayarnya tertutup: membatalkan kwitansi kecil tidak memperpanjang apa pun."""
+    from services.dispatch_payment_gate import EPS
+    so = await _muat(order_id)
+    st = await _status_gerbang(so)
+    nilai = sum(float(a.get("applied") or 0) for a in receipt.get("allocations") or [] if a.get("order_id") == order_id)
+    if not (st and st["applies"] and st["paid_recorded"] < st["required"] - EPS <= st["paid_recorded"] + nilai):
+        return None
+    return await perpanjang_sesudah_putusan(order_id, actor, laporan=receipt.get("number", ""), putusan="dibatalkan", jenis_bukti="uang masuk")
+
+
 NASIB_KEDALUWARSA, NASIB_BUKA, NASIB_CEK_BANK = "kedaluwarsa", "buka", "cek_bank"
 #: G1-A (10-CC-01) — uang tercatat sudah cukup, tetapi sebagian masih tunai di tangan sales (titipan belum disetor).
 NASIB_TUNGGU_SETOR = "tunggu_setor"
