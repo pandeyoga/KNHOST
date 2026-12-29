@@ -58,7 +58,6 @@ PINTU_GUDANG: Tuple[Tuple[str, str], ...] = (
     (r"/api/stock(/|$)", "stok per ember, tahanan stok, angka stok"),
     (r"/api/rolls(/|$)", "rincian roll"),
     (r"/api/lots(/|$)", "registri lot"),
-    (r"/api/pegging/rolls", "roll yang ditandai untuk pesanan"),
     (r"/api/wms(/|$)", "tugas gudang dan daftar kerja gudang"),
     (r"/api/inbound(/|$)", "penerimaan barang"),
     (r"/api/goods-receipts(/|$)", "penerimaan barang per surat jalan pemasok"),
@@ -281,7 +280,7 @@ async def pt_pembaca(ctx: Any, *dokumen: Tuple[str, Optional[Dict[str, Any]]]) -
 
 # ─── Kabar (lonceng, dorongan HP, layar yang menyegarkan diri) ───────────────────────────────────────────────────────
 #: Layar tujuan kabar yang isinya pekerjaan gudang: petugas gudang menerimanya untuk PT mana pun, sepanjang gudangnya.
-LAYAR_KABAR = ("operations", "outbound", "inspections", "cs-rfid-gate", "logistics", "goods-receipts", "returns",
+LAYAR_KABAR = ("operations", "wms-outbound", "outbound", "inspections", "cs-rfid-gate", "logistics", "goods-receipts", "returns",
                "purchase-returns", "stock-opname", "transfers", "my-desk")
 
 

@@ -153,16 +153,15 @@ class TestIntercoSettlement:
         assert r.status_code == 200, f"expected 200 got {r.status_code}: {r.text[:400]}"
 
 
-# ---------- E-01: stock-breakdown reservation scoping ----------
+# ---------- E-01: daftar roll per barang hanya milik PT-nya (STOK-1: stock-breakdown ditutup) ----------
 class TestStockBreakdownScope:
     def test_reservations_scoped_and_projected(self, sales3_token):
-        r = requests.get(f"{BASE}/products/prod_batik_mega/stock-breakdown",
+        r = requests.get(f"{BASE}/inventory/rolls", params={"product_id": "prod_batik_mega", "scope": "stok", "page": 1, "page_size": 200},
                          headers=H(sales3_token, "ent_kanda"), timeout=60)
         assert r.status_code == 200, r.text[:300]
-        res = r.json().get("reservations") or []
-        leaks = ["grand_total", "shipping_address", "payments"]
-        for item in res:
-            assert item.get("entity_id") == "ent_kanda", f"cross-entity reservation leaked: {item}"
+        leaks = ["grand_total", "shipping_address", "payments", "reserved_ref", "earmarked_for"]
+        for item in r.json()["items"]:
+            assert item.get("owner_entity_id") == "ent_kanda", f"roll PT lain: {item}"
             for f in leaks:
                 assert f not in item, f"field {f} leaked in reservation: {item}"
 

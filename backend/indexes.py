@@ -1646,6 +1646,14 @@ BSK_INDEXES: List[Dict[str, Any]] = [
     {"collection": "niat_transaksi", "name": "ix_niat_kunci", "keys": [("kunci", A)], "partial": {"kunci": {"$gt": ""}}},
     {"collection": "inventory_rolls", "name": "ix_belah_tertunda", "keys": [("belah_tertunda.at", A)],
      "partial": {"belah_tertunda.at": {"$exists": True}}},
+    # STOK-1 — layar Stok membaca roll yang keadaannya khusus saja (`keadaan_roll._cabang_khusus`): satu cabang satu indeks. Parsial, jadi roll biasa
+    # (grade A, tidak dipotong, tidak ditahan) tidak masuk dan mencatat roll tidak bertambah berat. Cabang lainnya sudah berindeks.
+    {"collection": "inventory_rolls", "name": "ix_stok_mutu", "keys": [("product_id", A), ("grade", A)], "partial": {"grade": {"$gt": "A"}}},
+    {"collection": "inventory_rolls", "name": "ix_stok_dipotong", "keys": [("length_reserved", A)], "partial": {"length_reserved": {"$gt": 0}}},
+    {"collection": "inventory_rolls", "name": "ix_stok_bentuk", "keys": [("bentuk", A)], "partial": {"bentuk": {"$gt": ""}}},
+    {"collection": "inventory_rolls", "name": "ix_stok_ditahan", "keys": [("inspection.hold.held", A)], "partial": {"inspection.hold.held": True}},
+    {"collection": "inventory_rolls", "name": "ix_stok_tahanan", "keys": [("tahanan_aktif.0", A)], "partial": {"tahanan_aktif.0": {"$exists": True}}},
+    {"collection": "inventory_rolls", "name": "ix_stok_tunggu_qc", "keys": [("qc_hold_pending.reason", A)], "partial": {"qc_hold_pending.reason": {"$exists": True}}},
     # G5-B — pesanan yang menunggu satu barang, dan yang dijanjikan satu kedatangan: dibaca di setiap pencadangan roll
     # (`hak_roll`) dan setiap kali pasokannya berubah. Hanya pesanan yang masih kurang masuk indeks.
     {"collection": "sales_orders", "name": "ix_kurang_barang", "keys": [("backorders.product_id", A), ("entity_id", A)],

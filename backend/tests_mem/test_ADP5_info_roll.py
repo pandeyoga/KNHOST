@@ -487,7 +487,8 @@ async def test_I2_dokumen_adaptasi_bertautan_dari_peta(db):
                                            "focus_id": bmm, "number": "BMM-2612-0901"}, d
     assert d["manual_receipt"]["label"] == refs.DOC_TYPES["manual_receipt"]["label"] == "Barang Masuk Manual"
     assert d["manual_issue"]["link"]["tab"] == "bkl" and d["manual_issue"]["number"] == "BKL-2612-0901"
-    assert d["roll_correction"]["link"] == {"view": "operations", "tab": "stok", "focus_type": "inventory_roll",
+    assert d["roll_correction"]["link"] == {"view": "stock-rolls", "tab": "", "focus_type": "inventory_roll",   # STOK-1 — bagian Roll di Stok Barang
+
                                             "focus_id": roll["id"], "number": "KOR-X-1"}
     # satu sumber: tidak ada label/field cadangan untuk jenis yang terdaftar
     for k in ("manual_receipt", "manual_issue", "roll_correction"):

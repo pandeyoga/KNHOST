@@ -258,15 +258,15 @@ test("D-26/P2: Lainnya Sales — satu seksi 'Layar lengkap' tanpa butir yang sud
   expect(onOpenFull).toHaveBeenCalledWith("settings-sales", "return-policies", undefined);
 });
 
-test("D-28 HP: MD › Stok Barang memakai MobileStockAtp (status-board), bukan daftar saldo lama", async () => {
+test("STOK-1 HP: MD › Stok memakai layar Stok HP (status-board), bukan daftar saldo lama", async () => {
   routeGet({ "/inventory/status-board": [] });
   const { host } = await mount(<MobileMdApp user={MD} onOpenFull={() => {}} />);
   await click(q(host, "m-md-tab-more"));
-  expect(q(host, "m-md-menu-stock").textContent).toContain("Stok Barang");
+  expect(q(host, "m-md-menu-stock").textContent).toContain("Stok");
   for (const b of all(host, '[data-testid^="mobile-more-section-toggle-"][aria-expanded="false"]')) await click(b);
   expect(q(host, "m-md-full-rnd-designs").textContent).toContain("Desain & Pattern");      // D-09 HP
   await click(q(host, "m-md-menu-stock"));
-  expect(q(host, "m-stock-tabs")).not.toBeNull();
+  expect(q(host, "hp-stok-saring")).not.toBeNull();
   expect(mockGet.mock.calls.some(([u]) => String(u).includes("/inventory/status-board"))).toBe(true);
   expect(mockGet.mock.calls.some(([u]) => String(u).includes("/inventory/balances"))).toBe(false);
 });

@@ -567,7 +567,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
     # G1-I (X1-12) — titik pesan yang berlaku: milik barang, atau bawaan PT; BS kiloan tidak pernah disarankan.
     bawaan = await _tp.bawaan(entity_id or "")
     # PP-07 — pemasoknya menurut rute, data barang, atau PO terakhir; dibaca sekaligus untuk semua barang yang dipantau atau bergerak.
-    pantau = [p for p in products if not p.get("bs_kiloan") and (_tp.berlaku(p, bawaan)[0] > 0 or float((velocity.get(p["id"]) or {}).get("avg_daily") or 0) > 0)]
+    pantau = [p for p in products if _tp.dibeli_ulang(p) and (_tp.berlaku(p, bawaan)[0] > 0 or float((velocity.get(p["id"]) or {}).get("avg_daily") or 0) > 0)]
     pemasok = await pemasok_barang.untuk(pantau, entity_id or "")
     pt_harga = entity_id if entity_id and entity_id != "all" else ""
     from services import restock_source_service as rss
@@ -576,7 +576,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
     rows = []
     rop_candidates = []
     for p in products:
-        if p.get("bs_kiloan"):
+        if not _tp.dibeli_ulang(p):
             continue
         pid = p["id"]
         lc_orderable = rnd_gate.is_orderable(p)

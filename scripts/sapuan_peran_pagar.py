@@ -104,8 +104,7 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
                                        "dipagari can(tax_invoice.view)", salah_satu(("tax_invoice", "view"))),
     ("hr-employees", "/users"): Pagar("features/hr/EmployeesView.jsx", 'can(currentUser?.permissions, "user", "view")',
                                       "dipagari can(user.view) (K-SDM-01)", salah_satu(("user", "view"))),
-    **{("inventory-board", p): Pagar("features/inventory/InventoryStatusBoard.jsx",
-                                     'const bolehMinta = can(currentUser?.permissions || {}, "internal_request", "create")',
+    **{("inventory-board", p): Pagar("features/stok/LayarStok.jsx", 'const bolehMinta = can(perms, "internal_request", "create")',
                                      "modal 'Minta dari PT lain' hanya bila can(internal_request.create)",
                                      salah_satu(("internal_request", "create")))
        for p in ("/internal-requests", "/internal-requests/meta")},

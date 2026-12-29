@@ -29,7 +29,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, LeadsPipeline, Omnich
   GeneralLedger, GroupConsolidationView, FinancialStatementsView, ClosingView, PeriodUnlockView,
   PostingFailuresView, BiFinanceView, FinanceTowerView, ProfitabilityView, CashFlowForecastView, BudgetView,
   TaxCenterView, ManagerDashboard, SalesHome, AdminHome, ManagerHome, ReturnDeskSummaryCard,
-  PurchaseOrderManagement, BlanketPOView, InventoryStatusBoard, StockBucketsView, LotsView,
+  PurchaseOrderManagement, BlanketPOView, LayarStok, LayarRoll, LotsView,
   InterCompanyTransfers, EscalationManagement, TaxInvoices, TaxOutputRecon, SalesReturns, ReturnManifestsTab, ReturnClaimsTab, ReturnPoliciesView, SpecialOrders,
   PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
@@ -82,7 +82,7 @@ export default function AppViewRouter(props) {
     user, token, selectedEntity, entities,
     data, loading, users, uoms, templates, permissions, previewHtml,
     wmsInitialTab,
-    selectedProduct, breakdown, cart, setCart,
+    cart, setCart,
     selectedCustomer, setSelectedCustomer, selectedAddress, setSelectedAddress,
     search, setSearch, settings, paymentTerms,
     focusDoc, setFocusDoc, openDocument, setActiveDetail, actions, backTo, onBack,
@@ -105,7 +105,7 @@ export default function AppViewRouter(props) {
   }, [actions]);
 
   const {
-    inspectProduct, addToCart, createCustomer, submitOrder, mutateOrder,
+    addToCart, createCustomer, submitOrder, mutateOrder,
     markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder, adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
     seedDemo, previewTemplate,
@@ -135,9 +135,11 @@ export default function AppViewRouter(props) {
 
   // G5-C (S15) — "Pesan lagi" di rincian pelanggan: Kasir untuk toko itu, barangnya sudah dicari; jumlahnya tetap diisi sales.
   const pesanLagi = (pelanggan, barang) => {
-    setSelectedCustomer(pelanggan);
-    setSelectedAddress(alamatUtama(pelanggan)?.id || "");
-    savePosCtx({ ...loadPosCtx(), customer_id: pelanggan.id });
+    if (pelanggan) {   // dari layar Stok (STOK-1) tokonya belum dipilih
+      setSelectedCustomer(pelanggan);
+      setSelectedAddress(alamatUtama(pelanggan)?.id || "");
+      savePosCtx({ ...loadPosCtx(), customer_id: pelanggan.id });
+    }
     setSearch(barang?.product_name || barang?.sku || "");   // nama dulu: kode barang bisa tersamar untuk sales
     onNavigateTo("sales");
   };
@@ -269,9 +271,10 @@ export default function AppViewRouter(props) {
       )}
       {activeView === "admin-home" && <AdminHome token={token} entities={entities} selectedEntity={selectedEntity} onNavigate={(target) => onNavSelect(target, target)} />}
       {activeView === "manager-home" && <ManagerHome selectedEntity={selectedEntity} onNavigate={(target) => onNavSelect(target, target)} />}
-      {activeView === "sales" && <SalesPortal data={data} loading={loading} selectedProduct={selectedProduct} breakdown={breakdown} onInspect={inspectProduct} onAdd={addToCart} cart={cart} setCart={setCart} selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer} selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress} onCreateCustomer={createCustomer} onSubmitOrder={submitOrder} search={search} setSearch={setSearch} onShowDetail={setActiveDetail} settings={settings} paymentTerms={paymentTerms} selectedEntity={selectedEntity} entities={entities} user={user} />}
-      {activeView === "inventory-board" && <InventoryStatusBoard currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
-      {activeView === "stock-buckets" && <StockBucketsView entities={entities} currentUser={user} />}
+      {activeView === "sales" && <SalesPortal data={data} loading={loading} onAdd={addToCart} cart={cart} setCart={setCart} selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer} selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress} onCreateCustomer={createCustomer} onSubmitOrder={submitOrder} search={search} setSearch={setSearch} onShowDetail={setActiveDetail} settings={settings} paymentTerms={paymentTerms} selectedEntity={selectedEntity} entities={entities} user={user} />}
+      {/* STOK-1 (W10) — satu layar Stok, dan daftar rollnya di sebelahnya. */}
+      {activeView === "inventory-board" && <LayarStok currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "stock-rolls" && <LayarRoll warehouses={data.warehouses || []} selectedEntity={selectedEntity} user={user} {...focusDocProps} />}
       {activeView === "makloon-wip" && <MakloonWipView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "stock-bs" && <BarangBsView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "makloon-estimate" && <MakloonEstimateView currentUser={user} selectedEntity={selectedEntity} />}

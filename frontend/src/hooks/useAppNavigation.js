@@ -24,7 +24,7 @@
 import { useRef, useState } from "react";
 import { defaultNavIdForRole, defaultViewForRole, HUB_TABS, jejakLayar, resolveDeepLinkTarget } from "../config/navigationConfig";
 import { PAGE_META } from "../config/navMeta";
-import { aliasTarget, resolveAlias } from "../config/viewAliases";
+import { aliasTarget, resolveAlias, tabPindah } from "../config/viewAliases";
 import { openLogistics } from "../features/logistics/logisticsDeepLink";
 import { openTrace } from "../features/documents/trace/traceDeepLink";
 import { tinggalkan } from "../utils/penjagaIsian";
@@ -41,7 +41,7 @@ export default function useAppNavigation({ role, setSidebarOpen, onPindah }) {
     const saved = JSON.parse(localStorage.getItem("kn_user") || "null");
     return saved ? defaultNavIdForRole(saved.role) : "sales";
   });
-  const [wmsInitialTab, setWmsInitialTab] = useState("stok");
+  const [wmsInitialTab, setWmsInitialTab] = useState("");   // tab terakhir yang diminta tautan; kosong = tab pertama layarnya
   // EPIC6 — deep-link dokumen: { focus_type, focus_id } untuk auto-open di view tujuan.
   const [focusDoc, setFocusDoc] = useState(null);
   // Fase 3 · P1 — preset layar tujuan (alias / tautan): null atau { view, nonce, ...preset }.
@@ -55,6 +55,12 @@ export default function useAppNavigation({ role, setSidebarOpen, onPindah }) {
   // `opts.preset` (opsional) = preset eksplisit dari tautan; bila kosong dipakai preset alias.
   const handleNavSelect = (...tujuan) => tinggalkan(() => pindahLayar(...tujuan));
   const pindahLayar = (navId, view, tab, opts = {}) => {
+    const lama = tabPindah(resolveAlias(view || navId)?.to || view || navId, tab || opts.preset?.tab);
+    if (lama) {   // bagian yang sudah punya layar sendiri: tautannya diteruskan di sini, jadi tab lamanya tidak pernah diingat
+      const kini = resolveDeepLinkTarget(lama, role) || resolveDeepLinkTarget("inventory-board", role) || { navId: lama, view: lama };
+      pindahLayar(kini.navId, kini.view, undefined, { ...opts, preset: undefined });
+      return;
+    }
     onPindah?.();
     const minta = view || navId;
     const kelompok = navId !== "home" && HUB_TABS[minta] && !HUB_TABS[minta].some((t) => t.view === minta) && !resolveAlias(minta);

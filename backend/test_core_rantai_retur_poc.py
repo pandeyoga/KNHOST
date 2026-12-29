@@ -492,17 +492,14 @@ def step3_internal_purchase(adm_all, adm_a, wh_b):
     else:
         bad(f"Layar pesanan tidak menyebut janji pasokan antar-PT: {sup}")
 
-    # E9.2 — Papan Pending SO ikut menunjukkan janji dari PT lain (sebelum barang masuk).
-    board = adm_a.get(f"{API}/stock/pending-so", timeout=60).json()
-    rows = board if isinstance(board, list) else board.get("rows", [])
-    brow = next((x for x in rows if x.get("order_id") == so["id"]), None)
-    proms = (brow or {}).get("interco_promises") or []
-    if (brow and proms and near(brow.get("interco_incoming"), IC_QTY)
-            and brow.get("coverage") == "covered"):
-        ok(f"E9.2 — Papan Pending SO: {brow['coverage']} · dijanjikan {proms[0]['qty']:g} yard "
-           f"dari {proms[0]['from_entity_name']} lewat {proms[0]['interco_number']}")
+    # E9.2 — Keep & Pending ikut menunjukkan janji dari PT lain (sebelum barang masuk). STOK-1: dulu Papan Pending SO.
+    board = adm_a.get(f"{API}/sales/keep-pending", timeout=60).json()
+    brow = next((o for p in board.get("pending") or [] for o in p["orders"] if o.get("order_id") == so["id"]), None)
+    proms = [k for k in (brow or {}).get("kedatangan") or [] if k.get("source") == "interco"]
+    if brow and proms and near(sum(k["qty"] for k in proms), IC_QTY) and not brow.get("belum_ada_pasokan"):
+        ok(f"E9.2 — Keep & Pending: dijanjikan {proms[0]['qty']:g} yard lewat {proms[0]['number']}")
     else:
-        bad(f"Papan Pending SO tidak menampilkan janji antar-PT: {brow}")
+        bad(f"Keep & Pending tidak menampilkan janji antar-PT: {brow}")
 
     # Barang fisik berpindah: tugas gudang → disetujui gudang B.
     rt = adm_all.post(f"{API}/interco/transactions/{seller_doc['id']}/warehouse-task",

@@ -204,11 +204,9 @@ def us3(sales, admin):
 # ─────────────────────────────────────────────────────────────── US11
 def us11(warehouse):
     print("\n=== US11 — Warehouse melihat mutasi 'Ambil Bahan Sample (R&D)' (sample_issue) ===")
-    r = get(warehouse, "/inventory/movements")
-    ok("GET /inventory/movements (warehouse) 200", r.status_code == 200, r.text[:200])
-    movs = r.json() if r.status_code == 200 else []
-    if isinstance(movs, dict):
-        movs = movs.get("items", [])
+    r = get(warehouse, "/inventory/movement-report/rows", dari="2020-01-01", limit=200)   # STOK-1 — daftar mutasi mentah ditutup
+    ok("GET /inventory/movement-report/rows (warehouse) 200", r.status_code == 200, r.text[:200])
+    movs = (r.json() if r.status_code == 200 else {}).get("rows", [])
     ok("daftar mutasi tidak kosong", len(movs) > 0, f"jumlah={len(movs)}")
     samples = [m for m in movs if m.get("movement_type") == "sample_issue"]
     ok("ADA mutasi bertipe sample_issue yang terlihat warehouse", len(samples) >= 1,

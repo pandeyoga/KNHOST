@@ -15,7 +15,7 @@ import PilihRoll from "../../components/PilihRoll";
 import ProductColorChip from "../../components/ProductColorChip";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
-import { StockFiguresDetail } from "../../components/StockFigures";
+import JendelaStok from "../stok/JendelaStok";
 import TitikWarna from "../../components/TitikWarna";
 import { can, canSeeSupplier } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
@@ -63,7 +63,7 @@ function BlokStok({ b, satuan, cakupan, currentUser, className }) {
   const ajak = pt && !(b.jumlahSendiri > 0) && b.jumlah > 0 && can(currentUser?.permissions, "internal_request", "create");
   return (
     <Blok judul="Stok" testId="catalog-selected-stock" className={className}
-      kanan={<Button jenis="teks" kecil testId="catalog-selected-figures" onClick={() => setRincian(true)}>{b.roll > 0 ? `Lihat ${roll(b.roll)}` : "Lihat rincian"}<ChevronRight size={14} aria-hidden="true" /></Button>}>
+      kanan={<Button jenis="teks" kecil testId="catalog-selected-figures" onClick={() => setRincian(true)}>{b.roll > 0 ? "Lihat rollnya" : "Lihat rincian"}<ChevronRight size={14} aria-hidden="true" /></Button>}>
       <AngkaSebaris items={items} testId="catalog-stok" />
       <PilihRoll data={b.pilihRoll} satuan={satuan} awalan={pt ? "Semua PT: " : ""} className="mt-2 text-fs-13" testId="catalog-stok-pilih-roll" />
       {galat && <ErrorNotice message={galat} testId="catalog-stok-galat" />}
@@ -74,7 +74,7 @@ function BlokStok({ b, satuan, cakupan, currentUser, className }) {
           <span className="kn-notice-actions"><button type="button" data-testid="catalog-minta-barang-buka" onClick={() => setMinta(true)}>Minta barang</button></span>
         </div>
       )}
-      {rincian && <StockFiguresDetail productIds={b.anggota.map((a) => a.id)} productLabels={Object.fromEntries(b.anggota.map((a) => [a.id, a.sku]))} onClose={() => setRincian(false)} testId="catalog-stok-rincian" />}
+      {rincian && <JendelaStok barang={b.anggota[0]} pilihan={b.anggota.map((a) => ({ id: a.id, label: a.sku }))} onClose={() => setRincian(false)} testId="catalog-stok-rincian" />}
       {minta && <InternalRequestCreateModal open prefillProductId={b.id} onClose={() => setMinta(false)}
         onCreated={(doc) => { setMinta(false); notifySuccess(`${doc?.number || "Permintaan"} diajukan, menunggu ditindak.`); }} />}
     </Blok>

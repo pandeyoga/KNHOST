@@ -505,7 +505,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 
 - **INV-STOK-PT-01 — "Ada di PT lain" menyala setiap kali di luar PT yang dibuka ada stok yang bisa dipesan.** Juga bila hanya satu PT lain yang
   punya. Barang BS, draf perbaikan, gudang retur, yang disisihkan, dan yang sudah dipesan tidak dihitung. Satu rumus untuk papan, saringan,
-  kartu, unduhan, Permintaan Internal, dan pilihan "Ambil dari PT lain" di layar pemenuhan: `stock_figures.available_by_owner(umum=True)` / `tidak_dibagikan(umum=True)`, sama dengan angka sales
+  kartu, unduhan, Permintaan Internal, dan pilihan "Ambil dari PT lain" di layar pemenuhan: `stock_figures.available_by_owner`, sama dengan angka sales
   (`stok_sales`) untuk setiap barang. Nama PT pemiliknya hanya untuk PT yang ditugaskan pada pembacanya. Uji di MongoDB asli:
   `tests/test_bp_T43_ada_di_pt_lain_mongo.py`; pemenuhan: `tests_mem/test_T43_pemenuhan_pt_lain.py`.
 - **INV-MASUK-01 — akun contoh tidak tampil di versi yang dipasang, dan sandinya tidak ikut ke berkasnya.** Isian email dan sandi selalu mulai
@@ -724,7 +724,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   riwayatnya) lalu `tuntaskan` (pindah kode grade, nilai BS turun, kabar ke sales pemakainya) untuk pekerjaan yang sekaligus mengganti status rollnya: hasil perbaikan, keputusan QC, lepas
   karantina retur, potongan retur. Orang yang mengoreksi mutu (`KOREKSI`) ditolak bila rollnya dipegang dokumen lain; hasil pemeriksaan tetap diterima dan salesnya dikabari. Mutu yang dihitung
   petugas saat barang datang atau hasil makloon tersimpan apa adanya. Roll yang mutunya di bawah grade kode barangnya tidak dibagikan sendiri ke pesanan (`bs_penjualan.di_bawah_kode`).
-  "Tersedia" di semua layar = yang bisa dipesan tanpa memilih roll: roll itu dipisah satu kali di `stock_figures.segments` (`stok_pilih_roll.pisahkan`) dan disebut dengan satu kalimat
+  "Tersedia" di semua layar = yang bisa dipesan tanpa memilih roll: roll itu dipisah satu kali di `stock_figures.segments` (`keadaan_roll.di_luar_tersedia`) dan disebut dengan satu kalimat
   (`PilihRoll.jsx`); stok fisiknya tetap. Pembaca angka stok tidak menguranginya lagi. Turun ke grade yang belum punya persen harga ditolak.
   Penjaga: `scripts/guardrails/verify_mutu_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP17_mutu_roll.py` (`test_tersedia_satu_arti_di_semua_layar`), `scripts/uji_mati/pemegang_roll.py mati perbaikan_mutu`.
 - **INV-ATURAN-GUDANG-01 — gudang yang diatur menolak barang lain di semua jalan masuk, lewat satu pemeriksa** (pemilik, 29 Des 2026). `services/placement_rules.py`:
@@ -773,3 +773,17 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   (`ar_aging_service.SUMBER_TERCATAT`, satu daftar jurnal untuk layar dan `tahap_tercatat`); retur = nota kredit retur yang terbit, tanpa PPN; pesanan yang dihitung dan nilainya =
   `definisi_penjualan`. Jumlah barang di Rapor Sales per satuan, tidak pernah dijumlahkan antar satuan. Kolom uangnya mengikuti izin yang sama dengan
   layarnya: Kontrabon per jenis hutang (`nominal.daftar_tertutup`), angka piutang menurut `IZIN_PIUTANG`; uji `tests_mem/test_OKT1_unduhan_izin.py`. Uji (MongoDB asli, hanya membaca): `tests/test_okt1_ekspor_uang_mongo.py`.
+- **INV-STOK-KEADAAN-01 — satu roll satu keadaan: jumlah di setiap kartu Stok = roll di daftarnya** (STOK-1, W10, W12, 29 Des 2026). `services/keadaan_roll.py` membagi panjang tiap roll ke satu dari tujuh
+  kartu (Tersedia, Dipesan, Keep, Disisihkan, Di jalan, Dibawa ke Transit, Akan datang) atau ke "belum bisa dipakai" beserta sebabnya; empat kartu pertama ditambah sisanya = yang ada di rak. Disisihkan = untuk
+  satu toko dan belum ada pesanannya; Keep = sudah ada pesanan yang belum jalan. Kartu, saringan daftar roll, kolom Untuk, dan Lokasi Rak membaca pembagian yang sama. Roll yang seluruh panjangnya
+  dipesan untuk dipotong tetap satu roll di gudang. Roll yang belum bisa dipakai (draf perbaikan, BS, barang retur, ditahan) tidak ikut Tersedia di layar mana pun. Satu layar Stok untuk komputer dan
+  HP; layar dan alamat lamanya ditutup (`alamat_ditutup.py`). Yang disembunyikan di barisnya juga tidak dijawab saringannya (`keadaan_roll.pilihan_saringan`), dan jawaban yang seluruhnya tentang gudang,
+  rak, atau dokumen gudang hanya bagi pemegang `field_visibility.rak` (`field_visibility.wajib_lihat`). Bagian lama sebuah layar yang sudah menjadi layar sendiri diteruskan satu pintu navigasi
+  (`viewAliases.TAB_PINDAH`) dan tidak pernah diingat sebagai tab terakhir. Uji: `tests_mem/test_STOK1_satu_dunia.py`, `tests_mem/test_STOK2_tinjauan.py`, `tests/test_stok1_mongo.py` (server menyala),
+  `frontend/src/features/stok/__tests__/stokSatuLayar.test.js`, `frontend/src/hooks/__tests__/menuOperasiGudang.test.js`.
+- **INV-STOK-JANJI-01 — Siap dijanjikan dihitung satu rumus dan sama di layar, HP, dan unduhan** (STOK-1, W11, 29 Des 2026). Tersedia + di jalan yang belum dipesan + yang akan datang dalam
+  `stock.atp_horizon_days` hari − pesanan yang menunggu, dihitung per barang per PT hanya di `stock_figures.BahanStok.siap` (`atp_policy.compute_atp`); pesanan yang menunggu dikurangkan sekali. Disaring satu gudang:
+  yang belum bergudang ditulis terpisah, tidak dibagi. Tidak ada angka siap dijanjikan yang disimpan di saldo (`roll_service.JANJI_TERSIMPAN`). Barang antar-PT yang kedua PT-nya sama-sama tampil dihitung sekali.
+  Unduhan per gudang memuat juga barang yang di gudang itu baru di jalan atau akan datang (`papan_stok.segmen_tanpa_saldo`), jadi jumlahnya sama dengan layar. Barang BS tidak pernah "menipis" atau disarankan
+  dibeli (`titik_pesan.dibeli_ulang`).
+  Uji: `tests_mem/test_STOK1_satu_dunia.py`; pembanding server menyala: `verify_pintu_angka_sama.py --jalankan "Stok tersedia"`.

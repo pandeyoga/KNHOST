@@ -213,8 +213,6 @@ BINDINGS = [
     {"file": "features/orders/OrdersView.jsx", "endpoint": "/api/sales-orders",
      "obj_vars": ["o", "sel", "order"], "item_var": "item",
      "conditional": {"reservation_expires_at", "shipping_city"}},
-    {"file": "features/wms/InventoryStockView.jsx", "endpoint": "/api/inventory/balances",
-     "obj_vars": ["b", "bal", "balance", "row"], "item_var": None, "conditional": set()},
 ]
 
 JS_NOISE = {

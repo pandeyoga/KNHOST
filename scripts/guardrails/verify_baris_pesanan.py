@@ -43,7 +43,7 @@ PENULIS: Dict[str, str] = {
     "services/so_close_remaining_service.py::_baris_baru": "barang yang ada di dua baris ditolak lebih dulu",
     "services/sales_order_helpers.py::reserve_roll_mode_item": "hasil pencadangan satu baris, belum menjadi baris pesanan",
     "services/stock_figures.py::segments": _SALDO, "services/stock_figures.py::_sisihkan_janji": _SALDO,
-    "services/stock_figures.py::adjust_balance_row": _SALDO, "routers/products.py::stock_breakdown": _SALDO,
+    "services/stock_figures.py::adjust_balance_row": _SALDO,
     "routers/dashboard.py::dashboard": _SALDO,
 }
 PEMBACA: Dict[str, str] = {

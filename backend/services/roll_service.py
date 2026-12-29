@@ -339,6 +339,11 @@ async def to_base_qty(prod: Dict[str, Any], qty: float, unit: Optional[str]) -> 
 
 # ── Rebuild proyeksi balance dari rolls ──────────────────────────────────────
 
+#: STOK-1 (W11) — yang akan datang dan siap dijanjikan tidak disimpan di saldo: PO, pindahan, dan pesanan berubah tanpa menyentuh rollnya, jadi
+#: angka tersimpannya cepat basi. Dihitung saat dibaca di `stock_figures.BahanStok`; sisa kolom lama dibuang saat saldonya dihitung ulang.
+JANJI_TERSIMPAN = dict.fromkeys(("on_order_qty", "incoming_qty", "atp_qty", "pending_demand_qty"), "")
+
+
 async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: str) -> Dict[str, Any]:
     """Hitung ulang satu segmen balance (product × warehouse × owner) dari rolls."""
     seg = {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id}
@@ -380,29 +385,25 @@ async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: s
         raw_len = float(r.get("length_remaining", 0) or 0)
         if bucket == "available_qty" and float(r.get("length_reserved") or 0) > 0 and raw_len > 0:
             # WM-02 — panjang yang dipesan (belum dipotong) masuk bucket status reservasinya.
-            ratio = length / raw_len
+            ratio, dipegang = length / raw_len, {}
             for x in r.get("length_reservations") or []:
                 b = PHYSICAL_STATUS_TO_BUCKET.get(x.get("status") or "reserved", "reserved_qty")
                 q = float(x.get("qty") or 0) * ratio
                 buckets[b] += q
+                dipegang[b] = dipegang.get(b, 0.0) + q
                 length -= q
                 if (x.get("ref") or {}).get("type") == "makloon":
                     makloon_locked += q
+            if length <= QTY_EPS and dipegang:   # STOK-1 — seluruh panjangnya dipesan untuk dipotong: tetap satu roll di gudang
+                roll_counts[max(dipegang, key=dipegang.get)] += 1
         if bucket:
             buckets[bucket] += length
             if length > QTY_EPS:
                 roll_counts[bucket] += 1
     physical = sum(buckets[b] for b in PHYSICAL_STATUS_TO_BUCKET.values())
-    on_order = await _on_order_qty(product_id, warehouse_id, owner_entity_id)
     in_transit_total = sum(buckets[b] for b in TRANSIT_STATUS_TO_BUCKET.values())
     offsite_owned = sum(buckets[b] for b in OFFSITE_OWNED_STATUS_TO_BUCKET.values())  # M2 — WIP di vendor
     owned = physical + in_transit_total + offsite_owned
-    incoming = on_order + buckets["in_transit_inbound_qty"]
-    # KN-D11 — ATP memakai rumus tunggal atp_policy: available + incoming(horizon) − backorder aktif.
-    from services import atp_policy as _atp
-    # Backorder tanpa gudang tidak dikurangkan di tiap gudang (dihitung sekali di tingkat produk × PT).
-    pending_demand = await _atp.pending_backorder_qty(product_id, owner_entity_id, warehouse_id, include_unassigned=False)
-    atp = _atp.compute_atp(buckets["available_qty"], incoming, pending_demand)
     # F2 (UoM SSOT) — jumlah roll fisik di gudang & roll yang tersedia dijual
     on_hand_roll_count = sum(roll_counts[b] for b in PHYSICAL_STATUS_TO_BUCKET.values())
     doc = {
@@ -410,11 +411,7 @@ async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: s
         **buckets,
         "on_hand_qty": round(physical, 2),
         "in_transit_qty": round(in_transit_total, 2),  # legacy alias (total transit)
-        "on_order_qty": round(on_order, 2),
         "owned_qty": round(owned, 2),
-        "incoming_qty": round(incoming, 2),
-        "atp_qty": round(atp, 2),
-        "pending_demand_qty": pending_demand,
         "roll_count": roll_counts["available_qty"],   # F2 — jumlah roll TERSEDIA (siap dijual)
         "on_hand_roll_count": on_hand_roll_count,       # F2 — jumlah roll fisik di gudang
         "roll_counts": roll_counts,                     # F2 — detail count per-bucket
@@ -431,7 +428,7 @@ async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: s
         doc[b] = round(doc[b], 2)
     await db.inventory_balances.update_one(
         {**seg, "$or": [{"rebuild_applied": {"$lt": my_ticket}}, {"rebuild_applied": {"$exists": False}}]},
-        {"$set": doc})
+        {"$set": doc, "$unset": JANJI_TERSIMPAN})
     if doc["available_qty"] > float(tk.get("available_qty") or 0) + QTY_EPS:   # G5-B — ada roll yang baru bebas atau lahir
         from services import pembagian
         await pembagian.catat([(owner_entity_id, product_id)])
@@ -445,30 +442,6 @@ async def rebuild_balance(product_id: str, warehouse_id: str, owner_entity_id: s
         except Exception as exc:  # noqa: BLE001 — proyeksi lot tidak boleh menggagalkan stok
             logger.warning("[rebuild_balance] efek samping gagal diabaikan: %s", exc)  # KN-C10
     return doc
-
-
-async def _on_order_qty(product_id: str, warehouse_id: str, owner_entity_id: str) -> float:
-    """Qty pipeline dari purchase_orders yang belum jadi roll (status belum receiving selesai)."""
-    pos = await db.purchase_orders.find(
-        {"warehouse_id": warehouse_id, "status": {"$in": OPEN_PO_STATUSES}, "items.product_id": product_id},
-        {"_id": 0, "items": 1, "entity_id": 1, "expected_delivery_date": 1},
-    ).to_list(None)   # FIX-2 — tanpa batas 500 senyap
-    from services import atp_policy as _atp
-    from services.stock_figures import po_open_base_qty
-    await _atp.horizon_days()   # FIX-2 keputusan #4 — horizon = setelan
-    total = 0.0
-    for po in pos:
-        if po.get("entity_id") and po.get("entity_id") != owner_entity_id:
-            continue
-        if not _atp.within_horizon(po.get("expected_delivery_date")):   # KN-D11 — horizon ATP tunggal
-            continue
-        for it in po.get("items", []):
-            if it.get("product_id") == product_id:
-                # KN-B14 — sisa pipeline = dipesan − sudah diterima, dalam SATUAN DASAR.
-                # FIX-2 (B3a SCH-3/STK-3) — dulu membaca `base_quantity` yang tidak pernah ada di item PO (field PO
-                # = `quantity_base`) → selalu jatuh ke qty dokumen. Kini satu rumus `po_open_base_qty`.
-                total += po_open_base_qty(it)
-    return total
 
 
 async def rebuild_all_balances() -> int:
@@ -1151,8 +1124,8 @@ async def _tanpa_draf_perbaikan(rolls: List[Dict[str, Any]]) -> List[Dict[str, A
 async def _kalimat_draf(product_id: str, owner_entity_id: str) -> str:
     """P2-B — pesanan yang ditolak padahal kainnya terlihat ada menyebut draf perbaikan yang memegangnya."""
     from services.repair_order_service import kalimat_draf
-    from services.stock_figures import tidak_dibagikan
-    draf = [r for r in await tidak_dibagikan([product_id]) if r["owner_entity_id"] == owner_entity_id]
+    from services.keadaan_roll import di_luar_tersedia
+    draf = [r for r in await di_luar_tersedia([product_id]) if r["sebab"] == "draf" and r["owner_entity_id"] == owner_entity_id]
     if not draf:
         return ""
     p = await db.products.find_one({"id": product_id}, {"_id": 0, "base_unit": 1}) or {}

@@ -3,30 +3,21 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import StockFigures, { figureState, figuresForGroup, stateOf, sumFigures } from "../StockFigures";
 
+const isi = (rolls, qty) => ({ rolls, qty });
 const DETAIL = {
   product_id: "p1", sku: "KNKNT-01", product_name: "LYFLEX NAVY", unit: "kg",
-  scope: { label: "Soreang · Kanda Fabric", site_ids: ["s_srg"], entity_ids: ["ent_kanda"] },
   local: { rolls: 4, qty: 100.5, state: "ada" }, global: { rolls: 30, qty: 900, state: "ada" },
-  on_hand: { local: { rolls: 5, qty: 125 }, global: { rolls: 40, qty: 1200 } },
-  local_status: [{ key: "available", label: "Tersedia", qty: 100.5, rolls: 4 }, { key: "reserved", label: "Dipesan", qty: 24.5, rolls: 1 }],
-  global_status: [{ key: "available", label: "Tersedia", qty: 900, rolls: 30 }, { key: "reserved", label: "Dipesan", qty: 300, rolls: 10 }],
-  by_site: [{ site_id: "s_srg", site_name: "Soreang", local: true, available_qty: 100.5, available_rolls: 4,
-    warehouses: [{ warehouse_id: "w1", name: "Soreang · Gudang Kanda", available_qty: 100.5, available_rolls: 4, reserved_qty: 24.5,
-      committed_qty: 0, hold_qty: 0, wip_qty: 0, makloon_reserved_qty: 0 }] }],
+  kartu: { tersedia: isi(4, 100.5), dipesan: isi(1, 24.5), keep: isi(0, 0), disisihkan: isi(0, 0), di_jalan: isi(10, 250.65), ke_transit: isi(0, 0), akan_datang: isi(null, 1500) },
+  sisa: {}, di_gudang: isi(5, 125), siap: { ...isi(null, 1851.15), hari: 14, tersedia: isi(4, 100.5), di_jalan: isi(10, 250.65), akan_datang: isi(null, 1500), menunggu: isi(0, 0) },
+  gudang: [{ warehouse_id: "w1", name: "Soreang · Gudang Kanda", kota: "bandung", nama_kota: "Bandung", tersedia: isi(4, 100.5), di_gudang: isi(5, 125) }],
   by_entity: [{ entity_id: "ent_kanda", entity_name: "Kanda Fabric", own: true, visible: true, available_qty: 100.5, available_rolls: 4 },
-    { entity_id: "ent_ksc", entity_name: "Sukacita", own: false, visible: false, available_qty: 799.5, available_rolls: 26 }],
-  incoming: [{ source: "transfer", label: "Transfer dalam perjalanan", number: "KANDA/TRF-00001", doc_id: "t1", qty: 250.65, rolls: 10,
-    owner_entity_name: "Kanda Fabric", warehouse_id: "w9", warehouse_name: "Gudang Utama Kanda", warehouse_active: false, eta: "", in_atp: false },
-  { source: "po", label: "PO terbuka", number: "KANDA/PO-00001", doc_id: "po1", qty: 1500, owner_entity_name: "Kanda Fabric",
-    warehouse_id: "w1", warehouse_name: "Soreang · Gudang Kanda", warehouse_active: true, eta: "2026-11-05", in_atp: true }],
-  atp: { horizon_days: 14, local: { available: 100.5, incoming_in_horizon: 1500, pending_demand: 0, atp: 1600.5 },
-    global: { available: 900, incoming_in_horizon: 1500, pending_demand: 50, atp: 2350 } },
-  definitions: { available: "Tersedia = …", local: "lokal", global: "global", incoming: "datang", atp: "atp", on_hand: "fisik" },
+    { entity_id: "", entity_name: "PT lain", own: false, visible: false, available_qty: 799.5, available_rolls: 26 }],
+  akan_datang: [{ source: "po", number: "KANDA/PO-00001", doc_id: "po1", qty: 1500, rolls: null, eta: "2026-11-05" }],
 };
 
 jest.mock("../../services/apiClient", () => ({
   __esModule: true,
-  default: { get: jest.fn(() => Promise.resolve({ data: DETAIL })), put: jest.fn(() => Promise.resolve({ data: {} })) },
+  default: { get: jest.fn(), put: jest.fn() },
   API: "/api",
 }));
 jest.mock("@/utils/escapeLayers", () => ({ useEscapeClose: () => {} }));
@@ -46,6 +37,7 @@ async function mount(el) {
   root = createRoot(host);
   await act(async () => { root.render(el); });
 }
+const diam = () => act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 afterEach(async () => { if (root) await act(async () => { root.unmount(); }); if (host) host.remove(); root = null; host = null; });
 const q = (id) => document.querySelector(`[data-testid="${id}"]`);
 
@@ -95,39 +87,37 @@ describe("StockFigures", () => {
     expect(q("sf-global").textContent).toMatch(/Total grup \(semua PT\).*30 roll · 900 kg/);
   });
 
-  test("HP (size lg): target sentuh ≥ 48 px & huruf ≥ 14 px; ketuk → rincian per status/lokasi/PT/akan datang/ATP", async () => {
+  test("HP (size lg): target sentuh ≥ 48 px & huruf ≥ 14 px; ketuk → jendela barang (kartu, siap dijanjikan, akan datang, per gudang)", async () => {
     await mount(<StockFigures testId="sf" size="lg" unit="kg" local={DETAIL.local} global={DETAIL.global} productIds={["p1"]} />);
     const btn = q("sf");
     expect(btn.tagName).toBe("BUTTON");
     expect(btn.className).toMatch(/min-h-\[48px\]/);
     expect(btn.innerHTML).toMatch(/text-fs-16/);
     await act(async () => { btn.click(); });
-    await act(async () => { await Promise.resolve(); });
+    await diam();
     const api = require("../../services/apiClient").default;
-    expect(api.get).toHaveBeenCalledWith("/api/stock/figures/p1", { params: {} });
-    expect(q("sf-detail")).not.toBeNull();
-    expect(q("sf-detail-pair").textContent).toMatch(/LOKAL · Soreang · Kanda Fabric.*4 roll · 100,5 kg.*GLOBAL.*30 roll · 900 kg/);
-    expect(q("sf-detail-status").textContent).toMatch(/Dipesan.*1 roll · 24,5 kg.*10 roll · 300 kg/);
-    expect(q("sf-detail-sites").textContent).toMatch(/Soreang · lokasi Anda/);
-    expect(q("sf-detail-entities").textContent).toMatch(/Sukacita · angka saja/);   // PT di luar izin: angka saja
-    expect(q("sf-detail-incoming").textContent).toMatch(/Transfer dalam perjalanan KANDA\/TRF-00001.*gudang non-aktif.*10 roll · 250,65 kg/);
-    expect(q("sf-detail-incoming").textContent).toMatch(/PO terbuka KANDA\/PO-00001.*masuk ATP/);
-    expect(q("sf-detail-atp").textContent).toMatch(/horizon 14 hari/);
-    expect(q("sf-detail-atp").textContent).toMatch(/Global.*= 2\.350 kg/);
+    expect(api.get).toHaveBeenCalledWith("/api/stock/figures/p1", { params: { sales: 0 } });
+    // STOK-1 — rinciannya jendela barang yang sama dengan layar Stok
+    const isiTeks = (id) => (q(id)?.textContent || "").replace(/\s+/g, " ");
+    expect(isiTeks("sf-detail-kartu")).toMatch(/Tersedia4 roll100,5 kg.*Dipesan1 roll24,5 kg.*Di jalan10 roll250,65 kg/);
+    expect(isiTeks("sf-detail-siap-jumlah")).toBe("1.851,15 kg");
+    expect(isiTeks("sf-detail-datang")).toMatch(/KANDA\/PO-00001.*1\.500 kg/);
+    expect(isiTeks("sf-detail-gudang")).toMatch(/Soreang · Gudang Kanda/);
   });
 
   test("rincian memakai kota jualan bila diberikan & bisa berganti varian", async () => {
     const api = require("../../services/apiClient").default;
     api.get.mockClear();
+    const diminta = () => api.get.mock.calls.filter(([u]) => u.includes("/stock/figures/"));
     await mount(<StockFigures testId="sf" unit="kg" local={DETAIL.local} global={DETAIL.global} productIds={["p1", "p2"]}
       productLabels={{ p1: "NAVY", p2: "HITAM" }} city="bandung" />);
     await act(async () => { q("sf").click(); });
-    await act(async () => { await Promise.resolve(); });
-    expect(api.get).toHaveBeenLastCalledWith("/api/stock/figures/p1", { params: { city: "bandung" } });
-    const chips = q("sf-detail-variants").querySelectorAll("button");
+    await diam();
+    expect(diminta().pop()).toEqual(["/api/stock/figures/p1", { params: { sales: 0, city: "bandung" } }]);
+    const chips = q("sf-detail-pilihan").querySelectorAll("button");
     expect(chips.length).toBe(2);
     await act(async () => { chips[1].click(); });
-    await act(async () => { await Promise.resolve(); });
-    expect(api.get).toHaveBeenLastCalledWith("/api/stock/figures/p2", { params: { city: "bandung" } });
+    await diam();
+    expect(diminta().pop()).toEqual(["/api/stock/figures/p2", { params: { sales: 0, city: "bandung" } }]);
   });
 });

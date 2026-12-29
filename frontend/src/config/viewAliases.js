@@ -79,6 +79,10 @@ export const VIEW_ALIASES = {
     to: "purchasing", nav: "purchase-orders", preset: { status: "inbound" },
     label: "Papan PO per Lini", since: "G7-L2",
   },
+  // STOK-1 (W10) — "Stok per Keadaan" ditutup: isinya ada di layar Stok (kartunya) dan bagian Roll (keadaan tiap rollnya).
+  "stock-buckets": {
+    to: "inventory-board", nav: "stock-atp", label: "Stok per Keadaan", legacy: true, since: "STOK-1",
+  },
   // D-16 — Transfer Antar-Entitas = daftar Transfer (Operasi Gudang) dengan saringan Jenis "Antar PT".
   "interco-transfers": {
     to: "operations", nav: "wms-operations", preset: { tab: "transfer", kind: "inter_entity" },
@@ -195,6 +199,13 @@ export function resolveAlias(view) {
     legacy: !!a.legacy,
   };
 }
+
+/** Bagian (tab) sebuah layar yang sudah menjadi layar sendiri: { layar: { tab lama: layar barunya } }. Dibaca satu pintu navigasi (`useAppNavigation`). */
+export const TAB_PINDAH = {
+  // STOK-1 (W10) — Operasi Gudang › Saldo Stok dan Roll sekarang di Stok Barang.
+  operations: { stok: "inventory-board", roll: "stock-rolls" },
+};
+export const tabPindah = (view, tab) => (tab && TAB_PINDAH[view]?.[tab]) || null;
 
 /** View utama untuk `view` (alias → tujuannya; selain itu view itu sendiri). */
 export function aliasTarget(view) {

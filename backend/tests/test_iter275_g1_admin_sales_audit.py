@@ -319,12 +319,12 @@ def _putuskan(hdr, so_id, mode, sumber="", note="", **kw):
 # ═══════════════════ ALUR B ═══════════════════
 class TestAlurB:
     def test_b1_backorder_created(self, T):
-        r = requests.get(f"{BASE}/api/stock/buckets", headers=H(T["admin"]), timeout=60)
+        r = requests.get(f"{BASE}/api/inventory/status-board", headers=H(T["admin"]), timeout=60)
         rows = r.json() if isinstance(r.json(), list) else r.json().get("items", [])
         pick = next((x for x in rows
-                     if float((x.get("totals") or {}).get("available_qty") or 0) > 0
+                     if float(x.get("total_available") or 0) > 0
                      and x.get("product_id") == "prod_songket_palembang"), None) or rows[0]
-        avail = float((pick.get("totals") or {}).get("available_qty") or 0)
+        avail = float(pick.get("total_available") or 0)
         pid = pick["product_id"]
         r = _create_so(T["sales"], CUST_OK, pid, avail + 50, allow_backorder=True)
         assert r.status_code in (200, 201), f"{r.status_code} {r.text[:300]}"

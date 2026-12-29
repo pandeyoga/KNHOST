@@ -3,10 +3,10 @@
  * subhalaman, dan tombol bawah. Bentuknya mengikuti rancangan HP Des 2026.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
-import Button from "../../../components/Button";
+import Button, { IconButton } from "../../../components/Button";
 import EmptyState, { isForbidden } from "../../../components/EmptyState";
 import EntityBadge from "../../../components/EntityBadge";
 import { freshClass, useFreshIds, useLive, useLoadTurn } from "../../../hooks/useLiveList";
@@ -167,11 +167,13 @@ export function TombolBawah({ children, testId = "tombol-bawah" }) {
   );
 }
 
-/** Rincian di atas daftar: judulnya di kepala layar, Kembali HP menutupnya, dan daftar kembali ke tempat semula. */
+/** Rincian di atas daftar: judulnya di kepala layar, Kembali HP menutupnya, dan daftar kembali ke tempat semula. Di layar bersama (di luar aplikasi HP)
+ *  kepalanya tidak bisa diambil alih, jadi judul dan tombol kembalinya digambar di sini. */
 let rincianTerakhir = 0;
 export function Subhalaman({ judul, onTutup, children, testId }) {
   const ditutup = useRef(false);
-  useSubpageBack(() => { ditutup.current = true; onTutup(); }, true, judul);
+  const tutup = () => { ditutup.current = true; onTutup(); };
+  const kepala = useSubpageBack(tutup, true, judul);
   useEffect(() => {
     const layar = document.querySelector(".m-main");
     const semula = layar?.scrollTop || 0;
@@ -181,7 +183,17 @@ export function Subhalaman({ judul, onTutup, children, testId }) {
     // Rincian lain langsung menggantikannya (SPK → roll): layar baru itu mulai dari atas, bukan dari tempat gulir layar sebelumnya.
     return () => { requestAnimationFrame(() => { if (ditutup.current || rincianTerakhir === ini) layar?.scrollTo?.(0, semula); }); };
   }, []);
-  return <div className="space-y-3" data-testid={testId}>{children}</div>;
+  return (
+    <div className="space-y-3" data-testid={testId}>
+      {!kepala && (
+        <div className="flex items-center gap-1">
+          <IconButton icon={ArrowLeft} label="Kembali" onClick={tutup} testId={`${testId}-kembali`} />
+          <h2 className="min-w-0 flex-1 kn-hp-title">{judul}</h2>
+        </div>
+      )}
+      {children}
+    </div>
+  );
 }
 
 export const Judul = ({ children }) => <h2 className="m-section-title">{children}</h2>;

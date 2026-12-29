@@ -41,7 +41,7 @@ jest.mock("../../../../components/KNDatePicker", () => ({ value, onChange, "data
 ));
 jest.mock("../../../../components/BinSelect", () => ({ "data-testid": tid }) => <span data-testid={tid} />);
 jest.mock("../../../../components/ExportMenu", () => () => null);
-jest.mock("../../InventoryStockView", () => () => <div data-testid="stub-stok" />);
+jest.mock("../../MutasiStok", () => () => <div data-testid="stub-stok" />);
 jest.mock("../../TransferManagement", () => () => null);
 jest.mock("../../StockOpnameTab", () => () => null);
 jest.mock("../../WmsHealthDashboard", () => () => null);

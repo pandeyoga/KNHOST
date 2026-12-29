@@ -1,11 +1,6 @@
 """KN-D11 (audit 2026-09-21) — SATU definisi ATP (Available-to-Promise) untuk seluruh sistem.
 
-Sebelumnya ada tiga rumus berlabel "ATP":
-  • roll_service.rebuild_balance      : available + incoming (horizon penuh, tanpa kurang demand)
-  • fulfillment_service (wizard)      : available + incoming (tanpa interco, tanpa demand)
-  • stock_bucket_service.atp_detail   : available + incoming(≤14 hari) − backorder
-
-Definisi tunggal (dipakai ketiganya):
+Definisi tunggal, dihitung hanya di `stock_figures.BahanStok.siap` (STOK-1, W11; layar, HP, dan unduhan membacanya, tidak ada yang tersimpan):
     ATP = available + incoming_dalam_horizon − permintaan_backorder_aktif
   - available        : bucket `available_qty` (reservasi sudah keluar)
   - incoming         : in_transit_inbound + PO terbuka (OPEN_PO_STATUSES; sisa belum diterima, satuan dasar)

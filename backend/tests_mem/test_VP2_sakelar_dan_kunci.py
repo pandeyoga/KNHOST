@@ -128,7 +128,7 @@ async def test_kunci_varian_hanya_untuk_yang_berhak(klien, kepala_admin, db, mas
     r = await klien.patch(f"/api/products/{a['id']}", headers=kepala_admin, json={"data": {"gramasi": 175}, "dilihat": {"gramasi": a.get("gramasi")}})
     assert r.status_code == 200, r.text
     alamat = (f"/api/product-templates/{t['id']}", f"/api/product-templates/{t['id']}/summary", "/api/product-templates", "/api/products", f"/api/products?template_id={t['id']}",
-              "/api/products?page=1&page_size=100", "/api/products/katalog", f"/api/products/{a['id']}", f"/api/products/{a['id']}/stock-breakdown", f"/api/audit-logs?q={a['id']}")
+              "/api/products?page=1&page_size=100", "/api/products/katalog", f"/api/products/{a['id']}", f"/api/audit-logs?q={a['id']}")
     for url in alamat:   # yang berhak tetap menerimanya; daftar artikel dan riwayat tidak pernah memuatnya, tetapi riwayatnya memang berisi barang ini
         r = await klien.get(url, headers=kepala_admin)
         assert bool(_kunci_di(r.json(), "variant_key")) == (url not in ("/api/product-templates", alamat[-1])), url

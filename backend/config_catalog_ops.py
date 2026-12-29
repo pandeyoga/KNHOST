@@ -1047,8 +1047,7 @@ E("stock.atp_horizon_days", group="stok", section="memilih-stok", type="int", de
   impact="Memperpanjang horizon menaikkan ATP (lebih banyak barang yang belum datang boleh dijanjikan); memperpendek "
          "membuat janji lebih hati-hati. Stok Tersedia tidak berubah.",
   example="14 (bawaan) → PO dengan ETA 20 hari lagi belum dihitung ke ATP",
-  consumers=("services/atp_policy.py:horizon_days", "services/stock_figures.py:atp_pair",
-             "services/stock_bucket_service.py:atp_detail"),
+  consumers=("services/atp_policy.py:horizon_days", "services/stock_figures.py:bahan"),
   risk="medium")
 
 

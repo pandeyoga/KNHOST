@@ -117,7 +117,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
     {"id": "inventory", "group": "Gudang", "label": "Stok & Persediaan",
      "description": "Stok barang, lot dan asal barangnya, stock opname, transfer antar gudang/PT.",
      "resources": ["inventory", "transfer"],
-     "nav": ["gudang", "stock-atp", "inventory-board", "stock-buckets", "inventory-lots",
+     "nav": ["gudang", "stock-atp", "inventory-board", "stock-rolls", "inventory-lots",
              "wms-operations", "operations", "interco-transfers", "cs-stock-analytics",   # FE-03 · P8 (D-16): interco-transfers = alias Transfer "Antar PT"
              # Fase 3 · P8 — induk hub Analitik ikut modul yang memuat tab Analitik Stok: tanpa ini `analytics` hanya
              # milik modul Laporan dan Admin Gudang (izin inventory, tanpa reports) terblokir dari Analitik Stok.
@@ -223,9 +223,9 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "nav": ["grade-master", "settings-hub", "settings-warehouse"]},   # Pengaturan › Gudang, Pembelian & Produksi
     # PR-T5 — modul sakelar (Mati/Nyala); pindah ke grup Gudang. Modul "Profil POV Sales Komersial" (`sales_pov`) dihapus:
     # tidak dibaca kode mana pun (`services/field_visibility.hidden_for` sengaja mengabaikannya).
-    {"id": "field_visibility", "group": "Gudang", "label": "Melihat grade, nomor lot, asal & pemasok barang",
-     "description": "Boleh melihat grade, LOT (internal/supplier/dye lot), asal lokal/impor dan pemasok barang (di data "
-                    "produk & katalog) di layar, API, detail, ekspor dan dokumen cetak. Tanpa izin ini atribut "
+    {"id": "field_visibility", "group": "Gudang", "label": "Melihat grade, nomor lot, asal, pemasok & rak barang",
+     "description": "Boleh melihat grade, LOT (internal/supplier/dye lot), asal lokal/impor, pemasok barang (di data "
+                    "produk & katalog), dan rak serta gudang tempat rollnya di layar, API, detail, ekspor dan dokumen cetak. Tanpa izin ini atribut "
                     "disembunyikan server.",
      "resources": ["field_visibility"], "nav": []},
     # PR-T2 (K-47) — wewenang yang dulu ditentukan nama peran kini modul akses yang terlihat & bisa dicabut.
@@ -760,6 +760,7 @@ ACTION_LABEL = {
     "unlock": "Buka kunci", "untagged_override": "Pengecualian roll tanpa tag", "verify": "Verifikasi", "view_pii": "Lihat data pribadi", "void": "Void", "waive": "Bebaskan",
     # Label khusus satu pasangan `<sumber daya>.<aksi>` (didahulukan editor peran atas label aksi umum).
     "cash.configure": "Kelola rekening kas & bank",   # PK-17
+    "field_visibility.rak": "Lihat rak dan gudang roll",   # STOK-1 — tanpa ini: kotanya saja
     "field_visibility.supplier": "Lihat pemasok barang",   # KODE R-11 — segmen pemasok kode produk & isian pemasok
     # PR-T2 — aksi baru pengganti gerbang nama peran
     "revoke": "Cabut akses perangkat", "view_margin": "Lihat margin & laba kotor",

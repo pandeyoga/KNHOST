@@ -158,11 +158,8 @@ def test_reallocate_keeps_old_roll_and_adds_new(tokens):
     assert rolls_db[new_roll["id"]]["status"] == "reserved"
     assert (rolls_db[new_roll["id"]].get("reserved_ref") or {}).get("id") == order["id"]
     # reservation movement recorded
-    mv = requests.get(f"{BASE_URL}/api/inventory/movements?product_id={prod['id']}&movement_type=reservation",
-                      headers=_hdr(tokens["admin"]), timeout=30)
-    assert mv.status_code == 200, mv.text
-    mj = mv.json()
-    movs = mj if isinstance(mj, list) else mj.get("items", [])
+    from pymongo import MongoClient   # daftar mutasi mentahnya ditutup (STOK-1)
+    movs = list(MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]].inventory_movements.find({"product_id": prod["id"], "movement_type": "reservation"}, {"_id": 0}))
     assert any(order["id"] in str(m.get("source_document", "")) or order["id"] in str(m.get("reference_id", ""))
                or order["id"] in str(m) for m in movs), "no reservation movement for this order"
 

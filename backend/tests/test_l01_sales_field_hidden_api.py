@@ -56,7 +56,7 @@ def _ids(s, path):
 
 class TestSalesHidden:
     @pytest.mark.parametrize("path", ["/api/products", "/api/inventory/rolls", "/api/sales-orders",
-                                      "/api/sales/stock-summary?product_id=prod_batik_mega"])
+                                      "/api/stock/figures/prod_batik_mega"])
     def test_list_no_forbidden_keys(self, sales, path):
         r = sales.get(f"{BASE_URL}{path}")
         assert r.status_code == 200, r.text[:200]
@@ -70,7 +70,7 @@ class TestSalesHidden:
         assert items
         pid = items[0]["id"]
         # no GET /products/{id}; use detail sub-resources
-        for sub in ("stock-breakdown", "purchase-history"):
+        for sub in ("purchase-history",):
             r = sales.get(f"{BASE_URL}/api/products/{pid}/{sub}")
             if r.status_code == 200:
                 assert not (_keys(r.json()) & FORBIDDEN), f"{sub} leaked {_keys(r.json()) & FORBIDDEN}"

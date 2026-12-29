@@ -651,7 +651,7 @@ async def _kabari_lulus(so: Dict[str, Any], k: Dict[str, Any]) -> None:
     try:
         for uid in await _sales_pesanan(so):
             await create_notification(**umum, title=f"Pesanan {nomor} lulus QC", body=f"{isi} Gudang bisa memuat dan mengirimnya.", link="orders", recipient_role="", recipient_user=uid, ref=f"{ref}#{uid}")
-        await create_notification(**umum, title=f"Pesanan {nomor} lulus QC", body=f"{isi} Barangnya boleh dimuat.", link="operations", recipient_role="warehouse_admin", ref=f"{ref}#gudang",
+        await create_notification(**umum, title=f"Pesanan {nomor} lulus QC", body=f"{isi} Barangnya boleh dimuat.", link="wms-outbound", recipient_role="warehouse_admin", ref=f"{ref}#gudang",
                                   warehouse_id=next((x.get("warehouse_id") or "" for x in k["rolls"]), ""))
     except Exception as exc:  # noqa: BLE001 — kabar tidak menggagalkan hasilnya
         logger.warning("[qc_pesanan] kabar lulus %s gagal: %s", nomor, exc)

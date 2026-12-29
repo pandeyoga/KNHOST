@@ -6,7 +6,7 @@
  *     { label: "Menunggu disahkan", value: 12, hint: "Rp 340 jt", icon: Clock, onClick: () => setTahap("reserved"), active: tahap === "reserved" },
  *   ]} />
  *
- * Butir: label · value · hint? · icon? · tone? (warna angka, hanya untuk angka yang ADA) · onClick? · active? · testId?.
+ * Butir: label · value · hint? · title? (arti kartunya, tampil saat ditunjuk) · icon? · tone? (warna angka, hanya untuk angka yang ADA) · onClick? · active? · testId?.
  */
 
 /** Nilai nol ("0", "Rp 0", "0,00", "0 roll") — L-08: angka nol tampil NETRAL, bukan merah/hijau. */
@@ -29,11 +29,11 @@ export default function MetricRow({ items = [], testId }) {
   if (list.length === 0) return null;
   return (
     <div data-testid={testId} data-jumlah={list.length} className="kn-metrics">
-      {list.map(({ label, value, icon: Icon, hint, tone, testId: tid, onClick, active }, i) => {
+      {list.map(({ label, value, icon: Icon, hint, title, tone, testId: tid, onClick, active }, i) => {
         const Tag = onClick ? "button" : "div";
         const nol = isZeroMetric(value);
         return (
-          <Tag key={label} type={onClick ? "button" : undefined} onClick={onClick}
+          <Tag key={label} type={onClick ? "button" : undefined} onClick={onClick} title={title}
             aria-pressed={onClick ? Boolean(active) : undefined} className="metric-card"
             data-testid={tid || (testId ? `${testId}-${i}` : undefined)}>
             {Icon && <div className="metric-icon"><Icon size={15} aria-hidden="true" /></div>}

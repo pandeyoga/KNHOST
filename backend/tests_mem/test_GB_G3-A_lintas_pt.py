@@ -231,7 +231,7 @@ async def test_konteks_login(klien, uji):
 
 
 #: Pintu yang dibuka layar gudang sehari-hari (komputer dan HP).
-LAYAR = ["/products", "/dashboard", "/inventory/rolls", "/inventory/roll-groups", "/inventory/balances", "/inventory/movements", "/outbound/tasks",
+LAYAR = ["/products", "/dashboard", "/inventory/rolls", "/inventory/roll-groups", "/inventory/balances", "/inventory/movement-report/rows", "/outbound/tasks",
          "/inbound/tasks", "/wms/tasks", "/wms/tasks?jenis=inbound", "/wms/tasks?jenis=outbound", "/shipments", "/logistics/board", "/transfers",
          "/warehouses", "/lots", "/goods-receipts", "/inspections", "/cycle-count/sessions", "/purchase-returns", "/sales-returns", "/bs/stok",
          "/purchase-orders", "/sales-orders", "/product-templates", "/suppliers", "/supplier-items", "/suppliers/sup_glpt"]

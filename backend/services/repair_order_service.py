@@ -53,11 +53,11 @@ async def di_draf(roll_ids: Iterable[str]) -> Dict[str, str]:
     return {r: n for r, n in (await _tertulis_di_draf()).items() if r in cari} if cari else {}
 
 
-async def draf_barang(product_ids: Iterable[str]) -> Dict[str, str]:
-    """P2-B — {roll: nomor perbaikan} untuk semua roll barang-barang ini yang tertulis di draf perbaikan."""
+async def draf_barang(product_ids: Optional[Iterable[str]]) -> Dict[str, str]:
+    """P2-B — {roll: nomor perbaikan} untuk semua roll barang-barang ini (None = semua barang) yang tertulis di draf perbaikan."""
     draf = await _tertulis_di_draf()
-    if not draf:
-        return {}
+    if not draf or product_ids is None:
+        return draf
     milik = await db.inventory_rolls.distinct("id", {"id": {"$in": list(draf)}, "product_id": {"$in": [p for p in product_ids if p]}})
     return {r: draf[r] for r in milik}
 

@@ -128,7 +128,7 @@ export default function AdminHome({ token, selectedEntity = "all", onNavigate })
           icon: Clock, onClick: () => onNavigate?.("approval-inbox"), testId: "kpi-persetujuan-menunggu" },
         { label: "Stok rendah", value: angka(memuatStok, String(lowStock.count ?? "—")),
           hint: lowStock.threshold ? `Produk per PT, tersedia < ${lowStock.threshold}` : "Perlu dipesan lagi", icon: PackageX,
-          onClick: onNavigate ? () => onNavigate("operations") : undefined, testId: "kpi-stok-rendah" },
+          onClick: nav.canOpen("inventory-board") ? () => nav.go("inventory-board", { preset: { saring: "menipis" } }) : undefined, testId: "kpi-stok-rendah" },
       ]} />
 
       <OpeningCostBanner onNavigate={onNavigate} selectedEntity={selectedEntity} />

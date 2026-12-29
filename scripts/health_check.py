@@ -55,7 +55,7 @@ CRITICAL_ENDPOINTS = [
     ("/api/users",                          1, "Admin: users"),
     ("/api/inventory/balances",             1, "Inventory: balances"),
     ("/api/inventory/status-board",         1, "Inventory: status board (ATP)"),
-    ("/api/inventory/movements",            1, "Inventory: movements"),
+    ("/api/inventory/movement-types",        1, "Inventory: movements"),
     ("/api/sales-orders",                   0, "Orders: sales orders"),
     ("/api/sales-orders/stats/summary",    -1, "Orders: stats summary"),
     ("/api/purchase-orders",                0, "Procurement: purchase orders"),

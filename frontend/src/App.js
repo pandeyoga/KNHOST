@@ -92,8 +92,6 @@ function App() {
     // FB-02 — dari Logistik → detail Pesanan (reuse jalur focusDoc EPIC6).
     onOpenOrder: (orderId) => openDocument({ view: "orders", nav_id: "sales-orders", focus_type: "sales_order", focus_id: orderId }),
   });
-  const [selectedProduct, setSelectedProduct] = useState(null);
-  const [breakdown, setBreakdown] = useState(null);
   const [cart, setCart] = useState([]);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [selectedAddress, setSelectedAddress] = useState("");
@@ -121,7 +119,6 @@ function App() {
     setCart([]);
     setSelectedCustomer(null);
     setSelectedAddress("");
-    setBreakdown(null);
   } });
   const { setEntities, setEntityContext, setSelectedEntity } = pilihanPt;
 
@@ -162,7 +159,7 @@ function App() {
     // setters
     setUser, setToken, setActiveView, setNotice,
     setData, setTemplates, setUoms, setUsers, setPermissions,
-    setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
+    setSelectedCustomer, setSelectedAddress,
     setCart, setLastDocument, setLastLabel, setPreviewHtml,
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
     setNotifMeta,
@@ -389,8 +386,6 @@ function App() {
             permissions={permissions}
             previewHtml={previewHtml}
             wmsInitialTab={wmsInitialTab}
-            selectedProduct={selectedProduct}
-            breakdown={breakdown}
             cart={cart}
             setCart={setCart}
             selectedCustomer={selectedCustomer}

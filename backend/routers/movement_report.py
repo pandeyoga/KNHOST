@@ -1,4 +1,4 @@
-"""ADAPTASI P2 — Laporan Mutasi & Kartu Stok (Operasi Gudang › Stok › Mutasi; panel kartu stok di tab Stok).
+"""ADAPTASI P2 — Laporan Mutasi & Kartu Stok (Operasi Gudang › Mutasi; panel kartu stok di Stok Barang).
 
 Izin `inventory.view`; cakupan PT dari konteks entitas (`entity_ctx`, header X-Entity-Id) + pagar lokasi kerja.
 Aturan saldo, tanda qty, dan pemeriksaan diri: `services/movement_report_service.py`.
@@ -23,6 +23,12 @@ def _f(dari: str, sampai: str, warehouse_id: str, product_id: str, lot: str, ara
                         jenis=jenis, cari=cari, per=per, entity_id=entity_id, location_view=location_view)
 
 
+async def _boleh(request: Request) -> None:
+    """Isinya nama gudang, rak, dan dokumen tiap mutasi, jadi selain `inventory.view` pembacanya melihat rak (STOK-1)."""
+    from services.field_visibility import wajib_lihat
+    await wajib_lihat(await require_permission(request, "inventory", "view"), "rak", "Barang masuk dan keluar per gudang dilihat oleh gudang.")
+
+
 @router.get("/inventory/movement-report/summary")
 async def movement_report_summary(request: Request, dari: str = "", sampai: str = "", warehouse_id: str = "",
                                   product_id: str = "", lot: str = "", arah: str = "", jenis: str = "",
@@ -33,7 +39,7 @@ async def movement_report_summary(request: Request, dari: str = "", sampai: str 
     perjalanan, selisih buku + peringatan. `arah`/`jenis`/`cari` memilih segmen yang punya mutasi cocok di periode —
     angkanya tetap utuh. `format=xlsx` → berkas Excel ringkasan yang sama. Layar (G5-D): `bagian=baris` → satu halaman menurut
     SKU (`sesudah` = `lanjut` halaman lalu, `baris` = jumlah baris)."""
-    await require_permission(request, "inventory", "view")
+    await _boleh(request)
     ctx = await entity_ctx(request)
     f = _f(dari, sampai, warehouse_id, product_id, lot, arah, jenis, cari, per, entity_id, location_view)
     if bagian == "baris":
@@ -53,7 +59,7 @@ async def movement_report_check(request: Request, dari: str = "", sampai: str = 
                                 per: str = "produk", entity_id: str = "", location_view: bool = False) -> Dict[str, Any]:
     """G5-D — pemeriksaan seluruh ringkasan tanpa barisnya: jumlah baris, jumlah selisih buku, peringatan terbesar. Layar
     memintanya sesudah halaman pertama tampil."""
-    await require_permission(request, "inventory", "view")
+    await _boleh(request)
     ctx = await entity_ctx(request)
     f = _f(dari, sampai, warehouse_id, product_id, lot, arah, jenis, cari, per, entity_id, location_view)
     return await svc.periksa_ringkasan(ctx, f)
@@ -66,7 +72,7 @@ async def movement_report_rows(request: Request, dari: str = "", sampai: str = "
                                limit: int = 50) -> Dict[str, Any]:
     """Rincian mutasi periode, terbaru dulu, berhalaman (`limit` ≤ 200): waktu, jenis (label katalog), dokumen
     (nomor + tautan), roll, lot, qty bertanda, asal → tujuan, pelaku."""
-    await require_permission(request, "inventory", "view")
+    await _boleh(request)
     ctx = await entity_ctx(request)
     f = _f(dari, sampai, warehouse_id, product_id, lot, arah, jenis, cari, "produk", entity_id, location_view)
     return await svc.rincian(ctx, f, skip, limit)
@@ -78,7 +84,7 @@ async def stock_card(request: Request, product_id: str = "", dari: str = "", sam
                      location_view: bool = False) -> Dict[str, Any]:
     """Kartu stok satu produk (+ gudang/lot): saldo awal, baris mutasi fisik + saldo berjalan, saldo akhir, selisih
     buku."""
-    await require_permission(request, "inventory", "view")
+    await _boleh(request)
     ctx = await entity_ctx(request)
     f = _f(dari, sampai, warehouse_id, product_id, lot, "", "", "", "produk", entity_id, location_view)
     return await svc.kartu_stok(ctx, f)

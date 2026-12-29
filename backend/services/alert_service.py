@@ -373,7 +373,7 @@ async def job_ops_stalled() -> Dict[str, Any]:
             title=f"Tugas gudang tertunda: {g['warehouse_name'] or wid}",
             body=(f"{g['count']} tugas {arah} belum selesai (tertua {age} hari). "
                   + (f"Order: {', '.join(g['orders'])}." if g["orders"] else "")),
-            severity="warning", link="operations", dedupe_scope="day",
+            severity="warning", link="wms-outbound" if flow == "outbound" else "goods-receipts", dedupe_scope="day",
         ))
     return {"created": created, "scanned": len(tasks),
             "detail": f"{len(tasks)} tugas menganggur di {len(groups)} gudang/arah"}

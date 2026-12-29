@@ -56,7 +56,7 @@ export function useAppActions(state) {
     user, token, selectedCustomer, selectedAddress, cart, data, selectedEntity, entities,
     setUser, setToken, setActiveView, setNotice,
     setData, setTemplates, setUoms, setUsers, setPermissions,
-    setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
+    setSelectedCustomer, setSelectedAddress,
     setCart, setLastLabel, setPreviewHtml,   // C-1 — setLastDocument tidak dipakai lagi (cetak lewat /pdf/render)
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
     setNotifMeta,
@@ -179,7 +179,7 @@ export function useAppActions(state) {
     const metric = data.metrics || {};
     const details = {
       products: { title: "Produk Aktif", body: "Jumlah produk yang masih aktif dijual. Buka katalog untuk melihat stok per gudang tiap produk.", target: "sales", cta: "Buka katalog", facts: [{ label: "Total produk", value: formatQty(metric.products || 0) }, { label: "Langkah berikutnya", value: "Periksa katalog & rincian stok per gudang" }] },
-      available: { title: "Stok Tersedia", body: "Stok yang masih bisa dijual setelah dikurangi stok yang sudah dipesan.", target: "sales", cta: "Lihat stok produk", facts: [{ label: "Jml tersedia", value: formatUnitTotals(metric.available_by_unit, metric.available_qty) }, ...(metric.available_rolls != null ? [{ label: "Jumlah roll", value: `${formatQty(metric.available_rolls)} roll` }] : []), { label: "Saran", value: "Dahulukan barang yang stoknya menipis" }] },
+      available: { title: "Tersedia", body: "Stok yang masih bisa dijual setelah dikurangi stok yang sudah dipesan.", target: "inventory-board", cta: "Lihat stok", facts: [{ label: "Jml tersedia", value: formatUnitTotals(metric.available_by_unit, metric.available_qty) }, ...(metric.available_rolls != null ? [{ label: "Jumlah roll", value: `${formatQty(metric.available_rolls)} roll` }] : []), { label: "Saran", value: "Dahulukan barang yang stoknya menipis" }] },
       reserved: { title: "Stok Dipesan", body: "Stok yang sedang dipesan pesanan penjualan; dilepas kembali bila pesanan kedaluwarsa atau dibatalkan.", target: "orders", cta: "Lihat pesanan", facts: [{ label: "Jml dipesan", value: formatUnitTotals(metric.reserved_by_unit, metric.reserved_qty) }, { label: "Kontrol", value: "Cek umur pesanan & persetujuan" }] },
       orders: { title: "Pesanan Aktif", body: "Pesanan aktif yang masih menunggu persetujuan, konfirmasi, penyiapan gudang, atau pembayaran.", target: "orders", cta: "Lihat pesanan", facts: [{ label: "Pesanan aktif", value: formatQty(metric.active_orders || 0) }, { label: "Langkah berikutnya", value: "Setujui/konfirmasi yang masih menunggu" }] },
       warehouses: { title: "Gudang Aktif", body: "Gudang yang aktif. Buka Operasi Gudang untuk melihat struktur gudang, rak, tugas scan, dan mutasi stok.", target: "operations", cta: "Buka Operasi Gudang", facts: [{ label: "Jumlah gudang", value: formatQty(metric.warehouses || 0) }, { label: "Saran", value: "Periksa tugas scan yang menunggu" }] },
@@ -284,13 +284,6 @@ export function useAppActions(state) {
 
   // Auto-load data once user is authenticated (FIX-5 UI-51 — kunci stabil, bukan objek `user`).
   useEffect(() => { if (userKey) loadAll(); }, [loadAll, userKey]);
-
-  const inspectProduct = async (product) => {
-    setSelectedProduct(product);
-    if (!product) return;
-    const response = await axios.get(`${API}/products/${product.id}/stock-breakdown`);
-    setBreakdown(response.data);
-  };
 
   /** VP-3 — warna dari beberapa pemasok yang ditambahkan tanpa memilih versinya (deretan kasir, "Sering dibeli", barang pelengkap): server yang
    *  menentukan versinya menurut toko dan jumlahnya. Tidak terjawab → versi yang tampil di kartunya. */
@@ -844,7 +837,7 @@ export function useAppActions(state) {
 
   return {
     login, logout, showMetricDetail, loadAll,
-    inspectProduct, addToCart, createCustomer, submitOrder, mutateOrder,
+    addToCart, createCustomer, submitOrder, mutateOrder,
     markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder,
     adminCreate, adminPatch, adminDelete, importMaster, exportMaster,

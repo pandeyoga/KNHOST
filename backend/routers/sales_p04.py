@@ -66,13 +66,3 @@ async def roll_candidates(order_id: str, product_id: str, request: Request) -> D
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
     await owner_scope.pagari(order, "sales_orders", await entity_ctx(request))
     return await svc.candidates(order, product_id)
-
-
-@router.get("/sales/stock-summary")
-async def stock_summary(product_id: str, request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
-    await require_permission(request, "product", "view")
-    ctx = await entity_ctx(request)
-    eff = (entity_id or getattr(ctx, "active_entity_id", "") or "").strip()
-    if eff == "all":
-        eff = ""
-    return await svc.sales_stock_summary(product_id, eff)

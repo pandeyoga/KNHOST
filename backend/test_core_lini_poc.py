@@ -244,7 +244,7 @@ def main() -> int:  # noqa: C901 — POC linear supaya mudah dibaca sebagai bukt
        f"pagar benar-benar menyempitkan daftar ({len(before_list)} → {len(after_list)})")
 
     # baca per dokumen ikut berpagar (bukan hanya daftarnya)
-    r = dewi.get(f"{BASE}/api/products/{woven_prod['id']}/stock-breakdown",
+    r = dewi.get(f"{BASE}/api/products/{woven_prod['id']}",
                  headers=h(ENT_A), timeout=30)
     ok(r.status_code == 403, "alamat langsung produk woven ditolak 403 (bukan hanya UI disaring)",
        f"dapat {r.status_code}: {r.text[:160]}")

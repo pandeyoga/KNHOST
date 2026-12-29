@@ -35,7 +35,7 @@ export const KATALOG_TAB_HP = {
   inbound: { label: "Masuk", icon: PackageCheck, izin: [["wms", "view"]] },
   outbound: { label: "Keluar", icon: ClipboardList, izin: [["wms", "view"]] },
   scan: { label: "Pindai", icon: ScanLine, izin: [["wms", "view"]] },
-  stok: { label: "Stok", icon: Boxes, buka: { view: "operations", tab: "stok" } },
+  stok: { label: "Stok", icon: Boxes, buka: { view: "inventory-board" } },
   // Mutu
   kedatangan: { label: "Kedatangan", icon: PackageCheck, buka: { view: "qc-inspection" } },
   spk: { label: "SPK", icon: SearchCheck, buka: { view: "inspections" } },

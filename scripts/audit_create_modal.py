@@ -82,7 +82,7 @@ def component_source(name: str) -> str:
     """Isi berkas komponen `name` (`Name.jsx`), '' bila tak ditemukan.
 
     KENAPA PERLU MENELUSURI ANAK (celah nyata yang ditemukan sesi P5, terukur):
-    `InventoryStockView` membuka form stok awal lewat `<InitialStockForm …/>` — sebuah
+    `InventoryStockView` (sudah dihapus) membuka form stok awal lewat `<InitialStockForm …/>` — sebuah
     form INLINE yang menyelipkan kartu di tengah halaman. Penjaga versi pertama
     **tidak melihatnya**: (1) nama komponennya berakhiran "Form", bukan "Modal", jadi
     tidak dianggap pop-up — itu benar; tetapi (2) saringan "apakah blok ini form?"

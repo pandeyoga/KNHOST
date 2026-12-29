@@ -12,7 +12,7 @@ Satu berkas, self-cleanup, menguji **empat** hal yang menyusun FASE E-5:
         `has_intercompany_opportunity`. Admin/manajer → rincian penuh
         (`detail_scope="group"`), wewenang TIDAK berkurang.
 
-  E5.2  `GET /api/pegging/rolls` ter-scope `owner_entity_id`.
+  E5.2  roll sisihan (`GET /api/inventory/rolls`; `/pegging/rolls` ditutup) ter-scope `owner_entity_id`.
 
   E5.3  Mutasi **pindah-kepemilikan antar badan usaha** tetap TERLIHAT dari sisi
         pemiliknya masing-masing (jejak wajib, tidak boleh disembunyikan), tetapi
@@ -134,6 +134,7 @@ async def build_fixture():
         {"owner_entity_id": ENT_A, "status": "available", "product_id": {"$ne": pid}}, {"_id": 0})
     if base_roll:
         ear = {"type": "customer", "id": f"{TAG}_demand", "note": "fixture POC E-5"}
+        made["peg_pid"] = base_roll["product_id"]
         for fid, owner, key in ((FIX_ROLL_PEG_A, ENT_A, "peg_a"),
                                 (FIX_ROLL_PEG_B, ENT_B, "peg_b")):
             await db.inventory_rolls.delete_one({"id": fid})
@@ -273,27 +274,25 @@ async def case_status_board(tok, pid):
 # 2. E5.2 — PEGGING/ROLLS ter-scope owner_entity_id
 # ─────────────────────────────────────────────────────────────────────────────
 async def case_pegging(tok):
-    print("\n── 2. E5.2 · GET /pegging/rolls — ter-scope kepemilikan roll ──")
+    print("\n── 2. E5.2 · roll sisihan — ter-scope kepemilikan roll ──")
     if not check("BUKTI-MERAH: fixture roll pegging ada di 2 badan usaha",
                  made["peg_a"] and made["peg_b"]):
         return
 
-    r = get(tok["sales"], "/pegging/rolls", entity=ENT_A)
-    rows = r.json() if r.status_code == 200 else []
-    owners = {x.get("owner_entity_id") for x in rows}
-    ids = {x.get("id") for x in rows}
-    check("sales → HTTP 200", r.status_code == 200, f"status={r.status_code}")
-    check("E5.2 · sales hanya melihat roll pegging badan usahanya",
-          owners <= {ENT_A}, f"owner={sorted(o for o in owners if o)}")
-    check("E5.2 · roll pegging badan usaha lawan TIDAK ikut terbaca",
-          FIX_ROLL_PEG_B not in ids)
-    check("BUKTI-MERAH: roll pegging badan usaha sendiri MEMANG terbaca "
-          "(bukan hijau karena daftar kosong)", FIX_ROLL_PEG_A in ids, f"{len(ids)} roll")
+    def daftar(siapa, ent):
+        r = get(tok[siapa], "/inventory/rolls", {"limit": 5000, "product_id": made["peg_pid"]}, entity=ent)
+        rows = r.json() if r.status_code == 200 else []
+        return r, {x.get("id") for x in rows}, {x.get("owner_entity_id") for x in rows}
 
-    r = get(tok["admin"], "/pegging/rolls", entity=ENT_B)
-    ids_b = {x.get("id") for x in (r.json() if r.status_code == 200 else [])}
-    check("E5.2 · admin di konteks badan usaha lawan melihat roll itu (wewenang utuh)",
-          FIX_ROLL_PEG_B in ids_b, f"status={r.status_code} n={len(ids_b)}")
+    check("STOK-1 · daftar roll sisihan yang lama ditutup (410)", get(tok["sales"], "/pegging/rolls", entity=ENT_A).status_code == 410)
+    r, ids, owners = daftar("sales", ENT_A)
+    check("sales → HTTP 200", r.status_code == 200, f"status={r.status_code}")
+    check("E5.2 · sales hanya melihat roll badan usahanya", owners <= {ENT_A, None}, f"owner={sorted(o for o in owners if o)}")
+    check("E5.2 · roll sisihan badan usaha lawan TIDAK ikut terbaca", FIX_ROLL_PEG_B not in ids)
+    r, ids_a, _ = daftar("admin", ENT_A)
+    check("BUKTI-MERAH: roll sisihan badan usaha sendiri MEMANG terbaca (bukan hijau karena daftar kosong)", FIX_ROLL_PEG_A in ids_a, f"{len(ids_a)} roll")
+    r, ids_b, _ = daftar("admin", ENT_B)
+    check("E5.2 · admin di konteks badan usaha lawan melihat roll itu (wewenang utuh)", FIX_ROLL_PEG_B in ids_b, f"status={r.status_code} n={len(ids_b)}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -323,67 +322,35 @@ async def case_movements(tok):
                  n_out == 1 and n_in == 1, f"out={n_out} in={n_in}"):
         return
 
-    # ── sisi ENT_A (sales, peran non-lintas)
-    r = get(tok["sales"], "/inventory/movements",
-            {"movement_type": "ownership_transfer_out"}, entity=ENT_A)
-    rows = r.json() if r.status_code == 200 else []
+    def mutasi(siapa, jenis, ent):
+        r = get(tok[siapa], "/inventory/movement-report/rows", {"jenis": jenis, "dari": "2026-08-01", "sampai": "2026-08-31", "limit": 200}, entity=ent)
+        return r, (r.json() if r.status_code == 200 else {}).get("rows", [])
+
+    # STOK-1 — daftar mutasi mentah ditutup; laporannya hanya bagi yang melihat rak dan dokumen gudang
+    check("STOK-1 · daftar mutasi mentah ditutup (410)", get(tok["sales"], "/inventory/movements", entity=ENT_A).status_code == 410)
+    check("STOK-1 · sales tidak membuka laporan mutasi", mutasi("sales", "ownership_transfer_out", ENT_A)[0].status_code == 403)
+
+    # ── sisi ENT_A
+    r, rows = mutasi("admin", "ownership_transfer_out", ENT_A)
     mv = _find(rows, FIX_MOV_OUT)
-    check("E5.3 · JEJAK WAJIB: sales tetap melihat mutasi pindah-kepemilikan sisinya",
-          bool(mv), f"status={r.status_code} n={len(rows)}")
+    check("E5.3 · JEJAK WAJIB: mutasi pindah-kepemilikan terlihat di sisi pemiliknya", bool(mv), f"status={r.status_code} n={len(rows)}")
     if mv:
-        check("E5.3 · nama lawan = NAMA SINGKAT badan usaha lawan",
-              mv.get("counterparty_entity_name") == short_b,
+        check("E5.3 · nama lawan = NAMA SINGKAT badan usaha lawan", mv.get("counterparty_entity_name") == short_b,
               f"api={mv.get('counterparty_entity_name')!r} harap={short_b!r}")
-        check("E5.3 · arah terbaca 'keluar' (dari kita ke sana)",
-              mv.get("counterparty_direction") == "out",
-              f"arah={mv.get('counterparty_direction')}")
-        check("E5.3 · kalimat siap tampil 'ke <lawan>'",
-              mv.get("counterparty_label") == f"ke {short_b}",
-              f"label={mv.get('counterparty_label')!r}")
-        check("E5.3 · id TEKNIS badan usaha dicabut untuk peran non-lintas",
-              "from_owner_entity_id" not in mv and "to_owner_entity_id" not in mv,
-              f"kunci_entitas={[k for k in mv if 'owner_entity' in k]}")
+        check("E5.3 · arah terbaca 'keluar' (dari kita ke sana)", mv.get("counterparty_direction") == "out", f"arah={mv.get('counterparty_direction')}")
+        check("E5.3 · kalimat siap tampil 'ke <lawan>'", mv.get("counterparty_label") == f"ke {short_b}", f"label={mv.get('counterparty_label')!r}")
         blob = json.dumps(mv, ensure_ascii=False)
-        # Drift seed: bila nama hukum == nama singkat, pemeriksaan kebocoran tidak bermakna
-        # (nama singkat memang boleh tampil) — dinilai lolos dengan catatan.
-        check("E5.3 · nama badan HUKUM lawan tidak dibocorkan (cukup nama singkat)",
-              bool(legal_b) and (legal_b == short_b or legal_b not in blob),
-              f"legal={legal_b!r}" + (" (=nama singkat)" if legal_b == short_b else ""))
-        check("E5.3 · id teknis badan usaha lawan tidak muncul di mana pun pada baris",
-              ENT_B not in blob)
-    check("E5.3 · sales TIDAK melihat baris kembar milik badan usaha lawan",
-          _find(rows, FIX_MOV_IN) is None)
-
-    r = get(tok["sales"], "/inventory/movements",
-            {"movement_type": "ownership_transfer_in"}, entity=ENT_A)
-    check("E5.3 · penyaring 'masuk' pun tidak memunculkan baris milik PT lain",
-          _find(r.json() if r.status_code == 200 else [], FIX_MOV_IN) is None)
-
-    # ── jalur PAGINASI (layar Mutasi memakai ini) juga wajib berlabel
-    r = get(tok["sales"], "/inventory/movements",
-            {"movement_type": "ownership_transfer_out", "page": 1, "page_size": 50},
-            entity=ENT_A)
-    body = r.json() if r.status_code == 200 else {}
-    mvp = _find(body.get("items", []), FIX_MOV_OUT)
-    check("E5.3 · jalur PAGINASI ikut memberi label lawan (layar Mutasi memakai ini)",
-          bool(mvp) and mvp.get("counterparty_entity_name") == short_b,
-          f"status={r.status_code} label={(mvp or {}).get('counterparty_label')!r}")
+        check("E5.3 · nama badan HUKUM dan id teknis lawan tidak muncul di barisnya",
+              ENT_B not in blob and bool(legal_b) and (legal_b == short_b or legal_b not in blob), f"legal={legal_b!r}")
+    check("E5.3 · baris kembar milik badan usaha lawan tidak ikut", _find(rows, FIX_MOV_IN) is None)
+    check("E5.3 · penyaring 'masuk' pun tidak memunculkan baris milik PT lain", _find(mutasi("admin", "ownership_transfer_in", ENT_A)[1], FIX_MOV_IN) is None)
 
     # ── sisi ENT_B: arah harus TERBALIK, bukan tertukar
-    r = get(tok["admin"], "/inventory/movements",
-            {"movement_type": "ownership_transfer_in"}, entity=ENT_B)
-    mv_b = _find(r.json() if r.status_code == 200 else [], FIX_MOV_IN)
-    check("E5.3 · sisi badan usaha lawan melihat mutasi yang sama sebagai 'masuk'",
-          bool(mv_b) and mv_b.get("counterparty_direction") == "in",
+    mv_b = _find(mutasi("admin", "ownership_transfer_in", ENT_B)[1], FIX_MOV_IN)
+    check("E5.3 · sisi badan usaha lawan melihat mutasi yang sama sebagai 'masuk'", bool(mv_b) and mv_b.get("counterparty_direction") == "in",
           f"arah={(mv_b or {}).get('counterparty_direction')}")
-    check("E5.3 · dari sisi lawan, nama singkat yang tampil adalah badan usaha kita",
-          bool(mv_b) and mv_b.get("counterparty_entity_name") == short_a,
+    check("E5.3 · dari sisi lawan, nama singkat yang tampil adalah badan usaha kita", bool(mv_b) and mv_b.get("counterparty_entity_name") == short_a,
           f"api={(mv_b or {}).get('counterparty_entity_name')!r} harap={short_a!r}")
-    check("E5.3 · peran LINTAS-ENTITAS tetap mendapat nama badan hukum (wewenang utuh)",
-          bool(mv_b) and mv_b.get("from_entity_name") == ENT_NAMES[ENT_A].get("legal_name"),
-          f"from_entity_name={(mv_b or {}).get('from_entity_name')!r}")
-    check("E5.3 · peran lintas-entitas tetap mendapat id teknis (dipakai layar admin)",
-          bool(mv_b) and mv_b.get("from_owner_entity_id") == ENT_A)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

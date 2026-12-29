@@ -17,7 +17,7 @@ import { MobileReturns, MobileSpecialOrders, MobilePricelist } from "./MobileSal
 import MobilePendingQueue from "./MobilePendingQueue";
 import { BadgePercent, MapPin, Boxes, ArrowLeftRight, ShieldQuestion, Images } from "lucide-react";
 import { MobileVisits } from "./MobileFieldViews";
-import MobileStockAtp from "./MobileStockAtp";
+import StokHp from "../../stok/StokHp";
 import MobileCollectionTargets from "./MobileCollectionTargets";
 import DasborPenjualan from "../dashboard/DasborPenjualan";
 import InternalRequestsView from "../../internal_requests/InternalRequestsView";
@@ -33,7 +33,7 @@ const MENU = [
   { id: "price-status", label: "Harga khusus", desc: "Ajukan harga nego dan lihat keputusannya", icon: BadgePercent },
   { id: "sample-orders", label: "Pesanan Sample", desc: "Sample kain gratis / berbayar & statusnya", icon: Scissors },
   { id: "approvals", label: "Pantau Persetujuan", desc: "Dokumen menunggu keputusan manajer (hanya-lihat)", icon: ShieldQuestion, roles: ["sales_admin"] },
-  { id: "stock", label: "Stok Barang", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
+  { id: "stock", label: "Stok", desc: "Yang tersedia, di jalan, dan akan datang", icon: Boxes },
   // G5-A — id lama dipertahankan (tautan & tombol "Dasbor" di tab Pesanan); isinya = layar Dasbor Penjualan yang sama dengan komputer.
   { id: "order-dashboard", label: "Dasbor Penjualan", desc: "Grafik, pembanding, per pelanggan & barang, unduh Excel/PDF", icon: BarChart3, izin: ["sales_dashboard", "view"] },
   { id: "collection", label: "Penagihan & Target", desc: "Pengingat tagih, follow-up, target, komisi & peringkat", icon: Wallet },
@@ -83,7 +83,7 @@ const versiKomputer = (view, role) => tampilDiHp(VERSI_KOMPUTER[view], role);
 /** Menu komputer peran ini yang belum punya layar HP sales → dibuka sebagai layar bersama. */
 export const fullViewsFor = (role) => menuLengkap(role, (v) => hasHpScreen(v, role)).flatMap((g) => g.items);
 
-export default function MobileMore({ onOpenOrder, user, selectedEntity, entities, onLogout, onForceDesktop, sub, setSub, onOpenFull, orders, onRefresh, subParam, onStartOrder, onCatalog, onSampel }) {
+export default function MobileMore({ onOpenOrder, user, selectedEntity, entities, onLogout, onForceDesktop, sub, setSub, onOpenFull, orders, onRefresh, subParam, onStartOrder, onPesanBarang, onCatalog, onSampel }) {
   useLayoutEffect(() => {
     const el = scroller();
     if (!el) return undefined;
@@ -119,7 +119,7 @@ export default function MobileMore({ onOpenOrder, user, selectedEntity, entities
           {sub === "visits" && <MobileVisits user={user} selectedEntity={selectedEntity} />}
           {sub === "collection" && <MobileCollectionTargets selectedEntity={selectedEntity} />}
           {sub === "order-dashboard" && <DasborPenjualan key={selectedEntity} user={user} onOpenOrder={onOpenOrder} />}
-          {sub === "stock" && <MobileStockAtp user={user} selectedEntity={selectedEntity} />}
+          {sub === "stock" && <StokHp user={user} selectedEntity={selectedEntity} onPesan={onPesanBarang} />}
           {sub === "leads" && <MobileLeads user={user} />}
           {sub === "crm" && <MobileCustomers selectedEntity={selectedEntity} user={user} onRefresh={onRefresh} onStartOrder={onStartOrder} />}
           {sub === "returns" && <MobileReturns user={user} initialOrder={subParam?.order || null} focusId={subParam?.id || null} />}

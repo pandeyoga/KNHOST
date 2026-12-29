@@ -48,9 +48,8 @@ async def test_papan_dan_daftar_roll_bernama(banyak_barang, db, klien, kepala_ad
     await db.inventory_rolls.insert_one({
         "id": "roll_g5d", "roll_no": "RL-G5D", "product_id": AKHIR, "warehouse_id": wh["id"], "owner_entity_id": "ent_ksc",
         "status": "available", "length_initial": 25, "length_remaining": 25, "unit": "kg", "created_at": now_iso()})
-    from services.stock_bucket_service import _enrich_maps
-    _, barang, _ = await _enrich_maps([{"product_id": AKHIR}])
-    assert barang[AKHIR]["name"] == "Kain Uji 02299"
+    papan = (await klien.get("/api/inventory/status-board", headers=kepala_admin, params={"product_id": AKHIR})).json()
+    assert papan[0]["product_name"] == "Kain Uji 02299"
     from services.costing_service import wac_all
     assert AKHIR in {r["product_id"] for r in await wac_all("ent_ksc")}
 

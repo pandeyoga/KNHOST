@@ -266,13 +266,10 @@ async def test_catatan_mutasi_stok_tanpa_nama_pemasok(klien, u, db):
     await db.inventory_movements.insert_one({"id": "mov_g2d", "movement_type": "purchase_return", "product_id": "prod_g2d", "warehouse_id": "wh_ksc",
                                              "owner_entity_id": KSC, "entity_id": KSC, "quantity": -5, "timestamp": now_iso(), "lot": "LOTG2D",
                                              "source_document": "KSC/PRET-G2D", "notes": f"Retur beli KSC/PRET-G2D → {PEMASOK}"})
-    for kata, ada in (("Tenun Rahasia", 0), ("KSC/PRET-G2D", 1)):
-        r = await klien.get("/api/inventory/movements", params={"page": 1, "page_size": 20, "q": kata}, headers=u["sales"])
-        assert r.status_code in (200, 403) and "Tenun Rahasia" not in r.text, r.text[:300]
-        if r.status_code == 200:
-            assert len(r.json()["items"]) == ada, kata
-    r = await klien.get("/api/inventory/movements", params={"page": 1, "page_size": 20, "q": "Tenun Rahasia"}, headers=u["admin"])
-    assert len(r.json()["items"]) == 1
+    # STOK-1 — daftar mutasi mentah ditutup; Laporan Mutasi dan Kartu Stok hanya bagi yang melihat rak
+    for alamat, kode in (("/api/inventory/movements", 410), ("/api/inventory/movement-report/rows", 403), ("/api/inventory/stock-card", 403)):
+        r = await klien.get(alamat, params={"product_id": "prod_g2d", "q": "Tenun Rahasia", "cari": "Tenun Rahasia"}, headers=u["sales"])
+        assert r.status_code == kode and "Tenun Rahasia" not in r.text, (alamat, r.text[:300])
 
 
 async def test_cetakan_kontrabon_dan_pelunasan_antar_pt_tertutup_seperti_layarnya(klien, u, db):

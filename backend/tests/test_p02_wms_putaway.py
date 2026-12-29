@@ -26,6 +26,12 @@ WAREHOUSE_SRG = ("warehouse.soreang@kainnusantara.id", "demo12345")
 WH_JKT = "wh_jakarta"
 
 
+def _mutasi_rak():
+    """Mutasi penempatan rak, terbaru dulu, langsung dari basis data uji (daftar mutasi mentahnya ditutup, STOK-1)."""
+    from pymongo import MongoClient
+    return list(MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]].inventory_movements.find({"movement_type": "putaway"}, {"_id": 0}).sort("timestamp", -1).limit(500))
+
+
 def _login(email, pwd):
     r = requests.post(f"{BASE_URL}/api/auth/login", json={"email": email, "password": pwd}, timeout=15)
     assert r.status_code == 200, f"login {email} failed: {r.status_code} {r.text}"
@@ -116,8 +122,7 @@ class TestResolverAndBasicPutaway:
         assert float(upd.get("length_remaining") or 0) == float(available_roll.get("length_remaining") or 0)
 
         # Movement 'putaway' logged
-        mv = requests.get(f"{BASE_URL}/api/inventory/movements?movement_type=putaway",
-                          headers=_h(admin_tok), timeout=20).json()
+        mv = _mutasi_rak()
         latest = [m for m in mv if m.get("roll_id") == available_roll["id"]]
         assert latest, "putaway movement missing"
         assert latest[0]["movement_type"] == "putaway"
@@ -303,8 +308,7 @@ class TestCapacity:
             assert data["capacity_override"]["reason"] == "TEST_override_kapasitas"
 
             # Movement log carries capacity_override
-            mv = requests.get(f"{BASE_URL}/api/inventory/movements?movement_type=putaway",
-                              headers=_h(admin_tok), timeout=15).json()
+            mv = _mutasi_rak()
             latest = [m for m in mv if m.get("roll_id") == r4["id"]]
             assert latest and latest[0].get("capacity_override"), "capacity_override not persisted in movement"
         finally:

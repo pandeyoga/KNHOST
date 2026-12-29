@@ -277,7 +277,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         pt = sc.entity_ids[0] if len(sc.entity_ids) == 1 else ""
         bw = await _tp.bawaan(pt)
         prods = {}
-        async for p_ in db.products.find({"bs_kiloan": {"$ne": True}, **sc.line_q},   # KN-E42
+        async for p_ in db.products.find({**_tp.DIBELI_ULANG, **sc.line_q},   # KN-E42
                                          {"_id": 0, "id": 1, "name": 1, "base_unit": 1, **_tp.KOLOM}):
             titik = _tp.berlaku(p_, bw)[0]
             if titik > 0:

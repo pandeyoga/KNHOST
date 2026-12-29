@@ -61,12 +61,12 @@ class TestSkuMask:
         assert not RAW.findall(r.text)
 
     def test_grade_suffix_stripped_where_no_sku_sibling(self, sales):
-        """product_name in stock-summary / SO restock_requests / inventory rolls has no grade/sku sibling key."""
+        """product_name in jendela stok / SO restock_requests / inventory rolls has no grade/sku sibling key."""
         full = {p["name"] for p in DB.products.find({"grade": {"$nin": [None, ""]}}, {"_id": 0, "name": 1, "grade": 1})
                 if p["name"].endswith(" " + p["grade"])}
         pid = DB.products.find_one({"sku": "KNKNT0005-I-10XX-XA-XX-XX"})["id"]
         leaks = {}
-        for path in (f"/api/sales/stock-summary?product_id={pid}", "/api/sales-orders?limit=50", "/api/inventory/rolls?limit=300"):
+        for path in (f"/api/stock/figures/{pid}", "/api/sales-orders?limit=50", "/api/inventory/rolls?limit=300"):
             t = requests.get(f"{BASE}{path}", headers=sales, timeout=60).text
             hits = [n for n in full if f'"{n}"' in t]
             if hits:

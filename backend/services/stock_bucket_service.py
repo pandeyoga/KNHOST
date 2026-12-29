@@ -1,8 +1,7 @@
-"""F2 — Multi-bucket Stock: operasi WIP & Hold (Pending SO) + papan bucket.
+"""F2 — perpindahan roll antar-ember (bahan makloon, sisa di mitra) dan papan pesanan yang menunggu barang.
 
-ADDITIVE di atas engine roll-as-SSOT (roll_service). Bucket WIP & Hold sudah
-didukung rebuild_balance (status roll 'wip'/'hold' → wip_qty/hold_qty). Service ini
-menambah OPERASI transisi roll (FEFO + split) + papan ringkasan per produk.
+ADDITIVE di atas engine roll-as-SSOT (roll_service). Papan stok per keadaan sudah ditutup (STOK-1): stok dilihat di layar Stok
+(`stock_figures.BahanStok`), daftar rollnya di `keadaan_roll`.
 PP-06 (keputusan pemilik A04, 28 Des 2026) — menahan dan memproses menurut jumlah sudah ditutup: ia membelah roll yang kainnya masih utuh, dan
 tombol Selesainya mengembalikan roll yang masih di bengkel ke stok jual. Menahan = per roll (`roll_hold_service`), mengerjakan = dokumen
 Perbaikan atau perintah kerja. Sisa cara lama dilepas dari kartu rollnya (`roll_hold_service.release_roll`).
@@ -11,29 +10,15 @@ Catatan ATP: hold & wip = bucket FISIK (masuk on_hand) tapi BUKAN available →
 otomatis keluar dari ATP (atp = available + incoming). SSOT-safe (tanpa $inc balance).
 """
 from typing import Any, Dict, List, Optional
-from datetime import datetime, timezone, timedelta
 
 from fastapi import HTTPException
 from db import db
 from core_utils import now_iso, new_id
 from services import harga_roll
 from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
-from services.book_date import hari_ini, tanggal_buku
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 
-# F2b — horizon default ATP future-aware (hari). Incoming dengan ETA dalam horizon
-# dihitung sebagai "janji aman"; di luar horizon ditampilkan tapi tak menambah ATP.
-from services.atp_policy import ATP_HORIZON_DAYS as DEFAULT_ATP_HORIZON_DAYS, ACTIVE_BACKORDER_STATUSES  # KN-D11
-from services.roll_service import OPEN_PO_STATUSES  # KN-A11 — satu definisi bersama
-
-# Bucket yang ditampilkan di papan (urutan tampil)
-BOARD_BUCKETS = [
-    "available_qty", "reserved_qty", "committed_qty", "picked_qty", "packed_qty",
-    "hold_qty", "wip_qty", "subcon_qty", "quarantine_qty", "blocked_qty", "damaged_qty",
-    "in_transit_inbound_qty", "in_transit_transfer_qty", "in_transit_intercompany_qty",
-    "in_transit_sales_qty",
-]
-DERIVED = ["on_hand_qty", "in_transit_qty", "incoming_qty", "on_order_qty", "owned_qty", "atp_qty"]
+from services.atp_policy import ACTIVE_BACKORDER_STATUSES  # KN-D11
 
 
 def _fefo_sort(rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -486,141 +471,7 @@ async def subcon_qty_by_ref(ref_id: str) -> float:
 
 # ── Papan bucket & daftar hold/wip ───────────────────────────────────────────
 
-async def _enrich_maps(rows: List[Dict[str, Any]]):
-    """Gudang, barang, dan PT untuk menamai `rows` (hanya barang yang disebut di sana)."""
-    from services.muat_data import produk_untuk
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    products = await produk_untuk((r.get("product_id") for r in rows), ("sku", "name", "category", "base_unit"))
-    entities = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(100)}
-    return warehouses, products, entities
-
-
-async def bucket_board(scope: Dict[str, Any], product_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Ringkasan multi-bucket per PRODUK (rollup) + breakdown per gudang. Ter-scope owner."""
-    q = dict(scope or {})
-    if product_id:
-        q["product_id"] = product_id
-    balances = await db.inventory_balances.find(q, {"_id": 0}).to_list(None)   # FIX-2 — tanpa batas 5.000 senyap
-    warehouses, products, entities = await _enrich_maps(balances)
-    # FIX-2 (B3a SSOT-4, B1 UI-40) — "Tersedia"/ATP menurut SATU definisi (`stock_figures`): cadangan makloon dikurangi
-    # per segmen; gudang yang tidak dihitung (non-aktif/uji/yatim) dilewati. Dulu Multi-Bucket 61.071,16 kg vs Status
-    # Stok & ATP 60.996,16 kg (selisih cadangan makloon 75 kg).
-    from services import stock_figures as _sf
-    _idx = _sf.segment_index(await _sf.segments(list({b.get("product_id") for b in balances if b.get("product_id")})))
-    balances = [_sf.adjust_balance_row(b, _idx) for b in balances]
-    balances = [b for b in balances if b.get("counted")]
-    all_fields = BOARD_BUCKETS + DERIVED + ["makloon_reserved_qty", "pilih_roll_qty"]
-    by_product: Dict[str, Dict[str, Any]] = {}
-    for b in balances:
-        pid = b["product_id"]
-        p = products.get(pid, {})
-        grp = by_product.setdefault(pid, {
-            "product_id": pid, "sku": p.get("sku", ""), "product_name": p.get("name", ""),
-            "category": p.get("category", ""), "base_unit": p.get("base_unit", "meter"),
-            "totals": {f: 0.0 for f in all_fields}, "warehouses": []})
-        wh = warehouses.get(b.get("warehouse_id"), {})
-        ent = entities.get(b.get("owner_entity_id"), {})
-        row = {f: round(float(b.get(f, 0) or 0), 2) for f in all_fields}
-        row["available_rolls"], janji = int(b.get("roll_count") or 0), float(b.get("janji_qty") or 0)
-        row.update({
-            "warehouse_id": b.get("warehouse_id"), "warehouse_name": wh.get("name", ""),
-            "warehouse_city": wh.get("city", ""),
-            "owner_entity_id": b.get("owner_entity_id"),
-            "owner_entity_name": ent.get("short_name") or ent.get("legal_name", b.get("owner_entity_id", "")),
-            "janji_qty": round(janji, 2),   # G5-B — sudah tiba untuk pesanan yang menunggu: tidak dihitung menunggu lagi di ATP
-        })
-        grp["warehouses"].append(row)
-        for f in all_fields:
-            grp["totals"][f] = round(grp["totals"][f] + row[f], 2)
-        grp["totals"]["available_rolls"] = int(grp["totals"].get("available_rolls") or 0) + row["available_rolls"]
-    # UAT 24 Okt (audit UI 057 vs 058) — ATP dihitung SEGAR dengan rumus tunggal atp_policy: per gudang dikurangi
-    # backorder gudang itu; total produk dikurangi SELURUH backorder aktif per PT sekali (bukan Σ ATP gudang yang
-    # mengurangkan backorder tanpa gudang berkali-kali dan bisa basi).
-    from services import atp_policy as _atp
-    bmap = await _atp.backorder_map(list(by_product))
-    for grp in by_product.values():
-        owners = {}
-        for row in grp["warehouses"]:
-            rec = bmap.get((grp["product_id"], row.get("owner_entity_id") or ""), {})
-            row["pending_demand_qty"] = round(max(float((rec.get("by_wh") or {}).get(row.get("warehouse_id") or "", 0)) - row["janji_qty"], 0.0), 2)
-            row["atp_qty"] = _atp.compute_atp(row["available_qty"], row["incoming_qty"], row["pending_demand_qty"])
-            o = owners.setdefault(row.get("owner_entity_id") or "", {"available": 0.0, "incoming": 0.0, "janji": 0.0})
-            o["available"] += row["available_qty"]
-            o["incoming"] += row["incoming_qty"]
-            o["janji"] += row["janji_qty"]
-        menunggu = {eid: max(float((bmap.get((grp["product_id"], eid)) or {}).get("total", 0)) - o["janji"], 0.0) for eid, o in owners.items()}
-        grp["totals"]["atp_qty"] = round(sum(_atp.compute_atp(o["available"], o["incoming"], menunggu[eid]) for eid, o in owners.items()), 2)
-        grp["totals"]["pending_demand_qty"] = round(sum(menunggu.values()), 2)
-    out = list(by_product.values())
-    out.sort(key=lambda x: x["product_name"])
-    return out
-
-
-#: PP-06 — kantong "Ditahan" di layar: ditahan dari kartu roll, QC, atau MD Quality (`blocked`), ditahan dokumen (`hold`), dan yang sedang berpindah rak.
-#: Sama dengan `hold_qty` + `blocked_qty` di saldo, jadi jumlah daftarnya sama dengan judulnya.
-DITAHAN: Dict[str, Any] = {"$or": [{"status": {"$in": ["hold", "blocked"]}}, {"status": "available", "active_movement.id": {"$gt": ""}}]}
-
-
-def _keterangan(roll: Dict[str, Any], isi: str) -> str:
-    """Untuk daftar Ditahan dan Diproses: dokumen yang memegangnya, atau cara melepasnya bila masih memakai cara lama (PP-06)."""
-    from services.roll_hold_service import cara_lama
-    ref = roll.get("bucket_ref") or {}
-    kata = [f"Perbaikan {ref['number']}" if ref.get("type") == "repair" and ref.get("number") else "", isi,
-            "cara lama, lepas dari kartu rollnya" if cara_lama(roll) else ""]
-    return ", ".join(k for k in kata if k)
-
-
-async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[str, Any]]:
-    """Daftar roll aktif pada bucket tertentu (hold/wip) ter-scope owner. "hold" = semua yang ditahan (`DITAHAN`)."""
-    from services import pemegang_roll
-    q = {"$and": [dict(scope or {}), DITAHAN if status == "hold" else {"status": status}]}
-    rolls = await db.inventory_rolls.find(q, {"_id": 0}).sort("updated_at", -1).to_list(None)
-    sebab = await pemegang_roll.sebab_ditahan(rolls) if status == "hold" else {}
-    warehouses, products, entities = await _enrich_maps(rolls)
-    # Group per bucket_ref.id (1 hold/wip = banyak roll)
-    grouped: Dict[str, Dict[str, Any]] = {}
-    for r in rolls:
-        ref = (r.get("bucket_ref") or {}) if r.get("status") == status else {}      # sisa rujukan lama di roll yang ditahan dari kartunya
-        rid = ref.get("id") or r["id"]
-        p = products.get(r.get("product_id"), {})
-        wh = warehouses.get(r.get("warehouse_id"), {})
-        ent = entities.get(r.get("owner_entity_id"), {})
-        g = grouped.setdefault(rid, {
-            "ref_id": rid, "status": status,
-            "product_id": r.get("product_id"), "sku": p.get("sku", ""), "product_name": p.get("name", ""),
-            "warehouse_id": r.get("warehouse_id"), "warehouse_name": wh.get("name", ""),
-            "owner_entity_id": r.get("owner_entity_id"),
-            "owner_entity_name": ent.get("short_name") or ent.get("legal_name", r.get("owner_entity_id", "")),
-            "unit": r.get("unit", "meter"), "quantity": 0.0, "roll_count": 0,
-            "reason": _keterangan(r, ", ".join(x for x in (ref.get("reason") or "", sebab.get(r["id"], "")) if x)), "note": _keterangan(r, ref.get("note") or ""),
-            "hold_type": ref.get("hold_type", "general"),
-            "ref_type": ref.get("ref_type", ""), "ref_doc_id": ref.get("ref_id", ""),
-            "expires_at": ref.get("expires_at", ""), "created_by": ref.get("created_by", ""),
-            "created_at": ref.get("created_at", r.get("updated_at", "")),
-        })
-        g["quantity"] = round(g["quantity"] + float(r.get("length_remaining", 0) or 0), 2)
-        g["roll_count"] += 1
-        g["roll_nos"] = [*g.get("roll_nos", []), r.get("roll_no") or r["id"]]
-    out = list(grouped.values())
-    out.sort(key=lambda x: x.get("created_at", ""), reverse=True)
-    return out
-
-
-
-# ── F2b: ATP Future-Aware + Pending SO (supply/demand) ───────────────────────
-
-def _parse_dt(s: Optional[str]) -> Optional[datetime]:
-    """Parse ISO date/datetime → aware datetime (UTC). None bila kosong/invalid."""
-    if not s:
-        return None
-    try:
-        dt = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt
-    except Exception:  # noqa: BLE001
-        return None
-
+# ── Pesanan yang menunggu dan pasokannya ─────────────────────────────────────
 
 async def _open_po_incoming(product_id: str, owner_entity_id: str) -> List[Dict[str, Any]]:
     """Baris PO terbuka (belum jadi roll) utk product×entitas → incoming supply.
@@ -688,33 +539,6 @@ async def _incoming_supply(product_id: str, owner_entity_id: str) -> List[Dict[s
     return rows
 
 
-async def _pending_demand_lines(product_id: str, owner_entity_id: str) -> List[Dict[str, Any]]:
-    """Baris backorder (Pending SO) aktif utk product×entitas → demand."""
-    sos = await db.sales_orders.find(
-        {"has_backorder": True, "entity_id": owner_entity_id,
-         "status": {"$in": ACTIVE_BACKORDER_STATUSES},
-         "backorders.product_id": product_id},
-        {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "customer_city": 1,
-         "backorders": 1, "created_at": 1},
-    ).sort("created_at", 1).to_list(None)
-    out: List[Dict[str, Any]] = []
-    for so in sos:
-        for bo in so.get("backorders", []):
-            if bo.get("product_id") != product_id:
-                continue
-            qty = float(bo.get("backorder_qty", 0) or 0)
-            if qty <= 0.01 or bo.get("status") == "fulfilled":
-                continue
-            out.append({
-                "order_id": so.get("id", ""), "order_number": so.get("number", ""),
-                "customer_name": so.get("customer_name", ""),
-                "customer_city": bo.get("customer_city") or so.get("customer_city", ""),
-                "qty": round(qty, 2),
-                "created_at": bo.get("created_at") or so.get("created_at", ""),
-            })
-    return out
-
-
 def _doc_masuk(i: Dict[str, Any]) -> str:
     return i.get("po_id") or i.get("interco_id") or i.get("doc_id") or ""
 
@@ -740,67 +564,6 @@ def _match_supply(need: float, incoming: List[Dict[str, Any]]) -> Dict[str, Any]
             "incoming_total": total_incoming,
             "covered_qty": round(min(need, total_incoming), 2),
             "uncovered_qty": round(max(0.0, need - total_incoming), 2)}
-
-
-async def atp_detail(scope: Dict[str, Any], product_id: str,
-                     owner_entity_id: Optional[str] = None,
-                     horizon_days: Optional[int] = None) -> Dict[str, Any]:
-    """Detail ATP future-aware untuk satu produk: available + incoming(horizon) −
-    pending demand. Menyediakan breakdown supply (PO+ETA) & demand (Pending SO)."""
-    q = dict(scope or {})
-    q["product_id"] = product_id
-    balances = await db.inventory_balances.find(q, {"_id": 0}).to_list(None)
-    # FIX-2 (B3a SSOT-4/STK-4) — Tersedia menurut SATU definisi (`stock_figures`, cadangan makloon dikurangi).
-    from services import stock_figures as _sf
-    _idx = _sf.segment_index(await _sf.segments([product_id]))
-    balances = [b for b in (_sf.adjust_balance_row(b, _idx) for b in balances) if b.get("counted")]
-    available = round(sum(float(b.get("available_qty", 0) or 0) for b in balances), 2)
-    reserved = round(sum(float(b.get("reserved_qty", 0) or 0) for b in balances), 2)
-    makloon_reserved = round(sum(float(b.get("makloon_reserved_qty", 0) or 0) for b in balances), 2)
-    pilih_roll = round(sum(float(b.get("pilih_roll_qty", 0) or 0) for b in balances), 2)   # PP-17 — di luar Tersedia, disebut terpisah
-    owner = owner_entity_id
-    if not owner:
-        ent = q.get("owner_entity_id")
-        owner = ent if isinstance(ent, str) else (balances[0].get("owner_entity_id") if balances else "")
-    products = {p["id"]: p for p in await db.products.find({"id": product_id}, {"_id": 0}).to_list(2)}
-    p = products.get(product_id, {})
-
-    # E9.2 — ATP ikut menghitung pasokan dari PT sebelah (pembelian internal), bukan
-    # hanya PO supplier. Tanpa ini barang yang sudah dijanjikan PT lain tampak tidak ada.
-    incoming = await _incoming_supply(product_id, owner) if owner else []
-    pending = await _pending_demand_lines(product_id, owner) if owner else []
-    # ATP ikut roll yang sudah menuju gudang (in_transit_inbound) — definisi `atp_policy` (dulu terlewat di sini).
-    inbound = round(sum(float(b.get("in_transit_inbound_qty") or 0) for b in balances
-                        if not owner or b.get("owner_entity_id") == owner), 2)
-
-    from services import atp_policy as _atp_pol
-    if not horizon_days:
-        horizon_days = await _atp_pol.horizon_days()   # FIX-2 keputusan #4 — setelan, bawaan 14
-    horizon = (hari_ini() + timedelta(days=max(1, int(horizon_days or DEFAULT_ATP_HORIZON_DAYS)))).isoformat()   # G2-D — hari WIB
-    for i in incoming:
-        eta_dt = _parse_dt(i["eta"])
-        i["within_horizon"] = (tanggal_buku(eta_dt) <= horizon) if eta_dt else True   # KN-D11 — ETA kosong = dalam horizon
-        i["in_atp"] = not i.get("tentative")                             # FIX-2 (STK-4) — draf antar-PT tidak dihitung
-    incoming_in_horizon = round(sum(i["qty"] for i in incoming if i.get("within_horizon") and i["in_atp"]) + inbound, 2)
-    incoming_total = round(sum(i["qty"] for i in incoming if i["in_atp"]) + inbound, 2)
-    pending_total = round(sum(pp["qty"] for pp in pending), 2)
-
-    from services.atp_policy import compute_atp   # KN-D11 — rumus tunggal
-    disisihkan = sum(float(b.get("janji_qty") or 0) for b in balances   # G5-B — barangnya sudah ada untuk pesanan yang menunggu
-                     if not owner or b.get("owner_entity_id") == owner)
-    pending_total = round(max(pending_total - disisihkan, 0.0), 2)
-    atp_now = compute_atp(available, 0.0, pending_total)
-    atp_horizon = compute_atp(available, incoming_in_horizon, pending_total)
-    return {
-        "product_id": product_id, "sku": p.get("sku", ""), "product_name": p.get("name", ""),
-        "base_unit": p.get("base_unit", "meter"), "owner_entity_id": owner,
-        "available": available, "reserved": reserved, "makloon_reserved": makloon_reserved, "pilih_roll": pilih_roll,
-        "in_transit_inbound": inbound,
-        "incoming": incoming, "incoming_in_horizon": incoming_in_horizon,
-        "incoming_total": incoming_total,
-        "pending_demand": pending, "pending_total": pending_total, "janji_qty": round(disisihkan, 2),
-        "atp_now": atp_now, "atp_horizon": atp_horizon, "horizon_days": horizon_days,
-    }
 
 
 async def pending_so_board(scope: Dict[str, Any]) -> List[Dict[str, Any]]:

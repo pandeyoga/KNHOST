@@ -280,8 +280,8 @@ SCREENS = [
     ("repair-orders", "features/wms/repair/RepairOrdersView.jsx"),
     ("qc-inspection", "features/wms/QCInspection.jsx"),            # QcHubView initial="queue" → lazy QCInspection
     ("inspections", "features/inspections/InspectionsView.jsx"),   # QcHubView initial="docs" → lazy InspectionsView
-    ("inventory-board", "features/inventory/InventoryStatusBoard.jsx"),
-    ("stock-buckets", "features/inventory/StockBucketsView.jsx"),
+    ("inventory-board", "features/stok/LayarStok.jsx"),
+    ("stock-rolls", "features/stok/LayarRoll.jsx"),
     ("inventory-lots", "features/inventory/lots/LotsView.jsx"),
     ("wms-locations", "features/wms/LocationPutawayView.jsx"),
     ("md-warehouses", "features/wms/warehouses/WarehouseMasterView.jsx"),
@@ -309,7 +309,7 @@ SCREENS = [
     ("hp:MobileTaskActions", "features/mobile/MobileTaskActions.jsx"),
     ("sales:SalesPortal(katalog)", "features/sales/SalesPortal.jsx"),
     ("sales:MobileCatalog", "features/sales/mobile/MobileCatalog.jsx"),
-    ("sales:MobileStockAtp", "features/sales/mobile/MobileStockAtp.jsx"),
+    ("sales:StokHp", "features/stok/StokHp.jsx"),
     ("comp:ProductSelect", "components/ProductSelect.jsx"),
 ]
 

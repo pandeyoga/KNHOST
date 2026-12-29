@@ -16,31 +16,15 @@ BUCKETS = ("available", "reserved", "qc_hold", "wip", "in_transit")
 BUCKET_LABEL = {"available": "Tersedia", "reserved": "Dipesan/dialokasikan", "qc_hold": "QC / ditahan (tidak tersedia)",
                 "wip": "Sedang diproses", "in_transit": "Dalam perjalanan"}
 DEFINITIONS = {
-    "available": "Roll status available, dikurangi panjang yang dipesan (length_reserved) dan roll yang diklaim perpindahan.",
-    "reserved": "Status reserved/committed/picked/packed + panjang dipesan pada roll available.",
-    "qc_hold": "Status hold/quarantine/blocked/damaged atau inspeksi menahan roll — tidak pernah dihitung tersedia.",
+    "available": "Yang bisa dipesan sekarang: sama dengan Tersedia di layar Stok (`keadaan_roll`).",
+    "reserved": "Dipesan, Keep, atau disisihkan untuk satu toko, termasuk panjang yang dipesan pada roll yang belum dipotong.",
+    "qc_hold": "Ditahan, diperiksa, BS, barang retur, atau masih di draf perbaikan: belum bisa dipakai.",
     "wip": "Status wip (sedang diproses di gudang).",
     "in_transit": "Status in_transit_* dengan warehouse_id gudang ini — tidak berada di bin.",
     "source": "inventory_rolls (saldo roll SSOT), dihitung saat permintaan.",
 }
 ORDER_HELD = {"reserved", "committed", "picked", "packed"}
 QC_HELD = set(pr.QC_STATUSES)
-
-
-def _bucket(r: Dict[str, Any]) -> List[tuple]:
-    st, qty = r.get("status") or "", float(r.get("length_remaining") or 0)
-    if st in TRANSIT_STATUS_TO_BUCKET:
-        return [("in_transit", qty)]
-    if pr.is_held(r) or st in QC_HELD:
-        return [("qc_hold", qty)]
-    if st in ORDER_HELD:
-        return [("reserved", qty)]
-    if st == "wip":
-        return [("wip", qty)]
-    if (r.get("active_movement") or {}).get("id"):
-        return [("qc_hold", qty)]
-    res = min(qty, float(r.get("length_reserved") or 0))
-    return [("available", qty - res)] + ([("reserved", res)] if res > 0 else [])
 
 
 def _new_node(kind: str, nid: str, name: str) -> Dict[str, Any]:
@@ -105,6 +89,28 @@ def _group_parts(g: Dict[str, Any]) -> List[tuple]:
     return [("available", q - float(g["r"] or 0))]
 
 
+async def _bukan_tersedia(warehouse_id: str, owners: Optional[List[str]]) -> List[tuple]:
+    """STOK-1 (W11) — agregat di atas hanya melihat statusnya. Roll berstatus tersedia yang keadaannya lain (disisihkan, dipegang pesanan yang
+    menunggu, BS, retur, draf perbaikan) digeser ke kelompoknya menurut `keadaan_roll`: [(PT, rak, satuan, [(kelompok, selisih)])]."""
+    from services import hak_roll, keadaan_roll as kr
+    q = {"warehouse_id": warehouse_id, **({"owner_entity_id": {"$in": owners}} if owners is not None else {})}
+    hak = await hak_roll.hitung(await db.inventory_rolls.distinct("product_id", {**q, "status": "available", "length_remaining": {"$gt": 0}}))
+    isi, _ = await kr.baca(None, hak=hak, status=("available",), saring=q)
+    out = []
+    for r, k in isi:
+        total, sisa = sum(b.qty for b in k.bagian), float(r["length_remaining"] or 0)
+        bebas = sisa - min(sisa, float(r.get("length_reserved") or 0))      # yang dihitung `_group_parts` sebagai Tersedia
+        if pr.is_held(r) or (r.get("active_movement") or {}).get("id") or bebas <= 0 or total <= 0:
+            continue
+        kini = {"available": 0.0, "reserved": 0.0, "qc_hold": 0.0}
+        for b in k.bagian:
+            kini["available" if b.kartu == kr.TERSEDIA else "qc_hold" if b.kartu == kr.BELUM_BISA else "reserved"] += b.qty / total * sisa
+        geser = [("available", kini["available"] - bebas), ("reserved", kini["reserved"] - (sisa - bebas)), ("qc_hold", kini["qc_hold"])]
+        if abs(geser[0][1]) > kr.EPS:
+            out.append((r.get("owner_entity_id") or "", r.get("bin_id") or "", r.get("unit") or "?", geser))
+    return out
+
+
 async def warehouse_tree(wh: Dict[str, Any], owners: Optional[List[str]] = None, site_name: str = "") -> Dict[str, Any]:
     root = _new_node("warehouse", wh["id"], wh.get("name", ""))
     index: Dict[str, List[Dict[str, Any]]] = {}
@@ -149,6 +155,9 @@ async def warehouse_tree(wh: Dict[str, Any], owners: Optional[List[str]] = None,
         owner = g["_id"]["o"]
         ow = by_owner.setdefault(owner, {"owner_entity_id": owner, "rolls": 0, "by_unit": {}})
         _add(ow, unit, parts, n_rolls)
+    for owner, b, unit, geser in await _bukan_tersedia(wh["id"], owners):
+        for n in [*(index.get(b) or [root, orphan] if b else [root, unassigned]), by_owner[owner]]:
+            _add(n, unit, geser, 0)
     root["children"] += [n for n in (unassigned, orphan, transit) if n["rolls"]]
     root["by_owner"] = sorted(by_owner.values(), key=lambda o: o["owner_entity_id"])   # FIX-7 — urutan tetap
     return root

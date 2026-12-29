@@ -65,11 +65,6 @@ EXEMPT: dict[str, str] = {
     # baru masuk stok lewat kiriman retur / pindai perjalanan, yang gudangnya wajib melayani PT returnya.
     "sales_returns_qc2.py::precheck_create":
         "mencatat tempat pemeriksaan awal — barang masuk lewat kiriman/pindai yang berpagar",
-    # G3-A — menahan / memproses stok yang SUDAH ada di gudang itu; gudangnya diadu dengan tempat kerja petugas.
-    "stock_buckets.py::create_hold":
-        "mengubah keadaan stok yang sudah di gudang itu — tidak menaruh/menggeser stok",
-    "stock_buckets.py::start_wip":
-        "mengubah keadaan stok yang sudah di gudang itu — tidak menaruh/menggeser stok",
     # G4-A — mengirim barang KELUAR. Pagar "gudang melayani PT pemiliknya" menjaga barang yang masuk; di sini ia akan mengurung stok
     # di gudang yang baru dikhususkan untuk PT lain, dan menolak satu truk yang memuat barang dari gudang PT lain. Ketiganya tetap
     # diadu dengan tempat kerja petugas (`lingkup_gudang.wajib_di_gudang`); diuji di `test_GB_G4-A_p2_gudang.py`.

@@ -1530,7 +1530,10 @@ for _role, _mods in ADP_DEFAULT_PAIRS.items():
 # ═══════════════════════════════════════════════════════════════════════════
 KODE_TANPA_PEMASOK = ("sales",)
 KODE_DEFAULT_PAIRS = {r: {"field_visibility": ("supplier",)} for r in DEFAULT_PERMISSIONS if r not in KODE_TANPA_PEMASOK}
-for _role, _mods in KODE_DEFAULT_PAIRS.items():
+# STOK-1 (W10, 29 Des 2026) — `field_visibility.rak`: melihat rak dan gudang tempat roll. Penerima bawaannya sama: semua peran kecuali sales, yang
+# melihat kotanya saja (`services/keadaan_roll.UNTUK_SALES`). Peran tersimpan: `services/kode_produk_service.migrasi_izin_rak`.
+STOK1_DEFAULT_PAIRS = {r: {"field_visibility": ("rak",)} for r in KODE_DEFAULT_PAIRS}
+for _role, _mods in (*KODE_DEFAULT_PAIRS.items(), *STOK1_DEFAULT_PAIRS.items()):
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

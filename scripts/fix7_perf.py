@@ -143,10 +143,10 @@ def endpoints(t):
         ("sales", "dashboard", "/dashboard", {}),
         ("gudang", "dashboard", "/dashboard", {}),
         # 3 — mutasi petugas berpagar lokasi
-        ("admin", "movements_p1", "/inventory/movements", {"page": 1, "page_size": 100}),
-        ("gudang", "movements_p1", "/inventory/movements", {"page": 1, "page_size": 100}),
-        ("gudang", "movements_p1_wh", "/inventory/movements", {"page": 1, "page_size": 100, "warehouse_id": t["g_wh"]}),
-        ("gudang", "movements_p5", "/inventory/movements", {"page": 5, "page_size": 100}),
+        ("admin", "movements_p1", "/inventory/movement-report/rows", {"limit": 100}),
+        ("gudang", "movements_p1", "/inventory/movement-report/rows", {"limit": 100}),
+        ("gudang", "movements_p1_wh", "/inventory/movement-report/rows", {"limit": 100, "warehouse_id": t["g_wh"]}),
+        ("gudang", "movements_p5", "/inventory/movement-report/rows", {"skip": 400, "limit": 100}),
     ]
 
 

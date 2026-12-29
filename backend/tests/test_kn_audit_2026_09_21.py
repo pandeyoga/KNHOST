@@ -137,8 +137,6 @@ def test_rfid_green_lists_identical():
 def test_shared_status_constants():
     import sys
     sys.path.insert(0, "/app/backend")
-    from services import roll_service, gl_service, costing_service, fulfillment_service, stock_bucket_service
+    from services import roll_service, gl_service, costing_service
     assert gl_service.PHYSICAL_ROLL_STATUSES is roll_service.PHYSICAL_ROLL_STATUSES
     assert costing_service.LIVE_ROLL_STATUSES == set(roll_service.PHYSICAL_ROLL_STATUSES)
-    assert fulfillment_service.OPEN_PO_STATUSES is roll_service.OPEN_PO_STATUSES
-    assert stock_bucket_service.OPEN_PO_STATUSES is roll_service.OPEN_PO_STATUSES

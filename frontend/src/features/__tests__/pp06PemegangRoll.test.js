@@ -16,7 +16,6 @@ jest.mock("../../utils/penjagaIsian", () => ({ ...jest.requireActual("../../util
 import SelesaikanWO, { isianSelesai } from "../production/SelesaikanWO";
 import RollHoldControl from "../wms/inventory/RollHoldControl";
 import PutuskanTahanan from "../mobile/gudang/PutuskanTahanan";
-import StockBucketsView from "../inventory/StockBucketsView";
 import InspectionLinesTable from "../inspections/InspectionLinesTable";
 import { notifySuccess } from "../../utils/feedback";
 
@@ -108,7 +107,7 @@ test("HP: hanya roll yang ditandai yang dilepas", async () => {
 });
 
 test("cara lama tidak punya tombol lagi", () => {
-  expect(baca("inventory/StockBucketsView.jsx")).not.toMatch(/axios\.post|stock\/hold`|wip\/start/);
+  expect(baca("stok/LayarStok.jsx") + baca("stok/JendelaStok.jsx") + baca("stok/LayarRoll.jsx")).not.toMatch(/stock\/hold`|wip\/start/);   // STOK-1: menahan tetap dari tabel roll
   expect(baca("inventory/lots/LotActionModals.jsx") + baca("inventory/lots/lotApi.js") + baca("inventory/lots/LotDetailPanel.jsx")).not.toMatch(/ReworkLotModal|onRework|\/rework/);
 });
 
@@ -122,19 +121,6 @@ test("dialog Tahan digambar di luar tabelnya, jadi kepala tabel tidak menutupiny
   mockTanya.mockResolvedValueOnce(true);
   await klik("roll-hold-dialog-cancel");
   expect([mockTanya.mock.calls.length, q("roll-hold-dialog")]).toEqual([1, null]);
-});
-
-test("Ditahan: judulnya dijumlah dari daftarnya, termasuk yang ditahan dari kartu roll", async () => {
-  const wh = { warehouse_id: "w1", warehouse_name: "Rancamalang", owner_entity_id: "ksc", hold_qty: 30, blocked_qty: 50 };
-  const isiAlamat = { "/api/stock/buckets": [{ product_id: "p1", product_name: "Kain A", sku: "A", base_unit: "yard", totals: { available_qty: 10, hold_qty: 30, blocked_qty: 50 }, warehouses: [wh] }],
-    "/api/stock/holds": [{ ref_id: "r1", product_name: "Kain A", sku: "A", unit: "yard", quantity: 50, roll_nos: ["RL-1"], reason: "gudang: Basah" }, { ref_id: "r2", product_name: "Kain A", sku: "A", unit: "yard", quantity: 30, roll_nos: ["RL-2"], reason: "sedang diajukan untuk dihapus (KSC/HBS-0001)" }] };
-  mockGet.mockImplementation((u) => Promise.resolve({ data: isiAlamat[u] || [] }));
-  await mount(<StockBucketsView />);
-  await tick();
-  expect(q("sb-kpi-hold").textContent).toContain("80 yard");
-  expect(q("sb-product-p1").textContent).toContain("80");
-  await klik("sb-kpi-hold");
-  expect(q("sb-hold").textContent).toMatch(/RL-1.*Basah.*RL-2.*KSC\/HBS-0001/s);
 });
 
 test("SPK menyebut siapa yang melepas roll gagalnya, dan alasannya", async () => {

@@ -381,11 +381,9 @@ def test_kn_c03_c05_shared_constants():
     import sys
     sys.path.insert(0, "/app/backend")
     from services import (rfid_service, rfid_ingest_service, roll_service, gl_service,
-                          costing_service, fulfillment_service, stock_bucket_service)
+                          costing_service)
     assert rfid_service.GREEN_OUT is rfid_ingest_service.GREEN_OUT_STATUSES
     assert gl_service.PHYSICAL_ROLL_STATUSES is roll_service.PHYSICAL_ROLL_STATUSES
-    assert fulfillment_service.OPEN_PO_STATUSES is roll_service.OPEN_PO_STATUSES
-    assert stock_bucket_service.OPEN_PO_STATUSES is roll_service.OPEN_PO_STATUSES
 
 
 # ── Regresi jalur sah ──────────────────────────────────────────────────────────

@@ -77,6 +77,16 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/wms/tasks/{task_id}/scan",),
     "Barang sekarang dipindahkan lewat Pindah Gudang.": (
         "POST /api/sales-returns/{return_id}/relocate",),
+    "Roll yang disisihkan sekarang dilihat di Stok Barang, bagian Roll.": (
+        "GET /api/pegging/rolls",),
+    "Barang masuk dan keluar sekarang dilihat di Operasi Gudang, bagian Mutasi.": (
+        "GET /api/inventory/movements",),
+    "Stok sekarang dilihat di satu layar: Stok Barang, bagian Stok. Tekan barangnya untuk melihat rollnya dan asal angka siap dijanjikan.": (   # STOK-1, W10
+        "GET /api/stock/buckets", "GET /api/stock/atp", "GET /api/sales/stock-summary", "GET /api/products/{product_id}/stock-breakdown",),
+    "Roll yang ditahan atau sedang dikerjakan sekarang dilihat di Stok Barang, bagian Roll, dengan keadaan Belum bisa dipakai.": (
+        "GET /api/stock/holds", "GET /api/stock/wip",),
+    "Pesanan yang menunggu barang sekarang dilihat di Keep & Pending. Jumlahnya tertulis di Stok Barang, kolom Siap dijanjikan.": (
+        "GET /api/stock/pending-so",),
     "Barang sekarang ditahan dan dilepas per roll, dari kartu rollnya atau SPK Inspeksi.": (   # PP-06, A04
         "POST /api/stock/hold", "POST /api/stock/hold/{hold_id}/release",),
     "Kain yang dikerjakan sekarang lewat dokumen Perbaikan atau perintah kerja produksi.": (

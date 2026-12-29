@@ -169,12 +169,15 @@ def _key_of(n: Dict[str, Any]) -> Optional[Tuple[str, str]]:
 
 async def attach_doc_refs(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Tambahkan `doc` (dan perbaiki `link` lama) pada notifikasi yang ditangani. In-place, lalu balik list."""
+    from services.turn_notification_service import LAYAR_GUDANG, urai_ref
     keys: Dict[str, set] = {"cn": set(), "design": set(), "claim": set(), "file": set(), "pkk": set(), "opk": set(),
                             "opg": set(), "pd": set()}
     for n in rows:
         if isinstance(n, dict):
             if n.get("link") in LEGACY_LINK:
                 n["link"] = LEGACY_LINK[n["link"]]
+            if n.get("link") == "operations" and (giliran := urai_ref(n.get("ref"))):   # giliran gudang yang tersimpan sebelum tautannya dibetulkan
+                n["link"] = LAYAR_GUDANG.get(giliran[0], n["link"])
             k = _key_of(n)
             if k:
                 keys[k[0]].add(k[1])

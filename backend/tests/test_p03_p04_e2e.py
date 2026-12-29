@@ -129,16 +129,11 @@ class TestGradeRules:
 # -----------------------------
 class TestStockSummary:
     def test_sales_can_view(self, sls):
-        r = requests.get(f"{BASE}/api/sales/stock-summary", headers=sls,
-                         params={"product_id": "prod_2d47ddad573a"}, timeout=30)
+        r = requests.get(f"{BASE}/api/stock/figures/prod_2d47ddad573a", headers=sls, timeout=30)   # STOK-1 — ringkasan sales memakai jendela yang sama
         assert r.status_code == 200
         d = r.json()
-        rows = d["rows"]
-        assert any(x["class"] == "regular" for x in rows)
-        # No lot/owner details leaked
-        for row in rows:
-            assert "lot" not in row
-            assert "owner" not in row
+        assert set(d["kartu"]) >= {"tersedia", "dipesan", "akan_datang"} and "qty" in d["siap"]
+        assert "lot" not in r.text and not d.get("nilai")
 
 
 # -----------------------------

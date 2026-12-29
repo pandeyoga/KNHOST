@@ -114,7 +114,7 @@ test("tab yang sedang aktif ditekan lagi → kembali ke halaman utamanya; tab la
   const g = { role: "warehouse", permissions: { wms: ["view"] } };
   await mount(<MobileShell user={g} onOpenFull={buka} tabs={susunTab(g, { inbound: { render: () => <p data-testid="masuk" /> } })} />);
   await klik("mobile-tab-btn-stok");
-  expect(buka).toHaveBeenCalledWith("wms-operations", "operations", { tab: "stok" });
+  expect(buka).toHaveBeenCalledWith("stock-atp", "inventory-board", undefined);   // STOK-1 — layar Stok
   expect(q("masuk")).not.toBeNull();
 });
 

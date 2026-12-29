@@ -46,7 +46,6 @@ PANEL = {
     "features/finance/cases/FinanceCasesView.jsx": "features/finance/cases/CaseDetailPanel.jsx",
     "features/finance/interco/IntercoView.jsx": "features/finance/interco/IntercoDetailPanel.jsx",
     "features/approvals/ApprovalDecisionModal.jsx": "features/approvals/ApprovalDecisionModal.jsx",
-    "features/wms/InventoryStockView.jsx": "features/wms/inventory/StockCardPanel.jsx",
     "features/wms/inventory/MovementReport.jsx": "features/wms/inventory/StockCardPanel.jsx",
     "features/purchasing/VendorBillsView.jsx": "features/purchasing/VendorBillDetailPanel.jsx",
     "features/purchasing/contrabon/ContraBonsView.jsx": "features/purchasing/contrabon/ContraBonDetailPanel.jsx",

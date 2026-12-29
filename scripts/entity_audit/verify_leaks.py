@@ -55,8 +55,7 @@ print("=" * 78)
 print("  VERIFIKASI PRESISI — KEBOCORAN LINTAS ENTITAS")
 print("=" * 78)
 
-report("1. Buku besar stok (movements)", "/api/inventory/movements", "owner_entity_id",
-       extra=("product_name", "qty", "movement_type", "reference"))
+report("1. Roll", "/api/inventory/rolls", "owner_entity_id", extra=("product_name", "status"))   # STOK-1: mutasi mentah ditutup
 report("2. Papan status stok", "/api/inventory/status-board", "owner_entity_id", extra=("sku",))
 report("3. Notifikasi", "/api/notifications", "entity_id", extra=("title", "type"))
 report("4. Rencana pembayaran", "/api/payment-plans", "entity_id", extra=("plan_number", "customer_name"))
@@ -65,7 +64,6 @@ report("6. Nota denda", "/api/penalties", "entity_id", extra=("penalty_number",)
 report("7. Target sales", "/api/incentive/targets", "entity_id", extra=("sales_name", "period"))   # KM-T5
 report("8. Insentif sales", "/api/sales-incentives", "entity_id", extra=("sales_name", "amount"))
 report("9. Faktur pajak keluaran", "/api/tax-invoices", "entity_id", extra=("fkt_number", "customer_name"))
-report("10. Pegging roll", "/api/pegging/rolls", "owner_entity_id", extra=("roll_number",))
 
 print("\n── 11. Jejak audit (audit-logs) ──")
 for label, tok in [("sales PT-A", TA), ("sales PT-B", TB), ("gudang PT-A", TWH)]:

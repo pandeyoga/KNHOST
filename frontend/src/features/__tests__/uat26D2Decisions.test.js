@@ -7,7 +7,6 @@ import StockAnalyticsView, { fmtCoverage, fmtMa } from "../inventory/StockAnalyt
 import KeadaanPesanan from "../sales/dashboard/KeadaanPesanan";
 import InspectionDetailPanel from "../inspections/InspectionDetailPanel";
 import ReturnTimelinePanel from "../sales/ReturnTimelinePanel";
-import InventorySummaryCards from "../wms/inventory/InventorySummaryCards";
 
 jest.mock("../../services/apiClient", () => {
   const fn = { get: jest.fn(), post: jest.fn() };
@@ -109,16 +108,6 @@ test("K-05 Analitik Stok: 5 kelas, dasar metode, MA/persentil/tren per satuan, c
   await act(async () => { q(host, "sa-kpi-dead").click(); });
   expect(q(host, "sa-row-p3")).not.toBeNull();
   expect(q(host, "sa-row-p1")).toBeNull();
-  await act(async () => { root.unmount(); });
-});
-
-// ── K-04 ──────────────────────────────────────────────────────────────────────
-test("K-04 kartu Stok Rendah menyebut cakupan definisi tunggal", async () => {
-  const { host, root } = await mount(<InventorySummaryCards onHandByUnit={{ yard: 10 }} availByUnit={{ yard: 5 }}
-    reservedByUnit={{}} lowCount={7} lowHint="produk · tersedia < 100 · seluruh badan usaha" availHint="Tersedia = papan stok" />);
-  expect(q(host, "summary-card-stok-rendah").textContent).toMatch(/7/);
-  expect(q(host, "summary-card-hint").textContent).toMatch(/tersedia < 100/);
-  expect(q(host, "summary-card-tersedia").querySelector("[title]").getAttribute("title")).toBe("Tersedia = papan stok");
   await act(async () => { root.unmount(); });
 });
 

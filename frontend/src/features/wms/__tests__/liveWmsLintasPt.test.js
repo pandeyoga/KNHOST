@@ -12,7 +12,9 @@ import TransferManagement from "../TransferManagement";
 import PutawayOrdersPanel from "../PutawayOrdersPanel";
 import OutboundView from "../OutboundView";
 import LoadingCheckPanel from "../LoadingCheckPanel";
-import StokBertab from "../__bantuUji__/stokBertab";
+import MutasiStok from "../MutasiStok";
+import LayarRoll from "../../stok/LayarRoll";
+import LayarStok from "../../stok/LayarStok";
 import CycleCount from "../../inventory/CycleCount";
 import MobileWarehouseApp from "../../mobile/MobileWarehouseApp";
 import InitialRegistration from "../../inventory/registration/InitialRegistration";
@@ -175,24 +177,25 @@ describe("B2 — sinyal exact PT lain tetap memuat ulang layar gudang (tab di en
     await harusMuatUlang("/api/registration/sessions/cc_1", ["handheld", "cycle-count"], ["cc_1"]);
   });
 
-  test("Stok: saldo (tab Stok), roll (tab Roll), mutasi (tab Mutasi)", async () => {
+  test("Stok, Roll, dan Mutasi (STOK-1: tiga layar)", async () => {
     pasangRute({
-      "/api/inventory/balances": () => ok([]),
-      "/api/pegging/rolls": () => ok([]),
-      "/api/inventory/low-stock-summary": () => ok({ count: 0, threshold: 100 }),
+      "/api/inventory/status-board": (o) => ok(o?.params?.ringkas ? { tab: {} } : { items: [], total: 0, page: 1, page_size: 25, has_more: false }),
       "/api/inventory/rolls": () => ok({ items: [], total: 0, page: 1, page_size: 100, has_more: false }),
-      // ADAPTASI P2 — tab Mutasi = Laporan Mutasi (ringkasan + rincian berhalaman)
+      "/api/inventory/roll-filter-options": () => ok({}),
+      // ADAPTASI P2 — Mutasi = Laporan Mutasi (ringkasan + rincian berhalaman)
       "/api/inventory/movement-report/summary": () => ok({ periode: {}, per: "produk", rows: [], peringatan: [] }),
       "/api/inventory/movement-report/rows": () => ok({ total: 0, skip: 0, limit: 50, rows: [] }),
     });
-    const host = await mount(<StokBertab warehouses={[]} products={[]} entities={[]} customers={[]}
-      selectedEntity="all" user={{ permissions: {} }} />);
-    await harusMuatUlang("/api/inventory/balances", ["inventory"]);
-    await klik(q(host, "inventory-tab-rolls"));
+    await mount(<LayarRoll warehouses={[]} selectedEntity="all" user={{ permissions: {} }} />);
     await harusMuatUlang("/api/inventory/rolls", ["inventory"]);
-    await klik(q(host, "inventory-tab-ledger"));
+    await mount(<MutasiStok warehouses={[]} user={{ permissions: {} }} />);
     await harusMuatUlang("/api/inventory/movement-report/rows", ["inventory"]);
     expect(panggilan("/api/inventory/movement-report/summary")).toHaveLength(2);   // ringkasan ikut dimuat ulang
+    await mount(<LayarStok currentUser={{ permissions: {} }} />);
+    const semula = panggilan("/api/inventory/status-board").length;
+    await kirim(["inventory"]);
+    await maju(600);
+    expect(panggilan("/api/inventory/status-board").length).toBeGreaterThan(semula);
   });
 
   test("HP gudang: tugas keluar & roll belum bertag", async () => {
@@ -203,76 +206,6 @@ describe("B2 — sinyal exact PT lain tetap memuat ulang layar gudang (tab di en
     await klik(q(host, "mw-pindai-tabs-untagged"));
     expect(panggilan("/api/rfid/untagged-rolls")).toHaveLength(1);
     await harusMuatUlang("/api/rfid/untagged-rolls", ["inventory"]);
-  });
-});
-
-describe("B3 — layar stok: hanya tab yang tampil, pemuat berat dijarakkan", () => {
-  const rute = () => pasangRute({
-    "/api/inventory/balances": () => ok([]),
-    "/api/pegging/rolls": () => ok([]),
-    "/api/inventory/low-stock-summary": () => ok({ count: 0, threshold: 100 }),
-    "/api/inventory/rolls": () => ok({ items: [], total: 0, page: 1, page_size: 100, has_more: false }),
-    "/api/inventory/movement-report/summary": () => ok({ periode: {}, per: "produk", rows: [], peringatan: [] }),
-    "/api/inventory/movement-report/rows": () => ok({ total: 0, skip: 0, limit: 50, rows: [] }),
-  });
-  const pasang = () => mount(<StokBertab warehouses={[]} products={[]} entities={[]} customers={[]}
-    selectedEntity="all" user={{ permissions: {} }} />);
-
-  test("tab Roll tampil → saldo tidak dimuat (roll & pegging saja); saldo basi dimuat diam sekali saat tab Stok dibuka", async () => {
-    rute();
-    const host = await pasang();
-    expect(panggilan("/api/inventory/balances")).toHaveLength(1);
-    expect(panggilan("/api/pegging/rolls")).toHaveLength(1);
-    await klik(q(host, "inventory-tab-rolls"));
-    expect(panggilan("/api/inventory/rolls")).toHaveLength(1);
-
-    await kirim(["inventory"]);
-    await maju(600);
-    expect(panggilan("/api/inventory/rolls")).toHaveLength(2);
-    expect(panggilan("/api/pegging/rolls")).toHaveLength(2);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(1);
-    expect(panggilan("/api/inventory/low-stock-summary")).toHaveLength(1);
-
-    await klik(q(host, "inventory-tab-balances"));
-    expect(panggilan("/api/inventory/balances")).toHaveLength(2);
-    expect(panggilan("/api/inventory/low-stock-summary")).toHaveLength(2);
-    expect(adaPemuat(host)).toBeNull();
-    await klik(q(host, "inventory-tab-rolls"));
-    await klik(q(host, "inventory-tab-balances"));
-    expect(panggilan("/api/inventory/balances")).toHaveLength(2);   // tidak basi lagi: tidak dimuat ulang
-  });
-
-  test("tab Mutasi tampil → sinyal hanya memuat mutasi; saldo & pegging basi", async () => {
-    rute();
-    const host = await pasang();
-    await klik(q(host, "inventory-tab-ledger"));
-    expect(panggilan("/api/inventory/movement-report/rows")).toHaveLength(1);
-    await kirim(["inventory"]);
-    await maju(600);
-    expect(panggilan("/api/inventory/movement-report/rows")).toHaveLength(2);
-    expect(panggilan("/api/inventory/movement-report/summary")).toHaveLength(2);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(1);
-    expect(panggilan("/api/pegging/rolls")).toHaveLength(1);
-    await klik(q(host, "inventory-tab-rolls"));
-    expect(panggilan("/api/pegging/rolls")).toHaveLength(2);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(1);
-  });
-
-  test("dua sinyal berjarak 1 dtk → satu muat ulang saldo segera + satu di 5 dtk (tidak dibuang)", async () => {
-    rute();
-    await pasang();
-    expect(panggilan("/api/inventory/balances")).toHaveLength(1);
-    await kirim(["inventory"]);
-    await maju(600);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(2);   // segera (jeda gabung 600 ms)
-    await maju(400);
-    await kirim(["sales-orders"]);                                  // 1 dtk sesudah sinyal pertama
-    await maju(4599);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(2);
-    await maju(1);                                                  // 5 dtk sesudah muat ulang pertama
-    expect(panggilan("/api/inventory/balances")).toHaveLength(3);
-    await maju(10000);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(3);
   });
 });
 

@@ -1,9 +1,9 @@
 """FIX-2 — API "dua angka" stok (LOKAL + GLOBAL) + rincian saat diminta + site POS tersimpan di server.
 
 * GET `/api/stock/figures?product_ids=a,b[&site_id=]` → {scope, definitions, items: {pid: {unit, local, global}}}
-* GET `/api/stock/figures/{product_id}[?site_id=&city=&customer_id=&gabung=]` → rincian: per site/gedung, per PT, per
-  status, akan datang, ATP, dan `sales` = tiga angka Tersedia · Dipesan · Akan datang bebas per kota (G5-B). `gabung` =
-  barang lain yang di layar sales tampil sebagai satu pilihan (grade/asal disembunyikan); hanya `sales` yang dijumlah.
+* GET `/api/stock/figures/{product_id}[?site_id=&city=&customer_id=&gabung=]` → jendela satu barang (STOK-1): tujuh kartu, asal angka Siap
+  dijanjikan, yang akan datang, Tersedia per gudang, per PT, nilai (pemegang `costing.view`), dan `sales` = tiga angka Tersedia · Dipesan ·
+  Akan datang bebas per kota (G5-B; `sales=0` = tidak dihitung, untuk layar yang tidak menampilkannya). `gabung` = barang lain yang di layar sales tampil sebagai satu pilihan (grade/asal/pemasok disembunyikan).
 * GET/PUT `/api/stock/my-site` → site POS pilihan pengguna (keputusan B3a #3 — dulu hanya `sessionStorage` klien)
 
 Angka dari SATU layanan `services/stock_figures.py`. `site_id` hanya mengubah cakupan TAMPILAN angka LOKAL (bukan
@@ -59,7 +59,7 @@ async def stock_figures(request: Request, product_ids: str = Query("", descripti
 @router.get("/stock/figures/{product_id}")
 async def stock_figures_detail(product_id: str, request: Request, site_id: Optional[str] = Query(None),
                                entity_id: Optional[str] = Query(None), city: Optional[str] = Query(None),
-                               customer_id: Optional[str] = Query(None), gabung: str = Query("")) -> Dict[str, Any]:
+                               customer_id: Optional[str] = Query(None), gabung: str = Query(""), sales: bool = Query(True)) -> Dict[str, Any]:
     actor = await require_permission(request, "product", "view")
     prod = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not prod:
@@ -72,13 +72,17 @@ async def stock_figures_detail(product_id: str, request: Request, site_id: Optio
     scope = await sf.viewer_scope(ctx, site_id=await _site_or_400(site_id or ""), entity_id=entity_id or "",
                                   city=await _city_or_400(city or ""))
     kota = _kota_dipilih(city or "", actor)
-    out = await sf.detail(product_id, scope, visible_entity_ids=list(ctx.allowed_entity_ids or []),
-                          city=kota, customer_id=customer_id or "")
     lain = [x for x in dict.fromkeys(i.strip() for i in gabung.split(",")) if x and x != product_id][:20]
-    if lain:
+    for p in await db.products.find({"id": {"$in": lain}}, {"_id": 0}).to_list(None) if lain else []:
+        line_scope.assert_can_touch(actor, p, what=f"Produk '{p.get('name', p['id'])}'")
+    from dependencies import has_permission
+    from services.field_visibility import hidden_for_user
+    tertutup = await hidden_for_user(actor)
+    out = await sf.detail(product_id, scope, visible_entity_ids=list(ctx.allowed_entity_ids or []), city=kota, customer_id=customer_id or "",
+                          cakupan=sf.cakupan_stok(ctx, entity_id or ""), gabung=lain, nilai=await has_permission(actor, "costing", "view"),
+                          tanpa_rak="rak" in tertutup, tanpa_mutu="grade" in tertutup, sales=sales)
+    if lain and sales:
         from services import stok_sales
-        async for p in db.products.find({"id": {"$in": lain}}, {"_id": 0}):
-            line_scope.assert_can_touch(actor, p, what=f"Produk '{p.get('name', p['id'])}'")
         out["sales"] = stok_sales.gabung([out["sales"], *[
             await stok_sales.satu_barang(x, scope, city=kota, customer_id=customer_id or "") for x in lain]])
     return out

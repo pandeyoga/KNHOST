@@ -277,7 +277,7 @@ export const NAV_STRUCTURE = [
       // 2026-09-29 — "Kedatangan Barang" (SJ + OCR) DIKONSOLIDASI ke hub Operasi Gudang (tab Barang Masuk);
       // dulu menu terpisah yang fungsinya sama dengan tab Barang Masuk. Finance hanya melihat tab itu.
       { id: "wms-operations",     label: "Operasi Gudang", icon: Warehouse, roles: ["admin", "warehouse", "manager", "warehouse_admin", "finance"], hub: "wms-operations" },
-      // G2-F — MD melihat hub ini hanya untuk tab "Stok di Mitra" (tab lain tetap tanpa MD).
+      // MD: Stok (perlu pesan lagi atau tidak) dan Stok di Mitra.
       { id: "stock-atp",          label: "Stok Barang",          icon: Boxes,     roles: ["admin", "warehouse", "manager", "sales", "md"], hub: "stock-atp" },
       // Dikerjakan di pabrik sendiri, bukan di mitra (resep makloon ada di Master Pembelian). Tampil hanya bila `ui.menu_produksi_sendiri` menyala.
       { id: "production",         label: "Produksi Sendiri",  icon: Factory,   roles: ["admin", "manager", "warehouse"] },

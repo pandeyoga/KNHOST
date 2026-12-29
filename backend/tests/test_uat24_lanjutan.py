@@ -74,8 +74,8 @@ def test_unassigned_backorder_counted_once_per_product_entity():
     assert rec == {"total": 55.0, "unassigned": 30.0, "by_wh": {"wh_A": 20.0, "wh_B": 5.0}}
 
 
-def test_bucket_board_atp_equals_atp_detail():
-    """Satu produk ber-saldo di ≥2 gudang + backorder tanpa gudang → total ATP papan = ATP detail (Status Stok)."""
+def test_papan_stok_siap_dijanjikan_sama_dengan_jendelanya():
+    """Satu produk ber-saldo di ≥2 gudang + backorder tanpa gudang → Siap dijanjikan di papan = di jendela barangnya."""
     pipe = [{"$match": {"owner_entity_id": ENT}}, {"$group": {"_id": "$product_id", "wh": {"$addToSet": "$warehouse_id"}}},
             {"$match": {"wh.1": {"$exists": True}}}, {"$limit": 1}]
     hit = list(DB.inventory_balances.aggregate(pipe))
@@ -83,13 +83,11 @@ def test_bucket_board_atp_equals_atp_detail():
         pytest.skip("tidak ada produk ber-saldo di dua gudang")
     pid = hit[0]["_id"]
     _backorder_so(pid, [(7.5, "")])
-    board = requests.get(f"{BASE}/stock/buckets", params={"product_id": pid, "owner_entity_id": ENT}, headers=ADMIN, timeout=60)
+    board = requests.get(f"{BASE}/inventory/status-board", params={"product_id": pid, "owner_entity_id": ENT}, headers=ADMIN, timeout=60)
     assert board.status_code == 200, board.text
     row = next(r for r in board.json() if r["product_id"] == pid)
-    detail = requests.get(f"{BASE}/stock/atp", params={"product_id": pid, "owner_entity_id": ENT}, headers=ADMIN, timeout=60).json()
-    assert round(row["totals"]["atp_qty"], 2) == round(detail["atp_horizon"], 2)
-    # backorder tanpa gudang tidak dikurangkan di baris gudang
-    assert sum(float(w.get("pending_demand_qty") or 0) for w in row.get("warehouses", [])) <= round(row["totals"]["pending_demand_qty"], 2)
+    detail = requests.get(f"{BASE}/stock/figures/{pid}", params={"entity_id": ENT}, headers=ADMIN, timeout=60).json()
+    assert row["siap"] == detail["siap"]   # STOK-1 — satu rumus; yang barangnya sudah ada pindah ke Dipesan, sisanya dikurangkan sekali
 
 
 # ── Saldo rekening vs ringkasan kas ──────────────────────────────────────────

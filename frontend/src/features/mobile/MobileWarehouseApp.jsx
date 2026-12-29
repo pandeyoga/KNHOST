@@ -25,13 +25,13 @@ import Pengiriman from "./gudang/Pengiriman";
 import Perbaikan from "./gudang/Perbaikan";
 import Pindai from "./gudang/Pindai";
 import Rak from "./gudang/Rak";
-import Stok from "./gudang/Stok";
 import SuratJalan from "./gudang/SuratJalan";
 import TerimaRetur from "./gudang/TerimaRetur";
 import Transfer from "./gudang/Transfer";
+import StokHp from "../stok/StokHp";
 
 const LAYAR = {
-  "meja-gudang": MejaGudang, inbound: Masuk, outbound: Keluar, scan: Pindai, stok: Stok, tugas: Tugas, absen: Absen, "surat-jalan": SuratJalan, rak: Rak,
+  "meja-gudang": MejaGudang, inbound: Masuk, outbound: Keluar, scan: Pindai, stok: StokHp, tugas: Tugas, absen: Absen, "surat-jalan": SuratJalan, rak: Rak,
   transfer: Transfer, opname: Opname, pengiriman: Pengiriman, kendaraan: Kendaraan, "terima-retur": TerimaRetur, "kiriman-retur": KirimanRetur,
   perbaikan: Perbaikan, bs: Bs,
 };

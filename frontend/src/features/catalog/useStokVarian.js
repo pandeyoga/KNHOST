@@ -15,7 +15,7 @@ export default function useStokVarian(id, versi = 0) {
     if (!id) return undefined;
     let hidup = true;
     const t = setTimeout(() => {
-      axios.get(`${API}/stock/figures/${id}`).then((r) => { if (hidup) setSt({ id, data: r.data, galat: "" }); })
+      axios.get(`${API}/stock/figures/${id}`, { params: { sales: 0 } }).then((r) => { if (hidup) setSt({ id, data: r.data, galat: "" }); })
         .catch((e) => { if (hidup) setSt({ id, data: null, galat: apiErrorText(e, "Stok per pemilik belum bisa dimuat.") }); });
     }, JEDA_PILIH);
     return () => { hidup = false; clearTimeout(t); };
@@ -23,10 +23,9 @@ export default function useStokVarian(id, versi = 0) {
   return st.id === id ? st : { data: null, galat: "" };
 }
 
-/** Yang sudah dipegang pesanan pelanggan, semua PT: dikunci pesanan, dialokasikan, diambil, atau dikemas. */
+/** Yang sudah dipegang pesanan pelanggan, semua PT: Dipesan, Keep, dan yang sedang dibawa ke Transit. */
 export function dipesan(data) {
-  const isi = (data?.global_status || []).filter((x) => x.key === "reserved" || x.key === "committed");
-  return { roll: isi.reduce((n, x) => n + Number(x.rolls || 0), 0), jumlah: isi.reduce((n, x) => n + Number(x.qty || 0), 0) };
+  return { roll: Number(data?.dipesan_semua?.rolls || 0), jumlah: Number(data?.dipesan_semua?.qty || 0) };
 }
 
 /** Pemilik yang ditampilkan: yang barangnya ada (terbanyak dulu) dan PT yang sedang dilihat, walau kosong. */

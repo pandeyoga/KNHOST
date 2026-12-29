@@ -42,8 +42,7 @@ def gather_api():
         "/api/vendor-bills?limit=1",
         "/api/cash-transactions/summary",
         "/api/finance/bi",
-        "/api/stock/buckets",
-        "/api/stock/atp",
+        "/api/inventory/status-board",
         "/api/makloon-orders?limit=1",
         "/api/sales-returns?limit=1",
     ]:

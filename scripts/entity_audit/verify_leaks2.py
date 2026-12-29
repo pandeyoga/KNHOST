@@ -37,10 +37,10 @@ for label, tok in [("sales PT-A", TA), ("sales PT-B", TB)]:
         print("      contoh baris:", json.dumps(rows[0], ensure_ascii=False)[:400])
 
 print("\n" + "=" * 78)
-print(" 2. BUKU BESAR STOK — cari jejak entitas lain di dalam baris")
+print(" 2. DAFTAR ROLL — cari jejak entitas lain di dalam baris")
 print("=" * 78)
 for label, tok, own in [("sales PT-A", TA, A), ("sales PT-B", TB, B)]:
-    st, body = get("/api/inventory/movements", tok)
+    st, body = get("/api/inventory/rolls", tok)
     rows = body if isinstance(body, list) else body.get("items", [])
     hits = []
     other = B if own == A else A
