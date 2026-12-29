@@ -84,6 +84,19 @@ test("petugas yang hanya bekerja di Transit: tab Keluar diganti Pengiriman, deng
   expect(teks("mobile-tab-btn-pengiriman-badge")).toContain("3");
 });
 
+test("gudang yang mengirim langsung: petugasnya juga memuat, jadi Pengiriman di bilah bawah dan Stok di Lainnya; bila salah satu gudangnya lewat Transit tetap seperti biasa", async () => {
+  const petugas = { ...staf, permissions: { ...IZIN, warehouse: ["view"], product: ["view"] } };
+  const tab = () => [...document.querySelectorAll('[data-testid^="mobile-tab-btn-"]')].map((b) => b.dataset.testid.slice(15)).filter((id) => !id.endsWith("-badge"));
+  jawab["/api/warehouses"] = [{ id: "w5", jalur_kirim_efektif: { cara: "langsung" } }, { id: "w1", jalur_kirim_efektif: { cara: "transit" } }];
+  jawab["/api/location-scope"] = { warehouse_ids: ["w5"] };
+  await pasang(petugas); expect(tab()).toEqual(["inbound", "outbound", "scan", "pengiriman", "more"]);
+  await klik("mobile-tab-btn-more"); expect(q("hp-menu-stok")).not.toBeNull(); expect(q("hp-menu-pengiriman")).toBeNull();
+  await act(async () => { root.unmount(); }); document.body.innerHTML = "";
+  jawab["/api/location-scope"] = { warehouse_ids: ["w5", "w1"] }; await pasang(petugas); expect(tab()).toEqual(["inbound", "outbound", "scan", "stok", "more"]);
+  await act(async () => { root.unmount(); }); document.body.innerHTML = "";
+  jawab["/api/location-scope"] = { warehouse_ids: null }; await pasang(petugas); expect(tab()).toEqual(["inbound", "outbound", "scan", "stok", "more"]);      // akun tanpa batas gudang
+});
+
 test("lencana angka di tab Masuk dan Keluar mengikuti jumlah pekerjaan dari server", async () => {
   await pasang(staf); expect(teks("mobile-tab-btn-inbound-badge")).toContain("2"); expect(teks("mobile-tab-btn-outbound-badge")).toContain("1");
 });

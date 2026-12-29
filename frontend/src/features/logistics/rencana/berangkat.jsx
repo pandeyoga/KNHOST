@@ -25,11 +25,44 @@ export function KurangMuat({ rows = [], testId = "kurang-muat" }) {
   );
 }
 
-/** Kiriman yang sebagian gagal diantar dan sebagian baru siap berangkat dengan dua surat jalan: yang lama untuk barang yang dikirim ulang. */
-export const kalimatUlang = (m) => (!m.surat_ulang?.length ? "" : `Dikirim ulang dengan surat jalan ${m.surat_ulang.join(", ")}: barang yang gagal diantar.${m.surat?.nomor ? ` Surat jalan ${m.surat.nomor}: barang yang baru siap.` : ""}`);
+/** Surat jalan satu muatan: `ada` = yang sudah tercatat (dikirim ulang, atau sudah terbit), `siap` = yang baru disiapkan untuk truk ini. Kiriman yang
+ *  sebagian gagal diantar dan sebagian baru siap membawa keduanya; `tanda` membedakannya (kosong bila tidak ada yang dikirim ulang). */
+export function suratMuatan(m) {
+  const ada = m.surat_jalan || [], s = m.surat;
+  const siap = s && (!ada.length || !(s.berlaku || s.lama || ada.some((x) => x.shipment_no === s.nomor))) ? s : null;
+  const ulang = ada.some((x) => x.dikirim_ulang);
+  return { ada, siap, ulang, tanda: (x) => (!ulang ? "" : x.dikirim_ulang ? "Dikirim ulang" : "Barang baru") };
+}
 
-const rollPengiriman = (p) => p.muatan.reduce((n, m) => n + (m.surat?.roll || m.rolls?.length || 0), 0);
-export const isiPengiriman = (p) => [p.muatan.length && `${p.muatan.length} surat jalan`, rollPengiriman(p) && `${rollPengiriman(p)} roll`].filter(Boolean).join(", ");
+/** Yang direncanakan naik truk ini tetapi belum ada di surat jalan mana pun: roll yang sudah dipilih untuk surat jalan barunya bukan "belum dimuat". */
+export function belumDimuat(m) {
+  const { siap } = suratMuatan(m);
+  const naik = siap ? (m.rolls || []).filter((r) => r.dimuat) : [];
+  return (m.kurang || []).flatMap((x) => {
+    const punya = naik.filter((r) => r.product_id === x.product_id);
+    if (!punya.length) return [x];
+    const rolls = (x.rolls || []).filter((r) => !punya.some((y) => y.roll_no === r.roll_no));
+    const samaSatuan = punya.every((r) => r.satuan === x.unit);
+    const qty = samaSatuan ? Math.round((x.qty - punya.reduce((n, r) => n + r.panjang, 0)) * 100) / 100 : x.qty;
+    return (samaSatuan ? qty > 0.01 : rolls.length > 0) ? [{ ...x, qty, rolls }] : [];
+  });
+}
+
+const isiMuatan = (m) => {
+  const { ada, siap } = suratMuatan(m);
+  const tercatat = ada.reduce((n, s) => n + (Number(s.qty_rolls) || 0), 0);
+  return { surat: new Set(ada.map((s) => s.shipment_no)).size + (siap ? 1 : 0) || 1, roll: tercatat + (siap?.roll || 0) || m.surat?.roll || m.rolls?.length || 0 };
+};
+export const isiPengiriman = (p) => {
+  const isi = p.muatan.map(isiMuatan), n = (k) => isi.reduce((t, x) => t + x[k], 0);
+  return [n("surat") && `${n("surat")} surat jalan`, n("roll") && `${formatQty(n("roll"))} roll`].filter(Boolean).join(", ");
+};
+/** Yang terjadi pada stok dan buku saat truk ini berangkat: barang yang dikirim ulang sudah tercatat keluar sejak pengiriman pertamanya. */
+export function kalimatCatat(p) {
+  const s = p.muatan.map(suratMuatan);
+  if (!s.some((x) => x.siap && !x.siap.berlaku)) return "Surat jalannya sudah berlaku.";
+  return s.some((x) => x.ulang) ? "Barang yang baru keluar dari stok dan penjualannya dicatat hari ini. Yang dikirim ulang sudah tercatat." : "Barangnya keluar dari stok dan penjualannya dicatat hari ini.";
+}
 
 /** Muatannya kurang → daftarnya ditampilkan dulu; dibatalkan petugas → null. */
 async function denganTanya(id, tahap, rollIds) {
@@ -68,9 +101,9 @@ export default function useLangkah(p, { segar, onChanged } = {}) {
     if (!lanjut) {
       const isi = isiPengiriman(p);
       const surat = aksi === "surat_jalan";
-      const tanya = surat ? { title: "Terbitkan surat jalannya?", message: `${isi}. Barangnya keluar dari stok dan penjualannya dicatat hari ini. Sesudah ini barangnya boleh lewat gerbang dan naik truk.`, confirmLabel: "Terbitkan" }
+      const tanya = surat ? { title: "Terbitkan surat jalannya?", message: `${isi}. ${kalimatCatat(p)} Sesudah ini barangnya boleh lewat gerbang dan naik truk.`, confirmLabel: "Terbitkan" }
         : { title: ekspedisi ? "Sudah diserahkan ke kurir?" : "Truknya berangkat sekarang?", confirmLabel: ekspedisi ? "Sudah diserahkan" : "Berangkat",
-          message: !p.muatan.length ? "Truk ini hanya menjemput barang retur." : p.muatan.every((m) => m.surat?.berlaku) ? `${isi}. Surat jalannya sudah berlaku.` : `${isi}. Barangnya keluar dari stok dan penjualannya dicatat hari ini.` };
+          message: !p.muatan.length ? "Truk ini hanya menjemput barang retur." : `${isi}. ${kalimatCatat(p)}` };
       if (!(await askConfirm({ ...tanya, testId: "langkah-tanya" }))) return null;
     }
     return jalankan("utama", () => denganTanya(p.id, aksi, lanjut ? undefined : rollTampil(p)), aksi === "surat_jalan" ? "Surat jalan terbit. Barangnya boleh lewat gerbang." : ekspedisi ? `${p.number} diserahkan ke kurir.` : `${p.number} berangkat.`);

@@ -98,7 +98,7 @@ const PL = (x) => ({ rencana_id: "rk", order_number: "KSC/SO-1", customer_name: 
   roll: { total: 4, diambil: 1, dibawa: 0, tiba: 0 }, jumlah: [{ qty: 200, unit: "yard" }], menunggu_lain: [], task_ids: ["t1"], jalur: { cara: "langsung" }, ...x });
 const PL_GUDANG = [
   { warehouse_id: "wh1", gudang: "Gudang Bandung", jalur: { cara: "transit", transit_nama: "Gedung Transit" }, picking_list: [PL({ order_id: "so1", warehouse_id: "wh1" })] },
-  { warehouse_id: "wh2", gudang: "Gudang Jakarta", jalur: { cara: "langsung" }, picking_list: [PL({ order_id: "so1", warehouse_id: "wh2" }), PL({ order_id: "so2", warehouse_id: "wh2", order_number: "KSC/SO-2", customer_name: "Toko B" })] },
+  { warehouse_id: "wh2", gudang: "Gudang Jakarta", jalur: { cara: "langsung" }, picking_list: [PL({ order_id: "so1", warehouse_id: "wh2" }), PL({ order_id: "so2", warehouse_id: "wh2", order_number: "KSC/SO-2", customer_name: "Toko B", tahan: { kode: "bayar", kalimat: "Pesanan ini belum dibayar." } })] },
 ];
 
 describe("M26 — Barang Keluar: satu bilah, picking list per gudang, dan rinciannya", () => {
@@ -115,6 +115,7 @@ describe("M26 — Barang Keluar: satu bilah, picking list per gudang, dan rincia
     expect(all('[data-testid^="pl-gudang-wh"]').map((g) => g.querySelectorAll("button").length)).toEqual([1, 2]);
     expect(q("pl-gudang-wh1").contains(q("pl-wh1-so1"))).toBe(true); expect(q("pl-gudang-wh2").contains(q("pl-wh2-so1"))).toBe(true);
     expect(q("pl-wh1-so1").textContent).toMatch(/Toko A.*KSC\/SO-1.*1 dari 4 roll/);
+    expect(q("pl-wh2-so2").textContent).toMatch(/Ditahan.*Pesanan ini belum dibayar\./);      // sebabnya terbaca di daftar, tanpa membukanya dulu
     expect(q("pl-belum-pilih")).not.toBeNull();
     await act(async () => { q("pl-wh1-so1").click(); }); await tick();
     expect(q("pl-rinci")).not.toBeNull(); expect(q("pl-belum-pilih")).toBeNull();

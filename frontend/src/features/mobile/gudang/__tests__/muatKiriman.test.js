@@ -6,6 +6,7 @@ import OrderPreviewCard from "../../../sales_admin/OrderPreviewCard";
 import { KeteranganKerja, rincianKirim } from "../../../wms/SaringanKerja";
 import CekMuat, { kalimatCek } from "../CekMuat";
 import Muat from "../Muat";
+import PerjalananSopir from "../../sopir/PerjalananSopir";
 
 const mockGet = jest.fn(); const mockPost = jest.fn(); const mockTanya = jest.fn();
 jest.mock("../../../../services/apiClient", () => ({ __esModule: true, API: "/api", setLocationScope: () => {},
@@ -61,6 +62,19 @@ test("Muat menyebut truk, tujuan, dan nomor suratnya; Berangkat menunggu foto da
   await act(async () => { root.unmount(); }); document.body.innerHTML = "";
   await pasang(<Muat id="p1" user={petugas({ logistics: ["view"] })} onTutup={() => {}} onBerubah={() => {}} />);
   expect(q("hp-muat-kiriman-1")).not.toBeNull(); expect(q("hp-muat-berangkat")).toBeNull();
+});
+
+test("Muat dan sopir: kiriman yang dikirim ulang bersama barang baru menyebut dua surat jalannya, mana yang dikirim ulang dan mana yang baru", async () => {
+  const dua = { ...MUATAN, surat: { ...MUATAN.surat, nomor: "SJ-50", roll: 1, jumlah: [{ qty: 25, unit: "yard" }] }, rolls: [R(5, { product_id: "p1", dimuat: true })],
+    surat_jalan: [{ id: "sh41", shipment_no: "SJ-41", qty_rolls: 2, dikirim_ulang: true, barang: [{ product_name: "Katun B", qty: 50, unit: "yard" }] }],
+    kurang: [{ product_id: "p1", product_name: "Katun B", qty: 25, unit: "yard", rolls: [{ roll_no: "RL-5", diambil: true }] }] };
+  mockGet.mockResolvedValue({ data: { ...JALAN, muatan: [dua] }, headers: {} });
+  await pasang(<Muat id="p1" user={petugas({ logistics: ["view", "update"] })} onTutup={() => {}} onBerubah={() => {}} />);
+  expect(q("hp-muat").textContent).toContain("2 surat jalan, 3 roll");
+  expect(q("hp-muat-surat-1-sh41").textContent).toMatch(/SJ-41, 2 roll.*Dikirim ulang.*Katun B 50 yard/); expect(q("hp-muat-surat-1-baru").textContent).toMatch(/SJ-50, 1 roll.*Barang baru.*25 yard/);
+  await act(async () => { root.unmount(); }); document.body.innerHTML = "";
+  await pasang(<PerjalananSopir id="p1" user={petugas({ logistics: ["view"] })} onTutup={() => {}} onBerubah={() => {}} />);
+  expect(q("sopir-sj-sh41").textContent).toMatch(/SJ-41, 2 roll.*Dikirim ulang/); expect(q("sopir-sj-baru").textContent).toMatch(/SJ-50, 1 roll.*Barang baru/); expect(q("sopir-kurang-mu1")).toBeNull();
 });
 
 test("roll yang diambil sesudah izinnya tidak dianggap boleh berangkat", () => {

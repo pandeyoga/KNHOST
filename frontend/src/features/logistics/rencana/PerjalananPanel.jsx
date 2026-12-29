@@ -15,7 +15,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { useLive } from "../../../hooks/useLiveList";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { TOPIK_JALAN } from "../../wms/alur/alurKirim";
-import { tanggal } from "./rencanaApi";
+import { suratDaftar, tanggal } from "./rencanaApi";
 import PerjalananForm from "./PerjalananForm";
 
 const KOLOM = [
@@ -24,13 +24,13 @@ const KOLOM = [
   { key: "gudang_asal", header: "Dimuat di", priority: 4, lebar: 140 },
   { key: "tanggal", header: "Berangkat", priority: 1, render: (p) => tanggal(p.tanggal) },
   { key: "kota", header: "Tujuan", priority: 2, value: (p) => (p.kota || []).join(", ") },
-  { key: "jumlah_kiriman", header: "Surat jalan", align: "right", priority: 3, render: (p) => [p.jumlah_kiriman, p.jumlah_jemput ? `${p.jumlah_jemput} jemput` : ""].filter((x) => x !== "").join(" + ") },
-  { key: "jumlah_roll", header: "Roll", align: "right", mobile: "amount", render: (p) => (p.jumlah_roll ? `${p.jumlah_roll} roll` : null) },
+  { key: "jumlah_kiriman", header: "Surat jalan", align: "right", priority: 3, render: (p) => { const { baru, ulang } = suratDaftar(p); return [baru || (ulang ? "" : 0), ulang ? `${ulang} kirim ulang` : "", p.jumlah_jemput ? `${p.jumlah_jemput} jemput` : ""].filter((x) => x !== "").join(" + "); } },
+  { key: "jumlah_roll", header: "Roll", align: "right", mobile: "amount", render: (p) => (p.jumlah_roll ? `${p.jumlah_roll} roll${suratDaftar(p).ulang ? " baru" : ""}` : null) },
   { key: "status", header: "Keadaan", mobile: "badge", render: (p) => (p.terhenti ? <StatusBadge tone="warning" icon="alert" label="Belum selesai diproses" /> : <StatusBadge domain="perjalanan" status={p.status} label={p.status_label} />) },
 ];
 const UNDUH = [{ key: "number", header: "Nomor" }, { key: "tanggal", header: "Tanggal", type: "date" }, { key: "gudang_asal", header: "Gudang asal" }, { key: "armada", header: "Kendaraan / ekspedisi" },
   { header: "Tujuan", get: (p) => (p.kota || []).join(", ") }, { header: "Pesanan", get: (p) => (p.muatan || []).map((m) => m.order_number).join(", ") },
-  { key: "jumlah_kiriman", header: "Surat jalan", type: "int" }, { key: "status_label", header: "Status" }];
+  { header: "Surat jalan", type: "int", get: (p) => { const { baru, ulang } = suratDaftar(p); return baru + ulang; } }, { key: "status_label", header: "Status" }];
 const BERJALAN = "disusun,berangkat";
 const STATUS = [["", "Yang berjalan"], ["disusun", "Belum berangkat"], ["berangkat", "Di jalan"], ["selesai", "Selesai"], ["batal", "Dibatalkan"]];
 

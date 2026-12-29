@@ -11,7 +11,7 @@ import DeliveryDetailModal from "../../logistics/DeliveryDetailModal";
 import { KirimanDitahan, kurirnya, lamaDiam } from "../../logistics/SiapDimuat";
 import { carrierText, statusLabelOf } from "../../logistics/logisticsApi";
 import { kunciMuatan } from "../../logistics/rencana/isianPengiriman";
-import { barangTeks, tanggal } from "../../logistics/rencana/rencanaApi";
+import { barangTeks, suratDaftar, tanggal } from "../../logistics/rencana/rencanaApi";
 import DaftarBawaan, { useBawaan } from "../../wms/alur/Bawaan";
 import KelengkapanAsal from "../../wms/alur/KelengkapanAsal";
 import { TOPIK_JALAN, TOPIK_SIAP, ukuran } from "../../wms/alur/alurKirim";
@@ -19,6 +19,7 @@ import { ChipSaring, Judul, KartuKerja, Keadaan, MuatLagi, cocokCari, useMuat, u
 import Muat from "./Muat";
 
 const HALAMAN = 30;
+const sebutSurat = (p) => { const { baru, ulang } = suratDaftar(p); return `${baru + ulang} surat jalan${ulang ? ` (${ulang} dikirim ulang)` : ""}`; };
 
 export default function Pengiriman({ user, muatan, selesaiMuatan }) {
   const [bagian, setBagian] = useState("");
@@ -80,7 +81,7 @@ export default function Pengiriman({ user, muatan, selesaiMuatan }) {
             {susun.baris.map((p) => (
               <KartuKerja key={p.id} testId={`hp-jalan-${p.id}`} className={susun.segar(p.id)} judul={p.armada || p.mode_label || p.number} onBuka={() => setPilih(p.id)}
                 lencana={p.terhenti ? <StatusBadge tone="warning" icon="alert" label="Belum selesai diproses" /> : <StatusBadge domain="perjalanan" status={p.status} label={p.status_label} />}
-                keterangan={[[p.number, tanggal(p.tanggal), p.gudang_asal].filter(Boolean).join(", "), [`${p.jumlah_kiriman} surat jalan`, p.jumlah_roll && `${formatQty(p.jumlah_roll)} roll`, p.jumlah_jemput && `${p.jumlah_jemput} jemput retur`].filter(Boolean).join(", "),
+                keterangan={[[p.number, tanggal(p.tanggal), p.gudang_asal].filter(Boolean).join(", "), [sebutSurat(p), p.jumlah_roll && `${formatQty(p.jumlah_roll)} roll${suratDaftar(p).ulang ? " baru" : ""}`, p.jumlah_jemput && `${p.jumlah_jemput} jemput retur`].filter(Boolean).join(", "),
                   (p.muatan || []).map((m) => m.customer_name).filter(Boolean).slice(0, 3).join(", ") || barangTeks(p.barang)]} />))}
             {lama.map(kartuKiriman)}
           </div>
