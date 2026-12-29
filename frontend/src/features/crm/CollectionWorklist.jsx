@@ -136,9 +136,10 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
           { key: "customer_name", header: "Pelanggan", mobile: "title", lebar: 215, render: (r) => (
             <CustomerCardLink id={r.customer_id} name={r.customer_name} perms={currentUser?.permissions}
               testId={`collection-card-${r.order_id}`} />) },
-          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => (
+          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (r) => (<>
             <DocLink docType="sales_order" docId={r.order_id} number={r.order_number} entityId={r.entity_id}
-              perms={currentUser?.permissions} testId={`collection-order-${r.order_id}`} />) },
+              perms={currentUser?.permissions} testId={`collection-order-${r.order_id}`} />
+            {r.tunai && <span className="ml-1 text-fs-12 text-kn-text-2" data-testid={`collection-tunai-${r.order_id}`}>(tunai)</span>}</>) },
           { key: "sales_name", header: "Sales", priority: 2, lebar: 125 },
           { key: "due_date", header: "Jatuh tempo", priority: 1, render: (r) => fmtDate(r.due_date) },
           { key: "telat", header: "Umur", mobile: "badge", render: (r) => (r.overdue
@@ -166,7 +167,8 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
           </div>
         ) : undefined}
         footer={view.length > 0 ? <PaginationBar {...h.bar} testId="collection-pager" label="tagihan" exportConfig={{ columns: [
-          { key: "customer_name", header: "Pelanggan" }, { key: "order_number", header: "Pesanan" }, { key: "sales_name", header: "Sales" },
+          { key: "customer_name", header: "Pelanggan" }, { key: "order_number", header: "Pesanan" }, { header: "Termin", get: (r) => (r.tunai ? "Tunai" : "Tempo") },
+          { key: "sales_name", header: "Sales" },
           { key: "due_date", header: "Jatuh tempo", type: "date" }, { header: "Telat (hari)", get: (r) => (r.overdue ? r.days_late : 0), type: "num" },
           { key: "outstanding", header: "Belum lunas", type: "num" }, { header: "Sudah diingatkan", get: (r) => (r.reminded ? "Ya" : "Belum") }],
         ...h.unduh, filename: "penagihan" }} /> : null} />

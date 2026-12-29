@@ -240,6 +240,18 @@ async def _uang_muka_pesanan_sen(customer_id: str, entity_id: str) -> int:
     return sen
 
 
+async def _tunai_lewat(customer_id: str, entity_id: str, bal: Dict[str, Any]) -> float:
+    """Pesanan tunai yang lewat hari surat jalannya dan belum dibayar. `overdue_amount` tersimpan tidak memuatnya (dasar status kredit), padahal
+    `piutang` posisi ini memuatnya."""
+    if float(bal.get("cash_term_amount") or 0) <= 0:
+        return 0.0
+    from services import customer_balance_service as cbs
+    from services import report_basis as rb
+    orders = [o for o in await cbs._orders(customer_id, entity_id) if rb.pesanan_tunai(o)]   # noqa: SLF001 — pesanan yang sama dengan saldonya
+    per = await rb.baris_tagihan(orders, {customer_id: {"id": customer_id}}, per=None)
+    return rb.ringkas_baris([b for baris in per.values() for b in baris])["overdue"]
+
+
 async def posisi_pelanggan(customer_id: str, entity_ids: List[str], *, boleh_titipan: bool) -> Dict[str, Any]:
     """Posisi bersih pelanggan per PT: `{single_entity, entity_id, by_entity: [{entity_id, label, piutang,
     uang_muka_pesanan, titipan, titipan_siap, titipan_menunggu, saldo_kredit, titipan_total, bersih, overdue, kalimat}]}`. Tanpa `boleh_titipan`
@@ -270,7 +282,7 @@ async def posisi_pelanggan(customer_id: str, entity_ids: List[str], *, boleh_tit
                "titipan_siap": from_cents(tt - tunggu), "titipan_menunggu": from_cents(tunggu),
                "saldo_kredit": from_cents(sk),
                "titipan_total": from_cents(total), "bersih": from_cents(bersih),
-               "overdue": round(float(bal.get("overdue_amount") or 0), 2),
+               "overdue": round(float(bal.get("overdue_amount") or 0) + await _tunai_lewat(customer_id, eid, bal), 2),
                "kalimat": _kalimat(bersih, "Pelanggan masih harus membayar {rp}.", "Titipan pelanggan lebih besar {rp}.")}
         if not boleh_titipan:
             row.update({k: nreg.MASK for k in KOMPONEN_TITIPAN})

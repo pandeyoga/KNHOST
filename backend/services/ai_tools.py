@@ -100,7 +100,8 @@ async def _ar_orders(sc: engine.Scope, overdue_only: bool, limit: int,
             continue
         row = {"number": o.get("number"), "customer": o.get("customer_name"),
                "due_date": sm["due_date"] or "belum dikirim",
-               "days_overdue": max(late, 0), "outstanding": sm["total"], "payment_status": o.get("payment_status")}
+               "days_overdue": max(late, 0), "outstanding": sm["total"], "payment_status": o.get("payment_status"),
+               **({"termin": "tunai"} if _rb.pesanan_tunai(o) else {})}
         if with_id:   # PLG-T7 — pembaca internal menggabung per id pelanggan, bukan nama (nama toko bisa berganti)
             row.update(customer_id=o.get("customer_id"), penanggung_jawab_id=penilai.penanggung_jawab(o))
         out.append(row)

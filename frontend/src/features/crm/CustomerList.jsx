@@ -27,6 +27,7 @@ const CSV_COLUMNS = [
   { key: "segment", header: "Segment" },
   { key: "assigned_sales_name", header: "Sales" },
   { header: "Piutang", type: "num", get: (r) => Number(r.credit?.ar_outstanding || 0) },
+  { header: "Tunai belum dibayar", type: "num", get: (r) => Number(r.credit?.tunai_belum_dibayar || 0) },   // di luar batas kredit
   { header: "Limit Kredit", type: "num",
     get: (r) => Number(r.credit?.credit_limit || 0) },   // CR-T1 — plafon yang berlaku (profil kredit)
   { header: "Tunggakan", type: "num", get: (r) => Number(r.credit?.overdue_amount || 0) },
@@ -136,7 +137,8 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
             isManager && { key: "sales", header: "Sales", priority: 2, render: (c) => c.assigned_sales_name || "Belum ada" },
             { key: "ar", header: "Piutang", align: "right", mobile: "amount", render: (c) => {
               const ar = angka(c.credit?.ar_outstanding), limit = angka(c.credit?.credit_limit);   // CR-T1 — plafon yang berlaku (profil kredit)
-              return <span className={limit > 0 && ar >= limit ? "font-bold text-kn-danger-text" : ""}>{formatCurrency(ar)}</span>;
+              return <span className={limit > 0 && ar >= limit ? "font-bold text-kn-danger-text" : ""}>{formatCurrency(ar)}
+                {angka(c.credit?.tunai_belum_dibayar) > 0 && <span className="block text-fs-12 font-normal text-kn-text-2" data-testid={`customer-tunai-${c.id}`}>tunai {formatCurrency(c.credit.tunai_belum_dibayar)}</span>}</span>;
             } },
             { key: "overdue", header: "Lewat jatuh tempo", align: "right", priority: 1, render: (c) => (angka(c.credit?.overdue_amount) > 0 ? <span className="text-kn-danger-text">{formatCurrency(c.credit.overdue_amount)}</span> : formatCurrency(0)) },
             { key: "limit", header: "Batas kredit", align: "right", priority: 4, render: (c) => (angka(c.credit?.credit_limit) > 0 ? formatCurrency(c.credit.credit_limit) : "Tanpa batas") },

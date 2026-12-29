@@ -324,7 +324,8 @@ async def _jatuh_tempo(ents: List[str], scope: Optional[Set[str]], today: str,
                      "lines": [{"order_id": x["order_id"], "order_number": x.get("order_number") or "",
                                 "line_id": x.get("line_id") or "", "kind": x.get("kind") or "",
                                 "label": x.get("label") or "", "due_date": x["due_date"],
-                                "outstanding": x["outstanding"], "days_late": int(x.get("days_late") or 0)}
+                                "outstanding": x["outstanding"], "days_late": int(x.get("days_late") or 0),
+                                **({"tunai": True} if x.get("tunai") else {})}
                                for x in lns]})
     rows.sort(key=lambda r: (-r["max_days_late"], r["oldest_due_date"], r["customer_name"]))
     return rows
@@ -571,7 +572,9 @@ async def exposure(customer: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
         baris("sisa", "Sisa plafon", (plafon - eks) if plafon > 0 else None, sign="",
               note="" if plafon > 0 else "tanpa batas"),
     ]
-    catatan = [] if tunai_ikut else ["Pesanan bertermin tunai tidak dihitung dalam eksposur."]
+    tunai = to_cents(bal.get("cash_term_amount") or 0)
+    catatan = [] if tunai_ikut else ["Pesanan bertermin tunai tidak dihitung dalam eksposur" + (
+        f": {rupiah(from_cents(tunai))} sudah dikirim dan belum dibayar." if tunai > 0 else ".")]
     if tunggu > 0:
         catatan.append(f"Titipan {rupiah(from_cents(tunggu))} menunggu kepastian (tunai belum disetor, giro belum cair, "
                        "atau transfer belum cocok mutasi bank) belum mengurangi eksposur.")
