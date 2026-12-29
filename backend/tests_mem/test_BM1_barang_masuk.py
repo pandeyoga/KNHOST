@@ -601,6 +601,33 @@ async def _jumlah(db, t):
     return tugas["received_qty"], tugas["qty_rolls_scanned"], tugas["status"]
 
 
+@pytest.mark.parametrize("saat", ["sebelum", "di sela"])
+async def test_harga_yang_terisi_selama_diterima(db, klien, kepala_admin, monkeypatch, saat):
+    """Roll yang sedang diterima bisa sudah berharga (server yang menyala mengisinya dari harga pokok barang), juga tepat di sela mengukurnya. Nilainya tetap: panjang hasil ukur
+    dikali harga PO, sama di stok dan di jurnal penerimaannya; selama belum diposting rollnya tidak ikut dihitung sebagai persediaan."""
+    from services import gl_service, roll_service
+    assert "receiving" not in gl_service.OWNED_ROLL_STATUSES
+    po, (t,), sid, _ = await _po(db, ("Katun berharga", 50.0))
+    _, url = await _mulai(klien, kepala_admin, po, sid, [(t, 50.0, 1, "", [])])
+    a = (await _ok(await _scan(klien, kepala_admin, url, uid("R"), 50, "L1")))["roll"]["id"]
+    harga = {"$set": {"unit_cost": 9_999.0, "base_unit_cost": 9_999.0, "cost_basis": "proxy_demo"}}
+    if saat == "sebelum":
+        await db.inventory_rolls.update_one({"id": a}, harga)
+    else:
+        asli = roll_service.tulis_hasil_ukur
+
+        async def sela(*x, **k):
+            await db.inventory_rolls.update_one({"id": a}, harga)
+            return await asli(*x, **k)
+        monkeypatch.setattr(roll_service, "tulis_hasil_ukur", sela)
+    await _ok(await _hitung(klien, kepala_admin, url, 1, length=49.5, lot="L1", roll_tadi=a))
+    await _tutup(klien, kepala_admin, db, url)
+    r = await db.inventory_rolls.find_one({"id": a})
+    assert (r["length_remaining"], r["unit_cost"], r["base_unit_cost"]) == (49.5, 20_000.0, 20_000.0) and roll_service.roll_value_cents(r) == 99_000_000
+    j = await db.journal_entries.find_one({"source_type": "goods_receipt", "source_id": t}) or {}
+    assert sum(x.get("debit") or 0 for x in j.get("lines") or []) == 990_000.0, j
+
+
 async def test_batal_yang_terputus_di_kedatangan(db, klien, kepala_admin):
     """Jumlah di tugasnya dihitung ulang dari rollnya: ditekan lagi, sesudah batal berikutnya, atau saat Selesai hitung."""
     po, (t,), sid, _ = await _po(db, ("Katun batal putus", 200.0))

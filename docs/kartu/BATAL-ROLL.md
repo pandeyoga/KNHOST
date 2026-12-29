@@ -31,6 +31,9 @@ Mencatat roll baru tetap menambah: roll dan jumlahnya masuk ke tugas dalam satu 
 Jumlah diterima, jumlah roll, dan status tugas terima. Stok, PO, dan jurnal tidak: sejak dulu dihitung dari rollnya.
 Tugas yang jumlahnya masih dalam kelonggaran penerimaan (bawaan 2%) tetap "siap diperiksa", sama dengan saat mencatat. Dulu satu pembatalan selalu mengembalikannya ke "sedang diterima".
 
+Nilai: roll yang sedang diterima belum dihitung sebagai persediaan. Harga per satuannya bisa sudah terisi saat server menyala; harga itu tidak ikut berubah saat diukur, dan diganti harga PO saat
+penerimaannya diposting (`test_harga_yang_terisi_selama_diterima`: stok dan jurnalnya sama).
+
 ## 6. Cara membatalkannya
 Tidak ada yang perlu dibatalkan; angkanya selalu bisa dihitung ulang.
 

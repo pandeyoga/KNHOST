@@ -370,7 +370,7 @@ E("receiving.label_variance_tolerance_percent", group="penerimaan", section="men
        "aktual' dan masuk antrean QC. Isi 0 = setiap selisih ditandai.",
   impact="Makin kecil, makin banyak roll masuk QC; makin besar, selisih stok baru ketahuan saat potong.",
   example="Label 100 yd · aktual 97 yd · toleransi 2% → selisih 3% → ditandai QC",
-  consumers=("routers/inbound_scan_label.py:_tolerance_pct",),
+  consumers=("services/receiving_roll_service.py:toleransi_label",),
   related=("purchasing.receive_tolerance_percent",), risk="medium")
 
 E("receiving.auto_rfid_on_scan", group="penerimaan", section="menerima", type="bool", default=True, scopes=G,
