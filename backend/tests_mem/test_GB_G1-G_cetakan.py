@@ -24,7 +24,7 @@ BARANG = {"product_id": "prod_g1g", "sku": "G1G-01", "product_name": "Katun Uji 
 
 
 def _so(sid, **ubah):
-    return {"id": sid, "number": f"KSC/SO-{sid[-8:]}", "entity_id": PT, "customer_id": "cust_g1g", "order_date": "2026-12-05",
+    return {"id": sid, "number": f"KSC/SO-{sid[-3:]}", "entity_id": PT, "customer_id": "cust_g1g", "order_date": "2026-12-05",
             "customer_name": "Toko Mirna", "customer_phone": "6281311112222", "customer_city": "Kota Bandung",
             "shipping_address": dict(ALAMAT), "status": "confirmed", "payment_status": "pending", "created_by": BY,
             "sales_name": "Ayu", "payment_term": {"code": "NET30", "name": "Kredit NET 30 Hari", "type": "credit", "net_days": 30},
@@ -35,7 +35,7 @@ def _so(sid, **ubah):
 
 
 def _po(pid, **ubah):
-    return {"id": pid, "po_number": f"KSC/PO-{pid[-8:]}", "entity_id": PT, "supplier_id": "sup_g1g", "supplier_name": "CV Pemasok G1G",
+    return {"id": pid, "po_number": f"KSC/PO-{pid[-3:]}", "entity_id": PT, "supplier_id": "sup_g1g", "supplier_name": "CV Pemasok G1G",
             "supplier_contact": "Pak Dadan | 62811999", "warehouse_id": "wh_g1g", "warehouse_name": "Gudang G1G",
             "items": [{**BARANG, "quantity": 60.0, "quantity_base": 60.0, "base_unit": "yard", "price": 20000.0,
                        "subtotal": 1200000.0, "line_total": 1200000.0}],
