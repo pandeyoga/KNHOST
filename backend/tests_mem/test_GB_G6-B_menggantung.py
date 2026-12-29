@@ -35,7 +35,6 @@ ASLI = {
     "services/pindah_gudang.py": "pelanjut dan pembatal pembuatan pindahannya sendiri; pintu buatnya lewat pesanan_tuntas",
     "services/roll_ditolak_pesanan.py": "mengganti roll yang ditahan mutu, tidak membaca harga; roll yang berpindah dinilai lagi di tulisannya",
     "services/outbound_task_state.py": "tugas gudang berpindah status, dinilai lagi di tulisannya",
-    "routers/wms.py": "tugas gudang berpindah status, dinilai lagi di tulisannya",
     "services/gl_service.py": "kuncinya saldo awal persediaan satu PT",
     "services/inspection_service.py": "kuncinya baris SPK",
     "services/qc_pesanan.py": "kuncinya QC satu pesanan, bukan pesanannya; tidak membaca harga, dan roll gantinya lewat roll_ditolak_pesanan",

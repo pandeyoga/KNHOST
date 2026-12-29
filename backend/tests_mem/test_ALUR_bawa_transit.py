@@ -66,7 +66,7 @@ async def test_staf_gudang_tidak_membuka_pesanan_yang_barangnya_di_gudang_lain(k
     baca = [f"/api/sales-orders/{lain['id']}", f"/api/outbound/so/{lain['id']}/loading-check", f"/api/pdf/render/picking_list/{lain['id']}?format=html", f"/api/pdf/render/sales_order/{lain['id']}?format=html"]
     for url in baca:
         r = await klien.get(url, headers=d["h"]["woven"], params={"warehouse_id": d["w"]["knitting"]} if "loading" in url else None)
-        assert r.status_code == 404 and nomor not in r.text, (url, r.status_code, r.text[:200])
+        assert r.status_code == 403 and "Gudang Knitting" in r.text and nomor not in r.text, (url, r.status_code, r.text[:200])
     for url in ("/api/desks/so-tracker", "/api/sales-orders"):
         r = await klien.get(url, headers=d["h"]["woven"])
         assert r.status_code in (200, 403) and lain["id"] not in r.text, (url, r.text[:200])

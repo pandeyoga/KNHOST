@@ -1032,9 +1032,9 @@ async def _armada_siap(p: Dict[str, Any]) -> None:
     from services import kendaraan_service, roll_ditolak_pesanan
     from services import logistics_service as lg
     if p["mode"] == "own_fleet":
-        if not (p["vehicle_plate"] and p["driver_name"]):
+        if not (p.get("vehicle_plate") and p.get("driver_name")):
             raise rk.galat("ARMADA_KOSONG", "Isi kendaraan dan sopirnya dulu.")
-        if p["muatan"] and not p["photos"]:
+        if p["muatan"] and not p.get("photos"):
             raise rk.galat("FOTO_MUAT_KOSONG", "Ambil foto muat dulu sebelum berangkat.")
         try:
             if p["vehicle_id"]:
@@ -1189,8 +1189,8 @@ async def surat_dan_tombol(p: Dict[str, Any], *, lihat_kode: bool = False) -> Di
     aksi = "" if not disusun else "surat_jalan" if lewat and baru else "serahkan" if p["mode"] == DIAMBIL else "berangkat"
     tertahan = [f"{m['order_number']}: {out[m['id']]['tahan']['kalimat']}" for m in p["muatan"] if out[m["id"]]["tahan"]]
     sebab = ("" if macet or not aksi else f"{', '.join(dict.fromkeys(belum))}: belum ada barang yang dimuat." if belum else tertahan[0] if tertahan else
-             "Isi kendaraan dan sopirnya dulu." if aksi == "berangkat" and p["mode"] == "own_fleet" and not (p["vehicle_plate"] and p["driver_name"]) else
-             "Ambil foto muat dulu." if aksi == "berangkat" and p["mode"] == "own_fleet" and p["muatan"] and not p["photos"] else "")
+             "Isi kendaraan dan sopirnya dulu." if aksi == "berangkat" and p["mode"] == "own_fleet" and not (p.get("vehicle_plate") and p.get("driver_name")) else
+             "Ambil foto muat dulu." if aksi == "berangkat" and p["mode"] == "own_fleet" and p["muatan"] and not p.get("photos") else "")
     return {"per_muatan": out, "lewat_gerbang": lewat, "peringatan_gerbang": jalur.get("peringatan", "") if disusun else "", "terhenti": bool(macet), "surat_batal": p.get("surat_batal") or [],
             "kode_ambil": (p.get("kode_ambil") or "") if lihat_kode else "", "kode_ambil_tersembunyi": bool(p.get("kode_ambil")) and not lihat_kode,
             "tombol": {"aksi": macet or aksi, "label": "Lanjutkan" if macet else label_tombol(p["mode"], aksi), "boleh": bool(macet or aksi) and not sebab, "sebab": sebab}}

@@ -155,6 +155,9 @@ async def render_document(doc_type: str, source_id: str, request: Request,
     if not source:
         raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
     await pastikan_akses(source, reg["collection"], ctx)
+    if reg["collection"] == "sales_orders":
+        from services.lingkup_gudang import pagari_baca_pesanan
+        await pagari_baca_pesanan(ctx, source)
     await svc.assert_doc_scope(user, doc_type, source)   # G1-fix Z-I4/Z-I5 — lokasi manifest, "pesanan saya"
     # G3-C (M37 a) — cetak boleh, nominal kelompok tersembunyi jenis ini tersamar (kosong = tidak ada yang disamarkan)
     nominal_hidden = await samar_cetak_untuk(user, doc_type, source)

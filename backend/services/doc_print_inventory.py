@@ -129,6 +129,7 @@ REGISTRY_TURUNAN: Dict[str, str] = {
     "quotation": "Penawaran: tampilan pesanan (`sales_orders`) sebelum konfirmasi.",
     "picking_list": "Surat Pengambilan Barang: turunan pesanan.",
     "delivery_note": "Rekap Pengiriman: turunan pesanan (G1-E).",
+    "surat_jalan_siap": "Surat Jalan yang dicetak sebelum truknya berangkat: turunan pengiriman, nomornya dipakai surat jalan yang berlaku kemudian.",
     "put_away": "Daftar Put-Away: turunan PO.",
     "po_receipt": "Bukti Terima per PO: turunan PO.",
 }

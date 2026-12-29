@@ -230,6 +230,21 @@ def _message(st: Dict[str, Any]) -> str:
                   "detail SO.")
 
 
+def sebab_tanpa_angka(st: Dict[str, Any]) -> str:
+    """Kenapa uang yang sudah diserahkan tokonya belum dihitung, untuk orang gudang: isinya sama dengan `_message`, tanpa satu pun nominal.
+    "" = memang belum dibayar."""
+    out = []
+    if float(st.get("paid_titipan_pending") or 0) > EPS and st.get("paid_recorded", 0) > st["paid"] + EPS:
+        out.append("tunainya masih di tangan sales dan belum disetor")
+    if float(st.get("paid_giro_batal") or 0) > EPS:
+        out.append("gironya ditolak atau dibatalkan")
+    if float(st.get("paid_giro_pending") or 0) > EPS:
+        out.append("gironya belum cair")
+    if st.get("basis") == "terverifikasi" and st.get("paid_recorded", 0) > st["paid"] + float(st.get("paid_titipan_pending") or 0) + float(st.get("paid_giro_pending") or 0) + EPS:
+        out.append("pembayarannya sudah dicatat tetapi belum cocok dengan mutasi bank")
+    return ", dan ".join(out)
+
+
 async def _dibayar(order: Dict[str, Any], cache: Dict) -> tuple:
     """(yang dihitung terbayar, dasar hitungnya, `_belum_uang` dengan giro yang TIDAK dihitung terbayar)
     menurut pengaturan PT pesanan. Yang barangnya sudah berangkat semua tidak ditinjau lagi karena gironya (PP-28)."""

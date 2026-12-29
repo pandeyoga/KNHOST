@@ -308,7 +308,7 @@ async def test_pesanan_confirmed_lama_tidak_tertahan(klien, db, siap):
     assert derive_stage_substatus(cur)[1] == ["siap_pick"]
     with pytest.raises(HTTPException) as e:
         await syarat_kirim.pastikan_kirim(lama["id"])
-    assert e.value.status_code == 409 and e.value.detail.startswith("Tertahan pembayaran: termin")
+    assert e.value.status_code == 409 and e.value.sebab == ["bayar"] and "belum dibayar" in e.value.detail and "Rp" not in e.value.detail
 
 
 # ── Semua penulis `approved` memulai tahan ──────────────────────────────────────────────────────────────────────────

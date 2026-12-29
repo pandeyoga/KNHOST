@@ -133,7 +133,7 @@ async def periksa(order: Optional[Dict[str, Any]], titik: str, actor: Optional[D
         return out
     st = await dpg.evaluate(order)
     if st["blocked"]:
-        out.append({"kode": BAYAR, "pesan": st["message"], "order": order})
+        out.append({"kode": BAYAR, "pesan": st["message"], "order": order, "st": st})
     ditahan = await cg.tertahan(order, titik, actor)
     if ditahan:
         out.append({"kode": KREDIT, "pesan": cg.pesan_ditahan(ditahan), "order": ditahan})
@@ -157,13 +157,16 @@ def sebab_kredit(order: Dict[str, Any]) -> str:
     return " dan ".join(JUDUL[k][0].lower() + JUDUL[k][1:] for k in kode) or "menunggu izin kredit"
 
 
-def untuk_gudang(order: Dict[str, Any], sebab: Iterable[str]) -> Dict[str, str]:
-    """`{judul, kalimat}` tanpa angka uang."""
+def untuk_gudang(order: Dict[str, Any], sebab: Iterable[str], st: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    """`{judul, kalimat}` tanpa angka uang. `st` = hasil `dispatch_payment_gate.evaluate`: uang yang sudah diserahkan tetapi belum dihitung (belum
+    cocok dengan mutasi bank, giro belum cair, tunai masih di sales) disebut, supaya orangnya tahu yang ditunggu."""
+    from services.dispatch_payment_gate import sebab_tanpa_angka
     judul, kalimat = [], []
     for s in sebab:
         kode, hari = _kode_kredit(order) if s == KREDIT else (s, 0)
         judul.append(JUDUL[kode])
-        kalimat.append(KALIMAT[kode].format(hari=hari))
+        uang = sebab_tanpa_angka(st) if s == BAYAR and st else ""
+        kalimat.append(f"Pembayaran pesanan ini belum bisa dihitung: {uang}. Minta Finance menyelesaikannya, atau memberi izin kirim tanpa lunas." if uang else KALIMAT[kode].format(hari=hari))
     return {"judul": ". ".join(judul), "kalimat": " ".join(kalimat)}
 
 
@@ -214,7 +217,7 @@ async def pastikan_tugas(order: Dict[str, Any], actor: Dict[str, Any]) -> None:
         return
     kode = [s["kode"] for s in sebab]
     await tandai(order["id"], kode, [])
-    g = untuk_gudang(sebab[-1]["order"], kode)   # yang terakhir: tanda kreditnya, bila ada, sudah tertulis di sana
+    g = untuk_gudang(sebab[-1]["order"], kode, next((s["st"] for s in sebab if s.get("st")), None))   # yang terakhir: tanda kreditnya, bila ada, sudah tertulis di sana
     raise Tertahan(kode, f"Tugas ambil {order.get('number') or ''} belum bisa dibuat. {g['kalimat']}".replace("  ", " "))
 
 
@@ -377,7 +380,7 @@ async def pastikan_kirim(order_id: Optional[str]) -> None:
     if kode[0] == CONTOH:
         raise Tertahan(kode, sebab[0]["pesan"])
     # kalimatnya sama dengan yang tampil di Siap dimuat; rincian pembayarannya dibaca di pesanannya
-    kalimat = untuk_gudang(sebab[-1]["order"], kode)["kalimat"]
+    kalimat = untuk_gudang(sebab[-1]["order"], kode, next((s["st"] for s in sebab if s.get("st")), None))["kalimat"]
     raise Tertahan(kode, kalimat if kode[0] != KREDIT else f"Pesanan {order.get('number') or order['id']} ditahan kredit. {kalimat}")
 
 
@@ -484,7 +487,7 @@ async def tanda_kirim(order_ids: Iterable[str], holds: Optional[Dict[str, Any]] 
         st = (holds or {}).get(o["id"]) or await dpg.evaluate(o, cache)
         sebab = ([BAYAR] if st["blocked"] else []) + ([KREDIT] if o.get("credit_hold") else [])
         if sebab:
-            g = untuk_gudang(o, sebab)
+            g = untuk_gudang(o, sebab, st)
             out[o["id"]] = {**g, "label": LENCANA[_kode_kredit(o)[0] if sebab[0] == KREDIT else sebab[0]], "sebagian": bool(o.get(TERTAHAN)), "bayar": st["blocked"]}
     return out
 
