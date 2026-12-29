@@ -254,6 +254,12 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
         menunggu = bool(bo.get("lot_wait") or _info.get("stock_elsewhere") or ctx.grade_wajib.get(product_id))
         tahanan = (ap.tahanan_lot(await ap.pratinjau(ctx, product_id, sisa))
                    if ctx.wajib_satu and sisa > EPS and not bo.get("lot_wait") else None)
+        rendah = await ap.tahanan_mutu(ctx, product_id, sisa)   # LN-012 — kainnya ada, mutunya di bawah batas toko: bukan stok habis
+        menunggu = menunggu or bool(rendah)
+        if (bo.get("mutu_tahan") or {}).get("qty") != (rendah.get("mutu_tahan") or {}).get("qty"):
+            penanda_berubah = True
+            bo.pop("mutu_tahan", None)
+            bo.update(rendah)
         if _beda_tahanan(bo.get("lot_hold"), tahanan):
             penanda_berubah = True
             bo["lot_hold"] = tahanan
@@ -269,7 +275,7 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
         if bo["backorder_qty"] <= EPS:
             bo["backorder_qty"] = 0.0
             bo["status"] = "fulfilled"
-            for f in ("lot_hold", "lot_wait", "versi_wait", "kedatangan", "stok_sejak"):
+            for f in ("lot_hold", "mutu_tahan", "lot_wait", "versi_wait", "kedatangan", "stok_sejak"):
                 bo.pop(f, None)
         bo["updated_at"] = now_iso()
         if bo.get("line_id"):   # P1-G — barang ini ada di beberapa baris pesanan

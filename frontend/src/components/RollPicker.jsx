@@ -14,6 +14,7 @@ import MakloonLockBadge from "./MakloonLockBadge";
 import PilihRoll from "./PilihRoll";
 import RollCheckChips from "./RollCheckChips";
 import { useSites } from "./SiteSelect";
+import { DI_BAWAH_BATAS } from "../utils/batasMutu";
 
 /** K-7 — umur roll (hari) sejak diterima; null bila tanggal tidak ada. */
 const rollAgeDays = (iso) => { if (!iso) return null; const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000); return Number.isFinite(d) && d >= 0 ? d : null; };
@@ -46,7 +47,7 @@ function PilihKota({ value, onChange }) {
  * RollPicker — "Beli per roll": daftar roll yang tersedia (tertua dulu, berhalaman), pilih banyak, roll utuh.
  * `city` = kota jualan: daftar mulai dari kota itu dan bisa diganti. Memanggil onConfirm(rollLines, snapshot, totalQty).
  */
-export default function RollPicker({ productId, entityId, unitPrice = 0, baseUnit = "meter", onConfirm, warehouseId = "", city = "", confirmLabel = "", showOwner, showDual = false }) {
+export default function RollPicker({ productId, entityId, unitPrice = 0, baseUnit = "meter", onConfirm, warehouseId = "", city = "", customerId = "", confirmLabel = "", showOwner, showDual = false }) {
   const ownerVisible = showOwner ?? canSeeSourcing();
   const [page, setPage] = useState(0);
   const [kota, setKota] = useState(city);
@@ -61,14 +62,14 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
     try {
       const res = await axios.get(`${API}/inventory/rolls/available`, {
         params: { product_id: productId, entity_id: effEntity, all_entities: true, warehouse_id: warehouseId || undefined,
-                  city: (!warehouseId && kota) || undefined, sort: "fefo", skip: p * PAGE_SIZE, limit: PAGE_SIZE },
+                  customer_id: customerId || undefined, city: (!warehouseId && kota) || undefined, sort: "fefo", skip: p * PAGE_SIZE, limit: PAGE_SIZE },
       });
       setData(res.data || { items: [], total: 0 });
     } catch (e) {
       setError(apiErrorText(e, "Daftar roll gagal dimuat."));
       setData({ items: [], total: 0 });
     } finally { setLoading(false); }
-  }, [productId, entityId, warehouseId, kota]);   // KN-D23 — ganti gudang WAJIB memuat ulang
+  }, [productId, entityId, warehouseId, kota, customerId]);   // KN-D23 — ganti gudang WAJIB memuat ulang
 
   // KN-D23 — gudang berganti: buang pilihan roll gudang lama & kembali ke halaman awal.
   useEffect(() => { setSelected({}); setPage(0); }, [warehouseId]);
@@ -143,8 +144,8 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
                   const umur = rollAgeDays(r.created_at);
                   return (
                     <li key={r.id} data-testid={`roll-row-${r.id}`}>
-                      <button type="button" role="checkbox" aria-checked={on} onClick={() => toggle(r)} data-testid={`roll-toggle-${r.id}`}
-                        className={`flex min-h-touch w-full items-start gap-3 px-3 py-2.5 text-left ${on ? "bg-kn-info-soft" : "hover:bg-kn-app"}`}>
+                      <button type="button" role="checkbox" aria-checked={on} disabled={!!r.di_bawah_batas} onClick={() => toggle(r)} data-testid={`roll-toggle-${r.id}`}
+                        className={`flex min-h-touch w-full items-start gap-3 px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60 ${on ? "bg-kn-info-soft" : "hover:bg-kn-app"}`}>
                         <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${on ? "border-kn-action bg-kn-action text-white" : "border-kn-divider-strong bg-kn-surface"}`}>
                           {on && <Check size={14} />}
                         </span>
@@ -159,6 +160,7 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
                           </span>
                           <span className="block">{r.warehouse_name}{ownerVisible && (
                             <span data-testid={`roll-badge-${r.is_cross_entity ? "cross" : "own"}-${r.id}`} className={r.is_cross_entity ? "text-kn-warning-text" : ""}> · {r.owner_entity_name}{r.is_cross_entity ? " · transfer" : ""}</span>)}</span>
+                          {r.di_bawah_batas && <span data-testid={`roll-batas-${r.id}`} className="block font-semibold text-kn-warning-text">{DI_BAWAH_BATAS}</span>}
                           <span className="flex flex-wrap items-center gap-1">
                             <RollCheckChips roll={r} testId={`roll-check-${r.id}`} />
                             <MakloonLockBadge roll={r} unit={satuan} />

@@ -167,6 +167,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
                 key={selected.id}
                 productId={selected.id}
                 city={city}
+                customerId={customerId}
                 entityId={entityId}
                 unitPrice={baseUnitPrice}
                 baseUnit={baseUnit}

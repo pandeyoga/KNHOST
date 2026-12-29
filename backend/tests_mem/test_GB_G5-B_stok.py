@@ -251,7 +251,7 @@ async def test_tersedia_sama_dengan_yang_bisa_dicadangkan(klien, sesi, akun, dun
     s = (await klien.get(f"/api/stock/figures/{P}", headers=await sesi(await akun("sales")),
                          params={"entity_id": KSC})).json()["sales"]
     ctx = ap.dari_checkout(order_id="", entity_id=KSC, customer_id="", kota_pelanggan="",
-                           kebijakan=await get_allocation_policy(KSC, {}), grade_wajib={})
+                           kebijakan=await get_allocation_policy(KSC, {}), grade_wajib={}, mutu_minimum="")
     assert s["tersedia"]["qty"] == (await ap.stok_layak(ctx, P, 0.0))["available"] == 450
 
 

@@ -14,6 +14,7 @@ import penjaga_isian
 from db import db
 from core_utils import new_id, now_iso
 from domain_registry import grade_rank
+from services import stok_pilih_roll
 
 EPS = 0.01
 TRANSIT_TRF = ["dispatched", "in_transit", "partially_received"]
@@ -131,18 +132,7 @@ async def get_rule(customer_id: str) -> Optional[Dict[str, Any]]:
     return await db.customer_grade_rules.find_one({"customer_id": customer_id}, {"_id": 0})
 
 
-def _min_of(rule: Optional[Dict[str, Any]]) -> str:
-    """L01 LN-012 — minimum grade pelanggan. Aturan lama (`allowed_grades`) dibaca sebagai
-    minimum = grade terburuk yang dulu diterima (tidak pernah memperketat diam-diam)."""
-    if not rule:
-        return ""
-    if rule.get("min_grade"):
-        return rule["min_grade"]
-    old = [g for g in (rule.get("allowed_grades") or []) if g != "BS"]
-    return max(old, key=_rank) if old else ""
-
-
-minimum_aturan = _min_of   # dipakai pintu tulis-balik (`isian_tersembunyi`)
+minimum_aturan = _min_of = stok_pilih_roll.minimum_aturan   # LN-012 — satu arti; juga dipakai pintu tulis-balik (`isian_tersembunyi`)
 
 
 async def save_rule(customer: Dict[str, Any], body: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -162,7 +152,7 @@ async def save_rule(customer: Dict[str, Any], body: Dict[str, Any], actor: Dict[
            "note": (body.get("note") or "").strip()[:300], "updated_by": actor.get("name", ""), "updated_at": now_iso()}
     hist = {"at": rec["updated_at"], "by": rec["updated_by"],
             "before": ({**{k: cur.get(k) for k in keys}, "min_grade": _min_of(cur)} if cur else None),
-            "after": {k: rec[k] for k in keys}}
+            "after": {k: rec[k] for k in keys}, "note": rec["note"]}
     # G2-D — aturan lama (`allowed_grades`) sudah dibaca sebagai `min_grade` di atas, jadi daftar lamanya boleh dilepas
     lepas = penjaga_isian.boleh("aturan lama dipindah ke min_grade") if cur.get("allowed_grades") else nullcontext()
     with lepas:
@@ -172,6 +162,12 @@ async def save_rule(customer: Dict[str, Any], body: Dict[str, Any], actor: Dict[
              "$setOnInsert": {"id": new_id("cgr"), "customer_id": customer["id"],
                               "customer_name": customer.get("name", ""), "created_at": rec["updated_at"]},
              "$push": {"history": {"$each": [hist], "$slice": -30}}}, upsert=True)
+    if _min_of(cur) != min_grade:   # pesanan toko ini yang menunggu dihitung ulang menurut batas barunya; yang sudah dipegang tetap
+        from services import pembagian
+        from services.backorder_service import ACTIVE
+        tunggu = await db.sales_orders.find({"customer_id": customer["id"], "has_backorder": True, "status": {"$in": ACTIVE}},
+                                            {"_id": 0, "entity_id": 1, "backorders.product_id": 1}).to_list(None)
+        await pembagian.tawarkan(sorted({(o.get("entity_id") or "", b["product_id"]) for o in tunggu for b in o.get("backorders") or []}))
     return await get_rule(customer["id"])
 
 
@@ -184,13 +180,7 @@ def grade_block_reason(rule: Optional[Dict[str, Any]], grade: str, line_is_bs: b
         return "BS dijual lewat Pesanan BS"
     if g != "BS" and line_is_bs:
         return "Baris ini pilihan BS — hanya roll BS"
-    mn = _min_of(rule)
-    if mn and g != "BS":
-        if grade_rank(g) is None:
-            return f"Grade roll belum ditetapkan — pelanggan minimum {mn}"
-        if _rank(g) > _rank(mn):
-            return f"Grade {g} di bawah minimum pelanggan ({mn}); grade lebih tinggi boleh"
-    return ""
+    return stok_pilih_roll.alasan_batas(_min_of(rule), g)
 
 
 def required_grade_reason(item: Dict[str, Any], grade: str) -> str:
@@ -198,6 +188,11 @@ def required_grade_reason(item: Dict[str, Any], grade: str) -> str:
     if req and grade != req:
         return f"Pengganti retur wajib grade {req} (sama dengan yang dijual)"
     return ""
+
+
+def _sebab_mutu(item: Dict[str, Any], rule: Optional[Dict[str, Any]], grade: str, line_is_bs: bool) -> str:
+    """Baris pengganti retur: mutunya wajib sama dengan yang dulu dijual, jadi batas toko tidak ikut (keduanya bersama = tidak ada roll yang boleh)."""
+    return required_grade_reason(item, grade) or grade_block_reason(None if (item or {}).get("required_grade") else rule, grade, line_is_bs)
 
 
 def _rank(g: str) -> int:
@@ -260,7 +255,7 @@ async def candidates(order: Dict[str, Any], product_id: str, limit: int = 120) -
             reasons.append(f"{(x := ap.kalimat_kota(luar[r['warehouse_id']], kota))[0].upper()}{x[1:]}")
         if r["id"] in picking:
             reasons.append("Sedang dalam pengambilan gudang")
-        gr = required_grade_reason(item, r.get("grade") or "") or grade_block_reason(rule, r.get("grade") or "", line_is_bs)
+        gr = _sebab_mutu(item, rule, r.get("grade") or "", line_is_bs)
         if gr:
             reasons.append(gr)
         eligible = not reasons
@@ -289,7 +284,7 @@ async def assert_rolls_allowed(order: Dict[str, Any], product_id: str, roll_ids:
     line_is_bs = baris_bs(order, item)
     rule = await get_rule(order.get("customer_id") or "")
     async for r in db.inventory_rolls.find({"id": {"$in": roll_ids}}, {"_id": 0, "roll_no": 1, "grade": 1}):
-        why = required_grade_reason(item, r.get("grade") or "") or grade_block_reason(rule, r.get("grade") or "", line_is_bs)
+        why = _sebab_mutu(item, rule, r.get("grade") or "", line_is_bs)
         if why:
             raise ValueError(f"Roll {r.get('roll_no')}: {why}.")
 

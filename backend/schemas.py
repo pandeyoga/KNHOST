@@ -571,7 +571,7 @@ class AllocationPreviewIn(BaseModel):
     """Preview pemenuhan/ATP per baris SEBELUM order dibuat (Sub-fase 1.4, READ-ONLY)."""
     items: List[AllocationPreviewItem]
     entity_id: str = ""          # entitas penjual; kosong → default/owner customer
-    customer_id: str = ""        # opsional (konteks kota; tidak mengubah ATP)
+    customer_id: str = ""        # opsional (konteks kota, batas mutu toko)
     fulfillment_city: str = ""   # G1-D — kota pilihan sales (urutan gudang di pratinjau lot)
     fulfillment_method: str = ""   # G1-D — "ambil" = hanya stok kota itu
     fulfillment_site_id: str = ""  # G1-D — tempat ambil

@@ -3,6 +3,7 @@ import DrafPerbaikan from "../../components/DrafPerbaikan";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import DecimalInput from "../../components/DecimalInput";
 import { parseDecimal } from "../../utils/decimalInput";
+import { kalimatBatasMutu } from "../../utils/batasMutu";
 
 const num = (v) => Math.max(0, parseDecimal(v) || 0);
 
@@ -105,6 +106,11 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
         <p data-testid={`fulfill-lot-note-${pid}`} className="mb-1 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text">
           Toko ini wajib satu lot. {formatQty(lotLain)} {line.unit} ada di lot lain dan baru bisa dipakai sesudah {line.own_lot.can_record === false
             ? "toko setuju. Minta sales mencatat persetujuan toko." : "persetujuan toko dicatat di detail pesanan."}
+        </p>
+      )}
+      {Number(line.mutu_tahan_qty) > 0 && (
+        <p data-testid={`fulfill-mutu-${pid}`} className="mb-1 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text">
+          {kalimatBatasMutu(line.mutu_tahan_qty, line.unit)} Bila toko setuju, ubah batasnya di Aturan grade pelanggan dan tulis alasannya.
         </p>
       )}
       {line.city_note && <p data-testid={`fulfill-city-note-${pid}`} className="mb-1 text-fs-12 text-kn-text-2">{line.city_note}</p>}

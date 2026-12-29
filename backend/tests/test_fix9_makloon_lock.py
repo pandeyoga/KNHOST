@@ -165,7 +165,7 @@ def _text(e):
 def _ctx_pesanan(oid):
     """G1-D — mencadangkan roll pesanan wajib membawa konteks pesanan (tanpa toko = tanpa aturan lot khusus)."""
     from services import alokasi_pesanan as ap
-    return ap.dari_checkout(order_id=oid, entity_id=ENT, customer_id="", kota_pelanggan="", kebijakan={}, grade_wajib={})
+    return ap.dari_checkout(order_id=oid, entity_id=ENT, customer_id="", kota_pelanggan="", kebijakan={}, grade_wajib={}, mutu_minimum="")
 
 
 # ── 1. Kunci saat lahir ─────────────────────────────────────────────────────────────────────────────────────────

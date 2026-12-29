@@ -68,11 +68,12 @@ async def _periksa_tambahan(order: Dict[str, Any], it: Dict[str, Any], ids: List
             raise tolak(f"Roll yang dipilih untuk {nama} tidak ada di stok PT ini. {lagi}")
         if r["status"] != "available" or abs(free_length(r) - float(r["length_remaining"])) > EPS:
             raise tolak(f"Roll {r.get('roll_no') or x} sudah dipakai pesanan lain. {lagi}")
+    ctx = await ap.dari_pesanan(order)
+    await ap.periksa_mutu(ctx, pid, ids)
     try:
         await p04.assert_rolls_allowed(order, pid, ids)
     except ValueError as exc:
         raise tolak(str(exc)) from exc
-    ctx = await ap.dari_pesanan(order)
     await ap.periksa_roll(ctx, pid, ids, acuan=await ap.kelompok_roll(ctx, tetap) if tetap else None)
     return [rolls[x] for x in ids]
 

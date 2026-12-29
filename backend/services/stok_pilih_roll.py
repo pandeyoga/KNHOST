@@ -5,6 +5,10 @@ terpisah "70 yard grade B, dipesan dengan memilih rollnya". Barangnya tetap dihi
 jadi pembaca angka stok tidak menguranginya sendiri-sendiri.
 
 Aturannya sama dengan pembagian roll ke pesanan (`bs_penjualan.saring_alokasi`, `di_bawah_kode`).
+
+LN-012 (PG-001) — di sini juga satu arti "mutu terendah toko" (`customer_grade_rules.min_grade`): roll di bawahnya tidak masuk ke pesanan toko itu
+lewat jalan mana pun (`alokasi_pesanan`: otomatis, dipilih orang, diganti, diisi belakangan). Yang tidak diperiksa: Barang BS (jalannya sendiri) dan
+pengganti retur (mutunya = yang dulu dijual). Melonggarkannya = mengubah aturan toko itu, dengan catatan alasannya.
 """
 from __future__ import annotations
 
@@ -28,6 +32,51 @@ def terpisah(kode: Any, mutu: Any) -> bool:
         return k != GRADE_BS
     a, b = dr.grade_rank(k), dr.grade_rank(m)
     return a is not None and b is not None and b > a
+
+
+def minimum_aturan(aturan: Optional[Dict[str, Any]]) -> str:
+    """L01 LN-012 — mutu terendah dari aturan toko; "" = tidak dibatasi. Aturan lama (`allowed_grades`) dibaca sebagai mutu terburuk yang dulu
+    diterima (tidak pernah memperketat diam-diam)."""
+    if not aturan:
+        return ""
+    if aturan.get("min_grade"):
+        return aturan["min_grade"]
+    lama = [g for g in aturan.get("allowed_grades") or [] if g != "BS"]
+    return max(lama, key=lambda g: dr.grade_rank(g) or 99) if lama else ""
+
+
+async def minimum_banyak(customer_ids: Iterable[str]) -> Dict[str, str]:
+    """{toko: mutu terendahnya}; toko tanpa batas tidak disebut."""
+    ids = sorted({x for x in customer_ids if x})
+    per = {r["customer_id"]: minimum_aturan(r) async for r in db.customer_grade_rules.find(
+        {"customer_id": {"$in": ids}}, {"_id": 0, "customer_id": 1, "min_grade": 1, "allowed_grades": 1})} if ids else {}
+    return {k: v for k, v in per.items() if v}
+
+
+async def minimum_toko(customer_id: str) -> str:
+    return (await minimum_banyak([customer_id])).get(customer_id, "")
+
+
+def alasan_batas(minimum: str, mutu: Any) -> str:
+    """Sebab roll bermutu `mutu` tidak boleh ke toko yang mutu terendahnya `minimum`; "" = boleh. Menyebut mutunya: hanya untuk yang boleh melihatnya."""
+    m = str(mutu or "").strip().upper()
+    if not minimum or m == "BS":   # BS dijaga aturan Pesanan BS
+        return ""
+    if dr.grade_rank(m) is None:
+        return f"Grade roll belum ditetapkan — pelanggan minimum {minimum}"
+    if dr.grade_rank(m) > (dr.grade_rank(minimum) or 99):
+        return f"Grade {m} di bawah minimum pelanggan ({minimum}); grade lebih tinggi boleh"
+    return ""
+
+
+async def tandai_batas(rolls: List[Dict[str, Any]], customer_id: str) -> None:
+    """Untuk pemilih roll: `di_bawah_batas` pada roll yang akan ditolak pesanan toko itu (tanpa menyebut mutunya)."""
+    minimum = await minimum_toko(customer_id)
+    mutu = {r["id"]: r.get("grade") async for r in db.inventory_rolls.find(
+        {"id": {"$in": [r["id"] for r in rolls]}}, {"_id": 0, "id": 1, "grade": 1})} if minimum and rolls else {}
+    for r in rolls:
+        if r["id"] in mutu and alasan_batas(minimum, mutu[r["id"]]):
+            r["di_bawah_batas"] = True
 
 
 async def panjang_bebas(roll: Dict[str, Any], produk: Dict[str, Dict[str, Any]], dihitung: set) -> float:

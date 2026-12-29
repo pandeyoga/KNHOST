@@ -252,6 +252,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               key={selected.id}
               productId={selected.id}
               city={city}
+              customerId={customerId}
               entityId={entityId}
               unitPrice={unitPrice}
               baseUnit={baseUnit}

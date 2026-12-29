@@ -80,12 +80,15 @@ async def _tampil_roll(rows: List[Dict[str, Any]], usable_for: str = "") -> List
 
 
 async def _periksa_roll_sendiri(order: Dict[str, Any], lines_in: List[Dict[str, Any]], opts: Dict[str, Any]) -> None:
-    """G1-D — roll stok sendiri yang ditunjuk orang tetapi tidak layak untuk pesanan ini: tolak dengan sebab sebenarnya."""
+    """G1-D — roll stok sendiri yang ditunjuk orang tetapi tidak layak untuk pesanan ini: tolak dengan sebab sebenarnya. LN-012 — roll PT lain yang
+    ditunjuk juga ditolak bila mutunya di bawah batas toko (sesudah berpindah PT pun tidak akan masuk ke pesanan ini)."""
     from services import alokasi_pesanan as ap
     ctx = await ap.dari_pesanan(order)
     baris = {ln["product_id"]: ln for ln in opts["lines"]}
     for raw in lines_in or []:
         ln = baris.get(raw.get("product_id")) or {}
+        for x in raw.get("interco") or [] if ln else []:
+            await ap.periksa_mutu(ctx, ln["product_id"], [str(r) for r in x.get("roll_ids") or [] if r])
         ada = {r["id"] for r in ln.get("own_rolls") or []}
         for rid in [str(x) for x in raw.get("stock_roll_ids") or [] if x and str(x) not in ada] if ln else []:
             sebab = await ap.sebab_tidak_layak(ctx, ln["product_id"], rid)
@@ -161,6 +164,7 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
             # G1-D — aturan kelayakan roll = pencadangannya: yang ditawarkan di sini adalah yang akan didapat.
             "own_available": own["available"], "own_by_warehouse": own["by_warehouse"],
             "own_rolls": await _roll_sendiri(own["rolls"]),
+            "mutu_tahan_qty": ((await ap.tahanan_mutu(ctx, pid, b["backorder_qty"])).get("mutu_tahan") or {}).get("qty", 0.0),   # LN-012
             # toko "wajib satu lot": yang boleh dipakai sekarang & yang menunggu persetujuan toko; None = tidak dibatasi
             "own_lot": {"usable_qty": own["usable_qty"], "blocked_qty": own["lot_blocked_qty"],
                         "can_record": catat} if ctx.wajib_satu else None,

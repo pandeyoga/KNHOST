@@ -776,6 +776,7 @@ async def list_rolls_available(
     limit: int = 50,
     warehouse_id: Optional[str] = None,   # hanya roll di gudang ini (transfer/outbound)
     city: Optional[str] = None,           # hanya roll di kota ini (kota jualan sales); kosong = semua kota
+    customer_id: str = "",                # toko yang dipilih: roll di bawah batas mutunya ditandai `di_bawah_batas` (LN-012)
 ) -> Dict[str, Any]:
     """SALES REVAMP V2 — Picker 'Beli per Roll': daftar roll available (paginasi + FEFO).
     all_entities=True → lintas-entitas (tiap roll diberi badge entitas + flag is_cross_entity).
@@ -800,6 +801,11 @@ async def list_rolls_available(
         it["is_cross_entity"] = bool(selling_entity and it.get("owner_entity_id") != selling_entity)
     from services.repair_order_service import tandai_draf   # P1-B (S-10)
     await tandai_draf(data["items"], terlihat=_allowed or None)
+    if customer_id:
+        from services import owner_scope as cakupan
+        from services.stok_pilih_roll import tandai_batas
+        await cakupan.pagari_pelanggan(actor, customer_id)
+        await tandai_batas(data["items"], customer_id)
     data["selling_entity_id"] = selling_entity
     return strip_cost_fields(data, actor.get("role"))
 
