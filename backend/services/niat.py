@@ -241,6 +241,7 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
     "ongkir_retur": ("Ongkir retur", "services.ongkir_retur_niat:lanjutkan"),   # G4-B
     "buat_pindah": ("Pembuatan pindah gudang", "services.pindah_gudang:lanjutkan_buat"),   # PINDAH-1, rollnya ditahan sebelum dokumennya lahir
+    "lepas_tertahan": ("Melepas roll yang tertahan", "services.pindah_gudang:lanjutkan_lepas"),
     "terima_pindah": ("Penerimaan pindah gudang", "services.transfer_receipt_service:lanjutkan_terima"),   # P2-B
     "rencana_pemenuhan": ("Rencana pemenuhan pesanan", "services.fulfillment_plan_service:lanjutkan"),   # transaksi antar-PT dan PR lahir sebelum tercatat
     "jemput_retur": ("Perjalanan barang retur", "services.jemput_niat:lanjutkan"),   # G4-B

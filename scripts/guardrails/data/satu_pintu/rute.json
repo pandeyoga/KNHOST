@@ -1175,6 +1175,7 @@
   "POST /api/todo/tasks/{tugas_id}/tugaskan": {"kelas": "pintu", "pekerjaan": ["tugas.pindahkan"]},
   "POST /api/todo/templates": {"kelas": "pintu", "pekerjaan": ["tugas.jadwalkan"]},
   "POST /api/transfers": {"kelas": "pintu", "pekerjaan": ["pindah_gudang.ajukan"]},
+  "POST /api/transfers/roll-tertahan/lepas": {"kelas": "pintu", "pekerjaan": ["pindah_gudang.lepas_tertahan"]},
   "POST /api/transfers/{transfer_id}/approve": {"kelas": "pintu", "pekerjaan": ["pindah_gudang.setujui"]},
   "POST /api/transfers/{transfer_id}/exceptions": {"kelas": "pintu", "pekerjaan": ["pindah_gudang.catat"]},
   "POST /api/transfers/{transfer_id}/exceptions/{exc_id}/resolve": {"kelas": "pintu", "pekerjaan": ["pindah_gudang.putuskan"]},

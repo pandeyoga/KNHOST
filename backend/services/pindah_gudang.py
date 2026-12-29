@@ -1,4 +1,4 @@
-"""PINDAH-1 — melahirkan pindah gudang, menjaga isinya, dan mendaftar roll yang tertahan tanpa pindahan. Satu pintu; penerimaannya di
+"""PINDAH-1 — melahirkan pindah gudang, menjaga isinya, dan melepas roll yang tertahan tanpa pindahan. Satu pintu; penerimaannya di
 `transfer_receipt_service`, rollnya di `roll_service`.
 
 Sebabnya: roll ditahan dulu, dokumennya menyusul. Server yang mati di antaranya meninggalkan roll "dipesan" oleh pindahan yang tidak pernah
@@ -16,10 +16,12 @@ from core_utils import new_id, next_doc_number, now_iso, safe_doc
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from services import line_scope, roll_service, transfer_receipt_service as trs
+from services import roll_state as _rs
 
 logger = logging.getLogger(__name__)
 COLL = "warehouse_transfers"
 JENIS_BUAT = "buat_pindah"
+JENIS_LEPAS = "lepas_tertahan"
 
 
 # ── membuat ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -287,7 +289,7 @@ async def isi_berangkat(t: Dict[str, Any]) -> Dict[str, Any]:
 async def cari_tertahan(gudang: Optional[List[str]] = None, pt: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Roll yang ditandai milik pindahan yang tidak ada, atau sudah selesai/batal. Hanya membaca. `gudang`/`pt` = batas pembacanya.
 
-    `di_jalan` = tercatat masih di perjalanan: barangnya harus terlihat dulu di gudangnya.
+    `di_jalan` = tercatat masih di perjalanan: barangnya harus terlihat dulu di gudangnya, jadi layarnya tidak mencentangnya sendiri.
     Yang dokumennya belum ada tetapi baru saja ditulis dilewati: pindahannya mungkin sedang dibuat."""
     from services.niat import batas_basi
     baru = batas_basi()
@@ -314,3 +316,56 @@ async def cari_tertahan(gudang: Optional[List[str]] = None, pt: Optional[List[st
                     "di_jalan": r["status"] == "in_transit_transfer",
                     "sebab": f"{t['code']} sudah selesai atau batal" if t else "pindahannya tidak pernah jadi"})
     return sorted(out, key=lambda x: (not x["menahan"], str(x["roll_no"])))
+
+
+async def lepas_tertahan(roll_ids: List[str], alasan: str, actor: Dict[str, Any], *, gudang: Optional[List[str]] = None,
+                         pt: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Orang yang berwenang melepas roll itu, dengan alasan. Yang masih milik pindahan hidup tidak disentuh; roll pesanan kembali ke pesanannya."""
+    from input_rules import require_reason
+    alasan = require_reason(alasan, label="Alasan melepas roll")
+    boleh = {r["id"]: r for r in await cari_tertahan(gudang, pt)}
+    minta = [x for x in dict.fromkeys(roll_ids)]
+    if not minta:
+        raise HTTPException(status_code=400, detail="Pilih roll yang akan dilepas.")
+    if any(x not in boleh for x in minta):
+        raise HTTPException(status_code=409, detail="Sebagian roll sudah tidak tertahan, atau pindahannya masih berjalan. Muat ulang daftarnya.")
+    from services import niat as _niat
+    baris = [{k: boleh[x][k] for k in ("id", "roll_no", "product_id", "warehouse_id", "owner_entity_id", "pindahan_id", "menahan", "di_jalan")} for x in minta]
+    n = await _niat.mulai(JENIS_LEPAS, minta[0], entity_id=baris[0]["owner_entity_id"], number=str(baris[0]["roll_no"]), isi={"roll": baris, "alasan": alasan}, actor=actor)
+    try:
+        return await lanjutkan_lepas(n, actor)
+    except Exception as exc:
+        await _niat.belum_jadi(n, exc)
+        raise
+
+
+async def lanjutkan_lepas(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Juga `niat.PELANJUT_NIAT`. Roll yang sudah lepas dilewati; saldonya selalu dihitung ulang (server bisa mati di antara keduanya)."""
+    from dependencies import audit
+    from services import niat as _niat
+    from services.alokasi_pesanan import barang_berubah   # G5-B — yang baru bebas ditawarkan ke pesanan yang menunggu
+    actor, alasan, baris = n.get("actor") or _aktor, n["isi"]["alasan"], n["isi"]["roll"]
+    for x in baris:
+        r = await db.inventory_rolls.find_one({"id": x["id"]}, {"_id": 0}) or {}
+        if x["di_jalan"]:               # pernah keluar dari gudang asal: baliknya bermutasi, sama dengan jalur kembali lainnya
+            t = await db[COLL].find_one({"id": x["pindahan_id"]}, {"_id": 0}) or {"id": x["pindahan_id"], "code": x["pindahan_id"]}
+            await trs.kembalikan_roll(r, t, alasan, actor, aksi="transfer_release_yatim", sebab="dilepas dari pindahan yang tidak ada")
+            continue
+        ref, tanda = r.get("reserved_ref") or {}, r.get("transfer_ref") or {}
+        if x["pindahan_id"] not in (ref.get("id"), tanda.get("id")):
+            continue
+        if x["menahan"]:
+            await _rs.transition(x["id"], "available", from_=r["status"], reason=f"dilepas dari pindahan yang tidak ada: {alasan}",
+                                 actor=actor.get("name", ""), action="transfer_release_yatim", ref=ref, extra_filter={"reserved_ref": ref},
+                                 extra_set={"reserved_ref": None, "transfer_ref": None}, rebuild=False)
+        else:
+            await db.inventory_rolls.update_one({"id": x["id"], "transfer_ref": tanda}, {"$set": {"transfer_ref": None}})
+    segmen = {(x["product_id"], x["warehouse_id"], x["owner_entity_id"]) for x in baris}
+    for p, w, o in sorted(segmen):
+        await roll_service.rebuild_balance(p, w, o)
+    for o in sorted({g[2] for g in segmen}):
+        await barang_berubah(o, {g[0] for g in segmen if g[2] == o})
+    nomor = [x["roll_no"] for x in baris]
+    await audit(actor.get("name", ""), "roll_tertahan_dilepas", "inventory_roll", ",".join(x["id"] for x in baris)[:200], {"roll": nomor}, reason=alasan)
+    await _niat.tutup(n)
+    return {"dilepas": nomor}
