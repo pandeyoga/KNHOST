@@ -187,6 +187,12 @@ async def test_G3C_FX_M5_sapuan_semua_get_tanpa_angka_so(klien, db, kepala_admin
                                  "requested_at": "2026-11-29T05:00:00+00:00"}])
     await db.sales_orders.insert_one(dict(so))
     await _retur(db, sid=so["id"], so=so, cid=cid, rid_ret=rid_ret)
+    # rencana pembayaran buatan orang atas pesanan itu: total, yang sudah dibayar, dan tahap berikutnya
+    await db.payment_plans.insert_one({"id": f"pp_{so['id']}", "number": f"RPB-FXM5-{so['id'][-6:]}", "doc_type": "sales_order", "doc_id": so["id"], "doc_number": so["number"],
+                                       "entity_id": KSC, "customer_id": cid, "customer_name": so["customer_name"], "origin": "manual", "status": "active", "mode": "dp_installment",
+                                       "total_amount": 7773119.0, "paid_total": 3331117.0, "created_at": "2026-11-29T05:00:00+00:00", "lines": [
+                                           {"seq": 1, "line_id": "ppl_fxm5_1", "kind": "dp", "label": "Uang muka", "amount": 3331117.0, "paid_amount": 3331117.0, "due_date": "2026-11-30", "status": "paid"},
+                                           {"seq": 2, "line_id": "ppl_fxm5_2", "kind": "installment", "label": "Cicilan 1", "amount": 4442002.0, "paid_amount": 0.0, "due_date": "2027-01-30", "status": "open"}]})
     # giliran ASLI (pemilik pesanan = pengguna uji) → baris "Giliran saya" + lonceng (SO berstatus "approved": baris
     # giliran hanya tampil selama dokumennya masih di tahap itu)
     assert await tns.notify_turn("sales_orders", so) >= 1

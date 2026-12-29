@@ -736,6 +736,8 @@ JALUR: List[Tuple[str, str]] = [
     # Putaran susulan (M36 d) — angka PER PESANAN di rantai piutang (per pelanggan tetap `piutang`, lihat atas).
     (r"^/api/customers/[^/]+/(statement|reminder-text|billing-schedule)$", "piutang_pesanan"),
     (r"^/api/payment-plans/by-doc/", "jadwal_pesanan"),                          # panel jadwal di rincian pesanan
+    # Daftar, rincian, dan jawaban ubah/batal rencana. `preview` tidak: yang menyusun jadwal bekerja dengan angkanya; `accrue` = nota denda.
+    (r"^/api/payment-plans(?!/(preview|meta|[^/]+/accrue)$)(/|$)", "piutang_pesanan"),
     (r"^/api/collection-(worklist|reminders)$", "piutang_pesanan"),              # baris = satu pesanan
     (r"^/api/credit-desk$", "meja_kredit"),                                      # `lines[]` + baris per pesanan
     (r"^/api/customers/[^/]+/credit-status$", "kalimat_piutang_pesanan"),        # "… senilai Rp …"
