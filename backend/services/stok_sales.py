@@ -42,9 +42,11 @@ async def _tersedia(product_id: str, entity_id: str, customer_id: str) -> Dict[s
     """{"available", "by_warehouse", "rolls"} stok PT itu yang bisa dicadangkan pesanan baru."""
     from services import alokasi_pesanan as ap
     from services.config_service import get_allocation_policy
+    from services.stok_pilih_roll import minimum_toko
     cust = await db.customers.find_one({"id": customer_id}, {"_id": 0}) if customer_id else None
     ctx = ap.dari_checkout(order_id="", entity_id=entity_id, customer_id=customer_id, kota_pelanggan="",
-                           kebijakan=await get_allocation_policy(entity_id, cust or {}), grade_wajib={})
+                           kebijakan=await get_allocation_policy(entity_id, cust or {}), grade_wajib={},
+                           mutu_minimum=await minimum_toko(customer_id))
     return await ap.stok_layak(ctx, product_id, 0.0)
 
 

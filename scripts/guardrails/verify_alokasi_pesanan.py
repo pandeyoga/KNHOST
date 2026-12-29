@@ -26,6 +26,11 @@ Dan: roll yang ditunjuk orang selalu melewati pemeriksaan kota tempat ambil. `ca
 pilihan) wajib memanggil `periksa_roll`, dan `periksa_roll` wajib memanggil `periksa_kota`, keduanya tanpa syarat (bukan di
 dalam `if`) — dulu persetujuan campur lot melewati seluruh pemeriksaan.
 
+Dan (LN-012, PG-001): mutu terendah toko ikut di semua cara roll masuk ke pesanan. `periksa_roll` wajib memanggil `periksa_mutu`
+tanpa syarat, tiap panggilan pintu ke mesin roll (`roll_layak`, `saring_layak`, `preview_line_allocation`,
+`allocate_and_reserve_rolls`) wajib membawa `ctx.mutu_minimum`, dan `roll_service.saring_layak` wajib memakainya — dulu batasnya
+hanya diperiksa di Ganti roll, jadi toko yang meminta A mendapat roll B saat pesanannya dibuat.
+
     python scripts/guardrails/verify_alokasi_pesanan.py
     python scripts/guardrails/verify_alokasi_pesanan.py --self-test   # bukti-merah dua arah
 """
@@ -163,12 +168,27 @@ def kunci_saja_basi() -> List[str]:
 def periksa_kota_roll(sumber: str) -> List[str]:
     fungsi = {n.name: n for n in ast.parse(sumber).body if isinstance(n, ast.AsyncFunctionDef)}
     out = []
-    for nama, wajib in (("cadangkan_roll", "periksa_roll"), ("periksa_roll", "periksa_kota")):
+    for nama, wajib in (("cadangkan_roll", "periksa_roll"), ("periksa_roll", "periksa_kota"), ("periksa_roll", "periksa_mutu")):
         langsung = {n.value.value.func.id for n in (fungsi[nama].body if nama in fungsi else [])
                     if isinstance(n, ast.Expr) and isinstance(n.value, ast.Await) and isinstance(n.value.value, ast.Call)
                     and isinstance(n.value.value.func, ast.Name)}
         if wajib not in langsung:
             out.append(f"{PINTU}: `{nama}` tidak selalu memanggil `{wajib}` — roll kota lain bisa masuk ke pesanan ambil sendiri.")
+    return out
+
+
+PEMILIH = {"roll_layak", "saring_layak", "preview_line_allocation", "allocate_and_reserve_rolls"}
+
+
+def periksa_batas_mutu(pintu: str, mesin: str) -> List[str]:
+    """LN-012 — panggilan pintu ke pemilih roll tanpa `mutu_minimum`, atau `saring_layak` yang tidak memakainya."""
+    out = [f"{PINTU}:{n.lineno} memanggil `{n.func.attr}` tanpa `ctx.mutu_minimum` — roll di bawah batas mutu toko bisa masuk ke pesanannya."
+           for n in ast.walk(ast.parse(pintu)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in PEMILIH
+           and not any(isinstance(x, ast.Attribute) and x.attr == "mutu_minimum" for a in (*n.args, *(k.value for k in n.keywords)) for x in ast.walk(a))]
+    saring = next((n for n in ast.walk(ast.parse(mesin)) if isinstance(n, ast.AsyncFunctionDef) and n.name == "saring_layak"), None)
+    if not any(isinstance(n, ast.Call) and getattr(n.func, "id", "") == "alasan_batas"
+               and any(isinstance(a, ast.Name) and a.id == "mutu_minimum" for a in n.args) for n in (ast.walk(saring) if saring else ())):
+        out.append("services/roll_service.py `saring_layak` tidak memeriksa `alasan_batas(mutu_minimum, …)`.")
     return out
 
 
@@ -193,7 +213,8 @@ def periksa() -> List[str]:
         out += periksa_kekurangan(sumber, rel) if "backorders" in sumber and rel != PINTU else []
         out += periksa_kunci(sumber, rel) if ".claim" in sumber else []
     pintu = (BACKEND / PINTU).read_text(encoding="utf-8")
-    return out + kunci_saja_basi() + periksa_kota_roll(pintu) + isian_berbawaan(pintu)
+    mesin = (BACKEND / "services/roll_service.py").read_text(encoding="utf-8")
+    return out + kunci_saja_basi() + periksa_kota_roll(pintu) + periksa_batas_mutu(pintu, mesin) + isian_berbawaan(pintu)
 
 
 def self_test() -> int:
@@ -228,11 +249,21 @@ def self_test() -> int:
         ("kunci dokumen lain", "async def f(o):\n    await saga.claim('wms_tasks', o, 'x')\n", 0),
     ]
     gagal += [n for n, src, harap in kunci if bool(periksa_kunci(src, "x.py")) != bool(harap)]
-    kota = "async def periksa_roll(c):\n    await periksa_kota(c)\nasync def cadangkan_roll(c, campur):\n    await periksa_roll(c)\n"
+    kota = "async def periksa_roll(c):\n    await periksa_kota(c)\n    await periksa_mutu(c)\nasync def cadangkan_roll(c, campur):\n    await periksa_roll(c)\n"
     if periksa_kota_roll(kota):
         gagal.append("pemeriksaan kota yang lengkap ikut dituduh")
     if not periksa_kota_roll(kota.replace("    await periksa_roll(c)", "    if not campur:\n        await periksa_roll(c)")):
         gagal.append("pemeriksaan kota bersyarat tidak tertangkap")
+    if not periksa_kota_roll(kota.replace("    await periksa_mutu(c)\n", "")):
+        gagal.append("pemeriksaan mutu yang hilang tidak tertangkap")
+    pilih = "async def f(ctx):\n    return await roll_service.roll_layak('p', mutu_minimum=ctx.mutu_minimum)\n"
+    saring = "async def saring_layak(rolls, mutu_minimum=''):\n    return [r for r in rolls if not alasan_batas(mutu_minimum, r)]\n"
+    if periksa_batas_mutu(pilih, saring):
+        gagal.append("batas mutu yang lengkap ikut dituduh")
+    if not periksa_batas_mutu(pilih.replace(", mutu_minimum=ctx.mutu_minimum", ""), saring):
+        gagal.append("pemilih roll tanpa batas mutu tidak tertangkap")
+    if not periksa_batas_mutu(pilih, "async def saring_layak(rolls, mutu_minimum=''):\n    return rolls\n"):
+        gagal.append("saringan yang mengabaikan batas mutu tidak tertangkap")
     if not isian_berbawaan("class KonteksPesanan:\n    order_id: str\n    customer_id: str = ''\n"):
         gagal.append("isian berbawaan tidak tertangkap")
     if isian_berbawaan("class KonteksPesanan:\n    order_id: str\n    customer_id: str\n"):
@@ -241,7 +272,7 @@ def self_test() -> int:
         gagal.append("kelas hilang tidak tertangkap")
     for n in gagal:
         print(f"  {R}✗{X} {n}")
-    print(f"{R}[SELF-TEST GAGAL]{X}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus) + len(kekurangan) + len(kunci) + 5} kasus.")
+    print(f"{R}[SELF-TEST GAGAL]{X}" if gagal else f"{G}[SELF-TEST OK]{X} {len(kasus) + len(kekurangan) + len(kunci) + 9} kasus.")
     return 1 if gagal else 0
 
 

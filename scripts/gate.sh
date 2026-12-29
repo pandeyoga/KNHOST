@@ -774,6 +774,7 @@ if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py backend/tests_mem/test_VP2_sakelar_dan_kunci.py -n 0 -q"
   run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
   run_gate "angka_gudang (INV-UANG-GUDANG-01, semua jawaban dibaca sebagai petugas gudang)" "python -m pytest backend/tests_mem/test_GB_PP07_gudang_angka_dikenal.py -n 0 -q"
+  run_gate "mutu_dan_batas_retur (INV-LOT-01 mutu toko, INV-RETUR-BATAS-01, INV-EKSPOR-UANG-01 izin kolom)" "python -m pytest backend/tests_mem/test_OKT1_unduhan_izin.py backend/tests_mem/test_OKT1_mutu_toko.py backend/tests_mem/test_OKT1_batas_retur.py backend/tests_mem/test_OKT1_lembar_inspeksi.py -n 0 -q"
 else
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"
 fi
@@ -791,6 +792,7 @@ if [ $AUTH_READY -eq 1 ]; then
   # DEFAULT supaya regresi kelas "penjaga dipasang di GET lalu terlewat di aksi" memerah.
   run_gate "audit_2026_09_21 (penjaga entitas aksi tulis · R-3a sampel · konstanta bersama)" \
     "cd backend && python -m pytest tests/test_kn_audit_2026_09_21.py -q"
+  run_gate "ekspor_uang (INV-EKSPOR-UANG-01, kolom uang Pusat Export = layarnya)" "cd backend && python -m pytest tests/test_okt1_ekspor_uang_mongo.py -q"
   # F0-C — bukti PERILAKU (bukan statik) untuk 3 endpoint yang pernah bocor lintas-PT:
   # kartu asal produk · roll retur · jejak konversi satuan. Memakai BUKTI-MERAH
   # (fixture di PT lain dibuat lebih dulu) supaya "0 kebocoran" tidak bisa palsu.

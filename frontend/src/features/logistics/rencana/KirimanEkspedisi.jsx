@@ -60,7 +60,7 @@ export function DaftarKirimanEkspedisi({ awal = "", onClose, onBuka, onBerubah }
       footer={<>
         <span className="mr-auto text-fs-13 text-kn-text-2" role="status">{[terisi.length && `${terisi.length} resi belum disimpan`, dicentang.length && `${dicentang.length} dicentang`].filter(Boolean).join(", ")}</span>
         <Button sibuk={resi.sibuk} disabled={!terisi.length} onClick={() => resi.simpan(terisi.map((r) => ({ id: r.id, resi: isian[r.id].trim(), dilihat: "" })))} testId="ekspedisi-simpan-resi">{terisi.length > 1 ? `Simpan ${terisi.length} resi` : "Simpan resi"}</Button>
-        <Button jenis="utama" icon={PackageCheck} disabled={!dicentang.length} onClick={() => setSampai(dicentang.map((r) => ({ id: r.id, surat_jalan: nomorSurat(r), nama: r.customer_name })))} testId="ekspedisi-tandai">{dicentang.length > 1 ? `Tandai ${dicentang.length} sampai` : "Tandai sampai"}</Button></>}>
+        <Button jenis="utama" icon={PackageCheck} disabled={!dicentang.length} onClick={() => setSampai(dicentang.map((r) => ({ id: r.id, surat_jalan: nomorSurat(r), nama: r.customer_name, berangkat: r.departed_at })))} testId="ekspedisi-tandai">{dicentang.length > 1 ? `Tandai ${dicentang.length} sampai` : "Tandai sampai"}</Button></>}>
       <div className="grid gap-3">
         <ListToolbar testId="ekspedisi-kiriman-bilah" count={`${h.total} surat jalan`}>
           <SearchInput value={cari} onChange={setCari} placeholder="Cari surat jalan, resi, toko, atau ekspedisi" testId="ekspedisi-kiriman-cari" />

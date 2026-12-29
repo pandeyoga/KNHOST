@@ -2,18 +2,20 @@
 from typing import Any, Dict, List
 
 from services import retur_tanpa_harga
-from services.definisi_penjualan import NILAI_BARIS, RASIO_BARIS, saring_pesanan
+from services.ar_aging_service import IZIN_BACA as IZIN_UMUR_PIUTANG
+from services.credit_note_service import SUMBER_RETUR
+from services.definisi_penjualan import NILAI_BARIS, NILAI_PESANAN, RASIO_BARIS, saring_pesanan
 from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, J, PRODUCT_JOIN, SUPPLIER_JOIN, WAREHOUSE_JOIN
 
 _T = {"s": "string", "n": "number", "m": "money", "d": "date", "t": "datetime", "b": "bool"}
 
 
 def cols(spec: str) -> List[Dict[str, Any]]:
-    """`key:Label:tipe` dipisah `|`; tipe s/n/m/d/t/b (bawaan s)."""
+    """`key:Label:tipe:jalur` dipisah `|`; tipe s/n/m/d/t/b (bawaan s); `jalur` = tempatnya di dokumen bila berbeda dari `key`."""
     out = []
     for part in spec.split("|"):
         k, label, *t = part.strip().split(":")
-        out.append(C(k, label, _T[t[0] if t else "s"]))
+        out.append(C(k, label, _T[t[0] if t else "s"], path=t[1] if len(t) > 1 else None))
     return out
 
 
@@ -59,24 +61,40 @@ def _sisa_tagihan_stage() -> Dict[str, Any]:
                                                      {"$round": [{"$max": [sisa, 0]}, 2]}]}}}
 
 
-FIN_STAGES = (_SHIPPED
-              + _sum_lookup("invoices", "id", "order_id", "$amount", _LIVE, "invoiced_value")
-              + _sum_lookup("sales_returns", "id", "order_id", "$total_amount", _LIVE, "returned_value")
+#: PG-463 — nilai retur = nota kredit retur yang sudah terbit, tanpa PPN (dulu menjumlah kolom di dokumen retur yang tidak pernah diisi).
+_RETUR = _sum_lookup("credit_notes", "id", "order_id", "$net_amount",
+                     {"status": {"$nin": ["void", "pending_finance"]}, "source": {"$in": list(SUMBER_RETUR)}}, "returned_value")
+#: PG-1245 — pesanan yang dihitung dan nilainya = "Pesanan" di Dasbor Penjualan (`definisi_penjualan`).
+_PESANAN = [{"$match": saring_pesanan()}, {"$addFields": {"net_subtotal": {"$round": [NILAI_PESANAN, 2]}}}]
+_BUKAN_PENJUALAN = "tanpa pesanan batal, draf, sample, dan pengganti retur"
+
+FIN_STAGES = (_PESANAN + _SHIPPED
+              + [{"$kait": "services.ar_aging_service:tahap_tercatat"}]   # PG-1244 — `invoiced_value`, sumber yang sama dengan layar piutang
+              + _RETUR
               + _sum_lookup("ar_receipts", "id", "allocations.order_id", "$allocations.applied", _LIVE, "cash_received",
                             unwind="allocations")
               + [_sisa_tagihan_stage(),
                  {"$addFields": {"net_sales": {"$subtract": ["$net_subtotal", "$returned_value"]}}}])
 _FIN_COLS = ("number:No. SO|status:Status|customer_name:Pelanggan|sales_name:Sales (pada transaksi)"
-             "|grand_total:Dipesan (total SO):m|net_subtotal:Dipesan neto (DPP+diskon):m|shipped_qty:Qty dikirim:n"
-             "|shipped_value:Nilai dikirim (neto):m|invoiced_value:Ditagih (invoice):m|returned_value:Retur:m"
-             "|net_sales:Penjualan bersih (neto−retur):m|cash_received:Kas diterima (alokasi AR):m"
+             "|grand_total:Dipesan (dengan PPN):m|net_subtotal:Dipesan (tanpa PPN):m|shipped_qty:Jumlah dikirim:n"
+             "|shipped_value:Nilai dikirim (tanpa PPN):m|invoiced_value:Ditagih (dengan PPN):m|returned_value:Retur (tanpa PPN):m"
+             "|net_sales:Penjualan bersih (dipesan − retur):m|cash_received:Kas diterima (alokasi AR):m"
              "|open_amount:Sisa tagihan:m|created_at:Tanggal pesanan:t|entity_id:ID badan usaha")
 
+#: Angka tagihan dan kas per pesanan: izin layar umur piutang, atau izin melihat kwitansi (sales untuk pesanannya sendiri).
+IZIN_PIUTANG = [*IZIN_UMUR_PIUTANG, ("ar_receipt", "view")]
+
+
+def _berizin(ds: Dict[str, Any], perm: list, *kolom: str) -> Dict[str, Any]:
+    return {**ds, "columns": [{**c, "perm": perm} if c["key"] in kolom else c for c in ds["columns"]]}
+
+
 FINANCE = [
-    S("sales_finance", "Analitik Penjualan → Kas per SO", "Analitik Keuangan", "sales_orders", ("order", "view"), _FIN_COLS,
+    _berizin(S("sales_finance", "Analitik Penjualan → Kas per SO", "Analitik Keuangan", "sales_orders", ("order", "view"), _FIN_COLS,
       "created_at:Tanggal pesanan (basis order)|delivered_at:Tanggal terkirim (basis kirim):t",
       [CUSTOMER_JOIN, ENTITY_JOIN()], owner_scope="sales_orders", stages=FIN_STAGES,
-      grain="1 baris = 1 SO; kirim/tagih/retur/kas diagregasi per SO dulu (tidak dikalikan)"),
+      grain=f"1 baris = 1 SO, {_BUKAN_PENJUALAN}; kirim/tagih/retur/kas diagregasi per SO dulu (tidak dikalikan)"),
+      IZIN_PIUTANG, "invoiced_value", "cash_received", "open_amount"),
     S("cash_allocations", "Kas Diterima per Alokasi SO", "Analitik Keuangan", "ar_receipts", ("ar_receipt", "view"),
       "number:No. kwitansi|customer_name:Pelanggan|order_number:No. SO|applied:Dialokasikan:m|method:Metode"
       "|receipt_date:Tanggal terima uang:t|entity_id:ID badan usaha",
@@ -87,14 +105,29 @@ FINANCE = [
 ]
 
 _SHARE = {"$divide": [{"$ifNull": ["$sales_team.split_pct", 100]}, 100]}
+#: LN-112 — jumlah barang per satuan: satuan yang berbeda tidak pernah dijumlahkan.
+SATUAN_RAPOR = ("yard", "meter", "kg")
+_SATUAN = {"$toLower": {"$ifNull": ["$$i.base_unit", {"$ifNull": ["$$i.unit", ""]}]}}
+_PANJANG = {"$ifNull": ["$$i.base_quantity", {"$ifNull": ["$$i.quantity", 0]}]}
+
+
+def _baris_bersatuan(syarat: Dict[str, Any], isi: Any) -> Dict[str, Any]:
+    return {"$map": {"input": {"$filter": {"input": {"$ifNull": ["$items", []]}, "as": "i", "cond": syarat}}, "as": "i", "in": isi}}
+
+
+_JUMLAH_BARANG = {"$addFields": {
+    **{f"qty_{s}": {"$round": [{"$multiply": [{"$sum": _baris_bersatuan({"$eq": [_SATUAN, s]}, _PANJANG)}, _SHARE]}, 2]} for s in SATUAN_RAPOR},
+    "qty_lain": _baris_bersatuan({"$not": [{"$in": [_SATUAN, list(SATUAN_RAPOR)]}]},
+                                 {"$concat": [{"$toString": {"$round": [{"$multiply": [_PANJANG, _SHARE]}, 2]}}, " ", _SATUAN]})}}
 STAFF = [
-    S("sales_report", "Rapor Sales (atribusi split)", "Rapor Staf", "sales_orders", ("order", "view"),
+    _berizin(S("sales_report", "Rapor Sales (atribusi split)", "Rapor Staf", "sales_orders", ("order", "view"),
       "person:Sales:s|role_in_team:Peran di tim|share_pct:Porsi %:n|number:No. SO|status:Status SO|customer_name:Pelanggan"
+      "|qty_yard:Jumlah (yard):n|qty_meter:Jumlah (meter):n|qty_kg:Jumlah (kg):n|qty_lain:Jumlah satuan lain"
       "|attributed_net:Penjualan teratribusi:m|attributed_returns:Retur teratribusi:m|attributed_net_after_returns:Bersih teratribusi:m"
       "|attributed_cash:Kas diterima teratribusi:m|so_count:Porsi SO (jumlah):n|created_at:Tanggal pesanan:t",
       "created_at:Tanggal pesanan:t", [ENTITY_JOIN()], owner_scope="sales_orders", unwind="sales_team",
       unwind_preserve=True,
-      stages=_sum_lookup("sales_returns", "id", "order_id", "$total_amount", _LIVE, "returned_value")
+      stages=_PESANAN + _RETUR + [_JUMLAH_BARANG]
       + _sum_lookup("ar_receipts", "id", "allocations.order_id", "$allocations.applied", _LIVE, "cash_received", unwind="allocations")
       + [{"$addFields": {"person": {"$ifNull": ["$sales_team.name", "$sales_name"]},
                          "role_in_team": {"$ifNull": ["$sales_team.role", "pic"]},
@@ -103,8 +136,8 @@ STAFF = [
                          "attributed_returns": {"$multiply": ["$returned_value", _SHARE]},
                          "attributed_net_after_returns": {"$multiply": [{"$subtract": ["$net_subtotal", "$returned_value"]}, _SHARE]},
                          "attributed_cash": {"$multiply": ["$cash_received", _SHARE]}, "so_count": _SHARE}}],
-      grain="1 baris = 1 SO × anggota tim sales (porsi split; tanpa tim = 100% sales SO)",
-      summary_by=["person"], agg={"share_pct": "none"}),
+      grain=f"1 baris = 1 SO × anggota tim sales (porsi split; tanpa tim = 100% sales SO), {_BUKAN_PENJUALAN}",
+      summary_by=["person"], agg={"share_pct": "none"}), IZIN_PIUTANG, "attributed_cash"),
     S("designer_report", "Rapor Designer (per versi)", "Rapor Staf", "design_gallery", ("design_request", "view"),
       "author:Penanggung jawab versi|code:Kode desain|title:Judul|design_type:Tujuan / jenis|status:Status desain"
       "|version_no:Versi:n|version_at:Tanggal versi:t|created_by:Pembuat desain|score:Skor desain (0–2):n"
@@ -119,6 +152,12 @@ STAFF = [
       grain="1 baris = 1 versi desain; skor kosong tetap kosong (tidak dihitung nol)", summary_by=["author"],
       agg={"score": "avg", "version_no": "none"}),
 ]
+
+#: PG-1244 — nomor roll dan nomor PO yang hanya disimpan sebagai rujukan
+_NO_ROLL = [{"$lookup": {"from": "inventory_rolls", "localField": "roll_id", "foreignField": "id", "as": "_roll"}},
+            {"$addFields": {"roll_no": {"$arrayElemAt": ["$_roll.roll_no", 0]}}}, {"$project": {"_roll": 0}}]
+_NO_PO = [{"$addFields": {"po_number": {"$map": {"input": {"$filter": {"input": {"$ifNull": ["$refs", []]}, "as": "r", "cond": {"$eq": ["$$r.doc_type", "purchase_order"]}}},
+                                                 "as": "r", "in": "$$r.doc_number"}}}}]
 
 M, H = ("product", "view"), ("hr", "view")
 IC = ("interco_finance", "view")
@@ -168,12 +207,15 @@ MORE = [
       "number:No. catatan|nsfp:Nomor seri pajak|faktur_date:Tanggal faktur:d|supplier_name:Pemasok|supplier_npwp:NPWP pemasok"
       "|bill_number:No. tagihan|po_number:No. PO|dpp:DPP:m|ppn_amount:PPN:m|status:Status|entity_id:ID badan usaha"),
     S("credit_notes", "Nota Kredit", "Keuangan", "credit_notes", ("sales_return", "view"),
-      "number:No.|customer_name:Pelanggan|amount:Nilai:m|status:Status|entity_id:ID badan usaha",
+      "number:No.|kind:Jenis nota|customer_name:Pelanggan|order_number:No. SO|return_number:No. retur|net_amount:DPP:m|ppn_amount:PPN:m"
+      "|amount:Nilai (dengan PPN):m:gross_amount|status:Status|created_at:Tanggal:t|entity_id:ID badan usaha",
       owner_scope="credit_notes"),
     S("contra_bons", "Kontrabon", "Keuangan", "contra_bons", ("contra_bon", "view"),
-      "number:No.|supplier_name:Pemasok|total_amount:Total:m|status:Status|entity_id:ID badan usaha"),
+      "number:No.|supplier_name:Pemasok|total_amount:Total tagihan:m:totals.bills_total|deductions_total:Potongan:m:totals.deductions_total"
+      "|net_payable:Harus dibayar:m:totals.net_payable|paid_total:Sudah dibayar:m:totals.paid_total|status:Status|entity_id:ID badan usaha",
+      nominal_dok="contra_bon", hook_paths=["ap_ledger"]),   # nilainya menurut jenis hutangnya, sama dengan layarnya
     S("landed_cost_vouchers", "Landed Cost", "Keuangan", "landed_cost_vouchers", ("landed_cost", "view"),
-      "number:No.|total_amount:Total:m|status:Status|entity_id:ID badan usaha"),
+      "number:No.:s:voucher_number|provider_name:Penyedia jasa|total_amount:Total biaya:m:total_cost|status:Status|entity_id:ID badan usaha"),
     S("bank_accounts", "Rekening Kas & Bank", "Keuangan", "bank_accounts", ("cash", "view"),
       "name:Nama|account_type:Jenis|cash_type:Jenis kas|bank_name:Bank|account_number:No. rekening|currency:Mata uang"
       "|opening_balance:Saldo awal:m|is_active:Aktif:b|entity_id:ID badan usaha"),
@@ -193,7 +235,7 @@ MORE = [
     S("purchase_requisitions", "Permintaan Pembelian (PR)", "Pembelian", "purchase_requisitions", ("purchase_requisition", "view"),
       "number:No. PR|status:Status|warehouse_name:Gudang|preferred_supplier_name:Pemasok usulan|total_est_amount:Estimasi:m"
       "|needed_by_date:Dibutuhkan:d|reason:Alasan|entity_id:ID badan usaha"),
-    S("rfqs", "RFQ / Penawaran", "Pembelian", "rfqs", ("rfq", "view"), "number:No.|status:Status|entity_id:ID badan usaha"),
+    S("rfqs", "RFQ / Penawaran", "Pembelian", "rfqs", ("rfq", "view"), "number:No.:s:rfq_number|title:Judul|status:Status|entity_id:ID badan usaha"),
     S("purchase_returns", "Retur Pembelian", "Pembelian", "purchase_returns", ("purchase_return", "view"),
       "number:No.|supplier_name:Pemasok|po_number:No. PO|warehouse_name:Gudang|total_amount:Nilai:m|harga_belum_diisi:Harga belum diisi:b|status:Status"
       "|created_at:Dibuat:t|entity_id:ID badan usaha",
@@ -221,7 +263,7 @@ MORE = [
       extra=[C("dn_number", "No. SJ", path="dn.number"), C("warehouse_id", "ID gudang (saringan)", default=False),
              C("partner_id", "ID mitra (saringan)", default=False), C("partner_type", "Jenis mitra", default=False),
              C("supplier_name", "Pemasok (data lama)", default=False)],
-      search_fields=["number", "dn.number", "partner_name"]),   # = routers/goods_receipts.py `q`
+      search_fields=["number", "dn.number", "partner_name"], stages=_NO_PO),   # = routers/goods_receipts.py `q`
     S("wms_tasks", "Tugas Gudang", "Gudang & Logistik", "wms_tasks", ("wms", "view"),
       "flow_type:Alur|source_type:Sumber|po_number:No. PO|order_number:No. SO|customer_name:Pelanggan|sku:SKU"
       "|product_name:Produk|expected_qty:Qty rencana:n|received_qty:Qty diterima:n|quantity:Qty:n|qty_rolls:Jumlah roll:n"
@@ -396,7 +438,8 @@ MORE += [
       "customer_name:Pelanggan|type:Jenis|amount:Nilai:m|balance_after:Saldo:m|ref_number:Dokumen|entity_id:ID badan usaha",
       owner_scope="store_credit_ledger"),
     S("mdq_cuts", "Potongan MD Quality", "Gudang", "mdq_cuts", ("inventory", "view"),
-      "roll_no:Roll|length:Panjang:n|unit:Satuan|status:Status|entity_id:ID badan usaha"),
+      "roll_no:Roll|length:Dipotong:n:qty|unit:Satuan|status:Status|entity_id:ID badan usaha",
+      stages=_NO_ROLL),
     S("price_approvals", "Persetujuan Harga", "Penjualan", "price_approvals", ("order", "view"),
       "order_number:Pesanan|status:Status|requested_by:Pengaju|decided_by:Pemutus|entity_id:ID badan usaha",
       owner_scope="price_approvals"),

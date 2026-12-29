@@ -482,7 +482,7 @@ def _backorder_ditutup(order: Dict[str, Any], now: str) -> List[Dict[str, Any]]:
         qty = round(float(b.get("backorder_qty") or 0), 2)
         if b.get("status") != "fulfilled" and qty > EPS:
             # G5-B — janjinya ikut dilepas: barangnya langsung ditawarkan ke pesanan yang menunggu
-            out.append({**{k: v for k, v in b.items() if k not in ("kedatangan", "lot_hold", "lot_wait")},
+            out.append({**{k: v for k, v in b.items() if k not in ("kedatangan", "lot_hold", "mutu_tahan", "lot_wait")},
                         "backorder_qty": 0.0, "status": "closed", "closed_qty": qty, "closed_at": now, "updated_at": now})
         else:
             out.append(b)

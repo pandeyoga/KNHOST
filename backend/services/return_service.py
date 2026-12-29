@@ -642,7 +642,7 @@ async def create_return(
         elig = await rps.check_sales_return_eligibility(order, return_type=return_type, on_date=now,
                                                         hangtag_missing=hangtag_missing,
                                                         cut_by_customer=cut_by_customer,
-                                                        replacement_proof=replacement_proof)
+                                                        replacement_proof=replacement_proof, items=items)
         policy_snapshot = elig.get("policy", {}) or {}
         return_deadline = elig.get("deadline", "") or ""
         policy_eligibility = {

@@ -42,9 +42,12 @@ async def _perms(user: Dict[str, Any]) -> Dict[str, List[str]]:
     return (await permission_matrix()).get(user.get("role"), {}) or {}
 
 
-def _has(perms: Dict[str, List[str]], perm: Optional[tuple]) -> bool:
+def _has(perms: Dict[str, List[str]], perm: Any) -> bool:
+    """`perm` = satu izin (sumber daya, aksi), atau daftar izin: salah satunya cukup."""
     if not perm:
         return True
+    if isinstance(perm, list):
+        return any(_has(perms, p) for p in perm)
     acts = perms.get(perm[0], []) or []
     return perm[1] in acts or "*" in acts
 
@@ -55,7 +58,7 @@ def _col_denied(col: Dict[str, Any], user, perms, hidden) -> Optional[str]:
     if col.get("cost") and (user.get("role") or "") not in COST_SAFE_ROLES:   # PR-T2 — pemegang `costing.view`
         return "Kolom biaya (HPP) hanya untuk admin/manajer"
     if col.get("perm") and not _has(perms, col["perm"]):
-        return f"Butuh izin {col['perm'][0]}.{col['perm'][1]}"
+        return f"Butuh izin {' atau '.join('.'.join(p) for p in (col['perm'] if isinstance(col['perm'], list) else [col['perm']]))}"
     return None
 
 
@@ -326,7 +329,8 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
     if ds.get("unwind"):
         pipeline.append({"$unwind": {"path": f"${ds['unwind']}", "includeArrayIndex": "_line",
                                      "preserveNullAndEmptyArrays": bool(ds.get("unwind_preserve"))}})
-    pipeline += ds.get("stages") or []
+    for tahap in ds.get("stages") or []:   # `{"$kait": "modul:fungsi"}` = tahap yang isinya baru diketahui saat dijalankan (mis. kode akun PT)
+        pipeline += await _kait(tahap["$kait"])() if "$kait" in tahap else [tahap]
     if post:
         pipeline.append({"$match": post})
     sort_doc = {p: d for p, d in sort}
@@ -338,7 +342,7 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
     if spec.get("group_by"):
         cols, group = _group_plan(ds, spec["group_by"], cols, base_cols)
     return {"ds": ds, "columns": cols, "group": group, "pipeline": pipeline, "sort": sort_doc, "hidden": await hidden_for_user(user),
-            "nominal_cols": sorted(nominal_cols),
+            "nominal_cols": sorted(nominal_cols), "user": user,
             "filter_text": " · ".join(t for t in (
                 screen_text, describe_filter(spec.get("filter"), labels) if spec.get("filter") or not (search_text or screen_text) else "",
                 search_text) if t), "date_text": date_label or "(semua tanggal)",
@@ -494,6 +498,9 @@ async def _kolom_tersamar(user: Dict[str, Any], ds: Dict[str, Any], cols: List[D
     from services.lingkup_gudang import bekerja_per_gudang
     from services.nominal import kena, tersembunyi_untuk
     uang = {c["key"] for c in cols if c.get("type") == "money" and not c.get("cost")}
+    if ds.get("nominal_dok"):   # aturan layarnya per dokumen, bukan per kelompok
+        from services.nominal import tertutup_per_dokumen
+        return uang if await tertutup_per_dokumen(user, ds["nominal_dok"]) else set()
     ent = nreg.EKSPOR.get(ds.get("id") or "")
     gudang = bekerja_per_gudang(user)
     if not ent:
@@ -503,12 +510,23 @@ async def _kolom_tersamar(user: Dict[str, Any], ds: Dict[str, Any], cols: List[D
     return uang
 
 
-def _samar_baris(plan: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _samar_baris(plan: Dict[str, Any], rows: List[Dict[str, Any]], terbuka: Optional[List[bool]] = None) -> List[Dict[str, Any]]:
+    """`terbuka` = per baris, untuk dataset yang aturannya per dokumen (`_baris_terbuka`); None = semua baris disamarkan."""
     keys = set(plan.get("nominal_cols") or [])
     if not keys:
         return rows
     from nominal_registry import MASK
-    return [{k: (MASK if k in keys and v is not None else v) for k, v in r.items()} for r in rows]
+    return [r if terbuka and terbuka[i] else {k: (MASK if k in keys and v is not None else v) for k, v in r.items()} for i, r in enumerate(rows)]
+
+
+async def _baris_terbuka(plan: Dict[str, Any], docs: List[Dict[str, Any]]) -> Optional[List[bool]]:
+    """Baris yang nilainya boleh dilihat menurut aturan dokumen di layarnya (`nominal.daftar_tertutup`)."""
+    jenis = plan["ds"].get("nominal_dok")
+    if not jenis or not plan.get("nominal_cols"):
+        return None
+    from services.nominal import daftar_tertutup
+    tutup = await daftar_tertutup(plan["user"], jenis, docs)
+    return [str(d.get("id")) not in tutup for d in docs]
 
 
 def _get(doc: Any, path: str) -> Any:
@@ -601,7 +619,7 @@ async def _shape(plan, docs, lookups) -> List[Dict[str, Any]]:
                 ref = lookups[c["source"]].get(str(_get(d, j["local"]) or ""), {})
                 row[c["key"]] = _norm(c, _get(ref, c["path"]))
         rows.append(row)
-    rows = _samar_baris(plan, rows)   # G3-C — kolom tetap ada, nominal "••••"
+    rows = _samar_baris(plan, rows, await _baris_terbuka(plan, docs))   # G3-C — kolom tetap ada, nominal "••••"
     if plan["hidden"]:
         await ensure_product_grades(rows, set(plan["hidden"]))
         rows = redact(rows, plan["hidden"])

@@ -1159,6 +1159,20 @@ async def _kalimat_draf(product_id: str, owner_entity_id: str) -> str:
     return kalimat_draf(round(sum(r["qty"] for r in draf), 2), [r["draf"] for r in draf], p.get("base_unit") or "meter")
 
 
+async def mutu_tertahan(product_id: str, owner_entity_id: str, order_id: str, customer_id: str, mutu_minimum: str, luar: Any = ()) -> Tuple[float, float]:
+    """LN-012 — panjang yang ada dan bebas untuk pesanan ini tetapi ditahan batas mutu tokonya: (di bawah batasnya, grade-nya belum diisi). `luar` =
+    gudang yang tidak boleh melayaninya."""
+    from services.stok_pilih_roll import BELUM_DIISI, alasan_batas, kode_mutu
+    if not mutu_minimum:
+        return 0.0, 0.0
+    kode, out = (await kode_mutu([product_id])).get(product_id), {True: 0.0, False: 0.0}
+    for r in await roll_layak(product_id, owner_entity_id, order_id, customer_id):
+        sebab = "" if r.get("warehouse_id") in luar else alasan_batas(mutu_minimum, r.get("grade"), kode)
+        if sebab:
+            out[sebab == BELUM_DIISI] += float(r["length_remaining"])
+    return round(out[False], 2), round(out[True], 2)
+
+
 async def _untuk_pesanan(rolls: List[Dict[str, Any]], owner_entity_id: str, order_id: str,
                          customer_id: str = "") -> List[Dict[str, Any]]:
     """Roll yang boleh untuk `order_id`/`customer_id` (asal retur, penyisihan); `length_remaining` = panjang bebasnya.
@@ -1186,14 +1200,20 @@ async def _untuk_pesanan(rolls: List[Dict[str, Any]], owner_entity_id: str, orde
 
 
 async def saring_layak(rolls: List[Dict[str, Any]], product_id: str, owner_entity_id: str, order_id: str,
-                       customer_id: str = "", required_grade: str = "", baris_bs: Optional[bool] = None) -> List[Dict[str, Any]]:
+                       customer_id: str = "", required_grade: str = "", baris_bs: Optional[bool] = None,
+                       mutu_minimum: str = "") -> List[Dict[str, Any]]:
     """G5-B — SATU aturan kelayakan roll untuk pesanan (asal retur, penyisihan, mutu), dipakai pencadangannya DAN janjinya
     (`hak_roll`): janji yang rollnya tidak layak tidak menahan apa pun."""
     from services import bs_penjualan as _bsp   # BSK — roll grade BS hanya untuk Pesanan BS (R8), dan sebaliknya
     rolls = await _bsp.saring_alokasi(await _untuk_pesanan(rolls, owner_entity_id, order_id, customer_id),
                                       required_grade, order_id, product_id, baris_bs)
-    # LN-090 — pengganti retur: hanya roll grade yang sama dengan yang dijual
-    return [r for r in rolls if not required_grade or (r.get("grade") or "") == required_grade]
+    if required_grade:   # LN-090 — pengganti retur: hanya roll grade yang sama dengan yang dijual
+        return [r for r in rolls if (r.get("grade") or "") == required_grade]
+    if not mutu_minimum:
+        return rolls
+    from services.stok_pilih_roll import alasan_batas, kode_mutu   # LN-012 — mutu terendah toko
+    kode = (await kode_mutu([product_id])).get(product_id)
+    return [r for r in rolls if not alasan_batas(mutu_minimum, r.get("grade"), kode)]
 
 
 async def _available_rolls_for_order(product_id: str, owner_entity_id: str, order_id: str,
@@ -1207,7 +1227,7 @@ async def _available_rolls_for_order(product_id: str, owner_entity_id: str, orde
 
 
 async def roll_layak(product_id: str, owner_entity_id: str, order_id: str, customer_id: str = "",
-                     required_grade: str = "", hanya_janji: bool = False) -> List[Dict[str, Any]]:
+                     required_grade: str = "", hanya_janji: bool = False, mutu_minimum: str = "") -> List[Dict[str, Any]]:
     """G1-D — SATU aturan kelayakan roll untuk pesanan: dipakai pencadangan, pratinjau, dan layar pemenuhan, supaya angka
     yang ditawarkan sama dengan yang didapat. `length_remaining` = panjang BEBAS (`physical_length` = panjang di roll).
     G5-B — bagian yang sudah dijanjikan ke pesanan lain tidak ikut (`hak_roll`); `hanya_janji` = hanya roll dari kedatangan
@@ -1215,8 +1235,8 @@ async def roll_layak(product_id: str, owner_entity_id: str, order_id: str, custo
     from services import hak_roll
     mentah = await roll_mentah([product_id], owner_entity_id)
     hak = await hak_roll.hitung([product_id], owner_entity_id, mentah)
-    return hak.terapkan(await saring_layak(mentah, product_id, owner_entity_id, order_id, customer_id, required_grade),
-                        order_id, hanya_janji)
+    return hak.terapkan(await saring_layak(mentah, product_id, owner_entity_id, order_id, customer_id, required_grade,
+                                           mutu_minimum=mutu_minimum), order_id, hanya_janji)
 
 
 async def _lengkapi_lokasi(policy: Optional[Dict[str, Any]], order_id: str, owner_entity_id: str) -> Dict[str, Any]:
@@ -1601,10 +1621,10 @@ def _explain_allocation(qty: float, lots: List[str], wh: Dict[str, Any], owner: 
 async def preview_line_allocation(product_id: str, quantity: float, city: str,
                                   owner_entity_id: str, policy: Dict[str, Any],
                                   order_id: str = "", customer_id: str = "",
-                                  required_grade: str = "") -> Dict[str, Any]:   # BSK — "BS" = Pesanan BS
+                                  required_grade: str = "", mutu_minimum: str = "") -> Dict[str, Any]:   # BSK — "BS" = Pesanan BS
     """READ-ONLY: rencana alokasi 1 baris (tanpa reservasi) — untuk preview & konfirmasi mixed-lot."""
     warehouses = await _gudang_alokasi()
-    rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade)
+    rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade, mutu_minimum=mutu_minimum)
     pol = await _lengkapi_lokasi(policy, order_id, owner_entity_id)
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol, order_id)
     return {
@@ -1670,7 +1690,7 @@ async def allocate_and_reserve_rolls(
     product_id: str, quantity: float, city: str, owner_entity_id: str, order_id: str,
     allow_partial: bool = False, policy: Optional[Dict[str, Any]] = None, customer_id: str = "",
     makloon_override: bool = False, makloon_prompt: bool = False, required_grade: str = "",
-    info: Optional[Dict[str, Any]] = None, _ulang: int = 3,
+    info: Optional[Dict[str, Any]] = None, _ulang: int = 3, mutu_minimum: str = "",
 ) -> List[Dict[str, Any]]:
     """Reservasi roll owner-scoped untuk 1 baris order — POLICY-AWARE (Sub-fase 1.7).
 
@@ -1700,7 +1720,7 @@ async def allocate_and_reserve_rolls(
     pol = await _lengkapi_lokasi(policy, order_id, owner_entity_id)
     warehouses = await _gudang_alokasi()
 
-    rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade, bool(pol.get("_hanya_janji")))
+    rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade, bool(pol.get("_hanya_janji")), mutu_minimum)
     plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
     if (makloon_override and pol.get("makloon_reserve_mode") == "approve"
             and plan["total_available"] + QTY_EPS < quantity):
@@ -1710,7 +1730,7 @@ async def allocate_and_reserve_rolls(
         if await _mlk.borrow_for_order(product_id, owner_entity_id, quantity - plan["total_available"], order_id,
                                        actor="Persetujuan manajer (mode approve)"):
             _ulang = 0   # kunci makloon hanya dipinjam sekali per persetujuan
-            rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade)
+            rolls = await roll_layak(product_id, owner_entity_id, order_id, customer_id, required_grade, mutu_minimum=mutu_minimum)
             plan = _build_allocation_plan(rolls, quantity, city, warehouses, pol)
     guard = await makloon_guard(product_id, owner_entity_id, plan["total_available"], quantity, pol,
                                 override=makloon_override, prompt=makloon_prompt)
@@ -1723,11 +1743,14 @@ async def allocate_and_reserve_rolls(
     if total_available + QTY_EPS < quantity and not allow_partial:
         if guard["blocked"]:
             raise HTTPException(status_code=409, detail=makloon_block_detail(product_id, guard, quantity))
+        rendah, kosong = (0.0, 0.0) if required_grade else await mutu_tertahan(product_id, owner_entity_id, order_id, customer_id, mutu_minimum)
         raise HTTPException(
             status_code=409,
             detail=" ".join(x for x in (
                 f"Stok milik entitas tidak mencukupi (tersedia {round(total_available,2)} dari {quantity}).",
                 await _kalimat_draf(product_id, owner_entity_id),
+                f"Ada {rendah:g} lagi di gudang, tetapi mutunya di bawah batas toko ini." if rendah > QTY_EPS else "",
+                f"Ada {kosong:g} lagi di gudang yang grade-nya belum diisi. Minta gudang atau QC mengisinya." if kosong > QTY_EPS else "",
                 "Pilih tetap pesan supaya sisanya menjadi Pending dan menunggu barang datang.", plan["city_note"]) if x),
         )
 
@@ -1803,7 +1826,7 @@ async def allocate_and_reserve_rolls(
         await asyncio.sleep(random.uniform(0.01, 0.08))   # dua pesanan yang saling berebut tidak mengulang bersamaan
         return await allocate_and_reserve_rolls(
             product_id, quantity, city, owner_entity_id, order_id, allow_partial, policy, customer_id,
-            makloon_override, makloon_prompt, required_grade, info, _ulang - 1)
+            makloon_override, makloon_prompt, required_grade, info, _ulang - 1, mutu_minimum)
 
     if remaining > 0.01 and not allow_partial:
         await release_order_rolls(order_id)
@@ -2471,7 +2494,7 @@ def roll_utuh_terdekat(rolls: List[Dict[str, Any]], jumlah: float) -> List[Dict[
 async def reserve_rolls_for_transfer(
     product_id: str, source_entity_id: str, quantity: float, transfer_id: str,
     roll_ids: Optional[List[str]] = None, prefer_origin_type: str = "",
-    usable_for_entity: str = "", whole_rolls: bool = False, utuh: bool = False,
+    usable_for_entity: str = "", whole_rolls: bool = False, utuh: bool = False, untuk_pesanan: str = "",
 ) -> List[Dict[str, Any]]:
     """Reservasi roll milik entitas SUMBER (B) untuk inter-company transfer (FEFO, split).
     Set status=reserved, reserved_ref={type:'transfer', id:transfer_id} agar B tak dobel-jual.
@@ -2488,6 +2511,8 @@ async def reserve_rolls_for_transfer(
 
     `utuh` (PP-03) — sistem yang memilih, tetapi hanya roll utuh (`roll_utuh_terdekat`); jumlah dokumennya mengikuti panjang rollnya,
     sama dengan bila rollnya dipilih orang.
+    `untuk_pesanan` (LN-012) — id pesanan toko yang meminta: roll yang dipilih SISTEM disaring sama dengan pencadangan otomatisnya (mutu terendah toko,
+    BS, penyisihan). Tanpa ini roll di bawah batas ikut pindah lalu tidak pernah masuk ke pesanannya.
     """
     ref = {"type": "transfer", "id": transfer_id}
     q: Dict[str, Any] = {
@@ -2503,8 +2528,11 @@ async def reserve_rolls_for_transfer(
         ok_wh = [w["id"] async for w in db.warehouses.find(_whs.usable_query(usable_for_entity), {"_id": 0, "id": 1})]
         q["warehouse_id"] = {"$in": ok_wh}
     from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan PT pengirim tidak ikut dikirim
-    rolls = (await hak_roll.hitung([product_id], source_entity_id)).terapkan(
-        await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000))
+    mentah, rendah, kosong = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000), 0.0, 0.0
+    if untuk_pesanan and not wanted:
+        from services import alokasi_pesanan
+        mentah, rendah, kosong = await alokasi_pesanan.layak_pt_lain(untuk_pesanan, product_id, source_entity_id, mentah)
+    rolls = (await hak_roll.hitung([product_id], source_entity_id)).terapkan(mentah)
     if wanted:
         # Urutan mengikuti daftar yang diminta (keputusan manusia, bukan FEFO).
         rank = {rid: i for i, rid in enumerate(wanted)}
@@ -2549,6 +2577,8 @@ async def reserve_rolls_for_transfer(
                     f"dari {quantity})." if wanted else
                     f"Stok entitas sumber {'di gudang yang boleh dipakai pembeli ' if usable_for_entity else ''}"
                     f"tidak cukup untuk transfer (tersedia {round(total,2)} dari {quantity})."
+                    + (f" {rendah:g} lagi ada, tetapi di bawah batas mutu toko pesanan ini." if rendah > 0.01 else "")
+                    + (f" {kosong:g} lagi grade-nya belum diisi." if kosong > 0.01 else "")
                     + (" Stok di gudang khusus penjual dipindah dulu ke gudang bersama lewat Transfer Gudang."
                        if usable_for_entity else "")),
         )

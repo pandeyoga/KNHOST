@@ -220,6 +220,8 @@ def _classify_one(
         "unit": prod.get("base_unit", "meter"),
         "requested_qty": round(float(qty), 2),
         "own_available": round(own_available, 2),
+        **{k: round(float(own.get(asal) or 0), 2) if own_available + EPS < float(qty) else 0.0
+           for k, asal in (("mutu_tahan_qty", "mutu_tahan"), ("belum_diisi_qty", "belum_diisi"))},
         "own_incoming": round(own_incoming, 2),
         "own_atp": own_atp,
         "other_entity_available": round(other_available_total, 2),
@@ -266,7 +268,19 @@ async def _kurangi_tidak_dibagikan(supply: Dict[str, Any], product_ids: List[str
             ent.setdefault("draf_nomor", set()).add(r["draf"])
 
 
-async def classify_lines(items: List[Dict[str, Any]], entity_id: str) -> Dict[str, Any]:
+async def _kurangi_di_bawah_batas(supply: Dict[str, Any], product_ids: List[str], entity_id: str, customer_id: str) -> None:
+    """LN-012 — kain PT penjual yang mutunya di bawah batas toko tidak akan dibagikan ke pesanannya, jadi tidak ditawarkan di pratinjaunya."""
+    from services import roll_service
+    from services.stok_pilih_roll import minimum_toko
+    minimum = await minimum_toko(customer_id)
+    for pid in dict.fromkeys(product_ids) if minimum else ():
+        ent = (supply.get(pid) or {}).get(entity_id)
+        n, kosong = await roll_service.mutu_tertahan(pid, entity_id, "", customer_id, minimum) if ent else (0.0, 0.0)
+        if n + kosong > EPS:
+            ent.update(available=round(max(0.0, float(ent.get("available") or 0) - n - kosong), 2), mutu_tahan=n, belum_diisi=kosong)
+
+
+async def classify_lines(items: List[Dict[str, Any]], entity_id: str, customer_id: str = "") -> Dict[str, Any]:
     """Klasifikasi daftar baris order untuk preview-allocation (READ-ONLY)."""
     entity_id = entity_id or DEFAULT_ENTITY_ID
     product_ids = [it.get("product_id") for it in items if it.get("product_id")]
@@ -275,6 +289,7 @@ async def classify_lines(items: List[Dict[str, Any]], entity_id: str) -> Dict[st
     entities = await _entity_map()
     supply = await build_supply_index(product_ids or None)
     await _kurangi_tidak_dibagikan(supply, product_ids)
+    await _kurangi_di_bawah_batas(supply, product_ids, entity_id, customer_id)
     # G5-B — yang akan datang = yang masih BEBAS (`pasokan_bebas`: angka yang dilihat sales dan yang diikat saat pesanan
     # disimpan). Dulu seluruh PO terbuka, jadi kedatangan yang sudah milik pesanan lain masih ditulis "terpenuhi".
     from services import pasokan_bebas

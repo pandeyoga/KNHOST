@@ -614,10 +614,12 @@ async def _konteks(payload: Any, customer: Optional[Dict[str, Any]], entity_id: 
     from services import alokasi_pesanan as ap
     from services.config_service import get_allocation_policy
     from services.kota import kunci_kota
+    from services.stok_pilih_roll import minimum_toko
     metode = payload.fulfillment_method or "kirim"
     tempat = ap.tempat(kunci_kota(payload.fulfillment_city), (payload.fulfillment_site_id or "").strip(), metode)
     return ap.dari_checkout(order_id="", entity_id=entity_id, customer_id=(customer or {}).get("id") or "", kota_pelanggan=(customer or {}).get("city") or "",
-                            kebijakan={**await get_allocation_policy(entity_id, customer or {}), **tempat}, grade_wajib={})
+                            kebijakan={**await get_allocation_policy(entity_id, customer or {}), **tempat}, grade_wajib={},
+                            mutu_minimum=await minimum_toko((customer or {}).get("id") or ""))
 
 
 def _dasar(prod: Dict[str, Any], it: Any, faktor: Dict[str, float]) -> float:

@@ -152,7 +152,8 @@ DATASETS: List[Dict[str, Any]] = [
      "grain": "1 baris = 1 dokumen retur", "key": "id", "perm": ("sales_return", "view"), "owner_scope": "sales_returns",
      "date_fields": [C("created_at", "Tanggal retur dibuat", "datetime")],
      "columns": [C("number", "No. retur"), C("order_number", "No. SO"), C("customer_name", "Pelanggan"),
-                 C("status", "Status"), C("return_type", "Jenis retur"), C("total_amount", "Nilai retur", "money"),
+                 C("status", "Status"), C("return_type", "Jenis retur"), C("total_amount", "Nilai retur", "money", path="credit_note_amount"),   # PG-463 — nota kreditnya, sama dengan daftar retur
+                 C("credit_note_number", "No. nota kredit"),
                  C("created_at", "Dibuat", "datetime"), C("entity_id", "ID badan usaha")],
      "search_fields": ["number", "customer_name", "order_number"],   # = routers/sales_returns.py (FIX-4)
      "joins": [CUSTOMER_JOIN, ENTITY_JOIN()]},

@@ -192,6 +192,7 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
             **({"daftar_truk": True} if niat.get("daftar_truk") else {}),   # PP-03 — rollnya dari daftar truk itu, satu surat jalan per truk
             "fulfillment_method": niat.get("fulfillment_method") or "kirim", "rencana_tanggal": niat.get("rencana_tanggal") or "",
             **await digantikan_oleh(task["id"], res["rolls"]),
+            "retur_hari": await hari_retur(task["order_id"]),   # C43 — tercetak di suratnya dan mengikat, walau kebijakannya diganti sesudah ini
             "ship_to": niat["ship_to"],   # alamat tujuan saat berangkat — cetakan tidak ikut berubah bila alamat diganti nanti
             "product_id": task["product_id"], "product_name": task.get("product_name", ""),
             "sku": task.get("sku", ""), "qty": shipped_now, "unit": task.get("unit", "meter"),
@@ -228,6 +229,11 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
         raise HTTPException(status_code=409, detail="Pengiriman ini sudah diteruskan proses lain. Muat ulang.")
     await sesudah_kirim(shipment, actor_name)
     return safe_doc(updated), safe_doc(shipment)
+
+
+async def hari_retur(order_id: str) -> int:
+    from services.return_policy_service import hari_kebijakan
+    return await hari_kebijakan(await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "customer_id": 1, "entity_id": 1, "items.category": 1}) or {})
 
 
 async def catat_terbit(baris: List[Dict[str, Any]]) -> None:

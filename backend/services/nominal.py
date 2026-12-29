@@ -596,6 +596,15 @@ async def samar_cetak_untuk(user: Optional[Dict[str, Any]], doc_type: str, sumbe
     return perlu_samar_cetak(doc_type, hidden)
 
 
+async def tertutup_per_dokumen(user: Dict[str, Any], doc_type: str) -> bool:
+    """Ada dokumen jenis ini yang nilainya tertutup bagi pengguna menurut aturan layarnya (kontrabon: per jenis hutang)? Dipakai unduhan sebelum
+    menyaring, mengurutkan, atau menjumlah menurut nilainya; baris mana yang tertutup diputuskan `daftar_tertutup`."""
+    if doc_type != "contra_bon":
+        raise ValueError(f"Jenis dokumen {doc_type} tidak punya aturan nominal per dokumen.")
+    from services.vendor_kind import LEDGER, jenis_terlihat
+    return set(await jenis_terlihat(user)) != set(LEDGER)
+
+
 async def daftar_tertutup(user: Dict[str, Any], doc_type: str, rows: List[Dict[str, Any]]) -> FrozenSet[str]:
     """G2-D — id baris Pusat Dokumen yang nilainya tertutup menurut aturan cetakannya sendiri (`samar_cetak_untuk`):
     kontrabon per jenis hutang, dan jenis yang penyamarannya tertunda bagi peran gudang. Jenis lain disamarkan menurut

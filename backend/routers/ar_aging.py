@@ -37,7 +37,7 @@ router = APIRouter(prefix="/api")
 #   `penalty.view`/`ar_receipt.view`, bukan dua izin di atas. Ini penting — aging
 #   memuat piutang SELURUH pelanggan badan usaha, sedangkan sales dibatasi
 #   kepemilikan datanya sendiri (E8.4).
-AGING_READ = [("accounting", "view"), ("penalty", "issue")]
+AGING_READ = ar_aging_service.IZIN_BACA
 
 
 @router.get("/ar/aging")

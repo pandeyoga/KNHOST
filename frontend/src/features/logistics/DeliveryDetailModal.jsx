@@ -15,9 +15,10 @@ import ArmadaIsian from "./ArmadaIsian";
 import { TandaKirim } from "../orders/kiriman/PosisiPesanan";
 import OngkirForm from "./rencana/OngkirForm";
 import { LangkahEkspedisi, ResiSurat, SampaiForm, sebutSampai } from "./rencana/ekspedisiKirim";
+import TanggalTerima, { sebutTerima } from "./TanggalTerima";
 import Button from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
-import { formatDateTime } from "../../utils/formatters";
+import { formatDate, formatDateTime, todayWib } from "../../utils/formatters";
 import ErrorNotice from "../../components/ErrorNotice";
 import { apiErrorText } from "../../utils/apiError";
 
@@ -41,6 +42,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
       { enableHighAccuracy: true, timeout: 10000 });
   }
   const [receiver, setReceiver] = useState("");
+  const [terima, setTerima] = useState(todayWib);      // C43 — batas retur dihitung dari tanggal ini
   // P1-B (D4) — hanya isian yang diubah di layar ini; sisanya dibaca dari `d`, jadi simpanan orang lain tidak dikembalikan.
   const [edit, setEdit] = useState({});
   const [armada, setArmada] = useState(null);
@@ -51,7 +53,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
     try { const r = await getDelivery(id); setD(r); setReceiver((v) => v || r.receiver_name_hint || ""); }
     catch (e) { setErr(apiErrorText(e, "Gagal memuat pengiriman.")); }
   }
-  useEffect(() => { setEdit({}); refresh(); }, [id]); // eslint-disable-line
+  useEffect(() => { setEdit({}); setTerima(todayWib()); refresh(); }, [id]); // eslint-disable-line
   const pakaiArmada = canManage && d?.mode === "own_fleet" && !d.perjalanan_id && !["delivered", "completed"].includes(d.status);
   useEffect(() => { if (pakaiArmada) fleetAvailability({}).then(setArmada).catch(() => setArmada(null)); }, [pakaiArmada, d?.status]);
   // L-11 — Esc menutup lapisan teratas saja (kini lewat DetailModal); selama aksi berjalan pop-up tidak ditutup.
@@ -78,7 +80,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
   const CONFIRM_TEXT = {
     loaded: ["Tandai barang sudah DIMUAT?", "Setelah ini pengiriman siap berangkat. Bila salah, gudang/manajer bisa membongkar kembali dengan alasan."],
     in_transit: ["Kendaraan BERANGKAT sekarang?", "Status menjadi Dalam perjalanan; sopir mulai mencatat posisi."],
-    delivered: ["Tandai terkirim?", "Nama penerima & foto bukti terima tersimpan sebagai bukti dan tidak bisa diubah lagi."],
+    delivered: ["Tandai terkirim?", `Diterima ${receiver.trim()}, ${formatDate(terima)}. Nama, tanggal, dan foto bukti terima tidak bisa diubah lagi.`],
     completed: ["SELESAIKAN pengiriman?", "Pengiriman ditutup; foto dan data tidak bisa diubah lagi."],
   };
   async function goConfirmed(to, extra = {}) {
@@ -179,9 +181,10 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
             {d.status === "loaded" && canManage && <button data-testid="logistics-act-unload" className="secondary-button !py-1.5" disabled={!!busy} onClick={unload} title="Salah tekan dimuat? Kembalikan ke disiapkan dengan alasan"><RotateCcw size={13} /> Bongkar, kembali disiapkan</button>}
             {ekspedisi && d.status === "in_transit" && canManage && <Button jenis="utama" icon={PackageCheck} disabled={!!busy} onClick={() => setSampai(true)} testId="logistics-act-sampai">Tandai sampai</Button>}
             {!ekspedisi && d.status === "in_transit" && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-end gap-2">
                 <input data-testid="logistics-receiver" className={`form-input !w-[200px] ${!receiver.trim() ? "!border-kn-warning-text" : ""}`} placeholder="Nama penerima *" value={receiver} onChange={(e) => setReceiver(e.target.value)} />
-                <button data-testid="logistics-act-delivered" className="primary-button !py-1.5" disabled={!!busy || !receiver.trim() || !podP.length} title={!podP.length ? "Unggah foto bukti terima dulu" : !receiver.trim() ? "Isi nama penerima" : ""} onClick={() => goConfirmed("delivered", { receiver_name: receiver.trim() })}><PackageCheck size={13} /> Tandai terkirim</button>
+                <div className="w-[210px]"><TanggalTerima value={terima} onChange={setTerima} berangkat={d.departed_at} testId="logistics-tanggal-terima" /></div>
+                <button data-testid="logistics-act-delivered" className="primary-button !py-1.5" disabled={!!busy || !receiver.trim() || !podP.length} title={!podP.length ? "Unggah foto bukti terima dulu" : !receiver.trim() ? "Isi nama penerima" : ""} onClick={() => goConfirmed("delivered", { receiver_name: receiver.trim(), received_at: terima })}><PackageCheck size={13} /> Tandai terkirim</button>
               </div>
             )}
             {d.status === "delivered" && <button data-testid="logistics-act-completed" className="primary-button !py-1.5" disabled={!!busy} onClick={() => goConfirmed("completed")}><CheckCircle2 size={13} /> Selesaikan</button>}
@@ -195,7 +198,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
           {!isPickup && <PhotoBlock title="Foto muat" hint="Barang naik kendaraan" kind="load" list={loadP} d={d} canUpdate={urus && d.status !== "completed"} onPick={onPick("load")} onDel={(pid) => run("del", () => deletePhoto(id, pid), "Foto dihapus.")} busy={busy} />}
           {(!ekspedisi || podP.length > 0) && <PhotoBlock title={isPickup ? "Foto bukti serah terima" : "Bukti terima"} hint={isPickup ? "Pengambil bersama barang" : "Di tujuan, bersama penerima"} kind="pod" list={podP} d={d} canUpdate={urus && d.status !== "completed"} onPick={onPick("pod")} onDel={(pid) => run("del", () => deletePhoto(id, pid), "Foto dihapus.")} busy={busy} />}
         </div>
-        {d.pod && !isPickup && <p className="text-fs-12 text-kn-success-text mt-1.5" data-testid="logistics-pod-info">{ekspedisi ? <><b>{sebutSampai(d.pod)}</b>, ditandai {d.pod.by}</> : <><b>Diterima oleh {d.pod.receiver_name}</b>, {formatDateTime(d.pod.received_at)}</>}</p>}
+        {d.pod && !isPickup && <p className="text-fs-12 text-kn-success-text mt-1.5" data-testid="logistics-pod-info">{ekspedisi ? <><b>{sebutSampai(d.pod)}</b>, ditandai {d.pod.by}</> : <><b>Diterima oleh {d.pod.receiver_name}</b>, {sebutTerima(d.pod)}</>}</p>}
 
         {/* Posisi */}
         {!isPickup && <div className="mt-4 border-t border-kn-divider pt-3" data-testid="logistics-positions">
@@ -242,7 +245,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
         {(editable || (canManage && d.bisa_catat_ongkir)) && <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
           {canManage && d.bisa_catat_ongkir && <Button kecil disabled={!!busy} onClick={() => setOngkir(true)} testId="logistics-ongkir">Catat ongkir</Button>}
           {editable && <button data-testid="logistics-save-info" className="secondary-button" disabled={!!busy} onClick={simpan}><Save size={13} /> Simpan data</button>}</div>}
-        {sampai && <SampaiForm kiriman={[{ id: d.id, surat_jalan: uniqueNos(d).join(", ") || d.number, nama: d.customer_name }]} onClose={() => setSampai(false)} onSaved={async () => { await refresh(); await onChanged(); }} />}
+        {sampai && <SampaiForm kiriman={[{ id: d.id, surat_jalan: uniqueNos(d).join(", ") || d.number, nama: d.customer_name, berangkat: d.departed_at }]} onClose={() => setSampai(false)} onSaved={async () => { await refresh(); await onChanged(); }} />}
         {ongkir && <OngkirForm sumber={{ jenis: "pengiriman", id: d.id, number: d.number }} onClose={() => setOngkir(false)} onSaved={() => setOngkir(false)} />}
 
         {/* Riwayat */}

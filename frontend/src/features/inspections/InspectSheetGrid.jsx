@@ -3,7 +3,7 @@ import { parseDecimal, tampilAngka, teksBaku } from "../../utils/decimalInput";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { Bagian } from "../purchasing/daftarBagian";
-import { API } from "../../services/apiClient";
+import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
 import DuaHasil, { BelumDiisi } from "./DuaHasil";
 import { bacaCacat, tulisCacat, tulisKode, TANPA_KODE } from "./kodeCacat";
@@ -20,6 +20,7 @@ import DecimalInput from "../../components/DecimalInput";   // FIX-8 (UI-49) —
  * lewat jalur yang SAMA dengan pop-up per roll (`inspectLine`, bagian QC) — tidak ada sumber angka kedua.
  * G3-C: satu baris = satu hasil utuh (`isianHasil.js`). Isian yang tidak punya kolom di sini (gramasi, foto) ditulis di bawah nomor
  * rollnya, cacat yang belum berletak disebut di kolom Poin, dan letak persis dari HP di bawah kotaknya; cetakannya sama.
+ * LN-051: tiap baris menyebut barang, kode, warna KN, warna pemasok, dan stoknya (`GET /inspections/{id}/identitas-roll`); pelanggan di kepalanya.
  * Keputusan pemilik (F5): grade roll DIISI PETUGAS dari total poin — sistem tidak mengisi otomatis (kecuali
  * `qc.grade_from_points` dinyalakan); kode cacat bebas, artinya ditafsirkan pengguna; yard per grade = catatan.
  */
@@ -110,6 +111,14 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
   const [lain, setLain] = useState(null);   // { ln, hasil }: orang lain sudah mengisi roll ini, belum dipilih
   const [minta, setMinta] = useState(0);
   const terlihat = useRef({});   // G3-C — hasil tiap roll yang sudah dilihat pengisi lembar ini
+  const [kenal, setKenal] = useState({});   // LN-051 — identitas tiap roll; belum termuat = yang tertulis di SPK
+  useEffect(() => {
+    let on = true;
+    axios.get(`${API}/inspections/${doc.id}/identitas-roll`).then((r) => { if (on) setKenal(r.data?.lines || {}); }).catch(() => {});
+    return () => { on = false; };
+  }, [doc.id, lines.length]);
+  const barang = (ln) => kenal[ln.id] || { article: ln.article || "", sku: ln.sku || "", color: ln.color_code || "", supplier_color: "", quantity: ln.quantity, unit: ln.unit || "" };
+  const stok = (b) => (b.quantity == null ? "" : `${formatQty(b.quantity)} ${b.unit}`.trim());
   // FIX-8 (B1b UI-49) — 403 grade_master.view dulu = pemilih grade kosong tanpa kabar.
   const { grades, error: gradesError } = useGrades();
   const gradeAuto = Boolean(meta?.grade_auto);
@@ -175,13 +184,14 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
     const head = Array.from({ length: cols }, (_, i) => `<th>${i * IV}-${(i + 1) * IV}</th>`).join("");
     const body = lines.map((ln) => {
       const r = rows[ln.id] || {}; const p = points(r);
-      return `<tr><td>${aman(ln.roll_no)}</td><td>${aman(tampilAngka(r.yards))}</td><td>${r.widthInch ? `${aman(tampilAngka(r.widthInch))}"` : ""}</td>${Array.from({ length: cols }, (_, i) => `<td>${aman(r.cells?.[i])}${letakPersis(r, i) ? `<br><small>${letakPersis(r, i)}</small>` : ""}</td>`).join("")}<td>${p}${catatanPoin(r) ? `<br><small>${catatanPoin(r)}</small>` : ""}</td><td>${stdrt(p, r.yards, r.widthInch) ?? ""}</td><td>${aman(r.grade)}</td>${yardPer.map((k) => `<td>${aman(r[k])}</td>`).join("")}<td>${aman(r.repair)}</td><td>${aman(r.remark)}</td></tr>`;
+      const b = barang(ln);
+      return `<tr><td>${aman(ln.roll_no)}</td><td>${aman(b.article)}</td><td>${aman(b.sku)}</td><td>${aman(b.color)}</td><td>${aman(b.supplier_color)}</td><td>${aman(stok(b))}</td><td>${aman(tampilAngka(r.yards))}</td><td>${r.widthInch ? `${aman(tampilAngka(r.widthInch))}"` : ""}</td>${Array.from({ length: cols }, (_, i) => `<td>${aman(r.cells?.[i])}${letakPersis(r, i) ? `<br><small>${letakPersis(r, i)}</small>` : ""}</td>`).join("")}<td>${p}${catatanPoin(r) ? `<br><small>${catatanPoin(r)}</small>` : ""}</td><td>${stdrt(p, r.yards, r.widthInch) ?? ""}</td><td>${aman(r.grade)}</td>${yardPer.map((k) => `<td>${aman(r[k])}</td>`).join("")}<td>${aman(r.repair)}</td><td>${aman(r.remark)}</td></tr>`;
     }).join("");
     const w = window.open("", "_blank");
     if (!w) return;
     w.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Data Hasil Inspect ${doc.number}</title><style>body{font-family:Arial;font-size:10px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:2px 3px;text-align:center}</style></head><body>
-<h3>DATA HASIL INSPECT · ${doc.number}</h3><p>Periode: ${doc.spk_date || ""} · Supplier: ${aman(doc.supplier_name || "-")} · Artikel: ${aman(lines[0]?.article || "-")}</p>
-<table><thead><tr><th rowspan="2">No roll</th><th rowspan="2">Yds</th><th rowspan="2">Lebar</th><th colspan="${cols}">Posisi cacat (yard)</th><th rowspan="2">Poin</th><th rowspan="2">STDRT</th><th rowspan="2">Grade roll</th><th colspan="${yardPer.length}">Yard per grade</th><th rowspan="2">Perbaikan</th><th rowspan="2">Ket.</th></tr><tr>${head}${yardPer.map((k) => `<th>${aman(k)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>
+<h3>DATA HASIL INSPECT · ${doc.number}</h3><p>Periode: ${doc.spk_date || ""} · Pemasok: ${aman(doc.supplier_name || "-")}${doc.customer_name ? ` · Pelanggan: ${aman(doc.customer_name)}` : ""}</p>
+<table><thead><tr><th rowspan="2">No roll</th><th rowspan="2">Barang</th><th rowspan="2">Kode</th><th rowspan="2">Warna KN</th><th rowspan="2">Warna pemasok</th><th rowspan="2">Stok</th><th rowspan="2">Yds</th><th rowspan="2">Lebar</th><th colspan="${cols}">Posisi cacat (yard)</th><th rowspan="2">Poin</th><th rowspan="2">STDRT</th><th rowspan="2">Grade roll</th><th colspan="${yardPer.length}">Yard per grade</th><th rowspan="2">Perbaikan</th><th rowspan="2">Ket.</th></tr><tr>${head}${yardPer.map((k) => `<th>${aman(k)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>
 <p>Poin: 1 = s.d. 3" · 2 = 3-6" · 3 = 6-9" · 4 = &gt;9"/lubang · Kode: ${aman(legenda)}</p><script>window.onload=function(){window.print();}</script></body></html>`);
     w.document.close();
   }
@@ -195,6 +205,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
         {editable && <Button kecil jenis="utama" sibuk={busy} disabled={Boolean(lain)} testId="ins-sheet-save" onClick={saveAll}>Simpan lembar</Button>}
       </span>)}>
       <GradeLoadNote error={gradesError} testId="ins-sheet-grade-load-note" />
+      {doc.customer_name && <p className="mb-2 text-fs-13" data-testid="ins-sheet-pelanggan">Pelanggan: <b>{doc.customer_name}</b></p>}
       {lain && (
         <div className="mb-3 max-w-3xl"><DuaHasil saya={isian(rows[lain.ln.id])} tercatat={lain.hasil} jalur={`${API}/inspections/${doc.id}/lines/${lain.ln.id}`} sibuk={busy} testId="ins-sheet"
           tahanan={lain.hasil.ditahan ? kalimatTahanan(meta, doc) : ""} onPakaiSaya={pakaiSaya} onPakaiTercatat={pakaiTercatat}>
@@ -204,7 +215,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
         <table className="w-full border-collapse text-fs-12">
           <thead className="kn-kepala-baris">
             <tr>
-              <th rowSpan={2} className={cell}>No roll</th><th rowSpan={2} className={cell}>Yard</th><th rowSpan={2} className={cell}>Lebar, inci</th>
+              <th rowSpan={2} className={cell}>No roll</th><th rowSpan={2} className={cell}>Barang</th><th rowSpan={2} className={cell}>Warna KN</th><th rowSpan={2} className={cell}>Warna pemasok</th><th rowSpan={2} className={cell}>Stok</th><th rowSpan={2} className={cell}>Yard</th><th rowSpan={2} className={cell}>Lebar, inci</th>
               <th colSpan={cols} className={cell}>Letak cacat, yard</th>
               <th rowSpan={2} className={cell}>Poin</th><th rowSpan={2} className={cell}>STDRT</th>
               <th rowSpan={2} className={cell}>Grade roll{gradeAuto ? "" : " *"}</th>
@@ -227,6 +238,10 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
               return (
                 <tr key={ln.id} data-testid={`ins-sheet-row-${ln.id}`} className={r.dirty ? "bg-kn-warning-soft" : ""}>
                   <td className={`${cell} whitespace-nowrap font-semibold`}>{ln.roll_no}{ikut(r) && <span className="block font-normal text-kn-text-2" data-testid={`ins-sheet-ikut-${ln.id}`}>{ikut(r)}</span>}</td>
+                  <td className={`${cell} min-w-[140px] !text-left`} data-testid={`ins-sheet-barang-${ln.id}`}>{barang(ln).article}<span className="block text-kn-text-2">{barang(ln).sku}</span></td>
+                  <td className={cell} data-testid={`ins-sheet-warna-${ln.id}`}>{barang(ln).color || "—"}</td>
+                  <td className={cell} data-testid={`ins-sheet-warna-pemasok-${ln.id}`}>{barang(ln).supplier_color || "—"}</td>
+                  <td className={`${cell} whitespace-nowrap tabular-nums`} data-testid={`ins-sheet-stok-${ln.id}`}>{stok(barang(ln))}</td>
                   <td className={cell}><DecimalInput className={inp} readOnly={ro} value={r.yards} onChange={(v) => upd(ln.id, { yards: v })} data-testid={`ins-sheet-yds-${ln.id}`} /></td>
                   <td className={cell}><DecimalInput className={inp} readOnly={ro} value={r.widthInch} onChange={(v) => upd(ln.id, { widthInch: v })} data-testid={`ins-sheet-width-${ln.id}`} /></td>
                   {Array.from({ length: cols }, (_, i) => (

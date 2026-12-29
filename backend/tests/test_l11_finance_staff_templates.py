@@ -32,7 +32,7 @@ def seed():
     DB.customers.insert_one({"id": CUST, "name": f"TEST_Cust {T}", "entity_id": "ent_ksc", "assigned_sales_id": "u_A"})
     DB.sales_orders.insert_one({"id": SO, "number": NUM, "entity_id": "ent_ksc", "customer_id": CUST,
                                 "customer_name": f"TEST_Cust {T}", "sales_name": f"TEST_SalesA {T}", "status": "shipped",
-                                "items": items, "net_subtotal": 2_000_000, "grand_total": 2_220_000, "order_type": "regular",
+                                "items": items, "net_subtotal": 2_000_000, "ppn_amount": 220_000, "grand_total": 2_220_000, "order_type": "regular",
                                 "created_at": "2026-09-10T03:00:00+00:00",
                                 "sales_team": [{"sales_id": "u_A", "name": f"TEST_SalesA {T}", "role": "pic", "split_pct": 60},
                                                {"sales_id": "u_B", "name": f"TEST_SalesB {T}", "role": "co", "split_pct": 40}]})
@@ -42,8 +42,9 @@ def seed():
                                  "receipt_date": "2026-10-05T03:00:00+00:00", "created_at": "2026-10-05T03:00:00+00:00",
                                  "allocations": [{"order_id": SO, "order_number": NUM, "applied": a}]}
                                 for i, a in enumerate([500_000, 700_000])])
-    DB.sales_returns.insert_one({"id": f"sr_TEST_{T}", "order_id": SO, "total_amount": 200_000, "status": "approved",
-                                 "entity_id": "ent_ksc", "created_at": "2026-10-06T03:00:00+00:00"})
+    # PG-463 — nilai retur = nota kredit yang terbit (dokumen returnya tidak pernah menyimpan `total_amount`)
+    DB.credit_notes.insert_one({"id": f"cn_TEST_{T}", "number": f"TEST_CN-{T}", "order_id": SO, "order_number": NUM, "source": "sales_return_roll", "kind": "credit_note", "status": "posted",
+                                "net_amount": 200_000, "ppn_amount": 22_000, "gross_amount": 222_000, "entity_id": "ent_ksc", "created_at": "2026-10-06T03:00:00+00:00"})
     versions = [{"version": v, "by": f"TEST_DesA {T}" if v <= 8 else f"TEST_DesB {T}", "at": f"2026-10-{v:02d}T03:00:00+00:00",
                  "score": (1.5 if v % 3 == 0 else None), "score_by": "TEST_Penilai" if v % 3 == 0 else None} for v in range(1, 16)]
     DB.design_gallery.insert_one({"id": DSG, "code": f"TEST_{T}", "title": "TEST desain", "entity_id": "ent_ksc",
@@ -51,7 +52,7 @@ def seed():
                                   "created_at": "2026-10-01T03:00:00+00:00"})
     yield
     for c, q in (("customers", {"id": CUST}), ("sales_orders", {"id": SO}), ("shipments", {"order_id": SO}),
-                 ("ar_receipts", {"id": {"$regex": f"^arc_TEST_{T}"}}), ("sales_returns", {"order_id": SO}),
+                 ("ar_receipts", {"id": {"$regex": f"^arc_TEST_{T}"}}), ("credit_notes", {"order_id": SO}),
                  ("design_gallery", {"id": DSG}), ("export_templates", {"name": {"$regex": "^TEST_"}})):
         DB[c].delete_many(q)
 

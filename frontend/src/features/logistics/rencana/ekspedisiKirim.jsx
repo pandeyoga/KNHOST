@@ -9,10 +9,10 @@ import { Check, PackageCheck } from "lucide-react";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
-import KNDatePicker from "../../../components/KNDatePicker";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate, formatDateTime, todayWib } from "../../../utils/formatters";
+import TanggalTerima from "../TanggalTerima";
 import { simpanResi, tandaiSampai } from "./rencanaApi";
 
 export const sudahSampai = (k) => ["delivered", "completed"].includes(k?.status);
@@ -80,10 +80,12 @@ export function LangkahEkspedisi({ diserahkan = "", surat = [], testId = "langka
   );
 }
 
-/** Kiriman ekspedisi sampai di tujuan, satu atau beberapa sekaligus. `kiriman` = [{ id, surat_jalan, nama }]. Fotonya tidak diminta. */
+/** Kiriman ekspedisi sampai di tujuan, satu atau beberapa sekaligus. `kiriman` = [{ id, surat_jalan, nama, berangkat }]. Fotonya tidak diminta. */
 export function SampaiForm({ kiriman, onClose, onSaved }) {
   const [f, setF] = useState({ tanggal: todayWib(), penerima: "" });
   const [ids, setIds] = useState(() => kiriman.map((k) => k.id));      // tiap toko bisa tiba di hari yang berbeda
+  // Tanggalnya paling awal hari berangkat yang paling akhir di antara yang dicentang: satu tanggal berlaku untuk semuanya.
+  const berangkat = kiriman.filter((k) => ids.includes(k.id)).map((k) => k.berangkat || "").sort().at(-1);
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState("");
   const simpan = async () => {
@@ -105,7 +107,7 @@ export function SampaiForm({ kiriman, onClose, onSaved }) {
             <div className="max-h-56 overflow-y-auto">{kiriman.map((k) => (
               <label key={k.id} className="flex min-h-11 items-center gap-2 border-t border-kn-divider text-fs-13 first:border-t-0"><input type="checkbox" checked={ids.includes(k.id)} data-testid={`sampai-pilih-${k.id}`} onChange={(e) => setIds((x) => (e.target.checked ? [...x, k.id] : x.filter((i) => i !== k.id)))} />
                 <span className="min-w-0"><b>{k.surat_jalan}</b>{k.nama ? `, ${k.nama}` : ""}</span></label>))}</div></fieldset>)}
-        <label className="block"><span className="field-label">Tanggal sampai *</span><KNDatePicker value={f.tanggal} max={todayWib()} clearable={false} onChange={(v) => setF((x) => ({ ...x, tanggal: v || "" }))} data-testid="sampai-tanggal" /></label>
+        <TanggalTerima label="Tanggal sampai" value={f.tanggal} berangkat={berangkat} onChange={(tanggal) => setF((x) => ({ ...x, tanggal }))} testId="sampai-tanggal" />
         <label className="block"><span className="field-label">Nama penerima</span><input className="field" value={f.penerima} maxLength={80} placeholder="Boleh kosong" onChange={(e) => setF((x) => ({ ...x, penerima: e.target.value }))} data-testid="sampai-penerima" /></label>
         <p className="text-fs-12 text-kn-text-2">Fotonya tidak diminta. Pesanannya selesai bila semua surat jalannya sudah sampai.</p>
       </div>

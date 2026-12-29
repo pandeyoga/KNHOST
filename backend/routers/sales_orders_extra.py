@@ -23,6 +23,7 @@ from services import owner_scope            # G1-E — PT + cakupan pemilik satu
 from services import so_cancel_service      # BTP-2 — permintaan batal + persetujuan
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import definisi_penjualan as penjualan   # G5-A — satu definisi angka penjualan
+from services import stok_pilih_roll        # LN-012 — mutu terendah toko
 from services import posisi_kirim           # C6 — dipesan, terkirim, sisa
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
 from pagination import is_paged, get_page_params, fetch_page, envelope, parse_sort
@@ -106,7 +107,7 @@ async def preview_allocation(payload: AllocationPreviewIn, request: Request) -> 
         except Exception:  # noqa: BLE001 — preview read-only; jangan gagal keras
             bq = float(it.quantity or 0)
         items.append({"product_id": it.product_id, "quantity": bq, "unit": prod.get("base_unit", "meter")})
-    return await classify_lines(items, entity_id)
+    return await classify_lines(items, entity_id, payload.customer_id or "")
 
 
 def _tempat(payload: Any) -> Dict[str, Any]:
@@ -141,7 +142,8 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
     city = _kota_pelanggan(customer)
     policy = await get_allocation_policy(entity_id, customer)
     lot_ctx = ap.dari_checkout(order_id="", entity_id=entity_id, customer_id=payload.customer_id, kota_pelanggan=city,
-                               kebijakan={**policy, **_tempat(payload)}, grade_wajib={})
+                               kebijakan={**policy, **_tempat(payload)}, grade_wajib={},
+                               mutu_minimum=await stok_pilih_roll.minimum_toko(payload.customer_id or ""))
     from services.muat_data import produk_untuk
     products = await produk_untuk(it.product_id for it in payload.items)
     prod_names = {pid: p.get("name", pid) for pid, p in products.items()}

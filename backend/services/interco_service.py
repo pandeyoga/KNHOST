@@ -2565,6 +2565,7 @@ async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str,
                                  entity_id=seller.get("seller_entity_id") or None)
     items_out: List[Dict[str, Any]] = []
     wh_ids: List[str] = []
+    peminta = (buyer or {}).get("source_order_id") or seller.get("source_order_id") or ""
     try:
         for it in seller.get("items", []):
             # UAT 24 Okt — P10.2 roll PILIHAN dipakai utuh (P10-K2: kirim utuh, tanpa dipotong; PK-30: juga bila lebih
@@ -2575,7 +2576,7 @@ async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str,
                 float(it["quantity"]), transfer_id,
                 roll_ids=it.get("preferred_roll_ids") or None,
                 usable_for_entity=seller.get("buyer_entity_id") or "", whole_rolls=bool(it.get("preferred_roll_ids")),
-                utuh=not it.get("preferred_roll_ids"))   # PP-03 (PG-1167) — satu gulungan satu pemilik, juga di catatan
+                utuh=not it.get("preferred_roll_ids"), untuk_pesanan=peminta)   # LN-012 · PP-03 (PG-1167) — satu gulungan satu pemilik, juga di catatan
             roll_refs = [{
                 "roll_id": r["id"], "roll_no": r.get("roll_no"), "lot": r.get("lot"),
                 "warehouse_id": r.get("warehouse_id"),
@@ -2617,7 +2618,7 @@ async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str,
         "items": items_out,
         "transfer_price": round(sum(round(x["qty"] * x["interco_unit_price"], 2) for x in items_out), 2),   # nilai roll yang pindah; dokumennya menyusul sama saat disetujui
         # P10.5 — SO peminta (dari permintaan internal): barang pindahan dicadangkan ke SO INI, bukan SO lain yang lebih lama.
-        "linked_order_id": (buyer or {}).get("source_order_id") or seller.get("source_order_id") or None,
+        "linked_order_id": peminta or None,
         # ── Jembatan G-6 (kunci anti dobel-posting) ──────────────────────────
         "interco_pair_id": pair_id,
         "interco_id": seller["id"],

@@ -80,12 +80,15 @@ async def _tampil_roll(rows: List[Dict[str, Any]], usable_for: str = "") -> List
 
 
 async def _periksa_roll_sendiri(order: Dict[str, Any], lines_in: List[Dict[str, Any]], opts: Dict[str, Any]) -> None:
-    """G1-D — roll stok sendiri yang ditunjuk orang tetapi tidak layak untuk pesanan ini: tolak dengan sebab sebenarnya."""
+    """G1-D — roll stok sendiri yang ditunjuk orang tetapi tidak layak untuk pesanan ini: tolak dengan sebab sebenarnya. LN-012 — roll PT lain yang
+    ditunjuk juga ditolak bila mutunya di bawah batas toko (sesudah berpindah PT pun tidak akan masuk ke pesanan ini)."""
     from services import alokasi_pesanan as ap
     ctx = await ap.dari_pesanan(order)
     baris = {ln["product_id"]: ln for ln in opts["lines"]}
     for raw in lines_in or []:
         ln = baris.get(raw.get("product_id")) or {}
+        for x in raw.get("interco") or [] if ln else []:
+            await ap.periksa_mutu(ctx, ln["product_id"], [str(r) for r in x.get("roll_ids") or [] if r])
         ada = {r["id"] for r in ln.get("own_rolls") or []}
         for rid in [str(x) for x in raw.get("stock_roll_ids") or [] if x and str(x) not in ada] if ln else []:
             sebab = await ap.sebab_tidak_layak(ctx, ln["product_id"], rid)
@@ -125,6 +128,27 @@ def _planned(order: Dict[str, Any]) -> Dict[str, float]:
     return out
 
 
+def _tahan(x: Dict[str, Any]) -> Dict[str, float]:
+    t = x.get("mutu_tahan") or {}
+    return {"mutu_tahan_qty": t.get("qty", 0.0), "belum_diisi_qty": t.get("belum_diisi", 0.0)}
+
+
+async def _tanpa_di_bawah_batas(ctx: Any, product_id: str, o: Dict[str, Any], buyer: str) -> None:
+    """LN-012 — stok PT lain yang mutunya di bawah batas toko tidak ditawarkan: transfernya tidak akan mengambilnya (`alokasi_pesanan.layak_pt_lain`)."""
+    from services import roll_service, warehouse_scope_service as whs
+    o["mutu_tahan_qty"], o["belum_diisi_qty"] = 0.0, 0.0
+    if not ctx.mutu_minimum or ctx.grade_wajib.get(product_id):
+        return
+    khusus = set(await db.warehouses.distinct("id")) - set(await db.warehouses.distinct("id", whs.usable_query(buyer)))
+    isi = (product_id, o["entity_id"], ctx.order_id, ctx.customer_id, ctx.mutu_minimum)
+    o["mutu_tahan_qty"], o["belum_diisi_qty"] = await roll_service.mutu_tertahan(*isi)
+    o["available"] = round(max(o["available"] - o["mutu_tahan_qty"] - o["belum_diisi_qty"], 0.0), 2)
+    o["usable_available"] = round(min(o["available"], max(o["usable_available"] - sum(await roll_service.mutu_tertahan(*isi, khusus)), 0.0)), 2)
+    from services.stok_pilih_roll import alasan_batas, kode_mutu
+    kode = (await kode_mutu([product_id])).get(product_id)
+    o["rolls"] = [r for r in o["rolls"] if not alasan_batas(ctx.mutu_minimum, r.get("grade"), kode)]
+
+
 async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
     from services.internal_request_service import availability
     kurang = await fds.shortages(order)
@@ -150,6 +174,7 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
             # P10.6 — yang bisa diambil sekarang = stok di gudang yang boleh dipakai pembeli (agregat, bukan daftar roll
             # yang dibatasi 200 baris).
             o["usable_available"] = round(min(o["available"], usable_all.get((o["entity_id"], pid), 0.0)), 2)
+            await _tanpa_di_bawah_batas(ctx, pid, o, buyer)
             o["needs_move"] = round(max(o["available"] - o["usable_available"], 0.0), 2)
         lines.append({
             "product_id": pid, "product_name": b.get("product_name"), "sku": b.get("sku"),
@@ -161,6 +186,7 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
             # G1-D — aturan kelayakan roll = pencadangannya: yang ditawarkan di sini adalah yang akan didapat.
             "own_available": own["available"], "own_by_warehouse": own["by_warehouse"],
             "own_rolls": await _roll_sendiri(own["rolls"]),
+            **_tahan(await ap.tahanan_mutu(ctx, pid, b["backorder_qty"])),   # LN-012
             # toko "wajib satu lot": yang boleh dipakai sekarang & yang menunggu persetujuan toko; None = tidak dibatasi
             "own_lot": {"usable_qty": own["usable_qty"], "blocked_qty": own["lot_blocked_qty"],
                         "can_record": catat} if ctx.wajib_satu else None,

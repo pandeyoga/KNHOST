@@ -3,6 +3,7 @@ import DrafPerbaikan from "../../components/DrafPerbaikan";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import DecimalInput from "../../components/DecimalInput";
 import { parseDecimal } from "../../utils/decimalInput";
+import { kalimatBatasMutu } from "../../utils/batasMutu";
 
 const num = (v) => Math.max(0, parseDecimal(v) || 0);
 
@@ -107,6 +108,11 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
             ? "toko setuju. Minta sales mencatat persetujuan toko." : "persetujuan toko dicatat di detail pesanan."}
         </p>
       )}
+      {Number(line.mutu_tahan_qty || 0) + Number(line.belum_diisi_qty || 0) > 0 && (
+        <p data-testid={`fulfill-mutu-${pid}`} className="mb-1 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text">
+          {kalimatBatasMutu(line.mutu_tahan_qty, line.unit, line.belum_diisi_qty)}{Number(line.mutu_tahan_qty) > 0 && " Bila toko setuju, ubah batasnya di Aturan grade pelanggan dan tulis alasannya."}
+        </p>
+      )}
       {line.city_note && <p data-testid={`fulfill-city-note-${pid}`} className="mb-1 text-fs-12 text-kn-text-2">{line.city_note}</p>}
       <RollPick rolls={line.own_rolls} picked={v.stockRolls || []} unit={line.unit} testId={`fulfill-stock-pick-${pid}`}
         onChange={(ids) => onChange({ ...v, stockRolls: ids, stock: ids.length ? Math.min(sumOf(line.own_rolls || [], ids), room(v.stock)) : 0 })} />
@@ -116,6 +122,7 @@ export default function FulfillmentLineCard({ line, value, onChange, canSetPrice
             value={v.ic[o.entity_id]} max={o.price_ready === false ? 0 : Math.min(o.usable_available ?? o.available, room(v.ic[o.entity_id] || 0))}
             hint={`Bisa diambil ${formatQty(o.usable_available ?? o.available)} (gudang bersama)${o.needs_move > 0 ? ` · ${formatQty(o.needs_move)} di gudang khusus ${o.entity_name}, pindahkan dulu lewat Transfer Gudang` : ""}${proposed.has(o.entity_id) ? " · diusulkan sales (roll pilihan)" : ""}${((v.icRolls || {})[o.entity_id] || []).length ? " · roll pilihan dikirim utuh, kelebihannya jadi stok PT ini" : ""}`}
             onChange={(q) => onChange({ ...v, ic: { ...v.ic, [o.entity_id]: q } })} />
+          {Number(o.mutu_tahan_qty || 0) + Number(o.belum_diisi_qty || 0) > 0 && <p data-testid={`fulfill-ic-mutu-${pid}-${o.entity_id}`} className="mb-1 text-fs-12 text-kn-warning-text">{kalimatBatasMutu(o.mutu_tahan_qty, line.unit, o.belum_diisi_qty)}</p>}
           <PriceState line={line} o={o} canSet={canSetPrice} onPrice={(kind, ent) => onPrice?.(kind, line, ent)}
             requested={!!requested[`${pid}-${o.entity_id}`]} />
           {o.price_ready !== false && (

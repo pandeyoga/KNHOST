@@ -20,13 +20,14 @@ import LoadingLine from "../../../components/LoadingLine";
 import useIntentKey from "../../../hooks/useIntentKey";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatDate, todayWib } from "../../../utils/formatters";
+import { todayWib } from "../../../utils/formatters";
 import { moneyPost } from "../../../utils/moneyRequest";
 import { offlinePost } from "../../../utils/offlineQueue";
 import PilihAlamatKirim from "../../crm/alamat/PilihAlamatKirim";
 import FotoRetur from "./FotoRetur";
 import PilihPesananRetur from "./PilihPesananRetur";
 import PilihRollRetur from "./PilihRollRetur";
+import { fotoMinimal, kalimatLewat } from "./batasRetur";
 import { ISIAN_KOSONG, barangForm, butuhCatatan, kekurangan, pilihanRoll, produkDipilih, susunIsi } from "./ajukanRetur";
 
 const URL_AJUKAN = `${API}/sales-returns-form`;
@@ -121,10 +122,7 @@ export default function AjukanRetur({ orderAwal = null, hp = false, onClose, onS
           {!form && !galatMuat && <LoadingLine text="Memuat barang yang sudah dikirim…" />}
           {form && (
             <>
-              {(form.window.blocked || !form.window.within) && (
-                <p className="notice-bar warning" data-testid="retur-batas">
-                  Batas retur pesanan ini sudah lewat{form.window.deadline ? ` (${formatDate(form.window.deadline)})` : ""}. Tetap bisa diajukan: penyetuju menulis alasannya saat menyetujui.
-                </p>)}
+              {kalimatLewat(form, f.pilih) && <p className="notice-bar warning" data-testid="retur-batas">{kalimatLewat(form, f.pilih)}</p>}
               <Bagian judul="Barang yang dikembalikan">
                 <PilihRollRetur form={form} f={f} hp={hp} onPilih={(pilih) => set({ pilih })} pilihAlasan={pilihAlasan}
                   alasan={perBarang ? (p) => (
@@ -144,7 +142,7 @@ export default function AjukanRetur({ orderAwal = null, hp = false, onClose, onS
                     Alasan sama untuk semua barang
                   </label>)}
               </Bagian>
-              <Bagian judul={form.photo_min > 0 ? "Foto barang" : "Foto barang (boleh kosong)"} keterangan="Satu kali untuk semua barang di retur ini.">
+              <Bagian judul={fotoMinimal(form, f.pilih) > 0 ? "Foto barang" : "Foto barang (boleh kosong)"} keterangan="Satu kali untuk semua barang di retur ini.">
                 <FotoRetur foto={f.foto} onChange={(foto) => set({ foto })} maks={form.photo_max} hp={hp} />
               </Bagian>
               <Bagian judul="Permintaan toko">

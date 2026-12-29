@@ -37,7 +37,7 @@ export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
     setBusy(true); setErr(""); setMsg("");
     try {
       await axios.put(`${API}/customers/${cid}/grade-rules`, rule);
-      setMsg("Aturan grade tersimpan dan dipakai saat ganti roll serta rekomendasi grade.");
+      setMsg("Aturan grade tersimpan. Dipakai saat pesanan dibuat, diubah, dan saat rollnya dipilih atau diganti.");
     } catch (e) { setErr(apiErrorText(e, "Gagal menyimpan aturan.")); }
     finally { setBusy(false); }
   };
@@ -53,12 +53,12 @@ export default function CustomerGradeRulesCard({ selectedEntity = "all" }) {
             <KNSelect data-testid="grade-rule-min" className="field w-full" value={rule.min_grade} aria-label="Grade minimum"
               onValueChange={(v) => { setRule((r) => ({ ...r, min_grade: v, preferred_grades: r.preferred_grades.filter((g) => !v || (gradeRank(g) ?? 99) <= (gradeRank(v) ?? 99)) })); }}
               options={[{ value: "", label: "Tanpa batas" }, ...GRADES.map((g) => ({ value: g, label: `${g} ke atas` }))]} />
-            <p className="mt-1 text-fs-12 text-kn-text-2">Grade yang lebih tinggi boleh, yang lebih rendah ditolak. Tanpa batas berarti semua grade selain BS.</p></div>
+            <p className="mt-1 text-fs-12 text-kn-text-2">Grade yang lebih tinggi boleh, yang lebih rendah ditolak. Tanpa batas berarti semua grade selain BS. Pesanan yang rollnya sudah dipegang tidak berubah.</p></div>
           <div><p className="field-label">Grade yang diutamakan</p>
             <FilterChips multiple className="chips-isian" ariaLabel="Grade yang diutamakan" chipTestId={(g) => `grade-rule-prefer-${g}`} value={rule.preferred_grades}
               onChange={(preferred_grades) => setRule((r) => ({ ...r, preferred_grades }))} options={GRADES.filter(meetsMin).map((g) => ({ key: g, label: g }))} /></div>
           <label className="flex items-center gap-2 max-sm:min-h-touch"><input type="checkbox" data-testid="grade-rule-accept-bs" checked={rule.accept_bs} onChange={(e) => setRule((r) => ({ ...r, accept_bs: e.target.checked }))} /> Pelanggan menerima BS dan boleh membeli lewat Pesanan BS</label>
-          <label><span className="field-label">Catatan (opsional)</span>
+          <label><span className="field-label">Catatan atau alasan (opsional)</span>
             <input data-testid="grade-rule-note" className="field w-full" value={rule.note} onChange={(e) => setRule((r) => ({ ...r, note: e.target.value }))} /></label>
           <Button jenis="utama" className="justify-center" testId="grade-rule-save" sibuk={busy} disabled={busy} onClick={save}>Simpan aturan</Button>
         </>

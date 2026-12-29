@@ -7,7 +7,8 @@ import InspectLineModal from "../InspectLineModal";
 import { barisBanding, ISIAN } from "../isianHasil";
 
 const mockPost = jest.fn();
-jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: async () => ({ data: [{ code: "A", name: "A", active: true }] }), post: (...a) => mockPost(...a) } }));
+const mockGet = jest.fn();
+jest.mock("../../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a) } }));
 jest.mock("../../../components/AttachmentThumb", () => ({ AttachmentThumb: () => null }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,7 +22,7 @@ const isi = async (el, v) => { await act(async () => { Object.getOwnPropertyDesc
 const klik = async (id) => { await act(async () => { q(id).click(); }); await act(async () => { await Promise.resolve(); }); };
 let root;
 const pasang = async (el) => { const host = document.body.appendChild(document.createElement("div")); root = createRoot(host); await act(async () => { root.render(el); }); };
-beforeEach(() => { mockPost.mockReset(); Element.prototype.scrollIntoView = () => {}; });
+beforeEach(() => { mockPost.mockReset(); mockGet.mockReset(); mockGet.mockImplementation(async () => ({ data: [{ code: "A", name: "A", active: true }] })); Element.prototype.scrollIntoView = () => {}; });
 afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; document.body.innerHTML = ""; });
 
 test("isi kotak lembar → cacat: letak persis dan keterangan dari HP dibawa, cacat tanpa letak tetap ada", () => {
@@ -145,4 +146,18 @@ test("PP-17: kolom yard mengikuti grade aktif di Master Grade, dan yard grade ba
   await jeda(20); const kepala = [...document.querySelectorAll("thead tr:last-child th")].map((x) => x.textContent);
   expect(kepala.slice(-3)).toEqual(["A", "Z9", "B"]);                    // B sudah pernah diisi: tetap tampil; BS tidak dibagi per yard
   api.get = asli;
+});
+
+test("LN-051: tiap roll menyebut barang, kode, warna KN, warna pemasok, dan stoknya; pelanggan di kepalanya, di layar dan cetakan", async () => {
+  mockGet.mockImplementation(async (u) => (u.endsWith("/identitas-roll") ? { data: { lines: {
+    l1: { article: "Katun Poplin", sku: "KP-01", color: "NV Navy", supplier_color: "BL17 Biru tua", quantity: 48.5, unit: "yard" },
+    l2: { article: "Katun Poplin", sku: "KP-02", color: "MR Merah", supplier_color: "", quantity: 50, unit: "yard" } } } } : { data: [{ code: "A", name: "A", active: true }] }));
+  let isiCetak = ""; const asli = window.open;
+  window.open = () => ({ document: { write: (h) => { isiCetak += h; }, close() {} }, focus() {}, print() {} });
+  await pasang(<InspectSheetGrid doc={{ ...doc, customer_name: "Toko Sinar", lines: [line, { ...line, id: "l2", roll_id: "r2", roll_no: "RL-2" }] }} meta={meta} editable onSaved={() => {}} />);
+  await act(async () => { await Promise.resolve(); });
+  await klik("ins-sheet-print"); window.open = asli;
+  expect(q("ins-sheet-barang-l2").textContent).toBe("Katun PoplinKP-02");
+  expect([q("ins-sheet-warna-l1"), q("ins-sheet-warna-pemasok-l1"), q("ins-sheet-stok-l1"), q("ins-sheet-pelanggan")].map((e) => e.textContent)).toEqual(["NV Navy", "BL17 Biru tua", "48,5 yard", "Pelanggan: Toko Sinar"]);
+  ["KP-01", "KP-02", "NV Navy", "MR Merah", "BL17 Biru tua", "48,5 yard", "Pelanggan: Toko Sinar"].forEach((k) => expect(isiCetak).toContain(k));
 });

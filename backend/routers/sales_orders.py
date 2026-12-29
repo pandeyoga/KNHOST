@@ -20,7 +20,7 @@ from services.config_service import (
     compute_order_pricing, evaluate_approval, get_allocation_policy, get_effective_settings,
 )
 from services import baca_sekali, baris_pesanan, minimum_potong, so_approvals, so_special_price_service as _sps
-from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu pencadangan roll + aturan lot toko
+from services import alokasi_pesanan as ap, lot_checkout, stok_pilih_roll   # G1-D — satu pintu pencadangan roll + aturan lot toko
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
 from services import credit_gate as _cg   # CR-T3 — satu mesin gerbang kredit
@@ -565,7 +565,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     lot_ctx = ap.dari_checkout(
         order_id=order_id, entity_id=entity_id, customer_id=payload.customer_id, kota_pelanggan=customer_city,
         kebijakan=alloc_policy,
-        grade_wajib={it["product_id"]: ("BS" if _pesanan_bs else it.get("required_grade", "")) for it in items})   # BSK
+        grade_wajib={it["product_id"]: ("BS" if _pesanan_bs else it.get("required_grade", "")) for it in items},   # BSK
+        mutu_minimum=await stok_pilih_roll.minimum_toko(payload.customer_id))   # LN-012
     lot_pilihan = await lot_checkout.gerbang(lot_ctx, items, payload, per_roll=roll_mode_map, hanya_stok=stock_only_pids)
     # CR-T3 — izin kredit yang melepas tahan dipakai SEKARANG (pembaruan bersyarat sisa + masa berlaku): dua pesanan
     # bersamaan atas satu izin pelanggan → satu lolos, satu 409. Gagal sesudah ini → pemakaian dikembalikan.
@@ -660,7 +661,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 all_allocations.extend({**a, **ikat} for a in allocs)
                 if backorder_qty > 0.01:
                     has_backorder = True
-                    backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, ikat))
+                    backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty,
+                                                          {**await ap.tahanan_mutu(lot_ctx, item["product_id"], backorder_qty), **ikat}))
                 continue
             pid = item["product_id"]
             allocs, lot_info = next(dicadangkan)
@@ -687,6 +689,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 tahan = ap.tahanan_lot(lot_info)
                 penanda = ({"lot_wait": True, "versi_wait": True} if versi.tunggu(pid) else {"lot_wait": True} if lot_pilihan.tunggu(pid)
                            else {"lot_hold": tahan} if tahan else {})
+                penanda.update(await ap.tahanan_mutu(lot_ctx, pid, backorder_qty))
                 backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, {**penanda, **ikat}))
         await versi.periksa_hasil(items)   # didahului orang di antara pemeriksaan dan pencadangan → tanya lagi
         await versi_warna.tandai_baris(items, versi.setuju)

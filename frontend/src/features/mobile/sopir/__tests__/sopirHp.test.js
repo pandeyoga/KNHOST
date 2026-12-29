@@ -3,6 +3,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import MobileDriverApp from "../../MobileDriverApp";
 import { setAccessContext } from "../../../../config/roles";
+import { todayWib } from "../../../../utils/formatters";
 
 const mockGet = jest.fn(); const mockPost = jest.fn();
 jest.mock("../../../../services/apiClient", () => ({ __esModule: true, API: "/api", setLocationScope: () => {},
@@ -85,8 +86,9 @@ test("tujuan urut: tiba, foto dan nama penerima, serahkan", async () => {
   jawab["/api/logistics/deliveries/lg1"] = { ...jawab["/api/logistics/deliveries/lg1"], photos: [{ id: "p1", kind: "pod" }] };
   await foto("sopir-foto-serah");
   await act(async () => { const el = q("sopir-penerima"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "Bu Ani"); el.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(q("sopir-tanggal-terima").dataset.isian).toBe(todayWib());   // C43 — terisi hari ini, bisa dimundurkan sampai hari berangkat
   await klik("sopir-serahkan");
-  expect(mockPost).toHaveBeenLastCalledWith("/api/logistics/deliveries/lg1/transition", { to: "delivered", receiver_name: "Bu Ani" });
+  expect(mockPost).toHaveBeenLastCalledWith("/api/logistics/deliveries/lg1/transition", { to: "delivered", receiver_name: "Bu Ani", received_at: todayWib() });
   expect(q("sopir-kemajuan")).not.toBeNull();   // kembali ke daftar tujuan
 });
 

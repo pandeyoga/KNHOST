@@ -6,6 +6,7 @@ import { alamatSiapKirim } from "../../../utils/alamatPelanggan";
 import { parseDecimal, toDecimalText } from "../../../utils/decimalInput";
 import { formatQty } from "../../../utils/formatters";
 import { shrinkImage } from "../../wms/grn/grnApi";
+import { fotoMinimal } from "./batasRetur";
 
 export const ISIAN_KOSONG = { pilih: {}, alasanSama: true, alasan: "", alasanProduk: {}, foto: [], wish: "", cara: "", address_id: "", date: "", notes: "" };
 
@@ -56,7 +57,7 @@ export function kekurangan(f, form, toko) {
   if (!form) return ["pesanan"];
   const roll = rollDipilih(f, form);
   const cara = f.cara === "dijemput" && !alamatSiapKirim(toko, f.address_id) ? "alamat penjemputan" : "";
-  const min = Number(form.photo_min || 0);
+  const min = fotoMinimal(form, f.pilih);
   return [
     !roll.length && "barang",
     ...roll.filter((r) => jumlahSalah(f, r)).map((r) => `jumlah ${namaBaris(r)}`),

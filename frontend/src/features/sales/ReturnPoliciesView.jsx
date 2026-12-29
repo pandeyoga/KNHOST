@@ -214,7 +214,7 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
         {buka ? (
           <Rincian isi={[
             ["Berlaku untuk", berlakuUntuk(buka, customers)],
-            ["Batas waktu", `${buka.window_days ?? 0} hari sejak surat jalan`],
+            ["Batas waktu", `${buka.window_days ?? 0} hari sejak diterima toko`],
             ["Lewat batas waktu", buka.enforce_window ? "Retur ditolak" : "Hanya diperingatkan"],
             ["Batas pemasok", buka.link_to_supplier_window ? "Disamakan dengan batas retur pemasok" : "Tidak disamakan"],
             ["Pemeriksaan barang", buka.require_inspection ? "Wajib" : "Boleh dilewati"],
@@ -268,7 +268,7 @@ export default function ReturnPoliciesView({ currentUser, selectedEntity, entiti
               <Field label="Batas waktu retur (hari)">
                 <input data-testid="policy-window-input" type="number" min="0" className="field"
                   value={form.window_days} onChange={(e) => setForm({ ...form, window_days: e.target.value })} placeholder={String(defaultWindow)} />
-                <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="policy-window-hint">Batas umum saat ini {defaultWindow} hari sejak surat jalan.</p>
+                <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="policy-window-hint">Batas umum saat ini {defaultWindow} hari sejak diterima toko.</p>
               </Field>
               <Field label="Biaya restok (%)">
                 <DecimalInput data-testid="policy-restocking-input" min="0" max="100" className="field tabular-nums"
