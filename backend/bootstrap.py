@@ -2335,6 +2335,8 @@ async def run_bootstrap() -> None:
     await _rqc_alasan()
     from services.kode_produk_service import migrasi_izin_pemasok as _kode_izin   # KODE R-11 — supplier ikut origin
     await _kode_izin()
+    from services.kode_produk_service import migrasi_izin_rak as _rak_izin   # STOK-1 — rak dan gudang roll, semua peran kecuali sales
+    await _rak_izin()
     await sync_permission_modules()
     await sync_permission_revocations()
     await ensure_locked_role_defaults()   # M41 — Admin (terkunci) selalu memegang seluruh izin bawaannya

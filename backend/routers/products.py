@@ -1,11 +1,11 @@
-"""Products router: CRUD products + stock breakdown."""
+"""Products router: CRUD products."""
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pymongo import ReturnDocument
 import domain_registry as dr
 from db import db
 from dependencies import require_permission, audit
-from core_utils import new_id, now_iso, parse_decimal, safe_doc, strip_cost_fields
+from core_utils import new_id, now_iso, parse_decimal, safe_doc
 from schemas import GenericPatch, ProductPayload
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services import master_status, simpan_usang
@@ -15,7 +15,7 @@ from services import product_exclusivity as pexcl
 from services import line_scope
 from services import supplier_item_service as _sis   # MD-08 — kode ganda KN ↔ supplier
 from services.uom_service import lebar_isian
-from entity_scope import entity_ctx, apply_entity_scope
+from entity_scope import entity_ctx
 
 router = APIRouter(prefix="/api")
 
@@ -426,156 +426,3 @@ async def delete_product(product_id: str, request: Request) -> Dict[str, Any]:
                 before={"status": existing.get("status")})
     from services import catatan_artikel
     return catatan_artikel.untuk_layar(product, manage=await catatan_artikel.boleh_lihat(actor))
-
-
-@router.get("/products/{product_id}/stock-breakdown")
-async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
-    # INV-AUTH-01 (KN-076-AUTH-MASTER-LEAK P1): WAJIB login — auth di LUAR try/except.
-    # S-10 — role penentu redaksi HPP (default teredaksi utk non admin/manager).
-    actor = await require_permission(request, "product", "view")
-    role = actor.get("role")
-    from services.catatan_artikel import untuk_layar
-    product = untuk_layar(safe_doc(await db.products.find_one({"id": product_id}, {"_id": 0})), manage=False)   # INV-PRODUK-01
-    if not product:
-        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
-    # FASE L — pagar lini juga berlaku pada BACA per dokumen. Kalau hanya daftarnya
-    # disaring, alamat langsung `/products/{id}/stock-breakdown` tetap membocorkan
-    # produk lini lain (kelas bug IDOR yang sama dengan pagar entitas).
-    line_scope.assert_can_touch(actor, product,
-                                what=f"Produk '{product.get('name', product_id)}'")
-    # FIX-2 (B3a SSOT-4/STK-7/SCP-4, keputusan #7) — angka dari SATU layanan (`stock_figures`): saldo per segmen sudah
-    # dikurangi cadangan makloon; matriks dihitung dari SELURUH roll (agregasi, tanpa batas 5.000) dengan definisi
-    # tunggal (panjang dipesan potong & klaim PA keluar dari Tersedia, hold/wip ikut Stok Fisik); roll milik PT di luar
-    # izin pengguna hanya angka + identitas (tanpa supplier/PO/faktur/reservasi/HPP).
-    from services import stock_figures as _sf
-    from services.roll_service import PHYSICAL_ROLL_STATUSES
-    from services.stok_pilih_roll import terpisah
-    _segs = await _sf.segments([product_id])
-    _idx = _sf.segment_index(_segs)
-    balances_raw = await db.inventory_balances.find({"product_id": product_id}, {"_id": 0}).to_list(None)
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(None)}
-    entities = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(None)}
-    # E-01 (audit 2026-09-02) — reservasi HANYA dari badan usaha yang diizinkan, dan
-    # diproyeksikan ringkas: dokumen SO utuh PT lain (pelanggan, harga, alamat) pernah
-    # bocor ke sales PT lain lewat endpoint ini.
-    ctx_sb = await entity_ctx(request)
-    allowed_ents = set(getattr(ctx_sb, "allowed_entity_ids", None) or [])
-    reservations_raw = await db.sales_orders.find(
-        apply_entity_scope("sales_orders", {
-            "allocations.product_id": product_id,
-            "status": {"$in": ["reserved", "waiting_approval", "approved", "confirmed"]}},
-            ctx_sb, mode="allowed"),
-        {"_id": 0, "id": 1, "number": 1, "entity_id": 1, "status": 1, "allocations": 1,
-         "customer_name": 1, "created_at": 1}
-    ).to_list(100)
-    _ROLL_LIMIT = 5000
-    rolls_total = await db.inventory_rolls.count_documents({"product_id": product_id})
-    rolls_raw = await db.inventory_rolls.find({"product_id": product_id}, {"_id": 0}).limit(_ROLL_LIMIT).to_list(_ROLL_LIMIT)
-
-    def _ent_name(eid):
-        e = entities.get(eid, {})
-        return e.get("short_name") or e.get("legal_name", eid)
-
-    rows = []
-    for balance in balances_raw:
-        b = _sf.adjust_balance_row(safe_doc(balance), _idx)
-        warehouse = safe_doc(warehouses.get(b.get("warehouse_id"), {}))
-        rows.append({**b, "warehouse_name": warehouse.get("name"), "warehouse_city": warehouse.get("city"),
-                     "owner_entity_name": _ent_name(b.get("owner_entity_id"))})
-
-    # Matriks (Owner × Gudang × Lot) — KN_15 §8 (K1); FIX-2: agregasi seluruh roll, definisi tunggal.
-    counted = {wid for wid, w in (await _sf.warehouse_map()).items() if w["counted"]}
-    matrix: Dict[tuple, Dict[str, Any]] = {}
-    async for g in db.inventory_rolls.aggregate([
-            {"$match": {"product_id": product_id, "length_remaining": {"$gt": 0}}},
-            {"$group": {"_id": {"o": "$owner_entity_id", "w": "$warehouse_id", "l": "$lot", "s": "$status",
-                                "am": {"$gt": ["$active_movement.id", None]}, "g": "$grade",
-                                "ih": {"$eq": ["$inspection.hold.held", True]}},
-                        "len": {"$sum": "$length_remaining"},
-                        "lres": {"$sum": {"$min": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}},
-                        # FIX-9 — bagian `length_reserved` yang = kunci cadangan makloon
-                        "lmk": {"$sum": {"$sum": {"$map": {
-                            "input": {"$filter": {"input": {"$ifNull": ["$length_reservations", []]}, "as": "x",
-                                                  "cond": {"$eq": ["$$x.ref.type", "makloon"]}}},
-                            "as": "x", "in": "$$x.qty"}}}},
-                        "n": {"$sum": 1}}}]):
-        k = g["_id"]
-        if k.get("w") not in counted:
-            continue
-        wh = warehouses.get(k.get("w"), {})
-        cell = matrix.setdefault((k.get("o"), k.get("w"), k.get("l")), {
-            "owner_entity_id": k.get("o"), "owner_entity_name": _ent_name(k.get("o")),
-            "warehouse_id": k.get("w"), "warehouse_name": wh.get("name", ""),
-            "warehouse_city": wh.get("city", ""), "lot": k.get("l"), "grade": k.get("g"),
-            "available_qty": 0.0, "available_rolls": 0, "reserved_qty": 0.0, "committed_qty": 0.0,
-            "hold_qty": 0.0, "makloon_reserved_qty": 0.0, "pilih_roll_qty": 0.0, "on_hand_qty": 0.0, "roll_count": 0,
-        })
-        length, status = float(g["len"] or 0), k.get("s")
-        if status == "available":
-            if k.get("am") or k.get("ih"):
-                cell["hold_qty"] += length          # diklaim PA / tahan inspeksi: fisik, tidak tersedia
-            else:
-                free = length - float(g.get("lres") or 0)
-                lmk = min(float(g.get("lmk") or 0), float(g.get("lres") or 0))
-                lain = terpisah(product.get("grade"), k.get("g"))   # PP-17 — mutunya di bawah grade kodenya: disebut terpisah
-                cell["pilih_roll_qty" if lain else "available_qty"] += free
-                cell["reserved_qty"] += float(g.get("lres") or 0) - lmk   # panjang dipesan potong
-                cell["makloon_reserved_qty"] += lmk                         # FIX-9 — terkunci makloon di roll
-                cell["available_rolls"] += int(g["n"] or 0) if free > 0.001 and not lain else 0
-        elif status == "reserved":
-            cell["reserved_qty"] += length
-        elif status in ("committed", "picked", "packed"):
-            cell["committed_qty"] += length
-        elif status in PHYSICAL_ROLL_STATUSES:
-            cell["hold_qty"] += length
-        if status in PHYSICAL_ROLL_STATUSES:
-            cell["on_hand_qty"] += length
-            cell["roll_count"] += int(g["n"] or 0)
-    # G5-B — yang sudah tiba untuk pesanan yang menunggu dihitung "Dipesan", bukan "Tersedia" (`stock_figures.segments`)
-    from services import hak_roll as _hak
-    for _b in (await _hak.hitung([product_id])).bagian:
-        c = matrix.get((_b["entity_id"], _b["warehouse_id"], _b["lot"]))
-        if c:
-            c["available_qty"] -= _b["qty"]
-            c["reserved_qty"] += _b["qty"]
-    # cadangan makloon per segmen (aturan tunggal) dibagikan ke lot terbesar dulu dalam segmen itu.
-    # FIX-9 — hanya sisa BELUM terkunci (bagian terkunci sudah di sel lot rollnya lewat `lmk`).
-    for s_ in _segs:
-        left = float(s_.get("makloon_reserved_qty") or 0) - float(s_.get("makloon_locked_qty") or 0)
-        sel = [c for (o, w, _l), c in matrix.items() if o == s_["owner_entity_id"] and w == s_["warehouse_id"]]
-        for c, dari in [(c, k) for k in ("available_qty", "pilih_roll_qty") for c in sorted(sel, key=lambda c: -c[k])]:
-            cut = min(left, max(c[dari], 0.0))
-            c[dari] -= cut
-            c["makloon_reserved_qty"] += cut
-            left -= cut
-            if left <= 0.001:
-                break
-    matrix_list = []
-    for cell in matrix.values():
-        for k in ("available_qty", "reserved_qty", "committed_qty", "hold_qty", "makloon_reserved_qty", "pilih_roll_qty", "on_hand_qty"):
-            cell[k] = round(max(cell[k], 0.0), 2)
-        matrix_list.append(cell)
-    matrix_list.sort(key=lambda c: (c["owner_entity_name"], c["warehouse_name"], c["lot"] or ""))
-
-    _IDENTITY = ("id", "roll_no", "lot", "dye_lot", "grade", "warehouse_id", "bin_id", "owner_entity_id", "status",
-                 "length_initial", "length_remaining", "length_reserved", "unit", "product_id")
-    rolls = []
-    for r in rolls_raw:
-        r = safe_doc(r)
-        if allowed_ents and r.get("owner_entity_id") not in allowed_ents:
-            r = {k: r.get(k) for k in _IDENTITY if k in r}   # B3a keputusan #7 — angka + identitas saja
-            r["restricted"] = True
-        wh = warehouses.get(r.get("warehouse_id"), {})
-        r["warehouse_name"] = wh.get("name", "")
-        r["owner_entity_name"] = _ent_name(r.get("owner_entity_id"))
-        rolls.append(r)
-
-    return strip_cost_fields({
-        "product": product,
-        "balances": rows,
-        "ownership_matrix": matrix_list,
-        "rolls": rolls,
-        "rolls_total": rolls_total,
-        "rolls_truncated": rolls_total > len(rolls),
-        "reservations": [safe_doc(r) for r in reservations_raw if r]
-    }, role)

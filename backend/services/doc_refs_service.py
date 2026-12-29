@@ -223,7 +223,7 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
        perm=("inventory", "view")),
     _T("manual_issue", "manual_issues", "number", "Barang Keluar Manual", "operations", order=45, tab="bkl",
        perm=("inventory", "view")),
-    _T("roll_correction", "roll_corrections", "number", "Koreksi Data Roll", "operations", order=63, tab="stok",
+    _T("roll_correction", "roll_corrections", "number", "Koreksi Data Roll", "stock-rolls", order=63,
        focus_type="inventory_roll", focus_from="roll_id", perm=("inventory", "view")),
     # FASE F — R&D: spesifikasi & permintaan sample adalah DOKUMEN bernomor yang
     # menjadi HULU rantai (spec → sample → kontrak → PO). Tanpa ini kontrak harga

@@ -129,13 +129,13 @@ async def availability(product_id: str, requester_entity_id: str, bs: bool = Fal
     """Stok tersedia satu barang: milik sendiri, gabungan grup, dan per badan usaha.
 
     Pemanggil yang melayani sales WAJIB membuang `by_entity` (keputusan E5.1).
-    T-43 — yang dihitung = yang bisa dipesan toko mana pun (`stock_figures.available_by_owner(umum=True)`, sama dengan angka sales dan papan
-    stok): barang BS, draf perbaikan, gudang retur, dan yang disisihkan tidak ikut. `bs` = untuk baris Barang BS, yang justru memakai roll BS.
+    T-43 — yang dihitung = Tersedia (`stock_figures.available_by_owner`, sama dengan angka sales dan layar Stok): barang BS, draf perbaikan,
+    gudang retur, dan yang disisihkan tidak ikut. `bs` = untuk baris Barang BS, yang justru memakai roll BS.
     """
     # FIX-2 (B3a SSOT-4/STK-5 D2) — definisi tunggal `stock_figures` (cadangan makloon dikurangi, gudang dihitung saja).
     from services.stock_figures import available_by_owner
     per: Dict[str, float] = {}
-    for (_pid, ent), v in (await available_by_owner([product_id], untuk_pesanan=True, umum=not bs, semua_mutu=bs)).items():
+    for (_pid, ent), v in (await available_by_owner([product_id], untuk_pesanan=True, semua_mutu=bs)).items():
         per[ent or ""] = round(per.get(ent or "", 0.0) + float(v["qty"]), 4)
     own = round(per.get(requester_entity_id, 0.0), 4)
     group = round(sum(per.values()), 4)

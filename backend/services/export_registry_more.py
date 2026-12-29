@@ -5,7 +5,7 @@ from services import retur_tanpa_harga
 from services.ar_aging_service import IZIN_BACA as IZIN_UMUR_PIUTANG
 from services.credit_note_service import SUMBER_RETUR
 from services.definisi_penjualan import NILAI_BARIS, NILAI_PESANAN, RASIO_BARIS, saring_pesanan
-from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, J, PRODUCT_JOIN, SUPPLIER_JOIN, WAREHOUSE_JOIN
+from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, PRODUCT_JOIN, WAREHOUSE_JOIN
 
 _T = {"s": "string", "n": "number", "m": "money", "d": "date", "t": "datetime", "b": "bool"}
 
@@ -24,8 +24,19 @@ def S(id: str, label: str, group: str, coll: str, perm: tuple, spec: str, date: 
     """`extra` (FIX-4) = kolom C() lengkap (jalur bersarang, kolom saringan `default=False`) di belakang `spec`."""
     return {"id": id, "label": label, "group": group, "collection": coll, "grain": kw.pop("grain", f"1 baris = 1 {label.lower()}"),
             "key": kw.pop("key", "id"), "perm": perm, "date_fields": cols(date) if date else [],
-            "columns": cols(spec) + list(extra or []),
+            "columns": (cols(spec) if spec else []) + list(extra or []),
             "joins": joins if joins is not None else [ENTITY_JOIN()], **kw}
+
+
+#: STOK-1 — isi unduhan saldo stok (`papan_stok.isi_unduhan`). Kunci lama dipertahankan supaya templat unduhan yang tersimpan tetap jalan.
+KOLOM_SALDO = (
+    ("on_hand_rolls", "Ada di gudang (roll)"), ("on_hand_qty", "Ada di gudang"), ("roll_count", "Tersedia (roll)"), ("available_qty", "Tersedia"),
+    ("committed_rolls", "Dipesan (roll)"), ("committed_qty", "Dipesan"), ("keep_rolls", "Keep (roll)"), ("keep_qty", "Keep"),
+    ("disisihkan_rolls", "Disisihkan (roll)"), ("disisihkan_qty", "Disisihkan"), ("hold_rolls", "Belum bisa dipakai (roll)"), ("hold_qty", "Belum bisa dipakai"),
+    ("damaged_qty", "Rusak"), ("in_transit_rolls", "Di jalan ke gudang ini (roll)"), ("in_transit_qty", "Di jalan ke gudang ini"),
+    ("ke_transit_rolls", "Dibawa ke Transit (roll)"), ("ke_transit_qty", "Dibawa ke Transit"), ("incoming_rolls", "Akan datang ke gudang ini (roll)"),
+    ("incoming_qty", "Akan datang ke gudang ini"), ("atp_qty", "Siap dijanjikan di gudang ini"),
+    ("siap_dijanjikan_barang", "Siap dijanjikan, semua gudang PT ini"), ("siap_dijanjikan_rolls", "Siap dijanjikan, semua gudang PT ini (roll)"))
 
 
 def _sum_lookup(coll: str, local: str, foreign: str, expr: Any, match: Dict[str, Any], out: str,
@@ -277,10 +288,12 @@ MORE = [
       search_fields=["po_number", "order_number", "product_name", "sku", "customer_name", "supplier_name",
                      "warehouse_name"]),
     S("inventory_balances", "Saldo Stok per Gudang", "Gudang & Logistik", "inventory_balances", ("inventory", "view"),
-      "on_hand_qty:Stok fisik:n|roll_count:Jumlah roll:n|available_qty:Tersedia:n|committed_qty:Dipesan:n|hold_qty:Ditahan:n"
-      "|in_transit_qty:Dalam perjalanan:n|damaged_qty:Rusak:n|atp_qty:ATP:n|owner_entity_id:ID badan usaha pemilik", date="",
+      "", date="",   # STOK-1 (W11) — angkanya dihitung saat diunduh, rumus yang sama dengan layar Stok; angka simpanan saldo tidak dibaca
       joins=[PRODUCT_JOIN, WAREHOUSE_JOIN, ENTITY_JOIN("owner_entity_id")], grain="1 baris = 1 produk × gudang × pemilik",
-      extra=[C("warehouse_id", "ID gudang (saringan)", default=False), C("product_id", "ID produk (saringan)", default=False)],
+      row_hook="services.papan_stok:isi_unduhan", hook_paths=("product_id", "warehouse_id", "owner_entity_id"),
+      agg=dict.fromkeys((k for k, _ in KOLOM_SALDO), "none"),
+      extra=[*(C(k, label, "number", hook=True) for k, label in KOLOM_SALDO), C("owner_entity_id", "ID badan usaha pemilik"),
+             C("warehouse_id", "ID gudang (saringan)", default=False), C("product_id", "ID produk (saringan)", default=False)],
       search_product_paths=["product_id"], search_warehouse_paths=["warehouse_id"],
       search_entity_paths=["owner_entity_id"]),
     S("warehouses", "Gudang", "Gudang & Logistik", "warehouses", ("warehouse", "view"),

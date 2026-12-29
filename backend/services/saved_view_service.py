@@ -34,9 +34,9 @@ SCOPE_KEYS = frozenset({"entity_id", "owner_entity_id", "entity", "entity_scope"
 #: Daftar yang punya tampilan tersimpan. `perm` = izin lihat daftar (sama dengan endpoint daftarnya).
 LISTS: Dict[str, Dict[str, Any]] = {
     "wms.inventory_rolls": {
-        "label": "Operasi Gudang › Stok › Roll", "perm": ("product", "view"),
-        "filters": {"warehouse_id", "line", "check", "peg_only"},
-        "sorts": set(), "columns": {"owner", "warehouse", "lot", "dye_lot", "grade", "weight", "pegging"},
+        "label": "Stok Barang › Roll", "perm": ("product", "view"),
+        "filters": {"warehouse_id", "line", "check", "peg_only", "keadaan"},   # `peg_only` = tampilan lama "Hanya yang dipatok"
+        "sorts": set(), "columns": {"owner", "warehouse", "rak", "lot", "dye_lot", "grade", "weight", "pegging", "untuk"},
         "modes": {"list", "group"},
     },
     "wms.transfers": {

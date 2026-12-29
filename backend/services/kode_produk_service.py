@@ -1116,18 +1116,32 @@ async def kunci_bila_dipakai(jenis: str, id_: str) -> None:
 MIGRASI_IZIN_ID = "kode:visibilitas-pemasok"
 
 
+MIGRASI_RAK_ID = "stok1:visibilitas-rak"
+
+
 async def migrasi_izin_pemasok() -> Dict[str, Any]:
-    """R-11 — sekali jalan (`permission_settings.migrations_applied` ∋ `kode:visibilitas-pemasok`): kunci visibilitas baru
-    `field_visibility.supplier` diberikan ke SETIAP peran TERSIMPAN (bawaan yang matriksnya diubah Admin maupun kustom,
+    return await _beri_visibilitas("supplier", MIGRASI_IZIN_ID, "role_supplier_visibility_migrated",
+                                   "Kode produk baru (R-11) — hak melihat pemasok barang untuk semua peran kecuali sales")
+
+
+async def migrasi_izin_rak() -> Dict[str, Any]:
+    """STOK-1 (W10) — `field_visibility.rak`: siapa yang melihat rak dan gudang tempat rollnya. Yang tidak memegangnya melihat kotanya."""
+    return await _beri_visibilitas("rak", MIGRASI_RAK_ID, "role_rack_visibility_migrated",
+                                   "Satu layar Stok (W10): hak melihat rak dan gudang roll untuk semua peran kecuali sales")
+
+
+async def _beri_visibilitas(aksi: str, tanda: str, kejadian: str, alasan: str) -> Dict[str, Any]:
+    """Sekali jalan (`permission_settings.migrations_applied` ∋ `tanda`): kunci visibilitas baru
+    `field_visibility.<aksi>` diberikan ke SETIAP peran TERSIMPAN (bawaan yang matriksnya diubah Admin maupun kustom,
     dengan atau tanpa `origin`) KECUALI sales dan peran kustom beracuan sales (`permissions_config.KODE_TANPA_PEMASOK`)
-    — hari pertama tidak ada layar yang kehilangan pemasok. Pasangan bawaan dicatat di `defaults_applied` supaya
+    — hari pertama tidak ada layar yang kehilangan isinya. Pasangan bawaan dicatat di `defaults_applied` supaya
     pencabutan Admin sesudahnya bertahan (`sync_permission_modules` tidak menambahkannya lagi). Pola
     `custom_role_service.migrate_g5c_kas_kecil_permission`."""
     from access_modules import levels_of
     from permissions_config import KODE_DEFAULT_PAIRS, KODE_TANPA_PEMASOK
     record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
     if not record or record.get("migrations_applied") is None or \
-            MIGRASI_IZIN_ID in (record.get("migrations_applied") or []):
+            tanda in (record.get("migrations_applied") or []):
         return {"diberi": []}
     matrix: Dict[str, Any] = record.get("matrix") or {}
     customs = {c["id"]: c for c in await db.custom_roles.find({}, {"_id": 0}).to_list(1000)}
@@ -1137,21 +1151,19 @@ async def migrasi_izin_pemasok() -> Dict[str, Any]:
                 (customs.get(rid) or {}).get("base_role") in KODE_TANPA_PEMASOK:
             continue
         cur = list(perms.get("field_visibility") or [])
-        if "supplier" not in cur and "*" not in cur:
-            perms["field_visibility"] = cur + ["supplier"]
+        if aksi not in cur and "*" not in cur:
+            perms["field_visibility"] = cur + [aksi]
             granted.append(rid)
     patch: Dict[str, Any] = {}
     applied = record.get("defaults_applied")
     if applied is not None:   # None = instalasi sebelum L01: garis dasar dibuat dari bawaan oleh sync_permission_modules
-        for rid, mods in KODE_DEFAULT_PAIRS.items():
-            done = applied.setdefault(rid, {})
-            for res, acts in mods.items():
-                cur = list(done.get(res) or [])
-                done[res] = cur + [a for a in acts if a not in cur]
+        for rid in KODE_DEFAULT_PAIRS:
+            cur = list(applied.setdefault(rid, {}).get("field_visibility") or [])
+            applied[rid]["field_visibility"] = cur + [a for a in (aksi,) if a not in cur]
         patch["defaults_applied"] = applied
     if granted:
         patch.update({"matrix": matrix, "updated_at": now_iso()})
-    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": MIGRASI_IZIN_ID}}
+    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": tanda}}
     if patch:
         update["$set"] = patch
     await db.permission_settings.update_one({"id": "default"}, update)
@@ -1159,16 +1171,14 @@ async def migrasi_izin_pemasok() -> Dict[str, Any]:
         c = customs.get(cid)
         if not c:
             continue
-        pending = {k: [a for a in v if not (k == "field_visibility" and a == "supplier")]
+        pending = {k: [a for a in v if not (k == "field_visibility" and a == aksi)]
                    for k, v in (c.get("pending_defaults") or {}).items()}
         await db.custom_roles.update_one({"id": cid}, {"$set": {
             "levels": {k: v["level"] for k, v in levels_of(matrix.get(cid) or {}).items()},
             "pending_defaults": {k: v for k, v in pending.items() if v}, "updated_at": now_iso()}})
     if granted:
         from dependencies import audit
-        await audit("Sistem (migrasi KODE)", "role_supplier_visibility_migrated", "permission_settings", "default",
-                    {"izin": "field_visibility.supplier", "peran": granted},
-                    reason="Kode produk baru (R-11) — hak melihat pemasok barang untuk semua peran kecuali sales")
+        await audit("Sistem (migrasi izin)", kejadian, "permission_settings", "default", {"izin": f"field_visibility.{aksi}", "peran": granted}, reason=alasan)
     from services import field_visibility as _fv
     _fv.invalidate()
     return {"diberi": granted}

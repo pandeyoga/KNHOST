@@ -42,6 +42,13 @@ class RollCorrectPayload(BaseModel):
     expected: Dict[str, Any] = {}
 
 
+async def _pastikan_lihat_rak(actor: Dict[str, Any], pesan: str) -> None:
+    """STOK-1 — rak, dokumen asal, dan riwayat roll hanya bagi pemegang `field_visibility.rak`."""
+    from services.field_visibility import hidden_for_user
+    if "rak" in await hidden_for_user(actor):
+        raise HTTPException(status_code=403, detail=pesan)
+
+
 @router.get("/inventory/rolls/{roll_id}/journey-timeline")
 async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any]:
     """JEJAK BARANG / INFO ROLL (ADAPTASI P3) — satu fungsi dengan C5 (`roll_timeline_service.roll_info`): kartu roll,
@@ -50,6 +57,7 @@ async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any
     ctx = await entity_ctx(request)
     from services import location_scope
     from services import roll_timeline_service as rts
+    await _pastikan_lihat_rak(actor, "Kartu roll dibuka oleh gudang. Stok dan rollnya bisa dilihat di Stok Barang.")
     out = await rts.roll_info(roll_id, entity_ids=resolve_scope_ids(ctx, None),
                               warehouse_ids=await location_scope.warehouse_ids_for(actor))
     if out is None:
@@ -273,52 +281,38 @@ async def inventory_status_board(
     # rincian stok per gudang milik PT lain ke sales.
     ctx = await entity_ctx(request)
     owner_entity_id = pt_disaring(ctx, owner_entity_id)
-    ids = resolve_scope_ids(ctx, owner_entity_id)
+    from dependencies import has_permission
     from services import papan_stok, stock_figures as _sf
-    # FIX-2 (B1 UI-06/UI-40, K-B1-03) — dua angka per produk {LOKAL, GLOBAL} dari SATU layanan: chip "Habis" di desktop
-    # dan HP kini dihitung dari angka yang sama dan menyebut cakupannya (dulu 292 desktop vs 128 HP).
-    cakupan = await _sf.viewer_scope(ctx, site_id=site_id or "",
-                                     entity_id=owner_entity_id if owner_entity_id and owner_entity_id != "all" else "")
-    from services.lingkup_gudang import gudang_dilihat
+    # FIX-2 (B1 UI-06/UI-40, K-B1-03) — dua angka per produk {LOKAL, GLOBAL} dari SATU layanan: "Habis" di komputer dan HP dihitung dari
+    # angka yang sama dan menyebut cakupannya.
+    lokal = await _sf.viewer_scope(ctx, site_id=site_id or "",
+                                   entity_id=owner_entity_id if owner_entity_id and owner_entity_id != "all" else "")
     from services.stock_availability import low_stock_qty
-    dilihat = gudang_dilihat(ctx) if ctx.lintas_pt_gudang else None   # T-41 — angka papan = isi gudang yang dilihat
-    allowed_wh = None if ctx.warehouse_ids is None else set(ctx.warehouse_ids)
-    pemilik = owner_entity_id if ctx.is_cross_entity else None
-    terlihat = None if (ctx.is_cross_entity and not owner_entity_id) else ids
+    cakupan = _sf.cakupan_stok(ctx, owner_entity_id or "")   # STOK-1 — PT yang dipilih dan gudang yang dilihat (T-41)
+    low = await low_stock_qty()
+    from services.field_visibility import hidden_for_user
+    tanpa_mutu = "grade" in await hidden_for_user(actor)
+    # V1 — dua versi satu warna = satu baris bagi yang tidak melihat pemasoknya; `gabung` = {barang yang tampil: semua versinya}.
 
-    async def baris(barang: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-        # FIX-7 — segmen saldo (`stock_figures.segments`) dibaca SEKALI untuk papan + dua angka (dulu dua kali).
-        segs = await _sf.segments(barang)
-        rows = await _status_board(
-            owner_entity_id=pemilik,
-            visible_entity_ids=terlihat,
-            cross_entity_detail=ctx.is_cross_entity,
-            registered_only=True,   # K-04 — definisi tunggal "Tersedia": gudang terdaftar saja
-            segs=segs, product_ids=barang, pt_dikenal=ctx.allowed_entity_ids, gudang=dilihat,
-        )
-        # FIX-1 (B3a SCP-2) — petugas berpagar lokasi dulu melihat RINCIAN gudang di luar lokasinya (Soreang melihat
-        # RCM-RETUR milik Kanda, padahal /inventory/balances menyembunyikannya). Rincian per gudang kini dipangkas ke
-        # lokasi tugas; angka total PT TIDAK dihitung ulang (rumus stok = paket FIX-2) — ditandai `location_trimmed`.
-        for r in rows if allowed_wh is not None and dilihat is None else []:
-            for e in r.get("by_entity") or []:
-                before = len(e.get("by_warehouse") or [])
-                e["by_warehouse"] = [w for w in e.get("by_warehouse") or [] if w.get("warehouse_id") in allowed_wh]
-                if len(e["by_warehouse"]) != before:
-                    r["location_trimmed"] = True
-        figs = await _sf.figures_for([r["product_id"] for r in rows], cakupan, segs, {r["product_id"]: r["unit"] for r in rows})
-        low = await low_stock_qty()
+    async def baris(barang: Optional[List[str]] = None, gabung: Optional[Dict[str, List[str]]] = None, rinci: bool = True) -> List[Dict[str, Any]]:
+        perlu = barang if not gabung else [x for p in barang or [] for x in gabung.get(p, [p])]
+        b = await _sf.bahan(perlu)
+        rows = await _status_board(visible_entity_ids=cakupan["entity_ids"], cross_entity_detail=ctx.is_cross_entity, product_ids=perlu, b=b,
+                                   pt_dikenal=ctx.allowed_entity_ids, gudang=cakupan["warehouse_ids"], rinci=rinci, terbatas=cakupan["terbatas"])
+        figs = await _sf.figures_for([r["product_id"] for r in rows], lokal, [s for ss in b.segs.values() for s in ss], {r["product_id"]: r["unit"] for r in rows})
         for r in rows:
             r["stock_figures"] = figs.get(r["product_id"])
-            r["stock_scope_label"] = cakupan["label"]
+            r["stock_scope_label"] = lokal["label"]
+            r["sisa"] = _sf.tanpa_sebab(r["sisa"]) if tanpa_mutu else r["sisa"]
             r["state"] = _sf.keadaan_stok(r["total_available"], r["total_on_hand"], (r.get("total_reserved") or 0) + (r.get("total_committed") or 0), low,
                                          r.get("total_pilih_roll") or 0)
-        return rows
+        return papan_stok.satukan(rows, gabung) if gabung else rows
 
     # G5-D — barang yang tampil = barang yang tampil di katalog pelaku ({} = tanpa batas: admin, gudang, MD).
     katalog = await papan_stok.saring_pelaku(actor)
 
-    async def semua_baris() -> List[Dict[str, Any]]:
-        rows = await baris()
+    async def semua_baris(rinci: bool = False) -> List[Dict[str, Any]]:
+        rows = await baris(rinci=rinci)
         boleh = set(await db.products.distinct("id", katalog)) if katalog else None
         return rows if boleh is None else [r for r in rows if r["product_id"] in boleh]
 
@@ -328,17 +322,17 @@ async def inventory_status_board(
         return await baris([product_id])
     paged = "page" in request.query_params
     if not (ringkas or paged):
-        return await semua_baris()
+        return await semua_baris(rinci=True)
     angka = None
     if ringkas or tab in papan_stok.TAB:
-        kunci = (db.name, ctx.is_cross_entity, pemilik, *(tuple(sorted(x)) if x is not None else None for x in (terlihat, allowed_wh, dilihat)),
-                 str(cakupan), str(katalog))
+        kunci = (db.name, ctx.is_cross_entity, tanpa_mutu, str(cakupan), str(lokal), str(katalog))
         angka = await papan_stok.angka_tab(kunci, semua_baris, segar)
     if ringkas:
-        return angka["ringkas"]
+        nilai = await has_permission(actor, "costing", "view")
+        return {**angka["ringkas"], **({"nilai": await papan_stok.nilai(kunci, cakupan, segar)} if nilai else {})}
     page, page_size, q, _ = get_page_params(request)
-    barang, total = await papan_stok.barang_halaman(q, (angka or {}).get("id", {}).get(tab), page, page_size, actor)
-    return envelope(await baris(barang) if barang else [], total, page, page_size)
+    barang, total, gabung = await papan_stok.barang_halaman(q, (angka or {}).get("id", {}).get(tab), page, page_size, actor)
+    return envelope(await baris(barang, gabung) if barang else [], total, page, page_size)
 
 
 @router.get("/inventory/low-stock-summary")
@@ -413,19 +407,27 @@ async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
                                   "X-Truncated": "1" if total > len(result) else "0"})
 
 
-async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[str] = None,
+async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Any = None,
                        warehouse_id: Optional[str] = None, owner_entity_id: Optional[str] = None,
                        status: Optional[str] = None, lot: Optional[str] = None, line: str = "", check: str = "",
                        location_view: bool = False, bin_id: Optional[str] = None,
-                       physical: bool = False, warna: str = "", grade: str = "", asal: str = "") -> Dict[str, Any]:
+                       physical: bool = False, warna: str = "", grade: str = "", asal: str = "", stok: bool = False,
+                       keadaan: str = "") -> Dict[str, Any]:
     """Kueri daftar roll (satu sumber untuk `/inventory/rolls` & `/inventory/roll-groups` — FIX-5).
-    `physical` = roll fisik di gudang (status fisik & panjang > 0), bila `status` tidak dipilih."""
+    `physical` = roll fisik di gudang (status fisik & panjang > 0), bila `status` tidak dipilih. `stok` = roll yang dihitung di layar Stok, juga yang
+    di jalan (STOK-1, `keadaan_roll.klausa_cakupan`). `keadaan` = satu kartunya, "belum_bisa", atau salah satu sebabnya."""
     query: Dict[str, Any] = {}
+    from services import keadaan_roll
+    barang = None if not product_id else list(product_id) if isinstance(product_id, list) else [product_id]
+    if keadaan:
+        if keadaan not in keadaan_roll.LABEL and keadaan not in keadaan_roll.SEBAB:
+            raise HTTPException(status_code=400, detail="Keadaan roll itu tidak dikenal.")
+        query["$and"] = [await keadaan_roll.klausa(keadaan, barang)]
     if physical and not status:
         from services.location_service import klausa_fisik
         query.update(klausa_fisik())
-    if product_id:
-        query["product_id"] = product_id
+    if barang:
+        query["product_id"] = barang[0] if len(barang) == 1 else {"$in": barang}
     if warehouse_id:
         query["warehouse_id"] = warehouse_id
     if status:
@@ -456,10 +458,14 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[
     elif check == "grade_kosong":   # LN-012 — yang perlu diisi gudang atau QC; toko berbatas mutu tidak bisa memakainya
         from services.stok_pilih_roll import saring_belum_diisi
         query["$and"] = [*(query.get("$and") or []), await saring_belum_diisi()]
-    query = resolve_list_scope("inventory_rolls", query, ctx, owner_entity_id)
+    if stok:
+        from services.stock_figures import cakupan_stok
+        query["$and"] = [*(query.get("$and") or []), await keadaan_roll.klausa_cakupan(cakupan_stok(ctx, owner_entity_id or ""), barang)]
+    else:
+        query = resolve_list_scope("inventory_rolls", query, ctx, owner_entity_id)
     # FIX-1 (K-B1-01) — layar roll WMS (Operasi Gudang › Stok, HP) meminta saringan lokasi kerja (`location_view=1`);
     # pemilih gudang eksplisit (`warehouse_id`) tetap menang. Pemakai lain (rekonsiliasi Finance, R&D) tidak berubah.
-    if location_view and not warehouse_id:
+    if location_view and not warehouse_id and not stok:
         from services import location_scope
         query = location_scope.narrow_view("inventory_rolls", query, await location_scope.view_for(ctx))
     # FASE L — pagar lini di Daftar Roll. Roll lama tanpa lini TETAP terlihat, kalau
@@ -559,18 +565,23 @@ async def list_rolls(
     warna: str = "",
     grade: str = "",
     asal: str = "",
+    keadaan: str = "",
+    gabung: str = "",
 ) -> Any:
     """Daftar roll fisik (SSOT) dengan filter owner/lot/status/warehouse.
     UAT 24 Okt (P11.4) — `check`: no_mdq (belum dicek MD Quality) · mdq_sampling · no_4point (belum 4-point) · grade_kosong.
+    STOK-1 — `scope=stok`: roll yang dihitung di layar Stok; `keadaan`: satu kartunya. Tiap baris berisi keadaan dan pemegangnya
+    (`keadaan_roll.tandai`). Pembaca tanpa izin rak hanya menerima `keadaan_roll.UNTUK_SALES`: kotanya, tanpa rak, gudang, PO, dan pemegang rollnya.
 
     OPT-IN paginasi: bila ?page/?page_size hadir → envelope {items,total,...};
     kalau tidak → array telanjang (kompatibel mundur)."""
     actor = await require_permission(request, "product", "view")
     ctx = await entity_ctx(request)
-    query = await _rolls_query(actor, ctx, product_id=product_id, warehouse_id=warehouse_id,
+    barang = [x for x in dict.fromkeys([product_id or "", *(i.strip() for i in gabung.split(","))]) if x][:20]   # `gabung` = versi lain warna itu (V1)
+    query = await _rolls_query(actor, ctx, product_id=barang if len(barang) > 1 else product_id, warehouse_id=warehouse_id,
                                owner_entity_id=owner_entity_id, status=status, lot=lot, line=line, check=check,
                                location_view=location_view, bin_id=bin_id, physical=scope == "physical",
-                               warna=warna, grade=grade, asal=asal)
+                               warna=warna, grade=grade, asal=asal, stok=scope == "stok", keadaan=keadaan)
 
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
     products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade
@@ -601,7 +612,9 @@ async def list_rolls(
     from services.field_visibility import hidden_for_user
     from services.roll_hold_service import tandai_aksi   # PP-06 — boleh ditahan atau dilepas
     from services.stok_pilih_roll import tandai_belum_diisi
+    from services import keadaan_roll
     tersembunyi = await hidden_for_user(actor)
+    singkat = "rak" in tersembunyi
 
     async def _with_search(qry: Dict[str, Any], text: str) -> Dict[str, Any]:
         return await _roll_search(qry, text, products, tersembunyi)
@@ -614,9 +627,9 @@ async def list_rolls(
         _enrich(items, pq)
         await tandai_aksi(items)
         await tandai_belum_diisi(items)
-        data = envelope(items, total, page, page_size)
-        data["items"] = strip_cost_fields(data["items"], actor.get("role"))
-        return data
+        await keadaan_roll.tandai(items, actor)
+        items = await keadaan_roll.untuk_sales(items) if singkat else strip_cost_fields(items, actor.get("role"))
+        return envelope(items, total, page, page_size)
 
     # Array telanjang: hormati ?limit (1–5000) & ?skip & ?q — dulu diabaikan sehingga
     # pemindai/pemilih roll selalu menerima ~5.000 baris (±6 MB) dengan 45 ribu roll.
@@ -631,6 +644,9 @@ async def list_rolls(
     _enrich(rolls, (q or "").strip())
     await tandai_aksi(rolls)
     await tandai_belum_diisi(rolls)
+    if singkat:
+        await keadaan_roll.tandai(rolls, actor)
+        rolls = await keadaan_roll.untuk_sales(rolls)
     # FIX-5 (B3b LST-01) — array telanjang tetap (kompatibel), batas TIDAK lagi senyap: `X-Truncated` dari baris ke-(n+1)
     # (murah). Jumlah sungguhan saat terpotong hanya bila diminta (`with_total=1`) — menghitung ratusan ribu roll
     # menambah ±0,3 dtk; layar memakai mode berhalaman (`page`/`page_size`) yang sudah membawa `total`.
@@ -681,6 +697,7 @@ async def roll_groups(
     warna: str = "",
     grade: str = "",
     bin_id: Optional[str] = None,
+    keadaan: str = "",
 ) -> Dict[str, Any]:
     """FIX-5 (B4 §3.8 "penampil ribuan roll", B1b UI-46, pertanyaan pemilik 9 Nov) — roll DIKELOMPOKKAN di server:
     `level=product` (per produk) → `lot` (per lot satu produk) → `location` (per gudang & alamat bin satu lot);
@@ -698,12 +715,14 @@ async def roll_groups(
         raise HTTPException(status_code=400, detail="Pilih produk dulu untuk melihat lot/lokasinya.")
     if level == "location" and lot is None:
         raise HTTPException(status_code=400, detail="Pilih lot dulu untuk melihat lokasinya.")
+    if level in ("location", "address"):
+        await _pastikan_lihat_rak(actor, "Letak roll di rak dilihat oleh gudang.")
     from pagination import clamp_limit
     size, pg = clamp_limit(page_size, 50, 200), clamp_limit(page, 1, 10 ** 6)
     query = await _rolls_query(actor, ctx, product_id=product_id, warehouse_id=warehouse_id,
                                owner_entity_id=owner_entity_id, status=status, line=line, check=check,
                                location_view=location_view, physical=scope != "all", warna=warna, grade=grade,
-                               bin_id=bin_id)
+                               bin_id=bin_id, stok=scope == "stok", keadaan=keadaan)
     if level == "location":
         query["lot"] = lot if lot else {"$in": [None, ""]}
     products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade

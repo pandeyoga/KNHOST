@@ -1,7 +1,7 @@
-"""Papan Status Persediaan per halaman (G5-D) — hitungan tab, total per satuan, dan pencarian di server.
+"""Layar Stok per halaman (G5-D, STOK-1) — hitungan kartu dan saringan untuk semua barang, dan pencarian di server.
 
-Dulu layar menerima semua barang (37 MB di data besar) lalu menyaring sendiri. Aturan tiap tab sama dengan yang dulu ada di
-layar komputer dan HP; barisnya tetap dari `fulfillment_service.status_board` + `stock_figures`.
+Dulu layar menerima semua barang (37 MB di data besar) lalu menyaring sendiri. Barisnya dari `fulfillment_service.status_board`, angkanya dari
+`stock_figures.BahanStok`; di sini hanya dijumlahkan per satuan dan disaring.
 """
 from __future__ import annotations
 
@@ -21,9 +21,16 @@ def _ada(r: Dict[str, Any]) -> bool:
     return any(abs(float(r.get(k) or 0)) > 0.001 for k in ("total_on_hand", "total_reserved", "total_incoming", "total_pending_demand"))
 
 
-#: kunci tab layar → aturan barisnya ("" = semua). `ada` = bawaan menu Gudang & Logistik, `kosong` lawannya; `tertahan` = keadaan baris
-#: (`stock_figures.keadaan_stok`), sama dengan lencana di Saldo Stok.
+def _kartu(k: str) -> Callable[[Dict[str, Any]], bool]:
+    return lambda r: abs(float(r["kartu"][k]["qty"])) > 0.001 or bool(r["kartu"][k]["rolls"])
+
+
+#: kunci saringan layar → aturan barisnya ("" = semua). Ketujuh kartu menyaring barang yang kartunya berisi. `ada` = bawaan menu Gudang &
+#: Logistik, `kosong` lawannya; `tertahan` = keadaan baris (`stock_figures.keadaan_stok`), sama dengan lencananya.
 TAB = {
+    **{k: _kartu(k) for k in ("tersedia", "dipesan", "keep", "disisihkan", "di_jalan", "ke_transit", "akan_datang")},
+    "belum_bisa": lambda r: bool(r["sisa"]),
+    "menipis": lambda r: r.get("state") == "rendah",
     "ada": _ada,
     "kosong": lambda r: not _ada(r),
     "tertahan": lambda r: r.get("state") == "tertahan",
@@ -47,7 +54,16 @@ def _per_satuan(rows: List[Dict[str, Any]], ambil: Any) -> Dict[str, float]:
 def ringkas(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Angka kartu dan lencana tab untuk SEMUA barang di cakupan (tidak ikut pencarian)."""
     milik = any(r.get("detail_scope") == "own_entity" for r in rows)
-    return {"tab": {"": len(rows), **{k: sum(1 for r in rows if f(r)) for k, f in TAB.items()}},
+    from services.stock_figures import KARTU
+
+    def jumlah(ambil: Callable[[Dict[str, Any]], Optional[Dict[str, Any]]]) -> Dict[str, Any]:
+        isi = [(r, x) for r in rows if (x := ambil(r))]
+        banyak = [x["rolls"] for _, x in isi]
+        return {"rolls": sum(n or 0 for n in banyak), "per_satuan": {u: q for u, q in _per_satuan([r for r, _ in isi], lambda r: ambil(r)["qty"]).items() if q},
+                **({"kira": True} if any(x.get("kira") for _, x in isi) or None in banyak else {})}
+    return {"kartu": {k: jumlah(lambda r, k=k: r["kartu"][k]) for k in KARTU}, "di_gudang": jumlah(lambda r: r["di_gudang"]),
+            "sisa": {k: {**jumlah(lambda r, k=k: r["sisa"].get(k)), "label": label} for k, label in {k: v["label"] for r in rows for k, v in r["sisa"].items()}.items()},
+            "tab": {"": len(rows), **{k: sum(1 for r in rows if f(r)) for k, f in TAB.items()}},
             "atp": _per_satuan(rows, lambda r: r["total_atp"]), "incoming": _per_satuan(rows, lambda r: r["total_incoming"]),
             "atp_grup": _per_satuan(rows, lambda r: r["global_total"]["atp"]) if milik else None}
 
@@ -71,6 +87,59 @@ async def angka_tab(kunci: tuple, baris: Callable[[], Awaitable[List[Dict[str, A
     return isi
 
 
+async def nilai(kunci: tuple, cakupan: Dict[str, Any], segar: bool = False) -> Dict[str, Any]:
+    """`stock_figures.nilai_stok` untuk semua barang di cakupan, disimpan selama hitungan saringannya."""
+    from services.stock_figures import nilai_stok
+    kunci = (*kunci, "nilai")
+    ada = _SIMPAN.get(kunci)
+    if ada and not segar and ada[0] > time.monotonic():
+        return ada[1]
+    isi = await nilai_stok(cakupan)
+    _SIMPAN[kunci] = (time.monotonic() + _LAMA, isi)
+    return isi
+
+
+async def _versi_sewarna(saring: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, List[str]]:
+    """V1 — {barang yang tampil: semua versi warnanya} bagi pelaku yang tidak melihat pemasok; yang lain melihat tiap versi sebagai barisnya sendiri."""
+    from services import versi_warna
+    from services.field_visibility import hidden_for_user
+    tutup = await hidden_for_user(actor)
+    if "supplier" not in tutup:
+        return {}
+    prods = await db.products.find({"$and": [saring or {}, {"kelompok_jual": {"$gt": ""}}]}, {**versi_warna.KOLOM_KUNCI, "name": 1}).to_list(None)
+    per: Dict[str, List[Dict[str, Any]]] = {}
+    for p in sorted(prods, key=lambda p: (versi_warna.nomor(p), p["id"])):
+        per.setdefault(versi_warna.kunci(p, "grade" not in tutup), []).append(p)
+    return {ps[0]["id"]: [p["id"] for p in ps] for ps in per.values() if len(ps) > 1}
+
+
+def satukan(rows: List[Dict[str, Any]], gabung: Dict[str, List[str]]) -> List[Dict[str, Any]]:
+    """Baris versi-versi satu warna menjadi satu baris, semua angkanya dijumlah."""
+    from services import stock_figures as sf
+    per = {r["product_id"]: r for r in rows}
+    ikut = {x: p for p, xs in gabung.items() if p in per for x in xs}
+    out = []
+    for r in rows:
+        if ikut.get(r["product_id"], r["product_id"]) != r["product_id"]:
+            continue
+        xs = [per[x] for x in gabung.get(r["product_id"], ()) if x in per]
+        if len(xs) > 1:
+            jumlah = {k: round(sum(float(x.get(k) or 0) for x in xs), 2) for k in r if k.startswith("total_") or k == "other_entities_available"}
+            r = {**r, **jumlah, **sf.gabung_kartu(xs), "siap": sf.gabung_siap([x["siap"] for x in xs]), "versi": len(xs), "versi_ids": [x["product_id"] for x in xs],
+                 "has_intercompany_opportunity": jumlah["other_entities_available"] > 0}
+        out.append(r)
+    return out
+
+
+async def _dari_nomor_roll(cari: str) -> List[str]:
+    """Barang yang salah satu rollnya bernomor itu. Hanya untuk teks yang memuat angka, supaya cari nama barang tidak membaca roll."""
+    from pagination import search_pattern
+    if len(cari) < 4 or not any(c.isdigit() for c in cari):
+        return []
+    rolls = await db.inventory_rolls.find({"roll_no": {"$regex": f"^{search_pattern(cari)}", "$options": "i"}}, {"_id": 0, "product_id": 1}).limit(200).to_list(200)
+    return sorted({r["product_id"] for r in rolls if r.get("product_id")})
+
+
 async def saring_pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:
     """Saringan barang untuk pelaku berkategori kerja sales: sama dengan katalognya, supaya setiap barang di papan bisa dibuka.
     Kategori lain → `{}` (semua barang, seperti semula)."""
@@ -81,18 +150,45 @@ async def saring_pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:
     return catalog_access.visible_query(actor)
 
 
-async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_size: int, actor: Dict[str, Any]) -> Tuple[List[str], int]:
-    """Id barang satu halaman (urut nama; nama kembar menurut id) dan jumlah semuanya. `hanya` = isi tab yang dipilih.
-    Pencariannya sama dengan katalog: kode dan nama seperti yang terlihat oleh `actor`."""
+async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_size: int, actor: Dict[str, Any]) -> Tuple[List[str], int, Dict[str, List[str]]]:
+    """Id barang satu halaman (urut nama; nama kembar menurut id), jumlah semuanya, dan versi yang disatukan (`_versi_sewarna`). `hanya` = isi
+    saringan yang dipilih. Pencariannya sama dengan katalog (kode dan nama seperti yang terlihat oleh `actor`), ditambah nomor roll."""
     from services.katalog_service import lewat_cari
     saring: Dict[str, Any] = {"id": {"$in": hanya}} if hanya is not None else {}
     batas = await saring_pelaku(actor)
     if batas:
         saring = {"$and": [saring, batas]} if saring else batas
     if cari.strip():
+        dasar, roll = saring, await _dari_nomor_roll(cari.strip())
         saring = await lewat_cari(saring, cari.strip(), actor)
+        saring = {"$or": [saring, {"$and": [dasar, {"id": {"$in": roll}}]}]} if roll else saring
+    gabung = await _versi_sewarna(saring, actor)
+    if gabung:
+        saring = {"$and": [saring, {"id": {"$nin": [x for p, xs in gabung.items() for x in xs if x != p]}}]}
     total, rows = await asyncio.gather(
         db.products.count_documents(saring),
         db.products.find(saring, {"_id": 0, "id": 1}).sort([("name", 1), ("id", 1)]).skip(
             (page - 1) * page_size).limit(page_size).to_list(page_size))
-    return [r["id"] for r in rows], total
+    return [r["id"] for r in rows], total, gabung
+
+
+async def isi_unduhan(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Kait baris unduhan "Saldo Stok per Gudang" (`export_registry_more.KOLOM_SALDO`): satu barang di satu gudang milik satu PT, angkanya sama dengan
+    layar Stok yang disaring ke gudang dan PT itu."""
+    from services.stock_figures import bahan
+    b = await bahan({d.get("product_id") for d in docs} - {None})
+    per: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    out = []
+    for d in docs:
+        pid, pt, wh = d.get("product_id") or "", d.get("owner_entity_id") or "", d.get("warehouse_id") or ""
+        k, siap = b.kartu(pid, {pt}, {wh}), b.siap(pid, {pt}, {wh})
+        if (pid, pt) not in per:
+            per[(pid, pt)] = b.siap(pid, {pt})
+        kartu, belum = k["kartu"], list(k["sisa"].values())
+        isi = {"on_hand": k["di_gudang"], "committed": kartu["dipesan"], "keep": kartu["keep"], "disisihkan": kartu["disisihkan"], "in_transit": kartu["di_jalan"],
+               "ke_transit": kartu["ke_transit"], "incoming": kartu["akan_datang"],
+               "hold": {"rolls": sum(x["rolls"] or 0 for x in belum), "qty": round(sum(x["qty"] for x in belum), 2)}}
+        out.append({**d, "roll_count": kartu["tersedia"]["rolls"], "available_qty": kartu["tersedia"]["qty"], "damaged_qty": (k["sisa"].get("rusak") or {}).get("qty", 0.0),
+                    "atp_qty": siap["qty"], "siap_dijanjikan_barang": per[(pid, pt)]["qty"], "siap_dijanjikan_rolls": per[(pid, pt)]["rolls"],
+                    **{f"{x}_{u}": v[u] for x, v in isi.items() for u in ("rolls", "qty")}})
+    return out

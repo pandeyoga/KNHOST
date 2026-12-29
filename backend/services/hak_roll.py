@@ -75,6 +75,10 @@ class Hak:
         """Panjang roll itu yang menjadi hak pesanan selain `order_id`."""
         return round(sum(b["qty"] for b in self._per.get(roll_id, []) if b["so_id"] != order_id), 4)
 
+    def di_roll(self, roll_id: str) -> List[Dict[str, Any]]:
+        """Bagian roll itu per pesanan yang memilikinya."""
+        return self._per.get(roll_id, [])
+
     def nomor(self, roll_id: str, order_id: str = "") -> List[str]:
         return list(dict.fromkeys(b["number"] or "pesanan lain" for b in self._per.get(roll_id, []) if b["so_id"] != order_id))
 

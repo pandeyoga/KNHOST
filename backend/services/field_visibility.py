@@ -1,6 +1,6 @@
-"""L01 (LN-012) — visibilitas atribut stok per peran: grade · LOT · asal lokal/impor · pemasok (KODE, R-11).
+"""L01 (LN-012) — visibilitas atribut stok per peran: grade · LOT · asal lokal/impor · pemasok (KODE, R-11) · rak (STOK-1).
 
-Izin: `field_visibility.grade|lot|origin|supplier` (boleh melihat) — satu-satunya penentu. (PR-T5: profil "POV Sales komersial"
+Izin: `field_visibility.grade|lot|origin|supplier|rak` (boleh melihat) — satu-satunya penentu. (PR-T5: profil "POV Sales komersial"
 `sales_pov.commercial` dihapus dari katalog; janji "grade selalu tersembunyi" tidak pernah ditegakkan kode mana pun.)
 Penegakan di SATU choke point (middleware respons JSON `services/redaksi_respons.py` + filter query) supaya layar,
 API langsung, detail dan ekspor tidak bisa lupa dipagari. PDF memakai `redact()`.
@@ -11,7 +11,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Set
 from db import db
 from services import kode_produk_service as _kps
 
-FIELDS = ("grade", "lot", "origin", "supplier")
+FIELDS = ("grade", "lot", "origin", "supplier", "rak")
 KEYS: Dict[str, FrozenSet[str]] = {
     "grade": frozenset({"grade", "grades", "grade_label", "grade_rank", "grade_before", "grade_after",
                         "grade_code", "stock_by_grade", "by_grade", "grade_breakdown", "min_grade",
@@ -30,6 +30,8 @@ KEYS: Dict[str, FrozenSet[str]] = {
                            "supplier_codes", "supplier_alias", "supplier_colors", "rnd_supplier",
                            "supplier_skus", "supplier_item_names", "supplier_names",
                            "pemasok", "identitas_bersama", "pemasok_campur"}),   # + VP-1: daftar pemasok artikel & tanda campur
+    # STOK-1 (W10) — tempat roll di dalam gudang. Tanpa izin ini pembacanya melihat kota, bukan rak (`keadaan_roll.UNTUK_SALES`).
+    "rak": frozenset({"bin_id", "bin_code", "bin_label", "bin_name", "from_bin", "to_bin", "from_bin_code", "to_bin_code", "rack_code"}),
 }
 #: Kunci varian dan sidik catatan hanya dikirim kepada yang melihat semua atribut barang. Tidak ada layar yang memakainya.
 SIDIK = frozenset({"variant_key", "content_hash"})
@@ -40,7 +42,7 @@ KEYS = {atribut: kunci | SIDIK for atribut, kunci in KEYS.items()}
 KATALOG_SAJA = frozenset({"supplier"})
 # Parameter penyaring yang bisa membocorkan atribut lewat hitungan hasil.
 QUERY_KEYS = {"grade": {"grade", "grades", "min_grade"}, "lot": {"lot", "lot_id", "dye_lot", "supplier_lot"},
-              "origin": {"origin"}, "supplier": {"supplier", "supplier_id"}}
+              "origin": {"origin"}, "supplier": {"supplier", "supplier_id"}, "rak": {"bin_id"}}
 #: KODE — penyaring `supplier`/`supplier_id` dibuang hanya di jalur produk & katalog (penyaring pemasok di jalur
 #: pembelian/keuangan, mis. `/api/purchase-orders/resolve-sourcing`, `/api/contra-bons/unbilled-receipts`, tetap berlaku).
 QUERY_PATHS = {"supplier": ("/api/products", "/api/product-templates", "/api/catalog", "/api/pos/", "/api/stock/")}

@@ -8,8 +8,7 @@ model inventory Roll-as-SSOT (KN_15):
   - inter_company  : kekurangan dapat dipenuhi dari stok entitas LAIN (perlu transfer antar-entitas).
   - backorder      : tidak ada sumber → menunggu stok (waiting_stock).
 
-ATP (Available-To-Promise) mengikuti definisi proyeksi balance (KN_15):
-  ATP = available + incoming   (incoming = in_transit_inbound + on_order PO terbuka)
+Siap dijanjikan (ATP) dan semua angka stok di sini dari satu layanan: `stock_figures.BahanStok` (STOK-1).
 
 Catatan konsistensi (RC-1/RC-10): service ini READ-ONLY (tidak memutasi stok).
 Klasifikasi dipakai oleh preview-allocation (POS) & Inventory Status Board agar
@@ -20,10 +19,6 @@ import asyncio
 from typing import Any, Dict, List, Optional, Set
 from db import db
 from core_utils import DEFAULT_ENTITY_ID
-
-# Status PO yang masih "pipeline" (belum jadi roll available). Mencakup PO yang
-# menunggu approval, sudah disetujui/dikirim ke supplier, dan sedang diterima.
-from services.roll_service import OPEN_PO_STATUSES  # KN-A11 — satu definisi bersama
 
 EPS = 0.001
 
@@ -40,121 +35,45 @@ def _entity_label(entities: Dict[str, Dict[str, Any]], eid: str) -> str:
 async def build_supply_index(
     product_ids: Optional[List[str]] = None,
     registered_only: bool = False,
-    segs: Optional[List[Dict[str, Any]]] = None,
+    b: Any = None,
 ) -> Dict[str, Dict[str, Any]]:
-    """Bangun indeks pasokan per produk → per entitas → per gudang.
-
-    Menggabungkan:
-      - inventory_balances (available/reserved/on_hand/in_transit_inbound) per (produk, gudang, owner)
-      - purchase_orders OPEN (on_order = quantity - received_qty) per (produk, gudang, entitas)
-
-    Return:
-      { product_id: { entity_id: {
-            available, reserved, on_hand, incoming, atp,
-            warehouses: { warehouse_id: {available, reserved, on_hand, incoming, atp} }
-      } } }
-    """
-    # FIX-2 (B3a STK-5/DUP-1/SSOT-4) — saldo dibaca lewat SATU layanan angka stok (`stock_figures.segments`): gudang
-    # yang DIHITUNG saja (aktif & bukan data uji) dan cadangan makloon sudah dialokasikan dengan satu aturan. Dulu
-    # `registered_only=False` (pratinjau alokasi) membaca semua saldo termasuk gudang yatim; kini semua pemanggil sama.
-    from services.stock_figures import segments as _segments, counted_warehouse_ids
-    known_wh = await counted_warehouse_ids()
-
+    """Indeks pasokan per barang → PT → gudang: `{barang: {PT: {available, reserved, on_hand, incoming, atp, committed, makloon_reserved, pilih_roll,
+    available_rolls, pending_demand, warehouses: {gudang: {…}}}}}`. Semua angkanya dari `stock_figures.BahanStok` (`b`, dibaca di sini bila tidak
+    diberikan): `incoming` = di jalan yang belum dipesan + akan datang dalam batas hari, `atp` = siap dijanjikan. Hanya gudang yang dihitung;
+    `registered_only` dipertahankan untuk pemanggil lama, hasilnya sama."""
+    from services.stock_figures import bahan
+    b = b or await bahan(product_ids or None)
+    kosong = {"available": 0.0, "reserved": 0.0, "on_hand": 0.0, "makloon_reserved": 0.0, "pilih_roll": 0.0, "committed": 0.0, "available_rolls": 0}
     supply: Dict[str, Dict[str, Any]] = {}
-    janji: Dict[tuple, float] = {}   # G5-B — sudah tiba untuk pesanan yang menunggu: bukan "Tersedia", tetapi menutup kekurangan di ATP
 
-    def _seg(pid: str, eid: str, wid: str) -> Dict[str, Any]:
-        prod = supply.setdefault(pid, {})
-        ent = prod.setdefault(eid, {
-            "available": 0.0, "reserved": 0.0, "on_hand": 0.0, "incoming": 0.0, "atp": 0.0,
-            "makloon_reserved": 0.0, "pilih_roll": 0.0, "committed": 0.0, "available_rolls": 0, "warehouses": {},
-        })
-        wh = ent["warehouses"].setdefault(wid, {
-            "available": 0.0, "reserved": 0.0, "on_hand": 0.0, "incoming": 0.0, "atp": 0.0,
-            "committed": 0.0, "available_rolls": 0, "makloon_reserved": 0.0, "pilih_roll": 0.0,
-        })
-        return ent, wh
+    def isi(pid: str, pts: Set[str], whs: Optional[Set[str]], ke: Dict[str, Any]) -> None:
+        s = b.siap(pid, pts, whs)
+        ke.update(incoming=round(s["di_jalan"]["qty"] + s["akan_datang"]["qty"], 2), pending_demand=s["menunggu"]["qty"], atp=s["qty"],
+                  **{k: round(ke[k], 2) for k in ("available", "reserved", "on_hand", "committed", "makloon_reserved", "pilih_roll")})
 
-    # FIX-7 — `segs` = segmen yang SUDAH dibaca pemanggil (`stock_figures.segments`, satu pembacaan saldo untuk papan
-    # stok + dua angka), bukan rumus lain; tanpa `segs` dibaca di sini seperti dulu.
-    for b in (segs if segs is not None else await _segments(product_ids)):
-        pid, eid, wid = b["product_id"], b["owner_entity_id"] or DEFAULT_ENTITY_ID, b["warehouse_id"]
-        ent, wh = _seg(pid, eid, wid)
-        avail = float(b.get("available_qty", 0) or 0)
-        rsv = float(b.get("reserved_qty", 0) or 0)
-        oh = float(b.get("on_hand_qty", 0) or 0)
-        in_inbound = float(b.get("in_transit_inbound_qty", 0) or 0)
-        ent["available"] += avail; wh["available"] += avail
-        for k in ((pid, eid), (pid, eid, wid)):
-            janji[k] = janji.get(k, 0.0) + float(b.get("janji_qty") or 0)
-        ent["reserved"] += rsv; wh["reserved"] += rsv
-        ent["on_hand"] += oh; wh["on_hand"] += oh
-        ent["incoming"] += in_inbound; wh["incoming"] += in_inbound
-        ent["makloon_reserved"] = round(ent["makloon_reserved"] + float(b.get("makloon_reserved_qty") or 0), 2)
-        wh["makloon_reserved"] = round(wh["makloon_reserved"] + float(b.get("makloon_reserved_qty") or 0), 2)
-        ent["pilih_roll"] += float(b.get("pilih_roll_qty") or 0); wh["pilih_roll"] += float(b.get("pilih_roll_qty") or 0)   # PP-17
-        # FIX-2 (STK-9) — dialokasikan/diambil/dikemas dipisah dari "tertahan"; jumlah roll tersedia ikut (roll dulu).
-        com = sum(float(b.get(k) or 0) for k in ("committed_qty", "picked_qty", "packed_qty"))
-        ent["committed"] += com; wh["committed"] += com
-        ent["available_rolls"] += int(b.get("available_rolls") or 0); wh["available_rolls"] += int(b.get("available_rolls") or 0)
-
-    # on_order dari PO terbuka (qty - received_qty), per (produk, gudang, entitas)
-    po_query: Dict[str, Any] = {"status": {"$in": OPEN_PO_STATUSES}}
-    pos = await db.purchase_orders.find(po_query, {"_id": 0, "items": 1, "warehouse_id": 1, "entity_id": 1,
-                                                     "expected_delivery_date": 1}).to_list(None)
-    from services import atp_policy as _atp
-    await _atp.horizon_days()   # FIX-2 keputusan #4 — horizon = setelan
-    for po in pos:
-        eid = po.get("entity_id") or DEFAULT_ENTITY_ID
-        wid = po.get("warehouse_id")
-        if not wid or wid not in known_wh:
-            continue
-        if not _atp.within_horizon(po.get("expected_delivery_date")):   # KN-D11 — horizon ATP tunggal
-            continue
-        for it in po.get("items", []):
-            pid = it.get("product_id")
-            if not pid:
-                continue
-            if product_ids and pid not in product_ids:
-                continue
-            # FIX-2 (DUP-2) — sisa PO dalam satuan dasar lewat SATU rumus (`stock_figures.po_open_base_qty`).
-            from services.stock_figures import po_open_base_qty
-            on_order = po_open_base_qty(it)
-            if on_order <= EPS:
-                continue
-            ent, wh = _seg(pid, eid, wid)
-            ent["incoming"] += on_order; wh["incoming"] += on_order
-
-    # FIX-2 (STK-4) — pembelian antar-PT yang DIKONFIRMASI ikut "barang masuk" PT pembeli (definisi `atp_policy`);
-    # dulu papan stok tidak membacanya sehingga ATP papan ≠ `/stock/atp` untuk produk & PT yang sama. Draf tidak dihitung.
-    from services.stock_figures import incoming_rows
-    for r in await incoming_rows(product_ids, sources=("interco",)):
-        if not r["in_atp"] or not _atp.within_horizon(r.get("eta")):
-            continue
-        ent = supply.setdefault(r["product_id"], {}).get(r["owner_entity_id"])
-        if ent is None:
-            ent, _ = _seg(r["product_id"], r["owner_entity_id"], "")
-            ent["warehouses"].pop("", None)
-        ent["incoming"] += float(r["qty"] or 0)
-
-    # KN-D11 — ATP = available + incoming(horizon) − backorder aktif (SATU rumus: atp_policy).
-    # FIX-7 — backorder aktif dibaca SEKALI (`backorder_index`); dulu `pending_backorder_qty` = satu kueri `sales_orders`
-    # per (produk, PT) + per (produk, PT, gudang) → ratusan–ribuan kueri per buka papan stok. Aturan & angka sama.
-    bo_idx = await _atp.backorder_index(product_ids)
-    for pid, ents in supply.items():
+    for i, pid in enumerate(sorted(b.barang())):
+        if i % 500 == 499:
+            await asyncio.sleep(0)   # puluhan ribu barang: permintaan lain tetap dilayani di sela hitungan
+        ents = supply.setdefault(pid, {})
+        for s in b.segs.get(pid, ()):
+            ent = ents.setdefault(s["owner_entity_id"] or DEFAULT_ENTITY_ID, {**kosong, "warehouses": {}})
+            wh = ent["warehouses"].setdefault(s["warehouse_id"], dict(kosong))
+            for x in (ent, wh):
+                x["available"] += s["available_qty"]
+                x["reserved"] += s["reserved_qty"]
+                x["on_hand"] += s["on_hand_qty"]
+                x["makloon_reserved"] += s["makloon_reserved_qty"]
+                x["pilih_roll"] += s["pilih_roll_qty"]
+                x["committed"] += s["committed_qty"] + s["picked_qty"] + s["packed_qty"]
+                x["available_rolls"] += int(s["available_rolls"])
+        for r in b.datang.get(pid, ()):
+            ent = ents.setdefault(r["owner_entity_id"] or DEFAULT_ENTITY_ID, {**kosong, "warehouses": {}})
+            if r.get("warehouse_id"):
+                ent["warehouses"].setdefault(r["warehouse_id"], dict(kosong))
         for eid, ent in ents.items():
-            pending_ent = round(max(bo_idx.pending(pid, eid) - janji.get((pid, eid), 0.0), 0.0), 2)
+            isi(pid, {eid}, None, ent)
             for wid, wh in ent["warehouses"].items():
-                # yang barangnya belum ada: kekurangan − yang sudah tiba untuk pesanan yang menunggu
-                pending_wh = round(max(bo_idx.pending(pid, eid, wid, include_unassigned=False) - janji.get((pid, eid, wid), 0.0), 0.0), 2)
-                wh["pending_demand"] = pending_wh
-                wh["atp"] = _atp.compute_atp(wh["available"], wh["incoming"], pending_wh)
-                for k in ("available", "reserved", "on_hand", "incoming", "committed"):
-                    wh[k] = round(wh[k], 2)
-            ent["pending_demand"] = pending_ent
-            ent["atp"] = _atp.compute_atp(ent["available"], ent["incoming"], pending_ent)
-            for k in ("available", "reserved", "on_hand", "incoming", "committed"):
-                ent[k] = round(ent.get(k, 0.0), 2)
+                isi(pid, {eid}, {wid}, wh)
     return supply
 
 
@@ -253,17 +172,18 @@ def _explain(mode, qty, fs, fi, ic, bo, own_av, own_inc, cross) -> str:
             f"+ entitas lain belum cukup) → Pending, menunggu barang datang.")
 
 
-async def _kurangi_tidak_dibagikan(supply: Dict[str, Any], product_ids: List[str]) -> None:
-    """Pratinjau POS (`preview-allocation`) melayani pesanan REGULER: kain yang tidak akan dibagikan kepadanya saat disimpan dikurangkan
-    dari "tersedia" PT pemiliknya, supaya sales tidak melihat "dari stok" lalu ditolak. Roll BS (GRG-BSK-FIX M4) dan roll di draf
-    perbaikan (P2-B); yang di draf dicatat di `draf_qty`/`draf_nomor` untuk penjelasannya."""
-    from services.stock_figures import tidak_dibagikan
-    for r in await tidak_dibagikan(product_ids, bs=True):
+async def _sesuai_tokonya(supply: Dict[str, Any], product_ids: List[str], customer_id: str) -> None:
+    """Pratinjau POS (`preview-allocation`) menjawab sama dengan saat pesanannya disimpan. "Tersedia" sudah tanpa roll yang tidak bisa dipesan toko mana
+    pun (`stock_figures.segments`); yang ditambahkan di sini: roll yang memang disisihkan untuk toko ini, dan nomor draf perbaikan yang memegang
+    kainnya (`draf_qty`/`draf_nomor`), untuk penjelasannya."""
+    from services.keadaan_roll import di_luar_tersedia
+    for r in await di_luar_tersedia(product_ids):
         ent = (supply.get(r["product_id"]) or {}).get(r["owner_entity_id"])
         if ent is None:
             continue
-        ent["available"] = round(max(0.0, float(ent.get("available") or 0) - r["qty"]), 2)
-        if r["draf"]:
+        if customer_id and r["pemilik_sisihan"] == customer_id and r["bisa_pemiliknya"]:
+            ent["available"] = round(float(ent.get("available") or 0) + r["qty"], 2)
+        elif r["sebab"] == "draf":
             ent["draf_qty"] = round(ent.get("draf_qty", 0.0) + r["qty"], 2)
             ent.setdefault("draf_nomor", set()).add(r["draf"])
 
@@ -288,7 +208,7 @@ async def classify_lines(items: List[Dict[str, Any]], entity_id: str, customer_i
         {"id": {"$in": product_ids}} if product_ids else {}, {"_id": 0}).to_list(2000)}
     entities = await _entity_map()
     supply = await build_supply_index(product_ids or None)
-    await _kurangi_tidak_dibagikan(supply, product_ids)
+    await _sesuai_tokonya(supply, product_ids, customer_id)
     await _kurangi_di_bawah_batas(supply, product_ids, entity_id, customer_id)
     # G5-B — yang akan datang = yang masih BEBAS (`pasokan_bebas`: angka yang dilihat sales dan yang diikat saat pesanan
     # disimpan). Dulu seluruh PO terbuka, jadi kedatangan yang sudah milik pesanan lain masih ditulis "terpenuhi".
@@ -329,173 +249,96 @@ async def classify_lines(items: List[Dict[str, Any]], entity_id: str, customer_i
     }
 
 
-def _di_gudang(ent: Dict[str, Any], gudang: Set[str]) -> Optional[Dict[str, Any]]:
-    """T-41 — angka satu PT hanya di gudang yang dilihat: dijumlahkan dari angka per gudangnya sendiri. Pesanan yang menunggu tanpa
-    gudang tidak termasuk gudang mana pun. Tidak ada isinya di gudang itu → None."""
-    whs = {wid: wh for wid, wh in ent["warehouses"].items() if wid in gudang}
-    if not whs:
-        return None
-    jumlah = {k: round(sum(float(w.get(k) or 0) for w in whs.values()), 2)
-              for k in ("available", "reserved", "on_hand", "incoming", "atp", "committed", "makloon_reserved", "pilih_roll", "pending_demand")}
-    return {**jumlah, "available_rolls": sum(int(w.get("available_rolls") or 0) for w in whs.values()), "warehouses": whs}
-
-
 async def status_board(
     product_id: Optional[str] = None,
     owner_entity_id: Optional[str] = None,
     visible_entity_ids: Optional[List[str]] = None,
     cross_entity_detail: bool = True,
     registered_only: bool = False,
-    segs: Optional[List[Dict[str, Any]]] = None,
     product_ids: Optional[List[str]] = None,
     pt_dikenal: Optional[List[str]] = None,
     gudang: Optional[List[str]] = None,
+    b: Any = None,
+    rinci: bool = True,
+    terbatas: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Inventory Status Board: ringkasan per produk (on_hand/available/reserved/
-    incoming/atp) + breakdown per entitas & gudang + indikator peluang inter-entitas.
+    """Layar Stok, satu baris per barang (STOK-1): `kartu` (tujuh angka), `sisa` (belum bisa dipakai, per sebab), `di_gudang`, dan `siap` (siap
+    dijanjikan) dari `stock_figures.BahanStok`, menurut PT (`owner_entity_id` atau `visible_entity_ids`; None = semua) dan `gudang` yang dilihat.
+    Kunci `total_*` = angka yang sama dalam satu bilangan, untuk pembaca lama.
 
-    FASE E-0/E-5 (E5.1 — keputusan pemilik #1): papan ini dulu MENGABAIKAN konteks
-    entitas sehingga sales melihat rincian stok per gudang milik PT lain (akar
-    masalah yang sama dengan L21: sales menjanjikan barang yang bukan miliknya).
-
-    Aturan baru:
-      * `cross_entity_detail=False` (peran sales/gudang) → `by_entity` HANYA entitas
-        sendiri; total baris = total entitas sendiri; angka grup tetap diberikan
-        sebagai **`global_total`** (agregat tanpa rincian entitas/gudang) supaya
-        isyarat "tersedia di PT lain" tetap ada tanpa membocorkan angka per gudang.
-      * `cross_entity_detail=True` (admin/manager) → rincian penuh seperti sebelumnya.
-      * T-43 — `other_entities_available` = yang bisa dipesan dari PT di luar yang dibuka (rumus angka sales, `tidak_dibagikan(umum=True)`).
-        `pt_lain` = PT pemiliknya, hanya PT yang ditugaskan pada pembacanya (`pt_dikenal`; lintas PT = semua).
-      * T-41 — `gudang` = hanya angka di gudang-gudang ini (`_di_gudang`); agregat grup tetap seluruh gudang.
-    """
+      * E5.1 (keputusan pemilik #1) — `cross_entity_detail=False` (sales, gudang): `by_entity` hanya PT sendiri; PT lain hanya jumlahnya di
+        `global_total` dan `other_entities_available`, tanpa rincian gudang.
+      * T-43 — `other_entities_available` = Tersedia di PT di luar yang dibuka. `pt_lain` = PT pemiliknya, hanya PT yang ditugaskan pada
+        pembacanya (`pt_dikenal`; lintas PT = semua).
+      * W13 — `terbatas`: roll di gudang lain disebut jumlahnya saja (`gudang_lain`).
+      * `rinci=False` = tanpa `by_entity`, untuk hitungan semua barang sekaligus."""
+    from services import stock_figures as sf
     if product_id:
         product_ids = [product_id]
     if product_ids is not None and not product_ids:
         return []
-    products_cur = await db.products.find(   # G5-D — `product_ids` = barang di satu halaman
-        {"id": {"$in": product_ids}} if product_ids else {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "image": 1}).to_list(None)
-    products = {p["id"]: p for p in products_cur}
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
-    entities = await _entity_map()
-    supply = await build_supply_index(product_ids, registered_only=registered_only, segs=segs)
+    products = {p["id"]: p for p in await db.products.find(   # G5-D — `product_ids` = barang di satu halaman
+        {"id": {"$in": product_ids}} if product_ids else {}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1, "image": 1}).to_list(None)}
+    b = b or await sf.bahan(product_ids)
+    entities, ada = await _entity_map(), b.barang()
+    pts = {owner_entity_id} if owner_entity_id and owner_entity_id != "all" else None if visible_entity_ids is None else set(visible_entity_ids)
+    whs = None if gudang is None else set(gudang)
+    supply = await build_supply_index(b=b) if rinci else {}
+    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1, "city": 1}).to_list(None)} if rinci else {}
 
-    from services.stock_figures import tidak_dibagikan
-    tertahan: Dict[tuple, float] = {}   # T-43 — terhitung Tersedia, tetapi tidak bisa dipesan toko mana pun
-    for r in await tidak_dibagikan([p for p, ents in supply.items() if any(e["available"] > EPS for e in ents.values())], umum=True):
-        k = (r["product_id"], r["owner_entity_id"])
-        tertahan[k] = tertahan.get(k, 0.0) + r["qty"]
+    def angka(pid: str) -> Dict[str, Any]:
+        segs = b.segs.get(pid, ())
+        ss = [x for x in segs if (pts is None or x["owner_entity_id"] in pts) and (whs is None or x["warehouse_id"] in whs)]
+        k, siap = b.kartu(pid, pts, whs), b.siap(pid, pts, whs)
+        t = {x: round(sum(y[x] for y in ss), 2) for x in ("available_qty", "on_hand_qty", "reserved_qty", "makloon_reserved_qty", "pilih_roll_qty")}
+        t["committed"] = round(sum(y["committed_qty"] + y["picked_qty"] + y["packed_qty"] for y in ss), 2)
+        semua = b.siap(pid) if pts is not None or whs is not None else siap
+        per_pt: Dict[str, float] = {}
+        for x in segs:
+            per_pt[x["owner_entity_id"]] = per_pt.get(x["owner_entity_id"], 0.0) + max(x["available_qty"], 0.0)
+        lain = [{"entity_id": e, "entity_name": _entity_label(entities, e), "available": round(n, 2)} for e, n in per_pt.items()
+                if pts is not None and e not in pts and n > EPS]
+        by_entity = []
+        for eid, ent in (supply.get(pid) or {}).items():
+            whr = {w: v for w, v in ent["warehouses"].items() if whs is None or w in whs}
+            if (pts is not None and eid not in pts) or (whs is not None and not whr):
+                continue
+            if whs is not None:   # T-41 — angka PT itu hanya di gudang yang dilihat
+                ent = {x: round(sum(float(v.get(x) or 0) for v in whr.values()), 2) for x in next(iter(whr.values()))}
+            by_entity.append({"entity_id": eid, "entity_name": _entity_label(entities, eid), **{x: ent[x] for x in _PER_PT},
+                              "by_warehouse": sorted(({"warehouse_id": w, "warehouse_name": (warehouses.get(w) or {}).get("name", w),
+                                                       "warehouse_city": (warehouses.get(w) or {}).get("city", ""), **{x: v[x] for x in _PER_GUDANG}}
+                                                      for w, v in whr.items()), key=lambda x: -x["available"])})
+        by_entity.sort(key=lambda x: -x["available"])
+        on_hand = round(sum(x["on_hand_qty"] for x in segs), 2)
+        berisi = sum(1 for n in per_pt.values() if n > EPS)
+        return {
+            **k, "siap": siap, **({"gudang_lain": sf.gudang_lain(b, pid, {"entity_ids": pts or entities, "warehouse_ids": gudang})} if terbatas else {}),
+            "total_on_hand": t["on_hand_qty"], "total_available": t["available_qty"], "total_reserved": t["reserved_qty"], "total_committed": t["committed"],
+            "total_incoming": round(siap["di_jalan"]["qty"] + siap["akan_datang"]["qty"], 2), "total_atp": siap["qty"],
+            "total_pending_demand": siap["menunggu"]["qty"], "total_available_rolls": k["kartu"]["tersedia"]["rolls"],
+            "total_makloon_reserved": t["makloon_reserved_qty"], "total_pilih_roll": t["pilih_roll_qty"],
+            "total_hold": round(max(t["on_hand_qty"] - t["available_qty"] - t["reserved_qty"] - t["committed"] - t["makloon_reserved_qty"] - t["pilih_roll_qty"], 0.0), 2),
+            "entities_with_stock": sum(1 for e, n in per_pt.items() if n > EPS and (pts is None or e in pts)) if cross_entity_detail else berisi,
+            "has_intercompany_opportunity": bool(lain), "other_entities_available": round(sum(x["available"] for x in lain), 2),
+            "pt_lain": sorted((x for x in lain if cross_entity_detail or x["entity_id"] in (pt_dikenal or [])), key=lambda x: -x["available"]),
+            "global_total": {"on_hand": on_hand, "available": semua["tersedia"]["qty"], "reserved": round(sum(x["reserved_qty"] for x in segs), 2),
+                             "incoming": round(semua["di_jalan"]["qty"] + semua["akan_datang"]["qty"], 2), "atp": semua["qty"],
+                             "available_rolls": semua["tersedia"]["rolls"], "entities_with_stock": berisi},
+            "detail_scope": "group" if cross_entity_detail else "own_entity", "by_entity": by_entity}
 
     rows: List[Dict[str, Any]] = []
-    kosong: Optional[Dict[str, Any]] = None   # G5-D — baris barang tanpa stok dan tanpa barang datang; isinya sama untuk semua
+    kosong: Optional[Dict[str, Any]] = None   # G5-D — barang tanpa stok dan tanpa barang datang; isinya sama untuk semua
     for i, (pid, prod) in enumerate(products.items()):
         if i % 500 == 499:
             await asyncio.sleep(0)   # puluhan ribu barang: permintaan lain tetap dilayani di sela hitungan
-        ents = supply.get(pid, {})
-        if not ents and kosong:
-            rows.append({**kosong, "product_id": pid, "sku": prod.get("sku", ""), "product_name": prod.get("name", ""),
-                         "unit": prod.get("base_unit", "meter"), "image": prod.get("image", ""),
-                         "global_total": dict(kosong["global_total"]), "by_entity": [], "pt_lain": []})
-            continue
-        by_entity: List[Dict[str, Any]] = []
-        totals = {"on_hand": 0.0, "available": 0.0, "reserved": 0.0, "incoming": 0.0, "atp": 0.0,
-                  "committed": 0.0, "makloon_reserved": 0.0, "pilih_roll": 0.0, "available_rolls": 0}
-        pend_total = 0.0
-        entities_with_stock = 0
-        # Agregat GRUP dihitung SEBELUM penyaringan supaya isyarat lintas-PT tetap ada.
-        group_total = {"on_hand": 0.0, "available": 0.0, "reserved": 0.0,
-                       "incoming": 0.0, "atp": 0.0, "available_rolls": 0}
-        group_entities_with_stock = 0
-        for _eid, _ent in ents.items():
-            for k in group_total:
-                group_total[k] += _ent.get(k, 0)
-            if _ent["available"] > EPS:
-                group_entities_with_stock += 1
-        lain = 0.0
-        pt_lain: List[Dict[str, Any]] = []
-        for eid, ent in ents.items():
-            if (owner_entity_id and owner_entity_id != "all" and eid != owner_entity_id) or (
-                    visible_entity_ids is not None and eid not in visible_entity_ids):
-                bisa = round(max(ent["available"] - tertahan.get((pid, eid), 0.0), 0.0), 2)
-                if bisa > EPS:
-                    lain += bisa
-                    if cross_entity_detail or eid in (pt_dikenal or []):
-                        pt_lain.append({"entity_id": eid, "entity_name": _entity_label(entities, eid), "available": bisa})
-                continue
-            if gudang is not None:
-                ent = _di_gudang(ent, set(gudang))
-                if ent is None:
-                    continue
-            by_wh = []
-            for wid, wh in ent["warehouses"].items():
-                by_wh.append({
-                    "warehouse_id": wid,
-                    "warehouse_name": warehouses.get(wid, {}).get("name", wid),
-                    "warehouse_city": warehouses.get(wid, {}).get("city", ""),
-                    **{k: wh.get(k, 0) for k in ("on_hand", "available", "reserved", "incoming", "atp", "committed",
-                                                 "available_rolls")},
-                    "pending_demand": round(float(wh.get("pending_demand") or 0), 2),
-                })
-            by_wh.sort(key=lambda x: -x["available"])
-            by_entity.append({
-                "entity_id": eid,
-                "entity_name": _entity_label(entities, eid),
-                "on_hand": ent["on_hand"], "available": ent["available"],
-                "reserved": ent["reserved"], "incoming": ent["incoming"], "atp": ent["atp"],
-                "committed": ent.get("committed", 0.0), "makloon_reserved": ent.get("makloon_reserved", 0.0),
-                "available_rolls": ent.get("available_rolls", 0), "pilih_roll": round(ent.get("pilih_roll", 0.0), 2),
-                "pending_demand": round(float(ent.get("pending_demand") or 0), 2),
-                "by_warehouse": by_wh,
-            })
-            for k in totals:
-                totals[k] += ent.get(k, 0)
-            pend_total += float(ent.get("pending_demand") or 0)
-            if ent["available"] > EPS:
-                entities_with_stock += 1
-        if owner_entity_id and owner_entity_id != "all" and not by_entity:
-            # produk tanpa stok utk entitas terfilter → tetap tampil dgn nol
-            pass
-        by_entity.sort(key=lambda x: -x["available"])
-        rows.append({
-            "product_id": pid,
-            "sku": prod.get("sku", ""),
-            "product_name": prod.get("name", ""),
-            "unit": prod.get("base_unit", "meter"),
-            "image": prod.get("image", ""),
-            "total_on_hand": round(totals["on_hand"], 2),
-            "total_available": round(totals["available"], 2),
-            "total_reserved": round(totals["reserved"], 2),
-            "total_incoming": round(totals["incoming"], 2),
-            "total_atp": round(totals["atp"], 2),
-            "total_available_rolls": int(totals["available_rolls"]),
-            # Transparansi rumus: ATP = tersedia + incoming(≤ horizon) − permintaan tertunda (backorder);
-            # FIX-2 (STK-9) — stok fisik = tersedia + cadangan makloon + dipesan + dialokasikan + tertahan
-            # (karantina/QC/blokir/hold/rusak/dalam proses). Dulu dialokasikan/diambil/dikemas ikut "tertahan".
-            "total_pending_demand": round(pend_total, 2),
-            "total_committed": round(totals["committed"], 2),
-            "total_makloon_reserved": round(totals["makloon_reserved"], 2),
-            "total_pilih_roll": round(totals["pilih_roll"], 2),   # PP-17 — mutunya di bawah grade kodenya
-            "total_hold": round(max(totals["on_hand"] - totals["available"] - totals["reserved"] - totals["committed"]
-                                    - totals["makloon_reserved"] - totals["pilih_roll"], 0.0), 2),
-            "entities_with_stock": (entities_with_stock if cross_entity_detail
-                                    else group_entities_with_stock),
-            # Isyarat "tersedia di entitas lain" TANPA membocorkan angka per gudang: menyala bila di luar PT yang dibuka ada stok yang
-            # bisa dipesan, juga bila hanya SATU PT lain yang punya (T-43). Searah dengan `other_entities_available`.
-            "has_intercompany_opportunity": lain > EPS,
-            "global_total": {
-                "on_hand": round(group_total["on_hand"], 2),
-                "available": round(group_total["available"], 2),
-                "reserved": round(group_total["reserved"], 2),
-                "incoming": round(group_total["incoming"], 2),
-                "atp": round(group_total["atp"], 2),
-                "available_rolls": int(group_total["available_rolls"]),
-                "entities_with_stock": group_entities_with_stock,
-            },
-            "other_entities_available": round(lain, 2),
-            "pt_lain": sorted(pt_lain, key=lambda x: -x["available"]),
-            "detail_scope": "group" if cross_entity_detail else "own_entity",
-            "by_entity": by_entity,
-        })
-        if not ents:
-            kosong = rows[-1]
+        if pid not in ada:
+            kosong = kosong or angka(pid)
+        rows.append({"product_id": pid, "sku": prod.get("sku", ""), "product_name": prod.get("name", ""), "unit": prod.get("base_unit", "meter"),
+                     "image": prod.get("image", ""), **(angka(pid) if pid in ada else kosong)})
     rows.sort(key=lambda r: r["product_name"])
     return rows
+
+
+_PER_GUDANG = ("on_hand", "available", "reserved", "incoming", "atp", "committed", "available_rolls", "pending_demand")
+_PER_PT = (*_PER_GUDANG, "makloon_reserved", "pilih_roll")

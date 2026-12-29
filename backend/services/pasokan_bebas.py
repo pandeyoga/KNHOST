@@ -152,13 +152,15 @@ async def _pindahan_dipesan(rows: List[Dict[str, Any]]) -> Dict[Tuple[str, str, 
     out: Dict[Tuple[str, str, str], float] = {}
     if not ids:
         return out
+    from services.keadaan_roll import id_pindah
     async for r in db.inventory_rolls.find(
-            {"status": "in_transit_transfer", "transfer_ref.id": {"$in": ids}},
+            {"status": "in_transit_transfer", "$or": [{"transfer_ref.id": {"$in": ids}}, {"reserved_ref.id": {"$in": ids}}]},
             {"_id": 0, "product_id": 1, "owner_entity_id": 1, "transfer_ref": 1, "length_remaining": 1,
              "length_reserved": 1, "reserved_ref": 1, "earmarked_for": 1}):
-        utuh = (r.get("reserved_ref") or {}).get("id") or (r.get("earmarked_for") or {}).get("id")
+        ref = r.get("reserved_ref") or {}   # rujukan ke dokumen pindahnya sendiri bukan pesanan
+        utuh = (ref.get("id") and ref.get("type") not in ("wh_transfer", "transfer")) or (r.get("earmarked_for") or {}).get("id")
         n = float(r.get("length_remaining") or 0) if utuh else float(r.get("length_reserved") or 0)
-        k = (r["transfer_ref"]["id"], r.get("product_id") or "", r.get("owner_entity_id") or "")
+        k = (id_pindah(r), r.get("product_id") or "", r.get("owner_entity_id") or "")
         out[k] = round(out.get(k, 0.0) + n, 4)
     return out
 

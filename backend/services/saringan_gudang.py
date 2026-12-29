@@ -411,7 +411,7 @@ async def pilihan_roll(query: Dict[str, Any], tersembunyi: Iterable[str] = ()) -
                            "status": sorted(x for x in await db.inventory_rolls.distinct("status", query) if x),
                            "grade": [] if "grade" in rahasia else
                            sorted(x for x in await db.inventory_rolls.distinct("grade", query) if x), "rak": []}
-    if isinstance(query.get("warehouse_id"), str):
+    if isinstance(query.get("warehouse_id"), str) and "rak" not in rahasia:
         from services.location_service import flatten_bins
         wh = await db.warehouses.find_one({"id": query["warehouse_id"]}, {"_id": 0})
         isi = set(await db.inventory_rolls.distinct("bin_id", query))

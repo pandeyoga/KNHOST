@@ -183,6 +183,14 @@ async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, flo
     return out
 
 
+def _lengkap(asal: Iterable[Dict[str, Any]]) -> str:
+    """STOK-1 — kapan semua yang ditunggu pesanan itu sudah datang (dulu "Janji" di Stok per Keadaan). Kosong bila masih ada yang belum ada
+    pasokannya, tertahan lot, dilepas, atau datangnya belum bertanggal."""
+    asal = list(asal)
+    eta = [k["eta"] for a in asal for k in a["kedatangan"]]
+    return "" if not all(eta) or any(a[k] > 0 for a in asal for k in ("belum_ada_pasokan", "ditahan_lot", "dilepas")) else max(eta, default="")
+
+
 def _tahap(asal: Iterable[Dict[str, Any]]) -> str:
     """Keadaan yang mendahului tanggal: barang yang ditunggu sudah di gudang (diperiksa, atau menunggu dibagikan)."""
     from services.pasokan_bebas import DIPINDAH, PERIKSA_MUTU, SIAP
@@ -270,7 +278,7 @@ async def isi(scope: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
         sejak = min((r["sejak"] for r in ada.values() if r["sejak"]), default="")
         if kur:
             eta = min((x["eta"] for pid in kur for x in asal[(o["id"], pid)]["kedatangan"] if x["eta"]), default="")
-            per_pesanan["pending"].append({**baris, "barang": isi_barang, "sejak": sejak, "eta": eta,
+            per_pesanan["pending"].append({**baris, "barang": isi_barang, "sejak": sejak, "eta": eta, "lengkap": _lengkap(asal[(o["id"], pid)] for pid in kur),
                                            "tahap": _tahap(asal[(o["id"], pid)] for pid in kur)})
         elif ada and o["status"] in BELUM_JALAN:
             per_pesanan["keep"].append({**baris, "barang": isi_barang, "sejak": sejak})

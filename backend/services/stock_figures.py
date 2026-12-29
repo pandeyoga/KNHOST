@@ -23,6 +23,11 @@ DEFINISI (tabel lengkap: docs/audit/2026-11-09-wms-rfid/hasil/FIX-2-ANGKA-STOK.m
                            (`janji_qty`), bukan "Tersedia": pesanan lain memang tidak bisa mengambilnya.
                            PP-17: roll yang mutunya di bawah grade kode barangnya disebut terpisah (`pilih_roll`, `stok_pilih_roll`):
                            Tersedia = yang bisa dipesan TANPA memilih roll. Barangnya tetap di Stok Fisik.
+                           STOK-1 (W12): yang disisihkan untuk satu toko, Barang BS, karung, roll di gudang retur, di draf perbaikan, dan
+                           yang masih ditahan juga keluar, di semua layar. Aturannya satu: `keadaan_roll.sebab_bebas`.
+* Tujuh kartu            = `BahanStok.kartu`; Akan datang = belum berupa roll. Tiap roll di satu kartu (`services/keadaan_roll.py`).
+* Siap dijanjikan (W11)  = Tersedia + Di jalan yang belum dipesan + Akan datang dalam batas hari (`atp_policy`) − pesanan yang menunggu.
+                           Satu rumus: `BahanStok.siap` / `siap_dijanjikan`; dipakai semua layar, unduhan, dan HP.
 * Roll tersedia          = jumlah roll yang masih punya panjang bebas (saldo `roll_count`; roll yang terkunci penuh
                            untuk makloon tidak terhitung — FIX-9).
 * LOKAL                  = Tersedia di cakupan kerja pengguna: PT aktif (mode gabungan: semua PT yang diizinkan) ∩
@@ -41,45 +46,18 @@ from services import baca_sekali
 
 EPS = 0.001
 
-# Ember saldo → kelompok tampilan (nama dari KN_32). Ember fisik tetap mengikuti `roll_service.PHYSICAL_STATUS_TO_BUCKET`.
-STATUS_GROUPS: List[Dict[str, Any]] = [
-    {"key": "available", "label": "Tersedia", "buckets": ("available_qty",),
-     "hint": "Roll siap jual dikurangi panjang dipesan potong, reservasi, dan cadangan makloon (K-04)."},
-    {"key": "pilih_roll", "label": "Di bawah grade kodenya", "buckets": (),
-     "hint": "Ada di gudang, tetapi mutunya di bawah grade kode barangnya. Tidak dibagikan sendiri ke pesanan: dipesan dengan memilih rollnya; kain BS lewat pesanan BS."},
-    {"key": "makloon", "label": "Cadangan makloon", "buckets": (),
-     "hint": "Bahan yang dicadangkan untuk order makloon — fisik ada, tidak boleh dijual."},
-    {"key": "reserved", "label": "Dipesan", "buckets": ("reserved_qty",),
-     "hint": "Dikunci pesanan (termasuk panjang yang dipesan untuk dipotong, dan barang yang sudah tiba untuk pesanan yang "
-             "menunggu)."},
-    {"key": "committed", "label": "Dialokasikan", "buckets": ("committed_qty", "picked_qty", "packed_qty"),
-     "hint": "Sudah dialokasikan, diambil, atau dikemas untuk pesanan."},
-    {"key": "hold", "label": "Ditahan / QC", "buckets": ("quarantine_qty", "blocked_qty", "hold_qty", "damaged_qty"),
-     "hint": "Karantina, diblokir (termasuk tahan QC & MD Quality), ditahan, rusak, atau sedang dipindah (PA)."},
-    {"key": "wip", "label": "Dalam proses", "buckets": ("wip_qty",),
-     "hint": "Sedang diproses/dipotong di gudang."},
-    {"key": "subcon", "label": "Di makloon", "buckets": ("subcon_qty",),
-     "hint": "Milik sendiri, fisik sedang di mitra makloon."},
-    {"key": "in_transit", "label": "Dalam Perjalanan",
-     "buckets": ("in_transit_transfer_qty", "in_transit_intercompany_qty", "in_transit_inbound_qty"),
-     "hint": "Transfer antar gudang (angka di gudang ASAL; gudang tujuan tampil di 'Akan datang'), antar-PT, dan "
-             "barang masuk yang sudah jadi roll."},
-    {"key": "in_transit_sales", "label": "Dikirim ke pelanggan", "buckets": ("in_transit_sales_qty",),
-     "hint": "Sudah keluar gudang menuju pelanggan, belum diterima."},
-]
-BUCKET_FIELDS = sorted({b for g in STATUS_GROUPS for b in g["buckets"]} | {"on_hand_qty"})
-PHYSICAL_GROUPS = ("available", "pilih_roll", "makloon", "reserved", "committed", "hold", "wip")
+#: Ember saldo yang dibaca segmen. Ember fisiknya mengikuti `roll_service.PHYSICAL_STATUS_TO_BUCKET`.
+BUCKET_FIELDS = ("available_qty", "blocked_qty", "committed_qty", "damaged_qty", "hold_qty", "in_transit_inbound_qty", "in_transit_intercompany_qty",
+                 "in_transit_sales_qty", "in_transit_transfer_qty", "on_hand_qty", "packed_qty", "picked_qty", "quarantine_qty", "reserved_qty", "subcon_qty", "wip_qty")
 
 DEFINITIONS: Dict[str, str] = {
-    "available": STATUS_GROUPS[0]["hint"],
+    "available": "Tersedia = bisa dipesan sekarang tanpa memilih roll: tidak dipesan, disisihkan, dicadangkan makloon, ditahan, atau di bawah grade kodenya.",
     "local": "Tersedia di cakupan kerja Anda: PT aktif × site kerja (POS: lokasi jualan; gudang: lokasi tugas).",
     "global": "Tersedia benar-benar total: semua PT dan semua gudang aktif (bukan data uji).",
-    "on_hand": "Stok Fisik = Tersedia + Di bawah grade kodenya + Cadangan makloon + Dipesan + Dialokasikan + Ditahan/QC + Dalam proses.",
-    "incoming": "Akan datang: PO terbuka (sisa belum diterima, satuan dasar), transfer dalam perjalanan (ke gudang "
-                "tujuan), antar-PT dikonfirmasi, hasil makloon berjalan (termasuk SPK yang baru sebagian diterima; "
-                "ETA makloon tanpa tenggat = perkiraan dari lead time mitra/kontrak), retur disetujui belum diterima.",
-    "atp": "ATP = Tersedia + barang masuk dalam horizon (PO, roll menuju gudang, antar-PT dikonfirmasi) − sisa "
-           "pesanan yang menunggu (Pending). Antar-PT tidak dihitung di angka GLOBAL (sudah ada di stok PT penjual).",
+    "on_hand": "Stok Fisik = Tersedia + Dipesan + Keep + Disisihkan + yang belum bisa dipakai.",
+    "incoming": "Akan datang: belum berupa roll. Sisa PO, barang dari PT lain yang disetujui, hasil makloon, dan retur yang belum diterima.",
+    "atp": "Siap dijanjikan = Tersedia + Di jalan yang belum dipesan + Akan datang dalam batas hari − pesanan yang menunggu. Retur tidak ikut: "
+           "diperiksa dulu.",
 }
 
 
@@ -181,12 +159,37 @@ async def segments(product_ids: Optional[Iterable[str]] = None, hak: Any = None)
         s["makloon_reserved_qty"] = round(locked, 4)
         s["reserved_qty"] = round(s["reserved_qty"] - locked, 4)
         segs.append(s)
-    from services import hak_roll, stok_pilih_roll
+    from services import hak_roll
     hak = hak or await hak_roll.hitung(ids or None)
     await _sisihkan_janji(segs, ids or None, hak)
     allocate_makloon(segs, await makloon_by_product_entity(ids or None))
-    await stok_pilih_roll.pisahkan(segs, ids or None, hak)
+    await _sisihkan_luar(segs, ids or None, hak)
     return segs
+
+
+async def _sisihkan_luar(segs: List[Dict[str, Any]], product_ids: Optional[List[str]], hak: Any) -> None:
+    """STOK-1 — keluarkan dari Tersedia semua roll yang tidak bisa dipesan toko mana pun (`keadaan_roll.di_luar_tersedia`). Yang mutunya di bawah
+    kodenya masuk `pilih_roll` (PP-17), yang dipatok `disisihkan_qty`, selebihnya `lain` ({sebab: [panjang, roll]}). Tidak pernah membuat Tersedia minus."""
+    from services import keadaan_roll as kr
+    from services.stok_pilih_roll import terpisah
+    per: Dict[tuple, List[Dict[str, Any]]] = {}
+    for r in await kr.di_luar_tersedia(product_ids, hak):
+        per.setdefault((r["product_id"], r["warehouse_id"], r["owner_entity_id"]), []).append(r)
+    for s in segs:
+        s.update(pilih_roll={}, pilih_roll_qty=0.0, disisihkan_qty=0.0, disisihkan_rolls=0, lain={}, lain_qty=0.0)
+        for r in per.get((s["product_id"], s["warehouse_id"], s["owner_entity_id"]), ()):
+            n = round(min(r["qty"], max(s["available_qty"], 0.0)), 4)
+            if n <= EPS:
+                continue
+            s["available_qty"], s["available_rolls"] = round(s["available_qty"] - n, 4), max(s["available_rolls"] - 1, 0)
+            if r["kartu"] == kr.DISISIHKAN:
+                s["disisihkan_qty"], s["disisihkan_rolls"] = round(s["disisihkan_qty"] + n, 4), s["disisihkan_rolls"] + 1
+                continue
+            wadah, kunci, jumlah = (s["pilih_roll"], r["grade"], "pilih_roll_qty") if terpisah(r["kode"], r["grade"]) and r["sebab"] in ("di_bawah_kode", "bs") \
+                else (s["lain"], r["sebab"], "lain_qty")
+            q = wadah.setdefault(kunci, [0.0, 0])
+            q[0], q[1] = round(q[0] + n, 4), q[1] + 1
+            s[jumlah] = round(s[jumlah] + n, 4)
 
 
 async def _sisihkan_janji(segs: List[Dict[str, Any]], product_ids: Optional[List[str]], hak: Any = None) -> None:
@@ -207,7 +210,7 @@ async def _sisihkan_janji(segs: List[Dict[str, Any]], product_ids: Optional[List
 def _empty_totals() -> Dict[str, float]:
     t = {f: 0.0 for f in BUCKET_FIELDS}
     t.update(available_rolls=0, on_hand_rolls=0, makloon_reserved_qty=0.0, makloon_locked_qty=0.0,
-             balance_available_qty=0.0, janji_qty=0.0, pilih_roll_qty=0.0)
+             balance_available_qty=0.0, janji_qty=0.0, pilih_roll_qty=0.0, disisihkan_qty=0.0, disisihkan_rolls=0, lain_qty=0.0, lain_rolls=0)
     return t
 
 
@@ -222,7 +225,9 @@ def sum_segments(segs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
         t["makloon_locked_qty"] += s.get("makloon_locked_qty", 0.0)
         t["balance_available_qty"] += s.get("balance_available_qty", 0.0)
         t["janji_qty"] += s.get("janji_qty", 0.0)
-        t["pilih_roll_qty"] += s.get("pilih_roll_qty", 0.0)
+        for k in ("pilih_roll_qty", "disisihkan_qty", "disisihkan_rolls", "lain_qty"):
+            t[k] += s.get(k, 0)
+        t["lain_rolls"] += sum(int(k) for _, k in (s.get("lain") or {}).values())
         t["available_rolls"] += s.get("available_rolls", 0)
         t["on_hand_rolls"] += s.get("on_hand_rolls", 0)
         for k, v in (s.get("roll_counts") or {}).items():
@@ -231,25 +236,6 @@ def sum_segments(segs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     out["available_qty"] = round(max(out["available_qty"], 0.0), 2)
     out["roll_counts"], out["pilih_roll"] = rc, stok_pilih_roll.jumlahkan(segs)
     return out
-
-
-def status_rows(tot: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Rincian per status (kelompok KN_32) dari total segmen."""
-    rc = tot.get("roll_counts") or {}
-    rows = []
-    for g in STATUS_GROUPS:
-        if g["key"] == "pilih_roll":
-            qty, rolls = float(tot.get("pilih_roll_qty") or 0), sum(int(k) for _, k in (tot.get("pilih_roll") or {}).values())
-        elif g["key"] == "makloon":
-            qty, rolls = float(tot.get("makloon_reserved_qty") or 0), None
-        else:
-            qty = sum(float(tot.get(b) or 0) for b in g["buckets"])
-            rolls = sum(int(rc.get(b) or 0) for b in g["buckets"])
-            if g["key"] == "available":
-                rolls = int(tot.get("available_rolls") or 0)
-        rows.append({"key": g["key"], "label": g["label"], "qty": round(qty, 2), "rolls": rolls, "hint": g["hint"],
-                     "physical": g["key"] in PHYSICAL_GROUPS})
-    return rows
 
 
 # ── Cakupan LOKAL ────────────────────────────────────────────────────────────
@@ -455,12 +441,19 @@ def po_open_base_qty(it: Dict[str, Any]) -> float:
     return round(open_doc, 4)
 
 
+def _roll_po(it: Dict[str, Any]) -> Optional[int]:
+    """Banyak roll sisa baris PO menurut dokumennya; None = PO-nya hanya menyebut panjang."""
+    rencana, q = int(it.get("qty_rolls") or 0), float(it.get("quantity", it.get("qty", 0)) or 0)
+    return max(round(rencana * (q - float(it.get("received_qty", 0) or 0)) / q), 1) if rencana and q > 0 else None
+
+
 async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                         include_tentative: bool = False,
                         sources: Iterable[str] = ("po", "interco", "transfer", "makloon", "return")
                         ) -> List[Dict[str, Any]]:
     """Semua pasokan yang sedang berjalan per baris dokumen. Bendera per baris:
-    `in_atp` (dihitung ATP menurut `atp_policy`), `in_global` (pasokan baru bagi grup), `tentative` (draf). Berapa yang
+    `in_atp` (boleh dihitung Siap dijanjikan; `transfer` juga, tetapi dihitung dari rollnya), `in_global` (pasokan baru bagi grup),
+    `tentative` (draf), `rolls` (banyak rollnya, None = dokumennya hanya menyebut panjang). Berapa yang
     sudah milik pesanan dan berapa yang masih bebas: `services/pasokan_bebas.baris` (G5-B, per jumlah)."""
     from services.roll_service import OPEN_PO_STATUSES
     ids = [p for p in dict.fromkeys(product_ids or []) if p]
@@ -486,14 +479,15 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                              "doc_id": po.get("id", ""), "status": po.get("status", ""),
                              "product_id": it["product_id"], "owner_entity_id": po.get("entity_id") or "",
                              "warehouse_id": po.get("warehouse_id") or "", "eta": po.get("expected_delivery_date") or "",
-                             "qty": round(qty, 2), "in_atp": True, "in_global": True, "tentative": False})
+                             "qty": round(qty, 2), "rolls": _roll_po(it), "in_atp": True, "in_global": True, "tentative": False})
     if "interco" in want:
         sts = INCOMING_INTERCO_CONFIRMED + (INCOMING_INTERCO_TENTATIVE if include_tentative else [])
         async for d in db.interco_transactions.find({"role": "buyer", "status": {"$in": sts}, **item_q},
                                                     {"_id": 0, "id": 1, "number": 1, "items": 1, "status": 1,
                                                      "buyer_entity_id": 1, "seller_entity_id": 1,
                                                      "seller_entity_name": 1, "due_date": 1, "doc_date": 1,
-                                                     "source_order_id": 1, "source_order_number": 1}):
+                                                     "source_order_id": 1, "source_order_number": 1, "warehouse_transfer_id": 1,
+                                                     "warehouse_transfer_status": 1}):
             tentative = d.get("status") in INCOMING_INTERCO_TENTATIVE
             for it in d.get("items") or []:
                 if not ok(it.get("product_id")):
@@ -509,27 +503,36 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                              "source_order_id": d.get("source_order_id") or "",
                              "source_order_number": d.get("source_order_number") or "",
                              "warehouse_id": "", "eta": d.get("due_date") or d.get("doc_date") or "",
-                             "qty": round(qty, 2), "in_atp": not tentative, "in_global": False, "tentative": tentative})
+                             "qty": round(qty, 2), "rolls": len(it.get("preferred_roll_ids") or []) or None,
+                             # rollnya sudah disiapkan PT penjual, jadi tidak lagi di Tersedia-nya
+                             "disiapkan": bool(d.get("warehouse_transfer_id")) and d.get("warehouse_transfer_status") not in ("rejected", "cancelled"),
+                             "in_atp": not tentative, "in_global": False, "tentative": tentative})
     if "transfer" in want:
-        rq: Dict[str, Any] = {"status": "in_transit_transfer", "transfer_ref.id": {"$nin": [None, ""]}}
+        from services.bawa_transit import BAWA
+        from services.keadaan_roll import id_pindah
+        rq: Dict[str, Any] = {"status": "in_transit_transfer"}
         if ids:
             rq["product_id"] = {"$in": ids}
         agg: Dict[tuple, Dict[str, Any]] = {}
-        async for r in db.inventory_rolls.find(rq, {"_id": 0, "product_id": 1, "owner_entity_id": 1,
+        async for r in db.inventory_rolls.find(rq, {"_id": 0, "product_id": 1, "owner_entity_id": 1, "reserved_ref": 1,
                                                     "transfer_ref": 1, "length_remaining": 1, "warehouse_id": 1}):
-            k = ((r.get("transfer_ref") or {}).get("id"), r.get("product_id"), r.get("owner_entity_id") or "")
+            if not id_pindah(r):
+                continue
+            k = (id_pindah(r), r.get("product_id"), r.get("owner_entity_id") or "")
             a = agg.setdefault(k, {"qty": 0.0, "rolls": 0, "from_wh": r.get("warehouse_id") or ""})
             a["qty"] += float(r.get("length_remaining") or 0)
             a["rolls"] += 1
         trf_ids = list({k[0] for k in agg})
         trfs = {t["id"]: t async for t in db.warehouse_transfers.find(
-            {"id": {"$in": trf_ids}}, {"_id": 0, "id": 1, "number": 1, "status": 1, "dest_warehouse_id": 1,
+            {"id": {"$in": trf_ids}}, {"_id": 0, "id": 1, "number": 1, "code": 1, "jenis": 1, "status": 1, "dest_warehouse_id": 1,
                                        "source_warehouse_id": 1, "expected_arrival_date": 1, "eta": 1})} if trf_ids else {}
         for (tid, pid, owner), a in agg.items():
             t = trfs.get(tid) or {}
-            rows.append({"source": "transfer", "label": "Transfer dalam perjalanan", "number": t.get("number", ""),
+            if t.get("jenis") == BAWA:   # barang pesanan ke Transit: kartunya sendiri, bukan barang yang akan datang
+                continue
+            rows.append({"source": "transfer", "label": "Pindah gudang", "number": t.get("number") or t.get("code") or "",
                          "doc_id": tid, "status": t.get("status", ""), "product_id": pid, "owner_entity_id": owner,
-                         "warehouse_id": t.get("dest_warehouse_id") or "",
+                         "warehouse_id": (t.get("source_warehouse_id") if t.get("status") == "returning" else t.get("dest_warehouse_id")) or "",
                          "from_warehouse_id": t.get("source_warehouse_id") or a["from_wh"],
                          "eta": t.get("expected_arrival_date") or t.get("eta") or "",
                          "qty": round(a["qty"], 2), "rolls": a["rolls"], "in_atp": False, "in_global": False, "tentative": False})
@@ -564,8 +567,8 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                          "doc_id": m.get("id", ""), "status": m.get("status", ""), "product_id": m["_pid"],
                          "owner_entity_id": m.get("entity_id") or "",
                          "warehouse_id": last.get("output_warehouse_id") or m.get("target_warehouse_id") or "",
-                         "eta": eta, "eta_basis": eta_basis, "qty": round(m["_qty"], 2),
-                         "in_atp": False, "in_global": True, "tentative": False})
+                         "eta": eta, "eta_basis": eta_basis, "qty": round(m["_qty"], 2), "rolls": None,
+                         "in_atp": True, "in_global": True, "tentative": False})
     if "return" in want:
         async for rt in db.sales_returns.find({"status": {"$in": RETURN_PENDING_STATUSES}, **item_q},
                                               {"_id": 0, "id": 1, "number": 1, "status": 1, "entity_id": 1,
@@ -578,15 +581,16 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                 qty = float(it.get("quantity_base") or it.get("quantity_returned") or it.get("quantity") or 0)
                 # FIX-6 (D5) — roll yang sudah dipindai diterima sudah MASUK STOK (karantina retur, kelompok
                 # "Ditahan / QC"); "akan datang" hanya sisa yang belum diterima (tanpa dihitung dua kali).
-                qty -= sum(float((it.get("roll_qtys") or {}).get(r) or 0) for r in it.get("roll_ids") or []
-                           if (locs.get(r) or {}).get("stage") in ("received", "arrived", "in_transit"))
+                tiba = [r for r in it.get("roll_ids") or [] if (locs.get(r) or {}).get("stage") in ("received", "arrived", "in_transit")]
+                qty -= sum(float((it.get("roll_qtys") or {}).get(r) or 0) for r in tiba)
                 if qty <= 0.01:
                     continue
                 rows.append({"source": "return", "label": "Retur disetujui, belum diterima",
                              "number": rt.get("number", ""), "doc_id": rt.get("id", ""), "status": rt.get("status", ""),
                              "product_id": it["product_id"], "owner_entity_id": rt.get("entity_id") or "",
                              "warehouse_id": rt.get("warehouse_id") or "", "eta": rt.get("expected_date") or "",
-                             "qty": round(qty, 2), "condition": it.get("condition") or "", "in_atp": False, "in_global": True, "tentative": False})
+                             "qty": round(qty, 2), "rolls": len(it.get("roll_ids") or []) - len(tiba) or None, "condition": it.get("condition") or "",
+                             "in_atp": False, "in_global": True, "tentative": False})
         # RQC-T5 (spec §11 M5) — retur qc2 yang uangnya sudah diproses: roll yang belum diterima gudang KN
         from services.return_qc2_transit import incoming_settled
         rows += await incoming_settled(item_q, ok)
@@ -601,199 +605,316 @@ def incoming_in_scope(row: Dict[str, Any], scope: Dict[str, Any]) -> bool:
     return whs is None or not row.get("warehouse_id") or row["warehouse_id"] in whs
 
 
-# ── ATP & rincian ────────────────────────────────────────────────────────────
+# ── STOK-1: tujuh kartu dan siap dijanjikan ───────────────────────────────────
 
-async def atp_pair(product_id: str, segs: List[Dict[str, Any]], incoming: List[Dict[str, Any]],
-                   scope: Dict[str, Any]) -> Dict[str, Any]:
-    """ATP LOKAL & GLOBAL dengan rumus tunggal `atp_policy` (horizon = setelan)."""
+KARTU = ("tersedia", "dipesan", "keep", "disisihkan", "di_jalan", "ke_transit", "akan_datang")
+
+
+def _nol() -> Dict[str, float]:
+    return {"qty": 0.0, "rolls": 0}
+
+
+def _tambah(wadah: Dict[str, Any], qty: float, rolls: Optional[int], kira: bool = False) -> None:
+    wadah["qty"] = round(wadah["qty"] + qty, 2)
+    wadah["rolls"] = None if rolls is None or wadah["rolls"] is None else wadah["rolls"] + rolls
+    if kira:
+        wadah["kira"] = True
+
+
+class BahanStok:
+    """STOK-1 — semua bahan layar Stok untuk sekumpulan barang, dibaca sekali (`bahan`). Tiap angka dihitung dari sini, jadi papan, jendela barang,
+    HP, dan unduhan tidak bisa berbeda. Cakupan tiap hitungan: `pts` = PT pemilik (None = semua PT), `whs` = gudang (None = semua gudang)."""
+
+    def __init__(self, segs: List[Dict[str, Any]], isi: List[tuple], datang: List[Dict[str, Any]], menunggu: Dict[tuple, Dict[str, Any]], hari: int):
+        self.segs, self.isi, self.datang, self.menunggu, self.hari = {}, {}, {}, {}, hari
+        for s in segs:
+            self.segs.setdefault(s["product_id"], []).append(s)
+        for r, k in isi:
+            self.isi.setdefault(r["product_id"], []).append((r, k))
+        for d in datang:
+            self.datang.setdefault(d["product_id"], []).append(d)
+        for (pid, pt), rec in menunggu.items():
+            self.menunggu.setdefault(pid, {})[pt] = rec
+        self.rata: Dict[str, float] = {}
+        for pid in {*self.segs, *self.isi}:
+            k = self._gudang(pid, None, None)[2]
+            if k["rolls"]:
+                self.rata[pid] = k["qty"] / k["rolls"]
+
+    def barang(self) -> Set[str]:
+        return {*self.segs, *self.isi, *self.datang, *self.menunggu}
+
+    def _gudang(self, pid: str, pts: Optional[Set[str]], whs: Optional[Set[str]]) -> tuple:
+        """(kartu yang rollnya nyata, sisanya per sebab, jumlah di gudang)"""
+        from services import keadaan_roll as kr
+        kartu, sisa, ada = {k: _nol() for k in KARTU}, {}, _nol()
+        for s in self.segs.get(pid, ()):
+            if (pts is None or s["owner_entity_id"] in pts) and (whs is None or s["warehouse_id"] in whs):
+                _tambah(kartu["tersedia"], max(s["available_qty"], 0.0), s["available_rolls"])
+                mk = round(s.get("makloon_reserved_qty", 0.0) - s.get("makloon_locked_qty", 0.0), 2)
+                if mk > EPS:   # dicadangkan makloon, rollnya belum dipilih: panjangnya keluar dari Tersedia, rollnya masih terhitung di sana
+                    _tambah(sisa.setdefault("makloon", _nol()), mk, 0)
+        for r, k in self.isi.get(pid, ()):
+            if not self._cocok(r, k, pts, whs):
+                continue
+            for b in k.bagian:
+                if b.kartu != kr.TERSEDIA:
+                    _tambah(sisa.setdefault(b.sebab, _nol()) if b.kartu == kr.BELUM_BISA else kartu[b.kartu], b.qty, 0)
+            if k.utama != kr.TERSEDIA:
+                _tambah(sisa.setdefault(k.sebab, _nol()) if k.utama == kr.BELUM_BISA else kartu[k.utama], 0.0, 1)
+        for x in (*(kartu[k] for k in kr.DI_GUDANG), *sisa.values()):
+            _tambah(ada, x["qty"], x["rolls"])
+        return kartu, sisa, ada
+
+    @staticmethod
+    def _cocok(r: Dict[str, Any], k: Any, pts: Optional[Set[str]], whs: Optional[Set[str]]) -> bool:
+        """Yang di jalan milik gudang tujuannya; yang dibawa ke Transit terlihat di gudang asal dan tujuannya."""
+        from services import keadaan_roll as kr
+        if pts is not None and (r.get("owner_entity_id") or DEFAULT_ENTITY_ID) not in pts:
+            return False
+        if whs is None:
+            return True
+        if k.utama == kr.DI_JALAN:
+            return k.tujuan in whs
+        return bool({k.asal, k.tujuan} & whs) if k.utama == kr.KE_TRANSIT else r["warehouse_id"] in whs
+
+    def akan_datang(self, pid: str, pts: Optional[Set[str]] = None, whs: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
+        """Yang belum berupa roll, satu baris per dokumen; `rolls` dari dokumennya, atau kira-kira dari rata-rata panjang roll barang itu (`kira`).
+        Barang dari PT lain yang penjualnya juga di cakupan dihitung sesudah rollnya disiapkan: sebelum itu masih di Tersedia penjualnya."""
+        out = []
+        for r in self.datang.get(pid, ()):
+            if (pts is not None and r["owner_entity_id"] not in pts) or (whs is not None and r.get("warehouse_id") not in whs):
+                continue
+            if r["source"] == "interco" and not r.get("disiapkan") and (pts is None or r.get("from_entity_id") in pts):
+                continue
+            rolls, kira = r.get("rolls"), False
+            if rolls is None and self.rata.get(pid):
+                rolls, kira = max(round(r["qty"] / self.rata[pid]), 1), True
+            out.append({**r, "rolls": rolls, "kira": kira})
+        return out
+
+    def kartu(self, pid: str, pts: Optional[Set[str]] = None, whs: Optional[Set[str]] = None) -> Dict[str, Any]:
+        """{"kartu": {tujuh kartu: {qty, rolls[, kira]}}, "sisa": {sebab: {qty, rolls}}, "di_gudang": {qty, rolls}}. Satuan dasar barangnya."""
+        kartu, sisa, ada = self._gudang(pid, pts, whs)
+        for r in self.akan_datang(pid, pts, whs):
+            _tambah(kartu["akan_datang"], r["qty"], r["rolls"], r["kira"])
+        from services.keadaan_roll import SEBAB
+        return {"kartu": kartu, "sisa": {k: {**v, "label": SEBAB[k][1]} for k, v in sisa.items()}, "di_gudang": ada}
+
+    def siap(self, pid: str, pts: Optional[Set[str]] = None, whs: Optional[Set[str]] = None) -> Dict[str, Any]:
+        """W11 — Tersedia + Di jalan yang belum dipesan + Akan datang dalam `hari` − pesanan yang menunggu. Disaring per gudang: yang gudangnya belum
+        ditentukan tidak ikut hitungan gudang itu dan ditulis sendiri di `tanpa_gudang`."""
+        from services import atp_policy as _atp
+        from services import keadaan_roll as kr
+        tersedia, janji, jalan, datang, luar = _nol(), 0.0, _nol(), _nol(), _nol()
+        for s in self.segs.get(pid, ()):
+            if (pts is None or s["owner_entity_id"] in pts) and (whs is None or s["warehouse_id"] in whs):
+                _tambah(tersedia, max(s["available_qty"], 0.0), s["available_rolls"])
+                janji += s.get("janji_qty", 0.0)
+        for r, k in self.isi.get(pid, ()):
+            if k.utama == kr.DI_JALAN and k.bebas > EPS and self._cocok(r, k, pts, whs):
+                _tambah(jalan, k.bebas, 1)
+        for w, wadah in ((whs, datang), ({""}, luar) if whs is not None else (set(), luar)):
+            for r in self.akan_datang(pid, pts, w):
+                if r["in_atp"] and _atp.within_horizon(r.get("eta"), horizon_days=self.hari):
+                    _tambah(wadah, r["qty"], r["rolls"], r["kira"])
+        rec = [v for pt, v in (self.menunggu.get(pid) or {}).items() if pts is None or pt in pts]
+        semua = sum(v["total"] for v in rec) if whs is None else sum(q for v in rec for w, q in v["by_wh"].items() if w in whs)
+        tunggu = round(max(semua - janji, 0.0), 2)
+        lepas = round(max(sum(v["unassigned"] for v in rec) - max(janji - semua, 0.0), 0.0), 2) if whs is not None else 0.0
+        kira = lambda n: 0 if n <= EPS else max(round(n / self.rata[pid]), 1) if self.rata.get(pid) else None  # noqa: E731
+        menunggu = {"qty": tunggu, "rolls": kira(tunggu)}
+        rolls = [tersedia["rolls"], jalan["rolls"], datang["rolls"], menunggu["rolls"]]
+        out = {"qty": _atp.compute_atp(tersedia["qty"], jalan["qty"] + datang["qty"], tunggu), "rolls": None if None in rolls else sum(rolls[:3]) - rolls[3],
+               "hari": self.hari, "tersedia": tersedia, "di_jalan": jalan, "akan_datang": datang, "menunggu": menunggu}
+        if whs is not None and (luar["qty"] > EPS or lepas > EPS):
+            out["tanpa_gudang"] = {"akan_datang": luar, "menunggu": {"qty": lepas, "rolls": kira(lepas)}}
+        return out
+
+
+async def bahan(product_ids: Optional[Iterable[str]] = None, *, segs: Optional[List[Dict[str, Any]]] = None, hak: Any = None) -> BahanStok:
+    """Bahan layar Stok untuk barang-barang ini (None = semua barang). `segs` dan `hak` = hasil `segments` dan `hak_roll.hitung` barang yang sama bila
+    sudah dibaca pemanggil."""
     from services import atp_policy as _atp
-    days = await _atp.horizon_days()
-    bmap = await _atp.backorder_map([product_id])
-    inbound = lambda ss: sum(float(s.get("in_transit_inbound_qty") or 0) for s in ss)  # noqa: E731
-    local_segs = [s for s in segs if s["product_id"] == product_id and in_local(s, scope)]
-    glob_segs = [s for s in segs if s["product_id"] == product_id]
-    inc_local = [r for r in incoming if r["product_id"] == product_id and r["in_atp"] and incoming_in_scope(r, scope)
-                 and _atp.within_horizon(r.get("eta"), horizon_days=days)]
-    inc_glob = [r for r in incoming if r["product_id"] == product_id and r["in_atp"] and r["in_global"]
-                and _atp.within_horizon(r.get("eta"), horizon_days=days)]
-    whs = scope.get("warehouse_ids")
-    dem_local = 0.0
-    dem_glob = 0.0
-    for (pid, eid), rec in bmap.items():
-        if pid != product_id:
-            continue
-        dem_glob += float(rec.get("total") or 0)
-        if eid in (scope.get("entity_ids") or []):
-            if whs is None:
-                dem_local += float(rec.get("total") or 0)
-            else:
-                dem_local += float(rec.get("unassigned") or 0) + sum(
-                    float(q or 0) for w, q in (rec.get("by_wh") or {}).items() if w in whs)
-    tot_l, tot_g = sum_segments(local_segs), sum_segments(glob_segs)
-    av_l, av_g = tot_l["available_qty"], tot_g["available_qty"]
-    # G5-B — yang barangnya sudah tiba (di dalam "Dipesan") tidak dihitung menunggu lagi
-    dem_local, dem_glob = (round(max(d - t["janji_qty"], 0.0), 2) for d, t in ((dem_local, tot_l), (dem_glob, tot_g)))
-    il = round(sum(r["qty"] for r in inc_local) + inbound(local_segs), 2)
-    ig = round(sum(r["qty"] for r in inc_glob) + inbound(glob_segs), 2)
-    return {"horizon_days": days,
-            "local": {"available": av_l, "incoming_in_horizon": il, "pending_demand": dem_local,
-                      "atp": _atp.compute_atp(av_l, il, dem_local)},
-            "global": {"available": av_g, "incoming_in_horizon": ig, "pending_demand": dem_glob,
-                       "atp": _atp.compute_atp(av_g, ig, dem_glob)}}
+    from services import hak_roll, keadaan_roll
+    ids = None if product_ids is None else [p for p in dict.fromkeys(product_ids) if p]
+    if ids == []:
+        return BahanStok([], [], [], {}, await _atp.horizon_days())
+    hak = hak or await hak_roll.hitung(ids)
+    segs = segs if segs is not None else await segments(ids, hak)
+    isi, _ = await keadaan_roll.baca(ids, hak=hak)
+    return BahanStok(segs, isi, await incoming_rows(ids, sources=("po", "interco", "makloon", "return")), await _atp.backorder_map(ids), await _atp.horizon_days())
+
+
+async def siap_dijanjikan(product_ids: Iterable[str], cakupan: Optional[Dict[str, Any]] = None, b: Optional[BahanStok] = None) -> Dict[str, Dict[str, Any]]:
+    """W11 — {barang: `BahanStok.siap`} untuk banyak barang sekaligus. `cakupan` = {entity_ids, warehouse_ids} (None = semua PT, semua gudang)."""
+    ids = [p for p in dict.fromkeys(product_ids) if p]
+    b = b or await bahan(ids)
+    return {p: b.siap(p, *batas(cakupan)) for p in ids}
+
+
+def batas(cakupan: Optional[Dict[str, Any]]) -> tuple:
+    """(PT, gudang) sebuah cakupan sebagai himpunan; None = tanpa batas."""
+    if cakupan is None:
+        return None, None
+    whs = cakupan.get("warehouse_ids")
+    return set(cakupan.get("entity_ids") or []), None if whs is None else set(whs)
+
+
+def cakupan_stok(ctx: Any, entity_id: str = "") -> Dict[str, Any]:
+    """Cakupan layar Stok: PT yang dipilih (atau semua PT yang ditugaskan pada mode gabungan) dan gudang yang dilihat (T-41; None = semua gudang).
+    `terbatas` = orang gudang yang hanya bertugas di gudang-gudang itu: gudang lain disebut jumlahnya saja (W13)."""
+    from entity_scope import resolve_scope_ids
+    from services.lingkup_gudang import gudang_dilihat
+    return {"entity_ids": resolve_scope_ids(ctx, entity_id or None), "warehouse_ids": gudang_dilihat(ctx) if ctx.lintas_pt_gudang else None,
+            "terbatas": ctx.warehouse_ids is not None}
+
+
+def gudang_lain(b: BahanStok, pid: str, cakupan: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """W13 — roll di gudang selain yang dilihat, jumlahnya saja; None = pembacanya memang melihat semua gudang."""
+    pts, whs = batas(cakupan)
+    if whs is None:
+        return None
+    return _gabung(b.kartu(pid, pts, {w})["di_gudang"] for w in {s["warehouse_id"] for s in b.segs.get(pid, ())} | {r["warehouse_id"] for r, _ in b.isi.get(pid, ())}
+                   if w not in whs)
+
+
+def _gabung(daftar: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    out = _nol()
+    for x in daftar:
+        _tambah(out, x["qty"], x["rolls"], bool(x.get("kira")))
+    return out
+
+
+def gabung_kartu(daftar: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Jumlah `BahanStok.kartu` beberapa barang bersatuan sama yang tampil sebagai satu barang (dua versi warna di layar sales, V1)."""
+    return {"kartu": {k: _gabung(d["kartu"][k] for d in daftar) for k in KARTU},
+            "sisa": {k: {**_gabung(d["sisa"][k] for d in daftar if k in d["sisa"]), "label": next(d["sisa"][k]["label"] for d in daftar if k in d["sisa"])}
+                     for k in dict.fromkeys(x for d in daftar for x in d["sisa"])},
+            "di_gudang": _gabung(d["di_gudang"] for d in daftar)}
+
+
+def tanpa_sebab(sisa: Dict[str, Any]) -> Dict[str, Any]:
+    """Bagi yang tidak melihat mutu: roll yang belum bisa dipakai disebut jumlahnya, tanpa sebabnya."""
+    return {"lain": {**_gabung(sisa.values()), "label": "belum bisa dipesan"}} if sisa else {}
+
+
+def gabung_siap(daftar: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Jumlah `BahanStok.siap` beberapa barang yang tampil sebagai satu barang."""
+    if len(daftar) == 1:
+        return daftar[0]
+    out = {**_gabung(daftar), "hari": daftar[0]["hari"], **{k: _gabung(d[k] for d in daftar) for k in ("tersedia", "di_jalan", "akan_datang", "menunggu")}}
+    if any("tanpa_gudang" in d for d in daftar):
+        out["tanpa_gudang"] = {k: _gabung(d["tanpa_gudang"][k] for d in daftar if "tanpa_gudang" in d) for k in ("akan_datang", "menunggu")}
+    return out
+
+
+async def nilai_stok(cakupan: Dict[str, Any], product_ids: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """Harga pokok roll di layar Stok: {"di_gudang", "di_jalan" (termasuk yang dibawa ke Transit), "tanpa_harga": banyak roll yang harganya belum ada}.
+    Hanya untuk pemegang `costing.view`. Yang belum ada harganya (`harga_pokok_roll.tanpa_harga`) disebut jumlahnya, tidak dihitung nol diam-diam."""
+    from services import harga_pokok_roll, keadaan_roll as kr
+    pts, whs = batas(cakupan)
+    ids = None if product_ids is None else [p for p in product_ids if p]
+    dasar = {"owner_entity_id": {"$in": sorted(pts)}, "length_remaining": {"$gt": 0},
+             "warehouse_id": {"$in": sorted((await counted_warehouse_ids()) & whs if whs is not None else await counted_warehouse_ids())},
+             **({"product_id": {"$in": ids}} if ids is not None else {})}
+    out = {"di_gudang": 0.0, "di_jalan": 0.0, "tanpa_harga": 0}
+    harga = {"$cond": [{"$gt": [{"$ifNull": ["$unit_cost", 0]}, 0]}, "$unit_cost", {"$ifNull": ["$base_unit_cost", 0]}]}
+    async for g in db.inventory_rolls.aggregate([{"$match": {**dasar, "status": {"$in": list(kr.STATUS)}}}, {"$group": {
+            "_id": "$status", "n": {"$sum": {"$multiply": ["$length_remaining", harga]}}}}]):
+        out["di_jalan" if g["_id"] in kr._JALAN else "di_gudang"] += float(g["n"] or 0)
+    kosong = harga_pokok_roll.tanpa_harga(pts)
+    out["tanpa_harga"] = await db.inventory_rolls.count_documents({**kosong, **{k: v for k, v in dasar.items() if k in ("warehouse_id", "product_id")}})
+    return {**out, "di_gudang": round(out["di_gudang"], 2), "di_jalan": round(out["di_jalan"], 2)}
 
 
 async def detail(product_id: str, scope: Dict[str, Any], visible_entity_ids: Optional[List[str]] = None,
-                 city: str = "", customer_id: str = "") -> Dict[str, Any]:
-    """Rincian satu produk saat angka diklik: per site/gudang, per PT, per status, transit (ke gudang tujuan),
-    akan datang, ATP. PT di luar `visible_entity_ids` tetap tampil sebagai ANGKA (tanpa dokumen roll/HPP).
+                 city: str = "", customer_id: str = "", *, cakupan: Optional[Dict[str, Any]] = None, gabung: Iterable[str] = (),
+                 nilai: bool = False, tanpa_rak: bool = False, tanpa_mutu: bool = False) -> Dict[str, Any]:
+    """Jendela satu barang di layar Stok: tujuh kartu, asal angka Siap dijanjikan, yang akan datang, dan Tersedia per gudang, menurut `cakupan`
+    (`cakupan_stok`); `scope` = cakupan dua angka LOKAL dan GLOBAL di kartu katalog. `gabung` = barang lain yang tampil sebagai satu barang di
+    layar sales. `tanpa_rak` = pembacanya melihat kota, bukan gudang. PT di luar `visible_entity_ids` hanya disebut jumlahnya.
     `sales` (G5-B) = tiga angka untuk yang berjualan (`services/stok_sales.py`)."""
-    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}) or {}
     from services import hak_roll, pasokan_bebas, stok_sales
-    hak = await hak_roll.hitung([product_id])
-    segs = await segments([product_id], hak)
-    wm = await warehouse_map()
-    names = await entity_names()
-    incoming = await pasokan_bebas.baris([product_id], include_tentative=True, hak=hak)
-    _ = [r.pop(k, None) for r in incoming for k in ("dijanjikan", "kota_lain")]   # pesanan siapa: hanya untuk layar pesanan
-    tot_g = sum_segments(segs)
-    tot_l = sum_segments([s for s in segs if in_local(s, scope)])
-    visible = set(visible_entity_ids or [])
+    from services.stock_availability import low_stock_qty
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}) or {}
+    ids = list(dict.fromkeys([product_id, *gabung]))
+    hak = await hak_roll.hitung(ids)
+    segs = await segments(ids, hak)
+    b, wm, names = await bahan(ids, segs=segs, hak=hak), await warehouse_map(), await entity_names()
+    pasokan = await pasokan_bebas.baris(ids, include_tentative=True, hak=hak)
+    visible, cakupan = set(visible_entity_ids or []), cakupan or {**scope, "terbatas": False}
+    pts, whs = batas(cakupan)
 
-    # per site → gudang
-    by_site: Dict[str, Dict[str, Any]] = {}
-    for s in segs:
-        w = wm.get(s["warehouse_id"], {})
-        site = by_site.setdefault(s["site_id"], {"site_id": s["site_id"], "site_name": w.get("site_name") or "Tanpa site",
-                                                 "_segs": [], "warehouses": {}})
-        site["_segs"].append(s)
-        site["warehouses"].setdefault(s["warehouse_id"], []).append(s)
-    sites_out = []
-    for site in by_site.values():
-        t = sum_segments(site["_segs"])
-        whs_out = []
-        for wid, ss in site["warehouses"].items():
-            tw = sum_segments(ss)
-            w = wm.get(wid, {})
-            whs_out.append({"warehouse_id": wid, "code": w.get("code") or "", "name": w.get("name") or wid,
-                            "local": any(in_local(x, scope) for x in ss), **_brief(tw),
-                            "by_entity": [{"entity_id": x["owner_entity_id"],
-                                           "entity_name": names.get(x["owner_entity_id"], x["owner_entity_id"]),
-                                           **_brief(sum_segments([x]))} for x in ss]})
-        whs_out.sort(key=lambda r: -r["available_qty"])
-        sites_out.append({"site_id": site["site_id"], "site_name": site["site_name"],
-                          "local": site["site_id"] in (scope.get("site_ids") or []), **_brief(t),
-                          "warehouses": whs_out})
-    sites_out.sort(key=lambda r: (not r["local"], -r["available_qty"]))
-
+    satu = [s for s in segs if s["product_id"] == product_id]
     by_ent: Dict[str, List[Dict[str, Any]]] = {}
-    for s in segs:
+    for s in satu:
         by_ent.setdefault(s["owner_entity_id"], []).append(s)
     ents_out = [{"entity_id": eid, "entity_name": names.get(eid, eid), "own": eid in (scope.get("entity_ids") or []),
-                 "visible": (not visible) or eid in visible, **_brief(sum_segments(ss))} for eid, ss in by_ent.items()]
+                 "visible": (not visible) or eid in visible, "available_qty": t["available_qty"], "available_rolls": t["available_rolls"]}
+                for eid, ss in by_ent.items() for t in [sum_segments(ss)]]
     ents_out.sort(key=lambda r: (not r["own"], -r["available_qty"]))
+    asing = [r for r in ents_out if not r["visible"]]   # T-43 — PT yang tidak ditugaskan padanya: satu baris jumlah, tanpa nama PT-nya
+    if asing:
+        ents_out = [r for r in ents_out if r["visible"]] + [{"entity_id": "", "entity_name": "PT lain", "own": False, "visible": False,
+                                                             "available_qty": round(sum(r["available_qty"] for r in asing), 2), "available_rolls": sum(r["available_rolls"] for r in asing)}]
 
-    for r in incoming:
-        r.pop("untuk", None)   # G5-C — pesanan siapa yang menunggu hanya untuk layar Keep & Pending
-        w = wm.get(r.get("warehouse_id") or "", {})
-        r["warehouse_name"] = w.get("name") or ("" if not r.get("warehouse_id") else r["warehouse_id"])
-        r["warehouse_active"] = bool(w) and w.get("active") is not False
-        r["site_name"] = w.get("site_name") or ""
-        r["owner_entity_name"] = names.get(r.get("owner_entity_id") or "", r.get("owner_entity_id") or "")
-        r["local"] = incoming_in_scope(r, scope)
-        if visible and r.get("owner_entity_id") not in visible:   # B3a #7 — PT di luar izin: angka saja
-            for k in ("doc_id", "number", "source_order_id", "source_order_number"):
-                r[k] = ""
-    atp = await atp_pair(product_id, segs, incoming, scope)
-    from services.stock_availability import low_stock_qty
-    batas = await low_stock_qty()   # KF-T7 — batas "Stok rendah" dari pengaturan
+    def sebut(r: Dict[str, Any]) -> Dict[str, Any]:
+        w = wm.get(r.get("warehouse_id") or "") or {}
+        boleh = not visible or r.get("owner_entity_id") in visible   # B3a #7 — PT di luar izin: angka saja
+        return {**{k: r.get(k) for k in ("source", "label", "status", "eta", "eta_basis", "qty", "rolls", "kira", "tentative", "in_atp", "owner_entity_id")},
+                "number": r.get("number", "") if boleh and not tanpa_rak else "", "doc_id": r.get("doc_id", "") if boleh and not tanpa_rak else "",
+                "from_entity_name": r.get("from_entity_name", ""), "owner_entity_name": names.get(r.get("owner_entity_id") or "", ""),
+                "warehouse_name": "" if tanpa_rak else w.get("name") or "", "kota": w.get("kota") or ""}
+
+    tempat: Dict[str, Dict[str, Any]] = {}
+    for s in segs:
+        if s["owner_entity_id"] not in pts or (whs is not None and s["warehouse_id"] not in whs):
+            continue
+        w = wm.get(s["warehouse_id"]) or {}
+        kunci = (w.get("kota") or "") if tanpa_rak else s["warehouse_id"]
+        t = tempat.setdefault(kunci, {"kota": w.get("kota") or "", "tersedia": _nol(), "di_gudang": _nol(),
+                                      **({} if tanpa_rak else {"warehouse_id": s["warehouse_id"], "name": w.get("name") or s["warehouse_id"]})})
+        t["_whs"] = {*t.get("_whs", ()), s["warehouse_id"]}
+    for t in tempat.values():
+        isi = [b.kartu(p, pts, t["_whs"]) for p in ids]
+        t["tersedia"], t["di_gudang"] = _gabung(x["kartu"]["tersedia"] for x in isi), _gabung(x["di_gudang"] for x in isi)
+        t.pop("_whs")
+    from services.kota import nama_kota
+    batas_rendah = await low_stock_qty()   # KF-T7 — batas "Stok rendah" dari pengaturan
+    lain = [x for p in ids if (x := gudang_lain(b, p, cakupan))] if cakupan.get("terbatas") else []
+    isi = gabung_kartu([b.kartu(p, pts, whs) for p in ids])
     return {"product_id": product_id, "sku": prod.get("sku", ""), "product_name": prod.get("name", ""),
             "unit": prod.get("base_unit") or "", "scope": scope_public(scope),
-            "local": _pair(tot_l, batas), "global": _pair(tot_g, batas),
-            "local_status": status_rows(tot_l), "global_status": status_rows(tot_g),
-            "on_hand": {"local": {"qty": tot_l["on_hand_qty"], "rolls": tot_l["on_hand_rolls"]},
-                        "global": {"qty": tot_g["on_hand_qty"], "rolls": tot_g["on_hand_rolls"]}},
-            "by_site": sites_out, "by_entity": ents_out, "atp": atp,
-            "incoming": [r for r in incoming if not r.get("tahap")],   # G5-B — yang diperiksa mutunya sudah di "Ditahan / QC"
-            "sales": await stok_sales.tiga_angka(product_id, scope, segs, incoming, city=city, customer_id=customer_id),
+            "local": _pair(sum_segments(s for s in satu if in_local(s, scope)), batas_rendah), "global": _pair(sum_segments(satu), batas_rendah),
+            "by_entity": ents_out, "dipesan_semua": _gabung(k[x] for p in ids for k in [b.kartu(p)["kartu"]] for x in ("dipesan", "keep", "ke_transit")),
+            **isi, "sisa": tanpa_sebab(isi["sisa"]) if tanpa_mutu else isi["sisa"], "siap": gabung_siap([b.siap(p, pts, whs) for p in ids]),
+            "gudang": sorted(({**t, "nama_kota": nama_kota(t["kota"])} for t in tempat.values() if t["di_gudang"]["rolls"]),
+                             key=lambda t: (-t["tersedia"]["rolls"], t.get("name") or t["kota"])),
+            **({"gudang_lain": _gabung(lain)} if cakupan.get("terbatas") else {}),
+            **({"nilai": await nilai_stok(cakupan, ids)} if nilai else {}),
+            "akan_datang": [sebut(r) for p in ids for r in b.akan_datang(p, pts, whs)],
+            "sales": await stok_sales.tiga_angka(product_id, scope, satu, [r for r in pasokan if r["product_id"] == product_id], city=city, customer_id=customer_id),
             "definitions": DEFINITIONS}
-
-
-def _brief(t: Dict[str, Any]) -> Dict[str, Any]:
-    rc = t.get("roll_counts") or {}
-    grp = {g["key"]: g for g in STATUS_GROUPS}
-
-    def q(key):
-        return round(sum(float(t.get(b) or 0) for b in grp[key]["buckets"]), 2)
-
-    def n(key):
-        return sum(int(rc.get(b) or 0) for b in grp[key]["buckets"])
-    return {"available_qty": t["available_qty"], "available_rolls": t["available_rolls"],
-            "makloon_reserved_qty": t["makloon_reserved_qty"], "pilih_roll_qty": t["pilih_roll_qty"], "reserved_qty": q("reserved"),
-            "committed_qty": q("committed"), "hold_qty": q("hold"), "hold_rolls": n("hold"), "wip_qty": q("wip"),
-            "subcon_qty": q("subcon"), "in_transit_qty": q("in_transit"), "on_hand_qty": t["on_hand_qty"],
-            "on_hand_rolls": t["on_hand_rolls"]}
 
 
 # ── Pembungkus untuk endpoint lama ──────────────────────────────────────────
 
-async def tidak_dibagikan(product_ids: Iterable[str], bs: bool = False, umum: bool = False, semua_mutu: bool = False) -> List[Dict[str, Any]]:
-    """P2-B — kain yang terhitung Tersedia tetapi tidak dibagikan ke pesanan (saringan yang sama dengan `roll_service.roll_mentah`): roll
-    yang tertulis di draf perbaikan; `bs` = juga roll BS di barang berkode BS, yang tidak masuk pesanan reguler (BSK R8, `bs_penjualan.saring_alokasi`).
-    Roll yang mutunya di bawah kode barangnya tidak ada di sini: sudah di luar Tersedia sejak `segments` (PP-17, `stok_pilih_roll`).
-    `umum` (T-43) = semua yang tidak akan dibagikan ke pesanan baru dari toko mana pun: BS, karung, di gudang retur, disisihkan untuk
-    pesanan atau toko tertentu, dan yang ditahan. Hasilnya sama dengan `alokasi_pesanan.stok_layak` (angka sales di `stok_sales`), tetapi untuk
-    semua barang sekaligus.
-    → satu baris per roll: product_id, owner_entity_id, warehouse_id, qty (satuan dasar, panjang bebas), draf (nomornya atau "").
-    Setiap layar yang menjawab "cukup atau tidak" untuk pesanan menguranginya, supaya jawabannya sama dengan saat disimpan."""
-    from services.bs_nilai import GRADE_BS
-    from services import stok_pilih_roll as spr
-    from services.repair_order_service import draf_barang
-    ids = sorted({p for p in product_ids or [] if p})
-    draf = await draf_barang(ids) if ids else {}
-    if not ids or not (draf or bs or umum):
-        return []
-    pilih = [{"id": {"$in": list(draf)}}, *([{"grade": GRADE_BS}] if bs or umum else [])]
-    if umum:
-        from services.bs_penjualan import BENTUK_KARUNG
-        from services.roll_state import ADA_TAHANAN
-        retur = await db.warehouses.distinct("id", {"roles": "return"})
-        pilih += [{"bentuk": BENTUK_KARUNG}, {"warehouse_id": {"$in": retur}}, *ADA_TAHANAN,
-                  {"earmarked_for.type": {"$in": ["order", "customer"]}, "earmarked_for.id": {"$nin": [None, ""]}}]
-    rolls = await db.inventory_rolls.find({"product_id": {"$in": ids}, "status": "available", "$or": pilih}, spr._KOLOM).to_list(None)
-    if not rolls:
-        return []
-    dihitung = await counted_warehouse_ids()
-    produk = {p["id"]: p async for p in db.products.find({"id": {"$in": ids}}, spr._SATUAN)}
-    out = []
-    for r in rolls:
-        if not semua_mutu and spr.terpisah((produk.get(r["product_id"]) or {}).get("grade"), r.get("grade")):
-            continue
-        bebas = await spr.panjang_bebas(r, produk, dihitung)
-        if bebas > EPS:
-            out.append({"product_id": r["product_id"], "owner_entity_id": r.get("owner_entity_id") or DEFAULT_ENTITY_ID,
-                        "warehouse_id": r["warehouse_id"], "qty": bebas, "draf": draf.get(r["id"], "")})
-    return out
-
-
 async def available_by_owner(product_ids: Optional[Iterable[str]] = None, warehouse_ids: Optional[Iterable[str]] = None,
-                             untuk_pesanan: bool = False, umum: bool = False, semua_mutu: bool = False) -> Dict[tuple, Dict[str, float]]:
-    """{(product_id, owner_entity_id): {"qty", "rolls"}} Tersedia (definisi tunggal), opsional disaring gudang.
-    `untuk_pesanan` = yang benar-benar bisa dibagikan ke pesanan (tanpa roll di draf perbaikan, `tidak_dibagikan`). `umum` = yang bisa dipesan
-    toko mana pun: angka yang sama dengan `stok_sales`. `semua_mutu` = juga yang mutunya di bawah kode barangnya: bahan produksi dan makloon."""
+                             untuk_pesanan: bool = False, semua_mutu: bool = False) -> Dict[tuple, Dict[str, float]]:
+    """{(product_id, owner_entity_id): {"qty", "rolls"}} Tersedia (definisi tunggal: yang bisa dipesan toko mana pun), opsional disaring gudang.
+    `semua_mutu` = juga yang mutunya di bawah kode barangnya, Barang BS, dan yang di gudang retur: bahan produksi dan makloon, dan baris Barang BS.
+    `untuk_pesanan` bersama `semua_mutu` = tanpa roll yang tertulis di draf perbaikan."""
     segs = await segments(product_ids)
     whs = set(warehouse_ids) if warehouse_ids is not None else None
     out: Dict[tuple, Dict[str, float]] = {}
     for s in segs:
         if whs is not None and s["warehouse_id"] not in whs:
             continue
-        k = (s["product_id"], s["owner_entity_id"])
-        o = out.setdefault(k, {"qty": 0.0, "rolls": 0})
-        o["qty"] = round(o["qty"] + max(s["available_qty"], 0.0) + (s["pilih_roll_qty"] if semua_mutu else 0.0), 4)
-        o["rolls"] += s["available_rolls"] + (sum(int(k) for _, k in s["pilih_roll"].values()) if semua_mutu else 0)
-    for r in await tidak_dibagikan({p for p, _ in out}, umum=umum, semua_mutu=semua_mutu) if untuk_pesanan or umum else []:
-        o = out.get((r["product_id"], r["owner_entity_id"]))
-        if o and (whs is None or r["warehouse_id"] in whs):
-            o["qty"], o["rolls"] = round(max(o["qty"] - r["qty"], 0.0), 4), max(o["rolls"] - 1, 0)
+        o = out.setdefault((s["product_id"], s["owner_entity_id"]), {"qty": 0.0, "rolls": 0})
+        juga = [*s["pilih_roll"].values(), *(v for k, v in s["lain"].items() if k != "ditahan" and not (untuk_pesanan and k == "draf"))] if semua_mutu else []
+        o["qty"] = round(o["qty"] + max(s["available_qty"], 0.0) + sum(q for q, _ in juga), 4)
+        o["rolls"] += s["available_rolls"] + sum(int(n) for _, n in juga)
     return out
 
 
@@ -840,6 +961,6 @@ def adjust_balance_row(b: Dict[str, Any], idx: Dict[tuple, Dict[str, Any]]) -> D
     b["pilih_roll"] = untuk_layar(s["pilih_roll"])
     if s["pilih_roll_qty"] > 0:
         b["roll_count"] = int(s["available_rolls"])
-        if b.get("atp_qty") is not None:
-            b["atp_qty"] = round(float(b["atp_qty"]) - s["pilih_roll_qty"], 2)
+    if s["disisihkan_qty"] > 0 or s["lain_qty"] > 0:   # STOK-1 — disebut terpisah dari Tersedia
+        b["roll_count"], b["disisihkan_qty"], b["lain_qty"] = int(s["available_rolls"]), round(s["disisihkan_qty"], 2), round(s["lain_qty"], 2)
     return b
