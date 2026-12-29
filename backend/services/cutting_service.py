@@ -96,14 +96,15 @@ async def desk(scope: Dict[str, Any], entity_id: Optional[str] = None, limit: in
     buckets: Dict[str, List[Dict[str, Any]]] = {k: [] for k, _ in QUEUES}
     for t in tasks:
         o = orders.get(t["order_id"]) or {}
-        line = next((i for i in o.get("items", []) if i.get("product_id") == t.get("product_id") and i.get("is_sample")), {})
+        _n, line = smp.baris_tugas(o, t)
+        potong = smp.rincian_potong(o, t)
         q = _queue_of(t, line)
         if not q:
             continue
         buckets[q].append({
             "task_id": t["id"], "order_id": t["order_id"], "order_number": t.get("order_number", ""),
             "customer_name": t.get("customer_name", ""), "product_name": t.get("product_name", ""), "sku": t.get("sku", ""),
-            "sample_kind": line.get("sample_kind") or ("catalogue" if o.get("catalogue") else "standard"),
+            "sample_kind": potong["jenis"], "sample_potong": potong,
             "quantity": t.get("quantity"), "unit": t.get("unit"), "status": t.get("status"),
             "warehouse_id": t.get("warehouse_id"), "warehouse_name": whs.get(t.get("warehouse_id"), ""),
             "child_roll_no": t.get("child_roll_no", ""), "parent_roll_no": t.get("parent_roll_no", ""),
@@ -276,11 +277,11 @@ async def change_catalogue_soft(order: Dict[str, Any], soft_product_id: str, act
     """LN-060-T02 — ganti warna soft: hanya komponen +2 yd berpindah; komponen dasar 1 yd TIDAK disentuh."""
     cat = order.get("catalogue")
     if not cat:
-        raise HTTPException(status_code=400, detail="Pesanan ini bukan catalogue.")
+        raise HTTPException(status_code=400, detail="Pesanan ini bukan katalog.")
     if order.get("status") not in ("waiting_approval", "approved"):
         raise HTTPException(status_code=409, detail="Warna soft hanya bisa diganti sebelum diteruskan ke gudang.")
     if soft_product_id not in {c["product_id"] for c in cat["base"]}:
-        raise HTTPException(status_code=400, detail="Warna soft harus salah satu warna dasar catalogue.")
+        raise HTTPException(status_code=400, detail="Warna soft harus salah satu warna dasar katalog.")
     fresh = await smp.build_catalogue(cat["template_id"], order.get("entity_id", ""), soft_product_id)
     # KF-T7 — komponen dasar TIDAK disentuh: jumlahnya dibaca dari komponen yang tersimpan; soft dari katalog baru.
     new_cat = {**cat, "soft": fresh["soft"],

@@ -4,6 +4,7 @@ import { XCircle, Clock3, PackageX, ShieldAlert, Send, FileText, AlertTriangle, 
 import { can, roleLabel } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import { taxBreakdownRows, taxRuleRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
+import { namaJenisSample } from "../../utils/sampleOrder";
 import { masaPesanBerjalan, menungguPutusan } from "../../utils/soStatus";
 import { hasPartialBackorder, isBackorderSo, isClosedSo, kalimatKekurangan, lotModeLabel, lotSelectionLabel, allocationExplain, namaKekurangan } from "./soStatusView";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
@@ -271,6 +272,7 @@ export function OrderDetailPanel({
               )}
               {item.is_sample && (
                 <p data-testid={`order-item-sample-status-${item.product_id}`} className="mt-0.5 text-fs-12 text-kn-warning-text">
+                  <b>{namaJenisSample(item.sample_kind)}</b>{" · "}
                   {item.sample_cut_status === "cut"
                     ? <>Dipotong dari <b>{item.cut_roll_no}</b> → <b>{item.child_roll_no}</b>{item.off_suggestion_reason ? ` · bukan saran: ${item.off_suggestion_reason}` : ""}</>
                     : <>Menunggu potong gudang · saran FIFO {item.suggested_roll_no || "—"} · harga {item.sample_price_source === "manual_sampel" ? "manual" : item.sample_price_source === "master_sampel" ? "master sample" : "daftar"}</>}

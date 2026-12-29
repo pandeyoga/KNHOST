@@ -42,7 +42,7 @@ export default function SampleCutPanel({ task, onCut }) {
   }
   return (
     <div data-testid={`sample-cut-panel-${task.id}`} className="grid gap-3 border-t border-kn-divider pt-3 text-fs-14">
-      <p>Potong <b>{formatQty(task.quantity)} {task.unit}</b> {task.product_name || ""} untuk {task.customer_name}. Roll saran: <b data-testid={`sample-cut-suggested-${task.id}`}>{task.suggested_roll_no || "tidak ada"}</b>.</p>
+      <p>Potong <b data-testid={`sample-cut-jenis-${task.id}`}>{task.sample_potong?.teks || `${formatQty(task.quantity)} ${task.unit}`}</b> {task.product_name || ""} untuk {task.customer_name}. Roll saran: <b data-testid={`sample-cut-suggested-${task.id}`}>{task.suggested_roll_no || "tidak ada"}</b>.</p>
       <div className="flex flex-wrap items-end gap-3">
         <Label teks={`Panjang sebenarnya (${task.unit})`}>
           <DecimalInput data-testid={`sample-cut-length-${task.id}`} min="0" value={length} onChange={(v) => setLength(v)} className="field !w-40" />

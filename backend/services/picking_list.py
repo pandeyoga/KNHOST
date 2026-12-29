@@ -186,7 +186,7 @@ def _jalur(jalur: Dict[str, Dict[str, Any]], wid: str) -> Dict[str, Any]:
 
 async def rinci(warehouse_id: str, order_id: str, rencana_id: str) -> Dict[str, Any]:
     """Isi satu picking list. Pagarnya (PT dan gudang pembaca) sudah diperiksa alamatnya."""
-    from services import qc_pesanan, roll_ditolak_pesanan, trip_service
+    from services import qc_pesanan, roll_ditolak_pesanan, sample_sale_service, trip_service
     from services.handheld_tasks import epc_map
     from services.loading_check_service import roll_siap
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
@@ -201,6 +201,7 @@ async def rinci(warehouse_id: str, order_id: str, rencana_id: str) -> Dict[str, 
         raise HTTPException(status_code=404, detail="Tidak ada barang kiriman ini di gudang ini.")
     kepala, = await _rapikan(await _kelompok(tugas, bawa), jalur)
     kepala.pop("_pengantar")
+    await sample_sale_service.tandai_potong(tugas)
     hidup = [t for t in tugas if t.get("status") not in sg.SELESAI_KELUAR]
     d = await trip_service.picking_list([order_id], [], [warehouse_id], [{"order_id": order_id, "rencana_id": r["id"]}]) if hidup else {"warehouses": []}
     isi = next((w for w in d["warehouses"] if w["warehouse_id"] == warehouse_id), {"rolls": [], "tanpa_roll": []})
@@ -215,7 +216,7 @@ async def rinci(warehouse_id: str, order_id: str, rencana_id: str) -> Dict[str, 
     terbawa = [("tiba" if k == "tiba" else "dibawa", x) for k, x in terbawa if k != "kembali"]
     sudah = {x["roll_id"] for _k, x in terbawa}
     rolls = [{"roll_id": x["roll_id"], "roll_no": x["roll_no"], "task_id": milik.get(x["roll_id"]) or per_barang.get(x["product_id"], ""), "product_id": x["product_id"], "product_name": x["product_name"],
-              "lot": x["lot"] or "", "bin": x["bin"], "panjang": x["length"], "satuan": x["unit"] or "", "diambil": x["picked"], "bertag": x["tagged"], "potong": x["potong"], "ditolak": x["ditolak"],
+              "lot": x["lot"] or "", "bin": x["bin"], "panjang": x["length"], "satuan": x["unit"] or "", "diambil": x["picked"], "bertag": x["tagged"], "potong": x["potong"], "contoh": x["contoh"], "ditolak": x["ditolak"],
               "qc": per_qc.get(x["roll_id"]) or None, "keadaan": "diambil" if x["picked"] else "belum_diambil"} for x in isi["rolls"] if x["roll_id"] not in sudah]
     rolls += [{"roll_id": x["roll_id"], "roll_no": x.get("roll_no") or "", "task_id": milik.get(x["roll_id"], ""), "product_id": x["product_id"], "product_name": x["product_name"], "lot": x.get("lot") or "", "bin": "",
                "panjang": x.get("length"), "satuan": x["unit"], "diambil": True, "bertag": True, "potong": False, "ditolak": None, "qc": None, "keadaan": k} for k, x in terbawa]
@@ -229,7 +230,7 @@ async def rinci(warehouse_id: str, order_id: str, rencana_id: str) -> Dict[str, 
     return {**kepala, **_jalur(jalur, warehouse_id),
             "barang": [{"task_id": t["id"], "product_id": t["product_id"], "product_name": t.get("product_name", ""), "sku": t.get("sku", ""), "unit": t.get("unit", ""), "qty": t.get("quantity"), "diambil": t.get("picked_qty"),
                         "picked_qty": t.get("picked_qty"), "shipped_qty": t.get("shipped_qty"), "dibawa": round(sum(float(x.get("length") or 0) for _k, x in terbawa if x["product_id"] == t["product_id"]), 2),
-                        "versi_warna": t.get("versi_warna"), "status": t.get("status"), "terhenti": t.get("status") == "escalated", "escalation": t.get("escalation"), "contoh": t.get("task_subtype") == "sample_cut"} for t in tugas],
+                        "versi_warna": t.get("versi_warna"), "status": t.get("status"), "terhenti": t.get("status") == "escalated", "escalation": t.get("escalation"), "contoh": t.get("task_subtype") == "sample_cut", "sample_potong": t.get("sample_potong")} for t in tugas],
             "rolls": rolls, "tanpa_roll": isi["tanpa_roll"], "qc": qc,
             "bawaan": [{"id": b["id"], "kode": b["code"], "status": bawa_transit.keadaan(b), "status_label": bawa_transit.LABEL[bawa_transit.keadaan(b)], "roll": len(bawa_transit.isi_roll(b)), "pada": b["created_at"],
                         "oleh": b.get("requested_by", "")} for b in bawa],

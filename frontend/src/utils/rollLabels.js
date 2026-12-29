@@ -22,13 +22,16 @@ const LABEL_CSS = `@page{size:58mm 40mm;margin:2mm}body{font-family:Arial,sans-s
 .qr{width:22mm;height:22mm;flex:none}.txt{flex:1;min-width:0}.no{font-size:17px;font-weight:800;letter-spacing:.3px;word-break:break-all}.row{font-size:10px;margin-top:2px}.b{font-weight:700}.small{font-size:8.5px;color:#444;margin-top:3px}.bc{display:block;width:100%;height:8mm;margin-top:2px}`;
 
 /** Label kecil 58mm untuk potongan sample: QR nomor roll anak, pelanggan, panjang, produk, SO. */
+/** Contoh jenis apa dan ukurannya ("Hanger, 1 potong 0,5 yard"), sama dengan di layar potongnya. */
+const jenisUkuran = (r) => r.sample_potong?.teks || `${r.length} ${r.unit}`;
+
 export async function printSampleLabel(r) {
   const qr = await qrFor(r.child_roll_no);
   openPrint(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Label ${esc(r.child_roll_no)}</title><style>${LABEL_CSS}</style></head>
 <body><section>${qr ? `<img class="qr" src="${qr}" alt="QR ${esc(r.child_roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.child_roll_no)}</div>
 <div class="row b">${esc(r.customer_name)}</div>
 <div class="row">${esc(r.product_name)} · ${esc(r.sku)}</div>
-<div class="row"><span class="b">${esc(r.length)} ${esc(r.unit)}</span> · dari ${esc(r.cut_roll_no)}</div>
+<div class="row"><span class="b">${esc(jenisUkuran(r))}</span> · dari ${esc(r.cut_roll_no)}</div>
 <div class="small">${esc(r.number)} · ${esc(r.sales_order_number || "")} · ${printedToday()}</div></div></section>
 <script>window.onload=function(){window.print();}</script></body></html>`);
 }
@@ -56,7 +59,7 @@ export async function printSampleLabels(list) {
   const body = rows.map((r, i) => `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(r.child_roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.child_roll_no)}</div>
 <div class="row b">${esc(r.customer_name)}</div>
 <div class="row">${esc(r.product_name)} · ${esc(r.sku)}</div>
-<div class="row"><span class="b">${esc(r.length)} ${esc(r.unit)}</span> · dari ${esc(r.cut_roll_no)}</div>
+<div class="row"><span class="b">${esc(jenisUkuran(r))}</span> · dari ${esc(r.cut_roll_no)}</div>
 <div class="small">${esc(r.sales_order_number || "")} · ${printedToday()}</div></div></section>`).join("");
   openPrint(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Label potongan (${rows.length})</title><style>${LABEL_CSS}</style></head>
 <body>${body}<script>window.onload=function(){window.print();}</script></body></html>`);

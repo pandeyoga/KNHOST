@@ -14,6 +14,7 @@ import { parseDecimal } from "../../../utils/decimalInput";
 import { formatQty } from "../../../utils/formatters";
 import { offlinePost } from "../../../utils/offlineQueue";
 import { printCutChildLabels, printSampleLabel } from "../../../utils/rollLabels";
+import { rapatPotong } from "../../../utils/sampleOrder";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { useAntrean } from "../antrean/DaftarAntrean";
 import KotakPindai from "../pindai/KotakPindai";
@@ -47,7 +48,7 @@ export function PotongSample({ task, onTutup, onBerubah }) {
   const siap = (roll || task.suggested_roll_id) && parseDecimal(panjang) > 0 && (!butuhAlasan || alasan.trim().length >= 5) && !antre;
   if (hasil) {
     return <Hasil judul="Sample dipotong" rollId={hasil.child_roll_id} cetak={() => printSampleLabel(hasil)} onTutup={onTutup}
-      teks={`${hasil.child_roll_no}: ${formatQty(hasil.length)} ${hasil.unit} dari ${hasil.cut_roll_no}`} />;
+      teks={`${hasil.child_roll_no}: ${hasil.sample_potong?.teks || `${formatQty(hasil.length)} ${hasil.unit}`} dari ${hasil.cut_roll_no}`} />;
   }
   const potong = async () => {
     setSibuk(true); setGalat("");
@@ -64,7 +65,7 @@ export function PotongSample({ task, onTutup, onBerubah }) {
         hasil={roll ? { jenis: lain && task.suggested_roll_id ? "ganda" : "cocok", teks: `Memotong ${roll}`, rinci: lain && task.suggested_roll_no ? `Bukan roll yang disarankan (${task.suggested_roll_no}); tulis alasannya.` : "" } : null} />
       <div className="m-card space-y-3 p-3">
         <p className="kn-hp-title">{task.product_name || task.sku}</p>
-        <Rinci isi={[["Pesanan", task.order_number], ["Pelanggan", task.customer_name], ["Diminta", `${formatQty(task.quantity)} ${task.unit || ""}`], ["Roll disarankan", task.suggested_roll_no || "Belum ada, pindai rollnya"], ["Gudang", task.warehouse_name]]} />
+        <Rinci isi={[["Pesanan", task.order_number], ["Pelanggan", task.customer_name], ["Jenis dan ukuran", rapatPotong(task.sample_potong?.teks) || `${formatQty(task.quantity)} ${task.unit || ""}`], ["Roll disarankan", task.suggested_roll_no || "Belum ada, pindai rollnya"], ["Gudang", task.warehouse_name]]} />
         <label className="block"><span className="field-label">Panjang yang dipotong</span><DecimalInput className="kn-input-touch" value={panjang} onChange={setPanjang} suffix={task.unit || ""} data-testid={`mw-sample-length-${task.id}`} /></label>
         {butuhAlasan && <label className="block"><span className="field-label">Kenapa memakai roll lain?</span><input className="kn-input-touch" value={alasan} onChange={(e) => setAlasan(e.target.value)} data-testid={`mw-sample-reason-${task.id}`} /></label>}
       </div>

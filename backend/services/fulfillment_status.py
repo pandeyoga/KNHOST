@@ -283,7 +283,7 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
     if contoh:
         from services import sample_sale_service as _smp
         created.extend(await _smp.create_sample_cut_tasks(
-            {**order, "items": contoh}, actor_name, init_status, stages, warehouses, method, pickup_date if hold else ""))
+            {**order, "items": contoh}, actor_name, init_status, stages, warehouses, method, pickup_date if hold else "", semua=order.get("items")))
     await _tugas_beres(order)
     return created
 
