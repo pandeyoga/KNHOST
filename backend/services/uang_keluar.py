@@ -88,9 +88,31 @@ async def _ada(butir: Dict[str, Any], kolom: str) -> bool:
 
 async def _keadaan(butir: Dict[str, Any]) -> str:
     """`sah` (uang atau putusannya tercatat), `mati` (dibatalkan, atau prosesnya mati), atau `proses` (belum tercatat dan masih baru)."""
-    if await _ada(butir, "rujukan"):
+    if butir.get("tetap") or await _ada(butir, "rujukan") or await _batal_sendiri(butir):
         return "sah"
     return "proses" if _baru(butir) and not await _ada(butir, "batal") else "mati"
+
+
+async def _batal_sendiri(butir: Dict[str, Any]) -> bool:
+    """PP-41 — kasnya dibatalkan orang yang mencatatnya sendiri: tetap memakai jatah hari itu. Kalau tidak, catat, batalkan, lalu catat lagi
+    melewati batasnya tanpa pernah dilihat orang kedua. Yang dibatalkan rekan tidak dihitung."""
+    for coll, saring in json.loads(butir.get("batal") or "[]"):
+        if coll == "cash_transactions" and butir.get("oleh") and await db[coll].find_one({**saring, "voided_by": butir["oleh"]}, {"_id": 1}):
+            return True
+    return False
+
+
+async def sesudah_batal(kunci: str, pelaku: Dict[str, Any], tanda: str) -> None:
+    """PP-41 — pembayaran `kunci` dibatalkan dari dokumennya hari ini. Oleh pencatatnya sendiri: jatahnya tetap terpakai, di bawah kunci lain
+    supaya bayar ulangnya menambah. Oleh rekan: jatahnya kosong lagi. Aman diulang."""
+    from services.book_date import tanggal_buku
+    k, tetap = kunci_butir(kunci), kunci_butir(f"{kunci}|{tanda}")
+    async for d in db[COLL].find({"tanggal": tanggal_buku(), f"butir.{k}": {"$exists": True}}, {"_id": 0, "id": 1, f"butir.{k}": 1}):
+        b = d["butir"][k]
+        ubah: Dict[str, Any] = {"$unset": {f"butir.{k}": ""}}
+        if b.get("oleh_id") and b["oleh_id"] == (pelaku or {}).get("id"):
+            ubah["$set"] = {f"butir.{tetap}": {**b, "tetap": True}}
+        await db[COLL].update_one({"id": d["id"], f"butir.{k}.at": b.get("at")}, ubah)
 
 
 async def _jumlahkan(aksi: str, entity_id: str, pihak: str, kunci: str, nominal: float, aktor: Dict[str, Any],
@@ -152,14 +174,14 @@ async def dinilai(aksi: str, *, entity_id: str, nominal: float, aktor: Dict[str,
 
 async def periksa(aksi: str, dok: Dict[str, Any], aktor: Dict[str, Any], *, entity_id: str, nominal: float, pengaju: Iterable[Any],
                   pihak: str = "", kunci: str = "", nominal_kini: Optional[float] = None, rujukan: Iterable[Tuple[str, Dict[str, Any]]] = (),
-                  sebab: str = "", izin: Iterable[Tuple[str, str]] = (), batal: Iterable[Tuple[str, Dict[str, Any]]] = ()) -> Dict[str, Any]:
+                  sebab: str = "", izin: Iterable[Tuple[str, str]] = (), batal: Iterable[Tuple[str, Dict[str, Any]]] = (), tindakan: str = "approve") -> Dict[str, Any]:
     """403 bila uang keluar ini butuh orang kedua dan pelakunya orang yang sama dengan `pengaju`. Dipanggil sesudah semua pemeriksaan lain
     lolos dan sebelum tulisan pertama. `sebab` = kenapa pelakunya dihitung orang yang sama; `izin` = izin pintu ini."""
     from services import dual_control as dc
     n = await dinilai(aksi, entity_id=entity_id, nominal=nominal, aktor=aktor, pihak=pihak, kunci=kunci, nominal_kini=nominal_kini, rujukan=rujukan, batal=batal)
     try:
         hasil = await dc.tolak_bila_pelaku_sama(aksi, dok, aktor, entity_id, nominal=n["nominal"], pengaju=[x for x in pengaju if x],
-                                                dua_orang=n["dua_orang"], sebab=sebab, izin=tuple(izin) or None)
+                                                dua_orang=n["dua_orang"], sebab=sebab, izin=tuple(izin) or None, tindakan=tindakan)
     except HTTPException as exc:
         if exc.status_code != 403:
             raise

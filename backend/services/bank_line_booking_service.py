@@ -1959,6 +1959,16 @@ async def _dokumen_hidup(jenis: str, doc_id: str) -> bool:
     return False
 
 
+async def wajib_alasan(alasan: str, entity_id: str) -> str:
+    """Alasan pembatalan yang sudah dirapikan; terlalu pendek → galat berkalimat (`payment.alasan_min_huruf`)."""
+    from input_rules import count_letters
+    from services.nilai_pengaturan import nilai
+    teks, n = (alasan or "").strip(), int(await nilai("payment.alasan_min_huruf", entity_id or ""))
+    if count_letters(teks) < n:
+        raise ValueError(f"Alasan pembatalan wajib diisi (minimal {n} huruf).")
+    return teks
+
+
 async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_ids: Optional[List[str]] = None,
                       active_entity: str = "") -> Dict[str, Any]:
     """Batalkan pencatatan dari mutasi. Jenis langsung = Lepas (kas void + jurnal balik). Jenis dokumen: PERIKSA (izin
@@ -1976,15 +1986,12 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
     nama = _nama(actor)
     if ln.get("status") == "matched" and ln.get("match_type") == "charge":
         await tolak_tanpa_izin("biaya_bank", actor)   # izin jenis langsung = `bank_line.post`
-        return await brs.unmatch(line_id, nama, entity_ids)
+        await wajib_alasan(alasan, ent)
+        return await brs.unmatch(line_id, nama, entity_ids, alasan)
     tertinggal = await kas_tertinggal(line_id) if ln.get("status") == "unmatched" else None
     if tertinggal:   # perbaikan putaran 1 (I-1) — kas catat-langsung yang jurnalnya gagal / belum tertaut
         await tolak_tanpa_izin("biaya_bank", actor)
-        teks = (alasan or "").strip()
-        n = int(await nilai("payment.alasan_min_huruf", ent))
-        if count_letters(teks) < n:
-            raise ValueError(f"Alasan pembatalan wajib diisi (minimal {n} huruf).")
-        return await _batal_kas_tertinggal(ln, tertinggal, teks, actor, ent)
+        return await _batal_kas_tertinggal(ln, tertinggal, await wajib_alasan(alasan, ent), actor, ent)
     dm = ln.get("dari_mutasi") or {}
     if not dm.get("doc_id") or dm.get("jenis") not in IZIN_BATAL or (
             ln.get("status") == "matched" and ln.get("match_type") != "dokumen"):

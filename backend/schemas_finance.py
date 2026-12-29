@@ -103,6 +103,13 @@ class CashCountReject(BaseModel):
     alasan: str = ""
 
 
+class CashCountRepay(BaseModel):
+    """PP-41 — karyawan membayar kekurangan kas dari opname: nominal, rekening penerima, tanggal (kosong = hari ini)."""
+    amount: float = Field(0, ge=0)
+    account_id: str = ""
+    txn_date: str = ""
+
+
 class CashCountCancel(BaseModel):
     """Kas & Bank 3 (tinjauan akhir Important 2) — batalkan opname `disetujui` (alasan wajib ≥ 5 huruf, diperiksa
     layanan): kas penyesuaiannya dibalik; rekening dihitung ulang."""

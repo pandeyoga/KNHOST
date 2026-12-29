@@ -14,6 +14,7 @@
  * nota beberapa pelanggan dikelompokkan per pelanggan (judul kelompok: nama, jumlah nota, Σ nominal). Bentuk nota tetap
  * PK-08: satu nota per baris tagihan per bulan.
  */
+import BatalkanUang from "../../../components/BatalkanUang";   // PP-41
 import MoneyInput from "../../../components/MoneyInput";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, BadgeDollarSign, Ban, Loader2, PencilLine, Receipt, Send } from "lucide-react";
@@ -201,6 +202,12 @@ export default function PenaltyPanel({ rows = [], currentUser, entityId = "", on
                     )}
                   </div>
                 </div>
+                {(p.payments || []).filter((b) => !b.voided && ["applied", "done"].includes(b.status)).map((b) => (   /* PP-41 — tiap pembayaran bisa dibatalkan */
+                  <div key={b.id} className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-kn-divider pt-1.5 text-fs-13" data-testid={`penalty-payment-${b.id}`}>
+                    <span>Dibayar <b className="tabular-nums">{money(b.amount)}</b>{b.at ? ` · ${String(b.at).slice(0, 10)}` : ""}{b.by ? ` · ${b.by}` : ""}</span>
+                    <BatalkanUang jenis="bayar_denda" docId={p.id} butir={b.id} label="Batalkan pembayaran" onDone={() => onChanged?.()} />
+                  </div>
+                ))}
               </div>
             );
           })}

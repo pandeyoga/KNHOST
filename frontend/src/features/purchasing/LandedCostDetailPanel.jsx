@@ -10,6 +10,7 @@ import { usePaymentMethods } from "../../config/paymentMethods";   // PM-T1 — 
 import { askConfirm, askReason } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../utils/formatters";
+import BatalkanUang from "../../components/BatalkanUang";   // PP-41
 import Button from "../../components/Button";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../components/CashAccountField";   // PK-20
 import { Timeline } from "../../components/DetailParts";
@@ -54,6 +55,13 @@ const KOLOM_BIAYA = [
   { key: "category", header: "Jenis biaya", mobile: "title", render: (c) => KATEGORI_BIAYA[c.category] || c.category },
   { key: "description", header: "Keterangan", mobile: "subtitle", lebar: 360 },
   { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (c) => formatCurrency(c.amount) },
+];
+const KOLOM_BAYAR = [
+  { key: "paid_at", header: "Tanggal", mobile: "title", render: (p) => formatDate(p.paid_at) },
+  { key: "cash_txn_number", header: "Kas", mobile: "subtitle", render: (p) => p.cash_txn_number || "–" },
+  { key: "paid_by", header: "Dicatat", render: (p) => p.paid_by || "–" },
+  { key: "keadaan", header: "Keadaan", mobile: "badge", render: (p) => (p.voided ? <StatusBadge status="cancelled" label="Dibatalkan" /> : <StatusBadge status="paid" label="Dibayar" />) },
+  { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (p) => formatCurrency(p.amount) },
 ];
 function Perlakuan({ jenis }) {
   const t = PERLAKUAN[jenis];
@@ -111,6 +119,11 @@ export default function LandedCostDetailPanel({ voucher, canApprove, decideHint 
   async function batalkan() {
     if (await askConfirm({ title: `Batalkan ${voucher.voucher_number}?`, message: "Draf ini tidak bisa dipakai lagi.", confirmLabel: "Batalkan dokumen", danger: true })) kirim("cancel", { notes: "" });
   }
+  /** PP-41 — sesudah uangnya atau biaya masuknya dibatalkan: rincian dibaca ulang (sisa hutang dan harga pokok rollnya). */
+  async function dibatalkan(kabar) {
+    try { onAction?.(kabar, (await axios.get(`${API}/landed-costs/${voucher.id}`)).data); }
+    catch (e) { setGalat(apiErrorText(e, "Sudah dibatalkan, tetapi rinciannya belum bisa dimuat ulang.")); }
+  }
   async function catatBayar() {
     const amount = Number(nominal || 0);
     if (amount <= 0) { setGalat("Isi nominal pembayaran lebih dari 0."); return; }
@@ -130,7 +143,8 @@ export default function LandedCostDetailPanel({ voucher, canApprove, decideHint 
 
   return (
     <DetailPopup open onClose={onClose} testId="landed-cost-detail-panel" maxWidth="max-w-4xl" title={<span data-testid="lc-detail-number">{voucher.voucher_number}</span>}
-      subtitle={voucher.provider_name} badges={<StatusBadge domain="landed_cost" status={status} testId="lc-detail-status" />} footer={kaki || null}>
+      subtitle={voucher.provider_name} badges={<StatusBadge domain="landed_cost" status={status} testId="lc-detail-status" />}
+      footer={diterapkan && !bayar ? <><BatalkanUang jenis="biaya_masuk" docId={voucher.id} label="Batalkan biaya masuk" kecil={false} onDone={() => dibatalkan("batal")} />{kaki}</> : kaki || null}>
       <div className="space-y-4">
         <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="lc-detail-error" />
         <JournalStatusBar doc={voucher} testId="lc-journal-status" />
@@ -153,12 +167,18 @@ export default function LandedCostDetailPanel({ voucher, canApprove, decideHint 
           ["Dibagi ke", `${voucher.target_roll_count || roll.length || 0} roll`, "lc-fin-rolls"],
           ["Dibagi menurut", BASIS[voucher.effective_basis || voucher.basis]], ["PO", (voucher.po_numbers || []).join(", ")],
           ["No. faktur penyedia", voucher.supplier_invoice_no], voucher.due_date && ["Jatuh tempo", formatDate(voucher.due_date)],
-          voucher.notes && ["Catatan", voucher.notes],
+          voucher.notes && ["Catatan", voucher.notes], voucher.batal && ["Alasan dibatalkan", voucher.cancel_reason],
         ]} />
+        {(voucher.payments || []).length > 0 && (
+          <Bagian judul="Pembayaran">
+            <ResponsiveTable testId="lc-payments" rows={voucher.payments} rowKey={(p) => p.id} rowTestId={(p) => `lc-payment-${p.id}`} columns={KOLOM_BAYAR}
+              actions={(p) => (p.voided ? null : <BatalkanUang jenis="bayar_biaya_masuk" docId={voucher.id} butir={p.id} label="Batalkan pembayaran" onDone={() => dibatalkan("batal_bayar")} />)} />
+          </Bagian>
+        )}
         <Bagian judul="Biaya">
           <ResponsiveTable testId="lc-costs" rows={voucher.cost_lines || []} rowKey={(_, i) => `c${i}`} columns={KOLOM_BIAYA} rowTestId={(_, i) => `lc-cost-line-${i}`} />
         </Bagian>
-        <Bagian judul={diterapkan ? "Pembagian ke roll" : "Perkiraan pembagian ke roll"}>
+        <Bagian judul={diterapkan ? "Pembagian ke roll" : voucher.batal ? "Pembagian ke roll, sudah dibatalkan" : "Perkiraan pembagian ke roll"}>
           <ResponsiveTable testId="lc-allocations" rows={roll} rowKey={(a, i) => a.roll_id || `r${i}`} columns={KOLOM_ROLL} rowTestId={(_, i) => `lc-detail-alloc-${i}`}
             empty="Belum ada roll yang menerima biaya ini." />
           {pembukuan.length > 0 && (

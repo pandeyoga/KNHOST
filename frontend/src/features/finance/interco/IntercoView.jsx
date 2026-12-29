@@ -381,7 +381,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
         />
       )}
       {tab === "settlements" && (
-        <SettlementsPanel rows={settlements} focusId={sorot}
+        <SettlementsPanel rows={settlements} focusId={sorot} onChanged={(s) => { showMsg(`${s.number || "Pelunasan"} dibatalkan di kedua PT.`); refresh(); }}
           onCreate={can(perms, "interco", "settle") ? () => setShowSettle({ open: true }) : undefined} />
       )}
       {tab === "schedule" && <IntercoPaymentSchedule selectedEntity={selectedEntity} entities={entities} />}

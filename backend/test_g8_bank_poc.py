@@ -832,7 +832,7 @@ def test_charge_and_guards(admin: str) -> Dict[str, Any]:
     ok(inv_state(o4b, "INV-BNK-04") == "PASS", "INV-BNK-04 HIJAU lagi setelah dipulihkan")
 
     # ── LEPAS TAUTAN BIAYA BANK: kas void + jurnal DIBALIK (append-only) ──────
-    r = api("POST", f"/bank-reconciliation/lines/{fee['id']}/unmatch", admin, ENT_A, json={})
+    r = api("POST", f"/bank-reconciliation/lines/{fee['id']}/unmatch", admin, ENT_A, json={"reason": "uji POC lepas"})
     u = r.json() if r.status_code == 200 else {}
     ok(r.status_code == 200 and u.get("status") == "unmatched" and not u.get("charge"),
        "biaya bank bisa DILEPAS: baris kembali 'perlu keputusan'", f"HTTP {r.status_code}")

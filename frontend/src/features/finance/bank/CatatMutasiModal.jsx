@@ -35,6 +35,7 @@ import { useTerbaru } from "../../../hooks/useSaatBuka";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import { kodeGalat } from "../../../utils/intentKeys";
 import { KEPALA_TETAP } from "../../../services/tanyaKembar";
+import { cocokkanSatu } from "./bankLineReceiptApi";
 import TagihanMungkinDibayar from "./TagihanMungkinDibayar";
 import TagihanDariMutasiForm, { cekTagihan, kirimTagihan, perluOrangKedua, tagihanAwal } from "./TagihanDariMutasiForm";
 
@@ -176,7 +177,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   async function cocokkan(x) {
     setBusy(true); setErr("");
     try {
-      await cocokIntent.send({ id: line.id, txn: x.kas_id }, (k) => moneyPost(`${API}/bank-reconciliation/lines/${line.id}/match`, { txn_id: x.kas_id }, k));
+      await cocokIntent.send({ id: line.id, txn: x.kas_id }, (k) => cocokkanSatu(line.id, x.kas_id, k));
       onDone?.(`Mutasi dicocokkan dengan pembayaran ${x.nomor} (${x.kas_nomor}).`);
     } catch (e) { setErr(apiErrorText(e)); onError?.(e); }
     finally { setBusy(false); }

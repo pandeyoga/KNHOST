@@ -1456,11 +1456,6 @@ async def _apply_settlement_rows(doc: Dict[str, Any], actor: str) -> None:
     from pymongo import ReturnDocument
     sid = doc["id"]
     groups = [("applied", r) for r in doc.get("applied", [])] + [("netted_against", r) for r in doc.get("netted_against", [])]
-    amount_by_pair: Dict[str, float] = {}
-    status_by_pair: Dict[str, str] = {}
-    for _, r in groups:
-        amount_by_pair[r["pair_id"]] = round(amount_by_pair.get(r["pair_id"], 0.0) + float(r["applied_amount"]), 2)
-        status_by_pair.setdefault(r["pair_id"], r.get("previous_status") or "confirmed")
     idx = {"applied": 0, "netted_against": 0}
     for field, row in groups:
         i = idx[field]
@@ -1486,14 +1481,7 @@ async def _apply_settlement_rows(doc: Dict[str, Any], actor: str) -> None:
             # G7-T (KB-09) — sudah naik sebelum prosesnya mati: teruskan, status "Lunas"-nya mungkin belum tertulis
             res = res or await db[COLL_ICT].find_one({"id": _id, "settlement_ids": sid}, {"_id": 0})
             if not res:
-                async for d in db[COLL_ICT].find({"settlement_ids": sid}, {"_id": 0, "id": 1, "pair_id": 1}):
-                    await db[COLL_ICT].update_one({"id": d["id"]}, {
-                        "$inc": {"settled_amount": -amount_by_pair.get(d["pair_id"], 0.0)},
-                        "$pull": {"settlement_ids": sid}, "$set": {"updated_at": now_iso()}})
-                    # hanya status "Lunas" buatan pelunasan ini yang dikembalikan; status lain milik aksi lain
-                    await db[COLL_ICT].update_one({"id": d["id"], "status": "settled"}, {
-                        "$set": {"status": status_by_pair.get(d["pair_id"], "confirmed")},
-                        "$unset": {"settled_at": ""}})
+                await mundurkan_pelunasan(doc)   # hanya status "Lunas" buatan pelunasan ini yang dikembalikan; status lain milik aksi lain
                 raise _SettleRowRejected(row.get("number") or row["pair_id"])
             if float(res.get("settled_amount") or 0) + float(res.get("returned_amount") or 0) \
                     >= float(res.get("grand_total") or 0) - EPS and res.get("status") in OPEN_STATUSES:
@@ -1891,6 +1879,25 @@ async def job_interco_payment_reminder() -> Dict[str, Any]:
                     ref=f"{r['interco_id']}:{r['pay_date']}", dedupe=True, dedupe_scope="ever")
                 sent += 1 if n else 0
     return {"created": sent, "skipped_pending_cutoff": skipped, "detail": f"{sent} pengingat bayar antar-PT dikirim"}
+
+
+async def mundurkan_pelunasan(doc: Dict[str, Any]) -> List[str]:
+    """PP-41 (PG-577) — kebalikan `_apply_settlement_rows` / `_run_refund` di kedua dokumen kembar: yang dilunasi (atau dikembalikan) lewat `doc` turun lagi,
+    dan transaksi "Lunas" yang kembali bersisa dibuka ke status sebelumnya. Bertanda `settlement_ids` / `refund_ids`, jadi aman diulang. → pasangannya."""
+    kolom, tanda = ("refund_paid", "refund_ids") if doc.get("kind") == "refund" else ("settled_amount", "settlement_ids")
+    per: Dict[str, float] = {}
+    lama: Dict[str, str] = {}
+    for r in [*(doc.get("applied") or []), *(doc.get("netted_against") or [])]:
+        per[r["pair_id"]] = round(per.get(r["pair_id"], 0.0) + float(r["applied_amount"]), 2)
+        lama.setdefault(r["pair_id"], r.get("previous_status") or "confirmed")
+    async for t in db[COLL_ICT].find({tanda: doc["id"]}, {"_id": 0, "id": 1, "pair_id": 1}):
+        await db[COLL_ICT].update_one({"id": t["id"], tanda: doc["id"]}, {"$inc": {kolom: -per.get(t["pair_id"], 0.0)}, "$pull": {tanda: doc["id"]}, "$set": {"updated_at": now_iso()}})
+    if kolom == "settled_amount":
+        async for t in db[COLL_ICT].find({"pair_id": {"$in": list(per)}, "status": "settled"}, {"_id": 0}):
+            if float(t.get("settled_amount") or 0) + float(t.get("returned_amount") or 0) < float(t.get("grand_total") or 0) - EPS:
+                kembali = lama[t["pair_id"]] if lama[t["pair_id"]] != "settled" else "confirmed"
+                await db[COLL_ICT].update_one({"id": t["id"], "status": "settled"}, {"$set": {"status": kembali, "updated_at": now_iso()}, "$unset": {"settled_at": ""}})
+    return list(per)
 
 
 async def _settlement_sides(doc: Dict[str, Any]) -> List[Any]:

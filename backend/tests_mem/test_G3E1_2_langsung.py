@@ -245,10 +245,13 @@ async def test_G3E1_T2_U11_lepas_membalik_lalu_catat_lagi(klien, db, pt):
     assert (await _catat(klien, pt["h"], a, jenis="biaya", account_code="6-3000")).status_code == 200
     kas = (await _kas(db, a))[0]
     r = await klien.post(f"{BASE}/{a}/unmatch", headers=pt["h"])
+    assert r.status_code == 400 and "Alasan" in r.json()["detail"], r.text   # PP-41 (PG-560) — kasnya ikut dibatalkan, jadi beralasan
+    r = await klien.post(f"{BASE}/{a}/unmatch", headers=pt["h"], json={"reason": "salah akun biaya"})
     assert r.status_code == 200, r.text
     ln = await _line(db, a)
     assert ln["status"] == "unmatched" and not ln.get("charge")
-    assert (await db.cash_transactions.find_one({"id": kas["id"]}))["status"] == "void"
+    batal = await db.cash_transactions.find_one({"id": kas["id"]})
+    assert batal["status"] == "void" and batal["void_reason"] == "salah akun biaya"
     assert await db.journal_entries.count_documents({"source_type": "cash_transaction_reversal",
                                                      "source_id": kas["id"]}) == 1
     r = await _catat(klien, pt["h"], a, jenis="biaya", account_code="6-2000")
@@ -368,7 +371,7 @@ async def test_G3E1_T2_U17_lepas_catat_langsung_butuh_bank_line_post(klien, db, 
     assert (await _line(db, a))["status"] == "matched"
     rid2 = await peran_tanpa_acuan({"cash": ["view", "create"], "bank_line": ["post"]})
     h2 = await sesi(await akun(rid2, entitas=(pt["id"],)), entitas=pt["id"])
-    assert (await klien.post(f"{BASE}/{a}/unmatch", headers=h2)).status_code == 200
+    assert (await klien.post(f"{BASE}/{a}/unmatch", headers=h2, json={"reason": "salah catat"})).status_code == 200
 
 
 async def test_G3E1_T2_U18_migrasi_pemegang_cash_approve(klien, db, kepala_admin):

@@ -58,6 +58,7 @@ _JENIS_KAS = {
     ("manual", "in"): ("kas_masuk_manual", "Kas masuk manual"),
     ("reimburse_payable", "out"): ("reimburse_dibayar", "Reimburse dibayar"),
     ("cash_advance_return", "in"): ("pengembalian_panjar", "Pengembalian sisa panjar"),
+    ("cash_advance_full_return", "in"): ("pengembalian_panjar", "Uang muka kembali utuh"),
     ("fund_transfer", "in"): ("pindah_dana_masuk", "Pindah Dana masuk"),
     ("fund_transfer", "out"): ("pindah_dana_keluar", "Pindah Dana keluar"),
     # G5-C (KK-1) — belanja langsung dari kas kecil berkategori (pengeluaran kas kecil).

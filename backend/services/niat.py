@@ -46,6 +46,9 @@ OTOMATIS_HARI = 7
 
 #: aksi `saga_lock` → pelanjut `(dokumen, aktor)`.
 PELANJUT_KUNCI: Dict[str, str] = {
+    "batal_uang": "services.pembatalan:lanjutkan",   # PP-41 — semua pembatalan uang dari dokumennya
+    "pd_kembali_utuh": "services.cash_advance_service:lanjutkan_kembali_utuh",   # PP-41
+    "pelunasan_kurang_kas": "services.cash_count_service:lanjutkan_pelunasan",   # PP-41
     "dispatch": "services.shipment_service:lanjutkan_kirim",   # UANG-06
     "inbound_complete": "services.inbound_complete_service:lanjutkan_terima",   # UANG-05
     "grn_close": "services.goods_receipt_close_service:lanjutkan_tutup",   # KB-04

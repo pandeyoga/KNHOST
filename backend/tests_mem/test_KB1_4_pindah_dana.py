@@ -556,8 +556,8 @@ async def test_KB1_4_U11_rute_izin_dan_bentuk(klien, db, akun, sesi, kepala_admi
     kas_kirim = doc["kas_ids"]["kirim"]
     r = await klien.post(f"/api/cash-transactions/{kas_kirim}/void", headers={**kepala_admin, "X-Entity-Id": eid},
                          json={"reason": "uji batal dari kas"})
-    assert r.status_code == 409 and r.json()["detail"] == (
-        "Transaksi kas ini berasal dari dokumen Pindah Dana — batalkan lewat dokumen asalnya."), r.text
+    # PP-41 — kalimatnya kini menyebut layar dan tombolnya
+    assert r.status_code == 409 and "Pindah Dana" in r.json()["detail"] and "lalu Batalkan" in r.json()["detail"], r.text
     # Terima: cash.create
     r = await klien.post(f"/api/fund-transfers/{tid}/receive", headers=lihat, json={"tanggal": _hari()})
     assert r.status_code == 403 and r.headers.get("X-Permission-Denied") == "cash.create"

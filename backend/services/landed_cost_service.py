@@ -139,7 +139,7 @@ def total_hutang(v: Dict[str, Any]) -> float:
 def voucher_financials(v: Dict[str, Any]) -> Dict[str, Any]:
     total = total_hutang(v)
     paid = round(float(v.get("amount_paid", 0) or 0), 2)
-    outstanding = round(max(total - paid, 0.0), 2)
+    outstanding = round(max(total - paid, 0.0), 2) if v.get("status") != "cancelled" else 0.0
     if v.get("status") not in PAYABLE_VOUCHER_STATUSES:
         payment_status = "n/a"
     elif paid <= 0.01:
@@ -274,6 +274,16 @@ def compute_allocation(rolls: List[Dict[str, Any]], total_cost: float, basis: st
             "allocated_total": round(sum(a["alloc_amount"] for a in allocations), 2)}
 
 
+async def _tulis_harga_roll(saring: Dict[str, Any], ubah: Dict[str, Any], *, naik: Optional[Dict[str, float]] = None, harga: Optional[Dict[str, float]] = None) -> int:
+    """Satu penulis harga pokok roll untuk biaya masuk: `naik` saat dibebankan, `harga` (nilai jadinya) saat dibatalkan. → 1 bila tertulis."""
+    ubah = {**ubah, "$set": {**ubah.get("$set", {}), "updated_at": now_iso()}}
+    if naik:
+        ubah["$inc"] = {"unit_cost": naik["unit_cost"], "landed_cost_total": naik["landed_cost_total"]}
+    if harga:
+        ubah["$set"].update({"unit_cost": harga["unit_cost"], "landed_cost_total": harga["landed_cost_total"]})
+    return (await db.inventory_rolls.update_one(saring, ubah)).modified_count
+
+
 async def apply_allocation_to_rolls(voucher_number: str, allocations: List[Dict[str, Any]]) -> int:
     """Terapkan alokasi ke roll (additive). $inc unit_cost(+per_unit) &
     landed_cost_total(+alloc), $push landed_cost_refs. Idempotensi dijaga di router
@@ -289,20 +299,58 @@ async def apply_allocation_to_rolls(voucher_number: str, allocations: List[Dict[
         # FN-01 — tiap fragmen menerima alokasinya SENDIRI tepat sekali per voucher (guard
         # landed_cost_refs = idempotent retry). Propagasi KN-B17 ke turunan dihapus: turunan kini
         # sudah menjadi target alokasi sendiri (resolve_target_rolls), jadi propagasi = hitung ganda.
-        res = await db.inventory_rolls.update_one(
-            {"id": a["roll_id"], "landed_cost_refs": {"$ne": voucher_number}},
-            {"$inc": {"unit_cost": a["per_unit"], "landed_cost_total": a["alloc_amount"]},
-             "$set": {"updated_at": now_iso()},
-             "$push": {"landed_cost_refs": voucher_number}})
+        tertulis = await _tulis_harga_roll({"id": a["roll_id"], "landed_cost_refs": {"$ne": voucher_number}}, {"$push": {"landed_cost_refs": voucher_number}},
+                                           naik={"unit_cost": a["per_unit"], "landed_cost_total": a["alloc_amount"]})
         # T7 DIBAYAR (2026-06c): jejak ditulis SESUDAH nilainya benar-benar berubah.
-        if before and res.modified_count:
+        if before and tertulis:
             await roll_cost_history.record(
                 before, float(before.get("unit_cost") or 0) + float(a["per_unit"]),
                 "landed_cost_allocation", actor="voucher biaya masuk",
                 ref_type="landed_cost_voucher", ref_id="",
                 ref_number=voucher_number)
-        updated += res.modified_count
+        updated += tertulis
     return updated
+
+
+async def lepas_dari_roll(v: Dict[str, Any], oleh: str) -> Dict[str, int]:
+    """PP-41 (PG-199) — kebalikan `apply_allocation_to_rolls`: harga pokok tiap roll yang masih memuat voucher ini (juga potongannya yang lahir
+    sesudahnya) turun sebesar bagiannya. Jejaknya ditulis di roll bersama turunnya, jadi pembatalan yang diteruskan tidak menurunkan dua kali.
+    Roll yang sudah milik PT lain tidak disentuh: nilainya di sana harga pindahnya. → sen yang turun per golongan `treatment_of`."""
+    nomor = v["voucher_number"]
+    per = {a["roll_id"]: a for a in v.get("allocations") or []}
+
+    async def bagian(r: Dict[str, Any]) -> Dict[str, Any]:
+        lihat, k = r, 0
+        while lihat and lihat.get("id") not in per and k < 20:   # potongan mewarisi harga induknya
+            lihat = await db.inventory_rolls.find_one({"id": lihat.get("parent_roll_id") or "__none__"}, {"_id": 0, "id": 1, "parent_roll_id": 1})
+            k += 1
+        return per.get((lihat or {}).get("id")) or {}
+    ids = [r["id"] async for r in db.inventory_rolls.find({"landed_cost_refs": nomor, "owner_entity_id": v.get("entity_id")}, {"_id": 0, "id": 1})]
+    for rid in ids:
+        for _ in range(20):
+            r = await db.inventory_rolls.find_one({"id": rid, "landed_cost_refs": nomor}, {"_id": 0})
+            if not r:
+                break
+            a, lama = await bagian(r), float(r.get("unit_cost") or 0)
+            baru = round(max(lama - float(a.get("per_unit") or 0), 0.0), 6) if lama > 0 else lama
+            turun = 0 if treatment_of(r) == TREATMENT_KELUAR else max(roll_value_cents(r) - roll_value_cents({**r, "unit_cost": baru}), 0)
+            lain = [x for x in r["landed_cost_refs"] if x != nomor]
+            tertulis = await _tulis_harga_roll(   # roll dipotong, dijual, atau dinilai ulang di sela → dihitung lagi
+                {"id": rid, "landed_cost_refs": nomor, **{k: r.get(k) for k in ("unit_cost", "length_remaining", "status")}},
+                {"$pull": {"landed_cost_refs": nomor}, "$push": {"landed_cost_batal": {"nomor": nomor, "turun_sen": turun, "golongan": treatment_of(r), "dari": lama, "at": now_iso()}}},
+                harga={"unit_cost": baru, "landed_cost_total": round(max(float(r.get("landed_cost_total") or 0) - float(a.get("alloc_amount") or 0), 0.0), 2) if lain else 0.0})
+            if tertulis:
+                await roll_cost_history.record(r, baru, "landed_cost_allocation", actor=oleh, ref_type="landed_cost_voucher", ref_id=v["id"], ref_number=nomor,
+                                               note="biaya masuk dibatalkan", kunci=f"lcbatal_{v['id']}_{rid}")
+                break
+        else:
+            raise RuntimeError(f"Roll {rid} terus berubah. Coba lagi sebentar.")
+    hasil = {TREATMENT_PERSEDIAAN: 0, TREATMENT_WIP: 0}
+    async for r in db.inventory_rolls.find({"landed_cost_batal.nomor": nomor}, {"_id": 0, "landed_cost_batal": 1}):
+        for b in r["landed_cost_batal"]:
+            if b["nomor"] == nomor and b["golongan"] in hasil:
+                hasil[b["golongan"]] += int(b["turun_sen"])
+    return hasil
 
 
 async def attach_allocation_names(vouchers: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

@@ -45,3 +45,6 @@ export function ringkasF1(d) {
   if (m) bagian.push(`${m} perlu dicek di Meja Keuangan`);
   return ` Mutasi berkode bayar: ${bagian.join(", ")}.`;
 }
+
+/** Satu mutasi dicocokkan ke satu kas yang sudah tercatat. Satu-satunya pengirimnya: Cocokkan, dan "sudah tercatat: cocokkan" di Catat dari mutasi. */
+export const cocokkanSatu = (lineId, txnId, key) => moneyPost(`${API}/bank-reconciliation/lines/${lineId}/match`, { txn_id: txnId }, key);

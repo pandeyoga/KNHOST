@@ -1513,8 +1513,10 @@ async def match_group(line_ids: List[str], txn_id: str, actor: str,
             "allocated_total": total, "match_kind": "N:1"}
 
 
-async def unmatch(line_id: str, actor: str, entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+async def unmatch(line_id: str, actor: str, entity_ids: Optional[List[str]] = None, alasan: str = "") -> Dict[str, Any]:
     ln = await _line(line_id, entity_ids)
+    if ln.get("match_type") == "charge" and alasan.strip():   # PP-41 (PG-560) — kasnya ikut dibatalkan: alasannya tersimpan di kas dan jurnalnya
+        await db.bank_statement_lines.update_one({"id": line_id, "match_type": "charge"}, {"$set": {"charge.batal_alasan": alasan.strip()[:500]}})
     # KN-G8-UNMATCH-NOGUARD (temuan penutupan fase): tanpa penjaga status, `unmatch` pada
     # baris TITIPAN membuat statusnya 'unmatched' sementara kas + jurnal titipannya tetap
     # hidup → INV-BNK-03 memerah (uang tak dikenal hilang dari laporan). Layar hanya
@@ -1611,8 +1613,9 @@ async def _reverse_charge(line: Dict[str, Any], actor: str) -> None:
         return
     from services import gl_service as gl
     from services import kas_void_klaim as kvk   # P1-F — satu pintu: hanya bila kasnya cuma tertaut ke baris ini
+    alasan = ch.get("batal_alasan") or "pembukuan biaya/bunga bank dilepas"
     try:
-        await kvk.void_dokumen(ch["cash_txn_id"], alasan="pembukuan biaya/bunga bank dilepas", oleh=actor or "system",
+        await kvk.void_dokumen(ch["cash_txn_id"], alasan=alasan, oleh=actor or "system",
                                milik_baris=line["id"])
     except kvk.KasTidakDibatalkan as exc:
         raise ValueError(str(exc)) from exc
@@ -1620,7 +1623,7 @@ async def _reverse_charge(line: Dict[str, Any], actor: str) -> None:
     cid = ch["cash_txn_id"]
     await gl.post_durable("cash_transactions", cid,
                           lambda: gl.reverse_document("cash_transaction", cid,
-                                                      reason="pembukuan biaya/bunga bank dilepas", actor_name=actor),
+                                                      reason=alasan, actor_name=actor),
                           source_type="cash_transaction_reversal", source_id=cid, field="void_gl_status",
                           raise_on_fail=True)
     await db.bank_statement_lines.update_one({"id": line["id"]}, {"$set": {

@@ -31,7 +31,8 @@ const STATUS = Object.entries(domainLabels("landed_cost"));
 const lcDecideParams = (v) => (v.status === "pending_approval" ? { docKind: "landed_cost", entityId: v.entity_id, amount: v.total_cost || 0 } : null);
 const poTeks = (v) => { const n = v.po_numbers || []; return n.length > 1 ? `${n[0]} +${n.length - 1} lainnya` : n[0]; };
 const sisa = (v) => Number(v.financials?.outstanding || 0);
-const KABAR = { submit: "dikirim untuk disetujui", approve: "disetujui, nilai rollnya sudah ditambah", reject: "ditolak", cancel: "dibatalkan", pay: "pembayarannya dicatat" };
+const KABAR = { submit: "dikirim untuk disetujui", approve: "disetujui, nilai rollnya sudah ditambah", reject: "ditolak", cancel: "dibatalkan", pay: "pembayarannya dicatat",
+  batal: "dibatalkan, harga pokok rollnya turun lagi", batal_bayar: "pembayarannya dibatalkan, hutangnya terbuka lagi" };
 
 const KOLOM = [
   { key: "voucher_number", header: "Nomor", mobile: "title", render: (v) => <span className="font-semibold text-kn-action">{v.voucher_number}</span> },

@@ -333,14 +333,14 @@ async def void_cash_transaction(txn_id: str, request: Request,
     # PK-20 — kas manual kini ber-`ref_type="manual"` (ref_id = kunci permintaan): tetap kas manual, bukan turunan dokumen.
     if (txn.get("ref_type") or "") != "manual" and (txn.get("ref_type") or txn.get("ref_id")) \
             or txn.get("gl_posted") is True:
-        from services.cash_ledger import REF_LABEL
-        asal = REF_LABEL.get(txn.get("ref_type") or "", "lain")
-        raise HTTPException(status_code=409, detail=(
-            f"Transaksi kas ini berasal dari dokumen {asal} — batalkan lewat dokumen asalnya."))
+        from services.pembatalan import kalimat_kas
+        raise HTTPException(status_code=409, detail=kalimat_kas(txn))
     # PK-21 — yang menahan hanya pencocokan nyata (`reconciled_amount`); tanda manual lama tidak bisa dilepas lagi.
     if float(txn.get("reconciled_amount") or 0) > 0:
         raise HTTPException(status_code=409, detail="Transaksi sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
     from services import gl_service as _gl
+    from services.cash_ledger import CashPostingError   # PP-41 (PG-1140) — diimpor sebelum `try`: bulan tertutup dulu menjadi galat 500
+    from services.kas_void_klaim import KasTidakDibatalkan, batal_kas
     # Pelatihan 18 Nov (uji adversarial, kelas V-09) — kas bertanggal MAJU dibalik pada tanggal kasnya, bukan hari ini
     # (pembalik tidak boleh mendahului jurnal aslinya); kas hari ini/lampau tetap dibalik hari ini.
     from services.posting_registry import tanggal_pembalik
@@ -348,8 +348,6 @@ async def void_cash_transaction(txn_id: str, request: Request,
     try:
         await _gl.preflight_posting(txn.get("entity_id", ""), tgl_balik or now_iso())
         # G7-T (GJ-04) — satu jalan batal kas; klaim yang tertinggal karena server mati bisa diteruskan.
-        from services.cash_ledger import CashPostingError
-        from services.kas_void_klaim import KasTidakDibatalkan, batal_kas
         updated = await batal_kas(txn_id, alasan=reason, pelaku=actor, tgl=tgl_balik)
         if not updated:
             raise HTTPException(status_code=409, detail="Transaksi kas ini sedang atau sudah dibatalkan.")

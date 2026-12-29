@@ -1400,7 +1400,7 @@ async def approve_settlement(stl_id: str, ctx: EntityContext, actor: Dict[str, A
     # NIAT (1) CX-05 — tutup PD induk atomik LEBIH DULU (settling_stl_id): LPJ kedua tidak dapat memposting.
     tanda = new_id("set")   # G1-F (GJ-06) — tanda permintaan INI pada PD, supaya hanya pemasangnya yang boleh melepas
     parent = await db[CA_COLL].find_one_and_update(
-        {"id": doc["cash_advance_id"], "status": "disbursed",
+        {"id": doc["cash_advance_id"], "status": "disbursed", "saga_lock": {"$exists": False},   # PP-41 — pencairannya sedang dibatalkan
          "$or": [{"settling_stl_id": {"$exists": False}}, {"settling_stl_id": stl_id}]},
         {"$set": {"settling_stl_id": stl_id, "settling_token": tanda, "updated_at": now_iso()}}, projection={"_id": 0})
     if not parent:
@@ -1604,7 +1604,7 @@ async def _terima_sisa(doc: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str
     lawan = await _glm.account_for("kas_bank.uang_muka_karyawan", entity_id)
     from services.niat import batas_basi
     claimed = await db[STL_COLL].find_one_and_update(
-        {"id": stl_id, "status": "posted_to_gl", "$or": [
+        {"id": stl_id, "status": "posted_to_gl", "saga_lock": {"$exists": False}, "$or": [   # PP-41 — LPJ-nya sedang dibatalkan
             {"sisa_dikembalikan.status": "open"},
             {"sisa_dikembalikan.status": "returning", "updated_at": {"$not": {"$gt": batas_basi()}}}]},
         {"$set": {"sisa_dikembalikan.status": "returning", "sisa_dikembalikan.returning_at": now_iso(),
@@ -1657,6 +1657,68 @@ async def _terima_sisa(doc: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str
     await audit(actor.get("name", ""), "settlement_remainder_returned", "cash_advance_settlement", stl_id,
                 {"amount": amount, "cash_txn_id": txn["id"]})
     return safe_doc(updated or await db[STL_COLL].find_one({"id": stl_id}, {"_id": 0}))
+
+
+# ─── PP-41 (PG-554) — uang muka yang kembali utuh ─────────────────────────────────────────────────
+async def terima_kembali_utuh(ca_id: str, payload, ctx: EntityContext, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Uangnya tidak jadi dipakai dan seluruhnya kembali: satu kas masuk (Dr Kas / Cr uang muka karyawan), lalu PD-nya selesai tanpa LPJ. Dulu
+    PD seperti ini menggantung karena LPJ wajib punya baris pengeluaran. Salah catat → Batalkan pengembalian (`pembatalan`)."""
+    from services import niat as _niat
+    doc = await get_cash_advance(ca_id, ctx)
+    nomor, kunci = doc.get("number") or "", _niat.kunci_niat("pd_kembali_utuh", ca_id)
+    if kunci and (doc.get("kembali_utuh") or {}).get("kunci") == kunci:   # kiriman ulang sesudah prosesnya mati: sudah tercatat
+        return doc
+    if doc["status"] != "disbursed":
+        raise HTTPException(status_code=409, detail=f"Uang muka {nomor} tidak sedang dipegang karyawan, jadi tidak ada yang dikembalikan.")
+    await _tolak_ber_lpj(doc)
+    cash_type = payload.cash_type if payload.cash_type in ("kas_kecil", "kas_besar") else "kas_kecil"
+    txn_date = payload.txn_date or now_iso()
+    try:
+        await gl_service.preflight_posting(doc["entity_id"], txn_date)
+    except gl_service.ClosedPeriodError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    from services import atomic_claim as _saga
+    from services import cash_ledger
+    rek = await cash_ledger.periksa_rekening(doc["entity_id"], payload.account_id or "", cash_type)
+    lk = await _saga.claim(CA_COLL, ca_id, "pd_kembali_utuh", precondition={"status": "disbursed", "settling_stl_id": {"$exists": False}}, actor=actor.get("name", ""),
+                           niat={"cash_type": cash_type, "txn_date": txn_date, "account_id": rek["account_id"], "kunci": kunci, "pelaku": _niat.pelaku(actor)})
+    await _niat.jalankan(CA_COLL, lk, _kembali_utuh)
+    return safe_doc(await db[CA_COLL].find_one({"id": ca_id}, {"_id": 0}))
+
+
+async def lanjutkan_kembali_utuh(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    from services import niat as _niat
+    return await _niat.teruskan(CA_COLL, doc, "pd_kembali_utuh", _kembali_utuh)
+
+
+async def _tolak_ber_lpj(doc: Dict[str, Any]) -> None:
+    lpj = await db[STL_COLL].find_one({"cash_advance_id": doc["id"], "status": {"$in": STL_ACTIVE_STATUSES}}, {"_id": 0, "number": 1})
+    if lpj:
+        raise HTTPException(status_code=409, detail=f"Uang muka {doc.get('number', '')} sudah punya LPJ {lpj['number']}. Tolak LPJ itu dulu, lalu terima uangnya utuh; "
+                                                    "atau setujui LPJ-nya bila uangnya memang sempat terpakai.")
+
+
+async def _kembali_utuh(doc: Dict[str, Any], n: Dict[str, Any]) -> None:
+    from services import cash_ledger
+    from services import gl_mapping_service as _glm
+    from services import niat as _niat
+    try:
+        await _tolak_ber_lpj(doc)
+    except HTTPException as exc:   # LPJ dibuat di sela pemeriksaan
+        raise _niat.belum_berubah(exc) from exc
+    jumlah = _r((doc.get("disbursement") or {}).get("amount") or doc.get("total_amount"))
+    try:
+        txn = await cash_ledger.create_cash(
+            entity_id=doc["entity_id"], direction="in", amount=jumlah, ref_type="cash_advance_full_return", ref_id=doc["id"], account_id=n["account_id"],
+            cash_type=n["cash_type"], txn_date=n["txn_date"], category="pengembalian uang muka", contra_account_code=await _glm.account_for("kas_bank.uang_muka_karyawan", doc["entity_id"]),
+            description=f"Uang muka {doc.get('number', '')} kembali utuh, {pemegang(doc)['nama']}", actor=n["pelaku"].get("name") or "")
+    except cash_ledger.CashPostingError as exc:
+        raise HTTPException(status_code=409, detail=f"Kas {exc.txn.get('number', '')} tercatat tetapi jurnalnya belum terbit: {exc.error}. Diteruskan otomatis, atau "
+                                                    "tekan Ulang di Akuntansi & Pajak › Tutup Buku › Posting Gagal.") from exc
+    await db[CA_COLL].update_one({"id": doc["id"], "status": "disbursed"}, {"$set": {"status": "settled", "updated_at": now_iso(), "kembali_utuh": {
+        "amount": jumlah, "cash_txn_id": txn["id"], "cash_txn_number": txn.get("number", ""), "account_id": txn.get("account_id", ""), "at": now_iso(),
+        "oleh": n["pelaku"].get("name") or "", "oleh_id": n["pelaku"].get("id") or "", "kunci": n.get("kunci") or ""}}})
+    await audit(n["pelaku"].get("name") or "", "cash_advance_returned_in_full", "cash_advance", doc["id"], {"amount": jumlah, "cash_txn_id": txn["id"]})
 
 
 REIMBURSE_BUCKETS = (("0-7", 7), ("8-14", 14), ("15-30", 30), (">30", None))

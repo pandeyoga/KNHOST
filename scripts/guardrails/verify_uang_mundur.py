@@ -40,6 +40,8 @@ TULIS = {"update_one", "update_many", "find_one_and_update", "replace_one", "fin
 TITIPAN = {"adjust_deposit", "_adjust_deposit"}
 MUNDUR = {"tahan", "tuntaskan", "LEPAS_TAGIHAN"}
 RETUR, TAHAN_RETUR = {"sales_return", "purchase_return"}, {"selama_dibalik", "kas_retur_ditahan"}
+#: Biaya masuk menolak bayar melebihi sisanya, jadi pelunasannya tidak pernah menyisakan uang muka untuk ditarik (PP-41).
+TANPA_LEBIH = "landed_cost_vouchers"
 #: berkas → jumlah tulisan `void` lama.
 TERTINGGAL: Dict[str, int] = {}
 
@@ -107,6 +109,8 @@ def pelunasan_turun(sumber: str) -> List[int]:
         baris = {v.lineno for d in ast.walk(f) if isinstance(d, ast.Dict) for k, isi in zip(d.keys, d.values)
                  if isinstance(k, ast.Constant) and k.value == "$inc" and isinstance(isi, ast.Dict)
                  for kk, v in zip(isi.keys, isi.values) if isinstance(kk, ast.Constant) and kk.value == "amount_paid" and _negatif(v)}
+        if any(isinstance(n, ast.Attribute) and n.attr == TANPA_LEBIH for n in ast.walk(f)):
+            continue
         semua |= baris
         if baris and MUNDUR <= {n.attr for n in ast.walk(f) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in alias}:
             lewat |= baris
@@ -197,6 +201,7 @@ def self_test() -> int:
         ("jurnal retur dibalik sesudah bloknya selesai", {"services/a.py": "async def f(i, t):\n" + tahan + "        pass\n" + balik.format("    ") + batal}, {}, 1),
         ("kas retur ditahan, tidak dibatalkan", {"services/a.py": "async def f(i, t):\n" + tahan + balik.format("        ")}, {}, 1),
         ("jurnal retur lewat pintunya", {"services/a.py": "async def f(i, t):\n" + tahan + balik.format("        ") + batal}, {}, 0),
+        ("pelunasan biaya masuk turun", {"services/a.py": "async def f(v, x):\n    await db.landed_cost_vouchers.update_one({'id': v}, {'$inc': {'amount_paid': -x}})\n"}, {}, 0),
         ("jurnal dokumen lain dibalik", {"services/a.py": "async def f(i):\n    await gl.reverse_document('return_transit_loss', i)\n"}, {}, 0),
     ]
     gagal = [n for n, b, t, harap in kasus if bool(periksa(b, t)) != bool(harap)]

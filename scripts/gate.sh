@@ -381,6 +381,8 @@ STATIK=(
   "guard:cash_single_door (INV-CASH-01, kas lewat satu pembuat)|python scripts/guardrails/verify_cash_single_door.py"
   "guard:uang_mundur SELF-TEST (bukti-merah dua arah, 15 kasus)|python scripts/guardrails/verify_uang_mundur.py --self-test"
   "guard:uang_mundur (INV-CASH-03, batal kas satu pintu + titipan bertanda langkah)|python scripts/guardrails/verify_uang_mundur.py"
+  "guard:pembatal_kas SELF-TEST (bukti-merah dua arah, 14 kasus)|python scripts/guardrails/verify_pembatal_kas.py --self-test"
+  "guard:pembatal_kas (INV-CASH-04, tiap jenis kas punya pembatal dan tombolnya)|python scripts/guardrails/verify_pembatal_kas.py"
   # Kas & Bank 1 (§5.1) — INV-CASH-02. Akun kas di baris jurnal hanya dari `gl_service.akun_kas` (sub-akun rekening
   # bila PT memakai akun per rekening); kode 1-1100/1-1110 harfiah, ACC_KAS_BESAR/KECIL, dan kunci pemetaan kas_bank.*
   # di luar daftar pengecualian berkomentar (bagan akun, katalog pemetaan, pembaca) = MERAH; pengecualian basi = MERAH.

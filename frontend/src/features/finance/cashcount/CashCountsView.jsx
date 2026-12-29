@@ -50,6 +50,7 @@ import { moneyPost } from "../../../utils/moneyRequest";
 import DocLink from "../../documents/preview/DocLink";
 import { Angka } from "../tabelUang";
 import CashCountApproveModal from "./CashCountApproveModal";
+import PiutangKurangKas from "./PiutangKurangKas";   // PP-41
 import CashCountForm from "./CashCountForm";
 import {
   ALASAN_MIN, PILIHAN_PERLAKUAN, PILIHAN_STATUS, TEKS_BANTU, aksiOpname, jenisKas, ketBatalTertunda, labelRekeningTunai,
@@ -231,6 +232,7 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
           footer={<BarisAksi d={rinci} rincian aksi={aksiOpname(rinci, perms, currentUser)} mati={sibukId === rinci.id}
             onSetujui={() => { setRinciId(""); setSetujui(rinci); }} onTolak={() => tolak(rinci)} onBatal={() => batal(rinci)} onTeruskan={() => teruskan(rinci)} />}>
           <RincianOpname d={rinci} aksi={aksiOpname(rinci, perms, currentUser)} pt={entityShortById(entities, rinci.entity_id, "–")} />
+          <PiutangKurangKas d={rinci} bolehTerima={can(perms, "cash", "approve")} onSesudah={(kabar) => { notifySuccess(kabar); paged.refresh(); }} />
         </DetailPopup>
       )}
 
