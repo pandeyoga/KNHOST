@@ -175,6 +175,17 @@ def roll_source_key(r: Dict[str, Any]) -> str:
     return ""
 
 
+async def roll_dokumen(teks: str) -> List[Dict[str, Any]]:
+    """Cabang `$or` roll yang dokumen asalnya bernomor seperti `teks` (kebalikan `source_labels`): PO, kedatangan, penerimaan manual, atau sesi daftar awal."""
+    from pagination import search_pattern
+    rx = {"$regex": search_pattern(teks), "$options": "i"}
+    ids = {kind: await db[coll].distinct("id", {field: rx}) for kind, (coll, field) in _SOURCE_DOC.items()}
+    tugas = await db.wms_tasks.distinct("id", {"flow_type": "inbound", "po_number": rx})
+    out = [{"po_id": {"$in": ids.get("po") or []}}, {"grn_task_id": {"$in": tugas}}, {"acquired.ref_id": {"$in": [*tugas, *(ids.get("manual_receipt") or [])]}},
+           {"registration.session_id": {"$in": ids.get("reg") or []}}]
+    return [x for x in out if next(iter(x.values()))["$in"]]
+
+
 async def attach_sources(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """ADAPTASI P5 — `source_key` + `source_label` per baris kandidat cetak (di tempat). Field asal dibaca ulang dalam
     satu kueri per id, jadi proyeksi daftar pemanggil (urutan kueri lama `untagged_rolls`) tidak berubah."""
@@ -1084,7 +1095,7 @@ async def migrate_label_pending() -> Dict[str, Any]:
     return {"on": on_n, "off": off.modified_count}
 
 
-async def tagged_candidates(scope_ids: List[str], warehouse_id: Optional[str], limit: int = 500) -> Dict[str, Any]:
+async def tagged_candidates(scope_ids: List[str], warehouse_id: Optional[str], limit: int = 500, *, cari: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Tag RFID › Cetak & Verifikasi — roll ber-tag yang LABEL RFID-nya belum pernah dicetak (tag `pending_print`, atau
     tag aktif ber-EPC sistem tanpa bukti chip). Daftar `untagged-rolls` (roll tanpa tag) tidak berubah. KODE (Task 4) —
     ditambah roll ber-tag aktif yang labelnya masih mencetak kode produk lama (`print_state: "kode_berubah"`).
@@ -1093,7 +1104,7 @@ async def tagged_candidates(scope_ids: List[str], warehouse_id: Optional[str], l
     yang sama (sisa kecil). Pindai dibatasi `scan × 2` → `truncated`. Pesanan yatim/basi tidak menyembunyikan roll (N-2).
     Review N2-2 — kueri utama HANYA tag tanpa pesanan (`print_job_id` kosong): tag yang dipegang job hidup tidak memakan
     jendela pindai. Pesanan yatim/basi lewat kueri kedua kecil (`ix_rfidab_print_job`, tertua dulu), disaring
-    `held_tags`; sisanya dilepas sapuan `release_stale_reservations`."""
+    `held_tags`; sisanya dilepas sapuan `release_stale_reservations`. `cari` = isi kotak cari (nomor roll, lot, atau barang), disaring sebelum batas."""
     from services import rfid_service
     q: Dict[str, Any] = {"label_pending": True, "owner_entity_id": {"$in": scope_ids},
                          "status": {"$in": list(rfid_service.LIVE_TAG_STATUSES)},
@@ -1103,6 +1114,8 @@ async def tagged_candidates(scope_ids: List[str], warehouse_id: Optional[str], l
                          "simulated": {"$ne": True}, "epc_source": {"$ne": "manual"}}
     if warehouse_id:
         q["warehouse_id"] = warehouse_id
+    if cari:
+        q["$and"] = [cari]      # nomor roll, lot, dan barang ikut tersimpan di tagnya
     scan = max(1, min(int(limit or 500), 1000))
     proj = {"_id": 0, "id": 1, "roll_id": 1, "print_job_id": 1, "print_reserved_at": 1}
     tags = await db.rfid_tags.find({**q, "print_job_id": {"$in": [None, ""]}}, proj) \
@@ -1132,7 +1145,7 @@ async def tagged_candidates(scope_ids: List[str], warehouse_id: Optional[str], l
                     "product_name": p.get("name", ""), "print_state": "tag_belum_chip", "epc": keep[r["id"]].get("epc")})
     more = len(tags) >= scan * 2 or len(keep) > len(out)
     # KODE (Task 4) — + roll yang labelnya masih mencetak kode produk lama (KODE Task 8: ganti tag, EPC baru).
-    kode, kode_more = await _kandidat_kode_berubah(scope_ids, warehouse_id, scan, {x["id"] for x in out})
+    kode, kode_more = await _kandidat_kode_berubah(scope_ids, warehouse_id, scan, {x["id"] for x in out}, cari=cari)
     ruang = max(0, scan - len(out))
     more = more or kode_more or len(kode) > ruang
     out += kode[:ruang]
@@ -1179,7 +1192,7 @@ async def _kode_berubah_layak(rolls: List[Dict[str, Any]]) -> Tuple[set, Dict[st
 
 
 async def _kandidat_kode_berubah(scope_ids: List[str], warehouse_id: Optional[str], scan: int,
-                                 sudah: set) -> Tuple[List[Dict[str, Any]], bool]:
+                                 sudah: set, *, cari: Optional[Dict[str, Any]] = None) -> Tuple[List[Dict[str, Any]], bool]:
     """KODE (Task 4) — roll yang labelnya masih mencetak kode produk LAMA (produk diganti kodenya di tempat / pindah varian
     grade, `inventory_rolls.label_cetak_ulang`) → baris "Cetak & Verifikasi" `print_state: "kode_berubah"`. KODE Task 8
     (R-T8a): roll ber-tag HIDUP dicetak ulang dengan GANTI TAG (`label_jenis: "rfid"`). KODE perbaikan (persiapan
@@ -1193,6 +1206,8 @@ async def _kandidat_kode_berubah(scope_ids: List[str], warehouse_id: Optional[st
         q["warehouse_id"] = warehouse_id
     if sudah:
         q["id"] = {"$nin": sorted(sudah)}
+    if cari:
+        q["$and"] = [cari]
     rolls: List[Dict[str, Any]] = []
     epc: Dict[str, Optional[str]] = {}
     skip, more = 0, False

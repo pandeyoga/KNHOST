@@ -71,7 +71,7 @@ export function useGateStatus(gateId, enabled, onNewRed, protocol) {
   // TIDAK TERHUBUNG — TAHAN). Tanpa gerbang = keadaan netral, bukan alarm.
   if (!gateId) state = "no_gate";
   else if (offline) state = "unknown";
-  else if (deviceStale) state = "device_offline";
+  else if (deviceStale) state = data.device.terpasang === false ? "belum_dipasang" : "device_offline";
   else if (p && data.latched) state = "red";
   else if (p && !p.expired) state = p.verdict;
   return { data, state, fetchAge, fetchError, reload: load };
@@ -82,7 +82,7 @@ const LOOK = {
   yellow: ["#B25E00", "! KUNING, PERIKSA"],
   unknown: ["#5B5B66", "TIDAK TERHUBUNG, TAHAN"], device_offline: ["#8C4A00", "GERBANG MATI, TAHAN"],
   waiting: ["#101418", "Menunggu barang lewat…"],
-  no_gate: ["#8E8E93", "BELUM ADA GERBANG"],
+  no_gate: ["#8E8E93", "BELUM ADA GERBANG"], belum_dipasang: ["var(--kn-text-2)", "ALATNYA BELUM DIPASANG"],
 };
 
 export default function GateLiveVerdict({ gate, status, big = false, onAcked }) {
@@ -113,7 +113,7 @@ export default function GateLiveVerdict({ gate, status, big = false, onAcked }) 
       style={{ background: bg }}>
       <p className={`${big ? "absolute left-6 top-6 text-fs-14" : "mb-2 text-fs-12"} flex items-center gap-2 font-semibold opacity-85`} data-testid="rfid-gate-health">
         {state === "unknown" ? <WifiOff size={14} /> : <Radio size={14} className="animate-pulse" />}
-        {gate ? gate.code : "Gerbang"}{data?.device?.heartbeat_age_s != null ? `, alat melapor ${data.device.heartbeat_age_s} detik lalu` : ""}{fetchAge != null ? `, data ${fetchAge} detik lalu` : ""}
+        {gate ? gate.code : "Gerbang"}{data?.device?.heartbeat_age_s != null && state !== "belum_dipasang" ? `, alat melapor ${data.device.heartbeat_age_s} detik lalu` : ""}{fetchAge != null ? `, data ${fetchAge} detik lalu` : ""}
         {fetchError && <span className="rounded bg-black/25 px-1.5">{fetchError}</span>}
       </p>
       <p data-testid={big ? "rfid-kiosk-full-verdict" : "rfid-kiosk-verdict"}
@@ -152,6 +152,7 @@ export default function GateLiveVerdict({ gate, status, big = false, onAcked }) 
       )}
       {state === "unknown" && <p className="mt-2 text-fs-13 opacity-90">Sambungan ke server terputus. Jangan loloskan barang sampai tersambung lagi.</p>}
       {state === "device_offline" && <p className="mt-2 text-fs-13 opacity-90">Alat gerbang tidak melapor. Periksa alatnya.</p>}
+      {state === "belum_dipasang" && <p className="mt-2 text-fs-13 opacity-90">Gerbang ini sudah didaftarkan, tetapi belum ada alat yang pernah melapor. Barang yang lewat belum diperiksa alat.</p>}
     </div>
   );
 }

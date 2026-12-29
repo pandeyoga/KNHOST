@@ -250,7 +250,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
           { key: "created_at", header: "Tanggal", render: (x) => formatDate(x.created_at) },
           { key: "status", header: "Status", mobile: "badge", render: (x) => <StatusBadge status={x.status} domain="cycle_count" /> },
         ]} />
-      <ListLimitNote meta={listMeta} noun="opname" onMore={loadMoreSessions} loading={moreBusy} testId="cycle-count-limit" />
+      <ListLimitNote meta={listMeta} noun="opname" hint={saring ? "cari dan saringan hanya atas opname yang sudah dimuat." : ""} onMore={loadMoreSessions} loading={moreBusy} testId="cycle-count-limit" />
 
       {view === "detail" && sesi && (
         <DetailPopup open onClose={() => { setView("list"); setSelectedSession(null); setErr(""); }} testId="cc-detail" maxWidth="max-w-5xl"

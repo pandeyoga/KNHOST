@@ -4,6 +4,7 @@
                                 dibatalkan, PO-nya tidak ikut terkunci, dan sesudah dibatalkan pemasoknya bisa diganti lagi
     terima.py sama [n]          BM-1: dua petugas mencatat roll surat jalan yang sama bersamaan dari dua proses server (bawaan 9 jeda, -60..+60 ms), keduanya
                                 mengukur atau yang kedua memindai label; dan server mati di tiap titik lalu ditekan lagi, juga sesudah roll lain dicatat
+    terima.py batal             "Batalkan roll" (Kedatangan, Terima per PO, batal PO) mati di tiap titik: jumlah di tugasnya = rollnya
     terima.py satukan           BM-1: satu roll yang tercatat dua (label dan ukuran) disatukan, server mati di tiap titik, lalu kedatangannya ditutup"""
 import sys
 import threading
@@ -227,7 +228,7 @@ def satukan():
     i, minta = siap()
     _, r, log = bunuh(0, *minta)
     wajib(r, "satukan")
-    buruk = sisa = 0
+    buruk = 0
     for k in range(1, len(log) + 2):
         i, minta = siap()
         t0 = kini()
@@ -246,11 +247,92 @@ def satukan():
         beres = post(f"/goods-receipts/{i}/close", {"expected_version": mdb.goods_receipts.find_one({"id": i})["version"]})
         rolls, tugas, po = list(mdb.inventory_rolls.find({"grn_id": i})), mdb.wms_tasks.find_one({"id": tugas["id"]}), mdb.purchase_orders.find_one({"id": po["id"]})
         isi = ([(x["length_remaining"], x.get("supplier_roll_no")) for x in rolls], isi[1], round(tugas["received_qty"], 2), round(po["items"][0]["received_qty"], 2))
-        baik = (isi[0], isi[1], isi[3]) == ([(58.0, f"S{i[-8:]}")], 58.0, 58.0) and mati and lagi[0] in (200, 409) and tutup[0] == 200 and beres[0] == 200
-        sisa += isi[2] != 58.0      # stok, kedatangan, dan PO benar; jumlah di tugasnya tertinggal bila server mati di dalam "Batalkan roll" (sudah begitu sebelum Satukan ada)
+        baik = isi == ([(58.0, f"S{i[-8:]}")], 58.0, 58.0, 58.0) and sebelum == 58.0 and mati and lagi[0] in (200, 409) and tutup[0] == 200 and beres[0] == 200
         buruk += not baik
         print(f"{'OK ' if baik else 'BURUK'} k={k} satukan, ditekan lagi {lagi[0]}, selesai hitung {tutup[0]}, ditutup {beres[0]}, jumlah di tugas {sebelum} {'' if baik else (isi, str(lagi)[:160], str(beres)[:300])}", flush=True)
-    print(f"== satukan: {len(log)} tulisan, {'LULUS' if not buruk else str(buruk) + ' BURUK'}; jumlah di tugas tertinggal di {sisa} titik", flush=True)
+    print(f"== satukan: {len(log)} tulisan, {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    return buruk
+
+
+def batal():
+    """"Batalkan roll": server mati di tiap titik, dari tiap tombolnya. Sesudah ditekan lagi, atau lewat jalan berikutnya bila tidak ditekan lagi, jumlah di tugasnya = rollnya."""
+    def roll_grn(i, yard, n):
+        return wajib(post(f"/goods-receipts/{i}/lines/1/rolls", {"length": yard, "length_unit": "yard", "lot": "L1", "grade": "A", "expected_seq": n}), "ukur")["roll"]["id"]
+
+    def grn():
+        i = kedatangan(buat_po(), hitung=False)
+        return i, mdb.goods_receipts.find_one({"id": i})["lines"][0]["target"]["task_id"], roll_grn(i, 60, 1), roll_grn(i, 40, 2)
+
+    def po_lama():      # Terima per PO: badan usaha yang masih mencatat per tugas
+        pr, sp = mdb.products.find_one({"sku": SKU_PO}), mdb.suppliers.find_one({"name": PEMASOK})
+        po = wajib(post("/purchase-orders", {"supplier_id": sp["id"], "supplier_name": sp["name"], "warehouse_id": mdb.warehouses.find_one({"code": "SRG-01"})["id"], "entity_id": "ent_kanda",
+                                             "tax_mode": "ppn", "expected_delivery_date": hari(3), "items": [{"product_id": pr["id"], "quantity": 100, "unit": "yard", "price": 14000, "expected_grade": "A"}]},
+                        ent="ent_kanda"), "PO")
+        post(f"/purchase-orders/{po['id']}/approve", {}, ent="ent_kanda")
+        t = tugas_masuk(po["id"])["id"]
+        return po["id"], t, *[pindai(t, y)["roll"]["id"] for y in (60, 40)]
+
+    def pindai(t, yard):
+        _nomor[0] += 1
+        return wajib(post(f"/inbound/tasks/{t}/scan-label", {"raw": "", "manual": {"supplier_roll_no": f"B{t[-6:]}{_nomor[0]}", "declared_length": yard, "length_unit": "yard", "lot": "L1"}}, ent="ent_kanda"), "label")
+    _nomor = [0]
+
+    def tag_yatim(rolls):
+        return mdb.rfid_tags.count_documents({"roll_id": {"$in": [r for r in rolls if not mdb.inventory_rolls.find_one({"id": r})]}, "status": "active"})
+    buruk = 0
+
+    def titik(nama, siap, minta, sesudah, harap, ent="ent_ksc"):
+        """`sesudah(c)` = langkah berikutnya; `harap(c)` = jumlah di tugasnya sesudah itu."""
+        nonlocal buruk
+        c = siap()
+        _, r, log = bunuh(0, *minta(c), ent=ent)
+        wajib(r, nama)
+        for k in range(1, len(log) + 2):
+            for lagi in (True, False):
+                c = siap()
+                t0 = kini()
+                mati, _, _ = bunuh(k, *minta(c), key=f"batal-{c[1]}", ent=ent)
+                mundurkan(t0, {"purchase_orders"})      # batal PO yang terputus diteruskan penyapunya
+                mdb.supplier_roll_claims.update_many({"at": {"$gt": t0}}, {"$set": {"at": "2000-01-01T00:00:00+00:00"}})
+                nyalakan_lagi()
+                ulang = sehat()(*minta(c), key=f"batal-lagi-{c[1]}", ent=ent)[0] if lagi else "-"
+                hasil = sesudah(c)
+                t = mdb.wms_tasks.find_one({"id": c[1]})
+                rolls = [round(x["length_initial"], 2) for x in mdb.inventory_rolls.find({"grn_task_id": c[1]})]
+                baik = mati and round(t["received_qty"], 2) == sum(rolls) == harap(c, rolls) and t["qty_rolls_scanned"] == len(rolls) and not tag_yatim(c[2:]) and hasil in (200, 400)
+                buruk += not baik
+                if not baik or not lagi:
+                    print(f"{'OK ' if baik else 'BURUK'} {nama} k={k} ditekan lagi {ulang}, sesudahnya {hasil}, tugas {t['received_qty']} {t['status']}, roll {rolls}", flush=True)
+        print(f"== {nama}: {len(log)} tulisan", flush=True)
+
+    def selesai(c):
+        return post(f"/goods-receipts/{c[0]}/finish-count", {"expected_version": mdb.goods_receipts.find_one({"id": c[0]})["version"]})[0]
+    titik("Kedatangan", grn, lambda c: ("DELETE", f"/goods-receipts/{c[0]}/rolls/{c[2]}", None), selesai, lambda c, r: sum(r))
+    # tanpa ditekan lagi rollnya bisa masih ada (mati sebelum terhapus); jumlahnya tetap = rollnya
+    titik("Terima per PO", po_lama, lambda c: ("DELETE", f"/inbound/rolls/{c[2]}/scan", None), lambda c: post(f"/inbound/tasks/{c[1]}/complete", {}, ent="ent_kanda")[0], lambda c, r: sum(r), ent="ent_kanda")
+    titik("Batal PO", po_lama, lambda c: ("POST", f"/purchase-orders/{c[0]}/cancel", {"reason": "Uji batal terputus"}),
+          lambda c: post(f"/purchase-orders/{c[0]}/cancel", {"reason": "Uji batal terputus"}, ent="ent_kanda")[0] and 200, lambda c, r: 0, ent="ent_kanda")
+    dua, macam = [Server(), Server()], {}
+    for d in [round(-0.05 + 0.1 * x / 7, 3) for x in range(8)]:
+        for lain in ("batal", "catat"):      # satu orang membatalkan roll pertama, satu lagi membatalkan roll kedua atau mencatat roll ketiga, bersamaan
+            c, hasil = grn(), {}
+            m = [("DELETE", f"/goods-receipts/{c[0]}/rolls/{c[2]}", None), ("DELETE", f"/goods-receipts/{c[0]}/rolls/{c[3]}", None) if lain == "batal" else
+                 ("POST", f"/goods-receipts/{c[0]}/lines/1/rolls", {"length": 20, "length_unit": "yard", "lot": "L1", "grade": "A"})]
+
+            def kirim(k, tunda, m=m, hasil=hasil, i=c[0]):
+                time.sleep(max(tunda, 0))
+                hasil[k] = dua[k](*m[k], key=f"barengan-{i}-{k}")[0]
+            ts = [threading.Thread(target=kirim, args=(0, -d)), threading.Thread(target=kirim, args=(1, d))]
+            [x.start() for x in ts]
+            [x.join() for x in ts]
+            t, rolls = mdb.wms_tasks.find_one({"id": c[1]}), [x["length_initial"] for x in mdb.inventory_rolls.find({"grn_task_id": c[1]})]
+            baik = hasil == {0: 200, 1: 200} and round(t["received_qty"], 2) == sum(rolls) == (0 if lain == "batal" else 60) and t["qty_rolls_scanned"] == len(rolls)
+            macam[(lain, baik)], buruk = macam.get((lain, baik), 0) + 1, buruk + (not baik)
+            if not baik:
+                print(f"BURUK batal dan {lain} jeda={d:+.3f} {hasil} tugas {t['received_qty']} roll {rolls}", flush=True)
+    [x.tutup() for x in dua]
+    print(f"== bersamaan: {macam}", flush=True)
+    print(f"== batal roll: {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
     return buruk
 
 
@@ -258,6 +340,8 @@ if sys.argv[1] == "catat":
     b = catat()
 elif sys.argv[1] == "sama":
     b = sama()
+elif sys.argv[1] == "batal":
+    b = batal()
 elif sys.argv[1] == "satukan":
     b = satukan()
 elif sys.argv[1] == "langsung":

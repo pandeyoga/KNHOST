@@ -33,6 +33,7 @@ import { entityOptions } from "../../utils/entityLabel";
 import { liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import { useBarangDikenal } from "../../hooks/useKatalog";
+import { useTunda } from "../mobile/bersama/bagian";
 
 /** Panjang halaman bawaan `GET /transfers` (server: `limit` bawaan 200). */
 const TRANSFER_PAGE = 200;
@@ -83,6 +84,7 @@ export default function TransferManagement({
   const setKind = (k) => { setKindLocal(k); onKindChange?.(k); };
   const [lineFilter, setLineFilter] = useState("");   // FASE L — dulu hanya di daftar antar-PT
   const [search, setSearch] = useState("");
+  const cari = useTunda(search.trim());      // disaring server di semua transfer
   const [sort, setSort] = useState(null);             // FIX-8 — urutan (tampilan tersimpan)
   const [hiddenCols, setHiddenCols] = useState([]);   // FIX-8 — kolom disembunyikan (tampilan tersimpan)
   const [loadErr, setLoadErr] = useState(null);       // FIX-8 (UI-49) — galat muat daftar (403 ≠ kosong)
@@ -110,7 +112,7 @@ export default function TransferManagement({
 
   useEffect(() => {
     fetchTransfers();
-  }, [filterStatus, lineFilter, saringPt]); // eslint-disable-line
+  }, [filterStatus, lineFilter, saringPt, cari]); // eslint-disable-line
   useEffect(() => { fetchMasterData(); }, []);
 
   // Saringan Jenis & cari dihitung di peramban (satu muatan, hitungan per jenis tetap benar).
@@ -123,13 +125,13 @@ export default function TransferManagement({
     const q = search.trim().toLowerCase();
     return transfers.filter((t) => {
       if (kind !== "all" && transferKindOf(t) !== kind) return false;
-      if (!q) return true;
+      if (!q || q === cari.toLowerCase()) return true;      // server sudah menyaringnya
       const hay = [t.code, t.source_warehouse_name, t.dest_warehouse_name, t.source_entity_name, t.dest_entity_name,
         t.requested_by, t.sales_order_number, ...(t.items || []).map((i) => `${i.sku || ""} ${i.product_name || ""}`)]
         .filter(Boolean).join(" ").toLowerCase();
       return hay.includes(q);
     });
-  }, [transfers, kind, search]);
+  }, [transfers, kind, search, cari]);
 
   // FIX-8 (K-B4-12) — tampilan tersimpan: saringan (jenis, status, lini) + urut + kolom; cakupan PT/lokasi tidak ikut.
   const viewState = { filters: { kind, status: filterStatus, line: lineFilter }, sort, columns: hiddenCols, mode: "" };
@@ -159,6 +161,7 @@ export default function TransferManagement({
     const params = {};
     if (filterStatus !== "all") params.status = filterStatus;
     if (lineFilter) params.line = lineFilter;
+    if (cari) params.q = cari;
     return params;
   };
   const loadMoreTransfers = async () => {
@@ -398,7 +401,7 @@ export default function TransferManagement({
         error={loadErr} onRetry={fetchTransfers} filtered={filteredActive} onReset={resetFilters}
         onOpen={(transfer) => { setSelectedTransfer(transfer); setActionError(""); }} />
       <ListLimitNote meta={listMeta} noun="transfer" onMore={loadMoreTransfers} loading={moreBusy}
-        hint="saringan dan pencarian di atas hanya mencakup transfer yang sudah dimuat." testId="transfer-list-limit" />
+        hint={kind !== "all" ? "saringan jenis hanya mencakup transfer yang sudah dimuat." : ""} testId="transfer-list-limit" />
 
       {/* Detail Modal */}
       {selectedTransfer && (

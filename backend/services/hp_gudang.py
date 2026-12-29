@@ -141,7 +141,7 @@ async def ringkas(actor: Dict[str, Any], ctx: Any) -> Dict[str, int]:
         from services import bawa_transit, picking_list, siap_dimuat
         from services.lingkup_gudang import gudang_dilihat
         lihat = gudang_dilihat(ctx)
-        out["outbound"] = sum(g["jumlah"] for g in await picking_list.daftar(dasar, lihat=lihat))
+        out["outbound"] = sum(p["status"] != "dibawa" for g in await picking_list.daftar(dasar, lihat=lihat) for p in g["picking_list"])      # yang sedang dibawa ditunggu Transit
         out["pengiriman"] = await db.warehouse_transfers.count_documents({"jenis": bawa_transit.BAWA, "status": {"$in": list(bawa_transit.JALAN)}, "entity_id": {"$in": list(ctx.allowed_entity_ids)},
                                                                           **({"dest_warehouse_id": {"$in": lihat}} if lihat is not None else {})})
         if await boleh("logistics", "view"):

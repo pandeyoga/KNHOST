@@ -224,13 +224,16 @@ async def undo_scan(roll_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "wms", "update")
     from services.hitung_lantai import tolak_versi_lama
     tolak_versi_lama(roll_id)
+    from services.receiving_roll_service import hitung_ulang_tugas, tugas_roll_batal, undo_receiving_roll
     roll = safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
+    if not roll and (tid := await tugas_roll_batal(roll_id)):      # ditekan lagi sesudah servernya mati di tengah
+        await _load_task(tid, request)
+        return {"task": await hitung_ulang_tugas(tid)}
     if not roll or roll.get("status") != "receiving":
         raise HTTPException(status_code=400, detail="Hanya roll yang masih 'receiving' yang bisa dibatalkan.")
     task = await _load_task(roll["grn_task_id"], request)
     if roll.get("grn_id"):
         raise HTTPException(status_code=409, detail="Roll ini milik Kedatangan Barang (GRN) — batalkan dari layar GRN.")
-    from services.receiving_roll_service import undo_receiving_roll
     t = await undo_receiving_roll(roll, task)
     await audit(actor["name"], "inbound_scan_undone", "wms_task", task["id"],
                 {"roll_no": roll.get("roll_no"), "supplier_roll_no": roll.get("supplier_roll_no")})

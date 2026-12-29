@@ -49,11 +49,15 @@ _ROLL_SEQ_KEY = {"entity_id": "_global", "doc_type": "ROLL"}
 
 
 async def tulis_hasil_ukur(roll: Dict[str, Any], panjang: float, isi: Dict[str, Any], riwayat_mutu: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-    """Barang datang: hasil ukur mengganti panjang dari label selama rollnya belum menjadi stok dan ukurannya belum diubah orang lain. None = sudah berubah."""
-    return await db.inventory_rolls.find_one_and_update(
-        {"id": roll["id"], "status": "receiving", "actual_task_qty": roll.get("actual_task_qty")},
-        {"$set": {**isi, "length_initial": round(panjang, 2), "length_remaining": round(panjang, 2)},
-         **({"$push": {"grade_history": riwayat_mutu}} if riwayat_mutu else {})}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    """Barang datang: hasil ukur mengganti panjang dari label selama rollnya belum menjadi stok dan ukurannya belum diubah orang lain. None = sudah berubah.
+    Nilainya: roll `receiving` belum dihitung sebagai persediaan (`gl_service.OWNED_ROLL_STATUSES`). Harga per satuannya bisa sudah terisi (pengisi harga saat server menyala);
+    harga itu tidak bergantung pada panjangnya, dan diganti harga PO saat penerimaannya diposting."""
+    async def tulis(r: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return await db.inventory_rolls.find_one_and_update(
+            {"id": r["id"], "status": "receiving", "actual_task_qty": roll.get("actual_task_qty"), **harga_roll.syarat(r)},
+            {"$set": {**isi, "length_initial": round(panjang, 2), "length_remaining": round(panjang, 2), "updated_at": now_iso()},
+             **({"$push": {"grade_history": riwayat_mutu}} if riwayat_mutu else {})}, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    return (await harga_roll.dengan_harga_terbaru(roll, tulis))[0]
 
 
 async def next_roll_no(prefix: str = ROLL_NO_PREFIX, width: int = 5) -> str:
@@ -3273,12 +3277,14 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
                                all_entities: bool = False, sort: str = "fefo",
                                skip: int = 0, limit: int = 0, warehouse_id: str = "",
                                visible_entity_ids: Optional[List[str]] = None,
-                               warehouse_ids: Optional[List[str]] = None, city: str = "") -> Dict[str, Any]:
+                               warehouse_ids: Optional[List[str]] = None, city: str = "",
+                               penjual: str = "", lokasi: Optional[List[str]] = None) -> Dict[str, Any]:
     """Daftar roll available untuk PICKER (paginasi + FEFO). all_entities=True → lintas-entitas.
     Mengembalikan {items, total} (objek, bukan array telanjang) — khusus picker.
     `visible_entity_ids` (FIX-9, B3a #7) = PT yang boleh dilihat dokumennya; nomor MKO/PR kunci makloon hanya untuk
     roll milik PT itu (None = semua). `warehouse_ids` (G3-A) = gudang tempat kerja pembacanya (None = semua).
-    `city` = hanya roll di kota itu (kota jualan sales); kosong = semua kota."""
+    `city` = hanya roll di kota itu (kota jualan sales); kosong = semua kota.
+    `penjual` = PT pesanannya: rollnya paling atas (yang di `lokasi`, lokasi kerja pembacanya, dulu), lalu per PT lain; jumlahnya di `milik`."""
     from services import makloon_roll_lock as _mlk
     q: Dict[str, Any] = {"product_id": product_id, "status": "available", **_rs.TIDAK_DITAHAN, "length_remaining": {"$gt": 0},
                          "active_movement": None}
@@ -3309,6 +3315,12 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
         rolls.sort(key=lambda r: (r.get("created_at", ""), r.get("roll_no", "")), reverse=True)
     else:  # fefo (default) — tertua/lot paling lama dulu
         rolls.sort(key=lambda r: (r.get("lot", ""), r.get("created_at", ""), r.get("roll_no", "")))
+    milik: Dict[str, int] = {}
+    if penjual:
+        for r in rolls:
+            milik[r.get("owner_entity_id") or ""] = milik.get(r.get("owner_entity_id") or "", 0) + 1
+        dekat = set(await db.warehouses.distinct("id", {"site_id": {"$in": lokasi}})) if lokasi else set()
+        rolls.sort(key=lambda r: ("" if r.get("owner_entity_id") == penjual else r.get("owner_entity_id") or "~", r.get("warehouse_id") not in dekat))
     total = len(rolls)
     rolls_all_listed = list(rolls)
     if limit and limit > 0:
@@ -3360,7 +3372,10 @@ async def list_available_rolls(product_id: str, owner_entity_id: str = "",
              and (not warehouse_id or x["warehouse_id"] == warehouse_id) and x["warehouse_id"] not in _kota_lain]
     from services.stok_pilih_roll import untuk_layar
     _tot = _sf.sum_segments(_segs)
+    _sendiri = _sf.sum_segments([x for x in _segs if x["owner_entity_id"] == penjual]) if penjual else None
     return {"items": items, "total": total,
+            **({"milik": {"jumlah": milik, "roll": milik.get(penjual, 0), "tersedia": _sendiri["available_qty"],
+                          "nama": (ent.get(penjual) or {}).get("short_name") or (ent.get(penjual) or {}).get("legal_name") or penjual}} if penjual else {}),
             "available_total": _tot["available_qty"], "available_rolls": int(_tot["available_rolls"]),
             "pilih_roll": untuk_layar(_tot["pilih_roll"]),
             "makloon_reserved_qty": round(_tot["makloon_reserved_qty"], 2),

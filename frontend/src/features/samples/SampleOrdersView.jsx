@@ -17,6 +17,7 @@ import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { SAMPLE_STATUS_LABEL } from "../../utils/sampleOrder";
 import { listSampleOrders, listSampleOrdersPage, sampleStats, cancelSampleOrder, confirmSampleOrder, resubmitSamplePayment } from "./sampleApi";
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import { useTunda } from "../mobile/bersama/bagian";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu StatusTabs)
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -68,6 +69,7 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
   const [stats, setStats] = useState(null);
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
+  const cari = useTunda(q.trim());      // disaring server di semua pesanan sample
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(null);
@@ -90,12 +92,13 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
       const params = {};
       if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
       if (filter !== "all") params.status = filter;
+      if (cari) params.cari = cari;
       const [page, st] = await Promise.all([fetchPage(params), sampleStats(params.entity_id ? { entity_id: params.entity_id } : {})]);
       setOrders(page.rows); setStats(st); setError("");
       setTotalRows(Number.isFinite(page.total) ? page.total : null);
     } catch (e) { setError(apiErrorText(e, "Gagal memuat pesanan sample.")); }
     finally { setLoading(false); }
-  }, [selectedEntity, filter]);
+  }, [selectedEntity, filter, cari]);
   useEffect(() => { load(); }, [load]);
   // FIX-7 (B3b LST-01) — dulu 300 pesanan terbaru tanpa tanda; kini "Muat berikutnya" dari server.
   const loadMore = async () => {
@@ -104,6 +107,7 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
       const params = { skip: orders.length };
       if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
       if (filter !== "all") params.status = filter;
+      if (cari) params.cari = cari;
       const page = await fetchPage(params);
       const seen = new Set(orders.map((o) => o.id));
       setOrders([...orders, ...page.rows.filter((o) => !seen.has(o.id))]);
@@ -117,10 +121,10 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
   const sel = useMemo(() => orders.find((o) => o.id === selectedId) || null, [orders, selectedId]);
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
-    if (!t) return orders;
+    if (!t || t === cari.toLowerCase()) return orders;      // server sudah menyaringnya; selama mengetik, yang sudah dimuat disaring di sini
     return orders.filter((o) => [o.number, o.customer_name, o.sales_name, ...(o.items || []).flatMap((i) => [i.product_name, i.sku])]
       .some((v) => String(v || "").toLowerCase().includes(t)));
-  }, [orders, q]);
+  }, [orders, q, cari]);
   // L-04 (fase 3 · P3) — paginasi klien untuk ResponsiveTable.
   const pgOrders = usePagedRows(shown, { pageSize: 20, testId: "sample-orders-pager" });
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 5000); };
@@ -194,7 +198,6 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
           empty={<EmptyState title="Belum ada pesanan sample" testId="sample-orders-empty" />}
           footer={shown.length > 20 ? pgOrders.pager : null} />
         <ListLimitNote noun="pesanan sample" onMore={loadMore} loading={moreBusy} testId="sample-orders-limit"
-          hint="Pencarian di layar hanya atas pesanan yang sudah dimuat, sedangkan Unduh mengikuti semua hasil."
           meta={totalRows != null ? { total: totalRows, truncated: orders.length < totalRows, shown: orders.length, skip: 0 } : null} />
       </div>
 

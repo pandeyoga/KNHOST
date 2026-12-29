@@ -21,8 +21,9 @@ RESULT = {'RED': 'red', 'REVIEW': 'yellow'}
 async def _reads(row: Dict[str, Any]) -> List[Dict[str, Any]]:
     dec = row.get('decision') or {}
     claims = await collection('rfid_v2_crossings').find({'passage': row['_id']}, {'_id': 0, 'roll_id': 1}).to_list(200)
+    nomor = ', '.join(dict.fromkeys(str(s['display_ref']) for s in dec.get('sources') or [] if s.get('display_ref')))      # untuk kiriman = nomor surat jalannya
     out: Dict[str, Dict[str, Any]] = {c['roll_id']: {'id': c['roll_id'], 'roll_id': c['roll_id'], 'result': 'green',
-                                                     'reason': 'Sesuai dokumen', 'action': 'Loloskan'} for c in claims}
+                                                     'reason': f'Sesuai {nomor}' if nomor else 'Sesuai dokumen', 'action': 'Loloskan'} for c in claims}
     for r in dec.get('reasons') or []:
         key = r.get('roll_id') or r.get('epc')
         if not key or r.get('level') not in RESULT:
@@ -44,6 +45,7 @@ async def _reads(row: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 async def kiosk_status(dev: Dict[str, Any], ttl_s: int = 30) -> Dict[str, Any]:
+    from services.rfid_service import terpasang
     nowdt = datetime.now(timezone.utc)
     hb = dev.get('last_heartbeat') or dev.get('v2_telemetry_at')
     hb_dt = parse_ts(hb) if hb else None
@@ -79,6 +81,7 @@ async def kiosk_status(dev: Dict[str, Any], ttl_s: int = 30) -> Dict[str, Any]:
     return {'protocol': 'v2', 'server_time': nowdt.isoformat(), 'verdict_ttl_s': ttl_s, 'gate_id': gate_id,
             'device': {'id': dev['id'], 'code': dev.get('code'), 'name': dev.get('name'), 'status': dev.get('status'),
                        'enabled': dev.get('enabled') is not False, 'direction': dev.get('direction'),
-                       'last_heartbeat': hb, 'heartbeat_age_s': int((nowdt - hb_dt).total_seconds()) if hb_dt else None},
+                       'last_heartbeat': hb, 'heartbeat_age_s': int((nowdt - hb_dt).total_seconds()) if hb_dt else None,
+                       'terpasang': terpasang(dev)},
             'passage': show, 'latched': bool(lt), 'latch_id': (lt or {}).get('latch_id'),
             'latch_reason_codes': (lt or {}).get('reason_codes') or []}

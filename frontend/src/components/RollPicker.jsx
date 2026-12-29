@@ -14,6 +14,7 @@ import MakloonLockBadge from "./MakloonLockBadge";
 import PilihRoll from "./PilihRoll";
 import RollCheckChips from "./RollCheckChips";
 import { useSites } from "./SiteSelect";
+import { useEntityScope } from "../context/EntityScopeContext";
 import { DI_BAWAH_BATAS, GRADE_KOSONG } from "../utils/batasMutu";
 
 /** K-7 — umur roll (hari) sejak diterima; null bila tanggal tidak ada. */
@@ -83,6 +84,19 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
   const subtotal = Math.round(totalQty * unitPrice * 100) / 100;
   const hasCross = selList.some((r) => r.is_cross_entity);
 
+  // Milik PT pesanannya dulu, milik PT lain di kelompoknya sendiri. Nama PT lain hanya bagi yang memutuskan pemenuhan atau yang ditugaskan di PT itu.
+  const { entities } = useEntityScope() || {};
+  const milik = data.milik;
+  const namaPt = (r) => (!r.is_cross_entity ? milik.nama : ownerVisible || (entities || []).some((e) => e.id === r.owner_entity_id) ? r.owner_entity_name : "");
+  const jumlahLain = milik ? data.total - milik.roll : 0;
+  const kepala = (r, i) => {
+    if (!milik) return null;
+    const nama = namaPt(r), lalu = data.items[i - 1];
+    if (lalu && (lalu.owner_entity_id === r.owner_entity_id || (lalu.is_cross_entity && !nama && !namaPt(lalu)))) return null;
+    const n = r.is_cross_entity && !nama ? jumlahLain : milik.jumlah[r.owner_entity_id];
+    return { cross: r.is_cross_entity, teks: `Milik ${nama || "PT lain di grup"}, ${formatQty(n)} roll` };
+  };
+
   const toggle = (roll) => {
     setSelected((cur) => {
       const next = { ...cur };
@@ -109,7 +123,8 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
         <div>
           <p className="text-fs-14 font-bold">Pilih roll, yang tertua di atas</p>
           <p className="text-fs-14 tabular-nums text-kn-text-2" data-testid="roll-picker-available">
-            {data.total} roll ditawarkan{data.available_total != null ? ` · Tersedia ${formatQty(data.available_total)} ${satuan}` : ""}
+            {milik ? <>{milik.roll} roll milik {milik.nama}, tersedia {formatQty(milik.tersedia)} {satuan}{jumlahLain > 0 ? `. Milik PT lain ${jumlahLain} roll` : ""}</>
+              : <>{data.total} roll ditawarkan{data.available_total != null ? ` · Tersedia ${formatQty(data.available_total)} ${satuan}` : ""}</>}
           </p>
           <PilihRoll data={data.pilih_roll} satuan={satuan} className="text-fs-14" testId="roll-picker-pilih-roll" />
         </div>
@@ -139,11 +154,17 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
                 actionLabel={kota && city ? "Lihat semua kota" : undefined} onAction={kota && city ? () => gantiKota("") : undefined} />
             ) : (
               <ul className="divide-y divide-kn-divider">
-                {data.items.map((r) => {
+                {data.items.map((r, i) => {
+                  const grup = kepala(r, i);
                   const on = !!selected[r.id];
                   const umur = rollAgeDays(r.created_at);
                   return (
                     <li key={r.id} data-testid={`roll-row-${r.id}`}>
+                      {grup && (
+                        <p className="bg-kn-app px-3 py-1.5 text-fs-14 text-kn-text-2" data-testid={`roll-grup-${r.owner_entity_id}`}>
+                          <b className="text-kn-text">{grup.teks}</b>{grup.cross && <span className="block">Hanya usulan. Admin Sales yang memutuskan cara pemenuhannya.</span>}
+                        </p>
+                      )}
                       <button type="button" role="checkbox" aria-checked={on} disabled={!!r.di_bawah_batas || !!r.grade_belum_diisi} onClick={() => toggle(r)} data-testid={`roll-toggle-${r.id}`}
                         className={`flex min-h-touch w-full items-start gap-3 px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60 ${on ? "bg-kn-info-soft" : "hover:bg-kn-app"}`}>
                         <span aria-hidden="true" className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${on ? "border-kn-action bg-kn-action text-white" : "border-kn-divider-strong bg-kn-surface"}`}>
@@ -188,7 +209,7 @@ export default function RollPicker({ productId, entityId, unitPrice = 0, baseUni
       )}
 
       <div className="border-t border-kn-divider px-3 py-3">
-        {hasCross && ownerVisible && (
+        {hasCross && (
           <p data-testid="roll-picker-cross-note" className="mb-2 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-14 text-kn-warning-text">
             Sebagian roll milik PT lain. Pilihan ini dicatat sebagai usulan; Admin Sales yang memutuskan cara pemenuhannya.
           </p>

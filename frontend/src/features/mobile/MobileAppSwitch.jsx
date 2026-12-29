@@ -16,12 +16,14 @@
  * Semua aplikasi dibungkus `EntityScopeProvider` + `AppNavProvider` supaya komponen desktop yang dipakai ulang di HP
  * (form pelanggan, Permintaan Internal, kartu tautan) memakai PT header & membuka layar tujuan sebagai tampilan penuh.
  */
+import { useMemo } from "react";
 import MobileSalesApp from "../sales/mobile/MobileSalesApp";
 import MobileMdApp from "../sales/mobile/MobileMdApp";
 import MobileWarehouseApp from "./MobileWarehouseApp";
 import MobileDriverApp from "./MobileDriverApp";
 import MobileOpsApp from "./MobileOpsApp";
 import MobileQualityApp from "./MobileQualityApp";
+import { showsLocationScope } from "../../components/LocationScopeBar";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import { AppNavProvider } from "../../context/AppNavContext";
 import { DocPreviewHost } from "../documents/preview/DocPreviewModal";
@@ -43,8 +45,9 @@ export default function MobileAppSwitch({
     initialTab, onTabHp,   // tab yang dibuka lagi saat kembali dari layar bersama & pencatat tab yang sedang tampil
     locationChoice, onLocationChange,   // FIX-1 (K-B1-01) — bilah cakupan lokasi di app bar HP
   };
+  const lokasiHp = useMemo(() => (onLocationChange && showsLocationScope(user) ? { nilai: locationChoice, pilih: onLocationChange } : null), [user, locationChoice, onLocationChange]);
   const wrap = (app) => (
-    <EntityScopeProvider selectedEntity={selectedEntity} entities={entities} canSwitch lingkupGudang={lingkupGudang} pickEntity={onSelectEntity}>
+    <EntityScopeProvider selectedEntity={selectedEntity} entities={entities} canSwitch lingkupGudang={lingkupGudang} pickEntity={onSelectEntity} lokasiHp={lokasiHp}>
       <AppNavProvider role={user?.role} onNavigateTo={onNavigateTo} onOpenDocument={onOpenDocument}>
         {app}
         {/* G5-C — nomor dokumen di dalam aplikasi HP (rincian pelanggan) membuka ringkasannya; dulu tidak ada yang menggambarnya. */}

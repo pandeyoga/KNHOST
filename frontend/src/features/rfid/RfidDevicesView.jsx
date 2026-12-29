@@ -67,6 +67,14 @@ const Kunci = ({ d }) => (
   </span>
 );
 
+/** Hasil "Buat perangkat bawaan" per gudang, termasuk gudang yang dilewati karena sudah punya. */
+export function kabarBawaan({ created = 0, gudang = [] }) {
+  const baru = gudang.filter((g) => g.dibuat.length).map((g) => `${g.nama} (${g.dibuat.join(", ")})`);
+  const lewat = gudang.filter((g) => !g.dibuat.length).map((g) => g.nama);
+  return [created ? `${created} perangkat bawaan dibuat: ${baru.join("; ")}.` : "Tidak ada perangkat baru, semua gudang sudah punya gerbang dan pembacanya.",
+    created && lewat.length ? `Dilewati karena sudah punya: ${lewat.join(", ")}.` : ""].filter(Boolean).join(" ");
+}
+
 export default function RfidDevicesView({ currentUser, embedded = false }) {
   const { warehouses, whId, setWhId, whOpts } = useWarehouses();
   const [devices, setDevices] = useState([]);
@@ -145,11 +153,11 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
     const n = (warehouses || []).length;
     if (!(await askConfirm({
       title: `Buat perangkat bawaan untuk ${n} gudang?`,
-      message: `Untuk setiap gudang dibuat Gerbang Masuk, Gerbang Keluar, dan 1 Pembaca tetap bila kodenya belum ada (paling banyak ${n * 3} perangkat). Perangkat yang sudah ada tidak diubah.`,
+      message: `Untuk setiap gudang dibuat Gerbang Masuk, Gerbang Keluar, dan 1 Pembaca tetap bila gudangnya belum punya (paling banyak ${n * 3} perangkat). Perangkat yang sudah ada tidak diubah.`,
       confirmLabel: "Buat perangkat",
     }))) return;
     setBusy(true); setError(null);
-    try { const r = await axios.post(`${API}/rfid/devices/seed-defaults`); flash(`${r.data.created} perangkat bawaan dibuat.`); await load(); }
+    try { const r = await axios.post(`${API}/rfid/devices/seed-defaults`); flash(kabarBawaan(r.data)); await load(); }
     catch (e) { setError(apiErrorText(e, "Gagal membuat perangkat bawaan")); } finally { setBusy(false); }
   };
   const toggleStatus = async (d) => {

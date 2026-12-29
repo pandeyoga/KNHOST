@@ -29,6 +29,7 @@ import { formatDateTime, todayWib } from "../../utils/formatters";
 import { useMuat, useTunda } from "../mobile/bersama/bagian";
 import DaftarBawaan, { useBawaan } from "../wms/alur/Bawaan";
 import KelengkapanAsal from "../wms/alur/KelengkapanAsal";
+import { TanpaTag } from "../wms/muat/PenahanMuat";
 import { TOPIK_SIAP, mintaIzinKirim, ukuran, ukuranRoll } from "../wms/alur/alurKirim";
 import { IsianPengiriman, keMuatan, kunciMuatan, rollIkut, usePengiriman } from "./rencana/isianPengiriman";
 import PerjalananForm from "./rencana/PerjalananForm";
@@ -111,7 +112,7 @@ export default function SiapDimuat({ canManage = false, cariAwal = "", onBuka, o
   useEffect(() => {
     if (!muat.data || !pilihan.muatan.length) return;
     const kini = new Map((tempat.find((t) => t.warehouse_id === pilihan.tempat)?.kiriman || []).map((k) => [kunciMuatan(k), k]));
-    setMuatan((x) => x.filter((m) => kini.get(m.kunci)?.boleh || (cari && !kini.has(m.kunci))).map((m) => { const k = kini.get(m.kunci); return k ? { ...m, versi: k.versi, rolls: k.rolls, dipilih: m.dipilih && m.dipilih.filter((i) => k.rolls.some((r) => r.roll_id === i)) } : m; }));
+    setMuatan((x) => x.filter((m) => kini.get(m.kunci)?.boleh || (cari && !kini.has(m.kunci))).map((m) => { const k = kini.get(m.kunci); return k ? { ...m, versi: k.versi, rolls: k.rolls, tanpa_tag: k.tanpa_tag || null, dipilih: m.dipilih && m.dipilih.filter((i) => k.rolls.some((r) => r.roll_id === i)) } : m; }));
   }, [muat.data]);   // eslint-disable-line react-hooks/exhaustive-deps
   const dipilih = (k) => pilihan.muatan.some((m) => m.kunci === kunciMuatan(k));
   const ganti = (t, k) => setPilihan((x) => (x.muatan.some((m) => m.kunci === kunciMuatan(k)) ? { ...x, muatan: x.muatan.filter((m) => m.kunci !== kunciMuatan(k)) }
@@ -138,6 +139,7 @@ export default function SiapDimuat({ canManage = false, cariAwal = "", onBuka, o
         {k.cara === "ambil" ? canManage && <Button kecil icon={KeyRound} sibuk={sibuk === kunciMuatan(k)} disabled={Boolean(sibuk)} onClick={() => serahkan(t, k)} testId={`siap-serah-${tid}`}>Serahkan dengan kode</Button>
           : k.direncanakan ? canManage && <><span className="text-fs-12 text-kn-text-2">Direncanakan naik {[k.direncanakan.number, k.direncanakan.armada].filter(Boolean).join(", ")}</span><Button kecil icon={Truck} sibuk={sibuk === kunciMuatan(k)} disabled={Boolean(sibuk)} onClick={() => isiRencana(k)} testId={`siap-isi-${tid}`}>Masukkan ke {k.direncanakan.number}</Button></>
           : !k.lengkap && !k.surat_lama && canManage && <Button kecil aria-pressed={dipilih(k)} jenis={dipilih(k) ? "utama" : "biasa"} disabled={lainTempat(t)} onClick={() => ganti(t, k)} testId={`siap-dulu-${tid}`}>{dipilih(k) ? "Dikirim dulu" : `Kirim ${k.siap.roll} roll dulu`}</Button>}
+        <TanpaTag isi={k.tanpa_tag} onBerubah={segar} testId={`siap-tanpa-tag-${tid}`} />
         {diam > 0 && <span className="text-fs-12 text-kn-warning-text">Sudah {diam} hari di sini</span>}
       </span>
     );

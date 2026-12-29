@@ -267,6 +267,7 @@ async def gate_status(device_id: str, ttl_s: int = 30) -> Dict[str, Any]:
     dev = await db.rfid_devices.find_one({"id": device_id}, {"_id": 0, "api_key_hash": 0, "api_key": 0})
     if not dev:
         raise HTTPException(status_code=404, detail="Device tidak ditemukan")
+    from services.rfid_service import terpasang
     now = datetime.now(timezone.utc)
     hb = dev.get("last_heartbeat")
     hb_age = int((now - _ts(hb)).total_seconds()) if hb else None
@@ -282,7 +283,7 @@ async def gate_status(device_id: str, ttl_s: int = 30) -> Dict[str, Any]:
     return {"server_time": now.isoformat(), "verdict_ttl_s": ttl_s,
             "device": {"id": dev["id"], "code": dev.get("code"), "name": dev.get("name"), "status": dev.get("status"),
                        "enabled": dev.get("enabled") is not False, "direction": dev.get("direction"),
-                       "last_heartbeat": hb, "heartbeat_age_s": hb_age},
+                       "last_heartbeat": hb, "heartbeat_age_s": hb_age, "terpasang": terpasang(dev)},
             "passage": safe_doc(show) if show else None, "latched": bool(latched)}
 
 
@@ -299,7 +300,7 @@ async def list_passages(device_id: Optional[str], warehouse_id: Optional[str], l
     rows = await db.rfid_passages.find(q, {"_id": 0, "epcs": 0}).sort("last_at", -1).to_list(min(limit, 100))
     reads = {r["id"]: r for r in await db.rfid_reads.find(
         {"id": {"$in": [i for p in rows for i in p.get("read_ids") or []]}},
-        {"_id": 0, "id": 1, "roll_no": 1, "epc": 1, "result": 1, "code": 1, "reason": 1, "action": 1}).to_list(3000)}
+        {"_id": 0, "id": 1, "roll_no": 1, "epc": 1, "result": 1, "code": 1, "reason": 1, "action": 1, "movement": 1}).to_list(3000)}
     for p in rows:
         p["reads"] = [reads[i] for i in p.pop("read_ids", []) or [] if i in reads]
     return [safe_doc(p) for p in rows]

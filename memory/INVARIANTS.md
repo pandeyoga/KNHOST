@@ -730,6 +730,9 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   (`services/hitung_lantai.periksa`). Yang dibandingkan hanya lot yang tertulis (`hitung_lantai.lot_tertulis`), bukan cadangan dari surat jalan. Hasil ukur mengganti ukuran label hanya lewat `receiving_roll_service.konfirmasi_ukuran`. Kode pemasok dikenali
   bersama warnanya (`dn_rules.desc_key`), dibandingkan utuh; yang ragu tidak pernah "exact" dan membawa `match.alasan` ke layar. Uji: `tests_mem/test_BM1_barang_masuk.py`,
   `scripts/uji_mati/terima.py sama`. Cek data (hanya membaca): `scripts/cek_data_2026_12_29_lot_pemasok.py`.
+- **INV-DATANG-TUGAS-01 — jumlah diterima di tugas terima sama dengan roll yang masuk ke tugasnya** (BATAL-ROLL, 29 Des 2026), ditambah yang diterima tanpa roll (pindai lama). Yang membatalkan,
+  mengukur ulang, atau menyelesaikan penerimaan memanggil `receiving_roll_service.hitung_ulang_tugas`; tidak ada yang mengurangi sendiri. Uji: `tests_mem/test_BM1_barang_masuk.py`,
+  `scripts/uji_mati/terima.py batal`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
   lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu
@@ -745,6 +748,11 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   dan satu perakit kalimatnya (`rincian_potong`, untuk daftar lewat `tandai_potong`), dipakai Cutting, Meja Cutting, HP, C5, picking list, Surat Pengambilan, dan label. Selama belum dipotong dibaca dari
   pesanannya; begitu dipotong dibekukan di `wms_tasks.sample_potong`. Baris pesanannya dikenali `wms_tasks.sample_line`, jadi satu barang dengan dua jenis tidak tertukar. Uji:
   `tests_mem/test_SAMPLE_jenis_potong.py`, `frontend/src/features/__tests__/jenisSamplePotong.test.js`.
+- **INV-CEK-ROLL-01 — roll yang naik truk dihitung dari nomor yang diketik, QR labelnya, atau tagnya, dengan aturan yang sama di HP, komputer, dan alat RFID** (COBA-1, 29 Des 2026; menggantikan
+  K-B3b-02 untuk cek per roll, kode tag yang ditempel sekaligus tetap bukan bukti). Satu pintu: `loading_check_service.cek_roll` (alat: `rfid_print_service.scan_session`); caranya tersimpan per roll dan di
+  hasilnya (`cara`). Roll yang bukan isinya ditolak dengan sebab dan tidak dicatat. Ceknya bisa sampai Berangkat, juga sesudah surat jalan terbit di gudang bergerbang (`pastikan_naik`); hasil sesudah
+  terbit hanya menahan truknya, tidak mengubah yang dibaca gerbang. Yang menahan Berangkat (cek berjalan, roll tanpa tag) tertulis lebih dulu (`untuk_pengiriman`, `siap_dimuat`), kalimatnya sama dengan
+  penolakannya. Uji: `tests_mem/test_COBA1_cek_muat.py`, `frontend/src/features/__tests__/coba1CekMuat.test.js`.
 - **INV-RETUR-BATAS-01 — batas hari retur pelanggan dihitung sejak toko menerima barang, menurut kirimannya sendiri** (C43, LN-083, 29 Des 2026). Satu perhitungan,
   `services/return_policy_service.py` (`tanggal_kiriman`, `customer_reference`): tanggal terima di surat jalan yang ditandatangani toko (`pod.received_at`; ditanyakan di semua layar bukti terima, dari hari berangkat sampai hari ini, `logistics_service.waktu_terima`), lalu saat ditandai diterima di pengirimannya
   atau di pesanannya; belum ditandai = tanggal berangkat, lalu tanggal surat jalannya. Harinya dibekukan di surat jalannya saat terbit (`shipments.retur_hari`): yang tercetak itulah yang

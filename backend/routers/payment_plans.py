@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from db import db
 from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, guard_doc, pt_dokumen, resolve_requested_entity, scope_value
 from services.owner_scope import klausa_pemilik   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
@@ -180,7 +181,12 @@ async def plan_by_doc(doc_type: str, doc_id: str, request: Request) -> Dict[str,
     if plan:
         plan = await plans.recompute_paid(plan["id"])
     rows = await penalties.list_penalties(doc_id=doc_id)
-    return {"plan": plan, "penalties": rows,
+    tagihan: List[Dict[str, Any]] = []
+    if not plan and doc_type == "sales_order":      # tanpa rencana buatan orang, tagihannya tetap ada: mengikuti termin pesanan
+        from services import billing_schedule_service as bss
+        order = await db.sales_orders.find_one({"id": doc_id}, {"_id": 0})
+        tagihan = ((await bss.lines_for_orders([order])).get(doc_id) or {}).get("rows") or [] if order else []
+    return {"plan": plan, "penalties": rows, "tagihan": tagihan,
             "next_due": plans.next_due(plan) if plan else None,
             "overdue": plans.overdue_lines(plan) if plan else []}
 
