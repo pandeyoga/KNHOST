@@ -2,7 +2,7 @@
 
 > Disetujui pemilik 29 Desember 2026: "Setuju keduanya". Keputusannya W10 sampai W19 di `docs/audit/pintu-2026-12-27/KEPUTUSAN_PEMILIK.md`; bila berbeda, keputusan itu yang berlaku.
 
-29 Des 2026. Kode dibaca di `372867b2` (cabang kerja + alur kirim). Belum ada yang dibangun. Gambarnya di folder ini (`a` sampai `e`).
+29 Des 2026. Kode dibaca di `372867b2` (cabang kerja + alur kirim). Yang dibangun dan bedanya dari rancangan ini: bagian 10. Gambarnya di folder ini (`a` sampai `e`).
 **Intinya:** stok dilihat di satu layar, komputer dan HP. Barang ditekan, rollnya terbuka. Jumlah roll selalu tampil bersama yard, meter, atau kg.
 Tiap angka satu rumus di `stock_figures`, jadi angka yang sama tidak bisa berbeda di dua layar. Layar yang isinya sama **ditutup di penggabungan yang sama**.
 Menjawab catatan pemilik no 12, temuan K03, K04, S01, dan bagian stok dari PP-52.
@@ -162,3 +162,19 @@ Diperiksa ke `KEPUTUSAN_PEMILIK.md`: A02 sampai A06, A29, C37, V1, W2, W5 sudah 
 1. **Siap dijanjikan** ikut menghitung barang dari PT lain yang sudah disetujui dan barang yang sedang pindah gudang? **Usul: ya.** Keduanya pasti datang.
 2. **Disisihkan** dan **Keep**: apakah bedanya memang ini? Disisihkan = dipatok untuk satu toko, belum ada pesanan. Keep = sudah ada pesanan, belum jalan. **Usul: ya.**
 3. Staf gudang boleh melihat jumlah stok di gudang lain? **Usul: jumlahnya saja** ("Gudang lain 12 roll"), tanpa rincian rollnya.
+
+## 10. Yang dibangun, dan keputusan kecil yang diambil sambil jalan
+
+Dibangun 29 Desember 2026. Tebakan di bawah ini bisa diubah pemilik.
+
+| Hal | Yang dipakai sekarang |
+|---|---|
+| Retur pelanggan yang belum tiba | Tampil di kartu Akan datang, tidak ikut Siap dijanjikan: mutunya belum diketahui sampai diperiksa |
+| Hasil makloon yang belum tiba | Ikut Siap dijanjikan bila perkiraan tibanya dalam 14 hari, sama dengan PO |
+| Barang antar-PT, kedua PT-nya sama-sama tampil | Dihitung sekali. Yang sedang berjalan tidak ditambahkan lagi ke Siap dijanjikan, karena masih ada di PT penjualnya |
+| Roll di draf perbaikan, Barang BS, dan barang di gudang retur | Tidak ikut Tersedia di layar mana pun. Dulu sebagian layar masih menghitungnya |
+| Disaring satu gudang | PO dan pesanan yang gudangnya belum ditentukan ditulis di baris sendiri di jendela barangnya |
+| "Gudang lain 12 roll" untuk staf gudang | Semua roll di gudang lain, bukan hanya yang tersedia |
+| Cadangan makloon yang rollnya belum dipilih | Disebut panjangnya saja ("100 yard disiapkan untuk makloon, rollnya belum dipilih"); di Lokasi Rak panjang itu masih Tersedia, karena belum ada raknya |
+| Tombol Unduh | Di kaki daftarnya seperti semua daftar lain, bukan di atas seperti di gambar. Isinya mengikuti saringan yang sedang dipakai |
+| Kartu roll (riwayat dan dokumen asalnya) | Dibuka oleh pemegang izin melihat rak; sales melihat daftar rollnya saja |

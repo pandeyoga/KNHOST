@@ -136,8 +136,7 @@ async def _dari_nomor_roll(cari: str) -> List[str]:
     from pagination import search_pattern
     if len(cari) < 4 or not any(c.isdigit() for c in cari):
         return []
-    rolls = await db.inventory_rolls.find({"roll_no": {"$regex": f"^{search_pattern(cari)}", "$options": "i"}}, {"_id": 0, "product_id": 1}).limit(200).to_list(200)
-    return sorted({r["product_id"] for r in rolls if r.get("product_id")})
+    return sorted(x for x in await db.inventory_rolls.distinct("product_id", {"roll_no": {"$regex": f"^{search_pattern(cari)}", "$options": "i"}}) if x)
 
 
 async def saring_pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:

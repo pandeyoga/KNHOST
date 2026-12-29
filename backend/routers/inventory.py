@@ -348,7 +348,7 @@ async def inventory_low_stock_summary(request: Request, owner_entity_id: Optiona
                                    gudang=gudang_dilihat(ctx) if ctx.lintas_pt_gudang else None)
 
 
-# G5-D — kolom layar Stok (`BalancesTable`, kartu ringkasan, `StockCardPanel`): selalu dikirim / dikirim bila berisi.
+# G5-D — kolom `ringkas` (dibaca layar Produksi Sendiri; layar Stok memakai papan, STOK-1): selalu dikirim / dikirim bila berisi.
 _SALDO_WAJIB = ("id", "product_id", "sku", "product_name", "base_unit", "warehouse_id", "warehouse_name", "warehouse_city",
                 "owner_entity_id", "owner_entity_name", "on_hand_qty", "reserved_qty", "available_qty", "state")
 _SALDO_BILA_ADA = ("committed_qty", "picked_qty", "packed_qty", "hold_qty", "quarantine_qty", "blocked_qty", "damaged_qty",

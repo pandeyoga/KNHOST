@@ -25,7 +25,7 @@ BACA = {"find", "find_one", "find_one_and_update"}
 SARING = {"untuk_layar", "public_product", "pisahkan", "susun_induk"}
 ISIAN = {"description", "catatan_kerja"}
 #: (berkas, fungsi) yang mengirim dokumen barang utuh ke layar.
-PINTU = [("services/catalog_access.py", "public_product"), ("services/katalog_service.py", "lengkapi"), ("routers/products.py", "stock_breakdown"),
+PINTU = [("services/catalog_access.py", "public_product"), ("services/katalog_service.py", "lengkapi"),
          ("routers/products.py", "update_product"), ("routers/products.py", "delete_product"), ("routers/product_templates.py", "patch_template")]
 
 

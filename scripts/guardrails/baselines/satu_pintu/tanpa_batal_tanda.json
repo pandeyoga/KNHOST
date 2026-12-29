@@ -1,8 +1,6 @@
 {
 "_catatan": "Alamat lama yang menyentuh uang atau stok dan pekerjaannya belum dinilai cara batalnya. Hanya boleh menyusut.",
 "butir": {
-"DELETE /api/goods-receipts/{grn_id}/rolls/{roll_id}": "DELETE /api/goods-receipts/{grn_id}/rolls/{roll_id} mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"DELETE /api/inbound/rolls/{roll_id}/scan": "DELETE /api/inbound/rolls/{roll_id}/scan mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "DELETE /api/rfid/tags/{tag_id}": "DELETE /api/rfid/tags/{tag_id} mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "PATCH /api/lots/{lot_id}": "PATCH /api/lots/{lot_id} mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/bank-reconciliation/lines/{line_id}/unmatch": "POST /api/bank-reconciliation/lines/{line_id}/unmatch mengubah kas, tetapi cara membatalkannya belum dijawab.",
@@ -22,14 +20,10 @@
 "POST /api/gl/inventory-opening-balance": "POST /api/gl/inventory-opening-balance mengubah jurnal, tetapi cara membatalkannya belum dijawab.",
 "POST /api/gl/suspense/reclass": "POST /api/gl/suspense/reclass mengubah jurnal, tetapi cara membatalkannya belum dijawab.",
 "POST /api/goods-receipts/{grn_id}/discrepancies/{key}/resolve": "POST /api/goods-receipts/{grn_id}/discrepancies/{key}/resolve mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"POST /api/goods-receipts/{grn_id}/lines/{line_no}/rolls": "POST /api/goods-receipts/{grn_id}/lines/{line_no}/rolls mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"POST /api/goods-receipts/{grn_id}/lines/{line_no}/scan-label": "POST /api/goods-receipts/{grn_id}/lines/{line_no}/scan-label mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/handheld/rolls/{roll_id}/correct": "POST /api/handheld/rolls/{roll_id}/correct mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/handheld/tag-writes/{write_id}/confirm": "POST /api/handheld/tag-writes/{write_id}/confirm mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"POST /api/inbound/rolls/{roll_id}/confirm-measure": "POST /api/inbound/rolls/{roll_id}/confirm-measure mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/inbound/rolls/{roll_id}/tag": "POST /api/inbound/rolls/{roll_id}/tag mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/inbound/tasks/{task_id}/inspection-request": "POST /api/inbound/tasks/{task_id}/inspection-request mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"POST /api/inbound/tasks/{task_id}/scan-label": "POST /api/inbound/tasks/{task_id}/scan-label mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/inspections/random-check": "POST /api/inspections/random-check mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/inventory/rolls/{roll_id}/verify-identity": "POST /api/inventory/rolls/{roll_id}/verify-identity mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/kas-kecil/pengeluaran/{doc_id}/approve": "POST /api/kas-kecil/pengeluaran/{doc_id}/approve mengubah kas, tetapi cara membatalkannya belum dijawab.",
