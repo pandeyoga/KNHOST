@@ -50,7 +50,8 @@ async def batalkan(task_id: str, roll_id: str, alasan: str, actor: Dict[str, Any
             aktor=actor, catatan=f"{no}: {alasan}")
         if not baru:
             raise HTTPException(status_code=409, detail="Tugas ini baru saja berubah. Muat ulang lalu coba lagi.")
-        await _keluar_dari_truk(t.get("order_id") or "", roll_id)
+        from services import daftar_muat
+        await daftar_muat.roll_keluar(t.get("order_id") or "", roll_id)
         if t.get("order_id"):
             await recompute_so_status(t["order_id"])
     return {"task": safe_doc(baru), "roll_id": roll_id, "roll_no": no, "alasan": alasan}
@@ -60,12 +61,3 @@ async def _belum_terbit(t: Dict[str, Any], roll_id: str, no: str) -> None:
     """Surat jalannya sedang terbit atau sudah terbit untuk tugas ini: batalkan surat jalannya dulu."""
     if await db.shipments.find_one({"task_id": t["id"], "rolls.roll_id": roll_id, "status": {"$nin": ["cancelled", "void"]}}, {"_id": 1}):
         raise HTTPException(status_code=409, detail=f"Roll {no} sudah masuk surat jalan. Batalkan dulu surat jalannya.")
-
-
-async def _keluar_dari_truk(order_id: str, roll_id: str) -> None:
-    async for p in db.perjalanan_kirim.find({"status": "disusun", "muatan.order_id": order_id, "muatan.roll": {"$exists": True}}, {"_id": 0, "id": 1, "muatan": 1}):
-        for m in p["muatan"]:
-            for gudang, isi in (m.get("roll") or {}).items() if m["order_id"] == order_id else ():
-                if any(x["roll_id"] == roll_id for x in isi):
-                    from services import daftar_muat
-                    await daftar_muat.keluarkan_roll(p["id"], order_id, m["rencana_id"], gudang, roll_id)

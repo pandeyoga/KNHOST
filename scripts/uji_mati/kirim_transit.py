@@ -6,7 +6,10 @@ sekaligus dari dua server.
     python kirim_transit.py berangkat [mati|beku|bersamaan] [dari] [sampai]
                                       satu truk, tiga pesanan, dua PT. Mati lalu bergantian: tombolnya ditekan lagi, orang lain membatalkan
                                       salah satu pesanannya, atau penyapu yang meneruskan. Beku: roll ditahan atau diopname di selanya
+    python kirim_transit.py soreang   [mati] [dari] [sampai]               gudang bergerbang tanpa Transit: surat jalan dulu, lalu berangkat;
+                                      servernya dimatikan di tiap titik tulis kedua tahap itu
     python kirim_transit.py serahkan  [mati|bersamaan] [dari] [sampai]     Diambil pelanggan dengan kode
+    python kirim_transit.py berangkat titik                                daftar tulisannya saja, untuk membandingkan dua versi kode
 
 Harapannya selalu sama: semua pesanan di truk keluar atau tidak satu pun; roll, mutasi, saldo, jurnal, dan tagihannya pas; tidak ada yang buntu.
 """
@@ -20,7 +23,7 @@ from mati import Server, bekukan, bunuh, kini, mundurkan, nyalakan_lagi, sehat, 
 ARG = sys.argv[1:] + [""] * 4
 BURUK = []
 KSC, CST = "ent_ksc", "ent_47fee513bc4b"
-G = {w["code"]: w["id"] for w in mdb.warehouses.find({"code": {"$regex": "^RCM"}})}
+G = {w["code"]: w["id"] for w in mdb.warehouses.find({"code": {"$regex": "^(RCM|SRG)"}})}
 
 
 def cek(benar, apa, rinci=""):
@@ -323,6 +326,53 @@ def berangkat_bersamaan(dari, sampai):
         cek(not z and mdb.perjalanan_kirim.find_one({"id": c["p"]})["status"] == "berangkat", f"berangkat bersamaan [{i}] {[x[0] for x in j]}: semua pesanan sekali", (z, [x[1] for x in j if x[0] != 200]))
 
 
+def berangkat_titik(dari, sampai):
+    c = siap_truk()
+    m, p, b, kw = aksi_truk(c)
+    _mati, r, log = bunuh(0, m, p, b, **kw)
+    print("\n".join(f"TITIK {i} {x}" for i, x in enumerate(log, 1)), flush=True)
+    cek(r[0] == 200, f"{len(log)} tulisan", r[1])
+
+
+# ── Soreang: gudang bergerbang yang mengirim langsung, dua tahap ────────────────────────────────────────────────────
+def siap_soreang(tahap):
+    mdb.warehouses.update_one({"id": G["SRG-01"]}, {"$set": {"gate_config.has_gate": True, "gate_config.confirm_mode": "gate", "gate_config.pairs": [
+        {"name": "Pintu 1", "in_device_id": "", "out_device_id": "dev_uji_srg", "layout": "terpisah"}]}})
+    cs = [pesanan(barang_baru("SRG-01", 50.0, 51.0), barang_baru("SRG-01", 30.0)), pesanan(barang_baru("SRG-01", 40.0))]
+    p = buat_pengiriman([siap_dimuat(c["so"])[0] for c in cs])
+    if not p["lewat_gerbang"]:
+        raise RuntimeError("SRG-01 seharusnya bergerbang")
+    c = {"cs": cs, "p": p["id"]}
+    if tahap == "berangkat":
+        m, a, b, kw = aksi_truk(c)
+        wajib(post(a, {"tahap": "surat_jalan"}, **kw), "surat jalan")
+    return c
+
+
+def soreang_mati(dari, sampai):
+    for tahap in ("surat_jalan", "berangkat"):
+        for k in range(dari, sampai + 1):
+            c = siap_soreang(tahap)
+            m, p, _b, kw = aksi_truk(c)
+            mati, r, log = bunuh(k, m, p, {"tahap": tahap}, **kw)
+            lepas_kunci()
+            cara, harus, y = "tekan lagi", [True, True], (200, "")
+            if mati and k % 3 == 2:
+                cara = "penyapu"
+                mundurkan(kini()[:10], {x.split(".")[0] for x in log})
+                nyalakan_lagi()
+            elif mati and k % 3 == 1:
+                cara = "satu pesanan dibatalkan"
+                if post(f"/sales-orders/{c['cs'][1]['so']}/cancel", {"reason": "toko batal beli"})[0] == 200:
+                    harus = [True, False]
+            for t in ("surat_jalan", "berangkat"):      # sampai truknya jalan, apa pun yang sudah jadi
+                y = post(p, {"tahap": t}, **kw) if y[0] == 200 else y
+            z = truk_pas(c, harus)
+            cek(y[0] == 200 and not z, f"soreang {tahap} k={k:3} {'mati di ' + log[-1] if mati else 'tanpa mati'} → {cara} {y[0]}", (y[1] if y[0] != 200 else "", z))
+            if not mati:
+                break
+
+
 # ── Serahkan dengan kode ────────────────────────────────────────────────────────────────────────────────────────────
 def siap_serah():
     c = pesanan(barang_baru("RCM-WOVEN", 50.0, 51.0))
@@ -378,7 +428,7 @@ if __name__ == "__main__":
     for u in ("admin", "wh.admin", "manager", "warehouse"):
         tok(u)
     sehat()
-    for apa in [ARG[0]] if ARG[0] and ARG[0] != "semua" else ("bawa", "tiba", "berangkat", "serahkan"):
+    for apa in [ARG[0]] if ARG[0] and ARG[0] != "semua" else ("bawa", "tiba", "berangkat", "soreang", "serahkan"):
         for cara in [ARG[1]] if ARG[1] else ("mati", "beku", "bersamaan"):
             kerja = globals().get(f"{apa}_{cara}")
             if kerja:

@@ -131,3 +131,39 @@ async def test_diajukan_batal_tampil_di_picking_list(klien, db, d):
     assert x.status_code == 409, "pindaiannya memang ditolak"
     await db.sales_orders.update_one({"id": so["id"]}, {"$unset": {"cancel_request": ""}})
     assert (await buka(klien, d, "woven", so))["tahan"] is None
+
+
+@pytest.mark.parametrize("tahap", ["di_transit", "di_pengiriman", "dibawa"])
+async def test_roll_rusak_diganti_sesudah_dibawa(klien, db, d, tahap):
+    """Roll yang ketahuan rusak di Transit diganti roll lain dari gudang asalnya: rollnya keluar dari pesanan dan dari truknya, gantinya menjadi
+    pekerjaan baru di gudang asal, dan kelengkapannya menyebut yang ditunggu. Selagi dibawa belum bisa: tunggu sampai diterima."""
+    so, a, _b = await _pesanan(klien, db, d, f"Rusak {tahap}", cadang=1)
+    ids = await ambil(klien, d, "woven", so)
+    ids.sort(key={r["id"]: r["length_remaining"] async for r in db.inventory_rolls.find({"id": {"$in": ids}})}.get)      # yang rusak roll 50, gantinya juga 50
+    y = await bawa(klien, d, "woven", so, ids)
+    p = None
+    if tahap != "dibawa":
+        await tiba(klien, d, y)
+    if tahap == "di_pengiriman":
+        k, = await siap(klien, d, so)
+        p = await pa.buat_pengiriman(klien, d, [pa.muat(k)], db=db)
+    r = await klien.post(f"/api/outbound/so/{so['id']}/roll/{ids[0]}/ganti", headers=d["h"]["transit"], json={"rusak": "Kainnya sobek panjang sekali"})
+    if tahap == "dibawa":
+        assert r.status_code in (400, 403, 404, 409), r.text
+        assert (await db.inventory_rolls.find_one({"id": ids[0]}))["status"] == "in_transit_transfer" and await _dipegang(db, so, a) == 101
+        return
+    assert r.status_code == 200, r.text
+    lama = await db.inventory_rolls.find_one({"id": ids[0]})
+    assert (lama.get("reserved_ref") or {}).get("id") != so["id"], lama["status"]
+    baru = [x async for x in db.inventory_rolls.find({"reserved_ref.id": so["id"], "product_id": a, "id": {"$nin": ids}})]
+    assert [x["warehouse_id"] for x in baru] == [d["w"]["woven"]] and await _dipegang(db, so, a) >= 101 - 0.01
+    if p:
+        p = (await klien.get(f"/api/logistics/perjalanan/{p['id']}", headers=d["h_log"])).json()
+        assert ids[0] not in {x["roll_id"] for x in p["muatan"][0]["rolls"] if x["dimuat"]}, "tidak ikut truk"
+        assert p["muatan"][0]["surat"]["cetakan"] == 2 and p["tombol"]["boleh"], "suratnya mungkin sudah dicetak"
+    tr = [t for t in await tugas(db, so["id"]) if t["warehouse_id"] == d["w"]["transit"] and t["product_id"] == a]
+    assert [(round(t["quantity"], 2), round(t["picked_qty"], 2)) for t in tr] == [(51, 51)], tr
+    lagi = await ke_transit(klien, d, "woven", so)
+    assert lagi == [baru[0]["id"]]
+    k = (await siap(klien, d, so))
+    assert not k or "Gudang Woven" not in k[0]["ditunggu"]

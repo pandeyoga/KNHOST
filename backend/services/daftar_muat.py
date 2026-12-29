@@ -365,9 +365,17 @@ async def lepas_sj_batal(order_id: str, baris: Iterable[Dict[str, Any]]) -> None
             await _buang(pj, order_id, rid, wid, ids)
 
 
-async def keluarkan_roll(perjalanan_id: str, order_id: str, rencana_id: str, warehouse_id: str, roll_id: str) -> None:
-    """Satu roll keluar dari daftar truknya karena pindaian ambilnya dibatalkan."""
-    await _buang(perjalanan_id, order_id, rencana_id, warehouse_id, [roll_id])
+async def roll_keluar(order_id: str, roll_id: str) -> None:
+    """Roll ini bukan milik pesanannya lagi (pindaiannya dibatalkan, atau diganti karena rusak): keluar dari truk yang belum berangkat, dan surat
+    jalannya yang mungkin sudah dicetak menjadi cetakan berikutnya. Aman diulang."""
+    async for p in db.perjalanan_kirim.find({"status": "disusun", "muatan.order_id": order_id, "muatan.roll": {"$exists": True}}, {"_id": 0, "id": 1, "muatan": 1}):
+        for m in p["muatan"]:
+            for gudang, isi_ in (m.get("roll") or {}).items() if m["order_id"] == order_id else ():
+                if any(x["roll_id"] == roll_id for x in isi_):
+                    surat = m.get("surat")
+                    await _tulis_muatan(order_id, m["rencana_id"], p["id"], lambda i: {"$set": {  # noqa: B023 — dipakai langsung di putaran ini
+                        f"muatan.{i}.roll.{gudang}": [x for x in isi_ if x["roll_id"] != roll_id], f"muatan.{i}.dipilih": [x for x in m.get("dipilih") or [] if x != roll_id],  # noqa: B023
+                        **({f"muatan.{i}.surat.cetakan": int(surat.get("cetakan") or 1) + 1} if surat else {}), "updated_at": now_iso()}})  # noqa: B023
 
 
 async def _buang(perjalanan_id: str, order_id: str, rencana_id: str, warehouse_id: str, roll_ids: List[str]) -> None:
