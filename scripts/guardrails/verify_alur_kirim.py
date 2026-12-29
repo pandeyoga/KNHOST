@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""INV-KIRIM-01 dan INV-KIRIM-02 — barang pesanan hanya punya satu jalan: picking list, Transit, pengiriman, berangkat.
+
+KENAPA. Surat jalan dulu bisa terbit dari empat tempat (layar Kirim, HP gudang, rincian perjalanan, Serahkan) dengan syarat yang tidak sama, dan
+pengirimannya dari tiga tempat. Pemilik menetapkan satu alur (29 Des 2026): barang dari gudang penyimpanan dibawa ke Transit, dibuatkan pengiriman,
+lalu Berangkat. Pintu lama ditutup; pemeriksa ini menjaga supaya tidak lahir lagi.
+
+APA YANG DIPERIKSA (statik), di `backend/services` dan `backend/routers`:
+  INV-KIRIM-01, surat jalan hanya berlaku dari Berangkat, Diserahkan ke kurir, atau Serahkan:
+    1. `berlakukan` (terbit_sj) hanya dipanggil `perjalanan_service`; `dispatch_task` dan `create_delivery` hanya dipanggil `terbit_sj`;
+    2. catatan `shipments` hanya dibuat `shipment_service`, dan surat jalan kirim balik retur oleh tiga berkas returnya;
+    3. lima alamat lama terdaftar di `backend/alamat_ditutup.py` dan tidak hidup lagi di rute mana pun.
+  INV-KIRIM-02, barang pesanan hanya sampai di Transit lewat picking list gudangnya:
+    4. `bawa` (bawa_transit) hanya dipanggil `routers/alur_kirim.py`;
+    5. dokumen `jenis: bawa_transit` dan tanda `asal_bawaan` hanya ditulis `bawa_transit`;
+    6. gudang asal bawaan tidak bisa dibuatkan pengiriman: `perjalanan_service.simpan` menanyakan `jalur_kirim` (`_periksa_tempat`).
+
+Pakai: python scripts/guardrails/verify_alur_kirim.py [--self-test]
+"""
+from __future__ import annotations
+
+import ast
+import re
+import sys
+from pathlib import Path
+from typing import Dict, List, Set
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import BACKEND, G, Guard, R, X  # noqa: E402
+
+#: (modul, fungsi) → berkas yang boleh memanggilnya
+PEMANGGIL: Dict[tuple, Set[str]] = {
+    ("terbit_sj", "berlakukan"): {"services/perjalanan_service.py"},
+    ("shipment_service", "dispatch_task"): {"services/terbit_sj.py"},
+    ("logistics_service", "create_delivery"): {"services/terbit_sj.py"},
+    ("bawa_transit", "bawa"): {"routers/alur_kirim.py"},
+}
+PENULIS_SJ = {"services/shipment_service.py", "services/jemput_niat.py", "services/return_roll_settlement_service.py", "services/return_cutloss_split_service.py"}
+BAWAAN = "services/bawa_transit.py"
+LAHIR = {"insert_one", "insert_many", "bulk_write"}
+DITUTUP = ("/outbound/so/{order_id}/dispatch-batch", "/outbound/so/{order_id}/kabari-logistik", "/logistics/deliveries",
+           "/logistics/perjalanan/{perjalanan_id}/surat-jalan", "/logistics/surat-jalan/{order_id}/terbit")
+RUTE = re.compile(r"""@router\.post\(\s*["']([^"']+)["']""")
+
+
+def _alias(pohon: ast.AST) -> Dict[str, tuple]:
+    """Nama di berkas ini → (modul, fungsi) yang ditunjuknya, termasuk `import … as`."""
+    out: Dict[str, tuple] = {}
+    for n in ast.walk(pohon):
+        if not isinstance(n, ast.ImportFrom):
+            continue
+        modul = (n.module or "").rsplit(".", 1)[-1]
+        for a in n.names:
+            for m, f in PEMANGGIL:
+                if a.name == m:
+                    out[f"{a.asname or a.name}.{f}"] = (m, f)
+                elif modul == m and a.name == f:
+                    out[a.asname or a.name] = (m, f)
+    return out
+
+
+def _rantai(n: ast.AST) -> str:
+    if isinstance(n, ast.Attribute):
+        return f"{_rantai(n.value)}.{n.attr}"
+    return n.id if isinstance(n, ast.Name) else ""
+
+
+def periksa(nama: str, isi: str) -> List[str]:
+    pohon, salah = ast.parse(isi), []
+    alias = _alias(pohon)
+    for n in ast.walk(pohon):
+        if isinstance(n, ast.Call):
+            f = _rantai(n.func)
+            if f in alias and nama not in PEMANGGIL[alias[f]]:
+                m, fungsi = alias[f]
+                salah.append(f"INV-KIRIM-0{2 if m == 'bawa_transit' else 1} {nama}:{n.lineno} memanggil {m}.{fungsi}; pintunya hanya {', '.join(sorted(PEMANGGIL[alias[f]]))}")
+            tulis = f.endswith(tuple(f".shipments.{x}" for x in LAHIR)) or f.endswith(".shipments.update_one") and any(k.arg == "upsert" for k in n.keywords)
+            if tulis and nama not in PENULIS_SJ:
+                salah.append(f"INV-KIRIM-01 {nama}:{n.lineno} membuat catatan surat jalan sendiri; lewat Berangkat (terbit_sj)")
+        if isinstance(n, ast.Dict) and nama != BAWAAN:
+            for k, v in zip(n.keys, n.values):
+                teks = str(getattr(k, "value", "")) if isinstance(k, ast.Constant) else ""
+                if teks == "$set" and isinstance(v, ast.Dict) and any(isinstance(x, ast.Constant) and x.value == "asal_bawaan" for x in v.keys):
+                    salah.append(f"INV-KIRIM-02 {nama}:{n.lineno} menulis asal_bawaan di luar {BAWAAN}")
+        if isinstance(n, ast.Call) and _rantai(n.func).endswith(tuple(f".warehouse_transfers.{x}" for x in LAHIR)) and nama != BAWAAN:
+            for d in ast.walk(n):
+                if isinstance(d, ast.Dict) and any(isinstance(k, ast.Constant) and k.value == "jenis" for k in d.keys):
+                    salah.append(f"INV-KIRIM-02 {nama}:{n.lineno} membuat dokumen bawaan di luar {BAWAAN}")
+    if nama.startswith("routers/"):
+        for m in RUTE.finditer(isi):
+            alamat = re.sub(r"\{[a-z_]+\}", "{}", m.group(1).removeprefix("/api"))
+            for t in DITUTUP:
+                if alamat and re.sub(r"\{[a-z_]+\}", "{}", t).endswith(alamat) and alamat.count("/") >= t.count("/") - 1 and _awalan(isi) + alamat == re.sub(r"\{[a-z_]+\}", "{}", t):
+                    salah.append(f"INV-KIRIM-01 {nama} alamat lama POST {t} hidup lagi; barang keluar lewat Berangkat atau Serahkan")
+    return salah
+
+
+def _awalan(isi: str) -> str:
+    m = re.search(r"""APIRouter\([^)]*prefix\s*=\s*["']([^"']*)["']""", isi)
+    return (m.group(1) if m else "").removeprefix("/api")
+
+
+def pintu(baca) -> List[str]:
+    """Yang harus ada: alamat lama terdaftar ditutup, dan tempat muat ditanyakan saat Buat pengiriman."""
+    out = []
+    tutup = re.sub(r"\{[a-z_]+\}", "{}", baca("alamat_ditutup.py"))
+    out += [f"INV-KIRIM-01 alamat_ditutup.py tidak menyebut {t}: antrean HP lama tidak mendapat petunjuk jalan barunya" for t in DITUTUP if re.sub(r"\{[a-z_]+\}", "{}", t) not in tutup]
+    pj = baca("services/perjalanan_service.py")
+    if "terbit_sj.berlakukan(" not in pj:
+        out.append("INV-KIRIM-01 services/perjalanan_service.py tidak lagi memberlakukan surat jalan: namanya berubah, sesuaikan pemeriksa ini")
+    if "_periksa_tempat(" not in pj.split("async def simpan(", 1)[-1].split("\nasync def ", 1)[0]:
+        out.append("INV-KIRIM-02 perjalanan_service.simpan tidak menanyakan tempat muatnya: barang gudang penyimpanan bisa naik truk tanpa lewat Transit")
+    if "bawa_transit.bawa(" not in baca("routers/alur_kirim.py"):
+        out.append("INV-KIRIM-02 routers/alur_kirim.py tidak lagi memanggil bawa_transit.bawa: namanya berubah, sesuaikan pemeriksa ini")
+    return out
+
+
+def self_test() -> int:
+    merah = [
+        ("routers/lain.py", "from services import terbit_sj\nawait terbit_sj.berlakukan(p, k, aktor, tahap='berangkat')"),
+        ("routers/lain.py", "from services.terbit_sj import berlakukan as jadi\nawait jadi(p, k, aktor, tahap='berangkat')"),
+        ("services/lain.py", "from services.shipment_service import dispatch_task\nawait dispatch_task(t, None, 'x')"),
+        ("services/lain.py", "from services import logistics_service as lg\nawait lg.create_delivery({}, aktor, 'e')"),
+        ("services/lain.py", "await db.shipments.insert_one(doc)"),
+        ("services/lain.py", "await db.shipments.update_one({'id': i}, {'$setOnInsert': d}, upsert=True)"),
+        ("routers/lain.py", "router = APIRouter(prefix='/api')\n@router.post('/outbound/so/{so}/dispatch-batch')\nasync def kirim(so): ..."),
+        ("routers/logistics.py", "router = APIRouter(prefix='/api/logistics')\n@router.post('/deliveries')\nasync def buat(): ..."),
+        ("services/lain.py", "from services import bawa_transit\nawait bawa_transit.bawa(w, o, r, ids, aktor)"),
+        ("services/lain.py", "await db.warehouse_transfers.insert_one({'id': i, 'jenis': 'bawa_transit'})"),
+        ("services/lain.py", "await db.wms_tasks.update_one({'id': i}, {'$set': {'asal_bawaan': [w]}})")]
+    hijau = [
+        ("services/perjalanan_service.py", "from services import terbit_sj\nawait terbit_sj.berlakukan(p, k, aktor, tahap='berangkat')"),
+        ("services/customer_price_service.py", "async def _berlakukan(a): ...\nawait _berlakukan(1)"),
+        ("services/lain.py", "await db.shipments.update_one({'id': i}, {'$set': {'gl_status': 'posted'}})"),
+        ("routers/logistics.py", "router = APIRouter(prefix='/api/logistics')\n@router.post('/deliveries/{delivery_id}/transition')\nasync def ubah(delivery_id): ..."),
+        ("routers/alur_kirim.py", "from services import bawa_transit\nawait bawa_transit.bawa(w, o, r, ids, aktor)"),
+        ("services/pindah_gudang.py", "await db.warehouse_transfers.insert_one(dict(doc))")]
+    gagal = [f"tidak tertangkap: {s}" for n, s in merah if not periksa(n, s)] + [f"salah tuduh: {s} → {p}" for n, s in hijau if (p := periksa(n, s))]
+    sungguhan = {n: (BACKEND / n).read_text(encoding="utf-8") for n in ("alamat_ditutup.py", "services/perjalanan_service.py", "routers/alur_kirim.py")}
+    rusak = [("services/perjalanan_service.py", "_periksa_tempat("), ("alamat_ditutup.py", "dispatch-batch"), ("routers/alur_kirim.py", "bawa_transit.bawa(")]
+    gagal += [f"tidak tertangkap: {n} tanpa {x}" for n, x in rusak if not pintu(lambda b, n=n, x=x: sungguhan[b].replace(x, "_") if b == n else sungguhan[b])]
+    for g in gagal:
+        print(f"{R}✗{X} {g}")
+    print(f"{R}SELF-TEST GAGAL{X}" if gagal else f"{G}[SELF-TEST PASS]{X} {len(merah) + len(rusak)} pelanggaran tertangkap, {len(hijau)} bentuk sah lolos.")
+    return 1 if gagal else 0
+
+
+def main() -> int:
+    if "--self-test" in sys.argv:
+        return self_test()
+    g = Guard("INV-KIRIM-01/02", "Barang pesanan: picking list, Transit, pengiriman, Berangkat. Tidak ada jalan lain")
+    for folder in ("services", "routers"):
+        for f in sorted((BACKEND / folder).rglob("*.py")):
+            g.bump()
+            for x in periksa(f.relative_to(BACKEND).as_posix(), f.read_text(encoding="utf-8")):
+                g.add(x)
+    for x in pintu(lambda n: (BACKEND / n).read_text(encoding="utf-8")):
+        g.add(x)
+    return g.finish()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

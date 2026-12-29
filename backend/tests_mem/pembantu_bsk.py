@@ -185,14 +185,16 @@ async def pesanan_bs_api(klien, h: Dict[str, str], db, ent: str, cus: Dict[str, 
 
 
 async def ambil_kirim(klien, h: Dict[str, str], db, so_id: str, krg: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Ambil karung `krg` (`scan-pick` per nomor karung) lalu kirim satu muatan (`dispatch_order_batch`, jurnal lewat
-    `post_durable`). → hasil muatan."""
-    from services import shipment_service as shs
+    """Ambil karung `krg` (`scan-pick` per nomor karung) lalu kirim satu muatan lewat Buat pengiriman dan Berangkat
+    (jurnal lewat `post_durable`). → hasil muatan."""
+    from tests_mem.pembantu_kirim import kirim_muatan
     t = await db.wms_tasks.find_one({"order_id": so_id, "flow_type": "outbound"}, {"_id": 0})
     for k in krg:
         r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=h, params={"roll_id": k["roll_no"]})
         assert r.status_code == 200, r.text
-    return await shs.dispatch_order_batch(so_id, t["warehouse_id"], "Uji BSK")
+    r = await kirim_muatan(klien, {"h_log": h, "adm": h, "wid": t["warehouse_id"]}, so_id)
+    assert r.status_code == 200, r.text
+    return r.json()
 
 
 # ── BSK-T10 — penghapusan BS ─────────────────────────────────────────────────────────────────────────────────────────

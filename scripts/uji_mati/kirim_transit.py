@@ -161,12 +161,12 @@ def bawa_mati(dari, sampai):
                 if t["status"] == "returning":
                     y = post(f"/bawaan/{t['id']}/kembali", {"jumlah": len([r for r in c["w"] if mdb.inventory_rolls.find_one({"id": r})["status"] == "in_transit_transfer"])})
             bebas = mdb.inventory_rolls.count_documents({"id": {"$in": c["rolls"]}, "status": "available", "reserved_ref": None})
-            cek(y[0] == 200 and bebas == 4 and not ganjil(c), f"bawa k={k:2} mati di {log[-1]:46} → {cara}", (y[1], bebas, ganjil(c)))
+            cek(y[0] == 200 and bebas == 4 and not ganjil(c), f"bawa k={k:2} mati di {log[-1]:46} → {cara}", (y[1] if y[0] != 200 else "", bebas, ganjil(c)))
             continue
         y = post(p, b, **kw)
         jalan = [mdb.inventory_rolls.find_one({"id": i})["status"] for i in c["w"]]
         hidup = [t for t in dok(c) if t["status"] == "dispatched"]
-        cek(y[0] == 200 and jalan == ["in_transit_transfer"] * 3 and len(hidup) == 1 and len(hidup[0]["items"][0]["rolls"]) == 3 and not ganjil(c), f"bawa k={k:2} mati di {log[-1]:46} → {cara} {y[0]}", (y[1], jalan, len(hidup), ganjil(c)))
+        cek(y[0] == 200 and jalan == ["in_transit_transfer"] * 3 and len(hidup) == 1 and len(hidup[0]["items"][0]["rolls"]) == 3 and not ganjil(c), f"bawa k={k:2} mati di {log[-1]:46} → {cara} {y[0]}", (y[1] if y[0] != 200 else "", jalan, len(hidup), ganjil(c)))
 
 
 def bawa_bersamaan(dari, sampai):
@@ -181,7 +181,8 @@ def bawa_bersamaan(dari, sampai):
             j = [k.result() for k in ks]
         isi = [x["roll_id"] for t in dok(c) for it in t["items"] for x in it["rolls"]]
         batal = mdb.sales_orders.find_one({"id": c["so"]})["status"] == "cancelled"
-        cek(len(isi) == len(set(isi)) and (batal or sorted(isi) == sorted(c["w"])) and not ganjil(c), f"bawa bersamaan [{i}] {[x[0] for x in j]}{' (dibatalkan)' if batal else ''}: tiap roll di satu dokumen", (isi, ganjil(c)))
+        jadi = [i for x, ids in zip(j, (c["w"], c["w"], c["w"][:1])) if x[0] == 200 for i in ids]      # yang kalah ditolak seluruhnya, bukan sebagian
+        cek(len(isi) == len(set(isi)) and (batal or isi and set(isi) <= set(jadi)) and not ganjil(c), f"bawa bersamaan [{i}] {[x[0] for x in j]}{' (dibatalkan)' if batal else ''}: tiap roll di satu dokumen", (isi, ganjil(c)))
 
 
 def siap_tiba():

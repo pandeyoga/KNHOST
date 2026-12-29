@@ -116,11 +116,10 @@ async def rancang(p: Dict[str, Any], m: Dict[str, Any]) -> Dict[str, Any]:
                 {"task_id": b["task_id"], "product_id": b["product_id"], "roll_ids": b["roll_ids"], "qty": b["qty"], "shipment_id": new_id("shp")} for b in _baris(isi_["rolls"], await _tugas(order, wid))]}
 
 
-async def tolak_per_tugas(task: Dict[str, Any]) -> None:
-    """Kirim per barang sudah ditutup (A08): surat jalan satu truk, atau satu pengambilan sendiri, memuat seluruh isinya sekaligus. Dipakai
-    "maju satu tahap" di layar tugas gudang, yang hanya memindahkan tahap kerja dan tidak menerbitkan surat jalan."""
-    if task.get("order_id"):
-        raise rk.galat("LEWAT_TRUK", "Barang pesanan berangkat bersama pengirimannya. Buka Pengiriman, bagian Siap dimuat.", 409)
+def tolak_per_tugas() -> None:
+    """Kirim per barang sudah ditutup (A08): semua isi truk, atau semua yang diserahkan, keluar bersama. Dipakai "maju satu tahap" di layar tugas
+    gudang, yang hanya memindahkan tahap kerja."""
+    raise rk.galat("LEWAT_TRUK", "Barang pesanan berangkat bersama pengirimannya. Buka Pengiriman, bagian Siap dimuat.", 409)
 
 
 # ── memberlakukan ───────────────────────────────────────────────────────────────────────────────────────────────────

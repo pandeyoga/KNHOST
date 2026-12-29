@@ -894,7 +894,7 @@ async def _melangkah(p: Dict[str, Any], actor: Dict[str, Any], tahap: str, *, se
             k = await terbit_sj.rancang(p, m)
             try:
                 from services.loading_check_service import dispatch_guard
-                await dispatch_guard(m["order_id"], p["warehouse_id"], m["rencana_id"], "", pid, [i for b in k["baris"] for i in b["roll_ids"]])
+                await dispatch_guard(m["order_id"], p["warehouse_id"], m["rencana_id"], "", pid, roll_ids=[i for b in k["baris"] for i in b["roll_ids"]])
             except HTTPException as exc:
                 from services.niat import _pesan
                 tahan.append({"muatan_id": m["id"], "order_id": m["order_id"], "order_number": m["order_number"], "sebab": _pesan(exc), "kode": exc.detail.get("code", "") if isinstance(exc.detail, dict) else ""})

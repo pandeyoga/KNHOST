@@ -388,6 +388,12 @@ async def putaway_roll(roll_id: str, bin_id: str, actor_name: str = "System", *,
                             cas={"status": roll.get("status")})
 
 
+async def menunggu_rak(roll: Dict[str, Any], order_id: str, why: str) -> None:
+    """Roll yang bebas lagi dan sudah ada di gudangnya, tetapi belum di raknya: masuk daftar "belum ditaruh". Sekali saja per roll."""
+    await db.inventory_rolls.update_one({"id": roll["id"], "status": "available", "return_to_rack": {"$exists": False}}, {"$set": {
+        "bin_id": None, "bin_code": "", "return_to_rack": {"from_bin_id": roll.get("bin_id") or "", "order_id": order_id, "why": why, "at": now_iso()}}})
+
+
 async def orphan_rolls(warehouse_id: str) -> List[Dict[str, Any]]:
     """Roll fisik yang alamat bin-nya tidak ada di master (masuk exception, tetap terhitung fisik)."""
     from services.roll_service import PHYSICAL_STATUS_TO_BUCKET

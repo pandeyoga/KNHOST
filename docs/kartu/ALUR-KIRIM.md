@@ -1,0 +1,78 @@
+# Kartu pekerjaan: Barang pesanan dari rak sampai berangkat
+
+> Paket C1 dan C2 (persetujuan alur pemilik 29 Des 2026). Contoh pemilik: Rancamalang (Gudang Woven, Gudang Knitting, Gedung Transit) dan Soreang (satu
+> gudang untuk semua jenis). Menggantikan alur kirim di kartu `PP-03.md`; isi truk, cek muat, pindah gudang, dan bahan makloon di kartu itu tetap berlaku.
+
+## 1. Pekerjaannya
+id: `barang_bawaan.kirim`, `barang_bawaan.batal` (dua pekerjaan baru), `surat_jalan.terbitkan`, `kiriman.buat`, `ambil_sendiri.selesaikan`, `perjalanan.berangkatkan`,
+`barang_keluar.ambil` (pintunya diganti).
+Kejadian usahanya: tiap gudang mengambil barang bagiannya, membawanya ke Transit, lalu Transit mengirimnya ke pelanggan sekali jalan.
+
+## 2. Sudah ada?
+Perintah yang dijalankan: `python scripts/guardrails/verify_pintu_pekerjaan.py --cari "transit"` dan `--cari "picking list"`
+Yang ditemukan dan mengapa bukan pekerjaan yang sama: `pindah_gudang.ajukan` memindah stok atas permintaan orang dan perlu disetujui; barang bawaan sudah milik
+satu pesanan, asal dan tujuannya ditentukan `jalur_kirim`, dan berhenti sendiri bila pesanannya batal. Mesinnya sama, jadi tidak ada koleksi baru:
+dokumennya `warehouse_transfers` berjenis `bawa_transit`, penerimaannya `transfer_receipt_service`, daftar ambilnya `trip_service.picking_list`.
+
+## 3. Pintu resminya
+Fungsi di server:
+* `services/jalur_kirim.py`: gudang ini lewat Transit atau mengirim langsung. Otomatis: ada gedung Transit di lokasi yang sama = lewat Transit; bisa diubah di
+  data gudang (`jalur_kirim`, `gudang_transit_id`).
+* `services/picking_list.py`: satu daftar per gudang per kiriman pesanan. Tidak menyimpan apa pun.
+* `services/bawa_transit.py`: `bawa`, `tiba`, `batal`, `kembali`. Tugas gudangnya pindah ke Transit saat barangnya tiba.
+* `services/siap_dimuat.py`: yang sudah di tempat muatnya, beserta kelengkapan per gudang asal dan sebabnya bila ditahan.
+* `services/perjalanan_service.py`: `simpan` (Buat pengiriman, memberi nomor surat jalan), `berangkat`, `serahkan`, `keluarkan_muatan`.
+* `services/terbit_sj.py:berlakukan`: semua surat jalan satu truk berlaku bersama, dari beberapa pesanan dan PT. Hanya dipanggil langkah di atas.
+Layar yang mengisi formulirnya: Picking list dan Bawaan (gudang), Siap dimuat dan Pengiriman (Transit, logistik). Layarnya dibangun paket C1 bagian layar.
+
+## 4. Siapa lagi yang memanggil
+* Komputer dan HP gudang: rute yang sama. Alat pindai C5: menerima bawaan lewat daftar terima pindah gudang; cek muat hanya di tempat muatnya.
+* Gerbang RFID: membaca dokumen bawaan dan surat jalan seperti pindah gudang dan pengiriman; logikanya tidak diubah.
+* Lonceng: Transit diberi tahu saat barang dibawa, gudang asal saat dikembalikan, logistik saat kirimannya lengkap, keuangan saat izinnya diminta.
+* Pusat Persetujuan, Tanya KN, impor: tidak ada. Tugas otomatis: penyapu niat meneruskan yang servernya mati.
+
+## 5. Yang ikut berubah
+* Dibawa dan tiba: gudang roll, mutasi pindah, saldo dua gudang. Jumlah per PT, nilai, jurnal, dan pesanannya tidak berubah.
+* Berangkat atau Serahkan: stok keluar, jurnal penjualan dan harga pokok, tagihan, pengiriman, dan status pesanan, untuk semua kiriman di truk itu atau tidak satu pun.
+* Buat pengiriman: hanya nomor surat jalan. Stok, uang, dan pesanan belum berubah.
+* Pesanan dibatalkan: yang masih di gudang asal bebas, yang di jalan ditunggu kembali di gudang asal, yang di Transit bebas dan dibuatkan draf perintah simpan,
+  yang sudah di pengiriman dikeluarkan dan nomornya batal.
+* Cetakan: picking list per gudang, surat bawaan, dan surat jalan bernomor yang bisa dicetak sebelum truknya jalan.
+
+## 6. Cara membatalkannya
+Lewat: `barang_bawaan.batal` (Batalkan, lalu Sudah kembali), Keluarkan kiriman dari pengiriman, Batalkan pengiriman, `surat_jalan.batal` sebelum truknya jalan.
+Yang dikembalikan: gudang roll, tugas gudang, alokasi, mutasi, saldo. Sesudah berangkat: gagal kirim atau retur, seperti sebelumnya.
+
+## 7. Cara lama yang ditutup di perubahan yang sama
+* `POST /outbound/so/{id}/dispatch-batch` (Kirim di komputer, Berangkatkan di HP) dan `POST /outbound/so/{id}/kabari-logistik`.
+* `POST /logistics/perjalanan/{id}/surat-jalan` dan `POST /logistics/surat-jalan/{id}/terbit`.
+* `POST /logistics/deliveries` (Buat pengiriman untuk surat jalan yang sudah terbit).
+* "Maju satu tahap" di tugas gudang tidak lagi punya cabang yang menerbitkan surat jalan.
+Kelimanya menjawab 410 beserta jalan barunya (`backend/alamat_ditutup.py`), jadi antrean HP lama tidak hilang. Pemeriksa: `scripts/guardrails/verify_alur_kirim.py`.
+
+## 8. Angka yang terpengaruh
+Lencana `outbound` di HP gudang = picking list yang belum selesai; `pengiriman` = bawaan yang ditunggu ditambah kiriman yang siap dimuat. Antrean Meja Gudang
+"Surat jalan belum diangkut" menjadi "Barang siap dimuat". Uji: `tests_mem/test_ALUR_hp_meja.py`.
+
+## 9. Jalur tidak lancar
+* Dibatalkan, baru sebagian, diubah belakangan: `tests_mem/test_ALUR_bawa_transit.py`, `tests_mem/test_ALUR_berangkat.py`.
+* Dua orang bersamaan dan server mati di tiap titik tulis, MongoDB asli: `scripts/uji_mati/kirim_transit.py` (`bawa`, `tiba`, `berangkat`, `serahkan`).
+* Data lama: surat jalan yang belum diangkut tampil di Siap dimuat dan ikut pengiriman tanpa dicatat dua kali; perjalanan berisi roll dari versi sebelumnya
+  mendapat nomor saat diberangkatkan.
+* Bulan sudah ditutup: ditolak di muka untuk seluruh isi truk.
+
+## 10. Yang belum pasti
+Diputuskan sendiri dan bisa diubah pemilik:
+1. Gudang bergerbang yang mengirim langsung (Soreang): surat jalannya diterbitkan dulu di dalam gudang, supaya gerbangnya hijau, lalu Berangkat. Dua tekan.
+   Gudang tanpa gerbang dan Transit: satu tekan.
+2. Surat jalan yang sudah dicetak lalu isinya diganti: nomornya tetap, cetakannya menulis "Cetakan ke-2". Kirimannya dikeluarkan: nomornya batal dan tidak
+   dipakai lagi.
+3. Barang yang diambil pelanggan atau kurirnya dibuatkan pengiriman juga, dengan kode enam huruf. Kodenya yang membuktikan orangnya benar.
+4. Bawaan dibatalkan saat barangnya sudah di jalan: tetap tercatat di jalan sampai gudang asal menekan Sudah kembali.
+5. Resi dan foto dari ekspedisi boleh menyusul sesudah Diserahkan ke kurir. Foto muat truk sendiri tetap wajib.
+6. Transit tidak menilai aturan simpan (jenis kain, kapasitas) untuk barang yang hanya singgah.
+7. Yang menekan Berangkat adalah petugas gudang tempat muatnya atau admin logistik, bukan sopir.
+8. Akun gudang yang punya gudang tugas hanya melihat gudangnya, tanpa bergantung pengaturan. Yang belum punya gudang tugas masih melihat semua.
+
+Belum dibuat: pengingat surat jalan yang sudah dicetak lebih dari sehari tetapi truknya belum berangkat, pilihan ongkir ketiga dan foto terima ekspedisi (C4), dan C6.
+Titik sambung untuk perubahan pesanan (PP-27): `bawa_transit.pesanan_batal`, `perjalanan_service.keluarkan_pesanan`, dan `bawa_transit.keadaan_roll`.

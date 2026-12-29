@@ -194,11 +194,9 @@ async def bereskan(order_id: str, kecuali: str = "") -> None:
     """Bawaan pesanan ini yang prosesnya mati (dibawa, diterima, atau dikembalikan) dituntaskan. Dipanggil sambil memegang kunci pesanannya, jadi
     pemiliknya pasti sudah mati."""
     from services import niat as _niat, transfer_receipt_service as trs
-    dok = await db[COLL].distinct("id", {"sales_order_id": order_id, "jenis": BAWA})
-    if not dok:
-        return
-    for n in await db[_niat.COLL].find({"jenis": {"$in": [BAWA, KEMBALI, trs.JENIS_TERIMA]}, "doc_id": {"$in": dok}, "gl_status": {"$in": ["pending", "failed"]}, "id": {"$ne": kecuali}},
-                                       {"_id": 0, "id": 1}).sort("created_at", 1).to_list(None):
+    dok = await db[COLL].distinct("id", {"sales_order_id": order_id, "jenis": BAWA})      # niat bawanya sendiri dicari lewat pesanannya: dokumennya mungkin belum sempat jadi
+    for n in await db[_niat.COLL].find({"gl_status": {"$in": ["pending", "failed"]}, "id": {"$ne": kecuali}, "$or": [
+            {"isi.order_id": order_id, "jenis": {"$in": [BAWA, KEMBALI]}}, *([{"doc_id": {"$in": dok}, "jenis": trs.JENIS_TERIMA}] if dok else [])]}, {"_id": 0, "id": 1}).sort("created_at", 1).to_list(None):
         await _niat.lanjutkan(n["id"], mati=True)
 
 
@@ -436,7 +434,7 @@ async def lanjutkan_kembali(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
 
 
 async def _pulangkan(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    from services import niat as _niat, transfer_receipt_service as trs
+    from services import location_service, niat as _niat, transfer_receipt_service as trs
     t = await db[COLL].find_one({"id": n["doc_id"]}, {"_id": 0})
     for rid in n["isi"]["roll_ids"]:
         r = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
@@ -444,8 +442,7 @@ async def _pulangkan(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
             continue
         await db[COLL].update_one({"id": t["id"], "exceptions": {"$elemMatch": {"roll_id": rid, "status": "open"}}}, {"$set": {
             "exceptions.$.status": "resolved", "exceptions.$.resolution": "return_to_source", "exceptions.$.resolved_by": actor.get("name", ""), "exceptions.$.resolved_at": now_iso()}})
-        await db.inventory_rolls.update_one({"id": rid, "status": "available", "return_to_rack": {"$exists": False}}, {"$set": {      # pesanannya sudah batal: ditaruh lagi di rak
-            "bin_id": None, "bin_code": "", "return_to_rack": {"from_bin_id": r.get("bin_id") or "", "order_id": t.get("sales_order_id"), "why": n["isi"]["alasan"], "at": now_iso()}}})
+        await location_service.menunggu_rak(r, t.get("sales_order_id") or "", n["isi"]["alasan"])      # hanya bila pesanannya sudah batal dan rollnya bebas
     await trs._refresh_status(t["id"], actor.get("name", ""))
     await _niat.tutup(n)
 
