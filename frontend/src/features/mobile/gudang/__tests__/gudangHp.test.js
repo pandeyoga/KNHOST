@@ -106,6 +106,11 @@ test("menu komputer yang punya layar HP dibuka di aplikasi HP; tampilan lengkapn
   expect(teks("mobile-appbar-title")).toBe("Transfer gudang"); expect(q("mobile-sub-back")).not.toBeNull(); expect(onOpenFull).not.toHaveBeenCalled();
 });
 
+const ketikAlasan = (id, v) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(q(id)), "value").set.call(q(id), v);
+  q(id).dispatchEvent(new Event("input", { bubbles: true }));
+});
+
 test("Meja Gudang: transfer, opname, dan barang ditahan diputuskan langsung di kartunya", async () => {
   jawab["/api/home/warehouse"] = { waiting_boards: [
     { key: "transfer", rows: [{ id: "tr1", number: "TRF-1", title: "Woven ke Retur", entity_id: "ent_ksc", days_waiting: 2 }] },
@@ -115,6 +120,9 @@ test("Meja Gudang: transfer, opname, dan barang ditahan diputuskan langsung di k
   jawab["/api/inspections/ins1"] = { lines: [{ id: "l1", hold: true, roll_no: "RL-9" }, { id: "l2", hold: false }, { id: "l3", hold: true, md_quality_decision: { action: "reject" } }] };
   mockPost.mockResolvedValue({ data: {} }); await pasang(admin);
   await klik("hp-meja-setujui-tr1"); await klik("hp-meja-setujui-cc1"); await klik("hp-meja-setujui-ins1");
+  // PP-06 (PG-318) — barang ditahan: rollnya dipilih dan alasannya ditulis; yang tinggal satu sudah tertandai, yang sudah ditolak tidak ditawarkan
+  expect([mockPost.mock.calls.length, q("hp-putus-tahanan-l1").checked, q("hp-putus-tahanan-l3"), q("hp-putus-tahanan-kirim").disabled]).toEqual([2, true, null, true]);
+  await ketikAlasan("hp-putus-tahanan-alasan", "Sudah diperiksa ulang, bagus"); await klik("hp-putus-tahanan-kirim");
   expect(mockPost.mock.calls.map(([u]) => u)).toEqual(["/api/transfers/tr1/approve", "/api/cycle-count/sessions/cc1/approve", "/api/inspections/ins1/lines/l1/release-hold"]);
 });
 

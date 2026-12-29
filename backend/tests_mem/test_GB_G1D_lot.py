@@ -406,13 +406,13 @@ async def test_kalah_cepat_dari_pesanan_lain_pindah_ke_lot_yang_masih_cukup(klie
     await _masuk(db, pid, "B", 50), await _masuk(db, pid, "B", 50)
     asli, serobot = roll_service._reserve_single_roll, {"habis": False}
 
-    async def klaim(roll_id, order_id):
+    async def klaim(roll_id, order_id, *a):
         if roll_id == a2["id"] and not serobot["habis"]:         # pesanan lain lebih cepat mengambil roll A kedua
             serobot["habis"] = True
             await db.inventory_rolls.update_one({"id": roll_id}, {"$set": {"status": "reserved", "reserved_ref": {
                 "type": "sales_order", "id": "so_lain"}}})
             return None
-        return await asli(roll_id, order_id)
+        return await asli(roll_id, order_id, *a)
 
     monkeypatch.setattr(roll_service, "_reserve_single_roll", klaim)
     so = await _so(db, await _pesan(klien, h, await _toko(db), pid, 100, allow_backorder=True))
