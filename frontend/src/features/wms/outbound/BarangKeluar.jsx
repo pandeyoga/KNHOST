@@ -45,6 +45,7 @@ function BarisPl({ p, aktif, segar, onPilih }) {
       <span className="flex items-start justify-between gap-2"><b className="min-w-0 break-words text-fs-14">{p.customer_name || p.order_number}</b><StatusBadge tone={nadaPl(p)} label={p.terhenti ? "Menunggu keputusan" : p.tahan ? "Ditahan" : p.status_label} /></span>
       <span className="block text-fs-13 text-kn-text-2">{[p.order_number, p.kiriman_ke ? `kiriman ${p.kiriman_ke}` : "", p.entity_name].filter(Boolean).join(", ")}</span>
       <span className={`block text-fs-13 ${p.terlambat ? "font-semibold text-kn-danger-text" : "text-kn-text-2"}`}>{[p.tanggal ? `${p.cara === "ambil" ? "Diambil" : "Kirim"} ${formatDateId(p.tanggal, "EEE, d MMM")}` : "Tanggal belum ditentukan", p.terlambat && "terlambat", p.cara === "ambil" ? "ambil sendiri" : p.kurir].filter(Boolean).join(", ")}</span>
+      {p.tahan?.kalimat && <span className="line-clamp-2 text-fs-13 text-kn-danger-text" title={p.tahan.kalimat}>{p.tahan.kalimat}</span>}
       {p.menunggu_potong ? <span className="block text-fs-13 text-kn-warning-text">Menunggu dipotong</span> : (
         <span className="mt-1.5 flex items-center gap-3"><BilahMaju jalan persen={p.roll.total ? (sudah / p.roll.total) * 100 : 0} className="h-1.5 flex-1" /><span className="shrink-0 text-fs-13 tabular-nums">{sudah} dari {p.roll.total} roll</span></span>)}
     </button>
