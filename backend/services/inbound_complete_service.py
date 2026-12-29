@@ -128,6 +128,11 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                 "(Pengaturan › Gudang, Pembelian & Produksi › Aturan Gudang & Mutu › Nomor SJ supplier)."))
         if _sj_mode == "warn":
             _sj_missing_warning = "Nomor SJ supplier belum diisi — lot baru tidak membawa SJ asal."
+    if _sj_in and not _lanjut and not via_grn and task.get("po_id"):   # PP-15 (PG-299) — sebelum stoknya masuk
+        from services import mungkin_kembar
+        _po = await db.purchase_orders.find_one({"id": task["po_id"]}, {"_id": 0, "supplier_id": 1, "supplier_name": 1}) or {}
+        await mungkin_kembar.tanya_surat_jalan(task.get("entity_id") or "", _po.get("supplier_id") or "", _sj_in, nama=_po.get("supplier_name") or "", kecuali=[task_id],
+                                               product_id=task.get("product_id") or "")
 
     # Check if qty is finalized
     final_qty = task.get("quantity", 0.0)

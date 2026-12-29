@@ -179,6 +179,8 @@ _sisip_sub_kft7("persetujuan", _S("dua-orang-kas-kecil", "Dua orang: kas kecil &
                 sesudah="dua-orang-mutasi")
 # G5-B (E7) — kontrol dua orang Uang Muka Pemasok tanpa PO ("Dua orang: tagihan pemasok" sudah 14 kunci).
 _sisip_sub_kft7("persetujuan", _S("dua-orang-uang-muka", "Dua orang: uang muka pemasok"), sesudah="dua-orang-mutasi")
+# PP-14 — uang keluar tanpa tagihan, setor pajak, uang antar-PT, dan cara batasnya dihitung.
+_sisip_sub_kft7("persetujuan", _S("dua-orang-uang-keluar", "Dua orang: uang keluar"), sesudah="dua-orang-uang-muka")
 # Kas & Bank 4 (C7) — batas uang muka karyawan (PD) terbuka per pemegang dan tenggat LPJ (`kas.pd_terbuka_maks`,
 # `kas.lpj_tenggat_hari`; sub-judul "Mata uang & tutup buku" tempat `finance.lpj_wajib_lampiran` sudah 14 kunci).
 _sisip_sub_kft7("bank-kasus", _S("uang-muka-karyawan", "Uang muka karyawan (PD) & LPJ"), sesudah="opname-kas")

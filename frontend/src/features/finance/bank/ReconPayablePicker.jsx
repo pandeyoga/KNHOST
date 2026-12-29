@@ -37,14 +37,14 @@ export function jenisBayar(perms) {
     can(perms, "expense_bill", "pay") && can(perms, "expense_bill", "view") && "biaya"].filter(Boolean);
 }
 
-export default function ReconPayablePicker({ line, perms, onClose, onDone, onError, ledger = "" }) {
+export default function ReconPayablePicker({ line, perms, onClose, onDone, onError, ledger = "", awal = null }) {
   const canCb = can(perms, "contra_bon", "pay") && can(perms, "contra_bon", "view");
   const jenisKunci = jenisBayar(perms).filter((j) => !ledger || j === ledger).join(",");   // nilai tetap untuk useCallback
   const canVb = jenisKunci !== "";
   const [kind, setKind] = useState(canCb && !ledger ? "contra_bon" : "vendor_bill");
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
-  const [target, setTarget] = useState(null);
+  const [target, setTarget] = useState(awal);   // PP-15 — "Ini pembayarannya": tagihannya sudah dipilih, langsung ke form bayar
 
   const galatInduk = useTerbaru(onError);
   const load = useCallback(async () => {

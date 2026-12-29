@@ -74,10 +74,12 @@ export default function ExpenseBillLinesEditor({ lines, onChange, akun = [], aku
   opsiAset = null }) {
   const setBaris = (i, k, v) => onChange(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const berjenis = Boolean(opsiAset);
-  const kolom = berjenis ? "grid-cols-[150px_1.3fr_1.1fr_130px_32px]" : "grid-cols-[1.4fr_1.2fr_140px_32px]";
+  // Di HP isiannya bertumpuk (nilai dan tombol hapus sebaris); empat kolom berdampingan di 390 px tidak bisa diisi.
+  const kolom = berjenis ? "sm:grid-cols-[150px_1.3fr_1.1fr_130px_32px]" : "sm:grid-cols-[1.4fr_1.2fr_140px_32px]";
+  const penuh = "col-span-2 sm:col-span-1";
   return (
     <div className="mt-3 rounded-md border border-kn-divider" data-testid={`${testId}-lines`}>
-      <div className={`grid ${kolom} gap-2 border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-12 font-bold text-kn-text-2`}>
+      <div className={`hidden sm:grid ${kolom} gap-2 border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-12 font-bold text-kn-text-2`}>
         {berjenis && <span>Jenis</span>}
         <span>Uraian</span><span>Akun beban</span><span className="text-right">Nilai (Rp)</span><span />
       </div>
@@ -85,19 +87,23 @@ export default function ExpenseBillLinesEditor({ lines, onChange, akun = [], aku
         const jenis = l.jenis || "biaya";
         return (
           <div key={i} className="border-b border-kn-divider last:border-0" data-testid={`${testId}-line-${i}`}>
-            <div className={`grid ${kolom} items-center gap-2 px-2.5 py-1.5`}>
+            <div className={`grid grid-cols-[minmax(0,1fr)_auto] ${kolom} items-center gap-2 px-2.5 py-1.5`}>
               {berjenis && (
-                <KNSelect data-testid={`${testId}-line-jenis-${i}`} value={jenis} className="field"
-                  onValueChange={(v) => setBaris(i, "jenis", v || "biaya")} options={JENIS_BARIS} />
+                <span className={penuh}>
+                  <KNSelect data-testid={`${testId}-line-jenis-${i}`} value={jenis} className="field" aria-label="Jenis"
+                    onValueChange={(v) => setBaris(i, "jenis", v || "biaya")} options={JENIS_BARIS} />
+                </span>
               )}
-              <input className="field" data-testid={`${testId}-line-desc-${i}`} value={l.description}
+              <input className={`field ${penuh}`} data-testid={`${testId}-line-desc-${i}`} value={l.description} aria-label="Uraian"
                 onChange={(e) => setBaris(i, "description", e.target.value)} placeholder="mis. Sewa ruang November" />
               {jenis === "biaya" ? (
-                <KNSelect data-testid={`${testId}-line-akun-${i}`} value={l.expense_account_code} className="field"
-                  onValueChange={(v) => setBaris(i, "expense_account_code", v || "")} placeholder="Pilih akun"
-                  options={[{ value: "", label: "— Pilih akun —" }, ...akun.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} />
+                <span className={`min-w-0 ${penuh}`}>
+                  <KNSelect data-testid={`${testId}-line-akun-${i}`} value={l.expense_account_code} className="field" aria-label="Akun beban"
+                    onValueChange={(v) => setBaris(i, "expense_account_code", v || "")} placeholder="Pilih akun"
+                    options={[{ value: "", label: "— Pilih akun —" }, ...akun.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} />
+                </span>
               ) : (
-                <span className="text-fs-12 text-kn-text-2" data-testid={`${testId}-line-akun-aset-${i}`}>
+                <span className={`text-fs-12 text-kn-text-2 ${penuh}`} data-testid={`${testId}-line-akun-aset-${i}`}>
                   {jenis === "aset" ? "Akun aset kategori" : "Akun aset dalam penyelesaian"}
                 </span>
               )}

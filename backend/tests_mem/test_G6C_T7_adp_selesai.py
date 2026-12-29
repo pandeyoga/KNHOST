@@ -36,7 +36,8 @@ async def pt(aplikasi, db, kepala_admin, klien):
 
 
 async def _tagihan(klien, pt, baris, tgl):
-    r = await klien.post("/api/expense-bills", headers=pt["h"], json={
+    # PP-15 — vendor dan nilai yang sama dipakai beberapa uji: pertanyaan "mungkin sudah dicatat" dijawab tetap.
+    r = await klien.post("/api/expense-bills", headers={**pt["h"], "X-Tetap-Catat": "1"}, json={
         "vendor_id": pt["vid"], "bill_date": tgl, "tax_mode": "non_ppn", "lines": [baris]})
     assert r.status_code == 200, r.text
     r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=pt["h"])

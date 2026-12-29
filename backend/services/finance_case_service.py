@@ -560,6 +560,10 @@ async def resolve(case_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
         # batas + pembuat kasus ≠ penyelesai di atasnya (403), SEBELUM klaim kasus dan dokumen turunan apa pun.
         await _arg.periksa(sumber="finance_case", jenis=action["code"], entity_id=case.get("entity_id") or "",
                            nominal=amount, dokumen=case, aktor=actor)
+        if str(action["code"]).startswith("refund_"):   # PP-14 — uang dikembalikan ke pelanggan: jumlah orangnya ikut aturan yang sama (tanpa batas nominal)
+            from services import dual_control as _dc
+            await _dc.tolak_bila_pelaku_sama("pengurang_piutang", case, actor, case.get("entity_id") or "", nominal=0.0,
+                                             pengaju=[case.get("created_by_id"), case.get("created_by")], sebab="Anda yang membuat kasusnya")
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum kasus diklaim & dokumen turunan lahir (HTTP 409; CaseError
     # dipetakan router ke 400). PK-25 — untuk SETIAP PT yang bukunya disentuh (kasus salah PT: dua PT).
     from services.book_date import periksa_periode_dokumen_409

@@ -150,3 +150,9 @@ KONTROL_AKSI.append(_a("hapus_bs", "Penghapusan barang BS", "C", "1", True, _GD)
 # (BKM); pembanding = PEMBUAT draf; tanpa nominal (mode adaptasi tanpa jurnal). Kelompok C, bawaan SATU orang ("2" =
 # pembuat draf ≠ pemosting). Titik pasangnya dibangun bersama endpoint posting BKM (rencana Task 2).
 KONTROL_AKSI.append(_a("barang_keluar_manual", "Barang keluar manual", "C", "1", False, _GD))
+# PP-14 (C42; PG-154, 507, 600, 1138, 1160) — uang keluar yang dulu tidak punya aturan orang kedua. Kelompok C, bawaan SATU orang tanpa batas
+# (butir d: tidak lebih ketat daripada sekarang); tiap PT menyalakannya lewat jumlah orang atau batas nominal. Pembandingnya yang membuat atau
+# mengesahkan dokumennya; uang yang keluar tanpa dokumen diarahkan ke tagihan (`services/uang_keluar.py`).
+KONTROL_AKSI.append(_a("uang_keluar_langsung", "Uang keluar tanpa tagihan", "C", "1", True, _BB))
+KONTROL_AKSI.append(_a("setor_pajak", "Setor pajak dan iuran gaji", "C", "1", True, _BB))
+KONTROL_AKSI.append(_a("uang_antar_pt", "Uang antar-PT", "C", "1", True, _BB))

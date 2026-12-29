@@ -148,6 +148,9 @@ async def test_po_lama_tanpa_patokan_memakai_penerimaan_pertamanya(klien, kepala
     baris = po["items"][0]
     assert (await _ke_satuan_po(baris, 240, "yard", po["id"]))[0] == 2
     assert await _qty_in_po_unit(baris, {"product_id": bahan["pid"], "quantity": 240, "unit": "yard"}, po["id"]) == 2
+    from services.nilai_retur_beli import harga_po
+    prod = await db.products.find_one({"id": bahan["pid"]}, {"_id": 0})
+    assert round(await harga_po(po, prod), 2) == 10_000   # Rp 1.200.000 per roll 120 yard: nilai retur = nilai terimanya (dulu 12.000)
     faktor = {x["unit"]: x["faktor"] for x in (await konteks(po))["items"][0]["satuan"]}
     assert round(240 * faktor["yard"], 4) == 2, faktor
 

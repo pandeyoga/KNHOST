@@ -41,7 +41,8 @@ async def pt(aplikasi, db, kepala_admin):
 
 
 async def _aset(klien, pt, **kw):
-    r = await klien.post(URL, headers=pt["h"], json={
+    # PP-15 — laptop yang sama dicatat di beberapa uji: pertanyaan "mungkin sudah dicatat" dijawab tetap.
+    r = await klien.post(URL, headers={**pt["h"], "X-Tetap-Catat": "1"}, json={
         "name": "Laptop kasir", "category": "Inventaris & Perabot Kantor", "acquisition_cost": 9_000_000,
         "acquisition_date": "2026-11-02", "useful_life_months": 36, "funding_source": "hutang",
         "entity_id": pt["id"], **kw})

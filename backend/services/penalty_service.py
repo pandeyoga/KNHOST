@@ -634,6 +634,8 @@ async def adjust(penalty_id: str, new_amount: float, reason_code: str, note: str
         raise PenaltyError("Nominal baru tidak boleh lebih besar dari denda semula — "
                            "terbitkan nota denda baru bila memang bertambah.")
     paid = round(float(p.get("paid_amount") or 0), 2)
+    if amt <= EPS and paid <= EPS:   # PP-14 (PG-477) — dinolkan = dibebaskan: pemeriksaan, jurnal, dan nama statusnya sama
+        return await waive(penalty_id, reason_code, note, actor)
     if amt < paid - EPS:   # PK-08 — tidak boleh di bawah yang sudah dibayar (piutang denda jadi minus)
         raise PenaltyError(f"Nominal baru tidak boleh lebih kecil dari yang sudah dibayar ({rupiah(paid)})."
                            .replace(",", "."))

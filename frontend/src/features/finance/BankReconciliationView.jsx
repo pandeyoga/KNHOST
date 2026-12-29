@@ -400,13 +400,13 @@ export default function BankReconciliationView({ user = null }) {
       {catatFor && (
         <CatatMutasiModal line={catatFor} onClose={() => setCatatFor(null)} onError={() => {}}
           onDone={async (m) => { setCatatFor(null); notify(m); await loadData(); }}
-          onBayarPemasok={(l, ledger) => { setCatatFor(null); setBayarFor({ line: { ...catatFor, ...l }, ledger }); }} />
+          onBayarPemasok={(l, ledger, awal = null) => { setCatatFor(null); setBayarFor({ line: { ...catatFor, ...l }, ledger, awal }); }} />
       )}
 
       {bayarFor && (
         /* Perbaikan G4 (I-3) — "Catat dari mutasi › Tagihan biaya": pilih tagihan biaya PT mutasi lalu satu form Bayar
            pemasok ber-`bankLineId` (kas lahir + baris tertaut). */
-        <ReconPayablePicker line={bayarFor.line} ledger={bayarFor.ledger} perms={permsUser} onError={fail}
+        <ReconPayablePicker line={bayarFor.line} ledger={bayarFor.ledger} awal={bayarFor.awal} perms={permsUser} onError={fail}
           onClose={() => setBayarFor(null)}
           onDone={async (m) => { setBayarFor(null); notify(m); await loadData(); }} />
       )}

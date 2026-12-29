@@ -53,9 +53,12 @@ async def _produk_po(po: Dict[str, Any], pid: str) -> str:
 
 
 async def _ke_dasar(po: Dict[str, Any], prod: Dict[str, Any], jumlah: float) -> float:
-    """Jumlah dalam satuan PO → satuan dasar barang, menurut jejak PO itu sendiri bila ada."""
+    """Jumlah dalam satuan PO → satuan dasar barang, menurut jejak PO itu sendiri bila ada; PO lama tanpa jejak memakai patokan yang sama
+    dengan penerimaannya (`uom_service.berpatokan`)."""
     from services.roll_service import to_base_qty
+    from services.uom_service import berpatokan
     it = next((x for x in po.get("items") or [] if x.get("product_id") == prod.get("id")), {})
+    it = await berpatokan(it, prod, po.get("id") or "") if it else it
     q, qb = float(it.get("quantity") or 0), float(it.get("quantity_base") or 0)
     return jumlah * qb / q if q > 0 and qb > 0 else float(await to_base_qty(prod, jumlah, it.get("unit") or prod.get("base_unit") or ""))
 

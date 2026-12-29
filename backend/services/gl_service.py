@@ -1353,6 +1353,7 @@ async def create_manual_entry(payload, actor: Dict[str, Any],
     total_credit = round(sum(l["credit"] for l in lines), 2)
     # PK-10 (GL-07) — seimbang lewat VALIDATOR PUSAT (sen bulat), sebelum nomor jurnal diambil.
     await _validate_entry_lines(lines, eid)
+    await _periksa_isi_akun_sementara(eid, lines, payload.date or "")
     if hanya_periksa:   # KF-T6 — usulan: periode diperiksa dengan aturan yang sama, tidak ada yang ditulis
         await enforce_closed_period_guard(eid, payload.date or now_iso(), source_type="manual",
                                           can_backdate=can_backdate)
@@ -2728,6 +2729,19 @@ async def reclass_suspense(*, amount: float, side: str, target_account: str, not
         except JurnalSudahTercatat as exc:
             raise ValueError("Isi akun sementara ini baru saja dipindahkan orang lain. Muat ulang, lalu periksa "
                              "sisanya.") from exc
+
+
+async def _periksa_isi_akun_sementara(entity_id: str, lines: List[Dict[str, Any]], date: str) -> None:
+    """PP-14 (PG-585) — jurnal manual yang memindahkan isi akun sementara dibatasi isinya, sama dengan Reklas."""
+    from services.book_date import tanggal_buku
+    sus = await _known("lain.suspense")
+    gerak = to_cents(sum(float(b["debit"]) - float(b["credit"]) for b in lines if b["account_code"] in sus))
+    if not gerak:
+        return
+    side, tgl = "credit" if gerak > 0 else "debit", tanggal_buku(date or None)
+    sisa = await sisa_suspense(entity_id, side, tgl)
+    if 0 < to_cents(sisa) < abs(gerak):   # kosong atau di sisi yang sama = menambah isinya, boleh
+        raise ValueError(await _pesan_sisa_suspense(entity_id, side, tgl, sisa))
 
 
 async def _pesan_sisa_suspense(entity_id: str, side: str, tgl: str, sisa: float) -> str:
@@ -4628,7 +4642,8 @@ async def post_return_manifest_cost(*, manifest: Dict[str, Any], rev: int) -> Op
     await seed_default_coa()
     eid, nomor = manifest.get("entity_id") or "", manifest.get("number", "")
     desc = f"Ongkir kiriman retur {nomor}"
-    code = str(cost.get("pay_account_code") or "").strip()
+    from services.kas_ongkir_retur import akun_jurnal
+    code = str(akun_jurnal(cost.get("pay_kas") or {}, cost.get("pay_account_code") or "")).strip()   # PP-15 — akun kas rekening yang membayar
     pay = {"account_code": code, "fixed_account": True} if code else {"account_key": "retur.ongkir_pembayaran"}
     lines = [{"account_key": "retur.ongkir_perusahaan", "debit": amount, "credit": 0.0, "description": desc}]
     if vat > EPS:

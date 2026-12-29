@@ -84,11 +84,13 @@ async def test_U02_kas_dua_kali_satu_mutasi(klien, db, kepala_admin, rek):
 async def test_U03_reklas_suspense_dua_kali(klien, db, kepala_admin):
     # G7-T3 — pemindahan kini dibatasi sisa akun sementara, jadi isinya dibuat benar-benar bersaldo debit dulu.
     from services.gl_service import sisa_suspense
-    isi = 40_000 + await sisa_suspense(E1, "credit", HARI_INI)
-    await klien.post("/api/gl/journal", headers=kepala_admin, json={
-        "date": HARI_INI, "description": "uji PK-12 isi suspense",
-        "lines": [{"account_code": "1-9999", "debit": isi, "credit": 0},
-                  {"account_code": "4-9000", "debit": 0, "credit": isi}]})
+    # PP-14 (PG-585) — satu jurnal manual tidak lagi memindahkan lebih dari isinya, jadi dikosongkan dulu lalu diisi.
+    for isi in [x for x in (await sisa_suspense(E1, "credit", HARI_INI), 40_000) if x]:
+        r = await klien.post("/api/gl/journal", headers=kepala_admin, json={
+            "date": HARI_INI, "description": "uji PK-12 isi suspense",
+            "lines": [{"account_code": "1-9999", "debit": isi, "credit": 0},
+                      {"account_code": "4-9000", "debit": 0, "credit": isi}]})
+        assert r.status_code == 200, r.text
     n = await db.journal_entries.count_documents({"source_type": "suspense_reclass"})
     r1, r2 = await _dua_kali(klien, "/api/gl/suspense/reclass", kepala_admin, "k-reklas-1", {
         "amount": 40_000, "side": "debit", "target_account": "6-2000", "note": "uji PK-12"})

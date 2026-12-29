@@ -413,6 +413,12 @@ STATIK=(
   # PP-22 — INV-HUTANG-01. Layar atau laporan baru tidak boleh punya hitungan hutang, nota debit, atau harga PO sendiri.
   "guard:hutang_terbuka SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_hutang_terbuka.py --self-test"
   "guard:hutang_terbuka (INV-HUTANG-01, satu daftar hutang + potongan + harga PO sah)|python scripts/guardrails/verify_hutang_terbuka.py"
+  # PP-14 — INV-UANG-KELUAR-01. Kode baru yang mengeluarkan kas tanpa bertanya ke aturan orang kedua = MERAH.
+  "guard:uang_keluar SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_uang_keluar.py --self-test"
+  "guard:uang_keluar (INV-UANG-KELUAR-01, orang kedua sebelum kas keluar)|python scripts/guardrails/verify_uang_keluar.py"
+  # PP-15 — INV-SATU-FAKTUR-01. Pintu tagihan, ongkir, atau barang masuk yang tidak bertanya "sudah pernah dicatat?" = MERAH.
+  "guard:satu_faktur SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_satu_faktur.py --self-test"
+  "guard:satu_faktur (INV-SATU-FAKTUR-01, faktur dan surat jalan dicatat sekali)|python scripts/guardrails/verify_satu_faktur.py"
   "guard:akun_hutang_satu_pintu SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py --self-test"
   "guard:akun_hutang_satu_pintu (INV-HB-01, akun hutang lewat satu pembantu)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py"
   # G6-D (kartu pihak Bagian 4, E8) — INV-PIHAK-01. Setiap jenis jurnal di pemanggil pintu posting terklasifikasi di

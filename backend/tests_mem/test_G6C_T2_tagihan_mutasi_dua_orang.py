@@ -139,7 +139,8 @@ async def test_G6C_T2_U5_dibatalkan_di_layar_tagihan_baris_bebas(klien, db, pt):
 async def test_G6C_T2_U6_baris_ditahan_tidak_bisa_dibayar_lewat_bayar_pemasok(klien, db, pt, kepala_admin):
     lid, _bid = await _ajukan(klien, db, pt)
     h = {**kepala_admin, "X-Entity-Id": pt["id"]}
-    r = await klien.post("/api/expense-bills", headers=h, json={
+    # PP-15 — memang tagihan lain yang nilainya sama dengan yang dari mutasi: pertanyaannya dijawab tetap.
+    r = await klien.post("/api/expense-bills", headers={**h, "X-Tetap-Catat": "1"}, json={
         "vendor_id": pt["vid"], "bill_date": TGL, "tax_mode": "non_ppn",
         "lines": [{"description": "Listrik gudang", "expense_account_code": "6-4100", "amount": 3_000_000}]})
     assert r.status_code == 200, r.text

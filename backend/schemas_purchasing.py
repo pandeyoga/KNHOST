@@ -325,6 +325,7 @@ class ExpenseBillCreate(BaseModel):
     tax_mode: str = "non_ppn"         # non_ppn | ppn
     ppn_amount: PpnFaktur = Field(0.0, ge=0)   # PPN sesuai faktur (≤ DPP × tarif PPN PT pada tanggal tagihan)
     notes: str = ""
+    ongkir_ids: List[str] = Field(default_factory=list, max_length=200)   # PP-15 — catatan ongkir yang ditagih faktur ini (satu nota boleh banyak kiriman)
 
 
 class VendorBillPaymentCreate(BaseModel):

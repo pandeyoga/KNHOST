@@ -245,7 +245,7 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
           onPaid={(_, msg) => { setPayOne(null); sesudahBayar(msg || "Pembayaran dicatat."); }} />
       )}
       {payMany && (
-        <PayManyBillsModal supplierName={detail?.supplier?.name || open?.supplier_name || ""} entityId={payMany[0]?.entity_id || selectedEntity}
+        <PayManyBillsModal supplierId={open?.supplier_id} supplierName={detail?.supplier?.name || open?.supplier_name || ""} entityId={payMany[0]?.entity_id || selectedEntity}
           ptName={ptName} bills={payMany} allPt={allPt} onClose={() => setPayMany(null)}
           onDone={(_, msg) => sesudahBayar(msg)} />
       )}

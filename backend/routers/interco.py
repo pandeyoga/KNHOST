@@ -256,7 +256,7 @@ async def create_ics(payload: IntercoSettlementCreate,
         raise HTTPException(status_code=403,
                             detail="Tidak berwenang menerbitkan settlement untuk PT pembayar ini.")
     try:
-        res = await ics.create_settlement(payload.model_dump(), actor.get("name", ""),
+        res = await ics.create_settlement(payload.model_dump(), actor.get("name", ""), pelaku=actor,
                                           idempotency_key=(request.headers.get("Idempotency-Key") or "").strip())
     except _biz_errors() as exc:
         raise _fail(exc) from exc
@@ -280,7 +280,7 @@ async def create_icr(payload: IntercoRefundCreate, request: Request) -> Dict[str
     if payload.payer_entity_id not in ctx.allowed_entity_ids:
         raise HTTPException(status_code=403, detail=ics.PESAN_REFUND_CAKUPAN)
     try:
-        res = await ics.create_refund(payload.model_dump(), actor.get("name", ""),
+        res = await ics.create_refund(payload.model_dump(), actor.get("name", ""), pelaku=actor,
                                       idempotency_key=(request.headers.get("Idempotency-Key") or "").strip())
     except _biz_errors() as exc:
         raise _fail(exc) from exc

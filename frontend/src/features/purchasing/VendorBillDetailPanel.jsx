@@ -4,7 +4,7 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { aksiTagihan } from "./aksiTagihan";
 import { askBillCancel, askBillReject, confirmBillApprove } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
-import { CalendarClock, X, CheckCircle2, AlertTriangle, Wallet, Send, XCircle, Ban } from "lucide-react";
+import { CalendarClock, Pencil, X, CheckCircle2, AlertTriangle, Wallet, Send, XCircle, Ban } from "lucide-react";
 import { formatCurrency, formatDate, formatQty, formatDecimal } from "../../utils/formatters";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import DocRefsPanel from "../documents/trace/DocRefsPanel";
@@ -18,6 +18,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { Angka, KakiTotal } from "../finance/tabelUang";
 // MN-T3 — bayar lewat SATU form "Bayar pemasok" (form bayar di panel ini dihapus).
 import PaySupplierModal from "../finance/payments/PaySupplierModal";
+import ExpenseBillModal from "./ExpenseBillModal";   // PP-15 — ubah draf tagihan biaya
 import JatuhTempoModal from "./JatuhTempoModal";   // PP-22
 import { isZeroMetric } from "../../components/ListPageParts";
 import { JournalStatusBar } from "../../components/JournalStatusBadge";   // PK-18 — status jurnal tagihan
@@ -48,6 +49,7 @@ const keterangan = (bill, biaya) => [bill.supplier_name,
 export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "", currentUser, onClose, onAction, onError, onBasi, onOpenDocument }) {
   const [payOpen, setPayOpen] = useState(false);
   const [tempoOpen, setTempoOpen] = useState(false);
+  const [ubahOpen, setUbahOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [warn, setWarn] = useState("");
   // PK-12 — aksi alur tagihan: satu niat per aksi = satu Idempotency-Key (klik ganda / kirim ulang = satu efek).
@@ -62,7 +64,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
   // Pelatihan keuangan 18 Nov (temuan F11) — Kirim & Batalkan = `vendor_bill.update` (POST …/submit, …/cancel). Dulu tampil
   // untuk semua peran: Finance (izin lihat & bayar, K-17) menekan Batalkan lalu ditolak 403 di server.
   const canUpdate = can(currentUser?.permissions, modul, "update");
-  const { entities } = useEntityScope();
+  const { entities, selectedEntity } = useEntityScope();
   // Fase 4 · R3 — galat aksi juga tampil DI DALAM pop-up (bilah halaman `onError` tertutup lapisan DetailModal).
   const [err, setErr] = useState("");
   const fail = (m) => { setErr(m); onError?.(m); };
@@ -220,6 +222,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
           {bill.status === "draft" && canUpdate && (
             <>
               <button data-testid="vb-action-cancel" onClick={() => cancelBill()} disabled={busy} className="secondary-button"><Ban size={13} /> Batalkan</button>
+              {biaya && <button data-testid="vb-action-edit" onClick={() => setUbahOpen(true)} disabled={busy} className="secondary-button"><Pencil size={13} /> Ubah</button>}
               <button data-testid="vb-action-submit" onClick={() => act("submit")} disabled={busy} className="primary-button"><Send size={13} /> {biaya ? "Ajukan" : "Kirim"}</button>
             </>
           )}
@@ -246,6 +249,10 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
           {bill.status === "cancelled" && <span className="text-fs-12 text-kn-text-2">Bill dibatalkan.</span>}
         </div>
       </div>
+      {ubahOpen && (   /* PP-15 (PG-515) — nominal perkiraan, nomor faktur, dan PPN draf dilengkapi di sini */
+        <ExpenseBillModal open bill={bill} selectedEntity={selectedEntity === bill.entity_id ? selectedEntity : "all"} onClose={() => setUbahOpen(false)}
+          onCreated={(data) => { setUbahOpen(false); onAction?.("ubah", data); }} />
+      )}
       {tempoOpen && (
         <JatuhTempoModal bill={bill} onClose={() => setTempoOpen(false)} onSaved={(data) => { setTempoOpen(false); onAction?.("jatuh_tempo", data); }} />
       )}
