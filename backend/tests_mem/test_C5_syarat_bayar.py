@@ -222,14 +222,18 @@ async def test_sakelar_dimatikan_per_pt(klien, db, siap):
 
 
 # ── pintu tugas yang lain ────────────────────────────────────────────────────────────────────────────────────────────
-async def test_buat_tugas_dari_gudang_ditahan_tanpa_angka_uang(klien, db, siap):
+async def test_tugas_yang_belum_lahir_ditahan_tanpa_angka_uang(klien, db, siap):
+    """Dipanggil penyapu dan pesanan contoh; kalimatnya sampai ke orang gudang, jadi tanpa angka uang."""
+    from services.fulfillment_status import lahirkan_tugas
     cus, _, oid = await _biasa(klien, db, siap)
     await _lepas(klien, siap, oid)
     await db.wms_tasks.delete_many({"order_id": oid})     # tugasnya tidak pernah lahir (server lama mati di tengah)
     await _menunggak(db, cus)
     for _ in range(2):
-        r = await klien.post(f"/api/wms/tasks/outbound-from-order/{oid}", headers=siap["h"])
-        assert r.status_code == 409 and "Rp" not in r.text and "1.000.000" not in r.text and "telat 20 hari" in r.text, r.text
+        with pytest.raises(HTTPException) as e:
+            await lahirkan_tugas(oid, {"id": "u", "name": "Uji"})
+        teks = str(e.value.detail)
+        assert e.value.status_code == 409 and "Rp" not in teks and "1.000.000" not in teks and "telat 20 hari" in teks, teks
     assert not await _tugas(db, oid)
 
 

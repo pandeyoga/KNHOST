@@ -212,8 +212,6 @@ async def test_9_versi_yang_ditahan_tidak_bisa_dipindai(klien, db, d):
     for _ in range(2):
         r = await pindai(rol[1])
         assert r.status_code == 409 and r.json()["detail"]["code"] == "VERSI_DITAHAN" and "Biarkan di rak, siapkan versi 1 saja" in r.text, r.text
-        r = await klien.post(f"/api/wms/tasks/{t[b]['id']}/advance", headers=d["h_gdg"])
-        assert r.status_code == 409 and "VERSI_DITAHAN" in r.text, r.text
 
 
 async def test_9_versi_yang_belum_disentuh_disatukan_walau_versi_lain_sudah_diambil(klien, db, d):

@@ -128,7 +128,14 @@ async def test_tugas_ambil_semua_alokasi(klien, kepala_admin, db, mesin):
         return ("saga_lock" in d, d["status"], (d.get("fulfillment") or {}).get("total_qty"), len(d.get("refs") or d.get("doc_refs") or []),
                 sorted([(x["quantity"], x.get("task_subtype") or "", x["status"], x.get("allocation_id") is None, len(x.get("refs") or x.get("doc_refs") or []))
                         async for x in db.wms_tasks.find({"order_id": so})]))
-    await _jalankan(db, klien, kepala_admin, mesin, siapkan, lambda c: (f"/api/wms/tasks/outbound-from-order/{c}", {}), lihat)
+    async def lahir(alamat, **_k):
+        """Tidak ada tombolnya: dipanggil penyapu syarat bayar, pesanan khusus, dan pesanan contoh."""
+        from services import pegangan
+        from services.fulfillment_status import lahirkan_tugas
+        with pegangan.lingkup():
+            await lahirkan_tugas(alamat, {"id": "u", "name": "Uji"})
+        return types.SimpleNamespace(status_code=200, text="")
+    await _jalankan(db, types.SimpleNamespace(post=lahir), kepala_admin, mesin, siapkan, lambda c: (c, {}), lihat)
 
 
 # ── hasil produksi ────────────────────────────────────────────────────────────────────────────────────

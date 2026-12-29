@@ -40,8 +40,9 @@ Layar yang mengisi formulirnya:
 | Mengambil roll | **1**: `tasks/…/scan-pick`, dipanggil komputer, HP, isian darurat, dan antrean tanpa sinyal | **1**: alamat yang sama. Aturan layarnya juga satu, `features/wms/alur/usePickingList.js` |
 
 "Terbitkan surat jalan" di gudang bergerbang (Soreang) bukan pintu ketiga: itu tekan pertama dari Berangkat, di alamat yang sama.
-Yang belum ditutup: dua alamat lama tanpa tombol, `wms/tasks/outbound-from-order/…` dan `wms/tasks/…/advance`. Keduanya tidak mengambil roll dan tidak lagi bisa
-menerbitkan surat jalan, tetapi "maju satu tahap" masih bisa mengubah status tugas. Tercatat di buku daftar sebagai "ditutup nanti" karena masih dipakai uji lama.
+Dua alamat lama tanpa tombol, `wms/tasks/outbound-from-order/…` (membuat tugas ambil) dan `wms/tasks/…/advance` (maju satu tahap), juga sudah ditutup. Tugas ambil turun
+sendiri saat pesanannya dilepas ke gudang; tahap tugas mengikuti pekerjaannya. Fungsi pembuat tugasnya (`fulfillment_status.lahirkan_tugas`) tetap dipakai penyapu syarat
+bayar, pesanan khusus, dan pesanan contoh.
 
 ## 4. Siapa lagi yang memanggil
 * Komputer dan HP gudang: rute yang sama. Alat pindai C5: menerima bawaan lewat daftar terima pindah gudang; cek muat hanya di tempat muatnya.

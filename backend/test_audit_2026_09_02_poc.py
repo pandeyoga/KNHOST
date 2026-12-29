@@ -118,8 +118,6 @@ print("  so_006 status awal:", so6.get("status"))
 if so6.get("status") == "reserved":
     r = admin.post(f"{API}/sales-orders/so_006/review-release", json={})
     print(f"  periksa & lepas: {r.status_code} {r.text[:80] if r.status_code >= 400 else ''}")
-    r = admin.post(f"{API}/wms/tasks/outbound-from-order/so_006", json={})
-    print("  outbound tasks:", r.status_code, r.text[:100] if r.status_code >= 400 else "")
     tasks = list(db.wms_tasks.find({"order_id": "so_006", "flow_type": "outbound"}, {"_id": 0, "id": 1, "quantity": 1, "status": 1}))
     for t in tasks:
         r = admin.post(f"{API}/outbound/tasks/{t['id']}/scan-pick", params={"actual_qty": t["quantity"]})

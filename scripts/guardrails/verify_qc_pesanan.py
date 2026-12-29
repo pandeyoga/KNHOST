@@ -27,7 +27,6 @@ PENAHAN = "services/roll_ditolak_pesanan.py"
 #: berkas → panggilan yang wajib tetap ada di sana.
 SAMBUNGAN: Dict[str, List[str]] = {
     "services/loading_check_service.py": ["qc_pesanan.pastikan(", "qc_pesanan.pastikan_muat("],      # PP-03: mulai cek muat, di dalam kunci pesanan
-    "routers/wms.py": ["qc_pesanan.pastikan_muat("],
     "routers/outbound_picking.py": ["qc_pesanan.untuk_layar("],
     "services/kunci_pesanan.py": ["from services.qc_pesanan import susulkan", "await susulkan("],
     "services/alert_ops_service.py": ["qc_pesanan.susulkan("],

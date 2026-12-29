@@ -385,12 +385,14 @@ async def test_daftar_ambil_menandai_dan_area_muat_menunggu(klien, db, d):
     hp = next(b for b in (await klien.get("/api/wms/tasks", headers=d["h_gdg"], params={"jenis": "keluar"})).json() if b["id"] == t["id"])
     assert hp["qc"] == baris["qc"], "kartu di HP dan baris di komputer membaca keadaan yang sama"
     await ambil_semua(klien, db, d, so["id"])
-    maju = lambda: klien.post(f"/api/wms/tasks/{t['id']}/advance", headers=d["h_gdg"])  # noqa: E731
+    maju = lambda: klien.post(f"/api/outbound/so/{so['id']}/loading-check/start", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})  # noqa: E731
     r = await maju()
     assert r.status_code == 400 and "meminta QC" in r.text, r.text
     await set_value("qc.pesanan_sebelum_muat", False, scope_type="global", actor="Uji", reason="uji GQ-1")
     try:
-        assert (await maju()).status_code == 200, "pengaturannya mati: hanya surat jalannya yang menunggu"
+        cek = await maju()
+        assert cek.status_code == 200, "pengaturannya mati: hanya surat jalannya yang menunggu"
+        assert (await klien.post(f"/api/outbound/loading-check/{cek.json()['id']}/cancel", headers=d["h_gdg"], json={"reason": "uji selesai"})).status_code == 200
         assert (await berangkat(klien, d, so["id"])).status_code == 409
     finally:
         await set_value("qc.pesanan_sebelum_muat", True, scope_type="global", actor="Uji", reason="uji GQ-1")
