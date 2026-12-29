@@ -1,6 +1,6 @@
 {
  "_catatan": "Garis dasar ratchet INV-SCOPE-02 (rute yang memuat dokumen ber-pagar tanpa memanggil pagarnya di router), dibuat G1-E. Sebagian besar dipagari di layanannya atau berisi konfigurasi. Hanya boleh MENYUSUT; kencangkan dengan --update.",
- "total": 187,
+ "total": 182,
  "files": {
   "routers/access_review.py::apply_reclassification": 1,
   "routers/access_roles.py::delete_role": 1,
@@ -30,7 +30,6 @@
   "routers/amendments.py::review_od_cancel_credit_note": 1,
   "routers/ar_aging.py::ar_aging_accrue": 1,
   "routers/ar_aging.py::ar_aging_detail": 1,
-  "routers/bs.py::harga_bs": 1,
   "routers/bs.py::putuskan_hapus": 1,
   "routers/categories.py::delete_category": 1,
   "routers/categories.py::update_category": 1,
@@ -148,8 +147,6 @@
   "routers/rfid_v2.py::post_close": 1,
   "routers/rnd.py::revalidation_eligibility": 1,
   "routers/sales_orders.py::create_order": 1,
-  "routers/sales_orders_extra.py::get_orders_stats": 1,
-  "routers/sales_orders_extra.py::list_orders": 1,
   "routers/sales_orders_extra.py::mark_delivered": 1,
   "routers/sales_orders_extra.py::preview_allocation": 1,
   "routers/sales_orders_extra.py::preview_lots": 1,
@@ -169,8 +166,6 @@
   "routers/special_orders.py::convert_special_order_to_so": 1,
   "routers/special_orders.py::create_special_order": 1,
   "routers/special_orders.py::lock_price": 1,
-  "routers/stock_buckets.py::complete_wip": 1,
-  "routers/stock_buckets.py::release_hold": 1,
   "routers/tax_center.py::lock_tax_period": 1,
   "routers/tax_center.py::unlock_tax_period": 1,
   "routers/todo.py::tugaskan_tugas": 1,
