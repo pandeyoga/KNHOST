@@ -3,13 +3,13 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import fs from "fs";
 import path from "path";
-import LayarStok from "../LayarStok";
+import LayarStok, { KOLOM_UNDUH } from "../LayarStok";
 import LayarRoll from "../LayarRoll";
 import StokHp, { keteranganBarang } from "../StokHp";
-import { banyakPanjang, banyakRoll, janjiDulu, jumlahDiGudang, sisaStok } from "../kartuStok";
+import { banyakPanjang, banyakRoll, janjiDulu, jumlahDiGudang, kakiSiap, sisaStok } from "../kartuStok";
 import { can } from "../../../config/roles";
 import { resolveDeepLinkTarget } from "../../../config/navigationConfig";
-import { VIEW_ALIASES } from "../../../config/viewAliases";
+import { tabPindah, VIEW_ALIASES } from "../../../config/viewAliases";
 import { layarHpUntuk } from "../../mobile/layarHp";
 
 const mockGet = jest.fn();
@@ -19,6 +19,8 @@ jest.mock("../../../services/apiClient", () => ({ __esModule: true, default: { g
 jest.mock("../../../config/roles", () => { const asli = jest.requireActual("../../../config/roles"); return { ...asli, canCurrent: (m, a) => asli.can(mockIzin, m, a) }; });
 jest.mock("../../../context/AppNavContext", () => ({ __esModule: true, useAppNav: () => ({ go: mockGo, canOpen: () => true }) }));
 jest.mock("../../internal_requests/InternalRequestCreateModal", () => ({ open, prefillProductId, prefillQty }) => (open ? <div data-testid="form-minta">{prefillProductId} {prefillQty}</div> : null));
+jest.mock("../../../components/FilterSelect", () => ({ options, value, onChange, testId }) => (
+  <select data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>));
 jest.mock("../../wms/RollJourneyPopup", () => ({ rollId }) => <div data-testid="kartu-roll">{rollId}</div>);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -40,12 +42,13 @@ const DETAIL = { product_id: "p1", sku: "TYB-0101", product_name: "Katun Toyobo 
 const ROLLS = [{ id: "r1", roll_no: "RL-20411", warehouse_name: "Gudang Woven", warehouse_city: "Bandung", bin_code: "A03", lot: "1", length_remaining: 50, unit: "yard", keadaan: "tersedia", keadaan_label: "Tersedia", untuk: "", sebagian: "20 dari 50 yard dipesan" },
   { id: "r2", roll_no: "RL-20414", warehouse_name: "Gudang Woven", warehouse_city: "Bandung", bin_code: "A04", lot: "2", length_remaining: 50, unit: "yard", keadaan: "keep", keadaan_label: "Keep", untuk: "SO-00118, Toko Mawar, sampai 31 Des" }];
 
-let host; let root; let detail; let baris;
+let host; let root; let detail; let baris; let nilai;
 beforeEach(() => {
-  detail = DETAIL; baris = [BARIS, LINEN]; mockIzin = { field_visibility: ["rak", "lot"], inventory: ["view"] };
+  detail = DETAIL; baris = [BARIS, LINEN]; nilai = null; mockIzin = { field_visibility: ["rak", "lot"], inventory: ["view"] };
   mockGet.mockImplementation((u, o) => {
     const p = o?.params || {};
-    if (u.endsWith("/inventory/status-board")) return Promise.resolve({ data: p.ringkas ? RINGKAS : { items: baris, total: baris.length, page: 1, page_size: 25, has_more: false }, headers: {} });
+    if (u.endsWith("/inventory/status-board") && p.q === "RL-20414") return Promise.resolve({ data: { items: [BARIS], total: 1, page: 1, page_size: 25, has_more: false, roll: { id: "r2", roll_no: "RL-20414", product_id: "p1" } }, headers: {} });
+    if (u.endsWith("/inventory/status-board")) return Promise.resolve({ data: p.ringkas ? { ...RINGKAS, ...(nilai ? { nilai } : {}) } : { items: baris, total: baris.length, page: 1, page_size: 25, has_more: false }, headers: {} });
     if (u.includes("/stock/figures/")) return Promise.resolve({ data: detail, headers: {} });
     if (u.endsWith("/inventory/rolls")) { const r = ROLLS.filter((x) => !p.keadaan || x.keadaan === p.keadaan); return Promise.resolve({ data: { items: r, total: r.length, page: 1, page_size: 20, has_more: false }, headers: {} }); }
     return Promise.resolve({ data: {}, headers: {} });
@@ -115,6 +118,64 @@ test("kosong di sini tetapi ada di PT lain: disebut dengan pemiliknya, dan bisa 
   expect(teks("form-minta")).toBe("p2 750");
 });
 
+const ketik = async (id, isian) => {
+  await act(async () => { const el = q(id); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, isian); el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await diam(); await diam();
+};
+
+test("nomor roll yang diketik atau dipindai langsung membuka barangnya, rollnya tersorot; jendelanya bisa dicari", async () => {
+  await pasang(<LayarStok currentUser={{ permissions: mockIzin }} selectedEntity="a" />);
+  await ketik("stok-cari", "RL-20414");
+  expect(q("jendela-stok")).not.toBeNull();
+  expect(q("jendela-stok-cari").value).toBe("RL-20414");
+  expect(panggilan("/inventory/rolls").pop()).toMatchObject({ product_id: "p1", q: "RL-20414", scope: "stok" });
+  expect([...document.querySelectorAll('[data-testid="jendela-stok"] .rt-active')].map((e) => e.textContent).join()).toMatch(/^RL-20414/);
+  await ketik("jendela-stok-cari", "");
+  expect(panggilan("/inventory/rolls").pop().q).toBeUndefined();
+  await act(async () => { document.querySelector('[data-testid="jendela-stok"] [aria-label^="Tutup"]').click(); }); await diam();
+  expect(q("jendela-stok")).toBeNull();                              // ditutup = tidak dibuka lagi oleh nomor yang sama
+});
+
+test("Stok HP: nomor roll membuka barangnya; Finance melihat nilainya lebih dulu; saringannya lengkap", async () => {
+  mockIzin = { ...mockIzin, costing: ["view"] }; nilai = { di_gudang: 52500000, di_jalan: 13500000, tanpa_harga: 3 }; detail = { ...DETAIL, nilai };
+  await pasang(<StokHp user={{ permissions: mockIzin }} selectedEntity="a" />);
+  const layar = q("hp-stok");
+  expect(teks("hp-stok-nilai")).toMatch(/^Nilai di gudangRp\s?52\.500\.000.*3 roll belum diisi harganya$/);
+  expect(layar.querySelector(".m-card")).toBe(q("hp-stok-nilai"));      // angka pertama di layarnya
+  expect([...q("hp-stok-saring").querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Semua barang", "Tersedia", "Dipesan", "Keep", "Disisihkan", "Di jalan", "Dibawa ke Transit",
+    "Akan datang", "Belum bisa dipakai", "Menipis", "Habis", "Ditunggu pesanan", "Ada di PT lain"]);
+  await ketik("hp-stok-cari", "rl-20414");
+  expect(q("hp-stok-barang")).toBeNull();                               // server menjawab nomor lengkapnya saja
+  await ketik("hp-stok-cari", "RL-20414");
+  expect(q("hp-stok-barang").querySelector(".m-card")).toBe(q("hp-stok-nilai-barang"));
+  expect(q("hp-stok-cari-roll").value).toBe("RL-20414");
+  expect(q("hp-stok-roll-r2").className).toContain("bg-kn-action-soft"); expect(q("hp-stok-roll-r1").className).not.toContain("bg-kn-action-soft");
+});
+
+test("disaring satu gudang: pesanan yang gudangnya belum ditentukan tetap disebut di barisnya", async () => {
+  const siap = { ...SIAP, ...isi(0, 0), menunggu: isi(0, 0), tanpa_gudang: { akan_datang: isi(0, 0), menunggu: isi(67, 4035.75) } };
+  baris = [{ ...LINEN, siap }];
+  await pasang(<LayarStok currentUser={{ permissions: mockIzin }} />);
+  expect(teks("stok-siap-p2")).toBe("0 roll0 yard67 roll ditunggu pesanan, gudangnya belum ditentukan");
+  expect(keteranganBarang(baris[0], true)).toBe("Siap dijanjikan, 67 roll ditunggu pesanan, gudangnya belum ditentukan");
+  expect(kakiSiap({ menunggu: isi(4, 200), tanpa_gudang: { menunggu: isi(null, 100), akan_datang: isi(10, 500) } }, "yard")).toEqual([
+    "4 roll ditunggu pesanan", "100 yard ditunggu pesanan, gudangnya belum ditentukan", "10 roll akan datang, gudangnya belum ditentukan"]);
+});
+
+test("unduhan memuat yang belum bisa dipakai, jadi jumlahnya bisa dicocokkan dengan rak", () => {
+  const nilaiKolom = Object.fromEntries(KOLOM_UNDUH.map((k) => [k.header, k.get ? k.get(BARIS) : BARIS[k.key]]));
+  expect([nilaiKolom["Belum bisa dipakai (roll)"], nilaiKolom["Belum bisa dipakai"], nilaiKolom["Ada di gudang (roll)"], nilaiKolom["Ada di gudang"]]).toEqual([3, 150, 35, 1750]);
+  expect(["Tersedia", "Dipesan", "Keep", "Disisihkan", "Belum bisa dipakai"].reduce((n, k) => n + nilaiKolom[`${k} (roll)`], 0)).toBe(nilaiKolom["Ada di gudang (roll)"]);
+});
+
+test("sales menekan Keep atau Disisihkan: satu keadaan, sudah dipesan", async () => {
+  mockIzin = { order: ["create"], product: ["view"] };
+  await pasang(<LayarStok currentUser={{ permissions: mockIzin }} selectedEntity="a" />);
+  await klik("stok-baris-p1"); await klik("jendela-stok-kartu-keep");
+  expect(panggilan("/inventory/rolls").pop().keadaan).toBe("dipesan");
+  expect([...q("jendela-stok-keadaan").querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Semua keadaan", "Tersedia", "Sudah dipesan", "Di jalan", "Dibawa ke Transit", "Belum bisa dipakai"]);
+});
+
 test("bagian Roll: bawaannya roll yang dihitung di Stok; mencari nomor menemukan juga yang sudah keluar", async () => {
   await pasang(<LayarRoll user={{ permissions: mockIzin }} selectedEntity="all" />);
   expect(panggilan("/inventory/rolls").pop()).toMatchObject({ scope: "stok" });
@@ -180,5 +241,5 @@ test("tautan lama mendarat di layar baru, dan keempat layar lama memang tidak ad
   const semua = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? (x.name === "__tests__" ? [] : semua(path.join(d, x.name))) : /\.jsx?$/.test(x.name) ? [path.join(d, x.name)] : []));
   const lama = semua(akar).filter((f) => /\/stock\/(buckets|holds|wip|pending-so|atp)\b|\/sales\/stock-summary|\/stock-breakdown/.test(fs.readFileSync(f, "utf8")));
   expect(lama).toEqual([]);
-  expect(fs.readFileSync(path.join(akar, "features/wms/OperationsView.jsx"), "utf8")).toMatch(/PINDAH = \{ stok: "inventory-board", roll: "stock-rolls" \}/);
+  expect([tabPindah("operations", "stok"), tabPindah("operations", "roll"), tabPindah("operations", "cycle"), tabPindah("operations", "")]).toEqual(["inventory-board", "stock-rolls", null, null]);
 });

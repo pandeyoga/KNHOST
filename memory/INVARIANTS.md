@@ -766,8 +766,13 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   kartu (Tersedia, Dipesan, Keep, Disisihkan, Di jalan, Dibawa ke Transit, Akan datang) atau ke "belum bisa dipakai" beserta sebabnya; empat kartu pertama ditambah sisanya = yang ada di rak. Disisihkan = untuk
   satu toko dan belum ada pesanannya; Keep = sudah ada pesanan yang belum jalan. Kartu, saringan daftar roll, kolom Untuk, dan Lokasi Rak membaca pembagian yang sama. Roll yang seluruh panjangnya
   dipesan untuk dipotong tetap satu roll di gudang. Roll yang belum bisa dipakai (draf perbaikan, BS, barang retur, ditahan) tidak ikut Tersedia di layar mana pun. Satu layar Stok untuk komputer dan
-  HP; layar dan alamat lamanya ditutup (`alamat_ditutup.py`). Uji: `tests_mem/test_STOK1_satu_dunia.py`, `frontend/src/features/stok/__tests__/stokSatuLayar.test.js`.
+  HP; layar dan alamat lamanya ditutup (`alamat_ditutup.py`). Yang disembunyikan di barisnya juga tidak dijawab saringannya (`keadaan_roll.pilihan_saringan`), dan jawaban yang seluruhnya tentang gudang,
+  rak, atau dokumen gudang hanya bagi pemegang `field_visibility.rak` (`field_visibility.wajib_lihat`). Bagian lama sebuah layar yang sudah menjadi layar sendiri diteruskan satu pintu navigasi
+  (`viewAliases.TAB_PINDAH`) dan tidak pernah diingat sebagai tab terakhir. Uji: `tests_mem/test_STOK1_satu_dunia.py`, `tests_mem/test_STOK2_tinjauan.py`, `tests/test_stok1_mongo.py` (server menyala),
+  `frontend/src/features/stok/__tests__/stokSatuLayar.test.js`, `frontend/src/hooks/__tests__/menuOperasiGudang.test.js`.
 - **INV-STOK-JANJI-01 — Siap dijanjikan dihitung satu rumus dan sama di layar, HP, dan unduhan** (STOK-1, W11, 29 Des 2026). Tersedia + di jalan yang belum dipesan + yang akan datang dalam
   `stock.atp_horizon_days` hari − pesanan yang menunggu, dihitung per barang per PT hanya di `stock_figures.BahanStok.siap` (`atp_policy.compute_atp`); pesanan yang menunggu dikurangkan sekali. Disaring satu gudang:
   yang belum bergudang ditulis terpisah, tidak dibagi. Tidak ada angka siap dijanjikan yang disimpan di saldo (`roll_service.JANJI_TERSIMPAN`). Barang antar-PT yang kedua PT-nya sama-sama tampil dihitung sekali.
+  Unduhan per gudang memuat juga barang yang di gudang itu baru di jalan atau akan datang (`papan_stok.segmen_tanpa_saldo`), jadi jumlahnya sama dengan layar. Barang BS tidak pernah "menipis" atau disarankan
+  dibeli (`titik_pesan.dibeli_ulang`).
   Uji: `tests_mem/test_STOK1_satu_dunia.py`; pembanding server menyala: `verify_pintu_angka_sama.py --jalankan "Stok tersedia"`.

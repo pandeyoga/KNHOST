@@ -3,7 +3,7 @@
  * (`JendelaStok`). Semua angka dari `GET /inventory/status-board` (`backend/services/papan_stok.py`); layar tidak menjumlah stok.
  * Gudang dan PT mengikuti pilihan di bilah atas; orang gudang melihat gudang tugasnya, sales melihat kotanya.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import HelpTip from "../../components/HelpTip";
@@ -27,7 +27,7 @@ import InternalRequestCreateModal from "../internal_requests/InternalRequestCrea
 import { LIVE_TOPICS_WMS } from "../wms/liveWmsTopics";
 import JendelaStok from "./JendelaStok";
 import KartuStok from "./KartuStok";
-import { banyakPanjang, banyakRoll, berisi, BELUM_BISA, janjiDulu, KARTU } from "./kartuStok";
+import { banyakPanjang, banyakRoll, barangDariRoll, berisi, BELUM_BISA, janjiDulu, kakiSiap, KARTU } from "./kartuStok";
 import StokHp from "./StokHp";
 
 const RUMUS = "Siap dijanjikan = Tersedia + Di jalan yang belum dipesan + Akan datang dalam batas hari − pesanan yang menunggu. "
@@ -48,13 +48,13 @@ const SARINGAN = [
 ];
 
 function Sel({ isi, satuan, tebal = false, kaki = null, testId }) {
-  if (!berisi(isi) && !kaki) return <span className="text-kn-text-2" data-testid={testId}>0</span>;
+  if (!berisi(isi) && ![kaki].flat().filter(Boolean).length) return <span className="text-kn-text-2" data-testid={testId}>0</span>;
   const roll = banyakRoll(isi);
   return (
     <span className="inline-block" data-testid={testId}>
       <span className={tebal ? "font-semibold" : ""}>{roll || banyakPanjang(isi, satuan)}</span>
       {roll && <span className="block text-fs-12 text-kn-text-2">{banyakPanjang(isi, satuan)}</span>}
-      {kaki && <span className="block text-fs-12 text-kn-warning-text">{kaki}</span>}
+      {[kaki].flat().filter(Boolean).map((k) => <span key={k} className="block whitespace-normal text-fs-12 text-kn-warning-text">{k}</span>)}
     </span>
   );
 }
@@ -63,7 +63,7 @@ function kolomStok(janjiDepan) {
   const janji = { key: "siap", header: "Siap dijanjikan", align: "right", mobile: janjiDepan ? "amount" : "field", priority: 1, tetap: true, render: (r) => (
     <span className={r.siap.qty < 0 ? "text-kn-danger-text" : ""}>
       <Sel isi={r.siap} satuan={r.unit} tebal testId={`stok-siap-${r.product_id}`}
-        kaki={r.siap.menunggu.qty > 0 ? `${banyakRoll(r.siap.menunggu) || banyakPanjang(r.siap.menunggu, r.unit)} ditunggu pesanan` : null} />
+        kaki={kakiSiap(r.siap, r.unit)} />
     </span>) };
   const kartu = KARTU.map((k, i) => ({ key: k.key, header: k.label, align: "right", mobile: k.key === "tersedia" && !janjiDepan ? "amount" : "field", priority: i + 2, tetap: k.key === "tersedia",
     render: (r) => <Sel isi={r.kartu[k.key]} satuan={r.unit} tebal={k.key === "tersedia"} testId={`stok-${k.key}-${r.product_id}`}
@@ -90,13 +90,16 @@ function NilaiStok({ nilai, onTanpaHarga }) {
   );
 }
 
+const jumlahSisa = (r, k) => Math.round(Object.values(r.sisa || {}).reduce((n, s) => n + (Number(s[k]) || 0), 0) * 100) / 100;
 /** Unduhan = baris yang sama dengan tabelnya, mengikuti kartu dan pencarian yang sedang dipakai. Rincian per gudang ada di Pusat Export, Saldo Stok per Gudang. */
-const KOLOM_UNDUH = [
+export const KOLOM_UNDUH = [
   { key: "sku", header: "Kode" }, { key: "product_name", header: "Barang" }, { key: "unit", header: "Satuan" },
   ...KARTU.flatMap((k) => [{ header: `${k.label} (roll)`, type: "num", get: (r) => r.kartu[k.key].rolls ?? "" }, { header: k.label, type: "num", get: (r) => r.kartu[k.key].qty }]),
-  { header: "Ada di gudang (roll)", type: "num", get: (r) => r.di_gudang.rolls },
+  { header: "Belum bisa dipakai (roll)", type: "num", get: (r) => jumlahSisa(r, "rolls") }, { header: "Belum bisa dipakai", type: "num", get: (r) => jumlahSisa(r, "qty") },
+  { header: "Ada di gudang (roll)", type: "num", get: (r) => r.di_gudang.rolls }, { header: "Ada di gudang", type: "num", get: (r) => r.di_gudang.qty },
   { header: "Siap dijanjikan (roll)", type: "num", get: (r) => r.siap.rolls ?? "" }, { header: "Siap dijanjikan", type: "num", get: (r) => r.siap.qty },
   { header: "Ditunggu pesanan", type: "num", get: (r) => r.siap.menunggu.qty },
+  { header: "Ditunggu pesanan, gudangnya belum ditentukan", type: "num", get: (r) => r.siap.tanpa_gudang?.menunggu.qty || 0 },
 ];
 
 /** Di HP isinya layar Stok HP yang sama dengan aplikasi gudang dan sales; tombol pesannya membuka Kasir dengan barang itu sudah dicari. */
@@ -126,6 +129,15 @@ function LayarStokLebar({ currentUser, selectedEntity = "all" }) {
   // Yang membeli barang menjawab "perlu pesan lagi?", jadi Siap dijanjikan di depan (gambar `d`).
   const janji = janjiDulu(perms, can);
   const daftar = usePagedList("/inventory/status-board", { pageSize: 25, search: cari, params: { ...pt, ...(saring ? { tab: saring } : {}) }, live: LIVE_TOPICS_WMS.stock, liveAnyEntity: true });
+  // Nomor roll yang lengkap (diketik atau dipindai) langsung membuka barangnya; sekali untuk tiap nomor, jadi jendela yang ditutup tidak terbuka lagi.
+  const dariRoll = useRef("");
+  const barisRoll = barangDariRoll(daftar.raw, cari);
+  useEffect(() => {
+    if (!cari.trim()) dariRoll.current = "";
+    if (!barisRoll || dariRoll.current === barisRoll.cariRoll) return;
+    dariRoll.current = barisRoll.cariRoll;
+    setTerbuka(barisRoll);
+  }, [barisRoll?.cariRoll, cari]);   // eslint-disable-line react-hooks/exhaustive-deps
   const semua = useRingkas("/inventory/status-board", pt, "Jumlah di kartu tidak bisa dimuat.");
   useLive(LIVE_TOPICS_WMS.stock, () => semua.muat(), { anyEntity: true, minIntervalMs: 60000 });
   const jumlah = semua.ringkas;

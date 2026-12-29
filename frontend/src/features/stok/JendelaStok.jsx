@@ -13,6 +13,7 @@ import FilterSelect from "../../components/FilterSelect";
 import MetricRow from "../../components/MetricRow";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
 import { canCurrent } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import { usePagedList } from "../../hooks/usePagedList";
@@ -55,13 +56,16 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
   const nilai = canCurrent("costing", "view");
   const { data, galat, muat } = useStokBarang(barang, { entityId, city, customerId });
   const [keadaan, setKeadaan] = useState(keadaanAwal);
+  const [cari, setCari] = useState(barang.cariRoll || "");
   const [kartuBuku, setKartuBuku] = useState(false);
   const [roll, setRoll] = useState("");
   const { go, canOpen } = useAppNav();
   const id = idBarang(barang);
   const pt = entityId && entityId !== "all" ? entityId : "";
-  const rolls = usePagedList("/inventory/rolls", { pageSize: 20, live: LIVE_TOPICS_WMS.stock, liveAnyEntity: true, enabled: keadaan !== "akan_datang",
+  const rolls = usePagedList("/inventory/rolls", { pageSize: 20, search: cari, live: LIVE_TOPICS_WMS.stock, liveAnyEntity: true, enabled: keadaan !== "akan_datang",
+    // Yang hanya memegang pesanannya sendiri melihat satu keadaan untuk Dipesan, Keep, dan Disisihkan, sama dengan yang ditulis di barisnya.
     params: { scope: "stok", product_id: id, ...(idGabung(barang).length ? { gabung: idGabung(barang).join(",") } : {}), ...(keadaan ? { keadaan } : {}), ...(pt ? { owner_entity_id: pt } : {}) } });
+  const saringan = (k) => (!rak && ["keep", "disisihkan"].includes(k) ? "dipesan" : k);
   const satuan = data?.unit || barang.unit || barang.base_unit || "";
   const nama = data?.product_name || barang.product_name || barang.name || "";
   const kode = data?.sku || barang.sku || "";
@@ -99,7 +103,7 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
         <MetricRow testId={`${testId}-kartu`} items={KARTU.map((k) => {
           const x = data?.kartu?.[k.key];
           return { label: k.label, title: k.arti, testId: `${testId}-kartu-${k.key}`, value: !data ? "…" : banyakRoll(x) || banyakPanjang(x, satuan), hint: berisi(x) && banyakRoll(x) ? banyakPanjang(x, satuan) : undefined,
-            active: keadaan === k.key, onClick: () => setKeadaan(keadaan === k.key ? "" : k.key) };
+            active: keadaan === saringan(k.key), onClick: () => setKeadaan(keadaan === saringan(k.key) ? "" : saringan(k.key)) };
         })} />
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="min-w-0 space-y-2">
@@ -107,15 +111,18 @@ function Isi({ barang, entityId = "", city = "", customerId = "", keadaanAwal = 
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-fs-13 text-kn-text-2" data-testid={`${testId}-jumlah`}>
-                    <b className="text-fs-14 text-kn-text">{formatQty(keadaan ? rolls.total || 0 : semuaRoll)} roll</b>
+                    <b className="text-fs-14 text-kn-text">{formatQty(keadaan || cari.trim() ? rolls.total || 0 : semuaRoll)} roll</b>
                     {!keadaan && sisa.rolls > 0 && ` ${formatQty(sisa.rolls)} di antaranya belum bisa dipakai${sisa.sebab}`}
                     {!keadaan && sisa.tanpaRoll && `. ${sisa.tanpaRoll}, rollnya belum dipilih`}
                   </p>
-                  <FilterSelect testId={`${testId}-keadaan`} ariaLabel="Keadaan roll" value={keadaan} onChange={setKeadaan}
-                    options={[{ key: "", label: "Semua keadaan" }, ...KEADAAN_ROLL.map((k) => ({ key: k.key, label: k.label }))]} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-56"><SearchInput value={cari} onChange={setCari} placeholder={rak ? "Cari nomor roll atau lot" : "Cari nomor roll"} ariaLabel="Cari roll barang ini" testId={`${testId}-cari`} /></div>
+                    <FilterSelect testId={`${testId}-keadaan`} ariaLabel="Keadaan roll" value={keadaan} onChange={setKeadaan} options={[{ key: "", label: "Semua keadaan" },
+                      ...KEADAAN_ROLL.filter((k) => saringan(k.key) === k.key).map((k) => ({ key: k.key, label: k.key === "dipesan" && !rak ? "Sudah dipesan" : k.label }))]} />
+                  </div>
                 </div>
                 <ResponsiveTable testId={`${testId}-roll`} rows={rolls.items} columns={kolomRoll({ rak, nilai })} what="roll" loading={rolls.loading} error={rolls.error || null} onRetry={rolls.refresh}
-                  filtered={Boolean(keadaan)} onReset={() => setKeadaan("")} empty="Belum ada rollnya." onRowClick={rak && canCurrent("inventory", "view") ? (r) => setRoll(r.id) : undefined} activeKey={roll}
+                  filtered={Boolean(keadaan || cari.trim())} onReset={() => { setKeadaan(""); setCari(""); }} empty="Belum ada rollnya." onRowClick={rak && canCurrent("inventory", "view") ? (r) => setRoll(r.id) : undefined} activeKey={roll || rolls.items.find((r) => r.roll_no === barang.cariRoll)?.id}
                   footer={<PaginationBar {...propHalaman(rolls)} pageSizeOptions={[20, 50, 100]} label="roll" testId={`${testId}-halaman`}
                     exportSpec={rak ? { dataset: "inventory_rolls", label: "roll", locationView: true, entityId: pt || undefined, filters: [["product_id", "eq", id], ["length_remaining", "gt", 0]] } : null} />} />
                 {rak && canCurrent("inventory", "view") && (

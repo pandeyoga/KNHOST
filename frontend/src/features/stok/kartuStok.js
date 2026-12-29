@@ -58,3 +58,20 @@ export function jumlahDiGudang(data) {
 export function janjiDulu(perms, can) {
   return can(perms, "purchase_requisition", "create") && !can(perms, "order", "create") && !can(perms, "inventory", "update");
 }
+
+const LEPAS = "gudangnya belum ditentukan";
+/** Yang ditulis kecil di bawah Siap dijanjikan: pesanan yang menunggu. Disaring per gudang, yang gudangnya belum ditentukan tidak ikut dikurangkan di
+ *  gudang itu, jadi disebut sendiri supaya angka 0 tidak terbaca "tidak ada yang menunggu". */
+export function kakiSiap(siap, satuan) {
+  const sebut = (isi, kata) => isi?.qty > 0 && `${banyakRoll(isi) || banyakPanjang(isi, satuan)} ${kata}`;
+  const lepas = siap?.tanpa_gudang;
+  return [sebut(siap?.menunggu, "ditunggu pesanan"), sebut(lepas?.menunggu, `ditunggu pesanan, ${LEPAS}`), sebut(lepas?.akan_datang, `akan datang, ${LEPAS}`)].filter(Boolean);
+}
+
+/** Barang yang rollnya bernomor persis yang diketik (`roll` di jawaban papan): barisnya, siap dibuka beserta nomor rollnya. */
+export function barangDariRoll(jawaban, cari) {
+  const roll = jawaban?.roll;
+  if (!roll || roll.roll_no.toLowerCase() !== cari.trim().toLowerCase()) return null;
+  const barang = (jawaban.items || []).find((x) => x.product_id === roll.product_id);
+  return barang ? { ...barang, cariRoll: roll.roll_no } : null;
+}
