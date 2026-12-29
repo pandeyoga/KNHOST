@@ -210,6 +210,8 @@ def label_khusus(jenis: str, status: Any, doc: Optional[Dict[str, Any]]) -> str:
             return "Lulus uji ulang"
         if putusan.get("result"):
             return "Gagal, override PIC" if putusan.get("override") else "Gagal, diputus PIC"
+    if jenis == "picking_task" and status == "cancelled" and (doc or {}).get("dibawa_ke"):
+        return "Dibawa ke Transit"      # barangnya pindah ke tugas di Transit, bukan pesanan yang dibatalkan
     return ""
 
 

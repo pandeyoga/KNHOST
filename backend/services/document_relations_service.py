@@ -109,18 +109,20 @@ async def _sales_order_stages(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     })
 
     # Stage 2 — Pengiriman (Surat Jalan).
-    shipments = await db.shipments.find({"order_id": oid}, {"_id": 0}).sort("created_at", 1).to_list(None)
+    surat: Dict[str, List[Dict[str, Any]]] = {}      # satu surat jalan = satu baris `shipments` per barang
+    for s in await db.shipments.find({"order_id": oid}, {"_id": 0}).sort("created_at", 1).to_list(None):
+        surat.setdefault(s.get("shipment_no") or s["id"], []).append(s)
     stages.append({
         "key": "shipment", "label": "Pengiriman (Surat Jalan)",
         "empty_hint": "Belum ada pengiriman.",
         "docs": [_node(
             type="shipment", id=s["id"], number=s.get("shipment_no"),
-            title=f"{s.get('product_name') or s.get('sku') or 'Item'} · {s.get('warehouse_name') or ''}".strip(" ·"),
+            title=f"{s.get('product_name') or s.get('sku') or 'Item'}{f' dan {len(isi) - 1} barang lain' if len(isi) > 1 else ''} · {s.get('warehouse_name') or ''}".strip(" ·"),
             status="cancelled" if s.get("status") == "cancelled" else "parsial" if s.get("is_partial") else (s.get("status") or "shipped"),   # G4-A
             date=s.get("created_at"),
-            meta=f"{s.get('qty')} {s.get('unit') or ''}".strip(),
+            meta=", ".join(f"{x.get('qty')} {x.get('unit') or ''}".strip() for x in isi),
             link=_link("shipment", s, kind="url", doc_url=f"/shipments/{s['id']}/surat-jalan"),
-        ) for s in shipments],
+        ) for isi in surat.values() for s in isi[:1]],
     })
 
     # Stage 3 — Faktur Pajak.

@@ -267,6 +267,7 @@ async def gate_status(device_id: str, ttl_s: int = 30) -> Dict[str, Any]:
     dev = await db.rfid_devices.find_one({"id": device_id}, {"_id": 0, "api_key_hash": 0, "api_key": 0})
     if not dev:
         raise HTTPException(status_code=404, detail="Device tidak ditemukan")
+    from services.rfid_service import terpasang
     now = datetime.now(timezone.utc)
     hb = dev.get("last_heartbeat")
     hb_age = int((now - _ts(hb)).total_seconds()) if hb else None
@@ -282,7 +283,7 @@ async def gate_status(device_id: str, ttl_s: int = 30) -> Dict[str, Any]:
     return {"server_time": now.isoformat(), "verdict_ttl_s": ttl_s,
             "device": {"id": dev["id"], "code": dev.get("code"), "name": dev.get("name"), "status": dev.get("status"),
                        "enabled": dev.get("enabled") is not False, "direction": dev.get("direction"),
-                       "last_heartbeat": hb, "heartbeat_age_s": hb_age},
+                       "last_heartbeat": hb, "heartbeat_age_s": hb_age, "terpasang": terpasang(dev)},
             "passage": safe_doc(show) if show else None, "latched": bool(latched)}
 
 

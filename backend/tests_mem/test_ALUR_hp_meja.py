@@ -37,6 +37,7 @@ async def test_angka_hp_c5_dan_meja_mengikuti_barangnya(klien, db, d):
     ids = await ambil(klien, d, "woven", so)
     assert not await _c5(d, "outbound_so", "woven")      # sudah diambil, tetapi dimuatnya di Transit
     y = await bawa(klien, d, "woven", so, ids)
+    assert (await _ringkas(klien, d, "woven"))["outbound"] == 0, "yang sedang dibawa bukan lagi pekerjaan gudang asal"
     di = await _ringkas(klien, d, "transit")
     assert di["pengiriman"] == 1 and not di["transfer"]      # satu bawaan yang ditunggu, bukan di Pindah Gudang
     x = await _c5(d, "transfer_in", "transit")

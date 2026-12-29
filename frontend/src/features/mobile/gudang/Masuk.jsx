@@ -5,9 +5,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { ListFilter } from "lucide-react";
 import Button from "../../../components/Button";
+import KNSelect from "../../../components/KNSelect";
+import { locationOptions, useLocationScopeSummary } from "../../../components/LocationScopeBar";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import SaringanKerja, { KeteranganKerja, useSaringanKerja } from "../../wms/SaringanKerja";
 import { LIVE_TOPICS_MOBILE_TASKS } from "../../wms/liveWmsTopics";
 import { ChipSaring, KartuKerja, Keadaan, Kemajuan, TombolBawah, cocokCari, useMuat } from "./bagian";
@@ -19,18 +22,34 @@ const SEDANG = ["receiving", "in_progress", "qc_check", "put_away"];
 const kelompok = (t) => (TERIMA.includes(t.status) ? "terima" : SEDANG.includes(t.status) ? "sedang" : "tunggu");
 const urutDatang = (a, b) => (b.terlambat ? 1 : 0) - (a.terlambat ? 1 : 0) || String(a.tanggal_datang || "9").localeCompare(String(b.tanggal_datang || "9"));
 
-/** Saringan pekerjaan (kapan, kota, pengantar, pemasok) yang terlipat; sama dengan layar komputer. */
+const KERJA = "kerja";      // lokasi kerja akun: di kepala layar nilainya kosong
+/** Gudang yang dilihat, pilihan yang sama dengan di kepala layar. */
+function LihatGudang({ lokasi, testId }) {
+  const { selectedEntity } = useEntityScope() || {};
+  const ringkasan = useLocationScopeSummary(lokasi.nilai, selectedEntity);
+  const opsi = ringkasan?.view ? locationOptions(ringkasan) : [];
+  return opsi.length > 1 ? (
+    <KNSelect className="kn-input-touch text-left" aria-label="Gudang" value={lokasi.nilai || KERJA} onValueChange={(v) => lokasi.pilih(v === KERJA ? "" : v)}
+      options={opsi.map((o) => ({ value: o.value || KERJA, label: o.label }))} data-testid={testId} />
+  ) : null;
+}
+
+/** Saringan gudang dan pekerjaan (kapan, kota, pengantar, pemasok) yang terlipat; sama dengan layar komputer. */
 export function LipatSaringan({ kerja, testId }) {
   const [buka, setBuka] = useState(false);
+  const { lokasiHp } = useEntityScope() || {};
+  const jumlah = kerja.jumlahSaringan + (lokasiHp?.nilai ? 1 : 0);
+  const hapus = () => { kerja.kosongkan(); if (lokasiHp?.nilai) lokasiHp.pilih(""); };
   if (!kerja.pilihan?.kapan) return null;
   return (
     <>
       <Button className="btn-touch w-full" icon={ListFilter} aria-expanded={buka} onClick={() => setBuka((v) => !v)} testId={`${testId}-saring`}>
-        Saring{kerja.jumlahSaringan ? ` (${kerja.jumlahSaringan})` : ""}</Button>
+        Saring{jumlah ? ` (${jumlah})` : ""}</Button>
       {buka && (
         <div className="m-card space-y-2 p-3" data-testid={`${testId}-saring-isi`}>
+          {lokasiHp && <LihatGudang lokasi={lokasiHp} testId={`${testId}-saring-gudang`} />}
           <SaringanKerja kerja={kerja} hp testId={`${testId}-kerja`} />
-          {kerja.jumlahSaringan > 0 && <Button className="btn-touch w-full" onClick={kerja.kosongkan} testId={`${testId}-saring-kosong`}>Hapus saringan</Button>}
+          {jumlah > 0 && <Button className="btn-touch w-full" onClick={hapus} testId={`${testId}-saring-kosong`}>Hapus saringan</Button>}
         </div>
       )}
     </>

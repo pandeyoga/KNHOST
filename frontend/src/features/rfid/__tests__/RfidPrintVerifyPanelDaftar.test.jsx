@@ -217,7 +217,7 @@ test("kosong vs tidak ada hasil saring: dua keadaan berbeda; batas daftar disebu
   expect(shown()).toEqual([]);
   expect($("rfid-print-filter-empty").textContent).toContain("Tidak ada roll yang cocok");
   expect(document.body.textContent).not.toContain("Tidak ada roll tanpa tag di gudang ini.");
-  expect($("rfid-print-filter-limit").textContent).toContain("5 roll yang sudah dimuat");
+  expect($("rfid-print-filter-limit")).toBeNull();                    // kotak cari disaring server di semua roll
   await click($("rfid-print-filter-clear"));
   expect(shown()).toHaveLength(5);
   expect($("rfid-print-search").value).toBe("");
