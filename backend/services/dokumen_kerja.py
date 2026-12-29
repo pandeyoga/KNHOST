@@ -204,7 +204,10 @@ async def _syarat_khusus(ctx: Any, jenis: str, dok: Dict[str, Any]) -> None:
         raise _tolak()
     if jenis == "internal_request" and dok.get("requested_by_id") != orang.get("id") and not await has_permission(orang, "internal_request", "convert"):
         raise _tolak()
-    if jenis == "sales_return":
+    if jenis == "sales_order":
+        from services.lingkup_gudang import pagari_baca_pesanan
+        await pagari_baca_pesanan(ctx, dok)
+    elif jenis == "sales_return":
         from services import return_operator_view as opv
         if await opv.is_operator(orang):
             opv.assert_open_for_operator(dok)

@@ -505,14 +505,12 @@ async def saring_pesanan(query: Dict[str, Any], ctx: Any) -> Dict[str, Any]:
     return query if await lingkup_gudang(ctx) is None else await saring_kaitan("sales_orders", query, ctx, "entity_id")
 
 
-async def pagari_baca_pesanan(ctx: Any, order: Dict[str, Any]) -> None:
-    """W5 (pemilik, 29 Des 2026: tugas gudang "dipisah, tidak menyatu") — staf yang punya gudang tugas tidak MEMBACA isi pesanan yang seluruh barangnya di
-    gudang lain. Dipanggil pintu baca (rincian pesanan dan cetakannya) saja, bukan `pastikan_akses`: satu truk bisa memuat pesanan beberapa gudang, dan
-    petugasnya tetap harus bisa mengerjakan bagiannya. Barang yang sedang atau pernah dibawa ke gudangnya, dan returnya, terhitung miliknya. Yang
-    belum ada di gudang mana pun mengikuti pagar PT."""
+async def _pesanan_di_gudang_lain(ctx: Any, order: Optional[Dict[str, Any]]) -> str:
+    """Gudang tempat barang pesanan ini, bila seluruhnya di luar gudang tugas akunnya; "" = boleh dibaca. Barang yang sedang atau pernah dibawa ke
+    gudangnya, dan returnya, terhitung miliknya. Yang belum ada di gudang mana pun mengikuti pagar PT."""
     ids, oid = await lingkup_gudang(ctx), (order or {}).get("id")
     if ids is None or not oid:
-        return
+        return ""
     ada = set(await db.wms_tasks.distinct("warehouse_id", {"order_id": oid, "flow_type": "outbound"})) | set(await db.shipments.distinct("warehouse_id", {"order_id": oid}))
     ada |= set(await db.inventory_rolls.distinct("warehouse_id", {"reserved_ref.id": oid})) | set(await db.warehouse_transfers.distinct("dest_warehouse_id", {"sales_order_id": oid}))
     retur = await db.sales_returns.distinct("id", {"order_id": oid})
@@ -520,8 +518,20 @@ async def pagari_baca_pesanan(ctx: Any, order: Dict[str, Any]) -> None:
         ada |= set(await db.inventory_rolls.distinct("warehouse_id", {"return_id": {"$in": retur}}))
         ada |= set(await db.return_manifests.distinct("destination_warehouse_id", {"rolls.return_id": {"$in": retur}}))
     ada -= {None, ""}
-    if ada and not ada & set(ids):
-        await wajib_di_gudang(ctx, sorted(ada)[0], "membuka pesanan yang barangnya di sana")
+    return "" if ada & set(ids) else next(iter(sorted(ada)), "")
+
+
+async def boleh_baca_pesanan(ctx: Any, order: Optional[Dict[str, Any]]) -> bool:
+    return not await _pesanan_di_gudang_lain(ctx, order)
+
+
+async def pagari_baca_pesanan(ctx: Any, order: Optional[Dict[str, Any]]) -> None:
+    """W5 (pemilik, 29 Des 2026: tugas gudang "dipisah, tidak menyatu") — staf yang punya gudang tugas tidak MEMBACA isi pesanan yang seluruh barangnya di
+    gudang lain. Satu aturan untuk semua pintu baca satu pesanan: rincian, cetakan, jejak dan linimasa, obrolan beserta lampirannya, penerima tugas, dan
+    pencarian nomor. Bukan di `pastikan_akses`: satu truk bisa memuat pesanan beberapa gudang, dan petugasnya tetap harus bisa mengerjakan bagiannya."""
+    lain = await _pesanan_di_gudang_lain(ctx, order)
+    if lain:
+        await wajib_di_gudang(ctx, lain, "membuka pesanan yang barangnya di sana")
 
 
 async def saring_kaitan(collection: str, query: Dict[str, Any], ctx: Any, kolom_pt: str) -> Dict[str, Any]:

@@ -16,6 +16,7 @@ from services.inventory_service import render_order_html
 from services.document_relations_service import build_relations, SUPPORTED as RELATION_TYPES
 from services import doc_events, doc_refs_service as refs_svc, dokumen_kerja
 from services import owner_scope   # G1-E — cakupan pemilik (toko & pesanan sendiri) satu pintu
+from services.lingkup_gudang import boleh_baca_pesanan, pagari_baca_pesanan
 from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
 
 router = APIRouter(prefix="/api")
@@ -73,6 +74,8 @@ async def _assert_doc_entity(request: Request, doc_type: str, doc_id: str) -> No
                             detail="Dokumen tidak ditemukan untuk entitas ini")
     if not involved:
         await pastikan_akses(doc, coll, ctx)
+    if coll == "sales_orders":
+        await pagari_baca_pesanan(ctx, doc)
     await owner_scope.pagari_jejak(ctx.user, coll, doc)
 
 
@@ -90,6 +93,8 @@ async def _assert_printable_entity(request: Request, source_id: str) -> None:
         elif ent and ent not in ids:
             raise HTTPException(status_code=404,
                                 detail="Dokumen tidak ditemukan untuk entitas ini")
+        if coll == "sales_orders":
+            await pagari_baca_pesanan(ctx, doc)
         await owner_scope.pagari_jejak(ctx.user, coll, doc)
         return
 
@@ -226,6 +231,8 @@ async def document_trace_search(request: Request, q: str = Query("", min_length=
     with sekali_hitung():   # G1-E — id pesanan & toko milik pembaca dibaca sekali untuk ±20 jenis dokumen
         for eid in ids:
             out.extend(await refs_svc.search(q, limit=limit, entity_id=eid, viewer_perms=perms, pembaca=actor))
+    if ctx.warehouse_ids is not None:   # pesanan yang seluruh barangnya di gudang lain tidak ikut, sama dengan rinciannya
+        out = [n for n in out if n["doc_type"] != "sales_order" or await boleh_baca_pesanan(ctx, {"id": n["doc_id"]})]
     if len((q or "").strip()) < 2:   # M42 — daftar terbaru lintas PT diurut tanggal
         out.sort(key=lambda n: str(n.get("date") or ""), reverse=True)
     return out[:limit]
@@ -418,6 +425,8 @@ async def resolve_document_number(request: Request, number: str = Query(..., min
         rows = await db[coll].find({field: rx}, {"_id": 0}).to_list(5)
         rows = [r for r in rows if not allowed or not r.get("entity_id") or r.get("entity_id") in allowed | {"all"}]
         rows = [r for r in rows if await owner_scope.milik_jejak(user, coll, r)]   # G1-E — cakupan pemilik
+        if coll == "sales_orders":
+            rows = [r for r in rows if await boleh_baca_pesanan(ctx, r)]
         if rows:
             r = rows[0]
             rt = ref_type
