@@ -102,7 +102,7 @@ async def _pesanan_khusus(klien, db, siap, cus: str, term: str = "CBD") -> tuple
     so = await _pesan(klien, siap, cus, prd, term)
     assert so["status"] == "waiting_stock", so["status"]
     await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"source_special_order_id": od}})
-    await db.special_orders.insert_one({"id": od, "number": f"OD-{od[-4:]}", "entity_id": KSC, "status": "in_production", "customer_id": cus,
+    await db.special_orders.insert_one({"id": od, "number": f"OD-{od[-8:]}", "entity_id": KSC, "status": "in_production", "customer_id": cus,
                                         "linked_sales_order_id": so["id"], "linked_sales_order_number": so["number"], "created_at": now_iso()})
     return od, so["id"], prd
 
