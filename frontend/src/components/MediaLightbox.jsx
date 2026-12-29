@@ -4,7 +4,7 @@
  * items: [{ url, filename?, content_type?, caption? }]
  */
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import JendelaPortal from "./JendelaPortal";
 import { ChevronLeft, ChevronRight, Download, FileText, ImageOff, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
@@ -56,8 +56,9 @@ export default function MediaLightbox({ items, index = 0, onClose, testId = "med
   const it = (items || [])[i];
   if (!it) return null;
   const download = async () => { setBusy(true); try { await downloadFile(it.downloadUrl || it.url, fileNameOf(it)); } finally { setBusy(false); } };
-  return createPortal(
-    // Fase 3 · P1 — INV-UI-01: latar menutup hanya lewat gestur utuh DI LATAR (overlayDismiss), bukan onClick mentah.
+  // Fase 3 · P1 — INV-UI-01: latar menutup hanya lewat gestur utuh DI LATAR (overlayDismiss), bukan onClick mentah.
+  return (
+    <JendelaPortal badan>
     <div className="fixed inset-0 flex items-center justify-center bg-black/85 p-3 sm:p-6" style={{ zIndex: z }} data-testid={testId} {...overlayDismiss(onClose)} role="dialog" aria-modal="true">
       <button type="button" className="absolute right-3 top-3 rounded-full bg-white/10 p-2 text-white hover:bg-white/20" onClick={onClose} aria-label="Tutup" data-testid={`${testId}-close`}><X size={18} /></button>
       {n > 1 && (<>
@@ -80,7 +81,7 @@ export default function MediaLightbox({ items, index = 0, onClose, testId = "med
           {n > 1 && <span className="text-white/60">{i + 1}/{n}</span>}
         </div>
       </div>
-    </div>,
-    document.body,
+    </div>
+    </JendelaPortal>
   );
 }

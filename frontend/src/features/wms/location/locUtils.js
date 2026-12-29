@@ -3,8 +3,14 @@ export const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nf = new Intl.NumberFormat("id-ID");
 export const q = (v) => nf.format(Math.round((v || 0) * 100) / 100);
 
-// Istilah tampilan (tanpa hierarki kedua): Rak = "Lemari/Rak", Level = "Tingkat".
-export const TERMS = { site: "Lokasi", warehouse: "Gudang", zone: "Zona", rack: "Lemari", level: "Rak", bin: "Bin" };
+// Istilah tampilan (pemilik, 28 Des 2026): alamat hanya BARIS (`zone` di data) dan nomor RAK (`rack`), mis. A-01.
+// Tingkat (`level`) dan kotak (`bin`) pilihan: hanya tampil di gudang yang raknya memang dibagi-bagi. Rak tanpa tingkat = satu `bin` di dalamnya.
+export const TERMS = { site: "Lokasi", warehouse: "Gudang", zone: "Baris", rack: "Rak", level: "Tingkat", bin: "Kotak" };
+
+/** Nama tingkat yang tersimpan "Level 4" dibaca "Tingkat 4"; nama lain apa adanya. Data tidak diubah. */
+export const namaTingkat = (n) => String(n || "").replace(/^level\s+(?=\d+$)/i, "Tingkat ");
+/** Sama, untuk alamat dari server: "Zona W/Rak W01/Level 4/W01-L4-01". */
+export const alamatTingkat = (p) => String(p || "").replace(/(^|\/)level\s+(?=\d+(?:\/|$))/gi, "$1Tingkat ");
 
 export const FUNCTION_OPTIONS = [
   { value: "", label: "Ikut induk" },
@@ -33,7 +39,7 @@ export function normalizeZones(zones) {
         levels = [{ id: `${r.id}_lv1`, name: "Tingkat 1", bins: r.bins }];
       }
       return {
-        ...keep(r), id: r.id || uid("rack"), name: r.name || "", code: r.code || "",
+        ...keep(r), id: r.id || uid("rack"), name: r.name || "", code: r.code || "", ...(r.pos ? { pos: r.pos } : {}),
         levels: (levels || []).map((l) => ({
           ...keep(l), id: l.id || uid("level"), name: l.name || "", code: l.code || "",
           bins: (l.bins || []).map((b) => ({
@@ -65,6 +71,14 @@ export function angkaPt(tree) {
   return out;
 }
 
+/** Pohon stok (satu PT atau semua) → { idBin: jumlah roll }. */
+export function rollPerBin(tree) {
+  const out = {};
+  const jalan = (n) => { if (n.kind === "bin") out[n.id] = n.rolls || 0; (n.children || []).forEach(jalan); };
+  if (tree) jalan(tree);
+  return out;
+}
+
 export function ruleSummary(rules) {
   const r = rules || {};
   const parts = [];
@@ -73,7 +87,7 @@ export function ruleSummary(rules) {
   if ((r.fabric_types || []).length) parts.push(`Kain: ${r.fabric_types.join(", ")}`);
   if ((r.template_ids || []).length) parts.push(`${r.template_ids.length} artikel`);   // PREP-C (K-GDG-08)
   if ((r.owner_entity_ids || []).length) parts.push(`${r.owner_entity_ids.length} PT`);
-  if (r.single_lot) parts.push("1 lot per bin");
-  else if (r.single_sku) parts.push("1 barang per bin");
+  if (r.single_lot) parts.push("1 lot per rak");
+  else if (r.single_sku) parts.push("1 barang per rak");
   return parts.join(" · ");
 }

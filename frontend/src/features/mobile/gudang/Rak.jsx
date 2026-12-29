@@ -3,7 +3,7 @@
  * satu per satu. Kode rak dicocokkan di HP, jadi tetap jalan tanpa sinyal (kirimannya menunggu di antrean).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, MapPin, PackageCheck } from "lucide-react";
+import { ChevronRight, Map as Peta, MapPin, PackageCheck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import Button from "../../../components/Button";
@@ -18,7 +18,7 @@ import { Judul, Keadaan, useMuat } from "./bagian";
 
 const HALAMAN = 30;
 
-export default function Rak({ muatan, selesaiMuatan }) {
+export default function Rak({ muatan, selesaiMuatan, bukaLengkap, pilihLokasi }) {
   const kerja = useGudangKerja();
   const [roll, setRoll] = useState(null);           // roll yang menunggu raknya dipindai
   const [rakTetap, setRakTetap] = useState(null);   // rak dipindai lebih dulu: semua roll berikutnya masuk ke sini
@@ -109,6 +109,8 @@ export default function Rak({ muatan, selesaiMuatan }) {
   const tertanda = new Set(sudah.map((x) => x.id));
   const daftar = (titipan?.rolls.length ? titipan.rolls : antre.baris).filter((r) => !tertanda.has(r.id));
   const total = antre.data?.total || 0;
+  // Gudangnya belum terpilih: masih dicari, atau akun ini memang belum punya gudang. Dulu keduanya tertulis "Semua roll sudah punya rak".
+  const mencari = !kerja.id && !(kerja.siap && !kerja.gudang.length);
 
   return (
     <div className="space-y-3" data-testid="hp-rak">
@@ -135,7 +137,8 @@ export default function Rak({ muatan, selesaiMuatan }) {
           {sudah.slice(0, 5).map((x) => <p key={x.id} className="m-list-row min-h-touch kn-hp-info"><PackageCheck size={20} className={x.antre ? "text-kn-warning-text" : "text-kn-success-text"} aria-hidden="true" /><span className="flex-1">{x.roll_no}</span><span>Rak {x.rak}{x.antre ? " (belum terkirim)" : ""}</span></p>)}</div>
       )}
       {kerja.gudang.length > 1 && <PilihGudang nilai={kerja.id} onPilih={(v) => { kerja.pilih(v); setRakTetap(null); setRoll(null); setTitipan(null); }} gudang={kerja.gudang} testId="hp-rak-gudang" />}
-      <Keadaan muat={antre} apa="roll yang belum punya rak" jumlah={titipan?.rolls.length ? 1 : antre.baris.length} kosong="Semua roll di gudang ini sudah punya rak." testId="hp-rak-antre">
+      {bukaLengkap && <Button icon={Peta} className="btn-touch w-full" onClick={() => { if (kerja.id) pilihLokasi?.(`wh:${kerja.id}`); bukaLengkap("wms-locations"); }} testId="hp-rak-denah">Lihat denah gudang</Button>}
+      <Keadaan muat={mencari ? { ...antre, memuat: true } : antre} apa="roll yang belum punya rak" jumlah={titipan?.rolls.length ? 1 : antre.baris.length} kosong={!kerja.id ? "Belum ada gudang tugas untuk akun ini. Minta admin mengaturnya." : lokasi.data?.total_rolls === 0 ? "Gudang ini belum berisi roll." : "Semua roll di gudang ini sudah punya rak."} testId="hp-rak-antre">
         <Judul>{titipan?.rolls.length ? `Baru diterima${titipan.dari ? ` dari ${titipan.dari}` : ""}: ${titipan.rolls.length} roll` : `Belum punya rak: ${formatQty(total)} roll`}</Judul>
         <div className="m-card px-3" data-testid="hp-rak-daftar">
           {daftar.map((r) => (

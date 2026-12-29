@@ -161,13 +161,21 @@ async def get_putaway_queue(request: Request, warehouse_id: Optional[str] = None
             "truncated": counts["total"] > sk + len(rolls)}
 
 
+@router.get("/inventory/putaway/arrivals")
+async def get_putaway_arrivals(request: Request, warehouse_id: str, entity_id: Optional[str] = None) -> Dict[str, Any]:
+    """GUDANG-2 — kedatangan yang rollnya belum punya rak di gudang ini, supaya satu kedatangan ditaruh sekali jalan."""
+    actor = await require_permission(request, "warehouse", "view")
+    ctx = await entity_ctx(request)
+    from services import location_scope
+    from services.location_service import kedatangan_belum_dirak
+    await location_scope.assert_warehouse(actor, warehouse_id, "melihat roll di gudang ini")
+    return {"items": await kedatangan_belum_dirak(warehouse_id, ctx, entity_id)}
+
+
 @router.post("/inventory/putaway")
 async def do_putaway(payload: PutawayPayload, request: Request) -> Dict[str, Any]:
     """Fase 5 — tempatkan/pindahkan roll ke bin (SSOT-safe: hanya ubah bin_id)."""
-    actor = await require_permission(request, "warehouse", "update")
-    roll = await db.inventory_rolls.find_one({"id": payload.roll_id}, {"_id": 0, "warehouse_id": 1})
-    from services import location_scope
-    await location_scope.assert_warehouse(actor, (roll or {}).get("warehouse_id", ""), "menempatkan roll di gudang ini")
+    actor = await _roll_wh_guard(request, payload.roll_id, "update", "menempatkan roll di gudang ini")
     ov = {"reason": payload.override_reason} if payload.override_reason.strip() else None
     res = await putaway_roll(payload.roll_id, payload.bin_id, actor=actor, override=ov, seen_bin_id=payload.seen_bin_id)
     await audit(actor["name"], "roll_putaway", "inventory_roll", payload.roll_id,
@@ -407,13 +415,13 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[
                        warehouse_id: Optional[str] = None, owner_entity_id: Optional[str] = None,
                        status: Optional[str] = None, lot: Optional[str] = None, line: str = "", check: str = "",
                        location_view: bool = False, bin_id: Optional[str] = None,
-                       physical: bool = False, warna: str = "", grade: str = "") -> Dict[str, Any]:
+                       physical: bool = False, warna: str = "", grade: str = "", asal: str = "") -> Dict[str, Any]:
     """Kueri daftar roll (satu sumber untuk `/inventory/rolls` & `/inventory/roll-groups` — FIX-5).
     `physical` = roll fisik di gudang (status fisik & panjang > 0), bila `status` tidak dipilih."""
     query: Dict[str, Any] = {}
     if physical and not status:
-        query["status"] = {"$in": list(roll_service.PHYSICAL_ROLL_STATUSES)}
-        query["length_remaining"] = {"$gt": 0}
+        from services.location_service import klausa_fisik
+        query.update(klausa_fisik())
     if product_id:
         query["product_id"] = product_id
     if warehouse_id:
@@ -426,6 +434,9 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[
         query["lot"] = lot
     if bin_id is not None:   # FIX-5 — rincian per alamat di tampilan kelompok ("" = belum ditempatkan)
         query["bin_id"] = bin_id if bin_id and bin_id != "__none__" else {"$in": [None, ""]}
+    if asal:   # GUDANG-2 — roll dari satu dokumen kedatangan (`/inventory/putaway/arrivals`)
+        from services.location_service import klausa_kedatangan
+        query["$and"] = [*(query.get("$and") or []), klausa_kedatangan(asal)]
     if warna:   # G3-A (G2 pemilik) — saringan roll menurut warna barangnya
         from services.saringan_gudang import produk_warna
         pids = await produk_warna(warna)
@@ -542,6 +553,7 @@ async def list_rolls(
     scope: str = "",
     warna: str = "",
     grade: str = "",
+    asal: str = "",
 ) -> Any:
     """Daftar roll fisik (SSOT) dengan filter owner/lot/status/warehouse.
     UAT 24 Okt (P11.4) — `check`: no_mdq (belum dicek MD Quality) · mdq_sampling · no_4point (belum 4-point).
@@ -553,7 +565,7 @@ async def list_rolls(
     query = await _rolls_query(actor, ctx, product_id=product_id, warehouse_id=warehouse_id,
                                owner_entity_id=owner_entity_id, status=status, lot=lot, line=line, check=check,
                                location_view=location_view, bin_id=bin_id, physical=scope == "physical",
-                               warna=warna, grade=grade)
+                               warna=warna, grade=grade, asal=asal)
 
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
     products = {p["id"]: p for p in await db.products.find(   # KODE M-1 — grade: cari nama tanpa akhiran grade
@@ -630,7 +642,7 @@ async def roll_filter_options(request: Request, warehouse_id: Optional[str] = No
     return await pilihan_roll(query, await hidden_for_user(actor))
 
 
-GROUP_LEVELS = ("product", "lot", "location")
+GROUP_LEVELS = ("product", "lot", "location", "address")
 GROUP_STATUSES = ("available", "reserved", "committed", "picked", "packed", "hold", "wip", "quarantine", "blocked",
                   "damaged", "in_transit_transfer", "in_transit_sales", "in_transit_inbound", "subcon", "delivered",
                   "consumed")
@@ -657,7 +669,8 @@ async def roll_groups(
     bin_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """FIX-5 (B4 §3.8 "penampil ribuan roll", B1b UI-46, pertanyaan pemilik 9 Nov) — roll DIKELOMPOKKAN di server:
-    `level=product` (per produk) → `lot` (per lot satu produk) → `location` (per gudang & alamat bin satu lot); roll
+    `level=product` (per produk) → `lot` (per lot satu produk) → `location` (per gudang & alamat bin satu lot);
+    `level=address` (GUDANG-2) = per gudang & alamat bin untuk hasil cari apa pun, terbanyak dulu ("barang ini di rak mana saja"); roll
     satu alamat dibuka lewat `/inventory/rolls?page=…&product_id&lot&warehouse_id&bin_id`. Agregat per kelompok:
     jumlah roll, total panjang (satuan roll), min–maks panjang, jumlah lot & lokasi, rincian jumlah roll per STATUS
     roll (bukan angka "Tersedia" — itu tetap satu layanan `stock_figures`, FIX-2). Cakupan = saringan daftar roll
@@ -666,7 +679,7 @@ async def roll_groups(
     actor = await require_permission(request, "product", "view")
     ctx = await entity_ctx(request)
     if level not in GROUP_LEVELS:
-        raise HTTPException(status_code=400, detail="Tingkat kelompok: product, lot, atau location.")
+        raise HTTPException(status_code=400, detail="Tingkat kelompok: product, lot, location, atau address.")
     if level in ("lot", "location") and not product_id:
         raise HTTPException(status_code=400, detail="Pilih produk dulu untuk melihat lot/lokasinya.")
     if level == "location" and lot is None:
@@ -686,9 +699,9 @@ async def roll_groups(
     query = await _roll_search(query, (q or "").strip(), products, await hidden_for_user(actor))
     lewat_lama = _pids_kode_lama(products, q)   # KODE — kelompok produk yang ditemukan lewat kode lamanya
     key = {"product": {"p": "$product_id"}, "lot": {"lot": {"$ifNull": ["$lot", ""]}},
-           "location": {"w": "$warehouse_id", "b": {"$ifNull": ["$bin_id", ""]}}}[level]
+           **dict.fromkeys(("location", "address"), {"w": "$warehouse_id", "b": {"$ifNull": ["$bin_id", ""]}})}[level]
     sort = {"product": {"rolls": -1, "_id.p": 1}, "lot": {"_id.lot": 1},
-            "location": {"_id.w": 1, "_id.b": 1}}[level]
+            "location": {"_id.w": 1, "_id.b": 1}, "address": {"rolls": -1, "_id.w": 1, "_id.b": 1}}[level]
     # jumlah roll per status lewat $cond (bukan $push status per roll — kelompok produk bisa puluhan ribu roll dan
     # keluaran $facet dibatasi 16 MB)
     group = {"_id": key, "rolls": {"$sum": 1}, "length": {"$sum": {"$ifNull": ["$length_remaining", 0]}},

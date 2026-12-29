@@ -41,7 +41,7 @@ function Hasil({ task, hasil, buka, onTutup }) {
         <p className="kn-hp-support">{rolls.slice(0, 6).map((r) => r.roll_no).join(", ")}{rolls.length > 6 ? `, dan ${rolls.length - 6} lagi` : ""}</p>
       </div>
       {hasil.peringatan.map((p) => <p key={p} className="notice-bar warning">{p}</p>)}
-      {hasil.karantina && <p className="notice-bar" data-testid="hp-terima-tunggu">Sesudah lolos periksa, roll ini muncul di Penempatan rak.</p>}
+      {hasil.karantina && <p className="notice-bar" data-testid="hp-terima-tunggu">Sesudah lolos periksa, roll ini muncul di Lokasi Rak.</p>}
       <Button jenis={hasil.karantina ? "biasa" : "utama"} className={`btn-touch w-full ${hasil.karantina ? "" : "btn-primary-cta"}`} icon={MapPin} onClick={() => buka("rak", { rolls, dari: task.po_number || task.product_name })} testId="hp-terima-ke-rak">
         {hasil.karantina ? "Taruh di rak pemeriksaan" : "Taruh di rak"}</Button>
       <PrintRfidButton source={`grn:${task.id}`} rollIds={rolls.map((r) => r.id)} lastJob={null} className="secondary-button btn-touch w-full" testId="hp-terima-cetak" label="Cetak label roll"

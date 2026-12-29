@@ -105,7 +105,7 @@ async def _gudang(lama: set, baru: str) -> int:
             if not setel:
                 break
             hasil = await db.warehouses.update_one({"id": wid, "updated_at": wh.get("updated_at")},
-                                                   {"$set": {**setel, "updated_at": now_iso()}})
+                                                   {"$set": {**setel, "updated_at": now_iso()}, **({"$inc": {"zones_rev": 1}} if "zones" in setel else {})})
             if hasil.modified_count:
                 n += 1
                 break
