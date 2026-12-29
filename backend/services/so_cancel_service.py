@@ -369,6 +369,8 @@ async def _jalankan_batal(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[
     lepas = f"batal:{kunci.get('sejak') or kunci['started_at']}"   # G7-T2 — sama setiap kali diteruskan
     for _ in range(2):   # putaran kedua: roll yang sedang dipindai saat putaran pertama lewat
         await release_order_rolls(order_id, return_to_rack_ids=picked_ids, why=f"SO dibatalkan: {reason}", kunci=lepas)
+    from services import bawa_transit   # ALUR-KIRIM — yang sedang dibawa ke Transit dipulangkan ke gudang asalnya
+    await bawa_transit.pesanan_batal(order_id, reason, actor)
     if order["status"] == "cancelled":   # dilanjutkan: rollnya mungkin sudah lepas semua tetapi saldonya belum dihitung
         from services.roll_service import dilepas_dari
         await dilepas_dari(order_id, lepas)

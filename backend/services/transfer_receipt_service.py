@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso
+from services import bawa_transit
 from services import placement_rules as pr
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 from services.roll_service import (held_cas, owned_by_transfer, rebuild_balance, so_still_open,
@@ -138,6 +139,8 @@ async def _rehome_allocation(so_id: str, rolls: List[Dict[str, Any]], dest: Dict
                              actor: Dict[str, Any]) -> None:
     """Komitmen SO ikut pindah alamat: baris alokasi pindah ke gudang tujuan (satu tulisan), lalu tugas ambilnya disamakan dengan
     alokasi. Aman diulang: yang sudah pindah tidak dipindah lagi, tugasnya tetap disamakan. Pemanggil memegang kunci pesanannya."""
+    if bawa_transit.bawaan(transfer):   # ALUR-KIRIM — rollnya sudah diambil: tugasnya ikut pindah beserta pindaiannya
+        return await bawa_transit.pindah_alamat(so_id, rolls, dest, transfer, actor)
     so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0, "allocations": 1, "status": 1})
     allocs, pindah = list((so or {}).get("allocations") or []), False
     for roll in rolls:
@@ -346,7 +349,8 @@ async def _land(roll: Dict[str, Any], transfer: Dict[str, Any], dest: Dict[str, 
     # FIX-3a (B2a FLW-IN-19) — tahap fisik dihitung ulang sesuai PERAN gudang tujuan (transit → menunggu putaway,
     # gudang simpan → tersimpan); dulu `journey` tidak disentuh (data lama: kosong).
     try:
-        stage = await memo.journey_stage()
+        # ALUR-KIRIM — barang bawaan hanya singgah di Transit untuk dikirim: tahapnya tetap, tidak antre label atau rak
+        stage = ((roll.get("journey") or {}).get("stage") or "stored") if bawa_transit.bawaan(transfer) else await memo.journey_stage()
         _set["journey"] = {**(roll.get("journey") or {}), "stage": stage,
                            "routing": (roll.get("journey") or {}).get("routing") or "store", "updated_at": now_iso(),
                            "via": "transfer_in"}
@@ -582,7 +586,7 @@ async def _receive_lines(transfer: Dict[str, Any], isi: Dict[str, Any], actor: D
             continue
         prod = await memo.product(roll["product_id"])
         kind = "damaged" if ln["outcome"] == "damaged" else "received"
-        viol = await memo.violations(roll, prod)
+        viol = [] if bawa_transit.bawaan(transfer) else await memo.violations(roll, prod)   # aturan simpan tidak berlaku bagi barang yang singgah
         if viol and kind == "received":
             if not override:
                 if not _open_exc(transfer, "rule_violation", roll["id"]):

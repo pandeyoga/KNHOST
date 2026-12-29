@@ -176,6 +176,12 @@ def id_kiriman(order: Dict[str, Any], tugas: Dict[str, Any]) -> str:
     return "" if len(semua) < 2 else str(tugas.get("rencana_id") or semua[0]["id"])
 
 
+def id_pasti(order: Dict[str, Any], rencana_id: str = "") -> str:
+    """Id kiriman yang selalu terisi, sama dengan `satu(...)["id"]`, dari pesanan yang hanya dibaca `id` dan `rencana_kirim`-nya."""
+    semua = hidup(order)
+    return str(rencana_id or semua[0]["id"]) if len(semua) > 1 else semua[0]["id"] if semua else f"rk_{order.get('id', '')}"
+
+
 def urut_tanggal(rencana: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Yang paling dulu dilayani: tanpa tanggal (secepatnya), lalu tanggal terdekat; sama → urutan pesanan."""
     return sorted(rencana, key=lambda r: r.get("tanggal") or "")

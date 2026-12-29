@@ -11,7 +11,7 @@ Catatan: alokasi penuh (configurable policy + mixed-lot confirmation UI +
 inter-company transfer) adalah Fase 1. Di sini fondasi: owner-scoped + FEFO +
 single-warehouse preference + split roll saat reservasi parsial.
 """
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Set, Tuple
 import asyncio
 import random
 import re
@@ -2896,11 +2896,11 @@ async def so_still_open(so_id: str) -> bool:
     return bool(so) and so.get("status") not in SO_CLOSED_STATUSES
 
 
-async def dispatch_wh_transfer_rolls(transfer_id: str, source_document: str = "", lanjut: bool = False) -> Dict[str, Any]:
+async def dispatch_wh_transfer_rolls(transfer_id: str, source_document: str = "", lanjut: bool = False, status: Iterable[str] = ("reserved", "committed")) -> Dict[str, Any]:
     """Kirim: roll reserved milik transfer → in_transit_transfer (komitmen SO tetap). Movement transfer_out. `lanjut` (G7-T2) =
     diteruskan sesudah server mati: roll yang sudah berangkat dilengkapi mutasi dan saldonya."""
     # Cek UI UAT v3 (S10) — roll SO terkonfirmasi ("committed") ikut; status asal disimpan untuk dipulihkan saat tiba.
-    held = await transfer_held_rolls(transfer_id, ["reserved", "committed"])
+    held = await transfer_held_rolls(transfer_id, list(status))
     jalan = {r["id"]: r for r in (await _sudah_pindah(transfer_id, "transfer_dispatch") if lanjut else [])}
     segments = set()
     moved = 0.0

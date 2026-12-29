@@ -39,7 +39,7 @@ MASTER_SCOPE_CATEGORIES = ("gudang", "pengawas")
 # aturan simpan, gate, mode stok, bentuk simpan, aktif/nonaktif) hanya admin & Admin Gudang. Operator `warehouse`
 # (pemegang `warehouse.update`) dulu bisa mengosongkan bin berisi 18.471 roll & mengubah gudang khusus PT lain.
 STRUCTURE_KEYS = {"zones", "sharing_mode", "entity_ids", "site_id", "roles", "storage_rules", "gate_config",
-                  "stock_mode", "storage_form", "active", "loading_check_policy"}
+                  "stock_mode", "storage_form", "active", "loading_check_policy", "jalur_kirim", "gudang_transit_id"}
 
 
 class StructurePayload(BaseModel):
@@ -187,7 +187,9 @@ async def list_warehouses(request: Request, scope: str = Query("usable"),
     if want_all and category_of(actor.get("role")) not in MASTER_SCOPE_CATEGORIES:
         raise HTTPException(status_code=403,
                             detail="Hanya admin/manajer/gudang yang boleh melihat seluruh gudang.")
-    return await whscope.list_for_entity(
+    from services import jalur_kirim
+    jalur = await jalur_kirim.semua()
+    rows = await whscope.list_for_entity(
         ctx.pt_izin_gudang,   # G3-A — orang gudang: semua gudang, termasuk yang khusus satu PT
         include_unusable=want_all,
         # UAT 24 Okt (P9) — pemilih gudang (PO/PR/GRN/transfer…) dulu ikut menawarkan gudang NONAKTIF (WH-BDG dkk.).
@@ -195,6 +197,7 @@ async def list_warehouses(request: Request, scope: str = Query("usable"),
         only_active=not (include_inactive if include_inactive is not None else want_all),
         # FIX-1 (K-B1-10) — gudang data uji disembunyikan dari pemilih bawaan; layar master tetap melihatnya.
         include_test=bool(include_test or want_all))
+    return [{**w, "jalur_kirim_efektif": jalur.get(w["id"])} for w in rows]
 
 
 @router.post("/warehouses")
@@ -297,7 +300,9 @@ async def update_warehouse(warehouse_id: str, payload: GenericPatch, request: Re
                # FASE R0 — profil gudang (site, peran, rules, gate)
                "site_id", "roles", "storage_rules", "gate_config",
                # PREP-C (K-GDG-05/06) — mode pencatatan stok & bentuk penyimpanan gedung
-               "stock_mode", "storage_form"]
+               "stock_mode", "storage_form",
+               # ALUR-KIRIM — barang pesanan lewat Transit atau langsung dari gudang ini
+               "jalur_kirim", "gudang_transit_id"]
     data = {k: v for k, v in payload.data.items() if k in allowed}
     await _assert_patch_scope(actor, ctx, current, data)
     _validate_basic_fields(data)
@@ -315,6 +320,9 @@ async def update_warehouse(warehouse_id: str, payload: GenericPatch, request: Re
             await whp.assert_site_exists(prof["site_id"])
         await whp.assert_profile_refs(warehouse_id, prof)   # PREP-C — perangkat gate / artikel / PT nyata
         data.update(prof)
+    from services import jalur_kirim
+    if set(jalur_kirim.KOLOM) & set(data):
+        data.update(await jalur_kirim.periksa_isian(warehouse_id, data))
     if "zones" in data:   # PREP-C (K-GDG-05/08) — bentuk simpan zona & aturan artikel/PT dinormalisasi
         # FIX-1 (FRM-01) — penggantian zona LEWAT JALUR STRUKTUR BERPENJAGA (`save_warehouse_structure`: bin berisi
         # roll/tugas tidak boleh hilang → LOCATION_IN_USE, kode bin unik & wajib, alasan migrasi). Dulu PATCH

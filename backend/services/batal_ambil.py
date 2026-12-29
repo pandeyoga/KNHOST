@@ -33,6 +33,8 @@ async def batalkan(task_id: str, roll_id: str, alasan: str, actor: Dict[str, Any
         roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "id": 1, "roll_no": 1, "status": 1}) or {}
         no = roll.get("roll_no") or roll_id
         # Data lama: roll yang sama pernah terpindai di dua tugas, lalu berangkat lewat tugas lain. Pindaian di tugas ini boleh dibatalkan.
+        if roll.get("status") == "in_transit_transfer":
+            raise HTTPException(status_code=409, detail=f"Roll {no} sedang dibawa ke Transit. Batalkan bawaannya dulu, lalu terima lagi di gudang ini.")
         if roll_id not in picked_roll_ids(t):
             raise HTTPException(status_code=409, detail=f"Roll {no} tidak tercatat diambil di tugas ini, atau sudah berangkat dengan surat jalannya.")
         await _belum_terbit(t, roll_id, no)

@@ -17,7 +17,7 @@ from services.roll_service import (
     resolve_stock_owner, dispatch_wh_transfer_rolls,
     release_wh_transfer_rolls, tinggalkan_transfer, transfer_held_rolls,
 )
-from services import gl_service, muat_pindah
+from services import bawa_transit, gl_service, muat_pindah
 from services.alokasi_pesanan import pindahan_berubah
 
 router = APIRouter(prefix="/api")
@@ -84,6 +84,8 @@ async def _guard_transfer(request: Request, transfer_id: str, side: str = "any")
         raise HTTPException(status_code=404, detail="Transfer tidak ditemukan")
     if not (_transfer_entities(transfer) & ids):
         raise HTTPException(status_code=404, detail="Transfer tidak ditemukan untuk entitas ini")
+    if side != "any" and bawa_transit.bawaan(transfer):   # ALUR-KIRIM — satu pintu: dari picking listnya dan dari Transit
+        raise HTTPException(status_code=409, detail=f"{transfer['code']} adalah barang pesanan yang dibawa ke Transit. Urus dari Picking list, atau dari Bawaan di Transit.")
     if transfer.get("transfer_kind") == "inter_entity" and side in ("source", "dest"):
         need = transfer.get("source_entity_id") if side == "source" else transfer.get("dest_entity_id")
         if need and need not in ids:
@@ -138,7 +140,7 @@ async def list_transfers(
     else:
         _ent_ids = list(ctx.allowed_entity_ids)
     query_filter = location_scope.narrow_view(
-        "warehouse_transfers", dict(_transfer_scope_clause(_ent_ids)), await location_scope.view_for(ctx))
+        "warehouse_transfers", {**_transfer_scope_clause(_ent_ids), **bawa_transit.BUKAN_BAWAAN}, await location_scope.view_for(ctx))
     if sales_order_id:
         query_filter["sales_order_id"] = sales_order_id
     if status:
