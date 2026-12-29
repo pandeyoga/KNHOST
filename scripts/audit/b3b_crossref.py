@@ -30,7 +30,7 @@ SCOPE_ROUTERS = [
     "warehouses", "warehouse_sites", "transfers", "deliveries", "logistics", "outbound_picking",
     "outbound_picking_extra", "cutting", "sample_orders", "cycle_count", "initial_registration", "rfid",
     "rfid_v2", "rfid_v2_ops", "label_printer", "sales_returns", "return_disposition", "purchase_returns",
-    "makloon_orders", "repair_orders", "lots", "inventory", "stock_buckets", "grade_master", "settings",
+    "makloon_orders", "repair_orders", "lots", "inventory", "grade_master", "settings",
     "config", "interco", "fulfillment",
 ]
 

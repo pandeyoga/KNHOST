@@ -397,7 +397,10 @@ POST_BUKAN_TIMPA = {
                      "/api/inventory/rolls/{roll_id}/grade-override", "/api/lots/{lot_id}/split", "/api/purchase-returns/{return_id}/goods-back",
                      "/api/purchase-returns/{return_id}/supplier-rejected-goods-back", "/api/registration/sessions/{sid}/lines",
                      "/api/sales-returns/{return_id}/quarantine/release",
-                     "/api/sales-orders/{order_id}/lot-approval"), _CATATAN_LAPANGAN),
+                     "/api/sales-orders/{order_id}/lot-approval",
+                     # STOK-1 — raknya dipindai atau dipilih orang di tempat, bukan isian yang ditampilkan lalu dikirim balik
+                     "/api/inbound/rolls/{roll_id}/putaway", "/api/inventory/rolls/{roll_id}/fix-location", "/api/transfers/{transfer_id}/receive",
+                     "/api/cycle-count/sessions/{session_id}/roll-scans"), _CATATAN_LAPANGAN),
     **dict.fromkeys(("/api/rnd/samples/{sample_id}/decide", "/api/rnd/samples/{sample_id}/spec", "/api/rnd/specs/{spec_id}/approve", "/api/sales-orders/{order_id}/repeat-restock",
                      "/api/special-orders/{order_id}/create-pr", "/api/suppliers/{supplier_id}/price-list", "/api/product-templates/{template_id}/routes",
                      "/api/special-orders/{order_id}/fulfillment/{item_key}/makloon-route"), _DOKUMEN_BARU),

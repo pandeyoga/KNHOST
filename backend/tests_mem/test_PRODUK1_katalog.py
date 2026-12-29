@@ -170,7 +170,7 @@ async def test_kasir_dan_rincian_stok_tidak_memuat_catatan_pendaftaran(klien, ak
     await db.products.insert_one({"id": "prod_p3", "sku": "CT-WV26000009-L-GST-009-A", "name": "CERUTY UJI 44", "template_id": "ptpl_p1", "price": 1000, "color": "44", "grade": "A", "category": "Woven",
                                   "variant_attrs": {"color": "44"}, "base_unit": "yard", "lifecycle": "produksi", "media": [], "description": LAMA, "perkiraan": {"lebar": 1.48}, **CAP})
     for pid in ("prod_p1", "prod_p3"):
-        for alamat in (f"/api/products/katalog?ids={pid}", f"/api/products/{pid}/stock-breakdown", f"/api/products/{pid}"):
+        for alamat in (f"/api/products/katalog?ids={pid}", f"/api/stock/figures/{pid}", f"/api/products/{pid}"):
             j = await klien.get(alamat, headers=sales)
             if j.status_code == 405 or (j.status_code == 404 and alamat.endswith(pid)):
                 continue

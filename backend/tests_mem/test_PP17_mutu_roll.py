@@ -144,8 +144,7 @@ async def test_roll_di_bawah_kodenya_tidak_dibagikan_sendiri(klien, db, d):
     await db.inventory_rolls.update_one({"id": turun["id"]}, {"$set": {"grade": "B"}})
     await rol.rebuild_balance(pid, d["wid"], KSC)
     assert {r["id"] for r in await rol.roll_layak(pid, KSC, "")} == {bagus["id"]}
-    assert (await sf.available_by_owner([pid], umum=True))[(pid, KSC)] == {"qty": 50, "rolls": 1}, "layar menghitungnya sama dengan yang dibagikan"
-    assert await sf.tidak_dibagikan([pid]) == []
+    assert (await sf.available_by_owner([pid]))[(pid, KSC)] == {"qty": 50, "rolls": 1}, "layar menghitungnya sama dengan yang dibagikan"
     assert {r["id"] for r in await rol.roll_layak(pid, KSC, "", "", "B")} == {turun["id"]}, "pengganti retur grade B tetap mendapatkannya"
     pilih = await rol.reserve_specific_rolls([{"roll_id": turun["id"], "take_qty": 0}], {"type": "sales_order", "id": uid("so")}, pid)
     assert pilih[0]["id"] == turun["id"], "sales yang memilih rollnya tahu mutunya"
@@ -171,24 +170,22 @@ async def test_tersedia_satu_arti_di_semua_layar(klien, kepala_admin, db, d):
     kasir = (await ambil(s, "/pos/site-stock", city="Bandung", product_ids=pid))["stock"][pid]
     rinci = await ambil(a, f"/stock/figures/{pid}")
     papan, = await ambil(a, "/inventory/status-board", **P)
-    kantong, = await ambil(a, "/stock/buckets", **P)
     saldo, = [x for x in await ambil(a, "/inventory/balances", **P) if x["product_id"] == pid]
-    pecah = await ambil(a, f"/products/{pid}/stock-breakdown")
+    daftar = (await ambil(a, "/inventory/rolls", scope="stok", page=1, page_size=50, **P))["items"]
     pilih = await ambil(a, "/inventory/rolls/available", **P)
-    ringkas = (await ambil(a, "/sales/stock-summary", entity_id=KSC, **P))["rows"][0]
     tersedia = {
-        "kartu katalog": kartu["available_qty"], "kartu kasir": kasir["own_qty"], "rincian": rinci["global"]["qty"], "gudang": rinci["by_site"][0]["available_qty"],
-        "sales": rinci["sales"]["tersedia"]["qty"], "papan": papan["total_available"], "Stok terinci": kantong["totals"]["available_qty"], "saldo": saldo["available_qty"],
-        "ATP": (await ambil(a, "/stock/atp", owner_entity_id=KSC, **P))["available"], "saldo barang": pecah["balances"][0]["available_qty"],
-        "per lot": sum(x["available_qty"] for x in pecah["ownership_matrix"]), "pemilih roll": pilih["available_total"], "ringkasan sales": ringkas["free"]}
+        "kartu katalog": kartu["available_qty"], "kartu kasir": kasir["own_qty"], "rincian": rinci["global"]["qty"], "gudang": rinci["gudang"][0]["tersedia"]["qty"],
+        "sales": rinci["sales"]["tersedia"]["qty"], "papan": papan["total_available"], "kartu": papan["kartu"]["tersedia"]["qty"], "saldo": saldo["available_qty"], "siap dijanjikan": rinci["siap"]["qty"],
+        "daftar roll": sum(x["bagian"].get("tersedia", 0) for x in daftar), "pemilih roll": pilih["available_total"]}   # STOK-1 — alamat lamanya ditutup
     assert {k: v for k, v in tersedia.items() if v != 90} == {}
-    assert SEBUT == rinci["global"]["pilih_roll"] == rinci["sales"]["pilih_roll"] == saldo["pilih_roll"] == pilih["pilih_roll"] == ringkas["pilih_roll"]
+    assert SEBUT == rinci["global"]["pilih_roll"] == rinci["sales"]["pilih_roll"] == saldo["pilih_roll"] == pilih["pilih_roll"]
+    assert papan["sisa"]["di_bawah_kode"]["rolls"] == 2 and papan["sisa"]["di_bawah_kode"]["qty"] == 70
     # sales tidak boleh melihat mutu: jumlahnya disebut, gradenya tidak, dan rollnya tetap diberi tanda
     assert {"qty": 70, "rolls": 2} == kartu["stock_figures"]["global"]["pilih_roll"] == kasir["pilih_roll"]
     r = (await ambil(s, "/inventory/rolls/available", **P))["items"]
     assert sorted((x["length_remaining"], x["beda_mutu"]) for x in r) == [(25, True), (40, False), (45, True), (50, False)] and "grade_label" not in r[0]
-    assert papan["total_pilih_roll"] == kantong["totals"]["pilih_roll_qty"] == 70 and papan["total_hold"] == rinci["sales"]["tidak_bisa_dipesan"] == 0
-    assert papan["total_on_hand"] == saldo["on_hand_qty"] == rinci["on_hand"]["global"]["qty"] == rinci["sales"]["di_gudang"] == 160, "tetap dihitung di gudang"
+    assert papan["total_pilih_roll"] == 70 and papan["total_hold"] == rinci["sales"]["tidak_bisa_dipesan"] == 0
+    assert papan["total_on_hand"] == saldo["on_hand_qty"] == rinci["di_gudang"]["qty"] == rinci["sales"]["di_gudang"] == 160, "tetap dihitung di gudang"
     # pemilih roll: mutunya terbaca sebelum dipilih; yang sama dengan kodenya tidak diberi label
     assert sorted((x["length_remaining"], x["grade_label"]) for x in pilih["items"]) == [(25, "Grade B"), (40, ""), (45, "Grade B"), (50, "")]
     # saran menggenapkan roll hanya dari yang 90

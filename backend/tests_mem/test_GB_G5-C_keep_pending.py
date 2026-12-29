@@ -183,7 +183,9 @@ async def test_terikat_beda_dari_belum_ada_pasokan(klien, kepala_admin, db, duni
         assert [(k["qty"], k["terikat"]) for k in per["so_g5c_t1"]["kedatangan"]] == [(20, 0)]
         # per pesanan: angka yang sama, dan sama pula dengan rincian pesanannya
         t2 = next(k for k in d["pending_orders"] if k["order_id"] == "so_g5c_t2")
-        assert [(b["kurang"], b["terikat"], b["belum_ada_pasokan"]) for b in t2["barang"]] == [(60, 50, 10)] and t2["eta"] == "2027-02-01"
+        assert [(b["kurang"], b["terikat"], b["belum_ada_pasokan"]) for b in t2["barang"]] == [(60, 50, 10)] and t2["eta"] == "2027-02-01" and t2["lengkap"] == ""
+        t1 = next(k for k in d["pending_orders"] if k["order_id"] == "so_g5c_t1")
+        assert t1["lengkap"] == "", "20 yard-nya belum ada pasokannya, jadi tanggal lengkapnya tidak ditulis"
         r = (await klien.get("/api/sales-orders/so_g5c_t2", headers=kepala_admin)).json()["pasokan"][0]
         assert (r["kurang"], r["dari_kedatangan"], r["belum_ada_pasokan"]) == (60, 50, 10)
         # kedatangannya batal → ikatannya tidak lagi disebut, jumlah yang ditunggu tetap

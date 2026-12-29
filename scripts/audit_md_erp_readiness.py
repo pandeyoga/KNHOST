@@ -157,7 +157,7 @@ LINE_FILTER_SCREENS: List[str] = [
     "features/rnd/RndSamplesView.jsx",                    # Sample
     "features/rnd/RndSpecsView.jsx",                      # Spesifikasi
     "features/rnd/RndDesignsView.jsx",                    # Desain
-    "features/wms/InventoryStockView.jsx",                # Roll / Stok
+    "features/stok/LayarRoll.jsx",                        # Roll
     "features/transfers/InterCompanyTransfers.jsx",       # Transfer
     "features/sales/SalesReturns.jsx",                    # Retur jual
     "features/purchasing/PurchaseReturns.jsx",            # Retur beli

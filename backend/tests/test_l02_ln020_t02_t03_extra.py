@@ -104,12 +104,11 @@ def test_infeasible_take_all(H):
 
 
 def test_stock_summary_shape(H):
-    r = requests.get(f"{BASE}/sales/stock-summary", headers=H, params={"product_id": PID, "entity_id": ENT})
+    r = requests.get(f"{BASE}/stock/figures/{PID}", headers=H, params={"entity_id": ENT})
     d = r.json()
-    assert r.status_code == 200 and isinstance(d["atp_horizon_days"], int)
-    row = d["rows"][0]
-    for k in ("physical", "free", "reserved", "incoming", "pending_demand", "atp"):
-        assert k in row
+    assert r.status_code == 200 and isinstance(d["siap"]["hari"], int)
+    for k in ("tersedia", "di_jalan", "akan_datang", "menunggu"):
+        assert k in d["siap"]
 
 
 def test_foreign_so_hidden_from_sales_visible_to_admin():

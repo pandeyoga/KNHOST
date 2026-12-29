@@ -437,28 +437,12 @@
      "alamat": "GET /api/product-templates/{template_id}/summary"
     },
     {
-     "id": "B0766",
-     "alamat": "GET /api/products/{product_id}/stock-breakdown"
-    },
-    {
      "id": "B0824",
      "alamat": "GET /api/reports/warehouse-utilization"
     },
     {
      "id": "B0932",
      "alamat": "GET /api/sales-orders/{order_id}/items/{product_id}/roll-candidates"
-    },
-    {
-     "id": "B0934",
-     "alamat": "GET /api/sales/stock-summary"
-    },
-    {
-     "id": "B0995",
-     "alamat": "GET /api/stock/atp"
-    },
-    {
-     "id": "B0996",
-     "alamat": "GET /api/stock/buckets"
     },
     {
      "id": "B1000",
@@ -520,8 +504,12 @@
      "ambil": "jumlah([].available_qty)"
     },
     {
-     "alamat": "GET /api/products/{barang}/stock-breakdown",
-     "ambil": "jumlah(balances[].available_qty)"
+     "alamat": "GET /api/inventory/status-board?product_id={barang}",
+     "ambil": "jumlah([].kartu.tersedia.qty)"
+    },
+    {
+     "alamat": "GET /api/stock/figures/{barang}",
+     "ambil": "kartu.tersedia.qty"
     }
    ]
   },

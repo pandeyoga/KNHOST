@@ -70,4 +70,4 @@ async def test_layar_pesanan_yang_menunggu_memakai_angka_yang_sama(klien, db, d)
     b = next(v[k] for k in v if isinstance(v[k], list) and v[k] and "stock_ok" in v[k][0])[0]
     assert (b["available_qty"], b["stock_ok"]) == (70, False)
     from services.stock_figures import available_by_owner
-    assert (await available_by_owner([pid]))[(pid, "ent_ksc")]["qty"] == 120     # papan stok tidak berubah: rollnya masih Tersedia
+    assert (await available_by_owner([pid]))[(pid, "ent_ksc")]["qty"] == 70     # STOK-1 — Tersedia satu arti: roll di draf perbaikan tidak bisa dipesan

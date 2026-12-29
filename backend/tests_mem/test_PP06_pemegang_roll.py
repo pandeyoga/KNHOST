@@ -805,19 +805,18 @@ async def test_roll_yang_akan_ditahan_penyapu_disebut_dulu(db, d):
 
 
 async def test_daftar_ditahan_sama_dengan_saldonya(klien, db, d):
-    from services import stock_bucket_service as sb
     pid = await barang(db, d, "Kain Daftar Ditahan", rol=(50, 30, 20, 10))
     a, b, c, bebas = await rolls(db, pid)
     await rh.hold_roll(a, "Basah kena hujan", UJI)
     await atur(db, b["id"], status="hold", bs_hapus_id="hbs_1")
     await db.bs_penghapusan.insert_one({"id": "hbs_1", "number": "KSC/HBS-0077", "entity_id": KSC, "status": "menunggu", "items": []})
     await atur(db, c["id"], active_movement={"id": "mv_1", "type": "relokasi"})
-    daftar = {x["roll_nos"][0]: x for x in await sb.list_rolls_in_bucket({"product_id": pid}, "hold")}
+    # STOK-1 — daftarnya sekarang bagian Roll dengan keadaan "Belum bisa dipakai"; sebabnya di kolom Untuk
+    r = await klien.get("/api/inventory/rolls", headers=d["adm"], params={"product_id": pid, "scope": "stok", "keadaan": "belum_bisa", "page": 1, "page_size": 50})
+    daftar = {x["roll_no"]: x for x in r.json()["items"]}
     saldo = await db.inventory_balances.find_one({"product_id": pid})
-    assert sum(x["quantity"] for x in daftar.values()) == saldo["hold_qty"] + saldo["blocked_qty"] == 100 and bebas["roll_no"] not in daftar
-    assert "Basah kena hujan" in daftar[a["roll_no"]]["reason"] and "KSC/HBS-0077" in daftar[b["roll_no"]]["reason"] and "perpindahan" in daftar[c["roll_no"]]["reason"]
-    r = await klien.get("/api/stock/holds", headers=d["adm"])
-    assert {x["ref_id"] for x in r.json()} >= {a["id"], b["id"], c["id"]}
+    assert sum(x["length_remaining"] for x in daftar.values()) == saldo["hold_qty"] + saldo["blocked_qty"] == 100 and bebas["roll_no"] not in daftar
+    assert "Basah kena hujan" in daftar[a["roll_no"]]["untuk"] and "KSC/HBS-0077" in daftar[b["roll_no"]]["untuk"] and "perpindahan" in daftar[c["roll_no"]]["untuk"]
 
 
 async def test_setujui_hapus_roll_sisihan_menyebut_tokonya_dulu(klien, db, d):

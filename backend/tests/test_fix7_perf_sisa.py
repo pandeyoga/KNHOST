@@ -290,9 +290,8 @@ def _walk(node, out):
 
 
 def test_stock_tree_bins_equal_per_roll_rule(admin):
-    """Penjaga — angka tiap bin / belum ditempatkan / dalam perjalanan = aturan `_bucket` per roll (dihitung ulang di
-    uji dari roll mentah)."""
-    from services.location_stock_tree import _bucket, BUCKETS
+    """Penjaga — jumlah roll dan panjang tiap bin / belum ditempatkan / dalam perjalanan = roll mentahnya, dan kelompoknya menjumlah tepat.
+    Pembagian kelompoknya (STOK-1) sama dengan Tersedia di layar Stok: `tests_mem/test_STOK1_satu_dunia.py`."""
     from services.roll_service import PHYSICAL_STATUS_TO_BUCKET, TRANSIT_STATUS_TO_BUCKET
     wid = _busiest_wh()
     r = requests.get(f"{BASE}/warehouses/{wid}/stock-tree", headers=admin, timeout=120)
@@ -315,17 +314,16 @@ def test_stock_tree_bins_equal_per_roll_rule(admin):
             key = x["bin_id"] if x["bin_id"] in bins else f"{wid}:orphan"
         e = exp.setdefault(key, {"rolls": 0, "by_unit": {}})
         e["rolls"] += 1
-        u = e["by_unit"].setdefault(x.get("unit") or "?", {b: 0.0 for b in BUCKETS} | {"total": 0.0})
-        for b, qty in _bucket(x):
-            u[b] += qty
-            u["total"] += qty
+        u = e["by_unit"].setdefault(x.get("unit") or "?", {"total": 0.0})
+        u["total"] += float(x.get("length_remaining") or 0)
     assert tree["rolls"] == n_rolls
     for key, e in exp.items():
         assert key in nodes, key
         assert nodes[key]["rolls"] == e["rolls"], key
         for unit, vals in e["by_unit"].items():
-            for b, v in vals.items():
-                assert abs(nodes[key]["by_unit"][unit][b] - v) < 0.01, (key, unit, b)
+            isi = nodes[key]["by_unit"][unit]
+            assert abs(isi["total"] - vals["total"]) < 0.01, (key, unit)
+            assert abs(sum(v for b, v in isi.items() if b != "total") - isi["total"]) < 0.01, (key, unit)
 
 
 def test_stock_tree_aggregated_in_mongo(admin):

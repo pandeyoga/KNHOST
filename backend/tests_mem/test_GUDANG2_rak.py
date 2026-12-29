@@ -67,7 +67,7 @@ async def uji(klien, db, akun, sesi, peran_tanpa_acuan):
              "length_initial": 40.0, "length_remaining": 40.0, "unit": "yard", "grade": "A", "bin_id": None, "bin_code": "", "created_at": now_iso(), **isi}
         await db.inventory_rolls.insert_one(d)
         return d["id"]
-    kustom = await peran_tanpa_acuan({"inventory": ["view", "update"], "warehouse": ["view", "update"], "wms": ["view"], "product": ["view"]})
+    kustom = await peran_tanpa_acuan({"inventory": ["view", "update"], "warehouse": ["view", "update"], "wms": ["view"], "product": ["view"], "field_visibility": ["rak"]})
 
     async def orang(peran, ents):
         return {**await sesi(await akun(peran, entitas=ents)), "X-Entity-Id": ents[0], "X-Lingkup-Kerja": "gudang"}

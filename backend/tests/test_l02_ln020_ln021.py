@@ -98,14 +98,12 @@ def test_t02_concurrent_orders_same_rolls_single_reservation(H):
 
 def test_ln020_t01_cut_reservation_not_counted_free(H):
     def row():
-        r = requests.get(f"{BASE}/sales/stock-summary", headers=H, params={"product_id": PID, "entity_id": ENT})
+        r = requests.get(f"{BASE}/stock/figures/{PID}", headers=H, params={"entity_id": ENT})
         assert r.status_code == 200, r.text[:300]
-        return r.json()["rows"][0]
+        return r.json()
     before = row()
-    assert before["physical"] == 1005 and before["free"] == 1005
+    assert before["di_gudang"]["qty"] == 1005 and before["kartu"]["tersedia"]["qty"] == 1005
     DB.inventory_rolls.update_one({"id": "roll_TEST_l021_0"}, {"$set": {"length_reserved": 30.0}})
     after = row()
-    assert after["physical"] == 1005 and after["reserved"] == 30 and after["free"] == 975
-    assert "Barang datang belum siap kirim" in requests.get(
-        f"{BASE}/sales/stock-summary", headers=H, params={"product_id": PID, "entity_id": ENT}).json()["atp_definition"]
+    assert after["di_gudang"]["qty"] == 1005 and after["kartu"]["dipesan"]["qty"] == 30 and after["kartu"]["tersedia"]["qty"] == 975
     DB.inventory_rolls.update_one({"id": "roll_TEST_l021_0"}, {"$unset": {"length_reserved": ""}})

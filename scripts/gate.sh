@@ -774,6 +774,7 @@ if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py backend/tests_mem/test_VP2_sakelar_dan_kunci.py -n 0 -q"
   run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
   run_gate "angka_gudang (INV-UANG-GUDANG-01, semua jawaban dibaca sebagai petugas gudang)" "python -m pytest backend/tests_mem/test_GB_PP07_gudang_angka_dikenal.py -n 0 -q"
+  run_gate "stok_satu_layar (INV-STOK-KEADAAN-01, INV-STOK-JANJI-01, kartu = daftarnya dan satu rumus siap dijanjikan)" "python -m pytest backend/tests_mem/test_STOK1_satu_dunia.py -n 0 -q"
   run_gate "mutu_dan_batas_retur (INV-LOT-01 mutu toko, INV-RETUR-BATAS-01, INV-EKSPOR-UANG-01 izin kolom)" "python -m pytest backend/tests_mem/test_OKT1_unduhan_izin.py backend/tests_mem/test_OKT1_mutu_toko.py backend/tests_mem/test_OKT1_batas_retur.py backend/tests_mem/test_OKT1_lembar_inspeksi.py -n 0 -q"
 else
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"

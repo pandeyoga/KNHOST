@@ -90,23 +90,22 @@ def test_stk13_pos_site_stock_tidak_menghitung_panjang_dipesan_potong(seeded):
     assert s["own_qty"] == 50.0, s          # dulu 90 (Σ length_remaining roll available mentah)
 
 
-def test_stk6_ringkasan_sales_fisik_termasuk_dialokasikan_bebas_dikurangi_makloon(seeded):
-    from services.sales_p04_service import sales_stock_summary
-    out = run(sales_stock_summary(P, ENT))
-    reg = next(r for r in out["rows"] if r["class"] == "regular")
-    assert reg["physical"] == 120.0, reg     # dulu 90 (committed tidak dihitung)
-    assert reg["free"] == 50.0, reg          # dulu 80 (cadangan makloon tidak dikurangi)
-    assert reg["makloon_reserved"] == 30.0
+def test_stk6_jendela_barang_fisik_termasuk_dialokasikan_tersedia_dikurangi_makloon(seeded):
+    """STOK-1 — dulu `sales_stock_summary`; sekarang satu bahan untuk semua layar."""
+    from services import stock_figures as sf
+    b = run(sf.bahan([P]))
+    k = b.kartu(P, {ENT}, None)
+    assert k["di_gudang"]["qty"] == 120.0, k                    # dulu 90 (committed tidak dihitung)
+    assert k["kartu"]["tersedia"]["qty"] == 50.0, k              # dulu 80 (cadangan makloon tidak dikurangi)
+    assert k["sisa"]["makloon"]["qty"] == 30.0
 
 
 def test_ssot4_katalog_entity_available_atp_dan_permintaan_internal_sama(seeded):
     from services import sales_stock_service as sss
-    from services.stock_bucket_service import atp_detail
     from services.internal_request_service import availability
     prods = [{"id": P}]
     run(sss.apply_global(prods, ENT))
     assert prods[0]["entity_available_qty"] == 50.0 and prods[0]["available_qty"] == 50.0   # dulu 80
-    assert run(atp_detail({"owner_entity_id": ENT}, P, ENT))["available"] == 50.0             # dulu 80
     assert run(availability(P, ENT))["own_available"] == 50.0                                 # dulu 80
 
 
@@ -255,9 +254,8 @@ def test_rincian_per_pt_dan_per_site_berjumlah_global(u):
     g = _truth(pid)
     assert d["global"]["qty"] == g
     assert round(sum(x["available_qty"] for x in d["by_entity"]), 2) == g
-    assert round(sum(x["available_qty"] for x in d["by_site"]), 2) == g
-    keys = [r["key"] for r in d["global_status"]]
-    assert keys[:3] == ["available", "makloon", "reserved"] and d["atp"]["horizon_days"] >= 1
+    assert round(sum(x["tersedia"]["qty"] for x in d["gudang"]), 2) == round(d["kartu"]["tersedia"]["qty"], 2) == g
+    assert d["sisa"]["makloon"]["qty"] > 0 and d["siap"]["hari"] >= 1
     # petugas Soreang (PT Kanda): PT lain tampil sebagai angka saja
     st, d2 = u["srg"].get(f"/stock/figures/{pid}")
     assert st == 200 and any(not e["visible"] for e in d2["by_entity"])

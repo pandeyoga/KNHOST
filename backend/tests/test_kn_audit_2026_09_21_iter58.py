@@ -2,7 +2,7 @@
 
 Fokus:
   • D11: satu rumus ATP (services.atp_policy) dipakai roll_service.rebuild_balance
-         → pending_demand_qty & atp_qty konsisten; endpoint GET /api/stock/atp.
+         → siap dijanjikan (GET /api/stock/figures/{id}) turun sebesar yang menunggu.
   • D16: satu ambang toleransi 3-way match — three_way_policy.tolerances,
          contra_bon_service.policy & evaluate_bill_exceptions, vendor_bill_service.evaluate_match.
   • Atomic: POST /api/inbound/tasks/{id}/scan-label pada status completed → 409, tanpa residu roll.
@@ -104,72 +104,27 @@ def test_d11_within_horizon_pure():
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# D11 — rebuild_balance: pending_demand_qty & atp_qty
+# D11 — Siap dijanjikan = tersedia + di jalan + akan datang − pesanan yang menunggu (STOK-1: dihitung saat dibaca, tidak disimpan di saldo)
 # ═════════════════════════════════════════════════════════════════════════════
-def test_d11_rebuild_balance_pending_demand(mongo):
-    """Sisipkan SO uji backorder → rebuild_balance → pending_demand_qty=7, ATP turun 7."""
-    # Cari segmen (product, warehouse, owner) yang ADA balance-nya di ent_ksc
-    bal = mongo.inventory_balances.find_one(
-        {"owner_entity_id": "ent_ksc"},
-        {"_id": 0, "product_id": 1, "warehouse_id": 1, "owner_entity_id": 1})
+def test_d11_siap_dijanjikan_turun_sebesar_yang_menunggu(admin, mongo):
+    bal = mongo.inventory_balances.find_one({"owner_entity_id": "ent_ksc"}, {"_id": 0, "product_id": 1, "warehouse_id": 1})
     if not bal:
         pytest.skip("tidak ada inventory_balance ent_ksc demo")
-    pid, wid, oid = bal["product_id"], bal["warehouse_id"], bal["owner_entity_id"]
 
-    from services import roll_service, atp_policy as ap
-
-    async def _inner():
-        baseline = await roll_service.rebuild_balance(pid, wid, oid)
-        base_atp = float(baseline.get("atp_qty") or 0)
-        base_pd = float(baseline.get("pending_demand_qty") or 0)
-
-        so_id = f"test_so_{uuid.uuid4().hex[:8]}"
-        so_doc = {
-            "id": so_id, "number": f"TEST_SO_{uuid.uuid4().hex[:6]}",
-            "entity_id": "ent_ksc", "warehouse_id": wid,
-            "status": "waiting_stock", "has_backorder": True,
-            "backorders": [{"product_id": pid, "backorder_qty": 7, "status": "open"}],
-        }
-        mongo.sales_orders.insert_one(so_doc)
-        try:
-            after = await roll_service.rebuild_balance(pid, wid, oid)
-            assert float(after.get("pending_demand_qty") or 0) == pytest.approx(base_pd + 7, abs=0.01), \
-                f"pending_demand_qty tidak +7: base={base_pd} after={after.get('pending_demand_qty')}"
-            assert float(after.get("atp_qty") or 0) == pytest.approx(base_atp - 7, abs=0.01), \
-                f"atp_qty tidak −7: base={base_atp} after={after.get('atp_qty')}"
-            # Verifikasi rumus tunggal atp_policy
-            incoming = float(after.get("on_order_qty", 0) or 0) + float(after.get("in_transit_inbound_qty", 0) or 0)
-            expected = ap.compute_atp(after["available_qty"], incoming, after["pending_demand_qty"])
-            assert float(after["atp_qty"]) == pytest.approx(expected, abs=0.01), \
-                f"ATP tak sesuai formula tunggal: got={after['atp_qty']} expected={expected}"
-        finally:
-            mongo.sales_orders.delete_one({"id": so_id})
-            final = await roll_service.rebuild_balance(pid, wid, oid)
-            assert float(final.get("pending_demand_qty") or 0) == pytest.approx(base_pd, abs=0.01)
-
-    _run(_inner())
-
-
-# ═════════════════════════════════════════════════════════════════════════════
-# D11 — GET /api/stock/atp konsisten dengan compute_atp
-# ═════════════════════════════════════════════════════════════════════════════
-def test_d11_stock_atp_endpoint_consistent(admin, mongo):
-    bal = mongo.inventory_balances.find_one({"owner_entity_id": "ent_ksc"}, {"_id": 0, "product_id": 1})
-    if not bal:
-        pytest.skip("tidak ada inventory_balance ent_ksc demo")
-    r = admin.get(f"{API}/stock/atp",
-                  params={"product_id": bal["product_id"], "owner_entity_id": "ent_ksc"},
-                  timeout=20)
-    assert r.status_code == 200, r.text[:200]
-    data = r.json()
-    # struktur ATP future-aware
-    assert "atp_now" in data or "atp_qty" in data or "available" in data, data
-    # Bila field detail tersedia, verifikasi rumus: atp_horizon = available + incoming_horizon − pending
+    def siap():
+        r = admin.get(f"{API}/stock/figures/{bal['product_id']}", params={"entity_id": "ent_ksc"}, timeout=20)
+        assert r.status_code == 200, r.text[:200]
+        return r.json()["siap"]
     from services import atp_policy as ap
-    if all(k in data for k in ("available", "incoming_in_horizon", "pending_demand")):
-        expected = ap.compute_atp(data["available"], data["incoming_in_horizon"], data["pending_demand"])
-        got = data.get("atp_horizon", data.get("atp_now"))
-        assert float(got) == pytest.approx(expected, abs=0.01), f"ATP endpoint tak sesuai formula: {data}"
+    semula, so_id = siap(), f"test_so_{uuid.uuid4().hex[:8]}"
+    mongo.sales_orders.insert_one({"id": so_id, "number": f"TEST_SO_{uuid.uuid4().hex[:6]}", "entity_id": "ent_ksc", "warehouse_id": bal["warehouse_id"],
+                                   "status": "waiting_stock", "has_backorder": True, "backorders": [{"product_id": bal["product_id"], "backorder_qty": 7, "status": "open"}]})
+    try:
+        kini = siap()
+        assert kini["menunggu"]["qty"] == pytest.approx(semula["menunggu"]["qty"] + 7, abs=0.01) and kini["qty"] == pytest.approx(semula["qty"] - 7, abs=0.01)
+        assert kini["qty"] == pytest.approx(ap.compute_atp(kini["tersedia"]["qty"], kini["di_jalan"]["qty"] + kini["akan_datang"]["qty"], kini["menunggu"]["qty"]), abs=0.01)
+    finally:
+        mongo.sales_orders.delete_one({"id": so_id})
 
 
 # ═════════════════════════════════════════════════════════════════════════════

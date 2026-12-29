@@ -45,6 +45,8 @@ JUMLAH_MIGRASI += 1
 JUMLAH_MIGRASI += 1
 # PP-02 — + `pp02:jalan-lama` (hak yang hanya diperiksa alamat lama yang sudah ditutup: `permissions_config.PP02_REMOVED_PAIRS`).
 JUMLAH_MIGRASI += 1
+# STOK-1 — + `stok1:visibilitas-rak` (`field_visibility.rak`, `services/kode_produk_service.migrasi_izin_rak`).
+JUMLAH_MIGRASI += 1
 # ALUR-KIRIM — + `alur-kirim:jalan-lama` (`wms.create`: "Buat tugas ambil" dengan tangan sudah ditutup).
 JUMLAH_MIGRASI += 1
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
@@ -299,7 +301,8 @@ for _r, _tambah in _pc.KODE_DEFAULT_PAIRS.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 # Gelombang besar — sumber daya baru: e-katalog (G8-A), dasbor penjualan (G5-A), sorotan etalase (G5-B). GUDANG-1 (U08): isi harga
 # pokok roll `costing.set` untuk Finance dan Admin.
-for _pasangan in (_pc.G8A_DEFAULT_PAIRS, _pc.G5A_DEFAULT_PAIRS, _pc.G5B_DEFAULT_PAIRS, _pc.GUDANG1_DEFAULT_PAIRS):
+# STOK-1 (W10): rak dan gudang roll `field_visibility.rak`, semua peran kecuali sales.
+for _pasangan in (_pc.STOK1_DEFAULT_PAIRS, _pc.G8A_DEFAULT_PAIRS, _pc.G5A_DEFAULT_PAIRS, _pc.G5B_DEFAULT_PAIRS, _pc.GUDANG1_DEFAULT_PAIRS):
     for _r, _tambah in _pasangan.items():
         for _res, _aksi in _tambah.items():
             TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)

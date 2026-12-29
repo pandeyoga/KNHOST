@@ -117,7 +117,7 @@ WMS_LISTS = (
     "features/wms/PutawayOrdersPanel.jsx", "features/wms/warehouses/WarehouseMasterView.jsx",
     "features/wms/TransferManagement.jsx", "features/inventory/CycleCount.jsx",
     "features/inventory/registration/InitialRegistration.jsx",
-    "features/wms/InventoryStockView.jsx", "features/wms/repair/RepairOrdersView.jsx",
+    "features/stok/LayarStok.jsx", "features/stok/LayarRoll.jsx", "features/wms/repair/RepairOrdersView.jsx",
     "features/inventory/lots/LotsView.jsx", "features/wms/outbound/BarangKeluar.jsx", "features/wms/CuttingOpsView.jsx",
     "features/samples/CuttingDesk.jsx", "features/samples/SampleOrdersView.jsx", "features/logistics/LogisticsView.jsx",
     "features/logistics/HistoryPanel.jsx", "features/sales/SalesReturns.jsx", "features/purchasing/PurchaseReturns.jsx",
@@ -131,11 +131,10 @@ WMS_LISTS = (
 )
 #: Pengecualian beralasan (dinilai orang). Diperbarui saat layar memasang tombol Unduh.
 WMS_LIST_EXEMPT: Dict[str, str] = {
-    # Saldo (BalancesTable) diunduh dari induknya InventoryStockView (tombol di atas tabel saldo) — bukan di sini.
     "features/samples/CuttingDesk.jsx": "Meja Cutting = tiga antrean turunan dari tugas potong sample; daftar tugas yang "
                                         "sama diunduh di Cutting (CuttingOpsView, dataset wms_tasks).",
     "features/wms/PendingCutsPanel.jsx": "Antrean potong & roll anak = gabungan turunan /inventory/pending-cuts (bukan satu "
-                                         "koleksi); roll anak diunduh dari Operasi Gudang › Stok › Roll.",
+                                         "koleksi); roll anak diunduh dari Stok Barang › Roll.",
     "features/logistics/FleetPanel.jsx": "Master armada (fleet_vehicles) belum punya dataset; satu master kendaraan menunggu "
                                          "keputusan K-B3b-05 (vehicles vs fleet_vehicles) — sisa FIX-4.",
     "features/rfid/RfidGateMonitorView.jsx": "Berkas paket PREP-H (performa gate) yang belum digabung — tombol rfid_reads "

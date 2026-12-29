@@ -481,7 +481,7 @@ async def _akan_datang(d, mko):
 
 async def test_MK0_T3_U1_spk_sebagian_tetap_akan_datang(klien, kepala_admin, db, rantai):
     """SPK 3 langkah, langkah 1 diterima (status Sebagian, langkah 2 belum dikirim) → tetap di "akan datang" untuk barang
-    jadi dengan qty = estimasi akhir beruntun 5.100,92 yd − 0 diterima; bukan bagian ATP (`in_atp` False)."""
+    jadi dengan qty = estimasi akhir beruntun 5.100,92 yd − 0 diterima. STOK-1 (W11): ikut Siap dijanjikan bila tibanya dalam batas hari."""
     d = rantai
     o = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
     await kirim(klien, kepala_admin, d, o["id"], 1)
@@ -492,10 +492,10 @@ async def test_MK0_T3_U1_spk_sebagian_tetap_akan_datang(klien, kepala_admin, db,
     rows = await _akan_datang(d, o["id"])
     assert len(rows) == 1, "SPK Sebagian hilang dari barang akan datang"
     assert rows[0]["status"] == "partially_received" and dekat(rows[0]["qty"], 5100.92)
-    assert rows[0]["in_atp"] is False and rows[0]["warehouse_id"] == d["wh"]
+    assert rows[0]["in_atp"] is True and rows[0]["warehouse_id"] == d["wh"]
     r = await klien.get(f"/api/stock/figures/{d['v']}", headers=kepala_admin)   # rincian angka stok (pintu layar)
     assert r.status_code == 200, r.text
-    assert [x["status"] for x in r.json()["incoming"] if x["doc_id"] == o["id"]] == ["partially_received"]
+    assert [x["status"] for x in r.json()["akan_datang"] if x["doc_id"] == o["id"]] == ["partially_received"]
 
 
 async def test_MK0_T3_U2_eta_dari_lead_time_tenggat_menang(klien, kepala_admin, db, rantai):

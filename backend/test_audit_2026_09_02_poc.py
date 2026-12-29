@@ -92,12 +92,11 @@ if open_t:
 else:
     print("  [SKIP] tidak ada transaksi interco terbuka Kanda→KSC")
 
-print("\n== E-01: stock-breakdown tidak membocorkan SO PT lain ==")
-r = kanda.get(f"{API}/products/prod_batik_mega/stock-breakdown")
+print("\n== E-01: daftar roll tidak membocorkan pesanan PT lain (STOK-1: stock-breakdown ditutup) ==")
+r = kanda.get(f"{API}/inventory/rolls?product_id=prod_batik_mega&scope=stok&page=1&page_size=200")
 ok("200 untuk sales Kanda", r.status_code == 200, r.text[:100])
-res = r.json().get("reservations", []) if r.status_code == 200 else []
-ok("reservations hanya ent_kanda", all(x.get("entity_id") == "ent_kanda" for x in res), str([x.get("number") for x in res]))
-ok("reservations tanpa field sensitif", all("grand_total" not in x and "shipping_address" not in x for x in res))
+res = r.json().get("items", []) if r.status_code == 200 else []
+ok("hanya roll ent_kanda, tanpa pemegang mentah", all(x.get("owner_entity_id") == "ent_kanda" and "reserved_ref" not in x for x in res), str(res[:1]))
 
 print("\n== E-02: cycle-count/sessions ber-scope entitas ==")
 r = admin_kanda.get(f"{API}/cycle-count/sessions")

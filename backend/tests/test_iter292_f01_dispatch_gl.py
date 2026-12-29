@@ -24,13 +24,10 @@ def hdr():
 
 def test_e01_reservations_visible_for_owning_entity(hdr):
     """Counter-check for E-01: the scoped endpoint still returns data for its own entity."""
-    r = requests.get(f"{BASE}/products/prod_batik_mega/stock-breakdown", headers=hdr, timeout=60)
+    r = requests.get(f"{BASE}/inventory/rolls", headers=hdr, timeout=60, params={"product_id": "prod_batik_mega", "scope": "stok", "page": 1, "page_size": 200})
     assert r.status_code == 200, r.text[:300]
-    body = r.json()
-    assert "reservations" in body
-    print("ent_ksc reservations count:", len(body.get("reservations") or []))
-    for item in (body.get("reservations") or []):
-        assert item.get("entity_id") == "ent_ksc"
+    for item in r.json()["items"]:
+        assert item.get("owner_entity_id") == "ent_ksc"
 
 
 def test_f01_dispatch_posts_revenue_and_cogs(hdr):

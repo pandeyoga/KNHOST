@@ -41,9 +41,14 @@ WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/roll_service.py", "rebuild_balance"): {"tiket"},
     ("services/roll_service.py", "roll_mentah"): {"_tanpa_draf_perbaikan"},
     ("services/roll_service.py", "release_order_rolls_partial"): {"catat_lepas_sebagian", "_tidak_jadi_lepas"},
-    ("services/stock_figures.py", "tidak_dibagikan"): {"draf_barang"},
-    ("services/fulfillment_service.py", "_kurangi_tidak_dibagikan"): {"tidak_dibagikan"},
-    ("services/fulfillment_service.py", "classify_lines"): {"_kurangi_tidak_dibagikan"},
+    # STOK-1 — satu daftar roll yang tidak ikut Tersedia (`keadaan_roll.di_luar_tersedia`): layar stok dan pembagian pesanan membacanya.
+    ("services/keadaan_roll.py", "baca"): {"_draf"},
+    ("services/keadaan_roll.py", "_draf"): {"draf_barang"},
+    ("services/keadaan_roll.py", "di_luar_tersedia"): {"baca"},
+    ("services/stock_figures.py", "segments"): {"_sisihkan_luar"},
+    ("services/stock_figures.py", "_sisihkan_luar"): {"di_luar_tersedia"},
+    ("services/fulfillment_service.py", "_sesuai_tokonya"): {"di_luar_tersedia"},
+    ("services/fulfillment_service.py", "classify_lines"): {"_sesuai_tokonya"},
 }
 PENULIS_SALDO = {"services/baris_saldo.py", "services/roll_service.py"}
 MUTASI = {"release_reservation", "transfer_in", "transfer_cancelled"}
@@ -153,7 +158,7 @@ UJI: List[Tuple[str, str, Optional[str], str]] = [   # (nama, berkas, teks lama 
     ("[3]", "services/transfer_receipt_service.py", "                await _lengkapi(roll, transfer, dest, actor, memo)", "                pass"),
     ("[3]", "services/so_lifecycle_service.py", "async def lepas_ke_gudang(", "async def lepas_lain("),
     ("[3]", "services/roll_service.py", "    tk = await baris_saldo.tiket(seg)", "    tk = {}"),
-    ("[3]", "services/fulfillment_service.py", "    await _kurangi_tidak_dibagikan(supply, product_ids)\n", ""),
+    ("[3]", "services/fulfillment_service.py", "    await _sesuai_tokonya(supply, product_ids, customer_id)\n", ""),
     ("[4]", "services/roll_service.py", None, "async def x(s):\n    await db.inventory_balances.find_one_and_update(s, {}, upsert=True)\n"),
     ("[4]", "services/niat.py", None, "async def x(s):\n    await db.inventory_balances.update_one(s, {'$inc': {'on_hand_qty': 1}})\n"),
     ("[5]", "services/kendala_ambil.py", None, "async def x(s):\n    await db.inventory_movements.insert_one({'movement_type': 'release_reservation'})\n"),

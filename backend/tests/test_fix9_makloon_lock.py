@@ -253,8 +253,8 @@ def test_stock_figures_tidak_dobel_kurang_termasuk_total_grup():
     assert fig_after["local"]["qty"] == fig_before["local"]["qty"]
     assert fig_after["global"]["rolls"] == 2                                         # roll 40 terkunci penuh keluar
     assert run(sf.makloon_by_product_entity([P])).get((P, ENT), 0.0) == 0.0          # kontribusi agregat 0
-    rows = {r["key"]: r["qty"] for r in sf.status_rows(after)}
-    assert rows["available"] == 110 and rows["makloon"] == 60 and rows["reserved"] == 0
+    k = run(sf.bahan([P])).kartu(P, {ENT}, None)
+    assert k["kartu"]["tersedia"]["qty"] == 110 and k["sisa"]["makloon"]["qty"] == 60 and k["kartu"]["dipesan"]["qty"] == 0
     # baris saldo yang ditampilkan endpoint lama mengikuti definisi tunggal
     idx = sf.segment_index(run(sf.segments([P])))
     b = sf.adjust_balance_row(dict(DB.inventory_balances.find_one(

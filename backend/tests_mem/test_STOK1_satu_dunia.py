@@ -167,7 +167,7 @@ async def _siap_semua(klien, d, pid: str, nama: str) -> dict:
     h = d.h["manajer"]
     papan, jendela = await baris_papan(klien, h, pid, nama), await baca(klien, h, f"/stock/figures/{pid}")
     sales = await baca(klien, d.h["sales"], f"/stock/figures/{pid}")
-    r = await klien.post("/api/exports/preview", headers=h, json={"dataset": "inventory_balances", "columns": ["product_id", "siap_dijanjikan_barang"],
+    r = await klien.post("/api/export-center/preview", headers=h, json={"dataset": "inventory_balances", "columns": ["product_id", "siap_dijanjikan_barang"],
                                                                      "filter": {"field": "product_id", "op": "eq", "value": pid}})
     assert r.status_code == 200, r.text
     unduhan = {x["siap_dijanjikan_barang"] for x in r.json()["rows"]}
@@ -244,6 +244,11 @@ async def test_sales_tidak_menerima_rak_nomor_po_dan_toko_sales_lain(klien, d):
     # tanpa halaman (bentuk lama) sama tertutupnya
     r = await klien.get("/api/inventory/rolls", headers=d.h["sales"], params={"product_id": d.p})
     assert r.status_code == 200 and "A03" not in r.text and "PO-RAHASIA" not in r.text and "Toko Mawar" not in r.text
+    # kartu roll, letak rak, dan pilihan rak
+    assert (await klien.get(f"/api/inventory/rolls/{rolls[0]['id']}/journey-timeline", headers=d.h["sales"])).status_code == 403
+    assert (await klien.get("/api/inventory/roll-groups", headers=d.h["sales"], params={"level": "address", "product_id": d.p})).status_code == 403
+    r = await klien.get("/api/inventory/roll-filter-options", headers=d.h["sales"], params={"warehouse_id": d.woven})
+    assert r.status_code == 200 and not r.json().get("rak")
 
 
 async def test_gudang_melihat_gudang_lain_jumlahnya_saja(klien, d):
@@ -253,6 +258,17 @@ async def test_gudang_melihat_gudang_lain_jumlahnya_saja(klien, d):
     assert d.jakarta not in str(j["gudang"])
     rolls = await semua_roll(klien, d.h["gudang"], d.p)
     assert {r["warehouse_name"] for r in rolls if r["keadaan"] != "di_jalan"} == {"Gudang Woven"}
+
+
+async def test_lokasi_rak_memakai_tersedia_yang_sama(klien, d):
+    pohon = (await baca(klien, d.h["manajer"], f"/warehouses/{d.woven}/stock-tree", owner=KSC))["tree"]
+    kotak = pohon["by_unit"]["yard"]
+    papan = await baca(klien, d.h["manajer"], "/inventory/status-board", owner_entity_id=KSC, warehouse_id=d.woven)
+    assert kotak["available"] == sum(r["kartu"]["tersedia"]["qty"] for r in papan) == 17 * 50
+    assert kotak["available"] + kotak["reserved"] + kotak["qc_hold"] + kotak["wip"] + kotak["in_transit"] == kotak["total"]
+    # yang disisihkan dan yang di-Keep tetap di raknya, sebagai Dipesan
+    di_gudang = kotak["total"] - kotak["in_transit"]
+    assert di_gudang == sum(r["di_gudang"]["qty"] for r in papan) and kotak["reserved"] == sum(r["kartu"][k]["qty"] for r in papan for k in ("dipesan", "keep", "disisihkan"))
 
 
 async def test_finance_melihat_nilai(klien, d):
@@ -268,3 +284,16 @@ async def test_finance_melihat_nilai(klien, d):
 async def test_alamat_lama_menyebut_gantinya(klien, d, alamat):
     r = await klien.get(f"/api{alamat}", headers=d.h["manajer"])
     assert r.status_code == 410 and "Stok" in r.json()["detail"], (alamat, r.status_code, r.text)
+
+
+def test_siap_dijanjikan_hanya_dihitung_di_satu_tempat():
+    """INV-STOK-JANJI-01 — rumusnya dipanggil satu fungsi, dan tidak ada yang menyimpan atau membaca angka tersimpannya."""
+    import re
+    from pathlib import Path
+    akar = Path(__file__).resolve().parents[1]
+    isi = {str(p.relative_to(akar)): p.read_text(encoding="utf-8") for d in ("services", "routers") for p in (akar / d).rglob("*.py")}
+    assert {f for f, s in isi.items() if re.search(r"compute_atp\(", s)} == {"services/atp_policy.py", "services/stock_figures.py"}
+    tersimpan = re.compile(r"""\.get\(["'](?:atp_qty|on_order_qty|incoming_qty|pending_demand_qty)["']|["'](?:atp_qty|on_order_qty|incoming_qty|pending_demand_qty)["']\s*:""")
+    boleh = {"services/papan_stok.py"}          # nama kolom unduhan; isinya dari `BahanStok.siap`
+    assert {f for f, s in isi.items() if tersimpan.search(s)} - boleh == set()
+

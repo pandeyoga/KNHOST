@@ -645,10 +645,10 @@ Aturannya sudah sama atau bedanya memang disengaja (1): mengatur cara baca surat
 | Melihat pindah gudang | 3 | Pindah Gudang | Daftarnya menulis berapa roll yang sudah tiba | - |
 | Menyetujui atau menolak pindah gudang | 5 | Setujui di layar Pindah Gudang | Semua jendela menyebut akibatnya dan bisa menolak | - |
 | Menerima barang pindahan | 5 | Terima per roll | HP, komputer, dan alat pindai menerima keadaan yang sama, termasuk yang dibatalkan di jalan | - |
-| Mencari dan melihat roll | 11 | Operasi Gudang: Roll | Roll yang sudah keluar, hilang, pindah, atau ditahan gerbang menulis keadaannya yang sekarang; nomor label pemasok bisa dicari | - |
+| Mencari dan melihat roll | 11 | Stok Barang: Roll | Roll yang sudah keluar, hilang, pindah, atau ditahan gerbang menulis keadaannya yang sekarang; nomor label pemasok bisa dicari | - |
 | Mencari satu roll dari kode yang dipindai | 4 | Kartu roll | Mencari roll dari kode dijawab sama di komputer, HP, dan alat pindai | - |
 | Memakai stok | 10 | Lewat dokumen pemakainya masing-masing | Semua menolak roll yang dipegang atau disisihkan untuk orang lain | Tahan stok menurut jumlah |
-| Melihat stok: fisik, tersedia, dipesan, akan datang | 8 | Status Stok & ATP | Tersedia, Dipesan, Akan datang, dan Siap dijanjikan punya satu arti di semua layar (S01, K04) | - |
+| Melihat stok: fisik, tersedia, dipesan, akan datang | 8 | Stok Barang: Stok (komputer dan HP) | Tersedia, Dipesan, Akan datang, dan Siap dijanjikan punya satu arti di semua layar (S01, K04, W10, W11) | Stok terinci, Saldo Stok, Stok & ATP di HP, ringkasan stok sales |
 | Melihat tugas gudang | 2 | Lencana HP gudang | Angkanya hanya menghitung yang bisa dikerjakan petugas itu sekarang | - |
 
 Aturannya sudah sama atau bedanya memang disengaja (7): menurunkan nilai barang BS; menyusun rak gudang; membuat lot; menghitung ulang opname; menolak pindah gudang; admin Cutting menerima hasil potong; menyamakan nilai persediaan di buku besar dengan roll.
