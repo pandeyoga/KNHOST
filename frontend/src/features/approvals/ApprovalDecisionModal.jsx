@@ -113,6 +113,19 @@ function KeadaanBarang({ doc }) {
   return isi ? <p data-testid="decision-keadaan-barang" className="text-fs-12 text-kn-warning-text">{isi}</p> : null;
 }
 
+/** PP-27 (PG-742) — sales sudah meminta pesanan ini diubah, dan permintaannya masih menunggu: yang diputus sekarang isi sebelum perubahan itu. */
+function PerubahanMenunggu({ m }) {
+  if (!m) return null;
+  const isi = (v) => (typeof v === "number" ? fmtN(v) : String(v ?? ""));
+  return (
+    <div data-testid="decision-perubahan-menunggu" className="rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-text">
+      <p><b className="text-kn-warning-text">{m.proposed_by || "Sales"} sudah meminta pesanan ini diubah ({m.number}).</b> Yang Anda putuskan di sini isinya sebelum perubahan itu
+        {Number(m.delta) ? `; nilainya akan ${m.delta > 0 ? "naik" : "turun"} ${formatCurrency(Math.abs(m.delta))}` : ""}.</p>
+      <ul className="mt-0.5">{(m.changes || []).map((c, i) => <li key={i}>{c.product_name}: {c.label} {isi(c.from)} menjadi {isi(c.to)}</li>)}</ul>
+    </div>
+  );
+}
+
 /** Isi detail per jenis — informasi yang dibutuhkan untuk MEMUTUSKAN, bukan seluruh dokumen. */
 function DetailBody({ item, doc }) {
   const k = kindOf(item);
@@ -129,6 +142,7 @@ function DetailBody({ item, doc }) {
           <Info label="Pembayaran">{doc?.payment_terms || docStatusLabel(doc?.payment_status) || "—"}</Info>
         </div>
         <KeadaanBarang doc={doc} />
+        <PerubahanMenunggu m={doc?.perubahan_menunggu} />
         {entry.type === "special_price" && (() => {
           // Trial 22 Okt (E10) — kartu Manajer: qty, % dari normal, selisih total, batas booking, dan akibat keputusan.
           const line = (doc?.items || []).find((it) => it.product_id === entry.product_id) || {};

@@ -139,7 +139,7 @@ async def test_barang_kurang_di_gudang_mengurangi_barisnya(klien, db, h, siap):
     tugas = {"product_id": siap["pid"], "allocation_id": alokasi["id"], "warehouse_id": alokasi["warehouse_id"], "scan_log": []}
     for kurang, mau in ((10, [60, 40]), (70, [40, 0])):
         _n, tulis, _o = await ka._susun_pesanan(tugas, so, {"kurang": kurang, "asal": 110, "putusan_id": "p", "waktu": now_iso(), "pelaku": {"name": "U"},
-                                                            "minta": {"jumlah": 110 - kurang, "tutup_sisa": True, "catatan": ""}}, 0.0)
+                                                            "minta": {"jumlah": 110 - kurang, "tutup_sisa": True, "catatan": "roll tidak ketemu"}}, 0.0)
         assert [(i["base_quantity"], i["reserved_qty"]) for i in tulis["$set"]["items"]] == [(m, m) for m in mau]
 
 

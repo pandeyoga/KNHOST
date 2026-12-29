@@ -11,9 +11,9 @@ import MoneyInput from "../../../components/MoneyInput";
 import ProductSelect from "../../../components/ProductSelect";
 import { NOMINAL_MASK_RP, formatCurrency, formatQty, isMasked } from "../../../utils/formatters";
 import { labelVersi, variantLabel } from "../../../utils/variants";
+import { PerKiriman, PerRoll } from "./JumlahUbah";
 
 export const HARGA_TERSAMAR = "Harga disembunyikan untuk peran Anda, jadi harga dan diskon diubah oleh pemegang izin harga.";
-export const PER_ROLL = "Dibeli per roll, jadi jumlahnya mengikuti roll. Ubah lewat Ganti Roll.";
 
 function Isian({ label, children }) {
   return <label className="block min-w-0"><span className="field-label">{label}</span>{children}</label>;
@@ -43,12 +43,15 @@ function PilihPengganti({ pid, varian, onPilih }) {
   );
 }
 
-function Baris({ it, v, set, can, hargaSaja, varian }) {
+function Baris({ it, v, set, can, hargaSaja, varian, kiriman, rolls }) {
   const [buka, setBuka] = useState(false);
   const pid = it.product_id;
   const roll = it.purchase_mode === "roll";
   const tersamar = isMasked(it.price) || !can.price;
   const satuan = it.unit || "";
+  const siap = Number(it.disiapkan || 0);   // PP-27 — sudah diambil atau dikirim gudang
+  const perKiriman = !hargaSaja && !v.ganti && !roll && kiriman.filter((k) => k.baris.some((b) => b.product_id === pid)).length > 1;
+  const perRoll = !hargaSaja && !v.ganti && roll && rolls;
   const pilih = (p) => { setBuka(false); set({ ganti: { id: p.id, name: [p.name, labelVersi(p).toLowerCase()].filter(Boolean).join(", ") }, price: undefined, discount_percent: undefined }); };
   return (
     <li className="border-b border-kn-divider py-3 last:border-0" data-testid={`ubah-baris-${pid}`}>
@@ -62,8 +65,11 @@ function Baris({ it, v, set, can, hargaSaja, varian }) {
             Semula {formatQty(it.quantity)} {satuan} × {tersamar ? NOMINAL_MASK_RP : formatCurrency(it.price)}
             {Number(it.discount_percent) > 0 ? `, diskon ${formatQty(it.discount_percent)}%` : ""}
           </p>
+          {siap > 0 && <p className="text-fs-12 text-kn-warning-text" data-testid={`ubah-disiapkan-${pid}`}>{formatQty(siap)} {satuan} sudah disiapkan gudang, jadi jumlahnya tidak bisa di bawah itu.</p>}
+          {Number(it.di_jalan) > 0 && <p className="text-fs-12 text-kn-warning-text" data-testid={`ubah-di-jalan-${pid}`}>{formatQty(it.di_jalan)} {satuan} masih di jalan antar gudang, jadi belum bisa dilepas sampai diterima.</p>}
+          {it.kendala && <p className="text-fs-12 text-kn-warning-text" data-testid={`ubah-kendala-${pid}`}>Ada kendala ambil di gudang. Jumlahnya bisa dikurangi sesudah kendalanya diputus.</p>}
         </div>
-        {!hargaSaja && (
+        {!hargaSaja && !(siap > 0 || Number(it.di_jalan) > 0 || it.kendala) && (
           <div className="flex shrink-0 gap-1">
             {v.remove ? <Button kecil icon={RotateCcw} onClick={() => set({ remove: false })} testId={`ubah-batal-hapus-${pid}`}>Batal hapus</Button> : (<>
               {v.ganti ? <Button kecil icon={RotateCcw} onClick={() => set({ ganti: null, price: undefined })} testId={`ubah-batal-ganti-${pid}`}>Batal ganti</Button>
@@ -72,12 +78,14 @@ function Baris({ it, v, set, can, hargaSaja, varian }) {
           </div>)}
       </div>
       {buka && !v.remove && !v.ganti && <PilihPengganti pid={pid} varian={varian} onPilih={pilih} />}
+      {!v.remove && perKiriman && <PerKiriman pid={pid} kiriman={kiriman} satuan={satuan} nilai={v.kiriman} onChange={(x) => set({ kiriman: x })} />}
+      {!v.remove && perRoll && <PerRoll pid={pid} data={rolls} nilai={v.roll} onChange={(x) => set({ roll: x })} />}
       {!v.remove && (
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Isian label="Jumlah">
-            <DecimalInput data-testid={`ubah-jumlah-${pid}`} disabled={hargaSaja || (roll && !v.ganti)} suffix={satuan}
+          {!perKiriman && !perRoll && !(roll && v.ganti) && <Isian label="Jumlah">
+            <DecimalInput data-testid={`ubah-jumlah-${pid}`} disabled={hargaSaja || roll} suffix={satuan}
               value={v.quantity ?? it.quantity} onChange={(x) => set({ quantity: x })} />
-          </Isian>
+          </Isian>}
           <Isian label="Harga satuan">
             <Harga testId={`ubah-harga-${pid}`} tersamar={tersamar} placeholder={v.ganti ? "Ikut daftar harga" : ""} diubah={v.price !== undefined}
               value={v.price ?? (v.ganti ? "" : it.price)} onChange={(x) => set({ price: x })} />
@@ -88,12 +96,13 @@ function Baris({ it, v, set, can, hargaSaja, varian }) {
                 onChange={(x) => set({ discount_percent: x })} />
             </Isian>)}
         </div>)}
-      {roll && !v.remove && !v.ganti && !hargaSaja && <p className="mt-1 text-fs-12 text-kn-text-2">{PER_ROLL}</p>}
+      {roll && !v.remove && v.ganti && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`ubah-ganti-roll-${pid}`}>
+        Penggantinya {formatQty(it.qty_rolls)} roll utuh, sama dengan yang sekarang. Selisih panjangnya ikut ke nilai pesanan.</p>}
     </li>
   );
 }
 
-export default function BarisPesananUbah({ items, varian = {}, baris, setBaris, tambah, setTambah, can, hargaSaja }) {
+export default function BarisPesananUbah({ items, varian = {}, kiriman = [], rolls = {}, baris, setBaris, tambah, setTambah, can, hargaSaja }) {
   const set = (pid, isi) => setBaris((kini) => ({ ...kini, [pid]: { ...(kini[pid] || {}), ...isi } }));
   const ubahTambah = (i, isi) => setTambah((kini) => kini.map((x, j) => (j === i ? { ...x, ...isi } : x)));
   const tersamar = !can.price || items.some((i) => isMasked(i.price));
@@ -104,7 +113,7 @@ export default function BarisPesananUbah({ items, varian = {}, baris, setBaris, 
       <ul>
         {items.map((it) => (
           <Baris key={it.product_id} it={it} v={baris[it.product_id] || {}} set={(isi) => set(it.product_id, isi)} can={can}
-            hargaSaja={hargaSaja} varian={varian[it.product_id] || []} />))}
+            hargaSaja={hargaSaja} varian={varian[it.product_id] || []} kiriman={kiriman} rolls={rolls[it.product_id]} />))}
         {tambah.map((a, i) => (
           <li key={a.id} className="border-b border-kn-divider py-3 last:border-0" data-testid={`ubah-tambahan-${a.id}`}>
             <div className="flex items-start justify-between gap-2">

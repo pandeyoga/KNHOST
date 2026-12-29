@@ -1,9 +1,9 @@
 /**
  * PermintaanPerubahan (G6-B, keputusan pemilik 6) — SATU jendela untuk mengubah pesanan, di komputer dan HP.
  *
- * Barang, warna, jumlah, alamat, tanggal, dan cara kirim boleh diajukan selama barangnya belum disiapkan gudang. Yang
- * mengubah nilai menunggu persetujuan; yang tidak, langsung berlaku. Barang sudah disiapkan → sebab + saran, dan hanya harga
- * serta diskon yang masih bisa dikoreksi. Menggantikan dua layar lama (ubah pesanan Admin Sales & usul koreksi angka).
+ * Barang, warna, jumlah, alamat, tanggal, dan cara kirim boleh diajukan selama barangnya belum disiapkan gudang, dinilai per barang dan
+ * per kiriman (PP-27). Yang mengubah nilai menunggu persetujuan; yang tidak, langsung berlaku. Semua sudah keluar gudang → sebab +
+ * saran, dan hanya harga serta diskon yang masih bisa dikoreksi. Menggantikan dua layar lama (ubah pesanan Admin Sales & usul koreksi angka).
  *
  * Dampak dihitung server (`change-preview`); tombol kirim mati sampai dampaknya terhitung untuk isian yang sedang tampil.
  */
@@ -22,7 +22,7 @@ import BarisPesananUbah from "./BarisPesananUbah";
 import BuktiUnggah from "./BuktiUnggah";
 import DampakPerubahan from "./DampakPerubahan";
 import { kepalaBerubah, PajakUbah, PembayaranUbah, PengirimanUbah, useTempatPesananUbah } from "./PengirimanUbah";
-import { adaPerubahan, ajukanPerubahan, daftarNama, konteksPerubahan, perluPenyetujuVersi, pesananBerubah, pratinjauPerubahan, susunPermintaan, unggahBukti } from "./perubahanApi";
+import { adaPerubahan, ajukanPerubahan, daftarNama, konteksPerubahan, perluPenyetujuVersi, pesananBerubah, pratinjauPerubahan, susunPermintaan, tarikPermintaan, unggahBukti } from "./perubahanApi";
 
 const JUDUL = "Permintaan perubahan";
 
@@ -104,11 +104,12 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
   }, [bolehTermin]);
 
   const hargaSaja = konteks?.mode === "harga_saja";
+  const disiapkan = Boolean(konteks?.prepared);   // PP-27 — alamat, tanggal, termin, dan pajaknya tidak lagi diubah di sini
   const tempat = useTempatPesananUbah(order, isian.fulfillment_site_id ?? order.fulfillment_site_id ?? "");
   const permintaan = useMemo(() => susunPermintaan({
-    order, versi: konteks?.version, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan, penyetuju,
-    header: hargaSaja || !pelanggan ? {} : kepalaBerubah(order, isian, tempat.siteId, pelanggan),
-  }), [order, konteks?.version, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan, penyetuju, hargaSaja, pelanggan, isian, tempat.siteId]);
+    order, versi: konteks?.version, baris, tambah, kiriman: konteks?.kiriman, diskonPesanan, rollKotaLain, alasan, catatan, penyetuju,
+    header: hargaSaja || !pelanggan || disiapkan ? {} : kepalaBerubah(order, isian, tempat.siteId, pelanggan),
+  }), [order, konteks?.version, konteks?.kiriman, disiapkan, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan, penyetuju, hargaSaja, pelanggan, isian, tempat.siteId]);
   const berubah = Boolean(konteks) && adaPerubahan(permintaan);
   // catatan & alasan tidak mengubah hitungan: mengetik catatan tidak memanggil server
   const kunci = useMemo(() => JSON.stringify({ ...permintaan, note: "", reason_code: "" }), [permintaan]);
@@ -154,6 +155,11 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
     } finally { setSibuk(false); }
   }
 
+  async function tarik() {
+    setSibuk(true); setGalat("");
+    try { await tarikPermintaan(konteks.pending.id); onDone?.(null); muat(); } catch (e) { setGalat(apiErrorText(e, "Permintaan belum ditarik. Coba lagi.")); } finally { setSibuk(false); }
+  }
+
   if (hasil) {
     return <Hasil amd={hasil} gagal={gagal} sibuk={sibuk} testId={testId} onClose={() => onClose?.(true)}
       onUlang={async () => { setSibuk(true); try { await kirimBukti(hasil.id, gagal); } finally { setSibuk(false); } }} />;
@@ -177,17 +183,20 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
           {konteks.blocked && <Pemberitahuan testId="ubah-terkunci" saran={konteks.blocked.suggestions}>
             {konteks.blocked.message}{hargaSaja ? " Harga dan diskon masih bisa dikoreksi di bawah." : ""}</Pemberitahuan>}
           {!konteks.blocked && konteks.pending && <Pemberitahuan testId="ubah-menunggu">
-            Permintaan {konteks.pending.number} dari {konteks.pending.proposed_by} masih menunggu persetujuan. Sampai diputus, hanya alamat, tanggal, cara kirim, dan catatan yang bisa diubah.</Pemberitahuan>}
+            Permintaan {konteks.pending.number} dari {konteks.pending.proposed_by} masih menunggu persetujuan. Sampai diputus, {disiapkan ? "perubahan lain belum bisa diajukan" : "hanya alamat, tanggal, cara kirim, dan catatan yang bisa diubah"}.
+            {konteks.pending.can_withdraw && <Button kecil className="ml-2" disabled={sibuk} onClick={tarik} testId="ubah-tarik">Tarik permintaan saya</Button>}</Pemberitahuan>}
+          {!konteks.blocked && disiapkan && <p className="notice-bar info" data-testid="ubah-sebagian-disiapkan"><span>Gudang sudah mulai menyiapkan pesanan ini. Barang yang belum disiapkan masih bisa
+            diubah di sini; alamat dan tanggal kirimnya diubah bagian logistik.</span></p>}
           {!konteks.blocked && konteks.value_locked_reason && <Pemberitahuan testId="ubah-nilai-terkunci">{konteks.value_locked_reason}</Pemberitahuan>}
           {!tertutup && (<>
-            <BarisPesananUbah items={order.items || []} varian={konteks.variants} baris={baris} setBaris={setBaris} tambah={tambah} setTambah={setTambah}
+            <BarisPesananUbah items={order.items || []} varian={konteks.variants} kiriman={konteks.kiriman} rolls={konteks.rolls} baris={baris} setBaris={setBaris} tambah={tambah} setTambah={setTambah}
               can={konteks.can} hargaSaja={hargaSaja} />
             {konteks.can.order_discount && (
               <label className="block sm:max-w-[200px]"><span className="field-label">Diskon pesanan</span>
                 <DecimalInput data-testid="ubah-diskon-pesanan" suffix="%" value={diskonPesanan ?? (order.order_discount_percent || 0)} onChange={setDiskonPesanan} /></label>)}
-            {!hargaSaja && pelanggan && <PengirimanUbah order={order} isian={isian} setIsian={setIsian} pelanggan={pelanggan} setPelanggan={setPelanggan} tempat={tempat} />}
-            {bolehTermin && <PembayaranUbah order={order} isian={isian} setIsian={setIsian} konteks={konteks} termin={termin} />}
-            {!hargaSaja && konteks.can.tax && <PajakUbah order={order} isian={isian} setIsian={setIsian} faktur={konteks.invoice?.number} />}
+            {!hargaSaja && !disiapkan && pelanggan && <PengirimanUbah order={order} isian={isian} setIsian={setIsian} pelanggan={pelanggan} setPelanggan={setPelanggan} tempat={tempat} />}
+            {bolehTermin && !disiapkan && <PembayaranUbah order={order} isian={isian} setIsian={setIsian} konteks={konteks} termin={termin} />}
+            {!hargaSaja && !disiapkan && konteks.can.tax && <PajakUbah order={order} isian={isian} setIsian={setIsian} faktur={konteks.invoice?.number} />}
             <section aria-labelledby="ubah-alasan-judul">
               <h4 id="ubah-alasan-judul" className="mb-2 text-fs-14 font-semibold text-kn-text">Alasan dan bukti</h4>
               <div className="grid gap-3 sm:grid-cols-2">

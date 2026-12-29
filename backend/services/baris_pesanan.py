@@ -170,6 +170,36 @@ async def susun(ctx: Any, order: Dict[str, Any], product_id: str, rolls: List[Di
     return alokasi, tunggu
 
 
+def tanpa_baris(order: Dict[str, Any], buang: Iterable[str]) -> Dict[str, Any]:
+    """PP-27 — baris-baris ber-id `buang` keluar dari pesanan: alokasi, Pending, dan kiriman milik baris yang tersisa memakai id barunya
+    (`<barang>#2` menjadi `<barang>` bila tinggal satu). Alokasi dan Pending baris yang keluar ikut hilang. → isian pesanan."""
+    buang, urut, baru = set(buang), {}, {}
+    for lid, it in rk.kunci_baris(order.get("items") or []):
+        if lid not in buang:
+            pid = str(it.get("product_id") or "")
+            urut[pid] = urut.get(pid, 0) + 1
+            baru[lid] = pid if urut[pid] == 1 else f"{pid}#{urut[pid]}"
+
+    def pindah(x: Dict[str, Any]) -> Dict[str, Any]:
+        lid, pid = x.get("line_id"), str(x.get("product_id") or "")
+        if not lid or lid not in baru:
+            return x
+        lain = {k: v for k, v in x.items() if k != "line_id"}
+        return {**lain, "line_id": baru[lid]} if urut[pid] > 1 else lain
+    out: Dict[str, Any] = {f: [pindah(x) for x in order.get(f) or [] if x.get("line_id") not in buang] for f in ("allocations", "backorders")}
+    if order.get("rencana_kirim"):
+        out["rencana_kirim"] = [{**r, "baris": [{**b, "line_id": baru[b["line_id"]]} for b in r.get("baris") or [] if b.get("line_id") in baru]}
+                                for r in order["rencana_kirim"]]
+    return out
+
+
+def dibatalkan(order: Dict[str, Any], lid: str) -> Optional[List[Dict[str, Any]]]:
+    """Alokasi milik satu baris barang yang kembar; None bila alokasinya belum menyebut barisnya (pesanan lama), jadi tidak bisa dipisah."""
+    pid = lid.split("#")[0]
+    milik = [a for a in order.get("allocations") or [] if a.get("product_id") == pid]
+    return None if any(not a.get("line_id") for a in milik) else [a for a in milik if a["line_id"] == lid]
+
+
 # ── uang: baris yang keluar lewat satu surat jalan ──────────────────────────────────────────────────────────────────
 def per_kiriman(order: Dict[str, Any], kiriman: Iterable[Dict[str, Any]], satu: Dict[str, Any]) -> List[Tuple[Dict[str, Any], float]]:
     """[(baris, jumlah dasar)] surat jalan `satu`; `kiriman` = semua surat jalan pesanan itu."""

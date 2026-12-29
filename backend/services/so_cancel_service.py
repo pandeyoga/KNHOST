@@ -210,7 +210,17 @@ async def held_orders(order_ids: List[str]) -> set:
 
 
 # ── Eksekusi batal (isi lama `POST /sales-orders/{id}/cancel`) ──────────────────────────────────────────────────────
+async def sj_gagal(order_id: str) -> str:
+    """PP-27 (PG-752) — surat jalan yang gagal diantar dan belum dibatalkan menahan Batalkan dan Tutup sisa: kalimat jalan keluarnya, atau ""."""
+    nomor = await db.shipments.distinct("shipment_no", {"order_id": order_id, "status": {"$nin": ["cancelled", "void"]}, "logistics_status": "failed"})
+    return "" if not nomor else (
+        f"Surat jalan {', '.join(sorted(nomor))} gagal diantar dan masih tercatat terkirim. Minta Admin Gudang membatalkan surat jalan itu di rincian "
+        "perjalanannya dulu, lalu ulangi di sini.")
+
+
 async def _assert_cancellable(order: Dict[str, Any]) -> None:
+    if order["status"] in ("shipped", "partially_shipped") and (gagal := await sj_gagal(order["id"])):
+        raise HTTPException(status_code=409, detail=gagal)
     if order["status"] in CANCEL_BLOCKED:
         raise HTTPException(status_code=409, detail="Order tidak bisa dibatalkan (sudah terkirim sebagian/penuh atau terminal)")
     # P16 (SALE-03) — Faktur Pajak aktif sudah/akan dilaporkan (NSFP); membatalkan SO diam-diam
@@ -749,10 +759,22 @@ async def _notify_pending(order: Dict[str, Any], req: Dict[str, Any]) -> None:
         logger.warning("Notifikasi permintaan batal %s gagal: %s", req["id"], exc)
 
 
+async def _notify_gudang_berhenti(order: Dict[str, Any], final: Dict[str, Any]) -> None:
+    """PP-27 (PG-1260) — disetujui: gudang yang tadinya disuruh menahan diri diberi tahu berhenti. Yang ditolak atau ditarik mendapat lagi
+    gilirannya sendiri (`turn_notification_service`)."""
+    from services.ubah_sebagian import kabari_gudang
+    tugas = [t async for t in db.wms_tasks.find({"order_id": order["id"], "flow_type": "outbound"}, {"_id": 0, "warehouse_id": 1})]
+    await kabari_gudang(tugas, entity_id=order.get("entity_id") or None, notif_type=NOTIF_DECIDED, ref=f"{NOTIF_DECIDED}:{final['id']}:gudang", severity="warning",
+                        title=f"Berhenti: {order.get('number') or ''} {'dibatalkan' if final['action'] == 'cancel' else 'sisanya ditutup'}",
+                        body="Barang yang belum berangkat tidak jadi dikirim. Yang sudah diambil dikembalikan ke rak.")
+
+
 async def _notify_decided(order: Dict[str, Any], final: Dict[str, Any]) -> None:
     from services import notification_service as ns
     label = ACTION_LABEL.get(final["action"], "pembatalan")
     setuju = final["status"] == "approved"
+    if setuju:
+        await _notify_gudang_berhenti(order, final)
     users = [final.get("requested_by_id"), order.get("sales_id"),
              *[m.get("sales_id") for m in order.get("sales_team") or [] if isinstance(m, dict)]]
     users = [str(u) for u in dict.fromkeys(users) if u and str(u) != str(final.get("decided_by_id") or "")]

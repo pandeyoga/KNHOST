@@ -420,6 +420,8 @@ STATIK=(
   "guard:hutang_terbuka SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_hutang_terbuka.py --self-test"
   "guard:hutang_terbuka (INV-HUTANG-01, satu daftar hutang + potongan + harga PO sah)|python scripts/guardrails/verify_hutang_terbuka.py"
   # PP-14 — INV-UANG-KELUAR-01. Kode baru yang mengeluarkan kas tanpa bertanya ke aturan orang kedua = MERAH.
+  "guard:ubah_pesanan SELF-TEST (tiap aturan bisa memerah, 10 kasus)|python scripts/guardrails/verify_ubah_pesanan.py --self-test"
+  "guard:ubah_pesanan (INV-UBAH-PESANAN-01, pesanan bisa diubah sampai yang sudah diambil gudang)|python scripts/guardrails/verify_ubah_pesanan.py"
   "guard:uang_keluar SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_uang_keluar.py --self-test"
   "guard:uang_keluar (INV-UANG-KELUAR-01, orang kedua sebelum kas keluar)|python scripts/guardrails/verify_uang_keluar.py"
   # PP-15 — INV-SATU-FAKTUR-01. Pintu tagihan, ongkir, atau barang masuk yang tidak bertanya "sudah pernah dicatat?" = MERAH.

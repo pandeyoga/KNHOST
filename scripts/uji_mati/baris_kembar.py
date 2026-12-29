@@ -1,6 +1,7 @@
 """Titik mati pesanan yang memuat barang yang sama di DUA baris (P1-G): melepas roll, roll yang dilepas pesanan lain mengisi
 Pending, dan mengirim.
-    baris_kembar.py lepas|pending|kirim [n]    paling banyak n titik (bawaan 6), tersebar rata
+    baris_kembar.py lepas|pending|kirim|tutup|batal [n]    paling banyak n titik (bawaan 6), tersebar rata
+tutup (PP-27) = baris kedua sudah dikirim, sisanya ditutup; batal (PP-27) = baris pertama dibatalkan lewat pesanan khususnya, baris kedua sedang diambil.
 Yang dibandingkan angka tiap baris, bukan jumlah per barang; `selisih` wajib 0: dicadangkan + Pending = pesanan baris itu, daftar Pending
 dan alokasi menunjuk baris yang sama, dan panjang yang dipegang roll = alokasinya."""
 import sys
@@ -63,17 +64,32 @@ def siap():
     mdb.sales_orders.update_one({"id": o}, {"$set": {"items": so["items"], **dict.fromkeys(("total_amount", "subtotal", "net_subtotal", "net_amount", "dpp"), n),
                                                     "ppn_amount": round(n * 0.11, 2), "grand_total": round(n * 1.11, 2)}})
     wajib(konfirmasi(o), "konfirmasi")
-    ambil(o)
-    lewati_cek_muat(o)
-    baris_dua = next(a["id"] for a in mdb.sales_orders.find_one({"id": o})["allocations"] if a["line_id"].endswith("#2"))
-    return {"kain": p, "so": o, "tugas": next(t["id"] for t in tugas(o) if t["allocation_id"] == baris_dua)}
+    baris_dua = next(a for a in mdb.sales_orders.find_one({"id": o})["allocations"] if a["line_id"].endswith("#2"))
+    c = {"kain": p, "so": o, "tugas": next(t["id"] for t in tugas(o) if t["allocation_id"] == baris_dua["id"])}
+    if JENIS == "kirim":
+        ambil(o)
+        lewati_cek_muat(o)
+        return c
+    for e in baris_dua["rolls"]:
+        x = post(f"/outbound/tasks/{c['tugas']}/scan-pick?roll_id={e['roll_id']}", {})
+        assert x[0] == 200, pendek(x[1])
+    if JENIS == "tutup":
+        lewati_cek_muat(o)
+        wajib(post(f"/outbound/tasks/{c['tugas']}/dispatch", {}), "kirim baris kedua")
+        return c
+    od = {"id": uid("od"), "number": uid("OD"), "status": "in_fulfillment", "entity_id": PT, "customer_id": so["customer_id"], "linked_sales_order_id": o,
+          "created_at": kini(), "updated_at": kini(), "items": [{"id": f"od{n}_{o}", "status": "active", "product_id": p, "quantity": q, "unit": "meter"} for n, q in ((1, 60), (2, 40))]}
+    mdb.special_orders.insert_one(od)
+    mdb.sales_orders.update_one({"id": o}, {"$set": {f"items.{n}.special_order_item_id": f"od{n + 1}_{o}" for n in (0, 1)}})
+    return {**c, "od": od["id"]}
 
 
 def lihat(c):
     so, p = mdb.sales_orders.find_one({"id": c["so"]}), c["kain"]
     alok, buka = so.get("allocations") or [], [b for b in so.get("backorders") or [] if b.get("status") != "fulfilled"]
     baris, selisih = [], 0.0
-    for lid, i in zip((p, p + "#2"), so["items"]):
+    satu = len(so["items"]) == 1   # tinggal satu baris: alokasi dan Pending-nya tidak lagi menyebut barisnya
+    for lid, i in zip((None if satu else p, p + "#2"), so["items"]):
         r, k = float(i.get("reserved_qty") or 0), float(i.get("backorder_qty") or 0)
         baris.append((r, k, i.get("shipped_qty") or 0))
         selisih += abs(r + k - i["base_quantity"]) + abs(sum(a["quantity"] for a in alok if a.get("line_id") == lid) - r)
@@ -95,6 +111,10 @@ def aksi(c):
     if JENIS == "pending":
         return "POST", f"/sales-orders/{c['lama']}/items/{c['kain']}/release-rolls", {
             "roll_ids": c["rolls"], "reason": "uji titik mati", "untuk_pesanan": c["so"]}, {"key": "k" + c["so"]}
+    if JENIS == "tutup":
+        return "POST", f"/sales-orders/{c['so']}/close-remaining", {"reason": "uji titik mati tutup sisa"}, {"key": "k" + c["so"]}
+    if JENIS == "batal":
+        return "POST", f"/special-orders/{c['od']}/items/od1_{c['so']}/cancel", {"reason": "uji titik mati batal"}, {}
     return "POST", f"/outbound/tasks/{c['tugas']}/dispatch", {}, {}
 
 

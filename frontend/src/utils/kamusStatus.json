@@ -281,7 +281,8 @@
       "approved": "Disetujui",
       "applied": "Diterapkan",
       "auto_applied": "Diterapkan otomatis",
-      "rejected": "Ditolak"
+      "rejected": "Ditolak",
+      "withdrawn": "Ditarik pengusul"
     },
     "credit_note": {
       "pending_finance": "Menunggu Finance",

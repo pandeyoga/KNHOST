@@ -275,7 +275,7 @@ async def test_T6_status_bayar_dari_uang_terakhir(klien, db, dunia, kain):
 
 # ── 7. pindai roll ──────────────────────────────────────────────────────────────────────────────────────────────────
 async def test_T7_pindai_selagi_putusan_berjalan(klien, db, dunia, kain):
-    """Roll yang keburu dipindai tidak kembali tersedia; permintaan jumlahnya ditutup karena barangnya sudah disiapkan."""
+    """PP-27 — barang yang diminta dikurangi tidak bisa dipindai sampai putusannya selesai; dulu pindaiannya diterima dan permintaannya mati."""
     so = await pesan(klien, db, dunia, kain)
     amd = await _menunggu(klien, dunia, so["id"], {"lines": [{"product_id": kain["merah"], "quantity": 50}]})
     tugas = await db.wms_tasks.find_one({"order_id": so["id"], "product_id": kain["merah"]}, {"_id": 0})
@@ -283,14 +283,12 @@ async def test_T7_pindai_selagi_putusan_berjalan(klien, db, dunia, kain):
 
     async def pindai():
         r = await klien.post(f"/api/outbound/tasks/{tugas['id']}/scan-pick?roll_id={roll['id']}", headers=dunia["adm"])
-        assert r.status_code == 200, r.text
+        assert r.status_code == 409 and amd["number"] in r.text, r.text
     r = await _selagi_dipegang(so["id"], lambda: putus(klien, dunia["h_man"], amd["id"]), pindai)
-    assert r.status_code in (400, 409), r.text
-    kini = await db.inventory_rolls.find_one({"id": roll["id"]})
-    assert kini["reserved_ref"]["id"] == so["id"] and kini["status"] != "available", kini["status"]
-    assert (await db.wms_tasks.find_one({"id": tugas["id"]}))["quantity"] == 100
-    simpan = await _amd(db, amd["id"])
-    assert simpan["status"] == "rejected" and "sudah disiapkan" in simpan["decision_note"], simpan
+    assert r.status_code == 200, r.text
+    kini = await db.wms_tasks.find_one({"id": tugas["id"]})
+    assert (kini["quantity"], kini["picked_qty"], (await _amd(db, amd["id"]))["status"]) == (50, 0, "applied")
+    assert await db.inventory_rolls.count_documents({"reserved_ref.id": so["id"], "product_id": kain["merah"]}) == 1
 
 
 # ── 8. rencana cicilan yang disusun orang ───────────────────────────────────────────────────────────────────────────
@@ -377,20 +375,20 @@ async def test_T10_nota_debit_tidak_ditagih_dua_kali(klien, db, dunia, kain, kir
 
 
 # ── 11. permintaan yang tidak mungkin lagi ──────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("sebab", ["batal", "disiapkan"])
+@pytest.mark.parametrize("sebab", ["batal", "dikirim"])
 async def test_T11_permintaan_mustahil_ditutup_dengan_alasan(klien, db, dunia, kain, sebab):
-    from services import outbound_task_state as ots
+    from tests_mem.pembantu_pp27 import kirim
     so = await pesan(klien, db, dunia, kain)
     amd = await _menunggu(klien, dunia, so["id"], NAIK(kain))
     if sebab == "batal":
         r = await klien.post(f"/api/sales-orders/{so['id']}/cancel", headers=dunia["adm"], json={"reason": "toko membatalkan"})
         assert r.status_code == 200, r.text
     else:
-        t = await db.wms_tasks.find_one({"order_id": so["id"], "product_id": kain["merah"]}, {"_id": 0})
-        assert await ots.transition(t["id"], "advance", "picking", actor_name="Uji")
+        for p in ("merah", "linen"):   # PP-27 — mulai diambil saja tidak lagi menutupnya; semuanya sudah keluar gudang = tidak bisa berlaku
+            await kirim(klien, db, dunia, so["id"], kain[p])
     simpan = await _amd(db, amd["id"])
     assert simpan["status"] == "rejected" and simpan["decision_note"], simpan
-    assert ("batal" if sebab == "batal" else "sudah disiapkan") in simpan["decision_note"], simpan["decision_note"]
+    assert ("batal" if sebab == "batal" else "sudah keluar gudang") in simpan["decision_note"], simpan["decision_note"]
     r = await putus(klien, dunia["h_man"], amd["id"])
     assert r.status_code == 409 and "sudah ditutup" in r.json()["detail"], r.text
 

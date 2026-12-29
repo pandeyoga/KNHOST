@@ -1,5 +1,5 @@
 """G6-B — isian satu "Permintaan perubahan" pesanan penjualan (`permintaan_perubahan_service`)."""
-from typing import Dict, List, Literal, Optional
+from typing import Annotated, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -14,6 +14,13 @@ class PerubahanBaris(BaseModel):
     discount_percent: Optional[float] = Field(default=None, ge=0, le=100)
     remove: bool = False
     replace_with: str = ""
+    #: PP-27 — pesanan yang dipecah: {id kiriman: jumlahnya}; kiriman yang tidak disebut tetap
+    kiriman: Dict[str, Annotated[float, Field(ge=0, allow_inf_nan=False)]] = Field(default_factory=dict, max_length=60)
+    #: PP-27 — barang yang dibeli per roll: roll yang dilepas dan yang ditambah (barang pengganti: roll pilihannya)
+    roll_lepas: List[str] = Field(default_factory=list, max_length=1000)
+    roll_tambah: List[str] = Field(default_factory=list, max_length=1000)
+    #: PP-27 — sisa barang per roll yang masih ditunggu ikut dihapus dari pesanan
+    tanpa_tunggu: bool = False
 
 
 class PerubahanTambah(BaseModel):

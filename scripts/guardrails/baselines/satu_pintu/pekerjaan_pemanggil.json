@@ -202,6 +202,7 @@
 "POST /api/amendments/{amd_id}/attachments|features/orders/perubahan/perubahanApi.js": "",
 "POST /api/amendments/{amd_id}/decision|features/approvals/ApprovalDecisionModal.jsx": "",
 "POST /api/amendments/{amd_id}/decision|features/finance/amendments/amendmentApi.js": "",
+"POST /api/amendments/{amd_id}/tarik|features/orders/perubahan/perubahanApi.js": "",
 "POST /api/ap-payments/{intent_id}/cancel|features/purchasing/apPayment.jsx": "",
 "POST /api/ap-payments/{intent_id}/resume|features/purchasing/apPayment.jsx": "",
 "POST /api/ar-receipts/{receipt_id}/void|features/crm/ARReceiptsHistory.jsx": "",

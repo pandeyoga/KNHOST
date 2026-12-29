@@ -202,6 +202,7 @@
   "POST /api/ai/tools/{tool}": {"kelas": "tanpa_pemakai", "pekerjaan": ["tanya_kn.kirim"]},
   "POST /api/amendments/{amd_id}/attachments": {"kelas": "langkah", "pekerjaan": ["pesanan.unggah_bukti"]},
   "POST /api/amendments/{amd_id}/decision": {"kelas": "pintu", "pekerjaan": ["koreksi_pesanan.putuskan"]},
+  "POST /api/amendments/{amd_id}/tarik": {"kelas": "langkah", "pekerjaan": ["koreksi_pesanan.putuskan"]},
   "POST /api/ap-payments/{intent_id}/cancel": {"kelas": "pintu", "pekerjaan": ["bayar_pemasok.batal"]},
   "POST /api/ap-payments/{intent_id}/resume": {"kelas": "pintu", "pekerjaan": ["bayar_pemasok.selesaikan"]},
   "POST /api/ar-receipts": {"kelas": "pintu", "pekerjaan": ["uang_masuk.catat"]},

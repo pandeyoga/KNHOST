@@ -19,7 +19,7 @@ from services.roll_service import (
 from services.config_service import (
     compute_order_pricing, evaluate_approval, get_allocation_policy, get_effective_settings,
 )
-from services import baca_sekali, baris_pesanan, so_approvals, so_special_price_service as _sps
+from services import baca_sekali, baris_pesanan, minimum_potong, so_approvals, so_special_price_service as _sps
 from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu pencadangan roll + aturan lot toko
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
@@ -27,6 +27,7 @@ from services import credit_gate as _cg   # CR-T3 — satu mesin gerbang kredit
 from entity_scope import assert_entity_access, entity_ctx, pastikan_akses
 from services import costing_service
 from services import commission_rules   # KA-4 — potret aturan komisi per baris
+from services import permintaan_perubahan_service as pps
 from services import pricelist_service
 from services import customer_price_service  # F1b — harga langganan per pelanggan
 from services import product_exclusivity as pexcl
@@ -61,30 +62,6 @@ async def _rollback_created_transfers(transfer_ids: List[str]) -> None:
     for _tid in transfer_ids:
         await _refs.safe_unlink_all("warehouse_transfer", _tid)
     await db.warehouse_transfers.delete_many({"id": {"$in": transfer_ids}})
-
-
-async def _validate_min_cut(items: List[Dict[str, Any]], entity_id: str) -> None:
-    """FASE G-0 — tegakkan `inventory.min_cut_qty` (dulu tombol palsu tanpa consumer).
-
-    Aturan bisnis: kain tidak boleh dipotong lebih pendek dari batas minimum, karena
-    sisa roll yang terlalu pendek praktis tidak terjual. Batas ini CONFIGURABLE per
-    entitas dari Pusat Pengaturan → Stok, Satuan & Alokasi.
-    """
-    from services.config_resolver import value_of
-    try:
-        min_cut = float(await value_of("inventory.min_cut_qty", {"entity_id": entity_id}) or 0)
-    except (TypeError, ValueError):
-        min_cut = 0.0
-    if min_cut <= 0:
-        return
-    for it in items:
-        qty = float(it.get("base_quantity") or it.get("quantity") or 0)
-        if 0 < qty < min_cut:
-            raise HTTPException(
-                status_code=400,
-                detail=(f"{it.get('product_name') or it.get('product_id')}: qty {qty:g} "
-                        f"{it.get('base_unit', '')} di bawah minimum potong {min_cut:g}. "
-                        f"Naikkan qty atau ubah 'Minimum panjang potong kain' di Pengaturan."))
 
 
 async def _tempat_pesanan(payload, actor: Dict[str, Any], entity_id: str) -> Dict[str, str]:
@@ -485,7 +462,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # FASE G-0 — `inventory.min_cut_qty` DULU tombol palsu (0 consumer di kode). Sekarang
     # benar-benar menjaga: panjang potong di bawah minimum ditolak agar tidak lahir sisa
     # roll yang terlalu pendek untuk dijual.
-    await _validate_min_cut([it for it in items if not it.get("is_sample")], entity_id)
+    await minimum_potong.periksa([it for it in items if not it.get("is_sample")], entity_id)
     # REVISI SAMPEL — batas per baris: woven maks 5 yard, knitting maks 2 kg (pagar SERVER, bukan hanya UI).
     for it in items:
         if it.get("is_sample"):
@@ -974,6 +951,7 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
     from services.masa_tahan import tercatat
     doc["tahan"] = tercatat(order)   # PP-28 — sudah berapa kali dan sejak kapan stoknya ditahan pesanan ini
     doc["pasokan"] = await pasokan_pesanan(order)   # G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
+    doc["perubahan_menunggu"] = await pps.untuk_penyetuju(order["id"], actor)   # PP-27 (PG-742)
     return doc
 
 

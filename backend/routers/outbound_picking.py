@@ -95,6 +95,8 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     from services import so_cancel_service   # BTP-3 — tanda tahan; SATU kueri untuk seluruh halaman
     from services import syarat_kirim        # C5 — sebab dan jalannya, tanpa angka uang
     held = await so_cancel_service.held_orders(so_ids)
+    from services import permintaan_perubahan_service as pps   # PP-27
+    diubah = await pps.tugas_ditahan(tasks)
     tahan = await syarat_kirim.tanda_kirim(so_ids, holds)
     for task in tasks:
         if task.get("order_id"):
@@ -106,7 +108,8 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
             hold = holds.get(task["order_id"])
             task["payment_hold"] = hold if hold and hold["applies"] else None
             task["tahan_kirim"] = tahan.get(task["order_id"]) if task.get("status") not in sg.SELESAI_KELUAR else None
-            task["held_reason"] = so_cancel_service.HELD_LABEL if task["order_id"] in held else (task["tahan_kirim"] or {}).get("label")
+            task["held_reason"] = so_cancel_service.HELD_LABEL if task["order_id"] in held else pps.LABEL_DITAHAN if task["id"] in diubah else (task["tahan_kirim"] or {}).get("label")
+            task["tahan_ubah"] = diubah.get(task["id"])
     from services.work_labels import label_rows
     await label_rows(tasks)
     from fastapi.encoders import jsonable_encoder
@@ -319,6 +322,8 @@ async def _ambil(task: Dict[str, Any], actor: Dict[str, Any], *, actual_qty: Opt
     _ots.assert_can(task, "scan_pick")   # FIX-3b (STM-OUT-2) — `escalated`/`scheduled`/terminal ditolak
     from services import so_cancel_service   # BTP-3 (A2-4) — tahan selama permintaan batal/tutup sisa menunggu
     await so_cancel_service.assert_not_pending(task.get("order_id"))
+    from services import permintaan_perubahan_service as pps   # PP-27 — barang yang diminta toko dikurangi tidak diambil dulu
+    await pps.tolak_bila_ditahan(task)
     from services import versi_warna   # VP-3 — versi yang tokonya tidak (jadi) setuju tidak ikut disiapkan
     await versi_warna.pastikan_kirim(task.get("order_id") or "", [task.get("product_id")], ambil=True)
 

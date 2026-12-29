@@ -51,13 +51,6 @@
    "alasan": "Garis dasar KF-T8: cadangan `or 0` ≠ bawaan 2.0, hanya terpakai bila nilai tersimpan kosong/None. Ganti dengan `config_registry.default_of`, lalu hapus butir ini."
   },
   {
-   "file": "backend/routers/sales_orders.py",
-   "key": "inventory.min_cut_qty",
-   "line_text": "await value_of(\"inventory.min_cut_qty\", {\"entity_id\": entity_id}) or 0",
-   "jenis": "hanya_bila_kosong",
-   "alasan": "Garis dasar KF-T8: cadangan `or 0` ≠ bawaan 0.5, hanya terpakai bila nilai tersimpan kosong/None. Ganti dengan `config_registry.default_of`, lalu hapus butir ini."
-  },
-  {
    "file": "backend/services/ai_chat_service.py",
    "key": "ai.glossary",
    "line_text": "await value_of(\"ai.glossary\") or \"\"",
