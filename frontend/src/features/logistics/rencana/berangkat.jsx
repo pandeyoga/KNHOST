@@ -116,7 +116,7 @@ export default function useLangkah(p, { segar, onChanged } = {}) {
     if (alasan) await jalankan("keluar", () => keluarkanMuatan(p.id, m.id, alasan), `${m.order_number} dikeluarkan.`);
   };
   const batal = async () => {
-    const alasan = await askReason({ title: `Batalkan pengiriman ${p.number}?`, message: p.muatan.length ? "Semua barangnya kembali Siap dimuat, dan nomor suratnya ditandai batal." : "Barang returnya tidak jadi dijemput truk ini.", confirmLabel: "Batalkan pengiriman", danger: true });
+    const alasan = await askReason({ title: `Batalkan pengiriman ${p.number}?`, message: p.muatan.length ? `Semua barangnya kembali Siap dimuat${p.muatan.some((m) => m.surat && !m.surat.lama) ? ", dan nomor suratnya ditandai batal" : ""}.${p.muatan.some((m) => m.surat?.lama) ? " Surat jalan lama tetap berlaku." : ""}` : "Barang returnya tidak jadi dijemput truk ini.", confirmLabel: "Batalkan pengiriman", danger: true });
     if (alasan) await jalankan("batal", () => batalkanPerjalanan(p.id, alasan), `Pengiriman ${p.number} dibatalkan.`);
   };
   const foto = (f) => jalankan("foto", () => unggahFoto(p.id, f), "Foto muat tersimpan.");

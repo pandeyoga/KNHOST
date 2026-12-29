@@ -18,6 +18,8 @@ export const siapDimuat = (params) => data(axios.get(`${L}/siap-dimuat`, { param
 export const berangkatkan = (id, { tahap = "berangkat", setujuKurang = false, rollIds } = {}) => data(axios.post(`${L}/perjalanan/${id}/berangkat`, { tahap, setuju_kurang: setujuKurang, ...(rollIds ? { roll_ids: rollIds } : {}) }));
 /** Surat jalan satu pengiriman di daftar: `{ baru, ulang }`. Kiriman yang hanya dibawa lagi tidak punya surat jalan baru. */
 export const suratDaftar = (p) => (p.muatan || []).reduce((n, m) => { const u = (m.kirim_ulang || []).length; return { ulang: n.ulang + u, baru: n.baru + (u && !m.surat ? 0 : 1) }; }, { baru: 0, ulang: 0 });
+/** Surat jalan yang terbit dari pengiriman ini mengunci isinya: dibatalkan dulu baru isinya diubah. Surat jalan lama hanya menumpang, jadi tidak mengunci. */
+export const mengunci = (m) => Boolean(m.surat?.berlaku && !m.surat.lama);
 /** Yang suratnya sudah berlaku (tahap pertama di gudang bergerbang) tidak ikut: rollnya sudah keluar dari daftar muat. */
 export const rollTampil = (p) => { const r = (p?.muatan || []).filter((m) => !m.surat?.berlaku).flatMap((m) => m.rolls || []).filter((x) => x.dimuat); return r.length ? r.map((x) => x.roll_id) : undefined; };
 export const serahkanAmbil = (id, isi) => data(axios.post(`${L}/perjalanan/${id}/serahkan`, isi));
