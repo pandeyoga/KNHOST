@@ -257,6 +257,14 @@ async def _berkas(isi: Any) -> Response:
     return Response(content=data, media_type=tipe, headers={"Cache-Control": "private, max-age=300"})
 
 
+@router.get("/inspections/{ins_id}/identitas-roll")
+async def identitas_roll(ins_id: str, request: Request) -> Dict[str, Any]:
+    """LN-051 — barang, kode, warna KN, warna pemasok, dan jumlah stok tiap roll di lembar pemeriksaan (layar dan cetakannya)."""
+    actor = await require_any_permission(request, _VIEW_ANY)
+    from services import lembar_inspeksi
+    return {"lines": await lembar_inspeksi.identitas(await _guarded(ins_id, request, actor))}
+
+
 @router.get("/inspections/{ins_id}/acuan")
 async def acuan(ins_id: str, request: Request) -> Dict[str, Any]:
     """G3-C — contoh yang disetujui untuk SPK ini, dengan fotonya, untuk dibandingkan dengan kain yang datang."""
