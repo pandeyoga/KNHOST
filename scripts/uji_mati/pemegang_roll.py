@@ -112,11 +112,15 @@ def p_opname(c):
     """Roll yang tidak ketemu saat opname; yang diperebutkan adalah persetujuannya. Potret opnamenya dipersempit ke barang percobaan ini."""
     d = wajib(post("/cycle-count/sessions", {"warehouse_id": GUDANG, "name": uid("opn")}), "opname")
     j = f"/cycle-count/sessions/{d['id']}"
-    it = wajib(post(f"{j}/items", {"product_id": c["pid"], "owner_entity_id": PT}), "barang")
-    wajib(call("PATCH", f"{j}/items/{it['id']}", {"actual_qty": 0}), "hitung")
+    rs = [mdb.inventory_rolls.find_one({"id": r}) for r in c["roll"]]
+    mdb.cycle_count_sessions.update_one({"id": d["id"]}, {"$set": {"mode": "roll", "roll_count": {
+        "node_id": "", "node_label": "Barang percobaan", "bin_ids": [], "snapshot_at": kini(), "owners": None, "scans": [], "duplicates": 0,
+        "expected": [{"roll_id": r["id"], "roll_no": r.get("roll_no"), "product_id": r["product_id"], "owner_entity_id": r["owner_entity_id"], "bin_id": r.get("bin_id"),
+                      "qty": r["length_remaining"], "unit": r.get("unit"), "status": r["status"]} for r in rs],
+        "missing_recounts": {r["id"]: {"by": "Uji", "at": kini(), "note": ""} for r in rs}}}})
     wajib(post(f"{j}/submit"), "kirim")
     c["dok"]["opname"] = d
-    return "POST", f"{j}/approve", {}
+    return "POST", f"{j}/approve", {"reason": ALASAN}
 
 
 def _toko(c):
@@ -200,8 +204,9 @@ def memegang(c, pintu, jawab):
 def salah(c, hasil):
     """`hasil` = {pintu: (kode, jawaban)} → pelanggaran."""
     b, (r, bentrok) = [], pemegang(c)
-    # opname yang selesai dengan pengecualian tidak mengambil rollnya: selisihnya tinggal, sebabnya disebut
-    jadi = [p for p, h in hasil.items() if h[0] in (200, 201) and not (p.split("#")[0] == "opname" and h[1].get("status") == "approved_with_exceptions" and h[1]["exceptions"][0].get("sebab"))]
+    # opname yang selesai tanpa mengeluarkan rollnya (dipegang dokumen lain, sudah berubah, atau diminta dihitung lagi) tidak mengambilnya
+    keluar = lambda j: any((m.get("adjustment") or {}).get("status") == "applied" for m in j.get("missing") or [])  # noqa: E731
+    jadi = [p for p, h in hasil.items() if h[0] in (200, 201) and (p.split("#")[0] != "opname" or keluar(h[1]))]
     b += [f"{g}: {j}" for g, j in bentrok]
     siapa = [p.split("#")[0] for p in jadi]
     if len([p for p in siapa if p not in MENCATAT]) > 1 and not (set(siapa) == {"sisihkan", "pindah"} and (r.get("earmarked_for") or {}).get("id")):   # sisihan ikut pindah gudang

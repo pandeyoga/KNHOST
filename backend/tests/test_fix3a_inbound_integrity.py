@@ -256,13 +256,13 @@ def test_cycle_count_item_bin_resolved_and_frozen_area_rejected(adm):
     assert r.status_code == 200, r.text
     sid = r.json()["id"]
     SESSIONS.append(sid)
-    bad = requests.post(f"{BASE}/cycle-count/sessions/{sid}/items", json={"product_id": P, "bin_id": "W99-NGAWUR"},
-                        headers=adm)
-    assert bad.status_code == 400
-    ok = requests.post(f"{BASE}/cycle-count/sessions/{sid}/items", json={"product_id": P, "bin_id": B1["code"]},
-                       headers=adm)
+    # PP-18 (A03) — opname per barang ditutup; rak dan area bekunya kini dijaga di hitung per roll
+    tutup = requests.post(f"{BASE}/cycle-count/sessions/{sid}/items", json={"product_id": P, "bin_id": B1["code"]}, headers=adm)
+    assert tutup.status_code == 410 and "per roll" in tutup.text
+    ok = requests.post(f"{BASE}/cycle-count/sessions/{sid}/roll-scope", json={"node_id": ""}, headers=adm)
     assert ok.status_code == 200, ok.text
-    assert ok.json()["bin_id"] == B1["id"] and ok.json()["bin_code"] == B1["code"] and ok.json()["expected_qty"] == 30.0
+    bad = requests.post(f"{BASE}/cycle-count/sessions/{sid}/roll-scans", json={"code": "X", "bin_id": "W99-NGAWUR"}, headers=adm)
+    assert bad.status_code == 400
     fz = f"cc_fx3a_regz_{TAG}"
     SESSIONS.append(fz)
     DB.cycle_count_sessions.insert_one({"id": fz, "mode": "registration", "status": "running", "warehouse_id": W,
@@ -270,8 +270,7 @@ def test_cycle_count_item_bin_resolved_and_frozen_area_rejected(adm):
                                         "freeze": {"active": True, "mode": "zone", "warehouse_id": W, "bin_ids": [B2["id"]],
                                                    "label": "Rak F1"}, "created_at": OLD_TS})
     try:
-        r2 = requests.post(f"{BASE}/cycle-count/sessions/{sid}/items", json={"product_id": P, "bin_id": B2["id"]},
-                           headers=adm)
+        r2 = requests.post(f"{BASE}/cycle-count/sessions/{sid}/roll-scope", json={"node_id": B2["id"]}, headers=adm)
         assert r2.status_code == 409, r2.text
     finally:
         DB.cycle_count_sessions.delete_one({"id": fz})

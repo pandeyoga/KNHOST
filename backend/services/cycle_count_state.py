@@ -8,7 +8,7 @@ tidak ada riwayat status (siapa menyetujui/menolak hanya di field datar yang ter
 
 Opname (item & roll) — `mode` ∈ {item (kosong), roll}:
     (buat) ─▶ open ─kirim─▶ submitted ─setujui─▶ approved | approved_with_exceptions
-               ▲              └─tolak─▶ rejected
+               ▲              └─tolak─▶ rejected        (open ─batal─▶ rejected, bertanda `dibatalkan`)
                └── buka kembali (hitung ulang) ── submitted | rejected
     open | submitted (mode roll) ─finalisasi─▶ approved | approved_with_exceptions   (sesi tindak lanjut lahir `open`;
                                   G3-A — aturan persetujuan & kontrol dua orangnya sama dengan "setujui")
@@ -43,6 +43,7 @@ OPNAME: Dict[str, Dict[str, tuple]] = {
     "reopen": {"from": ("submitted", "rejected"), "to": ("open",)},
     "approve": {"from": ("submitted",), "to": FINAL},
     "reject": {"from": ("submitted",), "to": ("rejected",)},
+    "cancel": {"from": ("open",), "to": ("rejected",)},      # PP-18 — salah dibuat; bertanda `dibatalkan`
     "roll_finalize": {"from": ("open", "submitted"), "to": FINAL},
 }
 REGISTRATION: Dict[str, Dict[str, tuple]] = {

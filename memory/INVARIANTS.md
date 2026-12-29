@@ -611,6 +611,11 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   tertahan yang belum diizinkan (`roll_ditolak_pesanan.periksa_berangkat`). Menahan, melepas, dan menghapus BS satu tulisan per roll tanpa kunci: saldonya dihitung ulang penyapu
   (`saldo_tertinggal.sapu`) bila servernya mati sebelum sempat.
   Penjaga: `scripts/guardrails/verify_pemegang_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP06_pemegang_roll.py`, `scripts/uji_mati/pemegang_roll.py` (MongoDB asli).
+- **INV-OPNAME-ROLL-01 — opname membetulkan roll yang dihitung, satu kali** (PP-18, 29 Des 2026). Stok hanya berubah lewat opname per roll (A03): yang keluar adalah roll yang dinyatakan tidak ada,
+  bukan yang dipilih sistem. Dua opname atas roll yang sama: yang kedua dihitung lagi (syarat panjang dan rak saat dipindai). Roll yang jumlahnya dipegang dokumen lain tidak diubah, salesnya
+  dikabari (`opname_aturan.sebab_ukuran_tertahan`, `kabari_sales`); roll yang pergi sesudah dihitung dilewati, tidak menahan opnamenya. Jurnal dan mutasi selisih bertanggal hari dihitung
+  selama bulannya belum ditutup (`opname_aturan.tanggal_hitung`, C17). Hitungan yang diganti tinggal di `riwayat`, tidak hilang.
+  Uji: `tests_mem/test_PP18_opname_roll.py`; dua proses dan server mati di MongoDB asli: `scripts/uji_mati/opname.py roll|balap roll|dua|pindai`. Alamat per barang: `alamat_ditutup.py`.
 - **INV-MUTU-ROLL-01 — mutu roll hanya ditulis lewat pintu mutu** (PP-17, 29 Des 2026). `services/grade_service.py`: `set_roll_grade` untuk perubahan mutu saja; `tulisan` (kolom dan
   riwayatnya) lalu `tuntaskan` (pindah kode grade, nilai BS turun, kabar ke sales pemakainya) untuk pekerjaan yang sekaligus mengganti status rollnya: hasil perbaikan, keputusan QC, lepas
   karantina retur, potongan retur. Orang yang mengoreksi mutu (`KOREKSI`) ditolak bila rollnya dipegang dokumen lain; hasil pemeriksaan tetap diterima dan salesnya dikabari. Mutu yang dihitung

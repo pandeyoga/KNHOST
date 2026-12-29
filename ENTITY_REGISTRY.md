@@ -4462,7 +4462,7 @@ Router:      routers/cycle_count.py
 Component:   CycleCount.jsx
 Status Lifecycle:  [FIX-10 — tabel transisi `services/cycle_count_state.py`, CAS + `status_history[]` SSOT]
   opname (item / mode roll): open → submitted → approved | approved_with_exceptions | rejected;
-                             submitted|rejected → open (buka kembali); mode roll: open → approved[_with_exceptions]
+                             submitted|rejected → open (buka kembali); mode roll: open → approved[_with_exceptions]; open → rejected (batal, PP-18)
   pendaftaran awal (mode=registration): draft → running → pending_approval → approved[_with_exceptions];
                              running → draft (kalah balapan mulai); pending_approval → running; draft|running|pending → rejected
   (status lama "in_progress" di dokumen ini tidak pernah ditulis kode)
@@ -4471,6 +4471,10 @@ Key Fields:
   id, session_number, warehouse_id, status, status_history[],
   items: [{id, product_id, expected_qty, actual_qty, variance, status}],
   submitted_by, approved_by, created_at
+
+PP-18 (29 Des 2026) — `items` hanya di sesi lama (opname per barang ditutup, A03); yang dilanjutkan per roll memindahkannya ke `items_lama`. `dibatalkan` bool: `rejected`
+  oleh penghitungnya sebelum dikirim. `roll_count.di_bengkel` int. Pindaian: `riwayat[]` (hitungan sebelumnya: bin_id, measured_qty, tag, by, at), `live_repair`,
+  `bin_id` "" = di luar rak, `adjustment.status` + `dilewati` (keluar sesudah dihitung), `adjustment.tanggal` = tanggal buku selisihnya (hari dihitung, C17).
 
 PP-05 (28 Des 2026) — opname per roll yang rollnya lebih dari 1.000: isinya di koleksi `cycle_count_lines`, satu dokumen per roll
   (`session_id`, `potret`, `jenis` = harap | pindai | dicari | ops, `kunci`, `urut`, `isi`); kepala sesinya menyimpan `roll_count.potret`, `n_harap`, `pt`.

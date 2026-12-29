@@ -140,9 +140,12 @@ async def test_opname_kurang_memindahkan_janjinya(klien, db, h, siap, dibuka):
     _, a, lepas = await dibuka(300)
     await lepas(isi=False)
     sid = (await _kirim(klien, h, "/cycle-count/sessions", {"warehouse_id": siap["wh"], "name": "Opname uji"}))["id"]
-    [b] = (await _kirim(klien, h, f"/cycle-count/sessions/{sid}/items", {"product_id": siap["pid"]}))["items_added"]
-    r = await klien.patch(f"/api/cycle-count/sessions/{sid}/items/{b['id']}", headers=h, json={"actual_qty": 250})
-    assert r.status_code == 200, r.text
+    await _kirim(klien, h, f"/cycle-count/sessions/{sid}/roll-scope", {"node_id": ""})      # PP-18 (A03) — dihitung per roll
+    kurang = 50.0
+    async for r in db.inventory_rolls.find({"product_id": siap["pid"], "warehouse_id": siap["wh"], "status": "available", "length_remaining": {"$gt": 0}}, {"_id": 0}):
+        ukur = max(float(r["length_remaining"]) - kurang, 0.0)
+        kurang -= float(r["length_remaining"]) - ukur
+        await _kirim(klien, h, f"/cycle-count/sessions/{sid}/roll-scans", {"code": r["roll_no"], "bin_id": "", "measured_qty": ukur})
     await _kirim(klien, h, f"/cycle-count/sessions/{sid}/submit")
     await _kirim(klien, h, f"/cycle-count/sessions/{sid}/approve", {"reason": "Selisih opname uji"})
     dapat, datang, kurang = await _lihat(klien, h, a)

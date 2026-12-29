@@ -16,6 +16,7 @@
  * `config/waitingBoards.js` + `openDocument`). Keputusan hanya di layar utama (satu dialog). Bawaan
  * `mode="act"` = perilaku lama (papan bisa ditindak).
  */
+import { kabarSetuju, setujuiOpname } from "../features/inventory/temuanOpname";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Kotak } from "./Kotak";
@@ -149,8 +150,16 @@ export default function WaitingQueueBoard({
       // yang berarti (mis. alasan bawaan persetujuan stock opname) sehingga
       // penyesuaian stok tercatat tanpa alasan apa pun.
       if (a.note_field && note) body[a.note_field] = note;
-      await axios.post(`${API}${a.path}`, body);
-      notifySuccess(`${a.label}: ${row.number}`, "Papan diperbarui.");
+      const opname = /^\/cycle-count\/sessions\/([^/]+)\/approve$/.exec(a.path);
+      if (opname) {   // PP-18 (PG-325) — barang lebih tanpa harga pokok ditanyakan di sini juga, sama dengan Pusat Persetujuan
+        const hasil = await setujuiOpname(opname[1], body.reason || "");
+        if (!hasil) return;
+        const kabar = kabarSetuju(hasil);
+        notifySuccess(kabar.judul, kabar.teks);
+      } else {
+        await axios.post(`${API}${a.path}`, body);
+        notifySuccess(`${a.label}: ${row.number}`, "Papan diperbarui.");
+      }
       if (fullRows) fetchAllRows();          // pop-up "Lihat semua" ikut segar
       if (onActed) await onActed();
       else if (onRetry) await onRetry();

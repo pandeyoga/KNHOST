@@ -9,6 +9,7 @@ import pytest
 
 from core_utils import now_iso
 from pembantu import pt_uji
+from pembantu_opname_lama import persetujuan_lama, sesi_barang  # noqa: F401 — fixture
 from services import config_resolver as resolver
 
 pytestmark = pytest.mark.anyio
@@ -58,20 +59,10 @@ async def _sesi_baru(klien, h) -> str:
     return r.json()["id"]
 
 
-async def test_opname_per_barang_tiga_pt(klien, db, opname):
-    """Satu perintah tambah barang → satu baris per PT pemilik; disetujui sekali → jurnal di tiga PT, masing-masing seimbang."""
-    sid = await _sesi_baru(klien, opname["petugas"])
-    r = await klien.post(f"/api/cycle-count/sessions/{sid}/items", headers=opname["petugas"], json={"product_id": "prod_brg"})
-    assert r.status_code == 200, r.text[:300]
-    baris = r.json()["items_added"]
-    assert {b["owner_entity_id"] for b in baris} == set(PTS)
+async def test_opname_per_barang_tiga_pt(klien, db, opname, persetujuan_lama):  # noqa: F811
+    """Opname per barang yang disetujui sebelum cara itu ditutup (PP-18, A03): jurnal di tiga PT, masing-masing seimbang."""
     fisik = {KSC: 48, KANDA: 53, CST: 45}
-    for b in baris:
-        r = await klien.patch(f"/api/cycle-count/sessions/{sid}/items/{b['id']}", headers=opname["petugas"],
-                              json={"actual_qty": fisik[b["owner_entity_id"]]})
-        assert r.status_code == 200, r.text[:300]
-    r = await klien.post(f"/api/cycle-count/sessions/{sid}/submit", headers=opname["petugas"], json={})
-    assert r.status_code == 200, r.text[:300]
+    sid = await sesi_barang(klien, opname["petugas"], WH, "prod_brg", fisik, nama="Opname semua PT")
     r = await klien.post(f"/api/cycle-count/sessions/{sid}/approve", headers=opname["kepala"], json={"reason": "Selisih opname bulanan"})
     assert r.status_code == 200, r.text[:400]
     per = {x["entity_id"]: x for x in r.json()["per_pt"]}

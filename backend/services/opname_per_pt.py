@@ -33,14 +33,14 @@ logger = logging.getLogger(__name__)
 COLL = "cycle_count_sessions"
 #: Tanda baris yang penerapannya sudah dimulai tetapi belum tuntas (`items[].adjustment.status`, `scans[].adjustment.status`).
 PROSES = "proses"
-SELESAI = ("applied", "exception")
+SELESAI = ("applied", "exception", "dilewati")
 #: Alasan menutup kode yang sempat diukur: satu kalimat, bukan sekadar "biar cepat" (kata, huruf).
 ALASAN_KALIMAT = (3, 20)
 #: Sesi yang hasilnya sudah diterapkan ke stok.
 DIPUTUS = ("approved", "approved_with_exceptions")
 #: Situasi pindai (`stock_count_roll_service.classify_scan`) yang mengubah alamat atau panjang roll saat disetujui.
 SALAH_TEMPAT = frozenset({"wrong_address", "foreign"})
-PERLU_DITERAPKAN = SALAH_TEMPAT | {"qty_diff"}
+PERLU_DITERAPKAN = SALAH_TEMPAT | {"qty_diff", "tercatat_keluar"}
 
 EPS = 0.001
 
@@ -291,6 +291,26 @@ def diminta_ulang(session: Dict[str, Any], scan: Dict[str, Any]) -> str:
     return dibuka if scan.get("roll_id") and status_sesuai(scan) in ("", "exception") and dihitung < dibuka else ""
 
 
+def hitungan_kedua(session: Dict[str, Any], lama: Dict[str, Any], baru: Dict[str, Any]) -> bool:
+    """PP-18 (PG-930, 931) — roll yang sudah dihitung dipindai lagi dan hasilnya berbeda, selama opnamenya belum dikirim: hitungan baru yang dipakai, yang
+    lama tinggal di `riwayat`. Pindaian ulang yang isinya sama, atau tanpa ukuran di rak yang sama, tetap pindaian ganda."""
+    if not lama.get("roll_id") or status_sesuai(lama) or f"scan_{lama['roll_id']}" in ((session.get("roll_count") or {}).get("ops") or {}):
+        return False
+    ukur = baru.get("measured_qty")
+    beda_ukur = ukur is not None and (lama.get("measured_qty") is None and abs(_angka(ukur) - _angka(lama.get("live_qty"))) > EPS
+                                      or lama.get("measured_qty") is not None and abs(_angka(ukur) - _angka(lama["measured_qty"])) > EPS)
+    if ukur is None and lama.get("measured_qty") is not None:      # tidak menghilangkan ukuran yang sudah dicatat
+        return False
+    return beda_ukur or baru["bin_id"] != lama.get("bin_id") or baru.get("tag", "ok") != (lama.get("tag") or "ok")
+
+
+def kalimat_diganti(lama: Dict[str, Any], baru: Dict[str, Any]) -> str:
+    from services.pdf_resolvers import fmt_num
+    ukuran = lambda x: f"{fmt_num(_angka(x['measured_qty']))} {baru.get('unit') or ''}".strip() if x.get("measured_qty") is not None else "tidak diukur"  # noqa: E731
+    beda = [f"{ukuran(lama)} menjadi {ukuran(baru)}"] if lama.get("measured_qty") != baru.get("measured_qty") else ["raknya diganti" if lama.get("bin_id") != baru.get("bin_id") else "keadaan labelnya diganti"]
+    return f"{baru.get('roll_no') or baru.get('code')} sudah pernah dihitung{' oleh ' + lama['by'] if lama.get('by') else ''}. Yang dipakai hitungan terakhir: {beda[0]}."
+
+
 def pastikan_diukur(lama: Dict[str, Any], baru: Dict[str, Any]) -> None:
     """409 bila hitungan lama mencatat panjang yang berbeda dan pindaian penggantinya tanpa ukuran: selisihnya tidak boleh
     hilang diam-diam."""
@@ -401,6 +421,8 @@ def _hasil_pindai(ln: Dict[str, Any], putus: bool) -> Dict[str, Any]:
             return {**row, "keadaan": "kode"}
         qty = _angka(t.get("qty") or ukur)
         return {**row, "keadaan": "temuan", "hitung": qty, "beda": qty}
+    if adj.get("status") == "dilewati":      # PP-18 (PG-916) — keluar sesudah dihitung
+        return {**row, "keadaan": "keluar"}
     if putus and PERLU_DITERAPKAN & kinds and not terap:
         return {**row, "keadaan": "tertahan"}
     if terap:
@@ -429,8 +451,8 @@ def baris_hasil(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None) -
     sebelumnya yang akan diterapkan. `rec` = hasil `stock_count_roll_service.reconcile`.
 
     `keadaan`: `cocok`, `salah_tempat`, `selisih`, `hilang` (sudah dicari ulang, keluar dari stok), `temuan` (roll baru dari kode
-    tak dikenal); dan yang TIDAK mengubah stok: `belum_ketemu`, `kode` (belum diisi produk dan PT-nya), `bukan_roll`, `tertahan`
-    (ditolak aturan saat diterapkan)."""
+    tak dikenal); dan yang TIDAK mengubah stok: `belum_ketemu`, `kode` (belum diisi produk dan PT-nya), `bukan_roll`, `keluar`
+    (pergi sesudah dihitung, PP-18), `tertahan` (ditolak aturan saat diterapkan)."""
     putus = session.get("status") in DIPUTUS
     rows = [_hasil_barang(session, it, putus) for it in session.get("items") or [] if it.get("status") == "counted"]
     rows += [_hasil_pindai(ln, putus) for ln in (rec or {}).get("lines") or []]
@@ -444,7 +466,7 @@ def keterangan(b: Dict[str, Any], putus: bool) -> str:
             "salah_tempat": "Dipindah ke rak tempat ditemukan" if putus else "Ditemukan di rak lain",
             "hilang": "Hilang, keluar dari stok" if putus else "Hilang, sudah dicari ulang",
             "temuan": f"Roll temuan, menjadi {b['roll_baru']}" if b.get("roll_baru") else "Roll temuan",
-            "belum_ketemu": "Belum ketemu", "kode": "Kode belum dikenali", "bukan_roll": f"Bukan roll. {pesan}".strip(),
+            "keluar": pesan or "Keluar sesudah dihitung", "belum_ketemu": "Belum ketemu", "kode": "Kode belum dikenali", "bukan_roll": f"Bukan roll. {pesan}".strip(),
             "tertahan": f"Belum diterapkan. {pesan}".strip()}[b["keadaan"]]
     return f"{teks}. Label perlu dicetak ulang" if b.get("label") else teks
 
@@ -476,7 +498,7 @@ def tindak_lanjut(session: Dict[str, Any], rec: Dict[str, Any], lanjutan: str = 
     belum diisi), `tertahan`, `label` (perlu cetak ulang), `bukan_roll` (kode yang ditutup, rinciannya di `ditutup`). `lanjutan` =
     nama opname hitung ulang yang meneruskannya."""
     baris = baris_hasil(session, rec) if baris is None else baris
-    n = {k: sum(1 for b in baris if b["keadaan"] == k) for k in ("belum_ketemu", "kode", "tertahan")}
+    n = {k: sum(1 for b in baris if b["keadaan"] == k) for k in ("belum_ketemu", "kode", "tertahan", "keluar")}
     n["label"] = sum(1 for b in baris if b.get("label"))
     tutup = ditutup(session)
     n["bukan_roll"], ukur = len(tutup), sum(1 for x in tutup if x["diukur"])
@@ -490,6 +512,8 @@ def tindak_lanjut(session: Dict[str, Any], rec: Dict[str, Any], lanjutan: str = 
                            + (f", dilanjutkan di opname {lanjutan}." if lanjutan else "." if putus else ", dilanjutkan di opname hitung ulang."))
         if n["tertahan"]:
             kalimat.append(f"{n['tertahan']} roll belum bisa disesuaikan. Sebabnya tertulis di rollnya.")
+        if n["keluar"]:
+            kalimat.append(f"{n['keluar']} roll keluar dari gudang sesudah dihitung, jadi dilewati.")
         if tutup:
             kalimat.append(f"{len(tutup)} kode ditutup sebagai bukan roll dan tidak masuk stok" + (f", {ukur} di antaranya sempat diukur." if ukur else "."))
         if n["label"]:

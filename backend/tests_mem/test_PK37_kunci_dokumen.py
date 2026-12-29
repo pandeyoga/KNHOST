@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pytest
 
+from pembantu_opname_lama import persetujuan_lama  # noqa: F401 — fixture
 from pembantu import tutup_periode
 from services.book_date import periode_buku, tanggal_buku
 
@@ -408,6 +409,7 @@ async def _jalankan(klien, kepala, db, k: Kasus):
     return r, sebelum_doc, sebelum
 
 
+@pytest.mark.usefixtures("persetujuan_lama")
 @pytest.mark.parametrize("baris", sorted(BARIS))
 async def test_PK37_U9_titik_panggil_ditolak_di_muka(baris, klien, kepala_admin, db, tutup):
     kasus = await BARIS[baris](db)
@@ -464,6 +466,7 @@ async def test_PK37_U10_sakelar_per_pt(klien, kepala_admin, db, tutup):
 
 
 # ── U11 — jendela Buka Periode aktif → penyesuaian stok diterima, jurnal bertanda ───────────────────────────────────
+@pytest.mark.usefixtures("persetujuan_lama")      # PP-18 (A03): yang diuji penerusan opname lama per barang
 async def test_PK37_U11_jendela_buka_periode_meloloskan(klien, kepala_admin, db, tutup):
     import datetime
     from services import closing_service as cs

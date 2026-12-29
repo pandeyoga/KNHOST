@@ -13,18 +13,23 @@ import { kalimatTemuan, kodeTakDikenal } from "./temuanOpname";
 const TONE = {
   matched: "text-kn-success-text", missing: "text-kn-danger-text", wrong_address: "text-kn-warning-text", qty_diff: "text-kn-warning-text",
   tag_damaged: "text-kn-warning-text", unreadable: "text-kn-text-2", foreign: "text-kn-danger-text", unknown: "text-kn-danger-text",
-  moved_after_cutoff: "text-kn-action", delta_in: "text-kn-action",
+  moved_after_cutoff: "text-kn-action", delta_in: "text-kn-action", tercatat_keluar: "text-kn-danger-text",
 };
 
 /** Nama keadaan dalam bahasa gudang; yang belum ada di sini memakai label server. */
 const NAMA = { matched: "Cocok", missing: "Belum ketemu", wrong_address: "Salah rak", qty_diff: "Panjangnya beda", tag_damaged: "Label rusak", unreadable: "Label tidak terbaca",
-  foreign: "Dari rak lain", unknown: "Kode tidak dikenal", moved_after_cutoff: "Bergerak sesudah hitung dimulai", delta_in: "Baru masuk sesudah hitung dimulai" };
+  foreign: "Dari rak lain", unknown: "Kode tidak dikenal", moved_after_cutoff: "Bergerak sesudah hitung dimulai", delta_in: "Baru masuk sesudah hitung dimulai",
+  tercatat_keluar: "Tercatat sudah keluar" };
 
 /** Kolom unduhan opname besar: baris mentah dari server (`asal` = lines | missing | moved_after_cutoff). */
 const UNDUH = [{ key: "roll_no", header: "Roll", get: (r) => r.roll_no || r.code }, { key: "kinds", header: "Keadaan", get: (r) => (r.kinds || [r.asal]).map((k) => NAMA[k] || k).join(", ") },
   { key: "sistem", header: "Di sistem", type: "num", get: (r) => r.live_qty ?? r.qty }, { key: "measured_qty", header: "Diukur", type: "num" }, { key: "unit", header: "Satuan" }];
 
-export default function RollReconcileTable({ sid = "", rec: hasil, open, onRecount, binName, owners = [] }) {
+/** PP-18 (PG-930) — hitungan sebelum yang terakhir, supaya penyetuju melihat bedanya. */
+export const kalimatRiwayat = (s, namaRak) => (s.riwayat?.length ? `Dihitung ${s.riwayat.length + 1} kali. Sebelumnya ${s.riwayat.map((x) => [x.measured_qty != null ? formatQty(x.measured_qty) : "tidak diukur",
+  x.bin_id !== s.bin_id && namaRak?.(x.bin_id) && `di rak ${namaRak(x.bin_id)}`, x.by && `oleh ${x.by}`].filter(Boolean).join(" ")).join(", lalu ")}.` : "");
+
+export default function RollReconcileTable({ sid = "", rec: hasil, open, onRecount, onBuang, binName, owners = [] }) {
   const [jenis, setJenis] = useState("");
   // PP-05 (PG-913) — opname besar: angkanya sudah dihitung server atas semua roll, barisnya diminta per halaman.
   const besar = Boolean(sid && hasil.baris?.has_more);
@@ -49,7 +54,8 @@ export default function RollReconcileTable({ sid = "", rec: hasil, open, onRecou
   const semua = [
     ...(rec.lines || []).map((s) => ({ key: `l-${s.id}`, tid: `roll-line-${s.roll_id || s.code}`, roll: s.roll_no || s.code, kinds: s.kinds || [],
       sistem: s.roll_id ? ukuran(s.live_qty, s.unit) : "", fisik: s.measured_qty != null ? formatQty(s.measured_qty) : "",
-      ket: <span data-testid={`roll-line-adj-${s.roll_id || s.code}`}>{sesudah(s)}</span> })),
+      ket: <span data-testid={`roll-line-adj-${s.roll_id || s.code}`}>{[sesudah(s), kalimatRiwayat(s, binName)].filter(Boolean).join(" ")}
+        {open && onBuang && !["applied", "proses"].includes(s.adjustment?.status) && <Button kecil jenis="teks" testId={`roll-line-buang-${s.roll_id || s.code}`} onClick={() => onBuang(s)}>Buang pindaian</Button>}</span> })),
     ...(rec.missing || []).map((e) => ({ key: `m-${e.roll_id}`, tid: `roll-missing-${e.roll_id}`, roll: e.roll_no, kinds: ["missing"], sistem: ukuran(e.qty, e.unit), fisik: "",
       ket: <span data-testid={`roll-missing-state-${e.roll_id}`}>{e.adjustment ? `dikeluarkan dari stok (${ukuran(e.adjustment.written_off, e.unit)})`
         : e.recount ? `sudah dicari ulang oleh ${e.recount.by}, keluar dari stok saat diselesaikan`

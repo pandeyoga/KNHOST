@@ -698,6 +698,19 @@ async def kabari_turun_mutu(roll_id: str, riwayat: Dict[str, Any]) -> None:
         await _kabari_penyisih(roll, (no, f"turun mutu dari {lama} menjadi {baru}", ""), masa, " Sisihkan roll lain bila mutunya tidak sesuai.")
 
 
+async def kabari_beda_ukuran(roll: Dict[str, Any], ukuran: Optional[float], opname: Dict[str, Any]) -> None:
+    """PP-18 (PG-312, 915) — roll pesanan atau sisihan ini beda ukuran, atau tidak ketemu (`ukuran` None), saat opname. Stoknya tidak diubah; salesnya yang
+    memilih jalannya sebelum barangnya dimuat."""
+    from services.pdf_resolvers import fmt_num
+    no, u, refs = roll.get("roll_no") or roll["id"], roll.get("unit") or "", [roll.get("reserved_ref") or {}, *((x.get("ref") or {}) for x in roll.get("length_reservations") or [])]
+    hasil = "tidak ketemu saat opname" if ukuran is None else f"diukur {fmt_num(ukuran)} {u} saat opname, catatannya {fmt_num(float(roll.get('length_remaining') or 0))} {u}"
+    for oid in dict.fromkeys(r["id"] for r in refs if r.get("id") and r.get("type") in ("sales_order", None)):
+        if order := await db.sales_orders.find_one({"id": oid}, {"_id": 0}):
+            await _kabari_sales(order, f"opname_roll:{oid}:{roll['id']}:{opname['id']}", f"Roll pesanan {order.get('number', '')} {'tidak ketemu' if ukuran is None else 'beda ukuran'}", (
+                f"Roll {no} ({await _barang(roll)}) {hasil}. Ganti rollnya atau ubah jumlah pesanannya sebelum barangnya dimuat. Sesudah rollnya lepas dari pesanan "
+                "ini, gudang membetulkan stoknya."))
+
+
 async def kabari_sisihan_habis(roll: Dict[str, Any], sebab: str) -> None:
     """PP-06 — roll sisihan keluar dari stok atas keputusan orang (mis. penghapusan BS): sales pemilik sisihannya tahu."""
     await _kabari_penyisih(roll, (roll.get("roll_no") or roll["id"], sebab, ""), "habis", " Sisihkan roll lain bila barangnya masih dibutuhkan.")

@@ -413,11 +413,16 @@ def bisa_ditahan(roll: Dict[str, Any]) -> bool:
 
 
 async def tandai_aksi(rolls: Iterable[Dict[str, Any]]) -> None:
-    """Untuk layar: `aksi_tahan` = {aksi: "hold"|"release"|"", minimal: huruf alasannya}. Layar tidak menilai sendiri status rollnya."""
+    """Untuk layar: `aksi_tahan` = {aksi: "hold"|"release"|"", minimal: huruf alasannya}. Layar tidak menilai sendiri status rollnya. `opname` = nama opname
+    yang sedang menghitungnya (PP-18, PG-1328)."""
     from input_rules import MIN_REASON_LETTERS
     from services.inspection_service import min_reason_len
-    lepas = await min_reason_len()
+    from services.opname_aturan import sedang_dihitung
+    lepas, rolls = await min_reason_len(), list(rolls)
+    dihitung = await sedang_dihitung(r.get("id") or "" for r in rolls)
     for r in rolls:
+        if r.get("id") in dihitung:
+            r["opname"] = dihitung[r["id"]]
         tertahan = r.get("status") == HOLD_STATUS or _hold_md(r).get("held") or cara_lama(r)
         aksi = "release" if tertahan else "hold" if bisa_ditahan(r) else ""
         r["aksi_tahan"] = {"aksi": aksi, "minimal": lepas if aksi == "release" else MIN_REASON_LETTERS}

@@ -15,7 +15,7 @@ import services.roll_service as roll_service
 from services import roll_cost_history as _roll_cost_history
 from services.fulfillment_service import status_board as _status_board
 from services.stock_analytics_service import compute_stock_analytics
-from services.location_service import putaway_queue, putaway_roll
+from services.location_service import flatten_bins, putaway_queue, putaway_roll
 from services.movement_label_service import attach_source_labels, attach_counterparty_labels
 import domain_registry as _dr        # Fase A · R7 — SSOT enum/snapshot domain
 from request_context import active_entity_or
@@ -562,7 +562,13 @@ async def list_rolls(
 
     def _enrich(rows: List[Dict[str, Any]], text: str = "") -> List[Dict[str, Any]]:
         lewat_lama = _pids_kode_lama(products, text)   # KODE — roll ditemukan lewat kode lama produknya
+        rak: Dict[str, Dict[str, str]] = {}
         for r in rows:
+            if r.get("bin_id") and not r.get("bin_code"):      # PP-18 (PG-348) — data lama hanya menyimpan raknya, tanpa kodenya
+                g = r.get("warehouse_id") or ""
+                if g not in rak:
+                    rak[g] = {b["bin_id"]: b.get("code") or "" for b in flatten_bins(warehouses.get(g) or {})}
+                r["bin_code"] = rak[g].get(r["bin_id"], "")
             wh = warehouses.get(r.get("warehouse_id"), {})
             p = products.get(r.get("product_id"), {})
             ent = entities.get(r.get("owner_entity_id"), {})

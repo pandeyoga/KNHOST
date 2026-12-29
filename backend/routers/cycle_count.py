@@ -10,12 +10,12 @@ from entity_scope import entity_ctx, guard_doc
 from idempotency import dibuat_pada
 from services import hak_roll
 from services import warehouse_scope_service as whscope
-from services.roll_service import resolve_stock_owner
 from services import stock_count_service as scs
 from services import registration_freeze as rfz
 from services import isi_opname as isi_op   # PP-05 — isi opname per roll: di dokumen sesi, atau satu dokumen per roll bila besar
 from services.lingkup_gudang import lingkup_diminta
 from services import opname_per_pt as opt   # G3-A — satu sesi per gudang, dipecah per PT di belakang (persetujuan ikut)
+from services import opname_aturan as aturan   # PP-18
 from services import cycle_count_state as ccs   # FIX-10 — tabel transisi sesi opname (CAS + riwayat status)
 from input_rules import KNIn, ReasonStr, OptReasonStr, require_reason
 
@@ -38,37 +38,9 @@ async def _load_session(session_id: str, request: Request, *, isi: bool = True) 
     return await isi_op.muat(session) if isi else session
 
 
-async def _resolve_count_bin(warehouse_id: str, ref: str) -> Dict[str, str]:
-    """FIX-3a (B3b INP-02) — bin opname = rujukan struktur gudang sesi (id atau kode rak), disimpan sebagai id.
-    Dulu teks bebas: kode rak yang benar (`W01-L2-03`) menghasilkan expected 0 → selisih lebih → roll + jurnal di
-    alamat yang tidak ada."""
-    key = (ref or "").strip()
-    if not key:
-        return {"id": "", "code": ""}
-    from services import placement_rules as _pr
-    wh = await db.warehouses.find_one({"id": warehouse_id}, {"_id": 0}) or {}
-    node = _pr.resolve_bin(wh, key)
-    if not node:
-        raise HTTPException(status_code=400, detail=(
-            f"Bin '{key}' tidak ada di struktur gudang {wh.get('name') or ''} — pilih bin dari daftar lokasi gudang."))
-    return {"id": node["bin"]["id"], "code": node["bin"].get("code", "")}
-
-
 class CycleCountSessionCreate(KNIn):
     warehouse_id: str
     name: str = ""
-    notes: str = ""
-
-
-class CycleCountItemCreate(KNIn):
-    product_id: str
-    bin_id: str = ""
-    notes: str = ""
-    owner_entity_id: str = ""  # opsional: entitas pemilik stok (auto-resolve bila kosong)
-
-
-class CycleCountItemUpdate(KNIn):
-    actual_qty: Any = None   # WM-07 — divalidasi scs.valid_qty (≥0, finite) → 400 terbaca, bukan 422/500 NaN
     notes: str = ""
 
 
@@ -182,101 +154,6 @@ async def get_session(session_id: str, request: Request) -> Dict[str, Any]:
     return {**session, **await opt.rincian_hasil(session, rec)}
 
 
-@router.post("/cycle-count/sessions/{session_id}/items")
-async def add_item(session_id: str, payload: CycleCountItemCreate, request: Request) -> Dict[str, Any]:
-    await require_permission(request, "inventory", "cycle_count")
-    session = await _load_session(session_id, request)
-    if session["status"] != "open":
-        raise HTTPException(status_code=400, detail="Session tidak ditemukan atau tidak open")
-    product = safe_doc(await db.products.find_one({"id": payload.product_id}, {"_id": 0}))
-    if not product:
-        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
-    # Owner-aware (KN_15 §9): expected dari segmen (product × warehouse × owner).
-    ctx = await entity_ctx(request)
-    prefer = payload.owner_entity_id or ("" if getattr(ctx, "view_all", False) else (ctx.active_entity_id or ""))
-    allowed = list(ctx.allowed_entity_ids or [])
-    _bin = await _resolve_count_bin(session["warehouse_id"], payload.bin_id)
-    bin_id = _bin["id"]
-    # G3-A — barang yang sama milik beberapa PT di tempat itu: satu perintah menambah satu baris per PT pemilik.
-    owners = [] if prefer else [o for o in await scs.owners_in_scope(payload.product_id, session["warehouse_id"], bin_id)
-                                if o in allowed]
-    if not owners:
-        owners = [await resolve_stock_owner(payload.product_id, session["warehouse_id"], prefer, allowed_owners=allowed)]
-    # FIX-3a (B2a OPN-05) — opname biasa di area beku pendaftaran awal ditolak (level gudang: sesi apa pun di gudang itu).
-    await rfz.assert_count_scope(session["warehouse_id"], [bin_id] if bin_id else None, "menambah item opname")
-    # WM-07 — satu count key (produk×pemilik×bin); level gudang & level bin untuk produk sama tidak boleh tumpang tindih
-    for it in session.get("items", []):
-        if it.get("product_id") == payload.product_id and it.get("owner_entity_id") in owners \
-                and (not it.get("bin_id")) != (not bin_id):
-            raise HTTPException(status_code=409, detail=(
-                "Produk ini sudah dihitung pada level " + ("gudang" if not it.get("bin_id") else "bin")
-                + " — jangan campur hitung level gudang dan per-bin (selisih terhitung dobel)."))
-    added: List[Dict[str, Any]] = []
-    for owner in owners:
-        item = {
-            "id": new_id("cci"),
-            "product_id": payload.product_id,
-            "sku": product["sku"],
-            "product_name": product["name"],
-            "bin_id": bin_id,
-            "bin_code": _bin["code"],
-            "owner_entity_id": owner,
-            "expected_qty": await scs.scope_qty(payload.product_id, session["warehouse_id"], owner, bin_id),
-            "expected_scope": "bin" if bin_id else "warehouse",
-            "expected_snapshot_at": now_iso(),
-            "actual_qty": None,
-            "status": "pending",
-            "notes": payload.notes,
-            "created_at": now_iso(),
-        }
-        res = await db.cycle_count_sessions.update_one(   # CAS: count key belum ada (balapan dua add)
-            {"id": session_id, "status": "open", "items": {"$not": {"$elemMatch": {
-                "product_id": payload.product_id, "owner_entity_id": owner, "bin_id": bin_id}}}},
-            {"$push": {"items": item}, "$set": {"updated_at": now_iso()}}
-        )
-        if res.modified_count == 1:   # PT yang barisnya sudah ada dilewati; semuanya sudah ada → 409
-            added.append(item)
-    if not added:
-        raise HTTPException(status_code=409, detail="Item dengan produk/pemilik/bin yang sama sudah ada di sesi ini")
-    return {**added[0], "items_added": added}
-
-
-@router.patch("/cycle-count/sessions/{session_id}/items/{item_id}")
-async def update_item(
-    session_id: str, item_id: str, payload: CycleCountItemUpdate, request: Request
-) -> Dict[str, Any]:
-    actor = await require_permission(request, "inventory", "cycle_count")
-    session = await _load_session(session_id, request)
-    if session["status"] != "open":
-        raise HTTPException(status_code=400, detail="Session tidak ditemukan atau tidak open")
-    ctx = await entity_ctx(request)
-    item = next((i for i in opt.untuk_pembaca(session, ctx).get("items") or [] if i["id"] == item_id), None)
-    if not item:   # tidak ada, atau barang PT di luar akses akun ini
-        raise HTTPException(status_code=404, detail="Barang ini tidak ada di sesi opname Anda.")
-    if opt.status_sesuai(item):
-        raise HTTPException(status_code=409, detail=(
-            "Stok barang ini sudah disesuaikan oleh opname ini, jadi hitungannya tidak diubah lagi. Bila masih berbeda, "
-            "hitung di sesi opname baru."))
-    if item.get("recount_no"):   # G7-T2 — hitungan sebelum diminta ulang tidak mengisinya
-        opt.tolak_hitungan_lama(item.get("sku") or "Barang ini", dibuat_pada(request), item["expected_snapshot_at"])
-    res = await db.cycle_count_sessions.update_one(
-        {"id": session_id, "status": "open",
-         "items": {"$elemMatch": {"id": item_id, "adjustment.status": {"$exists": False}, "recount_no": item.get("recount_no")}}},
-        {"$set": {
-            "items.$.actual_qty": scs.valid_qty(payload.actual_qty),
-            "items.$.notes": payload.notes,
-            "items.$.status": "counted",
-            "items.$.counted_at": now_iso(),
-            "items.$.counted_by": actor["name"],
-            "updated_at": now_iso(),
-        }}
-    )
-    if res.matched_count != 1:
-        raise HTTPException(status_code=409, detail="Sesi baru saja berubah — muat ulang")
-    session = safe_doc(await db.cycle_count_sessions.find_one({"id": session_id}, {"_id": 0}))
-    return opt.untuk_pembaca(session, ctx)
-
-
 @router.post("/cycle-count/sessions/{session_id}/submit")
 async def submit_session(session_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "inventory", "cycle_count")
@@ -286,26 +163,11 @@ async def submit_session(session_id: str, request: Request) -> Dict[str, Any]:
     await opt.wajib_semua_pt(session, await entity_ctx(request), aksi="mengirim hasil opname ini")
     opt.tahan_bila_diputus(session)
     rolls = session.get("roll_count")
-    if rolls and not rolls.get("scans"):   # G3-A — opname per roll memakai pintu kirim yang sama
-        raise HTTPException(status_code=400, detail="Belum ada roll yang dipindai — pindai dulu sebelum dikirim.")
-    uncounted = [item for item in session.get("items", []) if item.get("status") != "counted"]
-    if uncounted:
-        raise HTTPException(status_code=400, detail=f"{len(uncounted)} item belum dihitung")
-    discrepancies = []
-    for item in session.get("items", []):
-        diff = float(item.get("actual_qty", 0) or 0) - float(item.get("expected_qty", 0) or 0)
-        if abs(diff) > 0.001:
-            discrepancies.append({
-                "item_id": item["id"],
-                "product_id": item["product_id"],
-                "sku": item.get("sku", ""),
-                "product_name": item.get("product_name", ""),
-                "owner_entity_id": item.get("owner_entity_id", DEFAULT_ENTITY_ID),
-                "bin_id": item.get("bin_id") or "",
-                "expected_qty": item.get("expected_qty", 0),
-                "actual_qty": item.get("actual_qty", 0),
-                "difference": round(diff, 4),
-            })
+    if not rolls and not (session.get("items") and _per_barang_masih_boleh(session)):   # PP-18 (A03) — opname lama per barang
+        raise HTTPException(status_code=409, detail=aturan.PER_BARANG_DITUTUP if session.get("items") else "Pilih dulu bagian gudang yang dihitung, lalu pindai rollnya.")
+    if rolls and not rolls.get("scans") and not rolls.get("missing_recounts"):   # PG-971 — rak yang isinya habis semua tidak punya satu pun pindaian
+        raise HTTPException(status_code=400, detail="Belum ada roll yang dihitung. Pindai rollnya, atau tandai yang tidak ada sudah dicari, lalu kirim.")
+    discrepancies = aturan.selisih_barang(session)
     # FIX-3a — CAS status asal (dulu R→W `{id}` saja). FIX-10 — lewat tabel `cycle_count_state` + riwayat status.
     updated = await ccs.transition(session_id, "submit", "submitted", actor_name=actor["name"], unset=["hitung_ulang"],
                                    extra_filter={"saga_lock": {"$exists": False}}, set_fields={
@@ -336,7 +198,7 @@ async def reopen_session(session_id: str, request: Request) -> Dict[str, Any]:
     # `updated_at`: isi yang ditulis dihitung dari bacaan di atas — persetujuan yang berjalan di antaranya tidak tertimpa
     updated = await ccs.transition(session_id, "reopen", "open", actor_name=actor["name"], frm=[session["status"]],
                                    set_fields={"items": items, "discrepancies": [], "reopened_by": actor["name"],
-                                               "reopened_at": now_iso()}, unset=["terhenti", "hitung_ulang"],
+                                               "reopened_at": now_iso()}, unset=["terhenti", "hitung_ulang", "dibatalkan"],
                                    extra_filter={"saga_lock": {"$exists": False}, "updated_at": session.get("updated_at")},
                                    note=f"hitung ulang: {len(recount)} item" if recount else "")
     if not updated:
@@ -359,6 +221,8 @@ async def approve_session(session_id: str, payload: CycleCountApprove, request: 
     # KP-T4/KF-T6 — Aturan Persetujuan & pengaju ≠ penyetuju (`kontrol.stok_opname.*`), G3-A: menurut tiap PT pemilik.
     await opt.wajib_semua_pt(session, await entity_ctx(request))
     await opt.periksa_wewenang(session, actor, opt.pt_sesi(session))
+    if not _per_barang_masih_boleh(session):   # PP-18 (A03)
+        raise HTTPException(status_code=409, detail={"code": "OPNAME_PER_BARANG_DITUTUP", "message": aturan.PER_BARANG_DITUTUP})
     # PK-37 (K-03) — PERIKSA periode buku hari ini untuk tiap PT pemilik baris berselisih, sebelum sesi diklaim.
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(opt.pt_berselisih(session), None, jenis="penyesuaian stok",
@@ -376,6 +240,11 @@ async def approve_session(session_id: str, payload: CycleCountApprove, request: 
         precondition={"status": "submitted", "updated_at": session.get("updated_at")},
         niat={"reason": payload.reason or "", "zero_cost_reason": payload.zero_cost_reason.strip(), "pelaku": _pelaku(actor)})
     return await _jalankan_setujui(safe_doc(kunci))
+
+
+def _per_barang_masih_boleh(session: Dict[str, Any]) -> bool:
+    """A03 — opname per barang yang sudah mulai diterapkan sebelum cara ini ditutup tetap dituntaskan; yang belum, dihitung per roll."""
+    return opt.sudah_mulai(session) or bool(session.get("saga_lock"))
 
 
 def _pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -456,8 +325,12 @@ async def _jalankan_setujui(session: Dict[str, Any]) -> Dict[str, Any]:
 
 @router.post("/cycle-count/sessions/{session_id}/reject")
 async def reject_session(session_id: str, payload: CycleCountReject, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "inventory", "approve_count")
+    """Hasil yang sudah dikirim ditolak pemutusnya; yang masih dihitung dibatalkan penghitungnya (`_batalkan`)."""
+    kepala = await db.cycle_count_sessions.find_one({"id": session_id}, {"_id": 0, "status": 1}) or {}
+    actor = await require_permission(request, "inventory", "cycle_count" if kepala.get("status") == "open" else "approve_count")
     session = await _load_session(session_id, request)
+    if session["status"] == "open" == kepala.get("status"):
+        return await _batalkan(session, payload.reason, actor, request)
     if session["status"] != "submitted":
         raise HTTPException(status_code=400, detail="Session belum disubmit")
     await opt.wajib_semua_pt(session, await entity_ctx(request))
@@ -478,6 +351,22 @@ async def reject_session(session_id: str, payload: CycleCountReject, request: Re
     return safe_doc(updated)
 
 
+async def _batalkan(session: Dict[str, Any], alasan: str, actor: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """PP-18 (PG-963) — opname yang salah dibuat ditutup oleh yang menghitungnya, selama belum dikirim dan stoknya belum diubah. Pintunya sama dengan Tolak."""
+    await opt.wajib_semua_pt(session, await entity_ctx(request), aksi="membatalkan opname ini")
+    opt.tahan_bila_diputus(session)
+    if opt.sudah_mulai(session):
+        raise HTTPException(status_code=409, detail="Sebagian stok sudah disesuaikan oleh opname ini, jadi tidak bisa dibatalkan. Selesaikan sisanya.")
+    updated = await ccs.transition(session["id"], "cancel", "rejected", actor_name=actor["name"], note=f"Dibatalkan: {alasan}",
+                                   extra_filter={"saga_lock": {"$exists": False}, "updated_at": session.get("updated_at")},
+                                   set_fields={"dibatalkan": True, "rejected_by": actor["name"], "rejected_at": now_iso(), "rejection_reason": alasan})
+    if not updated:
+        raise HTTPException(status_code=409, detail="Opname ini baru saja berubah. Muat ulang.")
+    _lupakan(session["id"])
+    await audit(actor["name"], "cycle_count_cancelled", "cycle_count", session["id"], {"reason": alasan})
+    return safe_doc(updated)
+
+
 # ═══ L10 LN-101 — opname per roll (snapshot scope node → scan → rekonsiliasi → finalisasi) ═══
 class RollScopePayload(KNIn):
     node_id: str = ""
@@ -485,7 +374,7 @@ class RollScopePayload(KNIn):
 
 class RollScanPayload(KNIn):
     code: str
-    bin_id: str
+    bin_id: str = ""   # PP-18 — kosong = di luar rak (roll yang belum ditaruh, atau gudang tanpa rak)
     measured_qty: Any = None
     tag: str = "ok"
     note: str = ""
@@ -513,7 +402,8 @@ class RollFinalizePayload(KNIn):
 
 
 class MissingRecountPayload(KNIn):
-    roll_id: str
+    roll_id: str = ""
+    roll_ids: List[str] = []   # PP-18 (PG-971) — banyak roll sekaligus, dengan satu alasan
     note: str = ""
 
 
@@ -541,6 +431,8 @@ async def set_roll_scope(session_id: str, payload: RollScopePayload, request: Re
     # FIX-3a (B2a OPN-05) — opname per roll di area beku pendaftaran awal ditolak.
     await rfz.assert_count_scope(session["warehouse_id"], rc["bin_ids"] if payload.node_id.strip() else None,
                                  "memulai opname per roll")
+    if session.get("items") and not await aturan.pindah_ke_per_roll(session, _terbuka(session_id)):   # A03 — opname lama per barang dilanjutkan per roll
+        raise HTTPException(status_code=409, detail="Opname ini baru saja berubah. Muat ulang.")
     if not await isi_op.simpan_potret(session, rc, _terbuka(session_id)):
         raise HTTPException(status_code=409, detail="Sesi baru saja berubah — muat ulang")
     await audit(actor["name"], "cycle_count_roll_snapshot", "cycle_count", session_id,
@@ -570,8 +462,8 @@ async def _simpan_pindai(session_id: str, payload: RollScanPayload, request: Req
     opt.tahan_bila_diputus(session)
     if payload.tag not in rcs.TAGS:
         raise HTTPException(status_code=400, detail="Kondisi tag harus ok / damaged / unreadable")
-    if payload.bin_id not in rc["bin_ids"]:
-        raise HTTPException(status_code=400, detail="Bin yang discan di luar scope opname ini")
+    if payload.bin_id not in rc["bin_ids"] and (payload.bin_id or rc.get("node_id")):
+        raise HTTPException(status_code=400, detail="Bin yang discan di luar scope opname ini" if payload.bin_id else "Pilih rak tempat roll itu ditemukan. Yang dihitung di opname ini hanya sebagian gudang.")
     measured = None if payload.measured_qty in (None, "") else scs.valid_qty(payload.measured_qty)
     roll = await rcs.find_roll(payload.code)
     allowed = _owners(await entity_ctx(request))
@@ -586,7 +478,12 @@ async def _simpan_pindai(session_id: str, payload: RollScanPayload, request: Req
         return {"duplicate": True, "message": "Roll ini sudah discan — scan ganda tidak menambah stok."}   # rinciannya milik PT lain
     diminta = opt.diminta_ulang(session, prev) if prev else ""
     diganti = diminta and opt.status_sesuai(prev) != "recount"   # dibuka kembali seluruhnya: hitungan lamanya masih berlaku
-    if prev and (not diminta or (diganti and dibuat and dibuat < diminta)):
+    kedua = bool(prev and not diminta and opt.hitungan_kedua(session, prev, {"bin_id": payload.bin_id, "measured_qty": measured, "tag": payload.tag}))
+    if kedua and dibuat and dibuat < str(prev.get("dibuat_at") or prev.get("at") or ""):   # tersimpan lama di HP: yang lebih baru tetap dipakai, yang ini tercatat
+        lama = {"bin_id": payload.bin_id, "measured_qty": measured, "tag": payload.tag, "by": actor["name"], "at": dibuat}
+        await isi_op.ubah_pindai(session, prev, _terbuka(session_id), kolom={"riwayat": [*(prev.get("riwayat") or []), lama]}, syarat={"at": prev.get("at")})
+        return {"duplicate": True, "scan": prev, "message": f"{prev.get('roll_no') or prev.get('code')} sudah dihitung lagi sesudah hitungan ini. Yang dipakai hitungan terakhir."}
+    if prev and not kedua and (not diminta or (diganti and dibuat and dibuat < diminta)):
         await db.cycle_count_sessions.update_one({"id": session_id}, {"$inc": {"roll_count.duplicates": 1}})
         return {"duplicate": True, "scan": prev, "message": "Roll ini sudah discan — scan ganda tidak menambah stok."}
     scan = {"id": prev["id"] if prev else new_id("ccs"), "code": payload.code.strip(), "roll_id": rid,
@@ -595,10 +492,13 @@ async def _simpan_pindai(session_id: str, payload: RollScanPayload, request: Req
             "measured_qty": measured, "tag": payload.tag, "note": payload.note,
             "live_qty": float((roll or {}).get("length_remaining") or 0), "live_bin_id": (roll or {}).get("bin_id"),
             "live_warehouse_id": (roll or {}).get("warehouse_id"), "live_status": (roll or {}).get("status"),
+            **({"live_repair": True} if (roll or {}).get("repair_open") else {}),
+            **({"riwayat": [*(prev.get("riwayat") or []), {k: prev.get(k) for k in ("bin_id", "measured_qty", "tag", "by", "at")}]} if prev else {}),
             "unit": (roll or {}).get("unit", ""), "at": now_iso(), "by": actor["name"], "by_id": actor.get("id", ""),
             **({"dibuat_at": dibuat} if dibuat else {})}
     if prev:   # diminta dihitung ulang — ganti, bukan tambah
-        opt.tolak_hitungan_lama(scan["roll_no"] or scan["code"], dibuat, diminta)
+        if not kedua:
+            opt.tolak_hitungan_lama(scan["roll_no"] or scan["code"], dibuat, diminta)
         if diganti:
             opt.pastikan_diukur(prev, scan)
         await opt.tolak_bila_roll_berubah(scan, rcs.classify_scan(rc, scan, session["warehouse_id"]), dibuat)
@@ -612,7 +512,26 @@ async def _simpan_pindai(session_id: str, payload: RollScanPayload, request: Req
         tersimpan = await isi_op.tambah_pindai(session, scan, _terbuka(session_id))
     if not tersimpan:
         return None
-    return {"duplicate": False, "scan": {**scan, "kinds": rcs.classify_scan(rc, scan, session["warehouse_id"])}, **await isi_op.jumlah(session)}
+    return {"duplicate": False, **({"diganti": True, "message": opt.kalimat_diganti(prev, scan)} if kedua else {}), "scan": {**scan, "kinds": rcs.classify_scan(rc, scan, session["warehouse_id"])}, **await isi_op.jumlah(session)}
+
+
+@router.post("/cycle-count/sessions/{session_id}/roll-scans/{scan_id}/hapus")
+async def buang_pindai(session_id: str, scan_id: str, request: Request) -> Dict[str, Any]:
+    """PP-18 (PG-963) — pindaian yang salah roll dibuang selama opnamenya masih dihitung; rollnya kembali "belum ketemu". Yang dibuang tertulis di catatan
+    kejadian."""
+    actor = await require_permission(request, "inventory", "cycle_count")
+    session, ctx = await _load_session(session_id, request), await entity_ctx(request)
+    if session["status"] != "open" or not session.get("roll_count"):
+        raise HTTPException(status_code=409, detail="Opname ini tidak sedang dihitung, jadi pindaiannya tidak bisa dibuang.")
+    opt.tahan_bila_diputus(session)
+    scan = next((x for x in opt.untuk_pembaca(session, ctx)["roll_count"]["scans"] if x["id"] == scan_id), None)
+    if not scan:
+        raise HTTPException(status_code=404, detail="Pindaian ini tidak ada lagi. Muat ulang.")
+    if opt.status_sesuai(scan) in ("applied", opt.PROSES) or not await isi_op.buang_pindai(session, scan, _terbuka(session_id)):
+        raise HTTPException(status_code=409, detail="Roll ini sudah atau sedang disesuaikan, atau baru saja dihitung lagi. Muat ulang.")
+    _lupakan(session_id)
+    await audit(actor["name"], "cycle_count_pindai_dibuang", "cycle_count", session_id, {k: scan.get(k) for k in ("roll_no", "code", "bin_id", "measured_qty", "by", "at")})
+    return await _rekonsiliasi(opt.untuk_pembaca(await _terbaru(session_id), ctx))
 
 
 @router.get("/cycle-count/sessions/{session_id}/roll-reconcile")
@@ -738,13 +657,17 @@ async def roll_missing_recount(session_id: str, payload: MissingRecountPayload, 
     opt.tahan_bila_diputus(session)
     ctx = await entity_ctx(request)
     rec = await rcs.reconcile(opt.untuk_pembaca(session, ctx))
-    if payload.roll_id not in {m["roll_id"] for m in rec["missing"]}:
+    ids = list(dict.fromkeys(x for x in [payload.roll_id, *payload.roll_ids] if x))
+    if not ids or set(ids) - {m["roll_id"] for m in rec["missing"]}:
         raise HTTPException(status_code=400, detail="Roll ini tidak berstatus hilang pada sesi ini")
+    if len(ids) > 1:   # PG-971 — satu keputusan atas banyak roll menyebut sebabnya
+        require_reason(payload.note, label="Alasan")
     entry = {"by": actor["name"], "by_id": actor.get("id", ""), "at": now_iso(), "note": payload.note.strip()}
-    if not await isi_op.catat_dicari(session, payload.roll_id, entry, _terbuka(session_id)):
+    if not await isi_op.catat_dicari(session, ids, entry, _terbuka(session_id)):
         raise HTTPException(status_code=409, detail="Sesi baru saja berubah — muat ulang")
     _lupakan(session_id)
-    await audit(actor["name"], "cycle_count_missing_recount", "cycle_count", session_id, {"roll_id": payload.roll_id})
+    await audit(actor["name"], "cycle_count_missing_recount", "cycle_count", session_id,
+                {"roll_id": ids[0]} if len(ids) == 1 else {"jumlah": len(ids), "roll_ids": ids[:200], "alasan": payload.note.strip()})
     return opt.untuk_layar(await rcs.reconcile(opt.untuk_pembaca(await _terbaru(session_id), ctx)))
 
 
@@ -892,6 +815,10 @@ async def _jalankan_finalisasi(session: Dict[str, Any]) -> Dict[str, Any]:
     actor, alasan, biaya_nol = niat["pelaku"], niat["reason"], niat["zero_cost_reason"]
     recount, blocked, held, gagal = [], 0, 0, set()
     try:
+        for it in session.get("items") or []:   # A03 — opname lama per barang yang dilanjutkan per roll: baris yang terhenti di tengah dituntaskan dulu
+            if opt.status_sesuai(it) == opt.PROSES:
+                adj = await scs.apply_line(session, it, float(it["adjustment"]["requested"]), actor["name"], biaya_nol)
+                await db.cycle_count_sessions.update_one({"id": session_id, "items.id": it["id"]}, {"$set": {"items.$.adjustment": adj}})
         session = await isi_op.muat(session)   # sesudah kunci: semua pindaian yang sempat diterima ikut
         rec = await rcs.reconcile(session)
         todo, lost, unknown, found = _rencana_roll(rec, [FoundRollSpec(**x) for x in niat["new_rolls"]])
@@ -907,7 +834,7 @@ async def _jalankan_finalisasi(session: Dict[str, Any]) -> Dict[str, Any]:
                 await isi_op.sesuaikan_hilang(session, m["roll_id"], adj)
             elif adj["status"] == "exception":
                 held += 1
-            else:
+            elif adj["status"] == "recount":
                 recount.append({"roll_no": m.get("roll_no") or m["roll_id"], "owner_entity_id": m.get("owner_entity_id") or ""})
         for ln, sp in found:
             adj = await rcs.create_found_roll(session, ln, sp.model_dump(), actor["name"], biaya_nol)

@@ -71,6 +71,8 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/stock/hold", "POST /api/stock/hold/{hold_id}/release",),
     "Kain yang dikerjakan sekarang lewat dokumen Perbaikan atau perintah kerja produksi.": (
         "POST /api/stock/wip/start", "POST /api/stock/wip/{wip_id}/complete",),
+    "Opname sekarang dihitung per roll: pilih bagian gudangnya, lalu pindai rollnya satu per satu.": (   # PP-18, A03
+        "POST /api/cycle-count/sessions/{session_id}/items", "PATCH /api/cycle-count/sessions/{session_id}/items/{item_id}",),
     "Celup ulang sekarang lewat dokumen Perbaikan. Bila hasilnya menjadi barang lain, lewat order makloon.": (   # PP-06, A24
         "POST /api/lots/{lot_id}/rework",),
     "Barang antar-PT dijual lewat transaksi di menu Antar-PT, atau diminta sales lewat Permintaan Internal.": (

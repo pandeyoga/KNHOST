@@ -2988,7 +2988,7 @@ async def create_inbound_roll(
     roll = existing or {
         "id": roll_id or new_id("roll"), "product_id": product_id, "owner_entity_id": owner_entity_id,
         "ownership_type": "internal", "consignor_ref": None,
-        "warehouse_id": warehouse_id, "bin_id": bin_id,
+        "warehouse_id": warehouse_id, "bin_id": bin_id, **({"bin_code": await kode_rak(warehouse_id, bin_id)} if bin_id else {}),   # PP-18 (PG-348)
         "lot": _lot_doc["lot_number"], "lot_id": _lot_doc["id"],
         "supplier_lot": supplier_lot, "dye_lot": dye_lot or lot,
         "batch": batch or (lot.replace("LOT", "BATCH") if lot else ""),
@@ -3027,6 +3027,13 @@ async def create_inbound_roll(
     await _lots.recompute(_lot_doc["id"])
     await rebuild_balance(product_id, warehouse_id, owner_entity_id)
     return roll
+
+
+async def kode_rak(warehouse_id: str, bin_id: str) -> str:
+    """Kode rak yang ditulis bersama `bin_id`: layar HP membaca kodenya, tanpa itu raknya tampil "Belum punya rak"."""
+    from services.location_service import flatten_bins
+    wh = await db.warehouses.find_one({"id": warehouse_id}, {"_id": 0}) or {}
+    return next((b.get("code") or "" for b in flatten_bins(wh) if b["bin_id"] == bin_id), "")
 
 
 def roll_value_cents(roll: Dict[str, Any]) -> int:
