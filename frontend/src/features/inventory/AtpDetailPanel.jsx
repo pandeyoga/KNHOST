@@ -39,7 +39,7 @@ export default function AtpDetailPanel({ productId, ownerEntityId }) {
   if (err) return <ErrorNotice message={err} testId="sb-atp-error" />;
   if (!data) return null;
 
-  const baris = [["Tersedia", data.available, "avail"], [`Akan datang (${data.horizon_days} hari)`, data.incoming_in_horizon, "incoming"],
+  const baris = [["Tersedia", data.available, "avail"], ...(data.pilih_roll > 0 ? [["Di bawah grade kodenya, pilih rollnya", data.pilih_roll, "pilih-roll"]] : []), [`Akan datang (${data.horizon_days} hari)`, data.incoming_in_horizon, "incoming"],
     ["Pesanan menunggu", data.pending_total, "pending"], ["Siap dijanjikan", data.atp_horizon, "horizon"]];
   return (
     <section data-testid={`sb-atp-detail-${productId}`} className="grid gap-4 border-t border-kn-divider pt-4">

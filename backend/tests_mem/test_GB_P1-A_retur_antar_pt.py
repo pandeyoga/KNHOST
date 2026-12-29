@@ -133,6 +133,25 @@ async def test_tugas_gudang_memakai_roll_yang_ditahan_sampai_tiba(aplikasi, db, 
     assert r.status_code == 400 and "sudah kembali" in r.text, r.text
 
 
+async def test_kain_bs_yang_kembali_tetap_bernilai_turun(aplikasi, db, klien, kepala_admin):
+    """PP-17 (PG-824) — roll 60 m sudah diturunkan menjadi BS di PT pembeli. Kembali ke penjual: masuk 60 × 30.000 lalu turun lagi 1.800.000 di
+    pembukuan penjual; roll 40 m yang bagus kembali 30.000 per meter. Dulu yang BS bernilai penuh lagi dan bertanda sudah turun."""
+    from services import interco_return_service as icret
+    from services.bs_nilai import saringan_bs_bernilai
+    rp = await _siap(db, "bs")
+    await db.inventory_rolls.update_one({"id": "bs_r1"}, {"$set": {"grade": "BS", "unit_cost": 0, "base_unit_cost": 0, "bs_nilai": {"alasan": "turun_mutu", "doc_id": "bspn_pembeli"}}})
+    await icret.approve(f"{rp}_ret", AKTOR_UJI)
+    tugas = (await _ret(db, rp))["tahanan_transfer_id"]
+    assert (await klien.post(f"/api/interco/returns/{rp}_ret/warehouse-task", headers=kepala_admin, json={"note": ""})).status_code == 200
+    r = await klien.post(f"/api/transfers/{tugas}/approve", headers=_pengirim(kepala_admin), json={"approved_by": "u", "rule_exception_reason": "uji BS kembali"})
+    assert r.status_code == 200, r.text
+    x = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": ["bs_r1", "bs_r2"]}}, {"_id": 0})}
+    assert [(x[i]["owner_entity_id"], x[i]["unit_cost"]) for i in ("bs_r1", "bs_r2")] == [(KSC, 0), (KSC, 30_000)]
+    turun, = [t async for t in db.bs_penurunan_nilai.find({"roll_id": "bs_r1"}, {"_id": 0})]
+    assert (turun["entity_id"], turun["selisih"], turun["gl_status"], x["bs_r1"]["bs_nilai"]["doc_id"]) == (KSC, 1_800_000, "posted", turun["id"])
+    assert not await db.inventory_rolls.count_documents({**saringan_bs_bernilai([KSC]), "id": "bs_r1"})
+
+
 async def test_tugas_gudang_ditolak_rollnya_ditahan_lagi(aplikasi, db, klien, kepala_admin):
     from services import interco_return_service as icret
     rp = await _siap(db, "te")

@@ -11,6 +11,7 @@ import { ChevronRight, Copy, Info, Pencil, Trash2 } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { AngkaSebaris, Blok, Pasangan, angka } from "../../components/Kotak";
+import PilihRoll from "../../components/PilihRoll";
 import ProductColorChip from "../../components/ProductColorChip";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
@@ -64,6 +65,7 @@ function BlokStok({ b, satuan, cakupan, currentUser, className }) {
     <Blok judul="Stok" testId="catalog-selected-stock" className={className}
       kanan={<Button jenis="teks" kecil testId="catalog-selected-figures" onClick={() => setRincian(true)}>{b.roll > 0 ? `Lihat ${roll(b.roll)}` : "Lihat rincian"}<ChevronRight size={14} aria-hidden="true" /></Button>}>
       <AngkaSebaris items={items} testId="catalog-stok" />
+      <PilihRoll data={b.pilihRoll} satuan={satuan} awalan={pt ? "Semua PT: " : ""} className="mt-2 text-fs-13" testId="catalog-stok-pilih-roll" />
       {galat && <ErrorNotice message={galat} testId="catalog-stok-galat" />}
       {ajak && (
         <div className="notice-bar info !mb-0 mt-3" data-testid="catalog-minta-barang">

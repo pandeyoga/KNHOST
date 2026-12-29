@@ -65,7 +65,7 @@ async def _usable_stock_by_entity(product_ids: List[str], buyer_entity_id: str, 
     for ids, umum in (([p for p in product_ids if p not in bs], True), ([p for p in product_ids if p in bs], False)):
         if not ids:
             continue
-        for (pid, owner), v in (await available_by_owner(ids, warehouse_ids=ok_wh, untuk_pesanan=True, umum=umum)).items():
+        for (pid, owner), v in (await available_by_owner(ids, warehouse_ids=ok_wh, untuk_pesanan=True, umum=umum, semua_mutu=not umum)).items():
             out[(owner or "", pid or "")] = round(float(v["qty"]), 4)
     return out
 

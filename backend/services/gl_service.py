@@ -3511,10 +3511,11 @@ async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
 
 
 async def post_cycle_count_variance(*, source_id: str, entity_id: str, amount_signed: float,
-                                    label: str = "") -> Optional[Dict[str, Any]]:
+                                    label: str = "", tanggal: str = "") -> Optional[Dict[str, Any]]:
     """FN-14 — selisih stock opname per baris hitung (idempoten per source_id = sesi:baris).
       amount_signed < 0 (kurang) → Dr 5-9500 Beban Kerugian Persediaan / Cr 1-1300 Persediaan.
-      amount_signed > 0 (lebih)  → Dr 1-1300 Persediaan / Cr 4-9000 Pendapatan Lain-lain."""
+      amount_signed > 0 (lebih)  → Dr 1-1300 Persediaan / Cr 4-9000 Pendapatan Lain-lain.
+    `tanggal` = hari barangnya dihitung (C17, `opname_aturan.tanggal_hitung`); kosong = hari ini."""
     amount = round(abs(float(amount_signed or 0)), 2)
     if not source_id or amount <= EPS or await _already_posted("cycle_count_variance", source_id):
         return None
@@ -3526,7 +3527,7 @@ async def post_cycle_count_variance(*, source_id: str, entity_id: str, amount_si
     else:
         lines = [{"account_code": ACC_PERSEDIAAN, "debit": amount, "credit": 0.0, "description": f"Surplus opname {lbl}"},
                  {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": amount, "description": f"Selisih lebih {lbl}"}]
-    return await _insert_entry(lines=lines, description=f"Selisih stock opname {lbl}", date=now_iso(),
+    return await _insert_entry(lines=lines, description=f"Selisih stock opname {lbl}", date=tanggal or now_iso(),
                                source_type="cycle_count_variance", source_id=source_id, entity_id=entity_id or "",
                                created_by="system", source_label=lbl)
 

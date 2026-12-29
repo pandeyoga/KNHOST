@@ -1,18 +1,22 @@
 """Titik mati dan balapan menyetujui opname (G7-T2 butir 1), dua PT di satu gudang uji.
-    opname.py barang|roll [k,k,…]      server mati sebelum tulisan ke-k persetujuan
-    opname.py balap barang|roll [n]    dua proses server: setujui bersamaan dengan setujui, hitung ulang, atau tolak
+    opname.py roll [k,k,…]             server mati sebelum tulisan ke-k persetujuan
+    opname.py balap roll [n]           dua proses server: setujui bersamaan dengan setujui, hitung ulang, atau tolak
+    opname.py dua [n]                  dua opname atas roll yang sama disetujui bersamaan: stok dan jurnalnya berubah satu kali
     opname.py pindai [n]               roll diminta dihitung lagi: kiriman lama dari HP bersamaan dengan pindaian baru, lalu dua pindaian baru
-`barang` = per barang: potong beberapa roll, roll habis, dan roll lebih. `roll` = per roll: panjang beda sekaligus beda rak, roll
-habis, roll hilang, roll temuan, dan kode yang belum diisi (pindah ke opname hitung ulang)."""
+`roll` = panjang beda sekaligus beda rak (dihitung bulan lalu, C17), roll habis, roll hilang, roll temuan, kode yang belum diisi (pindah ke opname
+hitung ulang), roll yang sebagian dipesan dan diukur kurang dari pesanannya, dan roll yang berangkat sesudah dihitung.
+Opname per barang sudah ditutup (PP-18, A03); penerusan yang terlanjur dimulai diuji `tests_mem/test_GB_G3-A_p2_opname.py`."""
 import itertools
 import sys
 import threading
+from datetime import datetime, timedelta, timezone
 
 from alur import call, post, wajib
 from mati import Server, kini, mdb, neraca, pendek, tiap_titik, tok
 
 KSC, KANDA = "ent_ksc", "ent_kanda"
 MODAL = 10000.0
+LALU = (datetime.now(timezone.utc).replace(day=1) - timedelta(days=1)).replace(hour=5).isoformat()      # bulan lalu, belum ditutup
 _no = itertools.count(mdb.warehouses.count_documents({"id": {"$regex": "^wh_mati_"}}) + 1)
 
 
@@ -44,32 +48,26 @@ def buka(c):
     return f"/cycle-count/sessions/{c['sid']}"
 
 
-def siap_barang():
-    c = tempat()
-    for nama, pt, p in (("a", KSC, 30.0), ("b", KSC, 50.0), ("k", KANDA, 40.0)):
-        roll(c, nama, pt, p)
-    j = buka(c)
-    for pt, fisik in ((KSC, 45.0), (KANDA, 47.0)):
-        it = wajib(post(f"{j}/items", {"product_id": c["prod"], "owner_entity_id": pt}), "barang")
-        wajib(call("PATCH", f"{j}/items/{it['id']}", {"actual_qty": fisik}), "hitung")
-    wajib(post(f"{j}/submit"), "kirim")
-    return c
-
-
 def siap_roll(kirim=True):
     c = tempat()
-    for nama, pt, p in (("cocok", KSC, 50.0), ("beda", KSC, 50.0), ("habis", KANDA, 20.0), ("hilang", KSC, 25.0), ("belum", KANDA, 35.0)):
+    for nama, pt, p in (("cocok", KSC, 50.0), ("beda", KSC, 50.0), ("habis", KANDA, 20.0), ("hilang", KSC, 25.0), ("belum", KANDA, 35.0), ("pesan", KSC, 30.0), ("pergi", KANDA, 22.0)):
         roll(c, nama, pt, p)
+    c["so"] = f"so_mt{c['n']}"
+    mdb.sales_orders.insert_one({"id": c["so"], "number": f"SO-MT{c['n']}", "status": "reserved", "entity_id": KSC, "customer_name": "Toko Uji", "sales_id": mdb.users.find_one({"role": "sales"})["id"]})
+    mdb.inventory_rolls.update_one({"id": c["roll"]["pesan"]}, {"$set": {"length_reserved": 10.0, "length_reservations": [
+        {"id": f"rs{c['n']}", "qty": 10.0, "ref": {"type": "sales_order", "id": c["so"], "number": f"SO-MT{c['n']}"}}]}})
     j = buka(c)
     wajib(post(f"{j}/roll-scope", {"node_id": ""}), "potret")
-    for nama, rak, ukur in (("cocok", 0, 50.0), ("beda", 1, 46.0), ("habis", 0, 0)):
+    for nama, rak, ukur in (("cocok", 0, 50.0), ("beda", 1, 46.0), ("habis", 0, 0), ("pesan", 0, 5.0), ("pergi", 0, 20.0)):
         wajib(post(f"{j}/roll-scans", {"code": c["roll"][nama].upper(), "bin_id": c["bin"][rak], "measured_qty": ukur}), "pindai")
     wajib(post(f"{j}/roll-missing-recount", {"roll_id": c["roll"]["hilang"]}), "cari")
     s = wajib(post(f"{j}/roll-scans", {"code": f"TEMU-{c['n']}", "bin_id": c["bin"][0], "measured_qty": 12.0}), "temuan")["scan"]
     wajib(post(f"{j}/roll-scans/{s['id']}/temuan", {"product_id": c["prod"], "owner_entity_id": KANDA, "qty": 12.0}), "isi temuan")
     wajib(post(f"{j}/roll-scans", {"code": f"ASING-{c['n']}", "bin_id": c["bin"][0]}), "kode asing")
+    mdb.cycle_count_sessions.update_one({"id": c["sid"], "roll_count.scans.roll_id": c["roll"]["beda"]}, {"$set": {"roll_count.scans.$.at": LALU, "roll_count.scans.$.dibuat_at": LALU}})
     if kirim:
         wajib(post(f"{j}/submit"), "kirim")
+    mdb.inventory_rolls.update_one({"id": c["roll"]["pergi"]}, {"$set": {"status": "delivered"}})
     return c
 
 
@@ -86,14 +84,16 @@ def lihat(c):
             "roll": sorted((r["id"].split("_")[-1] if r["id"] in c["roll"].values() else "baru", r["owner_entity_id"], r["length_remaining"], r["status"],
                             str(r.get("bin_id") or "").split("_")[-1], bool(r.get("count_op") or r.get("opname_potong"))) for r in rs),
             "tag": sorted(t["roll_id"].split("_")[-1] for t in mdb.rfid_tags.find({"roll_id": {"$in": list(c["roll"].values())}, "status": "active"})),
-            "mutasi": sorted((m["movement_type"], m["owner_entity_id"], m["quantity"]) for m in mdb.inventory_movements.find({"product_id": c["prod"]})),
-            "jurnal": sorted((j["entity_id"], j["total_debit"]) for j in mdb.journal_entries.find(
+            "kabar": mdb.notifications.count_documents({"ref": {"$regex": f"^opname_roll:{c.get('so')}"}}),
+            "nasib": sorted((x.get("adjustment") or {}).get("status") or "" for x in (s.get("roll_count") or {}).get("scans") or []),
+            "mutasi": sorted((m["movement_type"], m["owner_entity_id"], m["quantity"], str(m.get("book_date"))[:7] == LALU[:7]) for m in mdb.inventory_movements.find({"product_id": c["prod"]})),
+            "jurnal": sorted((j["entity_id"], j["total_debit"], j["date"][:7] == LALU[:7]) for j in mdb.journal_entries.find(
                 {"source_type": "cycle_count_variance", "source_id": {"$regex": "^" + c["sid"]}, "status": {"$ne": "void"}})),
             "timpang": timpang, "lot": mdb.inventory_lots.count_documents({"product_id": c["prod"]}),
             "lanjutan": (len((anak.get("roll_count") or {}).get("expected") or []), len((anak.get("roll_count") or {}).get("scans") or []))}
 
 
-SIAP = {"barang": siap_barang, "roll": siap_roll}
+SIAP = {"roll": siap_roll}
 
 
 def aksi(c):
@@ -109,7 +109,8 @@ def balap(jenis, n):
     wajib(dua[0](*aksi(c)[:3]), "patokan")
     utuh = lihat(c)
     lawan = {"setujui": lambda c: aksi(c)[1:3], "hitung ulang": lambda c: (f"/cycle-count/sessions/{c['sid']}/reopen", {}),
-             "tolak": lambda c: (f"/cycle-count/sessions/{c['sid']}/reject", {"reason": "hitung lagi semuanya"})}
+             "tolak": lambda c: (f"/cycle-count/sessions/{c['sid']}/reject", {"reason": "hitung lagi semuanya"}),
+             }
     for nama, isi in lawan.items():
         macam = {}
         for _ in range(n):
@@ -134,8 +135,47 @@ def balap(jenis, n):
     return buruk
 
 
+def dua_opname(n):
+    """PG-914 — dua regu menghitung roll yang sama, keduanya disetujui bersamaan: yang kedua diminta menghitung lagi, bukan membetulkan dua kali."""
+    tok("admin")
+    dua, buruk, macam = [Server(), Server()], 0, {}
+    for _ in range(n):
+        c = tempat()
+        roll(c, "a", KSC, 50.0)
+        roll(c, "h", KSC, 25.0)
+        sesi, pagar, jawab = [], threading.Barrier(2), [None, None]
+        for _k in (0, 1):
+            j = buka(c)
+            wajib(post(f"{j}/roll-scope", {"node_id": ""}), "potret")
+            wajib(post(f"{j}/roll-scans", {"code": c["roll"]["a"].upper(), "bin_id": c["bin"][0], "measured_qty": 46}), "pindai")
+            wajib(post(f"{j}/roll-missing-recount", {"roll_id": c["roll"]["h"]}), "cari")
+            wajib(post(f"{j}/submit"), "kirim")
+            sesi.append(j)
+
+        def satu(i, sesi=sesi, jawab=jawab, pagar=pagar):
+            pagar.wait()
+            jawab[i] = dua[i]("POST", f"{sesi[i]}/approve", {"reason": "hasil hitung sudah diperiksa"})
+        ts = [threading.Thread(target=satu, args=(i,)) for i in (0, 1)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        a, h = (mdb.inventory_rolls.find_one({"id": c["roll"][k]}) for k in "ah")
+        ids = [j.split("/")[-1] for j in sesi]
+        js = sorted(j["total_debit"] for j in mdb.journal_entries.find({"source_type": "cycle_count_variance", "source_id": {"$regex": "|".join(ids)}, "status": {"$ne": "void"}}))
+        mut = sorted(m["quantity"] for m in mdb.inventory_movements.find({"product_id": c["prod"]}))
+        b = mdb.inventory_balances.find_one({"product_id": c["prod"], "warehouse_id": c["wh"], "owner_entity_id": KSC})
+        ok = (a["length_remaining"], h["status"], b["on_hand_qty"]) == (46.0, "consumed", 46.0) and js == [4 * MODAL, 25 * MODAL] and mut == [-25.0, -4.0]
+        kode = tuple(sorted((x[0], str((x[1] or {}).get("status"))) for x in jawab))
+        macam[kode] = macam.get(kode, 0) + 1
+        buruk += not ok
+        if not ok:
+            print("BURUK dua opname", pendek((a["length_remaining"], h["status"], b["on_hand_qty"], js, mut), 400), pendek([x[1] for x in jawab], 500), flush=True)
+    [s.tutup() for s in dua]
+    print(f"== dua opname: {macam} {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    return buruk
+
+
 def pindai(n):
-    """Baris yang diminta dihitung lagi hanya diisi satu pindaian yang dibuat sesudah diminta; stoknya belum tersentuh."""
+    """Baris yang diminta dihitung lagi hanya diisi pindaian yang dibuat sesudah diminta, dan tidak ada hitungan yang hilang; stoknya belum tersentuh."""
     tok("admin")
     dua, buruk = [Server(), Server()], 0
     for nama, lama in (("kiriman lama", True), ("pindaian baru", False)):
@@ -159,8 +199,10 @@ def pindai(n):
             [t.join() for t in ts]
             baris = mdb.cycle_count_sessions.find_one({"id": c["sid"]})["roll_count"]["scans"]
             masuk = [i for i in (0, 1) if jawab[i][0] == 200 and not jawab[i][1].get("duplicate")]
-            ok = len(baris) == 1 and len(masuk) == 1 and "adjustment" not in baris[0] and baris[0]["measured_qty"] == (39.0, 39.5)[masuk[0]] \
-                and not (lama and masuk == [0]) and mdb.inventory_rolls.find_one({"id": c["roll"]["a"]})["length_remaining"] == 40.0
+            # PP-18 (PG-930) — dua pindaian baru yang berbeda: yang belakangan dipakai, yang lebih dulu tinggal di riwayatnya
+            semua = [baris[0]["measured_qty"], *(x["measured_qty"] for x in baris[0].get("riwayat") or [])]
+            ok = len(baris) == 1 and masuk and "adjustment" not in baris[0] and baris[0]["measured_qty"] in [(39.0, 39.5)[i] for i in masuk] \
+                and (masuk == [1] if lama else {39.0, 39.5} <= set(semua) if len(masuk) == 2 else True) and mdb.inventory_rolls.find_one({"id": c["roll"]["a"]})["length_remaining"] == 40.0
             kode = tuple((x[0], bool(x[1].get("duplicate"))) for x in jawab)
             macam[kode] = macam.get(kode, 0) + 1
             buruk += not ok
@@ -173,6 +215,8 @@ def pindai(n):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "dua":
+        sys.exit(bool(dua_opname(int(sys.argv[2]) if sys.argv[2:] else 6)))
     if sys.argv[1] == "pindai":
         sys.exit(bool(pindai(int(sys.argv[2]) if sys.argv[2:] else 6)))
     if sys.argv[1] == "balap":

@@ -212,7 +212,7 @@ test("menaruh di rak tanpa sinyal dan roll retur tanpa nomor: layar menyebut nam
 
 test("Opname di HP: persetujuan yang gagal menyebut sebabnya dan Hitung ulang bisa ditekan di tempat yang sama", async () => {   // G3-A
   Element.prototype.scrollIntoView = () => {};
-  const sesi = { id: "cc9", name: "Opname A9", status: "submitted", warehouse_id: "w1", warehouse_name: "Woven", item_count: 2, items: [] };
+  const sesi = { id: "cc9", name: "Opname A9", status: "submitted", warehouse_id: "w1", warehouse_name: "Woven", item_count: 2, items: [{ id: "i1", adjustment: { status: "proses" } }] };   // PP-18 — opname lama yang sudah mulai diterapkan
   jawab["/api/cycle-count/sessions"] = [sesi]; jawab["/api/cycle-count/sessions/cc9"] = sesi; jawab["/api/cycle-count/sessions/cc9/roll-reconcile"] = { enabled: false };
   mockPost.mockImplementation((u) => {
     if (!u.endsWith("/approve")) return Promise.resolve({ data: {} });
@@ -310,12 +310,45 @@ test("Keluar: barang yang baru sebagian diambil menyebut pengambil terakhirnya, 
   expect(pengambilTerakhir({ quantity: 10, picked_qty: 10, scan_log: log })).toBe("");
 });
 
-test("opname per barang di HP: tombolnya membuka layar Opname bersama, bukan jalan buntu", async () => {
-  const sesi = { id: "cc5", name: "Opname rak A", status: "open", item_count: 8, warehouse_id: "w1" }; const onOpenFull = jest.fn();
+test("opname per barang di HP: dilanjutkan per roll dari sini, dan hitungan lamanya tetap bisa dilihat", async () => {   // PP-18, A03
+  const sesi = { id: "cc5", name: "Opname rak A", status: "open", item_count: 8, warehouse_id: "w1" }; const onOpenFull = jest.fn(); mockPost.mockResolvedValue({ data: {} });
   jawab["/api/cycle-count/sessions"] = [sesi]; jawab["/api/cycle-count/sessions/cc5"] = sesi; jawab["/api/cycle-count/sessions/cc5/roll-reconcile"] = { enabled: false };
   await pasang(staf, { onOpenFull }); await klik("mobile-tab-btn-more"); await klik("hp-menu-opname"); await klik("hp-opname-cc5-buka");
-  expect(teks("hp-opname-per-barang")).toBe("Hitung per barang"); await klik("hp-opname-per-barang");
-  expect(onOpenFull).toHaveBeenCalledWith(expect.anything(), "operations", { tab: "cycle", lengkap: true });
+  expect(teks("hp-opname-lama")).toContain("dihitung per barang"); await klik("hp-opname-per-roll");
+  expect(mockPost.mock.calls.map(([u, b]) => [u, b])).toEqual([["/api/cycle-count/sessions/cc5/roll-scope", { node_id: "" }]]);
+  await klik("hp-opname-per-barang"); expect(onOpenFull).toHaveBeenCalledWith(expect.anything(), "operations", { tab: "cycle", lengkap: true });
+});
+
+describe("Opname di HP (PP-18)", () => {
+  const sesi = { id: "cc4", name: "Opname A4", status: "open", warehouse_id: "w1", warehouse_name: "Woven", items: [], roll_count: {} };
+  const kirim = [];
+  const siap = async (rec = {}) => {
+    kirim.length = 0; mockPost.mockResolvedValue({ data: {} });
+    Object.assign(jawab, { "/api/cycle-count/sessions": [sesi], "/api/cycle-count/sessions/cc4": sesi, "/api/warehouses/w1/locations": { zones: [], bins: [{ bin_id: "b1", code: "A-01" }] },
+      "/api/cycle-count/sessions/cc4/roll-reconcile": { enabled: true, node_id: "", node_label: "Seluruh gudang", expected_rolls: 3, scanned_rolls: 1, labels: {},
+        lines: [{ id: "s1", roll_id: "r1", roll_no: "RL-1", code: "RL-1", kinds: ["qty_diff"], measured_qty: 2, live_qty: 50, unit: "meter", bin_id: "b1" }],
+        missing: [{ roll_id: "r2", roll_no: "RL-2", qty: 50 }, { roll_id: "r3", roll_no: "RL-3", qty: 50 }], ...rec } });
+    http.defaults.adapter = async (c) => { kirim.push(JSON.parse(c.data)); return { data: { duplicate: false, diganti: true, message: "Yang dipakai hitungan terakhir: 2 meter menjadi 24 meter.",
+      scan: { roll_no: "RL-1", kinds: ["qty_diff"], live_qty: 50, unit: "meter" } }, status: 200, statusText: "OK", headers: {}, config: c }; };
+    await pasang(staf, { initialTab: "opname" }); await klik("hp-opname-cc4-buka");
+  };
+  const tulis = async (el, v) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  const pindai = async (kode) => { const i = q("hp-opname-pindai").querySelector("input"); await tulis(i, kode);
+    await act(async () => { i.closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tunggu(); };
+
+  test("salah ketik dibetulkan dengan mengukur lagi; label rusak ikut tercatat; tanpa isian baru tetap pindaian ganda", async () => {
+    await siap(); await pindai("A-01"); await pindai("RL-1");
+    expect(kirim).toHaveLength(0); expect(teks("hp-opname-pindai")).toContain("RL-1 sudah dihitung, diukur 2");
+    await klik("hp-opname-ukur"); await tulis(q("hp-opname-ukuran"), "24"); await klik("hp-opname-label-damaged"); await pindai("RL-1");
+    expect(kirim).toEqual([{ code: "RL-1", bin_id: "b1", tag: "damaged", measured_qty: 24 }]); expect(teks("hp-opname-pindai")).toContain("2 meter menjadi 24 meter");
+  });
+
+  test("roll di luar rak, banyak roll hilang dengan satu alasan, membuang pindaian, dan membatalkan opname", async () => {
+    await siap(); await klik("hp-opname-luar-rak"); await pindai("RL-2"); expect(kirim[0]).toEqual({ code: "RL-2", bin_id: "", tag: "ok" });
+    await klik("hp-opname-buang-RL-1"); await klik("hp-opname-bagian-hilang"); await klik("hp-opname-cari-semua"); await klik("hp-opname-batal");
+    expect(mockPost.mock.calls.map(([u, b]) => [u.replace("/api/cycle-count/sessions/cc4/", ""), b])).toEqual([["roll-scans/s1/hapus", undefined],
+      ["roll-missing-recount", { roll_ids: ["r2", "r3"], note: "sudah dicek" }], ["reject", { reason: "sudah dicek" }]]);
+  });
 });
 
 test("Rak: gudang yang belum berisi roll tidak disebut semua sudah punya rak (GUDANG-2)", async () => {

@@ -60,7 +60,9 @@ async def test_RQC8_U10_potong_alur_lama_tetap(klien, sesi, db):
         ("return_customer", "hold", "A", 1_800_000)], sp
     assert "good_to_stock" not in sp and "impairment_amount" not in sp["pieces"][1], sp
     bs = await db.inventory_rolls.find_one({"id": sp["pieces"][1]["roll_id"]}, {"_id": 0})
-    assert (bs["unit_cost"], bs["length_remaining"], "grade_source" in bs) == (30_000, 15, False), bs
+    assert (bs["unit_cost"], bs["length_remaining"]) == (30_000, 15), bs
+    # PP-17 — mutu potongan ditulis pintu mutu: asal dan riwayatnya ikut tercatat (dulu kosong)
+    assert (bs["grade_source"], bs["grade_history"][-1]["grade_after"]) == ("quarantine_release", "BS"), bs
     assert await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0, "length_remaining": 1}) == {
         "length_remaining": 45}
     assert not await db.return_grade_impairments.find_one({"return_id": rid})

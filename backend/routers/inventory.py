@@ -15,7 +15,7 @@ import services.roll_service as roll_service
 from services import roll_cost_history as _roll_cost_history
 from services.fulfillment_service import status_board as _status_board
 from services.stock_analytics_service import compute_stock_analytics
-from services.location_service import putaway_queue, putaway_roll
+from services.location_service import flatten_bins, putaway_queue, putaway_roll
 from services.movement_label_service import attach_source_labels, attach_counterparty_labels
 import domain_registry as _dr        # Fase A · R7 — SSOT enum/snapshot domain
 from request_context import active_entity_or
@@ -310,7 +310,8 @@ async def inventory_status_board(
         for r in rows:
             r["stock_figures"] = figs.get(r["product_id"])
             r["stock_scope_label"] = cakupan["label"]
-            r["state"] = _sf.keadaan_stok(r["total_available"], r["total_on_hand"], (r.get("total_reserved") or 0) + (r.get("total_committed") or 0), low)
+            r["state"] = _sf.keadaan_stok(r["total_available"], r["total_on_hand"], (r.get("total_reserved") or 0) + (r.get("total_committed") or 0), low,
+                                         r.get("total_pilih_roll") or 0)
         return rows
 
     # G5-D — barang yang tampil = barang yang tampil di katalog pelaku ({} = tanpa batas: admin, gudang, MD).
@@ -405,7 +406,8 @@ async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
         owner = b.get("owner_entity_id", DEFAULT_ENTITY_ID)
         b["owner_entity_id"] = owner
         b["owner_entity_name"] = entities.get(owner, {}).get("short_name") or entities.get(owner, {}).get("legal_name", owner)
-        b["state"] = _sf.keadaan_stok(b.get("available_qty"), b.get("on_hand_qty"), sum(float(b.get(k) or 0) for k in _sf.UNTUK_PESANAN), _low)
+        b["state"] = _sf.keadaan_stok(b.get("available_qty"), b.get("on_hand_qty"), sum(float(b.get(k) or 0) for k in _sf.UNTUK_PESANAN), _low,
+                                      b.get("pilih_roll_qty") or 0)
         result.append({k: b[k] for k in _SALDO_WAJIB if k in b} | {k: b[k] for k in _SALDO_BILA_ADA if b.get(k)} if ringkas else b)
     return _JSON(result, headers={"X-Total-Count": str(total),
                                   "X-Truncated": "1" if total > len(result) else "0"})
@@ -574,7 +576,13 @@ async def list_rolls(
 
     def _enrich(rows: List[Dict[str, Any]], text: str = "") -> List[Dict[str, Any]]:
         lewat_lama = _pids_kode_lama(products, text)   # KODE — roll ditemukan lewat kode lama produknya
+        rak: Dict[str, Dict[str, str]] = {}
         for r in rows:
+            if r.get("bin_id") and not r.get("bin_code"):      # PP-18 (PG-348) — data lama hanya menyimpan raknya, tanpa kodenya
+                g = r.get("warehouse_id") or ""
+                if g not in rak:
+                    rak[g] = {b["bin_id"]: b.get("code") or "" for b in flatten_bins(warehouses.get(g) or {})}
+                r["bin_code"] = rak[g].get(r["bin_id"], "")
             wh = warehouses.get(r.get("warehouse_id"), {})
             p = products.get(r.get("product_id"), {})
             ent = entities.get(r.get("owner_entity_id"), {})

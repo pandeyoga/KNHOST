@@ -37,7 +37,7 @@ def jes(**q):
 
 
 def roll_bebas(n, ent="ent_ksc", minlen=5):
-    q = {"owner_entity_id": ent, "status": "available", "grade": "A", "stage": "finished", "reserved_ref": None,
+    q = {"owner_entity_id": ent, "status": "available", "grade": "A", "stage": "finished", "reserved_ref": None, "earmarked_for": None,
          "length_reserved": {"$in": [None, 0]}, "length_remaining": {"$gte": minlen}, "warehouse_id": {"$nin": [None, ""]},
          "product_id": {"$in": [x["product_id"] for x in mdb.entity_prices.find({"entity_id": ent}, {"product_id": 1})]}}
     kelompok = list(mdb.inventory_rolls.aggregate([
