@@ -1148,6 +1148,8 @@ async def create_settlement(payload, ctx: EntityContext, actor: Dict[str, Any]) 
     # PP-41 — uang mukanya sedang dibatalkan atau dikembalikan utuh. Diperiksa SESUDAH LPJ-nya tersimpan, sedangkan pembatalannya memeriksa LPJ sesudah
     # menguncinya: dari dua orang yang bersamaan salah satunya selalu melihat yang lain.
     if not await db[CA_COLL].find_one({"id": ca["id"], "status": "disbursed", "saga_lock": {"$exists": False}}, {"_id": 1}):
+        from services import doc_refs_service as _refs0
+        await _refs0.safe_unlink_all("cash_settlement", doc["id"])   # INV-REF-04 (tautannya dibuat sesudah ini; disapu supaya urutannya bebas)
         await db[STL_COLL].delete_one({"id": doc["id"], "status": "draft"})
         raise HTTPException(status_code=409, detail=f"Uang muka {ca.get('number') or ''} sedang dibatalkan atau dikembalikan. Muat ulang untuk melihat keadaannya; LPJ-nya tidak dibuat.")
     # PK-44 (IA-10) — LPJ lahir dari PD-nya: relasi dua arah untuk Jejak Dokumen (INV-REF-01 menuntutnya).

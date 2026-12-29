@@ -371,6 +371,13 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-USANG-01 — simpanan yang dibuat dari angka lama tidak menimpa yang baru.** Harga, rekening, dan termin membawa nilai yang dilihat
   (`dilihat`); berbeda dari yang tersimpan = 409 dengan angka terbaru. Pintu `services/simpan_usang.py`, layar `useSimpanUsang`. Pemeriksa:
   `scripts/guardrails/verify_simpan_usang.py` (daftar BELUM hanya boleh mengecil). Uji: `tests_mem/test_GB_P1-C_*.py`.
+- **INV-TAX-OUT-01 — setor PPN bukan PPN keluaran.** Pencocokan PPN keluaran (`tax_invoice_service.output_reconciliation`) tidak menghitung jurnal setor
+  pajak dan pembaliknya, dengan aturan yang sama dengan rekap PPN (`tax_remittance_service.jurnal_setor`). Dulu setiap setoran tampil sebagai selisih yang
+  belum terjelaskan. Pemeriksa: `scripts/verify_data_integrity.py`. Uji: `tests_mem/test_GB_PAGAR_DB.py`.
+- **INV-REF-04, tambahan 29 Des.** Kwitansi yang gagal lahir menyapu tautannya sebelum dihapus (`ar_receipt_service._rollback_unfinished_receipt`); dulu
+  pesanannya tetap menunjuk kwitansi yang tidak ada. Nama koleksi dari perulangan atas daftar tetap dianggap pasti, dan semua anggotanya diperiksa.
+- **Penjaga statik tidak bergantung pada MongoDB.** Penjaga yang hanya memuat registry atau jenis dokumen memanggil `_common.tanpa_basis_data()` lebih dulu,
+  supaya di mesin tanpa `MONGO_URL` ia memeriksa, bukan runtuh. Penjaga yang membaca atau menulis data tidak boleh memakainya.
 - **INV-AR-03 — Umur Piutang sama dengan akun piutang.** Yang sudah terjurnal dan belum dibayar tampil semua, termasuk pesanan tunai yang sudah dikirim: sebesar jurnalnya,
   jatuh tempo pada hari surat jalannya, bertanda `tunai` (`report_basis.baris_tagihan`). Baris tunai tidak ikut batas kredit, tahan kirim, dan denda; pengingat dan tugas tagihnya menunggu
   `ar.jeda_ingat_tunai_hari` (per PT, bawaan 3). Selisih yang tersisa hanya jurnal

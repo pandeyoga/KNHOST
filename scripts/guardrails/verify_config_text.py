@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Sequence, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import BACKEND, FRONTEND, G, R, X, Guard  # noqa: E402
+from _common import BACKEND, FRONTEND, G, R, X, Guard, tanpa_basis_data  # noqa: E402
 
 BATAS_LABEL = 45
 BATAS_SUB_JUDUL = 14
@@ -173,6 +173,7 @@ def label_menu() -> List[str]:
 
 def muat() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Set[str]]:
     sys.path.insert(0, str(BACKEND))
+    tanpa_basis_data()
     import config_registry as reg  # noqa: WPS433
     izin: Set[str] = set()
     try:

@@ -71,7 +71,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # pohon berkas skrip ini (dulu selalu /app)
 BACKEND = os.path.join(ROOT, "backend")
 FRONTEND = os.path.join(ROOT, "frontend", "src")
-sys.path.insert(0, BACKEND)
+sys.path[:0] = [BACKEND, os.path.join(ROOT, "scripts", "guardrails")]
+from _common import tanpa_basis_data  # noqa: E402
+
+tanpa_basis_data()   # tanpa MongoDB kunci berlingkup lain dibaca dari kode (`declared_other_scopes`), bukan runtuh saat memuat registry
 
 # Direktori/berkas yang TIDAK dihitung sebagai "consumer" aplikasi.
 BE_SKIP_FILE_RE = re.compile(r"(^|/)(test_|.*_test\.py$|backend_test|conftest\.py|bootstrap\.py)")
