@@ -611,6 +611,12 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   tertahan yang belum diizinkan (`roll_ditolak_pesanan.periksa_berangkat`). Menahan, melepas, dan menghapus BS satu tulisan per roll tanpa kunci: saldonya dihitung ulang penyapu
   (`saldo_tertinggal.sapu`) bila servernya mati sebelum sempat.
   Penjaga: `scripts/guardrails/verify_pemegang_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP06_pemegang_roll.py`, `scripts/uji_mati/pemegang_roll.py` (MongoDB asli).
+- **INV-MUTU-ROLL-01 — mutu roll hanya ditulis lewat pintu mutu** (PP-17, 29 Des 2026). `services/grade_service.py`: `set_roll_grade` untuk perubahan mutu saja; `tulisan` (kolom dan
+  riwayatnya) lalu `tuntaskan` (pindah kode grade, nilai BS turun, kabar ke sales pemakainya) untuk pekerjaan yang sekaligus mengganti status rollnya: hasil perbaikan, keputusan QC, lepas
+  karantina retur, potongan retur. Orang yang mengoreksi mutu (`KOREKSI`) ditolak bila rollnya dipegang dokumen lain; hasil pemeriksaan tetap diterima dan salesnya dikabari. Mutu yang dihitung
+  petugas saat barang datang atau hasil makloon tersimpan apa adanya. Roll yang mutunya di bawah grade kode barangnya tidak dibagikan sendiri ke pesanan (`bs_penjualan.di_bawah_kode`), dan layar
+  stok menghitungnya sama (`stock_figures.tidak_dibagikan`). Turun ke grade yang belum punya persen harga ditolak.
+  Penjaga: `scripts/guardrails/verify_mutu_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP17_mutu_roll.py`, `scripts/uji_mati/pemegang_roll.py mati perbaikan_mutu`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
   lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu

@@ -19,7 +19,7 @@ idempoten — gagal di tengah diulang tanpa pecah ulang). Retur lama: perilaku p
 G7-T2 — rencana potongannya (id roll anak, potret induk) tersimpan di `cutloss[].split` berstatus `proses` SEBELUM induknya
 dipendekkan, dan tiap langkah aman diulang di bawah kunci returnya: server yang mati di tengah diteruskan dari rencana itu.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from core_utils import new_id, now_iso
 from db import db
@@ -168,7 +168,7 @@ async def preview(ret: Dict[str, Any], ctl_id: str) -> Dict[str, Any]:
 
 def _child(parent: Dict[str, Any], piece: Dict[str, Any], ret: Dict[str, Any], status: str, ctl_id: str) -> Dict[str, Any]:
     c = {**parent, "id": piece["roll_id"], "length": piece["qty"], "length_initial": piece["qty"],
-         "length_remaining": piece["qty"], "grade": piece["grade"], "status": status, "updated_at": now_iso(),
+         "length_remaining": piece["qty"], "status": status, "updated_at": now_iso(),
          "created_at": now_iso(), "cutloss_piece": {"return_id": ret["id"], "ctl_id": ctl_id, "kind": piece["kind"],
                                                     "treatment": piece["treatment"], "from": piece["from"], "to": piece["to"]}}
     for k in ("return_history", "acquired_history", "return_restore", "cutloss_split_lock"):
@@ -197,20 +197,17 @@ def _piece_status(pc: Dict[str, Any]) -> str:
 def _release_fields(parent: Dict[str, Any], pc: Dict[str, Any], actor: str, now: str) -> Dict[str, Any]:
     """RQC-T8 — potongan qc2 yang masuk stok: field pelepasan karantina (semantik `release_quarantine`, sumber grade
     `quarantine_release`) — tanpa `grade_service.set_roll_grade`."""
-    out = {"qc_status": "released", "released_by": actor, "released_at": now, "grade_source": "quarantine_release",
-           "grade_updated_at": now}
+    out = {"qc_status": "released", "released_by": actor, "released_at": now}
     if pc["grade"] != (parent.get("grade") or ""):
         out.update(regraded_from=parent.get("grade") or "", regraded_at=now)
     return out
 
 
-def _grade_entry(parent: Dict[str, Any], pc: Dict[str, Any], num: str, actor: str) -> Any:
-    if pc["grade"] == (parent.get("grade") or ""):
-        return None
+def _mutu(parent: Dict[str, Any], pc: Dict[str, Any], num: str, actor: Dict[str, Any]) -> Tuple[Dict[str, Any], Any]:
+    """PP-17 — kolom dan riwayat mutu potongan dari pintu mutu (`grade_service.tulisan`)."""
     from services import grade_service
-    return grade_service.history_entry(parent.get("grade") or "", pc["grade"], "quarantine_release",
-                                       f"Nasib QC retur {num}: potong bagian cacat", {"name": actor},
-                                       {"roll_no": parent.get("roll_no", "")})
+    return grade_service.tulisan(parent, pc["grade"] or parent.get("grade"), "quarantine_release", f"Nasib QC retur {num}: potong bagian cacat", actor) \
+        if pc["grade"] or parent.get("grade") else ({}, None)
 
 
 async def _impair_piece(ret: Dict[str, Any], e: Dict[str, Any], doc: Dict[str, Any], pc: Dict[str, Any],
@@ -301,9 +298,9 @@ async def _potongan(ret: Dict[str, Any], ctl_id: str, split: Dict[str, Any], i: 
     gts, status = bool(split.get("good_to_stock")), _piece_status(pc)
     # RQC-T8 — potongan qc2 yang masuk stok: field & jejak grade pelepasan karantina
     rel = _release_fields(parent, pc, who, split["at"]) if gts and status == "available" else {}
-    gh = _grade_entry(parent, pc, num, who) if rel else None
+    mutu, gh = _mutu(parent, pc, num, actor)
     ref = {"type": "sales_return", "id": ret["id"], "no": num}
-    child = {**_child(parent, pc, ret, status, ctl_id), **rel}
+    child = {**_child(parent, pc, ret, status, ctl_id), **rel, **mutu}
     if i == 0:
         kini = await db.inventory_rolls.find_one({"id": parent["id"]}, {"_id": 0}) or {}
         # FIX-10 — CAS status induk seperti dibaca + kunci pecah milik operasi ini (dulu `{id}` saja).
@@ -311,11 +308,11 @@ async def _potongan(ret: Dict[str, Any], ctl_id: str, split: Dict[str, Any], i: 
                 parent["id"], status, from_=parent.get("status"), actor=who, action="cutloss_split",
                 reason=f"cutloss retur {num} dipecah — potongan {pc.get('kind') or pc['treatment']}", ref=ref,
                 extra_filter={"cutloss_split_lock": ctl_id},
-                extra_set={"length_remaining": pc["qty"], "length": pc["qty"], "grade": pc["grade"],
-                           "cutloss_piece": child["cutloss_piece"], **rel},
+                extra_set={"length_remaining": pc["qty"], "length": pc["qty"],
+                           "cutloss_piece": child["cutloss_piece"], **rel, **mutu},
                 push={"grade_history": gh} if gh else None, rebuild=False):   # saldo segmen di bawah
             raise ValueError("Roll sedang diubah proses lain — muat ulang.")
-        doc = {**parent, "length_remaining": pc["qty"], "status": status, "grade": pc["grade"]}
+        doc = {**parent, "length_remaining": pc["qty"], "status": status, **mutu}
     else:
         if gh:
             child["grade_history"] = list(parent.get("grade_history") or []) + [gh]

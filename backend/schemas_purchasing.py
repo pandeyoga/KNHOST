@@ -682,7 +682,7 @@ class QCDecision(BaseModel):
     # tagihan); alasan K-14 (kosong → memakai `reason`).
     return_remedy: str = ""
     return_remedy_reason: str = ""
-    accept_grade: str = "A"               # P0-4/Fase A — grade aktual (enum A|A1|A2|B|BS, divalidasi)
+    accept_grade: str = ""                # PP-17 — kosong = tiap roll tetap grade hitungannya; terisi = semua roll diterima (Master Grade)
     defects: List[str] = []               # P0-4 — profil cacat (mis. ["belang", "noda"])
     reason: str = ""
 

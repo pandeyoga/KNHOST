@@ -300,6 +300,20 @@ def periksa_harga(raw_items: List[Dict[str, Any]], products: Dict[str, Dict[str,
                          produk=_nama_produk(products.get(pid) or {}, it.get("product_name") or pid))
 
 
+async def di_bawah_kode(rolls: List[Dict[str, Any]]) -> set:
+    """PP-17 (PG-719) — id roll yang mutunya di bawah grade kode barangnya: kode grade itu belum ada, jadi rollnya masih di kode lama. Tidak dibagikan
+    sendiri ke pesanan (tokonya memesan dan membayar mutu di kodenya); sales yang tahu mutunya tetap bisa memilih rollnya."""
+    import domain_registry as dr
+    produk = {p["id"]: p async for p in db.products.find({"id": {"$in": sorted({r["product_id"] for r in rolls if r.get("product_id")})}},
+                                                         {"_id": 0, "id": 1, "grade": 1})} if rolls else {}
+    out = set()
+    for r in rolls:
+        kode, mutu = dr.grade_rank((produk.get(r.get("product_id")) or {}).get("grade")), dr.grade_rank(r.get("grade"))
+        if kode is not None and mutu is not None and mutu > kode:
+            out.add(r["id"])
+    return out
+
+
 async def saring_alokasi(rolls: List[Dict[str, Any]], required_grade: str = "", order_id: str = "",
                          product_id: str = "", baris: Optional[bool] = None) -> List[Dict[str, Any]]:
     """Kolam alokasi otomatis (spec §8, F6): baris BS (`required_grade == "BS"` dari pemanggil, atau baris `product_id`
@@ -310,7 +324,11 @@ async def saring_alokasi(rolls: List[Dict[str, Any]], required_grade: str = "", 
     bs = required_grade == GRADE_BS
     if not required_grade and order_id:
         bs = await _baris_tersimpan(order_id, product_id or next((r.get("product_id") for r in rolls), "")) if baris is None else baris
-    return [r for r in rolls if ((r.get("grade") or "") == GRADE_BS) == bs and r.get("bentuk") != BENTUK_KARUNG]
+    rolls = [r for r in rolls if ((r.get("grade") or "") == GRADE_BS) == bs and r.get("bentuk") != BENTUK_KARUNG]
+    if bs or required_grade:
+        return rolls
+    turun = await di_bawah_kode(rolls)
+    return [r for r in rolls if r["id"] not in turun] if turun else rolls
 
 
 async def periksa_roll_pilihan(order_id: str, product_id: str, lines: List[Dict[str, Any]],

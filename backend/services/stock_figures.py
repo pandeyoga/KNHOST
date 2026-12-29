@@ -719,9 +719,25 @@ def _brief(t: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── Pembungkus untuk endpoint lama ──────────────────────────────────────────
 
+async def _mutu_di_bawah_kode(ids: List[str]) -> List[Dict[str, Any]]:
+    """PP-17 (PG-719) — saringan roll yang mutunya di bawah grade kode barangnya, aturan yang sama dengan `bs_penjualan.di_bawah_kode`."""
+    import domain_registry as dr
+    per: Dict[str, List[str]] = {}
+    async for p in db.products.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "grade": 1}):
+        per.setdefault(str(p.get("grade") or "").strip().upper(), []).append(p["id"])
+    out = []
+    for kode, barang in per.items():
+        rank = dr.grade_rank(kode)
+        turun = [g["value"] for g in dr.GRADES if rank is not None and int(g["rank"]) > rank]
+        if turun:
+            out.append({"product_id": {"$in": barang}, "grade": {"$in": turun}})
+    return out
+
+
 async def tidak_dibagikan(product_ids: Iterable[str], bs: bool = False, umum: bool = False) -> List[Dict[str, Any]]:
     """P2-B — kain yang terhitung Tersedia tetapi tidak dibagikan ke pesanan (saringan yang sama dengan `roll_service.roll_mentah`): roll
-    yang tertulis di draf perbaikan; `bs` = juga roll BS, yang tidak masuk pesanan reguler (BSK R8, `bs_penjualan.saring_alokasi`).
+    yang tertulis di draf perbaikan; `bs` = juga roll BS dan (PP-17) roll yang mutunya di bawah kode barangnya, yang tidak
+    masuk pesanan reguler (BSK R8, `bs_penjualan.saring_alokasi`).
     `umum` (T-43) = semua yang tidak akan dibagikan ke pesanan baru dari toko mana pun: BS, karung, di gudang retur, disisihkan untuk
     pesanan atau toko tertentu, dan yang ditahan. Hasilnya sama dengan `alokasi_pesanan.stok_layak` (angka sales di `stok_sales`), tetapi untuk
     semua barang sekaligus.
@@ -734,7 +750,7 @@ async def tidak_dibagikan(product_ids: Iterable[str], bs: bool = False, umum: bo
     draf = await draf_barang(ids) if ids else {}
     if not ids or not (draf or bs or umum):
         return []
-    pilih = [{"id": {"$in": list(draf)}}, *([{"grade": GRADE_BS}] if bs or umum else [])]
+    pilih = [{"id": {"$in": list(draf)}}, *([{"grade": GRADE_BS}, *await _mutu_di_bawah_kode(ids)] if bs or umum else [])]
     if umum:
         from services.bs_penjualan import BENTUK_KARUNG
         from services.roll_state import ADA_TAHANAN

@@ -67,8 +67,10 @@ async def list_all() -> List[Dict[str, Any]]:
     # menyebutnya SEBELUM tombol Nonaktifkan ditekan.
     minimum = {r["_id"]: r["n"] async for r in db.customer_grade_rules.aggregate(
         [{"$group": {"_id": "$min_grade", "n": {"$sum": 1}}}])}
+    from services.return_grade_impairment import grade_factors
+    persen = await grade_factors("")      # PP-17 (PG-1062) — grade tanpa persen harga tidak bisa dipakai menurunkan nilai barang retur
     for r in rows:
-        r["customers_minimum"] = int(minimum.get(r["code"], 0))
+        r["customers_minimum"], r["persen_harga"] = int(minimum.get(r["code"], 0)), persen.get(r["code"])
     return rows
 
 

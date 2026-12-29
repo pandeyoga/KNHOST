@@ -697,10 +697,11 @@ def _recompute_reserved_stage():
                      "updated_at": now_iso()}}   # G7-T — `saldo_tertinggal` mencari barang yang tersentuh lewat waktu ini
 
 
-async def apply_remnant_rule(roll_id: str, product_id: str, entity_id: str = "") -> Optional[Dict[str, Any]]:
+async def apply_remnant_rule(roll_id: str, product_id: str, entity_id: str = "", actor: str = "") -> Optional[Dict[str, Any]]:
     """FIX-3b (CUT-4, K-B2b-05) — SATU aturan sisa potong untuk potong SO & potong sample: sisa roll induk di bawah
     `cutting.remnant_threshold` (bawaan 2 satuan dasar; bisa per produk) → `is_remnant=True`; grade mengikuti
-    `cutting.remnant_grade` (bawaan `keep` = grade tetap sampai inspeksi). Sisa ≥ ambang → bukan remnant."""
+    `cutting.remnant_grade` (bawaan `keep` = grade tetap sampai inspeksi). Sisa ≥ ambang → bukan remnant.
+    PP-17 (PG-315) — gradenya lewat `grade_service.set_roll_grade`: riwayat, kode barang, dan nilai BS-nya ikut."""
     from services.config_resolver import value_of
     ctx = {"entity_id": entity_id or "", "product_id": product_id}
     try:
@@ -718,12 +719,19 @@ async def apply_remnant_rule(roll_id: str, product_id: str, entity_id: str = "")
     rem = round(float(roll.get("length_remaining") or 0), 4)
     is_rem = bool(th > 0 and 0 < rem < th)
     st: Dict[str, Any] = {"is_remnant": is_rem}
-    if is_rem and grade_rule in ("BS", "C") and (roll.get("grade") or "") != grade_rule:
-        st.update({"grade": grade_rule, "remnant": {"prev_grade": roll.get("grade") or "", "rule": grade_rule,
-                                                    "threshold": th, "at": now_iso()}})
-    if st.get("is_remnant") != bool(roll.get("is_remnant")) or "grade" in st:
+    grade = roll.get("grade")
+    if is_rem and grade_rule in ("BS", "C") and (grade or "") != grade_rule:
+        from services import grade_service
+        try:
+            await grade_service.set_roll_grade(roll_id, grade_rule, source="cutting_remnant", actor={"name": actor or "Sistem"},
+                                               reason=f"Sisa potong {rem:g} di bawah batas {th:g}")
+            st["remnant"] = {"prev_grade": grade or "", "rule": grade_rule, "threshold": th, "at": now_iso()}
+            grade = grade_rule
+        except (HTTPException, ValueError, LookupError) as exc:   # potongannya sudah sah; gradenya tetap sampai diperiksa orang
+            logger.warning("[sisa potong] grade roll %s tidak diubah: %s", roll_id, getattr(exc, "detail", exc))
+    if st.get("is_remnant") != bool(roll.get("is_remnant")) or "remnant" in st:
         await db.inventory_rolls.update_one({"id": roll_id}, {"$set": st})
-    return {"is_remnant": is_rem, "threshold": th, "grade": st.get("grade", roll.get("grade"))}
+    return {"is_remnant": is_rem, "threshold": th, "grade": grade}
 
 
 async def cut_waste_limit_pct(product_id: str, entity_id: str = "") -> float:
@@ -874,7 +882,7 @@ async def _finish_cut(parent: Dict[str, Any], op: Dict[str, Any],
         from services import roll_ditolak_pesanan as _rdt
         await _rdt.tangani(child["id"], {"name": cut.get("by") or "Sistem"})
         child = await db.inventory_rolls.find_one({"id": child["id"]}, {"_id": 0}) or child
-    await apply_remnant_rule(roll_id, parent["product_id"], parent.get("owner_entity_id") or "")   # FIX-3b (CUT-4)
+    await apply_remnant_rule(roll_id, parent["product_id"], parent.get("owner_entity_id") or "", cut.get("by") or "")   # FIX-3b (CUT-4)
     # Selisih reservasi − aktual kembali bebas di induk (reservasi sudah ditarik utuh).
     await rebuild_balance(parent["product_id"], parent["warehouse_id"], parent["owner_entity_id"])
     upd = upd or await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})

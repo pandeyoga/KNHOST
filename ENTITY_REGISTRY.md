@@ -44,7 +44,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Resep Proses (Konversi) | `process_recipes` | `routers/process_recipes.py` | `ProcessRecipeCreate` | `ProcessRecipesView` (Pembelian → Master Pembelian) |
 | Rute Produk (MP-T1) | `product_routes` | `routers/product_routes.py` | — (dict, divalidasi `product_route_service.validate`) | `FamilyRoutesTab` (Master Produk › induk › Rute) |
 | Order Makloon (Subkontrak) | `makloon_orders` | `routers/makloon_orders.py`, `services/makloon_order_service.py` | — | `MakloonOrdersView`, `MakloonOrderCreateModal` (Pembelian → PO → tab Order Makloon) |
-| Order Perbaikan / Celup Ulang | `repair_orders` | `routers/repair_orders.py`, `services/repair_order_service.py`, `services/repair_tagihan_service.py` (P1-A: tagihan mitra; `service_bill_id`, `service_invoice_status`, `gl_status`; tagihannya `vendor_bills.repair_order_id`) | — | `RepairOrdersView`, `RepairOrderDetail`, `RepairBillSection` (Gudang → Operasi Gudang → tab Perbaikan) |
+| Order Perbaikan / Celup Ulang | `repair_orders` | `routers/repair_orders.py`, `services/repair_order_service.py`, `services/repair_tagihan_service.py` (PP-17: `peringatan_mutu` list string, roll hasil yang tidak bisa pindah kode grade; P1-A: tagihan mitra; `service_bill_id`, `service_invoice_status`, `gl_status`; tagihannya `vendor_bills.repair_order_id`) | — | `RepairOrdersView`, `RepairOrderDetail`, `RepairBillSection` (Gudang → Operasi Gudang → tab Perbaikan) |
 | Aturan Hasil Makloon (G5-D) | `makloon_yield_rules` | `routers/makloon_hasil.py`, `services/makloon_hasil_service.py` | `AturanIn` (router) | `MakloonYieldRulesView` (Pembelian → Master Pembelian → Aturan Hasil Makloon) |
 | Daftar Kirim Bahan Makloon (GRG) | `makloon_issue_plans` | `routers/makloon_daftar_kirim.py`, `services/makloon_daftar_kirim.py`, `services/makloon_cek_muat.py`, `services/handheld_makloon.py` | model di router (`DaftarKirimIn`, `AlasanIn`, `SetujuiIn`, `KirimDaftarIn`) | `MkoDaftarKirimSlot`/`Panel`/`Modal` (kartu langkah Order Makloon); C5 jenis tugas `outbound_makloon` |
 | Document Template | `document_templates` | `routers/documents.py` | `TemplatePayload` | `DocumentsView`, `AdminView` (tab Templates) |
@@ -2604,10 +2604,12 @@ Key Fields:
                             `…-002[-B]`, induk lama bersumbu grade) ganti grade = PINDAH roll ke varian grade-nya
                             (`grade_variant_service`; lihat `ganti_varian_op`)
   grade_source     enum?    [FASE A · D-23] qc_inspection | quarantine_release | manager_override | migration
+                            [PP-17] + repair_receive | cutting_remnant | return_reversed (`domain_registry.GRADE_CHANGE_SOURCES`)
   grade_updated_at string?  [FASE A] waktu perubahan grade terakhir
   grade_history    list     [FASE A · PS-09] [{grade_before, grade_after, rank_before, rank_after,
                             direction, source, source_label, reason, changed_by, changed_by_id,
-                            changed_by_role, changed_at}] — WAJIB terisi setiap perubahan grade
+                            changed_by_role, changed_at}] — WAJIB terisi setiap perubahan grade;
+                            PP-17: kolom dan riwayatnya hanya dari `grade_service.tulisan` / `set_roll_grade`
   stage            enum?    [FASE A · PS-01] snapshot stage produk saat roll dibuat
   fabric_type      enum?    [FASE A · PS-02] snapshot woven|knit dari master produk
   qc_grade         string   P0-4 — grade hasil keputusan QC (saat accept; = grade)

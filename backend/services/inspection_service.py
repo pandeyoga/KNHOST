@@ -1269,7 +1269,9 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
         # Trial 22 Okt (F5) — kolom kertas inspect: yard per grade (A/A1/B) & perbaikan (dicatat; grade roll tetap
         # dari aturan yang berlaku sampai pemilik memutuskan pecahan grade per yard).
         ys = payload.get("yard_split") or {}
-        patch["yard_split"] = {k: round(float(ys.get(k) or 0), 2) for k in ("A", "A1", "B")} if any(ys.values()) else {}
+        import domain_registry as dr      # PP-17 (PG-1062) — juga grade yang ditambah di Master Grade
+        patch["yard_split"] = {k: round(float(ys.get(k) or 0), 2) for k in dict.fromkeys(["A", "A1", "B", *(g for g in ys if dr.grade_rank(g) is not None)])} \
+            if any(ys.values()) else {}
         patch["repair_note"] = str(payload.get("repair_note") or "")[:300]
     if part in ("", "md_quality"):
         patch.update({"md_quality_by": actor.get("name", ""), "md_quality_at": now_iso()})
@@ -1561,12 +1563,12 @@ async def _release_quarantine(doc: Dict[str, Any], dec: str, note: str, actor: D
         g = (lines.get(rid) or {}).get("grade_after") or by_id[rid].get("grade") or "A"
         try:
             grades[rid] = grade_service.normalize_or_raise(g, "Grade")
-        except Exception:  # noqa: BLE001 — grade lama tak sah → bawaan A
-            grades[rid] = "A"
+        except Exception:  # noqa: BLE001 — PP-17: grade lama yang sudah nonaktif tetap seperti di rollnya, tidak diam-diam menjadi A
+            continue
     reason = note or f"SPK {doc.get('number', '')}: {DECISIONS.get(dec, dec)}"
     try:
         res = await qc_service.process_qc_decision(
-            task, acc_qty, rej_qty, disp, reason, actor, accept_grade="A",
+            task, acc_qty, rej_qty, disp, reason, actor, accept_grade="",
             roll_order=accepted + [r for r in ids if r in rejected] + held_rejected, roll_grades=grades,
             reject_held_roll_ids=held_rejected,
             return_remedy=return_remedy, return_remedy_reason=return_remedy_reason)
@@ -1590,7 +1592,8 @@ async def _release_quarantine(doc: Dict[str, Any], dec: str, note: str, actor: D
             "task_status": res.get("task_status"), "rejected_roll_ids": sorted(rejected), "at": now_iso(),
             "by": actor.get("name", ""),
             **({"held_rolls_kept": res["held_rolls_kept"], "warnings": res.get("warnings") or []}
-               if res.get("held_rolls_kept") else {})}
+               if res.get("held_rolls_kept") else {}),
+            **({"varian_grade_peringatan": res["varian_grade_peringatan"]} if res.get("varian_grade_peringatan") else {})}
 
 
 async def finish(ins_id: str, decision: str, remark: str,

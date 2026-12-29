@@ -278,6 +278,8 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
         eid = order.get("entity_id") or ""
         if q <= 0 or not rolls_in:
             raise HTTPException(status_code=400, detail="Kiriman sebagian tanpa hasil atau tanpa roll.")
+        from services.makloon_order_service import periksa_grade_hasil
+        await periksa_grade_hasil(rolls_in)
         # ── PERIKSA (tanpa tulisan) ──
         await periksa_periode_dokumen_409(eid, None, jenis="dokumen makloon")
         from services import warehouse_scope_service as _whscope
@@ -373,7 +375,7 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
                 unit_cost=biaya, created_by=actor.get("name", ""), lot_source="makloon", lot_source_ref=ref_mko,
                 parent_lot_ids=induk, dye_lot=(r.get("dye_lot") or "").strip(), roll_id=rid,
                 status=rq["roll_status"], lot_status=rq["lot_status"],
-                grade_paksa=_bsn.adalah_bs(r.get("grade")))   # BSK — grade BS baris terima dihormati (R14)
+                grade_paksa=bool(r.get("grade")))   # BSK R14, PP-17 (PG-1023) — grade yang dihitung petugas, apa pun gradenya
             if bagi["bs_nol"][i]:   # BSK — lahir bernilai 0 dengan sengaja (spec §6.2)
                 await _bsn.tandai_nol_makloon(roll["id"], mko_id, int(seq))
             await mqc.mark_roll(roll, rq, mko_id, f"{seq}-k{n}")   # tugas QC per kiriman (id tugas sendiri)

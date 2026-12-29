@@ -657,22 +657,48 @@ async def pindah_varian_grade(roll_id: str, grade: Any = None, *, actor: Optiona
         raise galat_lanjutan(exc) from exc
 
 
+async def _tetap_di_kode_lama(roll_ids: List[str]) -> List[str]:
+    """PP-17 (PG-719) — roll yang mutunya di bawah kode barangnya, dan kode grade itu belum ada: satu kalimat per barang dan grade, menyebut akibat dan
+    jalannya."""
+    from services.bs_penjualan import di_bawah_kode
+    rolls = [r async for r in db.inventory_rolls.find({"id": {"$in": roll_ids}}, {
+        "_id": 0, "id": 1, "roll_no": 1, "grade": 1, "product_id": 1, "status": 1, "qc_task_id": 1}) if not menunggu_qc(r)] if roll_ids else []
+    turun, per = await di_bawah_kode(rolls), {}
+    for r in rolls:
+        if r["id"] in turun:
+            per.setdefault((r["product_id"], r["grade"]), []).append(r.get("roll_no") or r["id"])
+    out = []
+    for (pid, grade), nomor in per.items():
+        p = await db.products.find_one({"id": pid}, {"_id": 0, "sku": 1, "grade": 1}) or {}
+        sebut = ", ".join(nomor[:6]) + (f" dan {len(nomor) - 6} lainnya" if len(nomor) > 6 else "")
+        out.append(f"{len(nomor)} roll grade {grade} ({sebut}) tetap di kode {p.get('sku') or ''} grade {p.get('grade') or ''}, karena barang ini belum punya kode "
+                   f"grade {grade}. Rollnya tidak dibagikan sendiri ke pesanan. Sales yang mau menjualnya memilih rollnya di pesanan.")
+    return out
+
+
 async def selaraskan_roll(roll_ids: List[str], *, actor: Optional[Dict[str, Any]] = None, reason: str = "",
                           source: str = "") -> Dict[str, Any]:
     """Mode kait (sesudah grade tersimpan, mis. keputusan QC kedatangan): tiap roll pindah ke varian grade-nya; tidak
     pernah melempar — roll yang tidak bisa pindah tetap di produknya (label tetap menulis grade-nya) dan dilaporkan.
     → `{pindah: [ringkasan], peringatan: [teks]}`."""
     out: Dict[str, Any] = {"pindah": [], "peringatan": []}
+    tetap: List[str] = []
     for rid in dict.fromkeys(r for r in roll_ids or [] if r):
         try:
             hasil = await pindah_varian_grade(rid, actor=actor, reason=reason, source=source)
             if hasil:
                 out["pindah"].append(hasil)
+            else:
+                tetap.append(rid)
         except Exception as exc:  # noqa: BLE001 — grade sudah tersimpan; pindah varian dilaporkan, tidak menggagalkan
             d = getattr(exc, "detail", None)
             teks = d.get("message") if isinstance(d, dict) else str(d or exc)
             logger.warning("[grade_varian] roll %s tidak pindah varian: %s", rid, teks)
             out["peringatan"].append(teks)
+    try:
+        out["peringatan"] += await _tetap_di_kode_lama(tetap)
+    except Exception:  # noqa: BLE001 — kabar saja
+        logger.exception("[grade_varian] roll di bawah kodenya belum bisa disebut")
     return out
 
 

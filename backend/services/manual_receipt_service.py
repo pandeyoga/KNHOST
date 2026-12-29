@@ -500,7 +500,14 @@ async def _tandai_roll(roll: Dict[str, Any], doc: Dict[str, Any], isi: Dict[str,
 
 async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Posting BMM lewat mesin bersama `doc_posting_claim.jalankan` (klaim, periksa ganda, pengambilalihan, kompensasi
-    terlindung); kerja roll di `_kerja_roll`, kompensasi di `_kompensasi`."""
+    terlindung); kerja roll di `_kerja_roll`, kompensasi di `_kompensasi`.
+    PP-17 (PG-898) — kain BS butuh izin yang sama dengan di Kedatangan (`bs.approve`), dan nilainya langsung turun seperti BS lainnya."""
+    from services import bs_nilai
+    isi = await get(receipt_id)
+    if any(bs_nilai.adalah_bs(ln.get("grade")) for ln in isi.get("lines") or []):
+        from dependencies import denied, has_permission
+        if not await has_permission(actor or {}, "bs", "approve"):
+            raise denied([("bs", "approve")])
     doc = await dpc.jalankan(
         coll=COLL, doc_id=receipt_id, actor=actor, muat=get, periksa=_rencana, kerja=_kerja_roll,
         kompensasi=_kompensasi, petunjuk=petunjuk_posting, ambil=_ambil_alih, kode_gagal="BMM_GAGAL_DIPOSTING",
@@ -514,6 +521,10 @@ async def post(receipt_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     _gv = await _gvs.selaraskan_roll(list((doc or {}).get("roll_ids") or []), actor=actor,
                                      reason=f"Barang masuk manual {(doc or {}).get('number') or ''}",
                                      source="barang_masuk_manual")
+    ids_bs = [r["id"] async for r in db.inventory_rolls.find({"id": {"$in": list((doc or {}).get("roll_ids") or [])}, "grade": bs_nilai.GRADE_BS}, {"_id": 0, "id": 1})]
+    if ids_bs:
+        await bs_nilai.turunkan_nilai(ids_bs, sumber="grade", ref={"type": SOURCE, "id": doc["id"], "number": doc.get("number") or ""}, actor=actor,
+                                      alasan=f"Kain BS dari Barang Masuk Manual {doc.get('number') or ''}", ketat=False, cek_akses=False)
     if _gv["pindah"] or _gv["peringatan"]:
         doc = {**doc, "varian_grade": _gv["pindah"], "varian_grade_peringatan": _gv["peringatan"]}
     return doc

@@ -1422,7 +1422,7 @@ async def get_return_quarantine_rolls(return_id: str) -> List[Dict[str, Any]]:
 
 
 async def release_quarantine(return_id: str, actor: str,
-                             decisions: List[Dict] = None, notes: str = "") -> Dict[str, Any]:
+                             decisions: List[Dict] = None, notes: str = "", pelaku: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Keputusan #4 — approve/release roll karantina hasil retur.
     action per roll: 'release' → available (grade final), 'scrap' → damaged (keluar available).
     Tanpa `decisions` → release semua roll karantina return apa adanya. Rebuild balance."""
@@ -1446,6 +1446,11 @@ async def release_quarantine(return_id: str, actor: str,
     for d in dmap.values():   # Fase A · PS-09/D-01 — grade hasil release WAJIB nilai enum resmi (sebelum apa pun dikunci)
         if d.get("grade"):
             grade_service.normalize_or_raise(d["grade"], "Grade release karantina")
+    from services.return_grade_impairment import wajib_berpersen
+    for r in q_rolls:      # PP-17 (PG-1062) — turun ke grade yang belum punya persen harga ditolak, bukan dianggap 100%
+        d = dmap.get(r["id"]) or {}
+        if d.get("grade") and d.get("action", "release") != "scrap":
+            await wajib_berpersen(r.get("grade"), d["grade"], r.get("owner_entity_id") or "")
     # INV-ATOMIC-01 — klaim retur sesudah roll karantina ditentukan, sebelum roll/JE/mutasi
     # ditulis: dua pelepasan karantina bersamaan tidak boleh menulis write-off ganda.
     # G7-T2 — keadaan rollnya sebelum dilepas ikut tersimpan: mati di tengah diteruskan dari sini.
@@ -1453,7 +1458,7 @@ async def release_quarantine(return_id: str, actor: str,
     from services import niat as _niat
     kunci = await _saga.claim(
         "sales_returns", return_id, "sales_return_quarantine_release", precondition={"quarantine_released": {"$ne": True}},
-        actor=actor, niat={"pelaku": {"name": actor}, "waktu": now_iso(), "notes": notes, "putusan": list(dmap.values()),
+        actor=actor, niat={"pelaku": {**{k: (pelaku or {}).get(k) for k in ("id", "role") if (pelaku or {}).get(k)}, "name": actor}, "waktu": now_iso(), "notes": notes, "putusan": list(dmap.values()),
                            "roll": [{**_potret_roll(r), "adaptasi": adaptasi[r.get("owner_entity_id") or ""],
                                      # UAT 23 Okt — grade SAAT DIJUAL (penyelesaian retur sudah menurunkan roll ke grade QC)
                                      "sold_grade": next((h.get("grade_before") for h in reversed(r.get("return_history") or [])
@@ -1494,9 +1499,12 @@ async def _lepas_karantina(_ret_doc: Dict[str, Any], n: Dict[str, Any]) -> Dict[
         old_grade = r.get("grade") or "A"
         # Fase A · PS-09/D-01 — grade hasil release WAJIB nilai enum resmi.
         raw_grade = d.get("grade") or old_grade
-        grade = grade_service.normalize_or_raise(raw_grade, "Grade release karantina")
+        # PP-17 (PG-970) — kolom dan riwayat mutunya dari pintu mutu, beserta akun pelakunya. Nilai turunnya tetap aturan retur (R15).
+        kolom_mutu, grade_hist_entry = grade_service.tulisan({**r, "grade": old_grade}, raw_grade, "quarantine_release",
+                                                             f"Release karantina retur {ret_number}", n["pelaku"])
+        grade = kolom_mutu["grade"]
         # R3 — regrade (mis. A→B) saat release. Rekam asal grade utk audit (revaluasi nilai = R5).
-        roll_set = {"status": new_status, "qc_status": "released", "grade": grade,
+        roll_set = {"status": new_status, "qc_status": "released", **kolom_mutu,
                     "released_by": actor, "released_at": now, "updated_at": now}
         regrade_note = ""
         if grade != old_grade:
@@ -1504,15 +1512,6 @@ async def _lepas_karantina(_ret_doc: Dict[str, Any], n: Dict[str, Any]) -> Dict[
             roll_set["regraded_from"] = old_grade
             roll_set["regraded_at"] = now
             regrade_note = f" · regrade {old_grade}→{grade}"
-            # PS-09 — jejak perubahan grade (before → after) di roll.
-            roll_set["grade_source"] = "quarantine_release"
-            roll_set["grade_updated_at"] = now
-            grade_hist_entry = grade_service.history_entry(
-                old_grade, grade, "quarantine_release",
-                f"Release karantina retur {ret_number}",
-                {"name": actor}, {"roll_no": r.get("roll_no", "")})
-        else:
-            grade_hist_entry = None
         # R5.1 — WRITE-OFF GL saat scrap: roll keluar subledger fisik (→damaged) → posting
         #   Dr 5-9500 / Cr 1-1300 sebesar nilai subledger roll (anti INV-GL-DRIFT). Idempotent per roll.
         wo_note = ""

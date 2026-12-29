@@ -150,6 +150,7 @@ async def _tahan(doc: Dict[str, Any], nama: str, *, baru: bool) -> None:
             ref={"type": COLL, "id": doc["id"]},
             extra_filter={"length_remaining": it["qty"], "unit_cost": it["unit_cost"],
                           "base_unit_cost": it["base_unit_cost"], "bs_hapus_id": {"$exists": False},
+                          "grade": bs_nilai.GRADE_BS,      # PP-17 — mutunya dikoreksi naik di sela PERIKSA: bukan barang BS lagi
                           # tidak dipesan / dipindah di sela PERIKSA (sama dengan `_tolak_ajukan`)
                           "length_reserved": {"$not": {"$gt": 0}}, "active_movement.id": {"$in": [None, ""]}},
             extra_set={"bs_hapus_id": doc["id"]})

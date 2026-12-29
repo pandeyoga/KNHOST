@@ -190,7 +190,7 @@ async def gerbang_spk(doc: Dict[str, Any], keputusan: str, catatan: Any, rejecte
     if keputusan == "terima_sebagian":
         tolak |= set(rejected_roll_ids or [])
     terima = [r for r in await get_quarantine_rolls(task["id"]) if r["id"] not in tolak]
-    await gerbang_qc(task, accept_qty=sum(float(r.get("length_remaining") or 0) for r in terima), accept_grade="A",
+    await gerbang_qc(task, accept_qty=sum(float(r.get("length_remaining") or 0) for r in terima), accept_grade="",
                      roll_grades={r["id"]: (baris.get(r["id"]) or {}).get("grade_after") or r.get("grade") or "A"
                                   for r in terima}, alasan=catatan, actor=actor)
 

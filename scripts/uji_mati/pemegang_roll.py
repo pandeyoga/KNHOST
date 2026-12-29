@@ -4,8 +4,8 @@
     pemegang_roll.py urut  [pintu …]        pasangan yang sama satu sesudah yang lain: kalimat penolakannya dicetak
     pemegang_roll.py qc                     dua petugas QC dengan SPK masing-masing atas satu roll
     pemegang_roll.py mati  [langkah …] [n]  server mati sebelum tiap tulisan, menyala lagi, ditekan lagi
-Pintu: pesanan pesanan_roll sisihkan tahan perbaikan retur_beli pindah makloon produksi bs karung contoh hapus_bs opname lot
-Langkah: produksi retur_ajukan retur_tolak perbaikan_qc lot_pisah tahan_pesanan lepas_lama tahan lepas gagal_qc hapus_ajukan hapus_tolak bs_hapus karung
+Pintu: pesanan pesanan_roll sisihkan tahan perbaikan retur_beli pindah makloon produksi bs karung contoh hapus_bs opname lot mutu
+Langkah: produksi retur_ajukan retur_tolak perbaikan_qc lot_pisah tahan_pesanan lepas_lama tahan lepas gagal_qc hapus_ajukan hapus_tolak bs_hapus karung perbaikan_mutu
 Sesudah tiap percobaan diperiksa: paling banyak satu pemegang (penilaian yang sama dengan `cek_data_2026_12_29_roll_dua_pemegang.py`), yang dijawab
 berhasil memang memegang rollnya, jumlah dan nilai stok per PT tetap, dan saldo gudang = rollnya."""
 import importlib.util
@@ -157,6 +157,7 @@ def p_karung(c, kunci=""):
 
 PINTU = {
     "karung": p_karung, "contoh": p_contoh, "hapus_bs": p_hapus_bs,
+    "mutu": lambda c: ("POST", f"/inventory/rolls/{c['roll'][0]}/grade-override", {"grade": "B", "reason": ALASAN}),      # PP-17
     "pesanan": p_pesanan, "pesanan_roll": p_pesanan_roll, "perbaikan": p_perbaikan, "makloon": p_makloon, "produksi": p_produksi, "opname": p_opname, "lot": p_lot,
     "sisihkan": lambda c: ("POST", f"/inventory/rolls/{c['roll'][0]}/earmark", {"ref_type": "customer", "ref_id": _toko(c), "note": "uji"}),
     "tahan": lambda c: ("POST", f"/inventory/rolls/{c['roll'][0]}/hold", {"reason": ALASAN}),
@@ -166,7 +167,7 @@ PINTU = {
     "bs": lambda c: ("POST", "/bs/turunkan", {"roll_ids": [c["roll"][0]], "hasil": "roll", "alasan": ALASAN, "kunci": uid("k")}),
 }
 #: Bukan pemegang: mencatat keadaan rollnya, jadi boleh berhasil bersama pemegang lain selama hasilnya tetap satu pemegang.
-MENCATAT = {"tahan", "lot", "bs", "contoh"}
+MENCATAT = {"tahan", "lot", "bs", "contoh", "mutu"}
 
 
 def pemegang(c):
@@ -213,6 +214,11 @@ def salah(c, hasil):
         harap = (2.0, n)               # potongan contohnya tetap ada
     if {"bs", "contoh"} & set(siapa):
         harap = (harap[0], n)          # menurunkan ke BS memang menurunkan nilainya, dengan jurnalnya sendiri; potongan contoh membawa nilainya
+    pegang = next((h.get("at", "") for h in reversed(r.get("status_history") or []) if h.get("status") in ("reserved", "subcon", "wip")), "")
+    if "mutu" in siapa and pegang and (r.get("grade_history") or [{}])[-1].get("changed_at", "") > pegang:
+        b.append("mutunya dikoreksi sesudah rollnya dipegang dokumen lain")
+    if r.get("bs_hapus_id") and r.get("grade") != "BS":
+        b.append("diajukan hapus padahal bukan BS lagi")
     if "retur_beli" in siapa and not retur_pas(c):
         b.append("retur beli lebih panjang dari roll yang ditahannya")
     if (q, n) != harap:
@@ -360,6 +366,7 @@ def lihat(c):
             "perbaikan": sorted((p["status"], "saga_lock" in p) for p in mdb.repair_orders.find({"lines.product_id": c["pid"]})),
             "lot": sorted((x["product_id"] == c["pid"], x.get("roll_count"), round(x.get("qty_remaining") or 0, 2)) for x in mdb.inventory_lots.find({"product_id": {"$in": ids}}) if x.get("roll_count")),
             "pesanan": (so.get("status"), sum(a["quantity"] for a in so.get("allocations") or []), sum(b.get("backorder_qty") or 0 for b in so.get("backorders") or []), "saga_lock" in so),
+            "mutu": sorted((r["product_id"] == c["pid"], r.get("grade") or "", len(r.get("grade_history") or [])) for r in r_),
             "tahanan": sorted((r["product_id"] == c["pid"], sorted(r.get("tahanan_aktif") or [])) for r in r_),
             "spk": [(x["status"], [(ln.get("decision"), ln.get("hold"), ln.get("qc4_result")) for ln in x["lines"]]) for x in mdb.inspections.find({"id": (c.get("spk") or {}).get("id") or "-"})],
             "karung": [(k["length_remaining"], k.get("bentuk"), k["status"]) for k in mdb.inventory_rolls.find({"id": {"$regex": f"^krg_krg{c['pid']}_"}})],
@@ -402,6 +409,12 @@ def siap_perbaikan_qc():
     mdb.inventory_rolls.update_one({"id": c["roll"][0]}, {"$set": {"status": "quarantine", "qc_task_id": uid("wms")}})
     m, p, b = p_perbaikan(c)
     wajib(call(m, p, b), "kirim")
+    return c
+
+
+def siap_perbaikan():
+    c = dgn_lot(bahan())
+    wajib(call(*p_perbaikan(c)), "kirim")
     return c
 
 
@@ -469,6 +482,8 @@ LANGKAH = {
     "retur_ajukan": (lambda: dgn_lot(bahan((50, 50))), lambda c: ("POST", "/purchase-returns", isi_retur(c, c["roll"]))),
     "retur_tolak": (siap_retur_tolak, lambda c: ("POST", f"/purchase-returns/{c['ret']}/reject", {"reason": "Pemasok menolak", "notes": "Pemasok menolak"})),
     "perbaikan_qc": (siap_perbaikan_qc, lambda c: ("POST", f"/repair-orders/{c['dok']['perbaikan']['id']}/receive", {"lines": [{"roll_id": c["roll"][0], "qty_out": 48}], "actual_cost": 0})),
+    "perbaikan_mutu": (siap_perbaikan, lambda c: ("POST", f"/repair-orders/{c['dok']['perbaikan']['id']}/receive", {
+        "lines": [{"roll_id": c["roll"][0], "qty_out": 48, "grade": "BS"}], "actual_cost": 0})),
     "lot_pisah": (siap_lot, lambda c: ("POST", f"/lots/{c['lot']}/split", {"roll_ids": [c["roll"][0]], "reason": "Shade lebih tua"})),
     "tahan_pesanan": (siap_dipesan, lambda c: ("POST", f"/inventory/rolls/{c['roll'][0]}/hold", {"reason": ALASAN})),
     "lepas_lama": (siap_lama, lambda c: ("POST", f"/inventory/rolls/{c['roll'][0]}/release", {"note": "Sudah selesai dijahit, kainnya utuh"})),

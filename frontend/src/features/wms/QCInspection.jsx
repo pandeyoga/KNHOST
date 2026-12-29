@@ -58,7 +58,8 @@ export function formatTotals(byUnit) {
 
 export default function QCInspection({ currentUser, selectedEntity, onOpenSpk }) {
   const { options: enumOptions } = useDomainEnums();
-  const gradeOptions = enumOptions("grade");
+  // PP-17 — kosong: tiap roll tetap memakai grade yang dihitung saat barang datang; memilih grade berlaku untuk semua roll yang diterima.
+  const gradeOptions = [{ value: "", label: "Ikut hitungan tiap roll" }, ...enumOptions("grade")];
   const [rows, setRows] = useState([]);
   const intentQc4 = useIntentKey("qc4");
   const [cari, setCari] = useState("");
@@ -73,7 +74,8 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
   const [disposition, setDisposition] = useState("damaged");
   const [remedy, setRemedy] = useState("");            // FIX-6 (D2) — replace | bill_cut
   const [remedyReason, setRemedyReason] = useState("");
-  const [acceptGrade, setAcceptGrade] = useState("A");
+  const [peringatan, setPeringatan] = useState([]);    // PP-17 — roll di bawah mutu kodenya: tidak dibagikan sendiri ke pesanan
+  const [acceptGrade, setAcceptGrade] = useState("");
   const [defects, setDefects] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -102,7 +104,8 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
     setDisposition("damaged");
     setRemedy("");
     setRemedyReason("");
-    setAcceptGrade("A");
+    setAcceptGrade("");
+    setPeringatan([]);
     setDefects("");
     setReason("");
     setFormErr("");
@@ -158,6 +161,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
         else msg += ` (rusak)`;
       }
       flash(msg + ".");
+      setPeringatan(r.varian_grade_peringatan || []);
       setActive(null);
       await load();
     } catch (e) {
@@ -179,6 +183,7 @@ export default function QCInspection({ currentUser, selectedEntity, onOpenSpk })
     <div data-testid="qc-inspection-view" className="view-container">
       <PageHeader title="Antrean QC Kedatangan" help="Barang yang baru datang ditahan sampai diperiksa. Terima untuk menjadikannya stok, atau tolak: disimpan sebagai barang rusak atau dikembalikan ke pemasok." />
       <OkNotice message={toast} onDismiss={() => setToast("")} testId="qc-toast" />
+      {peringatan.map((p) => <p key={p} className="notice-bar warning" data-testid="qc-peringatan-mutu"><span>{p}</span></p>)}
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="qc-error" />
       <ListToolbar testId="qc-queue-toolbar" count={<><span data-testid="qc-metric-tasks">{cocok.length}</span> barang{Object.keys(totalByUnit).length > 0 && <>, ditahan <span data-testid="qc-metric-quarantine-value">{formatTotals(totalByUnit)}</span></>}</>}
         actions={<ExportMenu dataset="wms_tasks" label="antrean-qc" locationView testId="qc-export" filters={[["flow_type", "eq", "inbound"], ["status", "eq", "qc_pending"]]} search={cari} />}>

@@ -204,6 +204,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
           Diterima {formatQty(h.accepted_qty)}{h.rejected_qty > 0 && `, ditolak ${formatQty(h.rejected_qty)} ${h.purchase_return?.number ? `lewat retur ${h.purchase_return.number}` : "sebagai barang rusak"}`}
         </span></p>
       )}
+      {(h?.varian_grade_peringatan || []).map((p) => <p key={p} className="notice-bar warning" data-testid="ins-peringatan-mutu"><span>{p}</span></p>)}
       {mdOnly && (
         <div data-testid="ins-md-only-note" className="notice-bar info flex-wrap justify-between gap-2">
           <span>SPK ini untuk MD Quality: warna dan handfeel. Pemeriksaan 4 titik punya SPK sendiri dan boleh kapan saja.</span>
