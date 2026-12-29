@@ -42,7 +42,8 @@ def nilai(roll: Dict[str, Any], pelanggan: Dict[str, str], proses_ulang: Dict[st
     sebagian = {(x.get("ref") or {}).get("id") for x in roll.get("length_reservations") or []}
     utuh = [c for c in semua if c["jenis"] in UTUH and not (c["id"] in sebagian and c["id"] != (roll.get("reserved_ref") or {}).get("id"))]
     milik = {pelanggan.get(c["id"], "") for c in semua if c["jenis"] == "pesanan"} | {c["id"] for c in semua if c["jenis"] == "pesanan"}
-    utuh = [c for c in utuh if not (c["jenis"] == "sisihan" and c["id"] in milik)]
+    pindah = (roll.get("reserved_ref") or {}).get("type") == "wh_transfer"      # roll sisihan boleh pindah gudang; sisihannya ikut
+    utuh = [c for c in utuh if not (c["jenis"] == "sisihan" and (c["id"] in milik or pindah))]
     if len({c["id"] for c in utuh}) > 1:
         out.append(("dua pemegang", utuh))
     if roll.get("status") in BEBAS:

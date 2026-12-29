@@ -604,9 +604,12 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   (`catatan`) dan memberi satu kalimat (`kalimat`, `alasan`, `tolak`) yang dipakai semua layar; layanan tidak menulis kalimatnya sendiri. Mencari roll di luar alokasi pesanan
   memakai `roll_state.BEBAS` (atau `boleh_diambil(<id pemilik sisihannya>)`), bukan `TIDAK_DITAHAN`; yang boleh berbeda tercatat beserta alasannya di
   `scripts/guardrails/baselines/pemegang_roll.json`. Ditegakkan lagi di tulisannya: `roll_state.transition` menolak roll sisihan berpindah ke pihak lain tanpa `sisihan=`.
+  Pindah gudang boleh membawa roll sisihan; sisihannya ikut. Tahanan QC dicatat per SPK (`roll_hold_service.per_spk`): satu SPK hanya mencabut miliknya, dan roll gagal yang sudah
+  dilepas orang tidak ditahan lagi oleh SPK itu. Pekerjaan yang mengubah nilai roll lebih dulu (turun ke karung) memegang rollnya dulu.
   Menyisihkan hanya lewat `pemegang_roll.sisihkan`; menahan dan melepas hanya per roll lewat `roll_hold_service`; membuang lewat `roll_service.buang_roll`. Melepas satu pemegang tidak
   membebaskan roll yang masih dipegang yang lain. Opname tidak menghapus roll yang dipegang dokumen: selisihnya tinggal beserta sebabnya. Truk tidak berangkat selagi membawa roll
-  tertahan yang belum diizinkan (`roll_ditolak_pesanan.periksa_berangkat`).
+  tertahan yang belum diizinkan (`roll_ditolak_pesanan.periksa_berangkat`). Menahan, melepas, dan menghapus BS satu tulisan per roll tanpa kunci: saldonya dihitung ulang penyapu
+  (`saldo_tertinggal.sapu`) bila servernya mati sebelum sempat.
   Penjaga: `scripts/guardrails/verify_pemegang_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP06_pemegang_roll.py`, `scripts/uji_mati/pemegang_roll.py` (MongoDB asli).
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,

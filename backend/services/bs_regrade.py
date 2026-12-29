@@ -248,6 +248,7 @@ async def _pegang(roll: Dict[str, Any], kunci: str, alasan: str, nama: str) -> D
             roll["id"], "hold", from_="available", reason=f"Turun ke BS, jadi kiloan — {alasan}", actor=nama, action="bs_regrade_pegang",
             ref={"type": REF_TYPE, "id": kunci}, extra_filter={"length_remaining": roll.get("length_remaining"), **roll_state.TANPA_PEMEGANG},
             extra_set={"bucket_ref": {"type": PEGANG, "id": kunci}}, return_doc=True, projection={"_id": 0}):
+        await hak_roll.sesudah_fakta([roll])      # yang dijanjikan ke pesanan pindah ke barang lain (dihitung sekali, sesudah semua rollnya)
         return won
     kini = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}) or roll
     if kini.get("status") == "hold" and (kini.get("bucket_ref") or {}).get("id") == kunci:   # kiriman yang sama, ditekan dua kali

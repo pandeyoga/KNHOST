@@ -13,6 +13,8 @@ jest.mock("../../components/JanjiTerdampak", () => () => null);
 import SelesaikanWO, { isianSelesai } from "../production/SelesaikanWO";
 import RollHoldControl from "../wms/inventory/RollHoldControl";
 import PutuskanTahanan from "../mobile/gudang/PutuskanTahanan";
+import StockBucketsView from "../inventory/StockBucketsView";
+import InspectionLinesTable from "../inspections/InspectionLinesTable";
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -90,4 +92,31 @@ test("HP: hanya roll yang ditandai yang dilepas", async () => {
 test("cara lama tidak punya tombol lagi", () => {
   expect(baca("inventory/StockBucketsView.jsx")).not.toMatch(/axios\.post|stock\/hold`|wip\/start/);
   expect(baca("inventory/lots/LotActionModals.jsx") + baca("inventory/lots/lotApi.js") + baca("inventory/lots/LotDetailPanel.jsx")).not.toMatch(/ReworkLotModal|onRework|\/rework/);
+});
+
+test("dialog Tahan digambar di luar tabelnya, jadi kepala tabel tidak menutupinya", async () => {
+  await mount(<table><tbody><tr><td data-testid="sel"><RollHoldControl roll={{ id: "r1", status: "available", aksi_tahan: { aksi: "hold", minimal: 5 } }} /></td></tr></tbody></table>);
+  await klik("roll-hold-btn-r1");
+  expect(q("roll-hold-dialog-overlay").parentElement).toBe(document.body);
+  expect(q("sel").contains(q("roll-hold-dialog"))).toBe(false);
+});
+
+test("Ditahan: judulnya dijumlah dari daftarnya, termasuk yang ditahan dari kartu roll", async () => {
+  const wh = { warehouse_id: "w1", warehouse_name: "Rancamalang", owner_entity_id: "ksc", hold_qty: 30, blocked_qty: 50 };
+  const isiAlamat = { "/api/stock/buckets": [{ product_id: "p1", product_name: "Kain A", sku: "A", base_unit: "yard", totals: { available_qty: 10, hold_qty: 30, blocked_qty: 50 }, warehouses: [wh] }],
+    "/api/stock/holds": [{ ref_id: "r1", product_name: "Kain A", sku: "A", unit: "yard", quantity: 50, roll_nos: ["RL-1"], reason: "gudang: Basah" }, { ref_id: "r2", product_name: "Kain A", sku: "A", unit: "yard", quantity: 30, roll_nos: ["RL-2"], reason: "sedang diajukan untuk dihapus (KSC/HBS-0001)" }] };
+  mockGet.mockImplementation((u) => Promise.resolve({ data: isiAlamat[u] || [] }));
+  await mount(<StockBucketsView />);
+  await tick();
+  expect(q("sb-kpi-hold").textContent).toContain("80 yard");
+  expect(q("sb-product-p1").textContent).toContain("80");
+  await klik("sb-kpi-hold");
+  expect(q("sb-hold").textContent).toMatch(/RL-1.*Basah.*RL-2.*KSC\/HBS-0001/s);
+});
+
+test("SPK menyebut siapa yang melepas roll gagalnya, dan alasannya", async () => {
+  const lines = [{ id: "l1", roll_no: "RL-1", decision: "tolak", hold: false, hold_released_at: "2026-12-29", hold_released_by: "Lestari", hold_release_reason: "Sudah diperiksa ulang" },
+    { id: "l2", roll_no: "RL-2", decision: "terima", hold: false }];
+  await mount(<InspectionLinesTable doc={{ id: "i1", kind: "qc_4point", status: "done", lines }} lines={lines} />);
+  expect(q("ins-hold-released").textContent).toBe("RL-1 gagal, tahanannya sudah dilepas Lestari: Sudah diperiksa ulang");
 });

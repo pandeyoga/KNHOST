@@ -76,10 +76,12 @@ export default function BsPenghapusanView({ aksi, entityId = "", perms = {}, ref
   async function putuskan(setuju) {
     if (jalan.current || !detail) return;
     let alasan = "";
+    const sisihan = (detail.items || []).filter((it) => it.disisihkan_untuk);
     if (setuju) {
       const nilai = lihatNilai ? `Nilai buku Rp ${formatQty(detail.total_nilai)} dicatat sebagai beban penghapusan di ${pt}.` : `Dicatat di pembukuan ${pt}.`;
       const ya = await askConfirm({ title: `Setujui penghapusan ${detail.number}?`, danger: true, confirmLabel: "Setujui hapus", testId: "bs-hapus-confirm",
-        message: `${detail.jumlah_barang ?? (detail.items || []).length} barang BS dihapus dari stok. ${nilai}` });
+        message: `${detail.jumlah_barang ?? (detail.items || []).length} barang BS dihapus dari stok. ${nilai}`
+          + (sisihan.length ? ` Perhatikan: ${sisihan.map((it) => `${it.roll_no} disisihkan untuk ${it.disisihkan_untuk}`).join(", ")}. Kalau disetujui, sisihannya hilang dan salesnya dikabari.` : "") });
       if (!ya) return;
     } else {
       const teks = await askReason({ title: `Tolak penghapusan ${detail.number}?`, danger: true, confirmLabel: "Tolak", reasonLabel: "Alasan menolak",
@@ -89,7 +91,7 @@ export default function BsPenghapusanView({ aksi, entityId = "", perms = {}, ref
     }
     jalan.current = true; setSibuk(true); setGalat("");
     try {
-      setDetail(await putuskanHapus(detail.id, { setuju, alasan }));
+      setDetail(await putuskanHapus(detail.id, { setuju, alasan, ...(setuju && sisihan.length ? { sisihan_dilihat: sisihan.map((it) => it.roll_id) } : {}) }));
       refresh();
     } catch (e) {
       setGalat(apiErrorText(e, "Pengajuan belum bisa diputuskan."));
@@ -156,6 +158,7 @@ export default function BsPenghapusanView({ aksi, entityId = "", perms = {}, ref
                 <li key={it.roll_id} data-testid={`bs-hapus-detail-${it.roll_id}`}>
                   <b>{it.roll_no}</b>{it.produk ? `, ${it.produk}` : ""}, {formatQty(it.qty)} {it.unit}{it.bentuk === "karung" ? " (karung)" : ""}
                   {lihatNilai && it.nilai !== undefined ? `, ${formatCurrency(it.nilai)}` : ""}
+                  {it.disisihkan_untuk && <b className="text-kn-warning-text">, disisihkan untuk {it.disisihkan_untuk}</b>}
                 </li>))}
             </ul>
           </div>)}

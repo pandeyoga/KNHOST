@@ -1180,6 +1180,21 @@ async def _tahan_saat_disimpan(doc: Dict[str, Any], line_id: str, actor: Dict[st
     return doc
 
 
+async def sapu_tahan(sejak: str, basi: str) -> int:
+    """PP-06 — penyapu berkala (`niat.sapu`): hasil tolak SPK QC 4 poin tersimpan tetapi servernya mati sebelum rollnya ditahan. → jumlah roll."""
+    from services.kunci_pesanan import kunci_pesanan
+    belum = {"decision": "tolak", "roll_id": {"$gt": ""}, "hold": {"$ne": True}, "qc4_result": {"$in": [None, ""]}}
+    n = 0
+    async for d in db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "updated_at": {"$gt": sejak, "$lt": basi}, "lines": {"$elemMatch": belum}},
+                                 {"_id": 0, "id": 1, "lines": 1}):
+        for ln in d["lines"]:
+            if ln.get("decision") == "tolak" and ln.get("roll_id") and not ln.get("hold") and not ln.get("qc4_result") and not ln.get("hold_released_at"):
+                async with kunci_pesanan(f"baris_spk:{d['id']}:{ln['id']}", "menahan roll yang gagal", sebutan="Roll ini"):
+                    await _tahan_saat_disimpan(await _load(d["id"]), ln["id"], {"name": ln.get("qc_by") or "QC"})
+                n += 1
+    return n
+
+
 def _bagian_isi(doc: Dict[str, Any], payload: Dict[str, Any]) -> str:
     """Bagian yang sungguh ditulis: SPK khusus warna selalu `md_quality`, SPK 4 poin dan periksa acak selalu `qc`."""
     return "md_quality" if doc.get("md_only") else "qc" if doc.get("kind") in (KIND_QC_4POINT, KIND_RANDOM_CHECK) else str(payload.get("part") or "").strip().lower()

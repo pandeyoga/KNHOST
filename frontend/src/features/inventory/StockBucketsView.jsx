@@ -35,16 +35,17 @@ const KANTONG = [
   { key: "available_qty", label: "Tersedia", kolom: true },
   { key: "reserved_qty", label: "Dipesan", kolom: true },
   { key: "committed_qty", label: "Dialokasikan", kolom: true },
-  { key: "hold_qty", label: "Ditahan", kolom: true },
+  { key: "ditahan_qty", label: "Ditahan", kolom: true },
   { key: "wip_qty", label: "Diproses", kolom: true },
   { key: "subcon_qty", label: "Di makloon", kolom: true },
   { key: "in_transit_qty", label: "Di jalan", kolom: true },
   { key: "quarantine_qty", label: "Karantina", kolom: true },
-  { key: "blocked_qty", label: "Diblokir" },
   { key: "damaged_qty", label: "Rusak" },
 ];
 const RUMUS = "Siap dijanjikan = tersedia + barang akan datang (sampai 14 hari) dikurangi pesanan yang menunggu stok, dihitung per barang dan "
   + "per PT, sama dengan layar Stok dan ketersediaan. Ditahan = tidak boleh dijual sampai tahanannya dilepas dari kartu rollnya. Diproses = sedang diperbaiki atau dikerjakan.";
+// PP-06 — satu kata "Ditahan" untuk semua roll yang ditahan: dari kartu roll, QC, atau MD Quality, dan yang ditahan dokumen.
+const denganDitahan = (r) => ({ ...r, ditahan_qty: (Number(r?.hold_qty) || 0) + (Number(r?.blocked_qty) || 0) });
 const Angka = ({ v, tebal = false }) => <span className={`${Number(v || 0) === 0 ? "text-kn-text-2" : ""} ${tebal ? "font-bold" : ""}`.trim()}>{formatQty(v || 0)}</span>;
 const jumlahPerSatuan = (byUnit) => Object.entries(byUnit || {}).filter(([, q]) => Math.abs(Number(q) || 0) > 0.0001)
   .sort(([a], [b]) => a.localeCompare(b)).map(([u, q]) => `${formatQty(q)} ${u}`).join(" · ") || "0";
@@ -71,7 +72,7 @@ export default function StockBucketsView({ entities = [] }) {
         axios.get(`${API}/stock/wip`),
         axios.get(`${API}/stock/pending-so`),
       ]);
-      setBoard(b.data || []); setHolds(h.data || []); setWips(w.data || []); setPendingSo(ps.data || []);
+      setBoard((b.data || []).map((p) => ({ ...p, totals: denganDitahan(p.totals), warehouses: (p.warehouses || []).map(denganDitahan) }))); setHolds(h.data || []); setWips(w.data || []); setPendingSo(ps.data || []);
     } catch (e) {
       setError(e.response?.data?.detail || "Gagal memuat data stok.");
     } finally {
@@ -107,9 +108,10 @@ export default function StockBucketsView({ entities = [] }) {
 
   // UAT 24 Okt (audit UI 058) — total PER SATUAN: { kg: …, yard: … }. Dulu kg + yard dijumlah jadi satu angka.
   const totals = useMemo(() => {
-    const t = { available_qty: {}, hold_qty: {}, wip_qty: {}, atp_qty: {}, pending_qty: {} };
+    const t = { available_qty: {}, ditahan_qty: {}, wip_qty: {}, atp_qty: {}, pending_qty: {} };
     const add = (k, unit, q) => { const u = unit || "meter"; t[k][u] = (t[k][u] || 0) + (q || 0); };
-    view.board.forEach((p) => { ["available_qty", "hold_qty", "wip_qty", "atp_qty"].forEach((k) => add(k, p.base_unit, p.totals?.[k])); });
+    view.board.forEach((p) => { ["available_qty", "wip_qty", "atp_qty"].forEach((k) => add(k, p.base_unit, p.totals?.[k])); });
+    view.holds.forEach((r) => add("ditahan_qty", r.unit, r.quantity));      // dijumlah dari daftarnya sendiri, jadi judul dan isinya sama
     view.pending.forEach((r) => add("pending_qty", r.unit, r.backorder_qty));
     return t;
   }, [view]);
@@ -126,7 +128,7 @@ export default function StockBucketsView({ entities = [] }) {
       <MetricRow testId="sb-angka" items={[
         { label: "Siap dijanjikan", value: jumlahPerSatuan(totals.atp_qty), hint: `Tersedia ${jumlahPerSatuan(totals.available_qty)}`, icon: Layers,
           testId: "sb-kpi-atp", onClick: () => setTab("board"), active: tab === "board" },
-        { label: "Ditahan", value: jumlahPerSatuan(totals.hold_qty), hint: `${n.holds} tahanan`, icon: PauseCircle,
+        { label: "Ditahan", value: jumlahPerSatuan(totals.ditahan_qty), hint: `${n.holds} tahanan`, icon: PauseCircle,
           testId: "sb-kpi-hold", onClick: () => setTab("holds"), active: tab === "holds" },
         { label: "Diproses", value: jumlahPerSatuan(totals.wip_qty), hint: `${n.wip} barang`, icon: Hammer,
           testId: "sb-kpi-wip", onClick: () => setTab("wip"), active: tab === "wip" },
@@ -173,7 +175,7 @@ function DaftarBarang({ rows, onBuka, aktif, ...umum }) {
         { key: "sku", header: "SKU", mobile: "subtitle", lebar: 110, render: (p) => <span className="text-kn-text-2" title={p.sku}>{p.sku}</span> },
         // Kantong yang kosong untuk semua barang tidak memakan tempat; isinya tetap ada di rincian barang.
         ...KANTONG.filter((k) => k.kolom && (k.key === "available_qty" || berisi.has(k.key))).map((k) => ({ key: k.key, header: k.label, align: "right",
-          mobile: ["available_qty", "hold_qty", "wip_qty"].includes(k.key) ? "field" : "hidden", render: (p) => <Angka v={p.totals?.[k.key]} /> })),
+          mobile: ["available_qty", "ditahan_qty", "wip_qty"].includes(k.key) ? "field" : "hidden", render: (p) => <Angka v={p.totals?.[k.key]} /> })),
         { key: "atp_qty", header: "Siap dijanjikan", align: "right", mobile: "amount",
           render: (p) => <span data-testid={`sb-atp-${p.product_id}`}><Angka v={p.totals?.atp_qty} tebal /><span className="ml-1 font-normal text-kn-text-2 sm:hidden">{p.base_unit}</span></span> },
         { key: "base_unit", header: "Satuan", mobile: "hidden" },
@@ -216,7 +218,7 @@ function RincianBarang({ p, entities }) {
           { key: "warehouse_name", header: "Gudang", mobile: "title" },
           { key: "owner_entity_id", header: "Pemilik", mobile: "badge", render: (w) => <EntityBadge entityId={w.owner_entity_id} entities={entities} /> },
           { key: "available_qty", header: "Tersedia", align: "right", render: (w) => <Angka v={w.available_qty} /> },
-          { key: "hold_qty", header: "Ditahan", align: "right", render: (w) => <Angka v={w.hold_qty} /> },
+          { key: "ditahan_qty", header: "Ditahan", align: "right", render: (w) => <Angka v={w.ditahan_qty} /> },
           { key: "wip_qty", header: "Diproses", align: "right", render: (w) => <Angka v={w.wip_qty} /> },
           { key: "on_hand_qty", header: "Stok fisik", align: "right", render: (w) => <Angka v={w.on_hand_qty} /> },
           { key: "atp_qty", header: "Siap dijanjikan", align: "right", render: (w) => <Angka v={w.atp_qty} tebal /> },
@@ -240,7 +242,7 @@ function DaftarSisihan({ rows, entities, kosong, awalan, keterangan, ...umum }) 
         { key: "owner_entity_id", header: "Pemilik", mobile: "badge", render: (it) => <EntityBadge entityId={it.owner_entity_id} entities={entities} /> },
         { key: "roll_nos", header: "Roll", wrap: true, mobileWrap: true, render: (it) => (it.roll_nos || []).join(", ") || `${it.roll_count} roll` },
         { key: "quantity", header: "Jumlah", align: "right", mobile: "amount", render: (it) => `${formatQty(it.quantity)} ${it.unit || ""}` },
-        { key: "alasan", header: "Keterangan", mobileWrap: true, render: alasan },
+        { key: "alasan", header: "Keterangan", wrap: true, mobileWrap: true, render: alasan },
       ]} />
   );
 }

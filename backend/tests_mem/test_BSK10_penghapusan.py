@@ -136,7 +136,7 @@ async def test_BSK10_U1b_periksa_ajukan_tanpa_tulisan(db):
     await _ajukan([bs], kunci=kunci)
     with pytest.raises(HTTPException) as e:
         await _ajukan([bs])
-    assert (e.value.status_code, e.value.detail) == (409, _berubah(bs["roll_no"]))
+    assert (e.value.status_code, e.value.detail["code"]) == (409, "BARANG_BERUBAH") and "sedang diajukan untuk dihapus" in e.value.detail["message"]   # PP-06
     lagi = await roll(db, KSC, "BS", 5, 0.0)
     with pytest.raises(HTTPException) as e:
         await _ajukan([lagi], kunci=kunci)
@@ -566,7 +566,8 @@ async def test_BSK10_U16_tahan_cek_dipesan_dan_dipindah(db, monkeypatch):
         with pytest.raises(HTTPException) as e:
             await _ajukan([a, b], kunci=kunci)
         monkeypatch.setattr(roll_state, "transition", asli)
-        assert (e.value.status_code, e.value.detail) == (409, _berubah(b["roll_no"])), sela
+        # PP-06 — yang memegangnya disebut; tanpa pemegang yang dikenal tetap "sudah berubah"
+        assert (e.value.status_code, e.value.detail["code"]) == (409, "BARANG_BERUBAH") and ("perpindahan" if "active_movement" in sela else b["roll_no"]) in e.value.detail["message"], sela
         assert await _dok(db, f"hbs_{kunci}") is None
         for x in (a, b):
             rr = await _roll(db, x["id"])

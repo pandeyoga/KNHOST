@@ -10,6 +10,7 @@ APA YANG DIPERIKSA (statik, `ast`): di `backend/routers/**` dan `backend/service
   2. `transition(…)` ke `reserved`, `subcon`, `wip`, atau `hold` menyebut pemegangnya (`ref=`).
   3. Penyisihan ditulis di `pemegang_roll.sisihkan` atau fungsi yang terdaftar; `earmarked_for` berisi di tempat lain = menimpa milik orang.
   4. Pintu yang memutuskan nasib roll bertanya ke `pemegang_roll` dulu (`WAJIB_BERTANYA`).
+  5. Tahanan QC dilepas dengan menyebut SPK-nya (`lepas(…, [rh.QC], …, spk)`): tahanan SPK lain di roll yang sama tidak ikut lepas.
 Alasan yang tidak berlaku lagi (fungsinya hilang atau tidak lagi memakainya) = merah.
 
     python scripts/guardrails/verify_pemegang_roll.py [--self-test]
@@ -29,7 +30,8 @@ DAFTAR = ROOT / "scripts" / "guardrails" / "baselines" / "pemegang_roll.json"
 PEGANG = {"reserved", "subcon", "wip", "hold"}
 WAJIB_BERTANYA = {
     "services/repair_order_service.py": ("_rolls_for_lines", "candidate_rolls", "send", "_menunggu_qc"),
-    "services/bs_regrade.py": ("_tolak",),
+    "services/bs_regrade.py": ("_tolak", "_pegang"),
+    "services/bs_penghapusan.py": ("ajukan",),
     "services/lot_service.py": ("_boleh_dipindah",),
     "services/manual_issue_service.py": ("alasan_tidak_tersedia",),
     "services/makloon_issue_rolls.py": ("block_reason", "pick_rolls"),
@@ -79,6 +81,9 @@ def periksa(sumber: Dict[str, str], daftar: Dict[str, Dict[str, str]], wajib: Di
                 if isinstance(x, ast.Call) and _nama(x.func) == "transition" and len(x.args) > 1 and isinstance(x.args[1], (ast.Constant, ast.IfExp)) \
                         and _teks(x.args[1]) & PEGANG and not any(k.arg in ("ref", None) for k in x.keywords):
                     masalah.append(f"{kunci}:{x.lineno} memegang roll tanpa menyebut pemegangnya (ref=).")
+                if isinstance(x, ast.Call) and _nama(x.func) == "lepas" and len(x.args) in (2, 3, 4) and isinstance(x.args[1], ast.List) \
+                        and any(_nama(e) == "QC" for e in x.args[1].elts) and not any(k.arg in ("spk", None) for k in x.keywords):
+                    masalah.append(f"{kunci}:{x.lineno} melepas tahanan QC tanpa menyebut SPK-nya (spk).")
                 if isinstance(x, ast.Dict):
                     for k, v in zip(x.keys, x.values):
                         if isinstance(k, ast.Constant) and k.value == "$set" and isinstance(v, (ast.Dict, ast.Call)):
@@ -108,6 +113,8 @@ def self_test() -> int:
         "melepas sisihan": ({"services/a.py": "async def f():\n    await c.update_one({}, {'$set': {'earmarked_for': None}})"}, kosong, {}, 0),
         "pintu yang tidak bertanya": ({"services/a.py": "async def f():\n    return 1"}, kosong, {"services/a.py": ("f",)}, 1),
         "pintu yang bertanya": ({"services/a.py": "async def f():\n    await pemegang_roll.tolak([r])"}, kosong, {"services/a.py": ("f",)}, 0),
+        "melepas QC tanpa SPK": ({"services/a.py": "async def f():\n    await rh.lepas(r, [rh.QC], n, a)"}, kosong, {}, 1),
+        "melepas QC milik SPK-nya": ({"services/a.py": "async def f():\n    await rh.lepas(r, [rh.QC], n, a, d['number'])"}, kosong, {}, 0),
         "alasan basi": ({"services/a.py": "async def f():\n    return 1"}, {"tidak_ditahan": {"services/a.py::f": "alasan yang panjang sekali"}, "sisihan": {}}, {}, 1),
     }
     gagal = [f"{k}: {len(h)} temuan, seharusnya {harap}: {h}" for k, (s, d, w, harap) in uji.items() if len(h := periksa(s, d, w)[0]) != harap]

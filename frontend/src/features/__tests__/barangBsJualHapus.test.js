@@ -323,6 +323,12 @@ describe("BSK-T11 — layar Penghapusan", () => {
     const [url, body] = mockPost.mock.calls[0];
     expect(url).toBe("/api/bs/penghapusan/h1/putuskan");
     expect(body).toEqual({ setuju: true, alasan: "" });
+    // PP-06 — barang yang disisihkan disebut dulu untuk siapa, lalu dikirim sebagai sudah dilihat
+    mockGet.mockImplementationOnce(() => Promise.resolve({ data: { ...HAPUS_RINCI, items: HAPUS_RINCI.items.map((it, i) => ({ ...it, disisihkan_untuk: i ? "" : "Toko Sinar" })) } }));
+    await klik(q("bs-hapus-buka-h1"));
+    await klik(q("bs-hapus-setujui"));
+    expect(mockAskConfirm.mock.calls[1][0].message).toContain("disisihkan untuk Toko Sinar");
+    expect(mockPost.mock.calls[1][1]).toEqual({ setuju: true, alasan: "", sisihan_dilihat: [HAPUS_RINCI.items[0].roll_id] });
     // Tolak: alasan diminta dulu; dibatalkan = tidak ada kiriman
     mockPost.mockClear();
     mockAskReason.mockResolvedValueOnce(null);

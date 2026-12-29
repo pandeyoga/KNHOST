@@ -331,6 +331,25 @@ async def _lepas_semua(doc: Dict[str, Any]) -> None:
         await _lepas_satu(doc, it, nama, f"Pengajuan hapus {doc['number']} ditolak — {doc.get('alasan_putusan') or ''}")
 
 
+async def sapu(sejak: str, basi: str) -> int:
+    """PP-06 — penyapu berkala (`niat.sapu`): server mati selagi barang satu pengajuan ditahan atau dilepas satu per satu; sisanya dituntaskan. Yang
+    disetujui diteruskan jalur Posting Gagal. Barang yang keburu berubah tetap dinilai saat pengajuannya diputus. → jumlah pengajuan."""
+    n = 0
+    async for doc in db[COLL].find({"status": {"$in": ["menunggu", "ditolak"]}, "updated_at": {"$gt": sejak, "$lt": basi}}, {"_id": 0}):
+        ids = [it["roll_id"] for it in doc["items"]]
+        if doc["status"] == "ditolak":
+            if await db.inventory_rolls.count_documents({"id": {"$in": ids}, "bs_hapus_id": doc["id"], "status": "hold"}):
+                await _lepas_semua(doc)
+                n += 1
+        elif await db.inventory_rolls.count_documents({"id": {"$in": ids}, "bs_hapus_id": {"$exists": False}, "status": {"$in": list(ASAL_SAH)}}):
+            try:
+                await _tahan(doc, (doc.get("diajukan_oleh") or {}).get("name") or "Sistem", baru=False)
+                n += 1
+            except HTTPException:
+                continue
+    return n
+
+
 # ── Selesaikan (setujui & jalur ulang) ───────────────────────────────────────────────────────────────────────────────
 async def _hapus_satu(doc: Dict[str, Any], it: Dict[str, Any], nama: str) -> str:
     """Satu barang → `consumed` (sisa 0) + mutasi `bs_dihapus` ber-id tetap. → "dihapus" | "berubah" (kalah CAS dari
