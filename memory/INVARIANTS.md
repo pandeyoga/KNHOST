@@ -733,3 +733,10 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `services/cara_bayar_toko.py`: termin kredit toko, cara bayar di kartu toko, termin bawaan PT, lalu yang diizinkan; sumbernya disimpan (`payment_term_source`, `tax_source`) dan yang bukan dari
   tokonya disebut kalimatnya (`payment_term_note`). Tanda "tanpa PPN" di kartu toko diubah pemegang `order.tax_override` beserta alasannya. Pesanan Khusus menyimpan termin dan PPN sejak dibuat
   (`services/special_order_bayar.py`), diperiksa lagi sebelum harganya dikunci. Pemeriksa: `scripts/guardrails/verify_syarat_toko.py`. Uji: `tests_mem/test_PP10_syarat_toko.py`.
+- **INV-RETUR-BATAS-01 — batas hari retur pelanggan dihitung sejak toko menerima barang, menurut kirimannya sendiri** (C43, LN-083, 29 Des 2026). Satu perhitungan,
+  `services/return_policy_service.py` (`tanggal_kiriman`, `customer_reference`): tanggal terima di surat jalan yang ditandatangani toko (`pod.received_at`), lalu saat ditandai diterima; belum
+  ditandai = tanggal berangkat, lalu tanggal surat jalannya. Dibaca form ajukan retur, rincian retur, persetujuan lewat batas, dan ketentuan yang tercetak di surat jalan (`ketentuan_surat_jalan`:
+  harinya dari kebijakan yang berlaku, dulu tertulis 7). Retur yang sudah diajukan memakai penilaian saat diajukan. Uji: `tests_mem/test_OKT1_batas_retur.py`.
+- **INV-EKSPOR-UANG-01 — kolom uang di Pusat Export = angka di layarnya** (PG-463, PG-1244, PG-1245, 29 Des 2026). "Ditagih" = piutang tercatat layar piutang
+  (`ar_aging_service.SUMBER_TERCATAT`, satu daftar jurnal untuk layar dan `tahap_tercatat`); retur = nota kredit retur yang terbit, tanpa PPN; pesanan yang dihitung dan nilainya =
+  `definisi_penjualan`. Jumlah barang di Rapor Sales per satuan, tidak pernah dijumlahkan antar satuan. Uji (MongoDB asli, hanya membaca): `tests/test_okt1_ekspor_uang_mongo.py`.

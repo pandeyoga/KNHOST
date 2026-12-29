@@ -25,7 +25,7 @@ test("diterima bertahap: yang ditegur roll yang sudah lewat, dan fotonya jadi wa
 
 test("dasar tanggalnya disebut", () => {
   const x = { type: "shipment", number: "SJ-1", date: "2026-12-05T03:00:00+00:00" };
-  expect(kalimatDasar({ ...x, basis: "diterima" })).toBe("diterima toko 5 Des 2026 (SJ-1)");
-  expect(kalimatDasar({ ...x, basis: "berangkat" })).toBe("berangkat 5 Des 2026 (SJ-1), belum ditandai diterima");
-  expect(kalimatDasar({ type: "order_field", number: "SO-1", date: x.date })).toBe("tanggal pesanan 5 Des 2026");
+  expect(kalimatDasar({ ...x, basis: "diterima" })).toBe("diterima toko 05 Des 2026 (SJ-1)");
+  expect(kalimatDasar({ ...x, basis: "berangkat" })).toBe("berangkat 05 Des 2026 (SJ-1), belum ditandai diterima");
+  expect(kalimatDasar({ type: "order_field", number: "SO-1", date: x.date })).toBe("tanggal pesanan 05 Des 2026");
 });

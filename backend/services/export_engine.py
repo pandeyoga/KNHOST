@@ -326,7 +326,8 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
     if ds.get("unwind"):
         pipeline.append({"$unwind": {"path": f"${ds['unwind']}", "includeArrayIndex": "_line",
                                      "preserveNullAndEmptyArrays": bool(ds.get("unwind_preserve"))}})
-    pipeline += ds.get("stages") or []
+    for tahap in ds.get("stages") or []:   # `{"$kait": "modul:fungsi"}` = tahap yang isinya baru diketahui saat dijalankan (mis. kode akun PT)
+        pipeline += await _kait(tahap["$kait"])() if "$kait" in tahap else [tahap]
     if post:
         pipeline.append({"$match": post})
     sort_doc = {p: d for p, d in sort}
