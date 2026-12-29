@@ -49,7 +49,7 @@ PESAN_SUDAH = "Nasib roll {roll} sudah diterapkan ({nasib})."
 PESAN_BUKAN_KLAIM = "Roll {roll} bukan roll klaim retur {nomor}."
 PESAN_BUKAN_KARANTINA = "Roll {roll} tidak lagi di karantina retur (status {status}) — nasib tidak bisa diterapkan."
 PESAN_DITAHAN = "Roll {roll} masih ditahan ({alasan}). Lepas tahanannya dulu, lalu terapkan nasibnya."
-PESAN_BUANG = ("Membuang roll {roll} wajib beralasan (minimal 5 huruf) dan berfoto. {kurang}")
+PESAN_BUANG = "Membuang roll {roll} wajib beralasan, minimal 5 huruf. Tulis alasannya."
 PESAN_BERHENTI = "Nasib roll {roll} berhenti di tengah: {galat} Tekan Terapkan nasib lagi untuk meneruskan."
 PESAN_TERKUNCI = ("Nasib roll {roll} sudah mulai diterapkan ({nasib}) — usulan tidak bisa diubah lagi. Tekan Terapkan "
                   "nasib tanpa koreksi untuk meneruskan.")
@@ -352,16 +352,12 @@ async def _run(ret: Dict[str, Any], fate: Dict[str, Any], actor: Dict[str, Any],
     return await _set(fate["id"], at, status="done", done_at=at, error="")
 
 
-def _wajib_bukti_buang(ret: Dict[str, Any], line: Dict[str, Any], alasan: str, no: str) -> None:
-    """PP-06 (PG-450) — syaratnya sama dengan Buang di Tujuan barang retur: alasan, dan foto dari SPK QC-nya atau dari lampiran returnya."""
+def _wajib_beralasan(alasan: str, no: str) -> None:
+    """PP-06 (PG-450) — membuang roll selalu beralasan, seperti di Tujuan barang retur. Fotonya tidak diwajibkan di sini: dulu pun tidak, dan
+    bawaan pemilik untuk bukti adalah tidak wajib (C10)."""
     from input_rules import reason_problem
     if reason_problem(alasan):
-        raise galat(400, "ALASAN_WAJIB", PESAN_BUANG.format(roll=no, kurang="Tulis alasannya."))
-    foto = [*(line.get("qc_photos") or []), *(line.get("photos") or [])] or [
-        a for a in [*(ret.get("attachments") or []), *(ret.get("disposition_photos") or [])]
-        if not a.get("is_deleted") and str(a.get("content_type") or "").startswith("image/")]
-    if not foto:
-        raise galat(400, "FOTO_WAJIB", PESAN_BUANG.format(roll=no, kurang="Tambahkan fotonya di SPK QC retur ini, atau di lampiran returnya."))
+        raise galat(400, "ALASAN_WAJIB", PESAN_BUANG.format(roll=no))
 
 
 async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, override: Optional[Dict[str, Any]] = None,
@@ -417,7 +413,7 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
             raise HTTPException(status_code=409,
                                 detail=PESAN_TERKUNCI.format(roll=no, nasib=FATES.get(fate["fate"], "-")))
     if decision and decision.get("fate") == "buang" and alasan is not None:   # None = niat dari sebelum aturan ini, sudah diputus orang
-        _wajib_bukti_buang(ret, line, alasan, no)
+        _wajib_beralasan(alasan, no)
         decision["alasan"] = alasan.strip()
     await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis=JENIS)
     await saga.claim("sales_returns", return_id, "sales_return_qc2_fate", precondition={"status": ret["status"]},

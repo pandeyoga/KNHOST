@@ -476,14 +476,14 @@ async def test_roll_sisihan_tidak_diajukan_hapus_atau_diretur(db, d):
 
 
 # ── PG-450: membuang barang retur ───────────────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("alasan,foto,ada", [("", [{"id": "f"}], "alasannya"), ("Lapuk semua", [], "fotonya"), ("Lapuk semua", [{"id": "f"}], "")])
-async def test_membuang_roll_retur_beralasan_dan_berfoto(alasan, foto, ada):
-    from services.return_qc2_nasib import _wajib_bukti_buang
-    try:
-        _wajib_bukti_buang({}, {"qc_photos": foto}, alasan, "RL-1")
-        assert ada == ""
-    except HTTPException as exc:
-        assert exc.status_code == 400 and ada and ada in exc.detail["message"]
+async def test_membuang_roll_retur_beralasan():
+    """Alasan wajib; foto tidak, seperti sebelum PP-06 (bawaan pemilik di C10)."""
+    from services.return_qc2_nasib import _wajib_beralasan
+    _wajib_beralasan("Lapuk semua", "RL-1")
+    for kosong in ("", "abc"):
+        with pytest.raises(HTTPException) as e:
+            _wajib_beralasan(kosong, "RL-1")
+        assert (e.value.status_code, e.value.detail["code"]) == (400, "ALASAN_WAJIB") and "Tulis alasannya" in e.value.detail["message"]
 
 
 # ── opname: roll yang dipegang dokumen tidak hilang diam-diam dari dokumennya ───────────────────────────────────────

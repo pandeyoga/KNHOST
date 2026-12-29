@@ -171,4 +171,5 @@ async def test_nasib_barang(klien, kepala_admin, db, mesin, nasib):
         await db.inspections.insert_one({"id": f"insp_{c['t']}", "kind": "return_customer", "ref_doc_id": c["ret"], "created_at": now_iso(),
                                          "lines": [{"id": f"ln_{c['t']}", "roll_id": c["roll"], "roll_no": f"R{c['t']}", **NASIB[nasib]}]})
         return c
-    await _jalankan(db, klien, kepala_admin, mesin, siapkan, lambda c: (f"/api/sales-returns/{c['ret']}/qc2/rolls/{c['roll']}/fate", {}))
+    await _jalankan(db, klien, kepala_admin, mesin, siapkan, lambda c: (f"/api/sales-returns/{c['ret']}/qc2/rolls/{c['roll']}/fate",
+                                                                            {"alasan": "Lapuk semua, tidak layak jual"} if nasib == "buang" else {}))      # PP-06, PG-450

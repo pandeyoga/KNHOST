@@ -74,7 +74,7 @@ export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
     const tanya = { title: `Terapkan nasib "${nasib}" untuk roll ${it.roll_no}?`, confirmLabel: "Terapkan nasib",
       description: "Stok, nilai persediaan, dan draf klaim pemasok mengikuti nasib ini. Tidak mengubah uang pelanggan." };
     let isi = {};
-    if (it.proposal?.fate === "buang") {   // PP-06 — membuang barang: alasan dan foto di semua layar
+    if (it.proposal?.fate === "buang") {   // PP-06 — membuang barang selalu beralasan
       const alasan = await askReason({ ...tanya, danger: true, reasonLabel: "Kenapa dibuang?" });
       if (!alasan) return "";
       isi = { alasan };
