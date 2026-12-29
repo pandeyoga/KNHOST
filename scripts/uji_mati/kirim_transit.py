@@ -209,7 +209,7 @@ def tiba_mati(dari, sampai):
         t = [t for t in tugas(c["so"]) if t["warehouse_id"] == G["RCM-TRANSIT"] and t["status"] != "cancelled"]
         k_ = siap_dimuat(c["so"])
         cek(y[0] == 200 and y[1]["status"] == "selesai" and len(t) == 1 and len(t[0]["scan_log"]) == 3 and len(k_) == 1 and k_[0]["siap"]["roll"] == 3 and not ganjil(c),
-            f"tiba k={k:2} mati di {log[-1]:46} → {'penyapu' if k % 2 else 'tekan lagi'} {y[0]}", (y[1], len(t), len(k_), ganjil(c)))
+            f"tiba k={k:2} mati di {log[-1]:46} → {'penyapu' if k % 2 else 'tekan lagi'} {y[0]}", (y[1] if y[0] != 200 else y[1]["status"], len(t), len(k_), ganjil(c)))
 
 
 def tiba_bersamaan(dari, sampai):
