@@ -1,6 +1,6 @@
 """G1-I (temuan X1-12) — titik pesan ulang & jumlah pesan yang BERLAKU untuk satu barang.
 
-Urutan: BS kiloan → tidak pernah dipesan ulang; angka milik barang (0 = barang itu tidak dipantau); selain itu bawaan PT
+Urutan: BS kiloan dan barang berkode grade BS → tidak pernah dipesan ulang (`dibeli_ulang`); angka milik barang (0 = barang itu tidak dipantau); selain itu bawaan PT
 `inventory.reorder.titik_bawaan` / `jumlah_bawaan` (0 = tidak dipantau / pakai kekurangan stok).
 
 Dulu server menulis 300/500 ke setiap barang tanpa isian saat menyala. Barang yang masih membawa pasangan titipan itu
@@ -19,7 +19,13 @@ TITIPAN_LAMA = (300.0, 500.0)
 #: Penanda barang yang titik pesannya disimpan pengguna.
 TANDA_SENDIRI = "titik_pesan_sendiri"
 #: Isian barang yang dibutuhkan `berlaku` (untuk pemanggil yang memakai proyeksi).
-KOLOM = {"reorder_point": 1, "reorder_qty": 1, "bs_kiloan": 1, TANDA_SENDIRI: 1}
+KOLOM = {"reorder_point": 1, "reorder_qty": 1, "bs_kiloan": 1, "grade": 1, TANDA_SENDIRI: 1}
+#: Barang yang memang dibeli lagi, sebagai saringan `products`; bentuk satu barangnya `dibeli_ulang`. Barang BS datang dari sortiran, bukan dari pemasok.
+DIBELI_ULANG = {"bs_kiloan": {"$ne": True}, "grade": {"$ne": "BS"}}
+
+
+def dibeli_ulang(produk: Dict[str, Any]) -> bool:
+    return not produk.get("bs_kiloan") and str(produk.get("grade") or "").strip().upper() != "BS"
 
 
 async def bawaan(entity_id: str = "") -> Tuple[float, float]:
@@ -42,7 +48,7 @@ async def catatan_pengaturan() -> str:
     """Kalimat kartu pengaturan titik pesan bawaan: berapa barang aktif yang memakainya dan berapa yang tidak."""
     from db import db
     ikut = punya = nol = 0
-    async for p in db.products.find({"status": "active", "bs_kiloan": {"$ne": True}}, {"_id": 0, **KOLOM}):
+    async for p in db.products.find({"status": "active", **DIBELI_ULANG}, {"_id": 0, **KOLOM}):
         if not sendiri(p):
             ikut += 1
         elif float(p.get("reorder_point") or 0) > 0:
@@ -50,12 +56,12 @@ async def catatan_pengaturan() -> str:
         else:
             nol += 1
     return (f"Barang aktif saat ini: {ikut} mengikuti angka bawaan, {punya} punya titik pesan sendiri, {nol} bertitik "
-            "pesan 0 (tidak dipantau dan tidak mengikuti angka bawaan). BS kiloan tidak dihitung.")
+            "pesan 0 (tidak dipantau dan tidak mengikuti angka bawaan). Barang BS tidak dihitung.")
 
 
 def berlaku(produk: Dict[str, Any], nilai_bawaan: Tuple[float, float]) -> Tuple[float, float]:
     """(titik pesan, jumlah pesan) yang berlaku. Titik 0 = tidak disarankan."""
-    if produk.get("bs_kiloan"):
+    if not dibeli_ulang(produk):
         return 0.0, 0.0
     if sendiri(produk):
         return float(produk.get("reorder_point") or 0), float(produk.get("reorder_qty") or 0)

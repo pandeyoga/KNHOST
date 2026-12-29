@@ -290,7 +290,7 @@ MORE = [
     S("inventory_balances", "Saldo Stok per Gudang", "Gudang & Logistik", "inventory_balances", ("inventory", "view"),
       "", date="",   # STOK-1 (W11) — angkanya dihitung saat diunduh, rumus yang sama dengan layar Stok; angka simpanan saldo tidak dibaca
       joins=[PRODUCT_JOIN, WAREHOUSE_JOIN, ENTITY_JOIN("owner_entity_id")], grain="1 baris = 1 produk × gudang × pemilik",
-      row_hook="services.papan_stok:isi_unduhan", hook_paths=("product_id", "warehouse_id", "owner_entity_id"),
+      row_hook="services.papan_stok:isi_unduhan", tambahan="services.papan_stok:segmen_tanpa_saldo", hook_paths=("product_id", "warehouse_id", "owner_entity_id"),
       agg=dict.fromkeys((k for k, _ in KOLOM_SALDO), "none"),
       extra=[*(C(k, label, "number", hook=True) for k, label in KOLOM_SALDO), C("owner_entity_id", "ID badan usaha pemilik"),
              C("warehouse_id", "ID gudang (saringan)", default=False), C("product_id", "ID produk (saringan)", default=False)],

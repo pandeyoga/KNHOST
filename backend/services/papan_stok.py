@@ -9,6 +9,7 @@ import asyncio
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
+from core_utils import DEFAULT_ENTITY_ID
 from db import db
 
 
@@ -133,6 +134,17 @@ async def _dari_nomor_roll(cari: str) -> List[str]:
     return sorted(x for x in await db.inventory_rolls.distinct("product_id", {"roll_no": {"$regex": f"^{search_pattern(cari)}", "$options": "i"}}) if x)
 
 
+async def roll_dicari(cari: str, barang: List[str], gabung: Dict[str, List[str]]) -> Optional[Dict[str, str]]:
+    """Roll yang nomornya persis `cari` dan barangnya tampil di halaman itu: {id, roll_no, product_id yang tampil}. Layar langsung membuka jendelanya."""
+    cari = (cari or "").strip()
+    if len(cari) < 4 or not any(c.isdigit() for c in cari):
+        return None
+    ikut = {x: p for p in barang for x in gabung.get(p, [p])}
+    rolls = await db.inventory_rolls.find({"roll_no": {"$in": list({cari, cari.upper()})}, "product_id": {"$in": list(ikut)}},
+                                          {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1}).to_list(2)
+    return {**rolls[0], "product_id": ikut[rolls[0]["product_id"]]} if len(rolls) == 1 else None
+
+
 async def saring_pelaku(actor: Dict[str, Any]) -> Dict[str, Any]:
     """Saringan barang untuk pelaku berkategori kerja sales: sama dengan katalognya, supaya setiap barang di papan bisa dibuka.
     Kategori lain → `{}` (semua barang, seperti semula)."""
@@ -165,6 +177,23 @@ async def barang_halaman(cari: str, hanya: Optional[List[str]], page: int, page_
     return [r["id"] for r in rows], total, gabung
 
 
+async def segmen_tanpa_saldo() -> List[Dict[str, Any]]:
+    """Baris tambahan unduhan "Saldo Stok per Gudang" (`export_engine`, `tambahan`): barang yang di satu gudang baru di jalan atau akan datang, jadi
+    belum punya baris saldo di sana. Gudang kosong = tujuannya belum ditentukan di dokumennya. Isinya tetap dihitung `isi_unduhan`."""
+    from services import keadaan_roll as kr
+    from services.stock_figures import bahan
+    b = await bahan()
+    perlu = {(pid, r["owner_entity_id"], r.get("warehouse_id") or "") for pid, rows in b.datang.items() for r in rows if r["qty"] > 0}
+    for pid, isi in b.isi.items():
+        for r, k in isi:
+            if k.utama in (kr.DI_JALAN, kr.KE_TRANSIT):
+                perlu.add((pid, r.get("owner_entity_id") or DEFAULT_ENTITY_ID, k.tujuan or ""))
+    ada = {(d.get("product_id"), d.get("owner_entity_id") or DEFAULT_ENTITY_ID, d.get("warehouse_id") or "") async for d in db.inventory_balances.find(
+        {}, {"_id": 0, "product_id": 1, "owner_entity_id": 1, "warehouse_id": 1})}
+    return [{"_id": kunci, "id": kunci, "product_id": pid, "owner_entity_id": pt, "warehouse_id": wh}
+            for pid, pt, wh in sorted(perlu - ada) for kunci in [f"tanpa_saldo:{pid}:{pt}:{wh}"]]
+
+
 async def isi_unduhan(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Kait baris unduhan "Saldo Stok per Gudang" (`export_registry_more.KOLOM_SALDO`): satu barang di satu gudang milik satu PT, angkanya sama dengan
     layar Stok yang disaring ke gudang dan PT itu."""
@@ -181,7 +210,9 @@ async def isi_unduhan(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         isi = {"on_hand": k["di_gudang"], "committed": kartu["dipesan"], "keep": kartu["keep"], "disisihkan": kartu["disisihkan"], "in_transit": kartu["di_jalan"],
                "ke_transit": kartu["ke_transit"], "incoming": kartu["akan_datang"],
                "hold": {"rolls": sum(x["rolls"] or 0 for x in belum), "qty": round(sum(x["qty"] for x in belum), 2)}}
+        # baris tanpa gudang: pesanan yang gudangnya juga belum ditentukan dikurangkan di sini
+        lepas = 0.0 if wh else ((siap.get("tanpa_gudang") or {}).get("menunggu") or {}).get("qty", 0.0)
         out.append({**d, "roll_count": kartu["tersedia"]["rolls"], "available_qty": kartu["tersedia"]["qty"], "damaged_qty": (k["sisa"].get("rusak") or {}).get("qty", 0.0),
-                    "atp_qty": siap["qty"], "siap_dijanjikan_barang": per[(pid, pt)]["qty"], "siap_dijanjikan_rolls": per[(pid, pt)]["rolls"],
+                    "atp_qty": round(siap["qty"] - lepas, 2), "siap_dijanjikan_barang": per[(pid, pt)]["qty"], "siap_dijanjikan_rolls": per[(pid, pt)]["rolls"],
                     **{f"{x}_{u}": v[u] for x, v in isi.items() for u in ("rolls", "qty")}})
     return out

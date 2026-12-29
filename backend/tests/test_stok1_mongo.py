@@ -71,3 +71,23 @@ def test_lokasi_rak_memakai_tersedia_yang_sama(adm):
                 lebih[satuan] = lebih.get(satuan, 0.0) + u["available"] - per[(g["id"], satuan)]
     for satuan, n in lebih.items():
         assert -1 < n < makloon.get(satuan, 0.0) + 1, (satuan, n, makloon.get(satuan))
+
+
+def test_unduhan_per_gudang_memuat_yang_di_jalan_dan_akan_datang(adm):
+    """Barang yang di gudang tujuannya belum pernah ada belum punya baris saldo; unduhannya tetap berjumlah sama dengan layar, untuk setiap PT."""
+    diperiksa = 0
+    for pt in [e["id"] for e in ambil(adm, "/auth/context")["entities"]]:
+        h = {**adm, "X-Entity-Id": pt}
+        semua = [r for r in ambil(h, "/inventory/status-board", owner_entity_id=pt) if (r["kartu"]["di_jalan"]["rolls"] or 0) > 0 or r["kartu"]["akan_datang"]["qty"] > 0]
+        for r in semua[:12]:
+            j = requests.post(f"{BASE}/export-center/preview", headers=h, timeout=120, json={
+                "dataset": "inventory_balances", "limit": 50, "filter": {"field": "product_id", "op": "eq", "value": r["product_id"]},
+                "columns": ["product_id", "warehouse_id", "on_hand_rolls", "roll_count", "in_transit_rolls", "in_transit_qty", "incoming_qty", "siap_dijanjikan_barang"]})
+            assert j.status_code == 200, j.text[:300]
+            baris = [x for x in j.json()["rows"] if x["product_id"] == r["product_id"]]
+            jumlah = lambda k: round(sum(float(x[k] or 0) for x in baris), 2)   # noqa: E731, B023
+            assert (jumlah("on_hand_rolls"), jumlah("roll_count"), jumlah("in_transit_rolls")) == (
+                r["di_gudang"]["rolls"], r["kartu"]["tersedia"]["rolls"], r["kartu"]["di_jalan"]["rolls"]), (pt, r["sku"])
+            assert abs(jumlah("incoming_qty") - r["kartu"]["akan_datang"]["qty"]) < 0.02 and {x["siap_dijanjikan_barang"] for x in baris} == {r["siap"]["qty"]}, (pt, r["sku"])
+            diperiksa += 1
+    assert diperiksa, "data contohnya tidak punya barang di jalan"

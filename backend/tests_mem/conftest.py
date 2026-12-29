@@ -35,6 +35,16 @@ from pembantu import aktifkan_akun, alasan_xfail_sah, nonaktifkan_akun, tutup_pe
 
 FOLDER = Path(__file__).resolve().parent
 
+
+def _union_with(isi, _db, opsi):
+    """mongomock belum mengenal `$unionWith`; yang dipakai aplikasi hanya bentuk `$documents` (`export_engine`, baris `tambahan`)."""
+    (dok,) = opsi["pipeline"]
+    return [*isi, *(dict(x) for x in dok["$documents"])]
+
+
+import mongomock.aggregate as _agregat  # noqa: E402
+_agregat._PIPELINE_HANDLERS.setdefault("$unionWith", _union_with)
+
 # Cache memori proses yang tidak ikut hilang saat koleksi dihapus. Dipulihkan ke isi awalnya tiap modul.
 CACHE_PROSES = [
     ("services.gl_mapping_service", "_cache"), ("core_utils", "_ENTITY_CODE_CACHE"),

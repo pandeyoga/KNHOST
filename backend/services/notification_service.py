@@ -228,9 +228,10 @@ async def _barang_menipis(bawaan_qty: float) -> List[Tuple[Dict[str, Any], float
     G5-D — stok dijumlah sekaligus di database; dulu hanya 300 barang pertama yang diperiksa, satu kueri per barang.
     PP-17 — "tersedia" = angka yang sama dengan layar stok, bukan saldo mentah."""
     from services.stock_availability import available_by_product
+    from services.titik_pesan import DIBELI_ULANG
     stok = await available_by_product()
     out = []
-    async for p in db.products.find({"status": "active", "bs_kiloan": {"$ne": True}}, {
+    async for p in db.products.find({"status": "active", **DIBELI_ULANG}, {
             "_id": 0, "id": 1, "name": 1, "base_unit": 1, "reorder_point": 1, "entity_id": 1}):
         ambang = float(p.get("reorder_point") or 0) or bawaan_qty
         tersedia = stok.get(p["id"], 0.0)
@@ -261,7 +262,7 @@ async def generate_system_notifications() -> int:
     from services.nilai_pengaturan import nilai
     division = str(await value_of("notif.low_stock_division", {"entity_id": ""}) or "").strip()
     bawaan_qty = float(await nilai("inventory.low_stock_default_qty"))   # KF-T7 — barang tanpa titik pesan ulang
-    # G1-I (X1-12) — BS kiloan tidak pernah dibeli ulang, jadi tidak diperingatkan
+    # G1-I (X1-12) — Barang BS tidak pernah dibeli ulang, jadi tidak diperingatkan
     kurang = await _barang_menipis(bawaan_qty)
     for product, tersedia, threshold in kurang[:MENIPIS_SATUAN]:
         notes = await create_addressed(

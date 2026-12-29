@@ -324,6 +324,8 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
         sort.append((col["path"], -1 if s.get("dir") == "desc" else 1))
     labels = {c["key"]: c["label"] for c in allowed}
     pipeline: List[Dict[str, Any]] = []
+    if ds.get("tambahan") and (baris := await _kait(ds["tambahan"])()):   # STOK-1 — baris hitungan yang belum punya dokumen; ikut saringan yang sama
+        pipeline.append({"$unionWith": {"pipeline": [{"$documents": baris}]}})
     if ands:
         pipeline.append({"$match": {"$and": ands} if len(ands) > 1 else ands[0]})
     if ds.get("unwind"):
