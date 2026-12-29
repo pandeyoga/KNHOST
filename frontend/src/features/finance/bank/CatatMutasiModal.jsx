@@ -159,14 +159,14 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
       if (!ok) return;
       body.tagihan = { ...kirimTagihan(tagihan, tarifTb), notes: isi.note, lampiran_ids: lampiran.map((a) => a.id) };
     }
-    setBusy(true); setErr(""); setMirip(null);
+    setBusy(true); setErr("");
     try {
       const r = await intent.send({ id: line.id, ...body },
         (k) => moneyPost(`${API}/bank-reconciliation/lines/${line.id}/catat`, body, k, tetap ? { headers: { [KEPALA_TETAP]: "1" } } : undefined));
       onDone?.(r.data?.pesan || "Mutasi dicatat.");
     } catch (e) {
       if (kodeGalat(e) === "MUNGKIN_PEMBAYARAN") setMirip(e.response.data.detail);
-      else { setErr(apiErrorText(e)); onError?.(e); }
+      else { setMirip(null); setErr(apiErrorText(e)); onError?.(e); }
     }
     finally { setBusy(false); }
   }
