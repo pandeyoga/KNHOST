@@ -26,11 +26,12 @@ E("tagihan_biaya.aktif", group="pembelian", section="tagihan-biaya", type="bool"
 
 E("tagihan_biaya.wajib_lampiran", group="pembelian", section="tagihan-biaya", type="bool", default=False, scopes=_GE,
   permission=("settings", "manage"), bertanggal=False,
-  label="Tagihan biaya wajib berlampiran bukti",
-  help="Bila ya, tagihan biaya baru bisa diajukan sesudah minimal satu berkas bukti (faktur, nota, foto) dilampirkan.",
-  impact="Bila tidak, tagihan biaya boleh diajukan tanpa lampiran.",
+  label="Tagihan pemasok wajib berlampiran bukti",
+  help="Bila ya, tagihan dari PO, tagihan biaya, dan tagihan kampanye baru bisa disahkan sesudah minimal satu berkas bukti (faktur, "
+       "nota, foto) dilampirkan.",
+  impact="Bila tidak, tagihan boleh disahkan tanpa lampiran.",
   example="Ya · tagihan sewa tanpa lampiran → ditolak saat diajukan",
-  consumers=("services/expense_bill_service.py:periksa_lampiran",), risk="low")
+  consumers=("services/isi_tagihan.py:wajib_lampiran",), risk="low")
 
 # G6-A (VB-3; 09-NL-07 — "H-30 sebelum berakhir" dari rancangan §5.7 dijadikan pengaturan) — pengingat akhir templat
 # berulang (tagihan & jurnal) ke pembuatnya, sekali per templat. Bawaan 30 = angka rancangan yang disetujui (F: ya semua).
@@ -42,3 +43,13 @@ E("tagihan_biaya.pengingat_akhir_templat_hari", group="pembelian", section="tagi
   impact="Angka lebih besar = pengingat lebih awal untuk memperpanjang atau mengganti kontrak sewa, listrik, dan jasa.",
   example="30 · kontrak sewa berakhir 31 Desember → pembuat templat diingatkan 1 Desember",
   consumers=("services/recurring_template_service.py:ingatkan_akhir",), risk="low")
+
+# PP-15 (PG-820, 1308, 1358) — catatan tanpa nomor faktur, atau lewat pintu lain, hanya bisa dikenali dari pihak, nilai, dan tanggalnya.
+E("tagihan_biaya.kembar_hari", group="pembelian", section="tagihan-biaya", type="int", default=7,
+  min=0, max=60, unit="hari", scopes=_GE, permission=("settings", "manage"), bertanggal=False,
+  label="Tanya bila biaya yang sama sudah ada",
+  help=("Tagihan, biaya masuk, atau biaya kampanye ke pihak yang sama dengan nilai yang sama dan tanggal berselisih paling banyak sekian hari "
+        "ditanyakan dulu sebelum disimpan. 0 = hanya yang tanggalnya persis sama."),
+  impact="Angka lebih besar = lebih banyak yang ditanyakan. Menjawab \"Tetap catat\" selalu boleh.",
+  example="7 · parkir Rp 50.000 tanggal 3 dan 5 dari pemasok yang sama → ditanya, lalu boleh tetap dicatat",
+  consumers=("services/mungkin_kembar.py:cari_tagihan",), risk="low")

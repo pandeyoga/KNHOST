@@ -171,7 +171,9 @@ def _walk(o: Any, aturan: Dict[str, Any], uang: bool) -> Any:
             eks = k in kunci
             bukan = (not eks) and bool(_BUKAN.search(k))
             this = eks or (not bukan and (uang or kunci_uang(k, kunci, pola)))
-            if isinstance(v, (dict, list)):
+            if k in reg.WADAH_UANG and isinstance(v, dict):
+                out[k] = {x: reg.MASK if _angka(y) else y for x, y in _walk(v, aturan, True).items()}
+            elif isinstance(v, (dict, list)):
                 out[k] = _walk(v, aturan, this)
             elif this and _angka(v):
                 out[k] = reg.MASK
@@ -337,6 +339,11 @@ def _nilai_barang(o: Any) -> Any:
         return [_nilai_barang(x) for x in o]
     if not isinstance(o, dict):
         return o
+    if isinstance(o.get("field"), str) and "to" in o:   # riwayat perubahan dokumen: uangnya dikenali dari nama isian yang berubah
+        if o["field"] in reg.PERUBAHAN_UANG or _HARGA_GUDANG.search(o["field"]):
+            o = {**o, **{k: reg.MASK for k in ("from", "to") if _angka(o.get(k))}}
+        elif isinstance(o["to"], str) and " @ " in o["to"]:   # catatan lama: "30 yard @ harga"
+            o = {**o, "to": o["to"].split(" @ ")[0]}
     jumlah = {"nilai"} if "kode" in o else ()
     out = {k: reg.MASK if (isinstance(k, str) and _angka(v) and _HARGA_GUDANG.search(k) and not _BUKAN_HARGA.search(k)
                            and k not in jumlah)
@@ -374,6 +381,22 @@ def samarkan_gudang(body: Any, path: str = "", pembaca_id: str = "") -> Any:
     if path.startswith("/api/rfqs"):
         out = _total_penawaran(out)
     return kembalikan_isian_sendiri(body, out, pembaca_id) if pembaca_id and path.startswith(ISIAN_GUDANG) else out
+
+
+_DIKENAL = frozenset().union(*reg.ANGKA_BUKAN_UANG.values())
+
+
+def angka_bukan_uang(jejak: str, path: str = "") -> bool:
+    """Angka di `jejak` (`.items.quantity`; riwayat perubahan `.changes.to[item_qty]`) terdaftar sebagai bukan uang? Yang belum terdaftar dianggap uang yang
+    bocor: pemeriksanya merah sampai isian itu disamarkan atau didaftarkan (`nominal_registry.ANGKA_BUKAN_UANG`)."""
+    if path.endswith(reg.HITUNGAN_DOKUMEN):
+        return True
+    if jejak.endswith("]"):
+        return jejak[jejak.index("[") + 1:-1] in reg.PERUBAHAN_BUKAN_UANG
+    ruas = jejak.strip(".").split(".")
+    if jejak in _DIKENAL or ruas[-1] in _DIKENAL or ".".join(ruas[-2:]) in _DIKENAL:
+        return True
+    return any(p in reg.PETA_BUKAN_UANG or f"{path.rsplit('/', 1)[-1]}.{p}" in reg.PETA_BUKAN_UANG for p in ruas[:-1])
 
 
 def _total_penawaran(o: Any) -> Any:

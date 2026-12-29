@@ -97,6 +97,8 @@ async def update_rule(rule_id: str, payload: UomRulePatch, request: Request) -> 
     try:
         doc = await rules.update_rule(rule_id, payload.model_dump(exclude_none=True),
                                       actor.get("name", ""))
+    except rules.UomRuleTerpakai as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except rules.UomRuleError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "uom_rule_updated", "uom_conversion_rule", rule_id,
@@ -110,6 +112,8 @@ async def toggle_rule(rule_id: str, request: Request, status: str = "inactive") 
     actor = await require_permission(request, "uom", "update")
     try:
         doc = await rules.set_rule_status(rule_id, status, actor.get("name", ""))
+    except rules.UomRuleTerpakai as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except rules.UomRuleError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor.get("name", ""), "uom_rule_status", "uom_conversion_rule", rule_id,

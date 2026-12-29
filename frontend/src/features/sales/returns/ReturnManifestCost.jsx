@@ -14,6 +14,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { askConfirm } from "../../../services/confirmService";
 import { entityFullById } from "../../../utils/entityLabel";
 import { formatCurrency } from "../../../utils/formatters";
+import RekeningOngkir from "../RekeningOngkir";
 import { rp } from "./qc2Labels";
 import { teksBaku } from "../../../utils/decimalInput";
 
@@ -24,7 +25,9 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
   const [amount, setAmount] = useState(cost.amount ? teksBaku(cost.amount) : "");
   const [vat, setVat] = useState(cost.vat_amount ? teksBaku(cost.vat_amount) : "");
   const [pay, setPay] = useState(cost.pay_account_code || "");
-  const [accounts, setAccounts] = useState([]);
+  const [rek, setRek] = useState(cost.pay_kas?.account_id || "");   // PP-15 — rekening yang membayar
+  const [ctx, setCtx] = useState({});
+  const accounts = ctx.pay_accounts || [];
   const [entities, setEntities] = useState([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -35,7 +38,7 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
   useEffect(() => {
     axios.get(`${API}/entities`).then((r) => setEntities(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => setEntities([]));
     if (!firstReturn) return;
-    axios.get(`${API}/sales-returns/${firstReturn}/logistics`).then((r) => setAccounts(r.data?.pay_accounts || [])).catch(() => setAccounts([]));
+    axios.get(`${API}/sales-returns/${firstReturn}/logistics`).then((r) => setCtx(r.data || {})).catch(() => setCtx({}));
   }, [firstReturn]);
 
   const nominal = Number(amount) || 0;
@@ -47,7 +50,7 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
       const ok = await askConfirm({ title: `Catat biaya kiriman ${manifest.number} ${rp(nominal)} untuk PT ${namaPt(entities, manifest.entity_id)}?`,
         description: "Jurnal dibuat satu kali dan dibagi ke tiap retur menurut jumlah rolnya. Mengubah biaya membalik jurnal lama.", confirmLabel: "Catat biaya" });
       if (!ok) return;
-      const body = { amount: nominal, vat_amount: Number(vat) || 0, pay_account_code: pay };
+      const body = { amount: nominal, vat_amount: Number(vat) || 0, pay_account_code: pay, pay_account_id: rek };
       const res = await intent.send(body, (k) => moneyPut(`${API}/sales-returns-manifests/${manifest.id}/cost`, body, k));
       onSaved?.(res.data);
     } catch (e) { setErr(apiErrorText(e)); } finally { lock.current = false; setBusy(false); }
@@ -61,8 +64,9 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
         <label className={f}>Biaya (Rp)<MoneyInput testId="krt-cost-amount" showPreview={false} className="field mt-1 text-right tabular-nums" value={amount} onChange={(v) => setAmount(v)} /></label>
         <label className={f}>PPN (Rp)<MoneyInput testId="krt-cost-vat" showPreview={false} className="field mt-1 text-right tabular-nums" value={vat} onChange={(v) => setVat(v)} /></label>
         <label className={f}>Akun pembayaran
-          <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-fs-12" value={pay} onValueChange={(v) => setPay(v || "")}
+          <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-fs-12" value={pay} onValueChange={(v) => { setPay(v || ""); setRek(""); }}
             options={[{ value: "", label: "Bawaan (Pemetaan Akun)" }, ...accounts.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} /></label>
+        <RekeningOngkir ctx={ctx} kode={pay} entityId={manifest.entity_id} value={rek} onChange={setRek} testId="krt-cost-rekening" />
       </div>
       {!accounts.length && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar. Biaya memakai akun bawaan di Pemetaan Akun.</p>}
       <div className="mt-3 space-y-2">

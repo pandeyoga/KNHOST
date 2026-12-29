@@ -586,12 +586,14 @@ async def test_KB1_2_U1l_ongkir_retur_tidak_aktif_sama(db, pt):
     _cocok("ongkir_retur", out)
 
 
-async def test_KB1_2_U2l_ongkir_retur_aktif_akun_kas_lama_belum_tertaut(db, pt):
-    """Ketetapan pengendali R7 — ongkir dibayar dari akun kas lama (pilihan, atau bawaan `retur.ongkir_pembayaran`
-    1-1110) di PT aktif → `ref.kas_belum_tertaut`; dibayar lewat hutang → tanpa tanda."""
-    for kode, tanda in (("1-1110", True), ("1-1100", True), ("", True), ("2-1900", False)):   # G1-A: bukan 2-1100
+async def test_KB1_2_U2l_ongkir_retur_aktif_lewat_kas_rekeningnya(db, pt):
+    """R7 menandai ongkir retur `kas_belum_tertaut` karena dibayar dari akun kas tanpa dokumen kas. PP-15 (PG-367): kini uangnya keluar lewat
+    pintu kas, jadi jurnalnya memakai akun rekeningnya dan tidak perlu ditandai; dibayar lewat hutang → tanpa kas."""
+    for kode, akun in (("1-1110", "1-1110-01"), ("1-1100", "1-1100-01"), ("", "1-1110-01"), ("2-1900", "2-1900")):   # G1-A: bukan 2-1100
         je = await _ongkir(db, pt["id"]["AA"], kode)
-        assert bool((je.get("ref") or {}).get("kas_belum_tertaut")) is tanda, (kode, je.get("ref"), je["lines"])
+        assert not (je.get("ref") or {}).get("kas_belum_tertaut") and akun in {ln["account_code"] for ln in je["lines"]}, (kode, je["lines"])
+        kas = await db.cash_transactions.find({"ref_type": "return_logistics", "ref_id": je["id"], "status": {"$ne": "void"}}).to_list(None)
+        assert [k["amount"] for k in kas] == ([50_000] if akun.startswith("1-") else []), (kode, kas)
         assert {"return_id", "return_number", "cost_type"} <= set(je["ref"])
 
 

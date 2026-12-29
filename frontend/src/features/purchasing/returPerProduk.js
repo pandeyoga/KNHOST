@@ -16,7 +16,7 @@ function isi(item, rolls) {
     claims: Object.fromEntries(rolls.map((r) => [r.roll_id, (item.claims || {})[r.roll_id]
       || { ...emptyClaim({ remaining: r.qty_remaining }), condition: item.condition === "damaged" ? "damaged" : "ok" }])),
     quantity: rolls.length ? String(Math.round(total * 10000) / 10000) : item.quantity,
-    price: rolls.length && rata != null ? String(rata) : item.price,
+    price: rolls.length && rata != null ? String(rata) : item.price,   // tampilan sampai jawaban server datang (`/purchase-returns/price`)
   };
 }
 

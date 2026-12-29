@@ -20,10 +20,8 @@ from core_utils import now_iso, safe_doc, timeline_entry
 from db import db
 from services import niat, pintu_status
 from services.atomic_claim import LOCK, kunci_baru, tolak_kalah
-from services.po_persetujuan import KOLOM_ISI, MENUNGGU, potret, potret_berlaku
+from services.po_persetujuan import KENYATAAN, KOLOM_BAYAR, KOLOM_ISI, MENUNGGU, potret, potret_berlaku
 
-#: Dicatat dari kenyataan (penerimaan, retur) atau penanda baris, jadi tidak ikut mundur bersama isi PO-nya.
-KENYATAAN = ("received_qty", "received_rolls", "returned_qty", "replaced_qty", "line_id")
 BEDA_RP = 1.0
 AKSI = "po_penolakan"
 
@@ -43,11 +41,13 @@ def ada_diterima(po: Dict[str, Any]) -> bool:
 async def _hitung(po: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Nilai PO untuk `items`, dengan diskon, pajak, dan potret aturan pajak PO itu sendiri."""
     from services.config_service import compute_order_pricing
+    from services.harga_beli import dasar_ppn
+    from services.po_pricing import DISKON_DISEPAKATI
     from services.supplier_service import ppn_mode_of
     from services.tax_config_service import potret_dokumen
     h = await compute_order_pricing(items, po.get("entity_id"), po.get("order_discount_percent") or 0, cfg_section="purchasing",
-                                    tax_override=po.get("tax_mode") or "", ppn_mode_override=ppn_mode_of(po.get("price_includes_ppn")),
-                                    snapshot=potret_dokumen(po))
+                                    tax_override=po.get("tax_mode") or "", ppn_mode_override=ppn_mode_of(dasar_ppn(po)),
+                                    snapshot=potret_dokumen(po), settings=DISKON_DISEPAKATI)
     return {k: h[k] for k in ("items", "total_amount", "items_discount_total", "order_discount_percent", "order_discount_amount", "discount_total",
                               "net_subtotal", "dpp", "ppn_rate", "ppn_mode", "is_pkp", "ppn_amount", "tax_snapshot", "grand_total")}
 
@@ -107,7 +107,7 @@ async def _kembalikan(po: Dict[str, Any], isi: Dict[str, Any], aktor: Dict[str, 
     from services.po_amendment_service import diff_po_items
     isi = await _dengan_kenyataan(po, isi)
     # Isian yang belum ada di PO saat disetujui (mis. catatan) dan baru muncul di perubahannya ikut dihapus.
-    muncul = [k for k in KOLOM_ISI if k in po and k not in isi] if po.get("isi_berlaku") else []
+    muncul = [k for k in KOLOM_ISI if k in po and k not in isi and k not in KOLOM_BAYAR] if po.get("isi_berlaku") else []
     versi, alasan = int(po.get("version") or 1) + 1, jejak["reason"]
     judul = KEMBALI
     revisi = {"version": versi, "reason": f"{judul}: {alasan}" if alasan else judul, "changes": diff_po_items(po.get("items") or [], isi["items"]),
@@ -185,7 +185,10 @@ async def _akibat(po: Dict[str, Any], n: Dict[str, Any]) -> None:
     """Semua yang mengikuti penolakan, dari PO yang statusnya sudah tertulis. Tiap langkahnya aman diulang."""
     from services.alokasi_pesanan import kedatangan_berubah
     await {"dikembalikan": _akibat_kembali, "ditutup": _akibat_tutup, "ditolak": _akibat_tolak}[n["hasil"]](po, n["pelaku"], n["jejak"])
-    await kedatangan_berubah(await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0}))   # G5-B — janji mengikuti isi yang sekarang
+    kini = await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0})
+    await kedatangan_berubah(kini)   # G5-B — janji mengikuti isi yang sekarang
+    from services.po_susun import sesudah_berubah
+    await sesudah_berubah(kini, lama=po)   # PP-07
 
 
 async def teruskan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:

@@ -48,7 +48,7 @@ async def _barang_pesanan(q: Dict[str, Any]) -> List[set]:
 #: Kolom yang dibaca `visible_for` dan penilai calon — dokumen utuh hanya dibaca untuk yang terpilih.
 KOLOM_CALON = {"_id": 0, "id": 1, "status": 1, "lifecycle": 1, "dibuat_dari": 1, "needs_review": 1, "needs_review_reasons": 1,
                "superseded_by": 1, "exclusive_customer_id": 1, "exclusive_allow_customer_ids": 1, "category": 1, "grade": 1,
-               "design_code": 1, "design_category_code": 1, "pattern_category_code": 1}
+               "design_code": 1, "design_category_code": 1, "pattern_category_code": 1, "kelompok_jual": 1, "versi_pemasok": 1}
 
 
 def visible_for(p: Optional[Dict[str, Any]], customer_id: str = "") -> bool:
@@ -127,7 +127,8 @@ async def _baris(isi: List[Tuple[Dict[str, Any], Dict[str, Any]]], entity_id: st
                     "image": p.get("image"), "price": float(h["entity_price"] if h["entity_price"] is not None else h["global_price"]),
                     "harga": {k: h[k] for k in HARGA_KIRIM if k in h}, "base_unit": p.get("base_unit"),
                     "available_qty": round(float(avail.get(p["id"]) or 0), 2), **extra})
-    return out
+    from services import versi_warna   # VP-3
+    return await versi_warna.tandai(out, "product_id")
 
 
 async def _peringkat(scope_ids: List[str], window_days: int = 0) -> List[Tuple[str, Dict[str, float]]]:
@@ -149,9 +150,10 @@ async def _terlaris(scope_ids: List[str], limit: int, window_days: int, customer
     ranked = await _peringkat(scope_ids, window_days)
     prods = await _products((pid for pid, _ in ranked[: max(limit * 6, 60)]), actor)
     # SKU hasil Pesanan Khusus bukan barang katalog — tidak ikut "Terlaris" (audit UI 143).
-    return [(prods[pid], {"order_count": int(a["order_count"]), "qty_sold": round(a["qty"], 2), "window_days": window_days})
-            for pid, a in ranked if visible_for(prods.get(pid), customer_id)
-            and not (prods.get(pid) or {}).get("special_order_id")][:limit]
+    from services.versi_warna import satu_kartu   # VP-3 — warna yang sama dari pemasok lain cukup satu kartu
+    return satu_kartu(((prods[pid], {"order_count": int(a["order_count"]), "qty_sold": round(a["qty"], 2), "window_days": window_days})
+                       for pid, a in ranked if visible_for(prods.get(pid), customer_id)
+                       and not (prods.get(pid) or {}).get("special_order_id")), lambda x: x[0])[:limit]
 
 
 async def best_sellers(scope_ids: List[str], limit: int = 8, *, window_days: int = 0, customer_id: str = "",
@@ -162,9 +164,10 @@ async def best_sellers(scope_ids: List[str], limit: int = 8, *, window_days: int
 async def _isi_sorotan(isi: List[Dict[str, Any]], customer_id: str, limit: int, actor: Optional[Dict[str, Any]],
                        prods: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
     prods = prods if prods is not None else await _products((x["product_id"] for x in isi), actor)
-    return [(prods[x["product_id"]], {"catatan": x.get("catatan") or "", "sampai": x.get("sampai") or "",
-                                      "featured_note": x.get("catatan") or "", "featured_until": x.get("sampai") or ""})
-            for x in isi if visible_for(prods.get(x["product_id"]), customer_id)][:limit]
+    from services.versi_warna import satu_kartu
+    return satu_kartu(((prods[x["product_id"]], {"catatan": x.get("catatan") or "", "sampai": x.get("sampai") or "",
+                                                 "featured_note": x.get("catatan") or "", "featured_until": x.get("sampai") or ""})
+                       for x in isi if visible_for(prods.get(x["product_id"]), customer_id)), lambda x: x[0])[:limit]
 
 
 async def featured(customer_id: str = "", limit: int = 12, *, entity_id: str = "",
@@ -193,6 +196,12 @@ async def sections(entity_id: str, scope_ids: List[str], customer_id: str = "", 
     return [{"id": b["id"], "jenis": b["jenis"], "nama": b["nama"], "selesai": b.get("selesai") or "",
              **({"window_days": cfg["window_days"]} if b["jenis"] == etalase.TERLARIS else {}),
              "barang": [{**semua[p["id"]], **extra} for p, extra in isi]} for b, isi in susun]
+
+
+def versi_dibeli(p: Dict[str, Any], dibeli: Iterable[Dict[str, Any]]) -> bool:
+    """Warna ini pernah dibeli toko itu dari pemasok lain: bukan barang baru baginya."""
+    from services.versi_warna import kunci
+    return bool(kunci(p)) and kunci(p) in {kunci(x) for x in dibeli}
 
 
 REC_WEIGHT = {"design_code": 4, "design_category_code": 3, "pattern_category_code": 2, "category": 1}
@@ -227,6 +236,8 @@ async def recommended_for_customer(customer_id: str, scope_ids: List[str], limit
         if hits and avail.get(p["id"], 0) > 0:
             scored.append((sum(REC_WEIGHT[f] for f in hits), avail[p["id"]], p, REC_LABEL[max(hits, key=REC_WEIGHT.get)]))
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    from services.versi_warna import satu_kartu
+    scored = [x for x in satu_kartu(scored, lambda x: x[2]) if not versi_dibeli(x[2], hist.values())]
     utuh = await _products((p["id"] for _, _, p, _ in scored[:limit]))
     return await _baris([(utuh[p["id"]], {"reason": why}) for _, _, p, why in scored[:limit] if p["id"] in utuh],
                         entity_id, customer_id, actor, avail)
@@ -240,8 +251,10 @@ async def frequently_bought_together(product_id: str, scope_ids: List[str], limi
             co[pid] = co.get(pid, 0) + 1
     ranked = sorted(co.items(), key=lambda kv: kv[1], reverse=True)[:limit * 4]
     prods = await _products((pid for pid, _ in ranked), actor)
-    return await _baris([(prods[pid], {"together_count": n}) for pid, n in ranked if visible_for(prods.get(pid), customer_id)][:limit],
-                        entity_id, customer_id, actor)
+    from services.versi_warna import satu_kartu
+    dilihat = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1})
+    return await _baris(satu_kartu(((prods[pid], {"together_count": n}) for pid, n in ranked if visible_for(prods.get(pid), customer_id)),
+                                   lambda x: x[0], dilihat)[:limit], entity_id, customer_id, actor)
 
 
 async def substitutes(product_id: str, scope_ids: List[str], limit: int = 6, *, entity_id: str = "",
@@ -267,6 +280,8 @@ async def substitutes(product_id: str, scope_ids: List[str], limit: int = 6, *, 
         scored.append(((2 if same_cat else 0) + (1 if same_grade else 0), ada, p,
                        {"same_category": same_cat, "same_grade": same_grade, "match_reason": reason}))
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    from services.versi_warna import satu_kartu
+    scored = satu_kartu(scored, lambda x: x[2], base)
     utuh = await _products((p["id"] for _, _, p, _ in scored[:limit]))
     return await _baris([(utuh[p["id"]], extra) for _, _, p, extra in scored[:limit] if p["id"] in utuh],
                         entity_id, customer_id, actor, avail)

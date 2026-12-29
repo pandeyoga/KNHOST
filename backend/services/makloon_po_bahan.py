@@ -26,7 +26,8 @@ from services.po_persetujuan import MENUNGGU
 from services.roll_service import OPEN_PO_STATUSES
 
 logger = logging.getLogger(__name__)
-COLL, AKSI = "makloon_orders", "mko_po_bahan"
+COLL = "makloon_orders"
+AKSI = "mko_po_bahan"
 BELI = "buy_process"
 CATATAN = "Bahan untuk Order Makloon "
 #: Isian Wizard yang dibutuhkan PO-nya, disimpan di order supaya bisa dibuat lagi tanpa mengetik ulang.
@@ -59,7 +60,8 @@ async def _isi_po(isian: Dict[str, Any], *, qty: float, entity_id: str, gudang: 
         price_includes_ppn=isian.get("termasuk_ppn"),
         items=[POItemCreate(product_id=isian["material_product_id"], quantity=qty, unit=isian["material_unit"], discount_percent=float(isian.get("diskon") or 0),
                             price=float(isian.get("material_price") or 0), expected_grade=(await _mutu(isian["material_product_id"]))["grade"])],
-        expected_delivery_date=isian.get("expected_delivery_date") or "", notes=catatan, entity_id=entity_id, created_by=pembuat)
+        expected_delivery_date=isian.get("expected_delivery_date") or "", notes=catatan,
+        entity_id=entity_id, created_by=pembuat)
 
 
 async def _harga(isian: Dict[str, Any], qty: float, entity_id: str) -> Dict[str, Any]:
@@ -72,9 +74,10 @@ async def _harga(isian: Dict[str, Any], qty: float, entity_id: str) -> Dict[str,
     if src["price"] <= 0:
         nama = isian.get("supplier_name") or ((await db.suppliers.find_one({"id": isian.get("supplier_id")}, {"_id": 0, "name": 1})) or {}).get("name") or "pemasok ini"
         # Harga yang ada tetapi tidak bisa dipakai disebut sebabnya, bukan "belum ada".
-        sebab = [] if src["masalah"] else [x for x in src["explain"] if "belum bisa dipakai" in x or "bukan harga per satuan" in x]
+        sebab = [] if src["masalah"] else [x["teks"] for x in src["explain"] if "belum bisa dipakai" in x["teks"] or "bukan harga per satuan" in x["teks"]]
         raise HTTPException(status_code=400, detail=" ".join([harga_beli.pesan_belum_ada(src, prod, nama), *sebab]))
-    return {"material_price": round(src["price"], 2), "diskon": src["discount_percent"], "termasuk_ppn": src["price_includes_ppn"],
+    utuh = harga_beli.paket(src)
+    return {"material_price": round(utuh["price"], 2), "diskon": utuh["discount_percent"], "termasuk_ppn": utuh["price_includes_ppn"],
             "sumber_harga": harga_beli.SUMBER[src["source"]]}
 
 
@@ -202,7 +205,8 @@ def _mati(po: Optional[Dict[str, Any]]) -> bool:
 def _isian_dari_po(order: Dict[str, Any], po: Dict[str, Any]) -> Dict[str, Any]:
     baris = next((i for i in po.get("items") or [] if i.get("product_id") == order.get("material_product_id")), None)
     return {"supplier_id": po.get("supplier_id"), "supplier_name": po.get("supplier_name"), "material_product_id": order.get("material_product_id"), "material_unit": baris.get("unit"),
-            "material_price": baris.get("price"), "expected_delivery_date": po.get("expected_delivery_date"), "diskon": baris.get("discount_percent")} if baris else {}
+            "material_price": baris.get("price"), "expected_delivery_date": po.get("expected_delivery_date"), "diskon": baris.get("discount_percent"), "termasuk_ppn": harga_beli.dasar_ppn(po),
+            "sumber_harga": "" if baris.get("price_source") in (None, "", "manual", "manual_override") else harga_beli.SUMBER.get(baris["price_source"], "")} if baris else {}
 
 
 def keadaan(order: Dict[str, Any], po: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
@@ -223,14 +227,15 @@ def keadaan(order: Dict[str, Any], po: Optional[Dict[str, Any]] = None) -> Optio
     sebab = umum if sedang else " ".join(filter(None, [umum, isi.get("gagal")])) or (
         "Prosesnya terhenti sebelum PO-nya jadi." if isi or kunci.get("action") == AKSI else
         "Sebabnya tidak tercatat. Periksa dulu di Pesanan Pembelian, mungkin PO-nya sudah dibuat sendiri.")
-    return {"sebab": sebab, "umum": umum or beli_tertutup.SEBAB_UMUM, "sedang": sedang, "isian": {k: isian.get(k) or ("" if k != "material_price" else 0) for k in ISIAN}}
+    return {"sebab": sebab, "umum": umum or beli_tertutup.SEBAB_UMUM, "sedang": sedang, "isian": {
+        **{k: isian.get(k) or ("" if k != "material_price" else 0) for k in ISIAN}, **{k: isian.get(k) for k in IKUT_HARGA}}}
 
 
 async def tandai(orders: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Pasang `po_bahan_belum` di tiap order (daftar, rincian, meja), sesudah membaca keadaan PO yang ditunjuknya."""
     ids = [o["po_id"] for o in orders if o.get("po_id") and o.get("mode") == BELI and o.get("status") == "draft"]
     po = {p["id"]: p async for p in db.purchase_orders.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "status": 1, "supplier_id": 1, "supplier_name": 1, "expected_delivery_date": 1,
-                                                                                   "items": 1})} if ids else {}
+                                                                                   "items": 1, "price_includes_ppn": 1, "ppn_mode": 1})} if ids else {}
     for o in orders:
         o["po_bahan_belum"] = keadaan(o, po.get(o["po_id"], {}) if o.get("po_id") in ids else None)
     return orders
@@ -282,7 +287,7 @@ async def calon_po(order: Dict[str, Any], po_id: str = "") -> List[Dict[str, Any
     butuh, kosong = await _butuh_dasar(order, prod), {"$in": ["", None]}
     rows = await db.purchase_orders.find({
         **({"id": po_id} if po_id else {}), "entity_id": order.get("entity_id"), "items.product_id": order.get("material_product_id"), "status": {"$in": AKAN_DATANG},
-        "po_type": {"$ne": "blanket"}, "pr_id": kosong, "source_pr_number": kosong, "special_order_id": kosong}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        "po_type": {"$ne": "blanket"}, "pr_id": kosong, "source_pr_number": kosong, "special_order_id": kosong}, {"_id": 0}).sort("created_at", -1).to_list(None)
     if not rows:
         return []
     pemilik = {r["makloon_order_id"] for r in rows if r.get("makloon_order_id")}
@@ -351,14 +356,20 @@ async def buat_lagi(mko_id: str, isian: Dict[str, Any], actor: Dict[str, Any], p
         niat.update(isian=isi, harga_nilai=await _tercakup(order, isi["harga_dasar"]))
     else:
         ubah = {k: v for k, v in (isian or {}).items() if k in ISIAN and v is not None and (boleh or v)}   # yang tidak melihat isinya: kosong = tidak diubah
-        semula = {**{k: ((order.get("po_bahan") or {}).get("isian") or {}).get(k) for k in IKUT_HARGA}, **tanda["isian"]}
-        baru = {**semula, **ubah, "material_product_id": order["material_product_id"], **({k: None for k in IKUT_HARGA} if "material_price" in ubah else {})}
+        semula = tanda["isian"]
+        baru = {**semula, **ubah, "material_product_id": order["material_product_id"]}
+        # Harga, diskon, dan dasar PPN-nya satu paket: diketik orang = paket semula lepas; dibiarkan = tetap utuh; pemasoknya diganti padahal
+        # harganya milik pemasok semula = dicari lagi dari pemasok barunya.
+        diketik = abs(float(baru.get("material_price") or 0) - float(semula.get("material_price") or 0)) > 0.005
+        ganti = bool(ubah.get("supplier_id")) and ubah["supplier_id"] != semula.get("supplier_id")
+        if diketik or ganti:
+            baru.update({k: None for k in IKUT_HARGA}, **({"material_price": 0} if ganti and not diketik and semula.get("sumber_harga") else {}))
         if ubah.get("supplier_id") and not ubah.get("supplier_name"):
             baru["supplier_name"] = ""   # nama pemasok lama tidak menempel di pemasok baru
         try:
             baru = await periksa(baru, qty=order["material_qty"], entity_id=order["entity_id"], gudang=order.get("from_warehouse_id") or "",
                                  satuan=order.get("material_unit") or "", pembuat=pelaku)
-            niat.update(isian=baru, harga_nilai=await _tercakup(order, baru["material_price"]))
+            niat.update(isian=baru, harga_nilai=await _tercakup(order, round(float(baru["material_price"]) * (1 - float(baru.get("diskon") or 0) / 100), 2)))
         except HTTPException as exc:
             if boleh or ubah.get("supplier_id"):
                 raise

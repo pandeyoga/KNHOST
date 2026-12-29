@@ -306,6 +306,9 @@ STATIK=(
   # VP-1 (U01, 28 Des 2026) — satu artikel, pemasok berbeda = varian berbeda: pola kode produk, daftar pemasok artikel, dan sakelarnya satu pintu.
   "guard:varian_pemasok SELF-TEST (dua arah, 13 kasus)|python scripts/guardrails/verify_varian_pemasok.py --self-test"
   "guard:varian_pemasok (INV-VP-01, satu artikel beberapa pemasok)|python scripts/guardrails/verify_varian_pemasok.py"
+  # VP-3 (keputusan pemilik 28 Des 2026) — satu pesanan tidak mencampur versi warna tanpa persetujuan toko, dan warnanya satu bagi sales.
+  "guard:versi_warna SELF-TEST (dua arah, 22 kasus)|python scripts/guardrails/verify_versi_warna.py --self-test"
+  "guard:versi_warna (INV-VP-03, versi warna tidak tercampur diam-diam)|python scripts/guardrails/verify_versi_warna.py"
   "guard:catatan_artikel SELF-TEST (dua arah, 10 kasus)|python scripts/guardrails/verify_catatan_artikel.py --self-test"
   "guard:catatan_artikel (INV-PRODUK-01, catatan pendaftaran barang tidak terkirim)|python scripts/guardrails/verify_catatan_artikel.py"
   # 28 Des 2026 (T-08, U12, U13) — kelompok antrean Meja Peran satu tabel, keempat meja satu susunan, dan "perlu diperiksa" satu saringan.
@@ -338,6 +341,10 @@ STATIK=(
   # kejadian baru wajib alasan tertulis di ALLOWLIST skrip.
   "guard:to_list_bound SELF-TEST (bukti-merah dua arah, 11 kasus)|python scripts/guardrails/verify_to_list_bound.py --self-test"
   "guard:to_list_bound (INV-PERF-01, to_list(n>20000) dilarang)|python scripts/guardrails/verify_to_list_bound.py"
+  # PP-05 (28 Des 2026) — INV-BACA-01: hitungan dan putusan membaca semua baris. `to_list(n)` tanpa urutan sudah dijaga saat berjalan
+  # (`backend/batas_baca.py`); penjaga ini menolak bacaan baru yang sengaja memotong koleksi stok, uang, atau persetujuan tanpa tanda.
+  "guard:bacaan_lengkap SELF-TEST (bukti-merah + anti tuduh palsu, 22 kasus)|python scripts/guardrails/verify_bacaan_lengkap.py --self-test"
+  "guard:bacaan_lengkap (INV-BACA-01, hitungan membaca semua baris, halaman berpemecah seri)|python scripts/guardrails/verify_bacaan_lengkap.py"
   # G2-D (24 Des 2026) — INV-HARI-WIB-01: "hari ini" selalu hari WIB (`services/book_date.py`); antara 00.00 dan 07.00 WIB
   # tanggal UTC masih kemarin. INV-NAMA-MODUL-01: `modul.nama` yang sudah tidak ada baru ketahuan sebagai galat 500.
   "guard:hari_wib SELF-TEST (bukti-merah + anti tuduh palsu, 26 kasus)|python scripts/guardrails/verify_hari_wib.py --self-test"
@@ -390,6 +397,30 @@ STATIK=(
   # usaha 2-1100 / biaya 2-1120); kode harfiah, ACC_HUTANG(_BIAYA), dan kunci pemetaannya di cakupan itu = MERAH.
   "guard:pesanan_ke_gudang SELF-TEST (bukti-merah dua arah, 13 kasus)|python scripts/guardrails/verify_pesanan_ke_gudang.py --self-test"
   "guard:pesanan_ke_gudang (INV-KE-GUDANG-01, lepas ke gudang + terima pindah + saldo satu pintu)|python scripts/guardrails/verify_pesanan_ke_gudang.py"
+  # C5 (catatan pemilik 28 Des 2026) — INV-SYARAT-KIRIM-01. Tugas gudang atau surat jalan yang lahir tanpa `services/syarat_kirim.py`
+  # (CBD lunas, DP masuk, tidak menunggak) = MERAH, di jalur mana pun.
+  "guard:jalan_pesanan SELF-TEST (bukti-merah dua arah, 11 kasus)|python scripts/guardrails/verify_jalan_pesanan.py --self-test"
+  "guard:jalan_pesanan (INV-JALAN-PESANAN-01, tiap keadaan pesanan punya jalan maju dan jalan batal)|python scripts/guardrails/verify_jalan_pesanan.py"
+  "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 22 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
+  "guard:syarat_kirim (INV-SYARAT-KIRIM-01, syarat bayar sebelum tugas gudang dan surat jalan)|python scripts/guardrails/verify_syarat_kirim.py"
+  # PP-08/PP-09 — INV-HARGA-JUAL-01. Harga jual yang ditulis di luar pintunya, urutan harga kedua, atau pengganti harga yang menulis pesanan = MERAH.
+  "guard:harga_jual SELF-TEST (bukti-merah dua arah, 12 kasus)|python scripts/guardrails/verify_harga_jual.py --self-test"
+  "guard:harga_jual (INV-HARGA-JUAL-01, harga yang disimpan adalah harga yang dipakai)|python scripts/guardrails/verify_harga_jual.py"
+  # PP-10 — INV-SYARAT-TOKO-01. Pintu pesanan yang tidak membaca termin dan PPN tokonya = MERAH.
+  "guard:syarat_toko SELF-TEST (bukti-merah dua arah, 5 kasus)|python scripts/guardrails/verify_syarat_toko.py --self-test"
+  "guard:syarat_toko (INV-SYARAT-TOKO-01, termin dan PPN pesanan dari tokonya)|python scripts/guardrails/verify_syarat_toko.py"
+  # PP-12 — INV-ISI-TAGIHAN-01. Cara mencatat tagihan yang baru (foto, Tanya KN, impor) tidak boleh punya pemeriksaan sendiri.
+  "guard:isi_tagihan SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_isi_tagihan.py --self-test"
+  "guard:isi_tagihan (INV-ISI-TAGIHAN-01, isi tagihan pemasok satu pemeriksa)|python scripts/guardrails/verify_isi_tagihan.py"
+  # PP-22 — INV-HUTANG-01. Layar atau laporan baru tidak boleh punya hitungan hutang, nota debit, atau harga PO sendiri.
+  "guard:hutang_terbuka SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_hutang_terbuka.py --self-test"
+  "guard:hutang_terbuka (INV-HUTANG-01, satu daftar hutang + potongan + harga PO sah)|python scripts/guardrails/verify_hutang_terbuka.py"
+  # PP-14 — INV-UANG-KELUAR-01. Kode baru yang mengeluarkan kas tanpa bertanya ke aturan orang kedua = MERAH.
+  "guard:uang_keluar SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_uang_keluar.py --self-test"
+  "guard:uang_keluar (INV-UANG-KELUAR-01, orang kedua sebelum kas keluar)|python scripts/guardrails/verify_uang_keluar.py"
+  # PP-15 — INV-SATU-FAKTUR-01. Pintu tagihan, ongkir, atau barang masuk yang tidak bertanya "sudah pernah dicatat?" = MERAH.
+  "guard:satu_faktur SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_satu_faktur.py --self-test"
+  "guard:satu_faktur (INV-SATU-FAKTUR-01, faktur dan surat jalan dicatat sekali)|python scripts/guardrails/verify_satu_faktur.py"
   "guard:akun_hutang_satu_pintu SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py --self-test"
   "guard:akun_hutang_satu_pintu (INV-HB-01, akun hutang lewat satu pembantu)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py"
   # G6-D (kartu pihak Bagian 4, E8) — INV-PIHAK-01. Setiap jenis jurnal di pemanggil pintu posting terklasifikasi di
@@ -410,11 +441,19 @@ STATIK=(
   # `services/baris_pesanan.py`. Fungsi yang melepas roll pesanan juga mengenal roll yang dipesan sebagian panjangnya.
   "guard:baris_pesanan SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_baris_pesanan.py --self-test"
   "guard:baris_pesanan (INV-BARIS-01, angka pesanan per baris + pelepas roll)|python scripts/guardrails/verify_baris_pesanan.py"
+  # PP-07 — INV-PO-BELI-01. PO dari pintu mana pun disusun `services/po_susun.py` dan harga belinya dicari `services/harga_beli.py`;
+  # harga jual barang tidak pernah menjadi harga beli, dan PO hanya lahir dari form Buat PO.
+  "guard:susun_po SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_susun_po.py --self-test"
+  "guard:susun_po (INV-PO-BELI-01, satu penyusun PO + satu pencari harga beli)|python scripts/guardrails/verify_susun_po.py"
+  "guard:angka_gudang SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_angka_gudang.py --self-test"
+  "guard:angka_gudang (INV-UANG-GUDANG-01, angka baru dinyatakan uang atau bukan)|python scripts/guardrails/verify_angka_gudang.py"
   # G5-B putaran 5 — INV-JANJI-01. Barang yang sudah tiba untuk pesanan yang menunggu tetap `available`; setiap fungsi yang
   # mengubah roll bebas menjadi terpakai/tertahan/keluar bertanya ke `services/hak_roll.py`, memindahkan janjinya sesudah
   # keadaan barangnya berubah, atau terdaftar beralasan di `baselines/hak_roll.json` (alasan basi = MERAH).
   "guard:hak_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_hak_roll.py --self-test"
   "guard:hak_roll (INV-JANJI-01, roll bebas menghormati janji ke pesanan)|python scripts/guardrails/verify_hak_roll.py"
+  "guard:pemegang_roll SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_pemegang_roll.py --self-test"
+  "guard:pemegang_roll (INV-PEMEGANG-01, satu roll satu pemegang)|python scripts/guardrails/verify_pemegang_roll.py"
   # FASE P5 — baseline UX (loading/empty/chart) akhirnya jadi GATE. Sebelum ini
   # `ux_audit.py` hanya dijalankan manual, tak punya `--self-test`, dan angkanya tak
   # pernah dibuktikan: dari 22 "ERROR" yang dilaporkannya, 17 ternyata TUDUHAN PALSU
@@ -714,8 +753,11 @@ fi
 # tengah ACC, handfeel), dan bahan makloon tidak dibeli dua kali. Di sini karena POC FASE F berhenti di TEST 5, sebelum bagian kontraknya. ±60 dtk.
 if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "python -m pytest backend/tests_mem/test_T31_kontrak_pemenang.py backend/tests_mem/test_T31_warna_tegas_dan_kontrak.py backend/tests_mem/test_T31_warna_labdip_varian.py -n 0 -q"
+  run_gate "isi_tagihan (INV-ISI-TAGIHAN-01, faktur yang sama lewat semua pintu)" "python -m pytest backend/tests_mem/test_GB_PP12_satu_pemeriksa.py backend/tests_mem/test_GB_PP12_tagihan_po.py backend/tests_mem/test_GB_PP12_tinjauan.py backend/tests_mem/test_GB_PP12_retur_dibukukan.py -n 0 -q"
+  run_gate "versi_warna (INV-VP-03)" "python -m pytest backend/tests_mem/test_VP3_pesan_versi.py backend/tests_mem/test_VP3_sesudah_pesan.py backend/tests_mem/test_VP3_pembaca_jual.py -n 0 -q"
   run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py backend/tests_mem/test_VP2_sakelar_dan_kunci.py -n 0 -q"
   run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
+  run_gate "angka_gudang (INV-UANG-GUDANG-01, semua jawaban dibaca sebagai petugas gudang)" "python -m pytest backend/tests_mem/test_GB_PP07_gudang_angka_dikenal.py -n 0 -q"
 else
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"
 fi

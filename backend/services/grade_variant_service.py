@@ -170,7 +170,7 @@ async def _cari_saudara(prod: Dict[str, Any], tpl: Optional[Dict[str, Any]], gra
         if k not in ("grade", "color"):
             q[f"variant_options.{k}"] = v
     warna = _kode_warna(prod, tpl)   # warna saudara WAJIB sama (varian lama tanpa kode pilihan warna ikut dibandingkan)
-    async for c in db.products.find(q, {"_id": 0}).limit(50):
+    async for c in db.products.find(q, {"_id": 0}):
         if _kode_warna(c, tpl) == warna:
             return c
     return None
@@ -331,14 +331,14 @@ async def _buat_saudara(prod: Dict[str, Any], grade: str, actor_name: str) -> Di
     # grade (alur QC/gudang) — varian baru ditandai perlu ditinjau (`needs_review` + alasan), bukan ditolak 400.
     # Tinjauan Task 7 — varian buatan SELALU ditandai perlu ditinjau: harganya = harga dasar induk (varian BS tidak boleh
     # terjual dengan harga grade A tanpa dilihat orang).
-    # KODE perbaikan I-3 — sampai ditinjau (simpan produk di Data SKU) varian ini TIDAK bisa dipesan: `rnd_gate`
+    # KODE perbaikan I-3 — sampai harganya ditetapkan (Harga per PT) varian ini TIDAK bisa dipesan: `rnd_gate`
     # mengenali `dibuat_dari.sebab` + alasan berpenanda `HARGA_GRADE_PENANDA` (bukan sekadar peringatan).
     from services.rnd_gate import HARGA_GRADE_PENANDA
     dr.apply_normalization(doc)
     cek = dr.validate_product(doc)
     doc.update(needs_review=True, needs_review_reasons=[
         f"Varian grade {opsi['label']} {HARGA_GRADE_PENANDA} — periksa harga jual (sementara = harga dasar induk "
-        f"{doc['price']:g}); sampai disimpan di Data SKU varian ini belum bisa dipesan", *cek["needs_review_reasons"],
+        f"{doc['price']:g}); sampai harganya ditetapkan di Harga per PT varian ini belum bisa dipesan", *cek["needs_review_reasons"],
         *cek["errors"]])
     baru = await pvs.save_product(doc, actor=actor_name, strict=False)
     await _kabari_harga_varian(baru, opsi["label"], src)
@@ -350,18 +350,18 @@ NOTIF_HARGA = "varian_grade_menunggu_harga"
 
 
 async def _kabari_harga_varian(prod: Dict[str, Any], grade: str, src: Dict[str, Any]) -> None:
-    """Pemegang `product.update` (per orang, sekali per varian) diberi tahu: varian grade baru menunggu harga. Tidak pernah
+    """Pemegang `pricelist.manage` (per orang, sekali per varian) diberi tahu: varian grade baru menunggu harga. Tidak pernah
     menggagalkan ganti grade (best-effort)."""
     try:
         from services.notification_service import create_addressed
         sku = prod.get("sku") or prod.get("id") or ""
         await create_addressed(
-            permission=("product", "update"), notif_type=NOTIF_HARGA, ref=str(prod.get("id") or ""), dedupe_scope="ever",
+            permission=("pricelist", "manage"), notif_type=NOTIF_HARGA, ref=str(prod.get("id") or ""), dedupe_scope="ever",
             title=f"Varian grade {grade} menunggu harga — {sku}",
             body=(f"Varian {sku} (grade {grade}) dibuat otomatis saat grade roll diubah, dari {src.get('sku') or '-'}. "
                   f"Harganya sementara harga dasar induk ({float(prod.get('price') or 0):g}) dan varian ini belum bisa "
-                  "dipesan sampai harganya ditinjau dan disimpan di Data SKU.")[:400],
-            severity="warning", link="product-templates")
+                  "dipesan sampai harganya ditetapkan di Harga per PT.")[:400],
+            severity="warning", link="pricelist")
     except Exception:  # noqa: BLE001 — pemberitahuan tidak boleh menggagalkan ganti grade
         logger.exception("[grade_varian] notifikasi harga varian %s gagal dibuat", prod.get("id"))
 

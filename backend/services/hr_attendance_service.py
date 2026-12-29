@@ -288,7 +288,7 @@ async def belum_absen(emp_query: Dict[str, Any], date: str) -> Dict[str, Any]:
         return kosong
     emps = await db.hr_employees.find(
         {"$and": [emp_query, {"status": {"$in": ["active", "", None]}}]},
-        {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1, "shift_id": 1, "join_date": 1}).sort("name", 1).to_list(5000)
+        {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1, "shift_id": 1, "join_date": 1}).sort("name", 1).to_list(None)
     emps = [e for e in emps if not e.get("join_date") or str(e["join_date"])[:10] <= date]
     if not emps:
         return kosong

@@ -96,12 +96,11 @@ class ConfigAPITester:
             caps = response.get('caps', {})
             editable_count = caps.get('editable_count', 0)
             settings_manage = caps.get('settings_manage', False)
-            impact_apply = caps.get('impact_apply', False)
             
-            print(f"   Admin caps: settings_manage={settings_manage}, impact_apply={impact_apply}, editable_count={editable_count}")
+            print(f"   Admin caps: settings_manage={settings_manage}, editable_count={editable_count}")
             
-            if editable_count == 96 and settings_manage and impact_apply:
-                print("   ✅ Admin has correct permissions (96 editable, both caps true)")
+            if editable_count == 96 and settings_manage:
+                print("   ✅ Admin has correct permissions (96 editable, cap true)")
             else:
                 self.failures.append(f"Admin caps incorrect: expected editable_count=96, got {editable_count}")
                 print(f"   ❌ Admin caps incorrect: expected 96 editable, got {editable_count}")
@@ -119,12 +118,11 @@ class ConfigAPITester:
             caps = response.get('caps', {})
             editable_count = caps.get('editable_count', 0)
             settings_manage = caps.get('settings_manage', False)
-            impact_apply = caps.get('impact_apply', False)
             
-            print(f"   Manager caps: settings_manage={settings_manage}, impact_apply={impact_apply}, editable_count={editable_count}")
+            print(f"   Manager caps: settings_manage={settings_manage}, editable_count={editable_count}")
             
-            if editable_count == 31 and not settings_manage and not impact_apply:
-                print("   ✅ Manager has correct permissions (31 editable, both caps false)")
+            if editable_count == 31 and not settings_manage:
+                print("   ✅ Manager has correct permissions (31 editable, cap false)")
             else:
                 self.failures.append(f"Manager caps incorrect: expected editable_count=31, got {editable_count}")
                 print(f"   ❌ Manager caps incorrect: expected 31 editable, got {editable_count}")

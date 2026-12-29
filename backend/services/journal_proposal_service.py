@@ -27,7 +27,7 @@ SUDAH_DIPUTUSKAN = "Usulan jurnal ini sudah diputuskan."
 
 
 async def ajukan(payload: JournalEntryCreate, actor: Dict[str, Any], entity_id: str,
-                 can_backdate: bool) -> Dict[str, Any]:
+                 can_backdate: bool, kas_keluar: float = 0.0) -> Dict[str, Any]:
     """Validasi + periksa periode (melempar `ValueError`/`ClosedPeriodError` seperti jurnal langsung), lalu simpan."""
     cek = await gl_service.create_manual_entry(payload, actor, entity_id=entity_id, can_backdate=can_backdate,
                                                hanya_periksa=True)
@@ -36,7 +36,7 @@ async def ajukan(payload: JournalEntryCreate, actor: Dict[str, Any], entity_id: 
     doc = {
         "id": new_id("jprop"), "entity_id": cek["entity_id"], "payload": body,
         **_kartu(),   # AG-T5 — usulan jurnal dari kartu tindakan asisten
-        "total_debit": cek["total_debit"], "status": "pending",
+        "total_debit": cek["total_debit"], "status": "pending", "kas_keluar": kas_keluar,   # PP-14 — jurnal yang mengurangi kas
         "proposed_by_id": actor.get("id", ""), "proposed_by": actor.get("name", ""), "proposed_at": now_iso(),
         "decided_by_id": "", "decided_by": "", "decided_at": "", "reject_reason": "", "journal_id": "",
     }
@@ -57,7 +57,7 @@ async def daftar(scope: Dict[str, Any], status: str = "", page: int = 1, page_si
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 100))
     total = await db[COLL].count_documents(q)
-    rows = await db[COLL].find(q, {"_id": 0}).sort("proposed_at", -1).skip((page - 1) * page_size) \
+    rows = await db[COLL].find(q, {"_id": 0}).sort([("proposed_at", -1), ("id", -1)]).skip((page - 1) * page_size) \
         .to_list(page_size)
     return {"items": [safe_doc(r) for r in rows], "total": total, "page": page, "page_size": page_size,
             "has_more": page * page_size < total}
@@ -83,6 +83,9 @@ async def setujui(pid: str, actor: Dict[str, Any], can_backdate: bool) -> Dict[s
     await dual_control.tolak_bila_pelaku_sama("jurnal_manual", prop, actor, prop["entity_id"],
                                               nominal=float(prop.get("total_debit") or 0),
                                               pengaju=pembanding(prop))
+    if float(prop.get("kas_keluar") or 0) > 0:   # PP-14 (PG-1138) — dibekukan saat diajukan
+        await dual_control.tolak_bila_pelaku_sama("uang_keluar_langsung", prop, actor, prop["entity_id"], nominal=float(prop["kas_keluar"]),
+                                                  pengaju=pembanding(prop), dua_orang=True, izin=(("accounting", "create"),))
     # Klaim: dua penyetuju bersamaan → satu yang memposting, lainnya 409. G6-A — draf berulang diklaim dari `draft`
     # dengan syarat versi isi (`updated_at`) supaya ubah di sela tidak terposting dengan isi lama.
     asal = prop["status"]

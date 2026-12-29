@@ -298,7 +298,7 @@ async def list_charges(scope_ids: List[str], *, status: str = "", q: str = "", p
     flt = {"$and": syarat}
     page, size = max(1, int(page or 1)), max(1, min(100, int(page_size or 25)))
     total = await db[COLL].count_documents(flt)
-    rows = await db[COLL].find(flt, {"_id": 0}).sort([("created_at", -1), ("number", -1)]) \
+    rows = await db[COLL].find(flt, {"_id": 0}).sort([("created_at", -1), ("number", -1), ("id", -1)]) \
         .skip((page - 1) * size).limit(size).to_list(size)
     sisa = 0.0
     async for r in db[COLL].find({"$and": [base, {"status": "open"}]}, {"_id": 0, "outstanding": 1}):
@@ -399,6 +399,8 @@ async def settle(cid: str, payload: Dict[str, Any], actor: Dict[str, Any], *,
                                                                 await money.akun_kas_bank(payee, rek[payee])))
         except twin.TwinJournalError as exc:
             raise ChargeError(str(exc), 409) from exc
+        from services import uang_keluar   # PP-14 (PG-1160)
+        await uang_keluar.periksa_antar_pt(actor, pembayar=payer, nominal=amount, pembuat=[doc.get("created_by")], dok=doc, sebab="Anda yang menerbitkan tagihannya")
         niat = {"seq": seq, "amount": amount, "date": tgl, "account_id_from": rek[payer], "account_id_to": rek[payee],
                 "note": str(payload.get("note") or "").strip()[:300], "by": actor.get("name", ""),
                 "by_id": actor.get("id", ""), "at": now_iso()}

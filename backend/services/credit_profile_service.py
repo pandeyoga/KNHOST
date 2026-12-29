@@ -260,7 +260,8 @@ async def term_options(entity_id: str) -> List[Dict[str, Any]]:
     from services import entity_master_service as ems
     rows = await ems.effective_rows("payment-terms", entity_id)
     return [{"code": r.get("code"), "name": r.get("name") or r.get("code"), "net_days": r.get("net_days"),
-             "type": r.get("type") or ""} for r in rows if r.get("code")]
+             "type": r.get("type") or "", "dp_percent": r.get("dp_percent") or 0, "installment_count": r.get("installment_count") or 0}
+            for r in rows if r.get("code")]
 
 
 def _angka_sah(v: Any) -> bool:
@@ -594,6 +595,8 @@ async def decide(request_id: str, decision: str, note: str, actor: Dict[str, Any
                 {"request_id": req["id"], "number": req.get("number"), "entity_id": eid,
                  **{c["field"]: c["to"] for c in req.get("changes") or []}},
                 reason=str(req.get("reason") or "")[:1000], before=sebelum, scope_entity_id=eid)
+    from services.credit_gate import recheck_holds_safe   # C5 — blokir dibuka atau plafon naik: pesanan yang ditahan dinilai lagi
+    await recheck_holds_safe(cid, eid, actor, "Profil kredit pelanggan diubah")
     return {"request": safe_doc(res), "effective": await effective(cid, eid)}
 
 

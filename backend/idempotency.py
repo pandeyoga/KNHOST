@@ -19,6 +19,7 @@ from starlette.responses import JSONResponse
 
 from db import db
 from core_utils import now_iso
+from services.mungkin_kembar import PERTANYAAN
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,8 @@ RETRY_HEADER = "x-idempotency-retry"
 TTL_DAYS = 7
 # G1-F (UANG-02) — "sedang diproses permintaan lain" (`atomic_claim.claim`) juga keadaan sementara: jangan jadi jawaban final.
 # G7-T — "proses ini sudah diteruskan proses lain" juga: jawaban pastinya ada di kiriman ulangnya.
-KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS", "PROSES_DITERUSKAN"})
+# PP-15 — "tagihan ekspedisi sedang dibuat, tunggu sebentar" (`ongkir_service`) juga: sesudah tandanya gugur, kunci yang sama harus bisa berhasil.
+KODE_SEMENTARA = frozenset({"SAGA_IN_PROGRESS", "PROSES_DITERUSKAN", "SEDANG_DIBUAT"})
 # G1-F (UANG-02) — permintaan yang belum selesai selama ini dianggap terputus (proses mati di tengah). Kirim ulang pertama
 # diminta memeriksa datanya dulu, kirim ulang berikutnya dijalankan. Tanpa ini kuncinya terkunci sampai 7 hari.
 PUTUS_MENIT = 10
@@ -39,6 +41,7 @@ AUTO_HEADER = "x-idempotency-auto"
 UMUR_HEADER = "x-antre-detik"
 IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/rfid/lookup", "/api/rfid/roll-scans", "/api/rfid/print-jobs",
+                       "/api/transfers",   # PINDAH-1 — ajukan, terima, dan kirim pindah gudang dikirim ulang = satu tulisan
                        "/api/inspections",   # G3-C — hasil periksa roll, SPK, dan keputusan dari HP: kirim ulang = satu tulisan
                        # G6-D — rencana kunjungan, tindak lanjut, dan prospek dari HP: kirim ulang sesudah sinyal kembali = satu tulisan.
                        "/api/hr/visits", "/api/visit-plans", "/api/follow-ups", "/api/crm/leads", "/api/sales-orders", "/api/price-approvals",
@@ -51,6 +54,7 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/interco/",
                        # PK-12 (UX-01, UX-02, GL-08, FY-18) — semua form uang: klik ganda / kirim ulang = satu dokumen.
                        "/api/gl/", "/api/cash-transactions", "/api/vendor-bills", "/api/contra-bons",
+                       "/api/landed-costs",   # PP-15 (PG-820) — biaya masuk: klik ganda = satu voucher, satu pembayaran
                        "/api/expense-bills",   # G4-C (VB-2) — tagihan biaya: kirim ulang = satu draf / satu jurnal
                        # G6-A (VB-3) — templat berulang: kirim ulang = satu templat (bukan dua draf tiap bulan).
                        "/api/recurring-bills", "/api/recurring-journals",
@@ -74,6 +78,9 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        # `/api/customers/` yang luas (CR-T1 menjaga `/api/customers/{id}` tetap di luar).
                        "/api/bank-reconciliation/", "/api/finance/posting-failures/",
                        "/api/collection-reminders", "/api/purchase-orders",
+                       # PP-07 — permintaan beli (juga jadi PO), permintaan harga dan pemenangnya, pemasok, dan biaya masuk: tekan lagi sesudah
+                       # jaringan putus = dokumen yang sama.
+                       "/api/purchase-requisitions", "/api/rfqs", "/api/suppliers", "/api/landed-costs",
                        # PY-T2 — sahkan/tolak riwayat kompensasi & penugasan PT (sahkan bisa menerbitkan masukan rapel).
                        "/api/hr/compensation/", "/api/hr/assignments/",
                        # PM-T4 — setoran titipan tunai sales: ajukan/terima/tolak/batal dikirim ulang = satu tulisan.
@@ -132,7 +139,7 @@ IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-request
                        re.compile(r"^/api/customers/[^/]+/payment-reports/?$"),
                        # MEJA-PERAN — keputusan pemenuhan bisa membuat transaksi antar-PT dan PR: kirim ulang = jawaban pertama. Yang dikirim
                        # sesudah jawabannya tiba ditolak lewat angka yang dilihat penyusunnya (`fulfillment_plan_service`).
-                       re.compile(r"^/api/sales-admin/orders/[^/]+/fulfillment-(plan|decision)/?$"),
+                       re.compile(r"^/api/sales-admin/orders/[^/]+/fulfillment-plan/?$"),
                        # G6-B (MK-2) — cocokkan / ajukan / putuskan selisih faktur jasa makloon: kirim ulang = satu tulisan
                        re.compile(r"^/api/makloon-orders/[^/]+/steps/\d+/service-invoice(/(approve|reject))?/?$"))
 
@@ -298,7 +305,8 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
         except Exception:
             parsed = None
         retry = (response.headers.get(RETRY_HEADER) or "").lower() == "true" or _kode(parsed) in KODE_SEMENTARA
-        if parsed is not None and response.status_code < 500 and not retry:
+        # PP-15 — "mungkin sudah dicatat" adalah pertanyaan, bukan jawaban akhir: kunci yang sama dikirim lagi sesudah orangnya menjawab.
+        if parsed is not None and response.status_code < 500 and not retry and _kode(parsed) not in PERTANYAAN:
             await db.idempotency_keys.update_one(milik, {"$set": {
                 "status": "done", "code": response.status_code, "body": parsed, "done_at": now_iso()}})
         else:

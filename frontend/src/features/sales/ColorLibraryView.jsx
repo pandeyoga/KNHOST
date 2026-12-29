@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import { apiErrorText } from "../../utils/apiError";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import useViewPreset from "../../hooks/useViewPreset";
 import Button, { IconButton } from "../../components/Button";
@@ -119,8 +120,9 @@ export default function ColorLibraryView({ currentUser }) {
       testId: "color-deactivate-confirm",
     });
     if (!ok) return;
+    setError("");
     try { await axios.delete(`${API}/color-library/${c.id}`); setRincian(""); load(); }
-    catch (e) { setError(e.response?.data?.detail || "Gagal menonaktifkan warna."); }
+    catch (e) { setError(apiErrorText(e, "Gagal menonaktifkan warna.")); }
   };
 
   return (
@@ -156,7 +158,7 @@ export default function ColorLibraryView({ currentUser }) {
             <FilterSelect testId="color-status-filter" ariaLabel="Status warna" value={status} onChange={setStatus}
               options={STATUS_OPTS.map(([key, label]) => ({ key, label, count: key === "all" ? allInternal.length : allInternal.filter((c) => c.status === key).length }))} />
           </ListToolbar>
-          <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="color-error" />
+          <ErrorNotice message={rinci ? "" : error} onRetry={load} onDismiss={() => setError("")} testId="color-error" />
           {loading && !colors.length ? <EmptyState kind="loading" what="warna" testId="color-loading" />
             : daftar.shown.length === 0 ? (error ? null : <EmptyState kind={saring ? "filtered" : "empty"} what="warna" onReset={bersihkan} testId="color-empty"
               actionLabel={canCreate ? "Tambah warna" : undefined} onAction={canCreate ? () => setModal({ mode: "create" }) : undefined} />)
@@ -171,7 +173,7 @@ export default function ColorLibraryView({ currentUser }) {
         </>
       )}
 
-      <DetailPopup open={!!rinci} onClose={() => setRincian("")} testId="color-detail" maxWidth="max-w-xl" title={rinci ? `${rinci.code} ${rinci.name}` : ""}
+      <DetailPopup open={!!rinci} onClose={() => setRincian("")} error={error} onDismissError={() => setError("")} testId="color-detail" maxWidth="max-w-xl" title={rinci ? `${rinci.code} ${rinci.name}` : ""}
         badges={rinci?.status === "inactive" ? <StatusBadge tone="neutral" label="Nonaktif" /> : null} footer={rinci && (
           <>
             {canDelete && rinci.status === "active" && <Button jenis="bahaya" testId={`color-delete-${rinci.id}`} onClick={() => deactivate(rinci)}>Nonaktifkan</Button>}

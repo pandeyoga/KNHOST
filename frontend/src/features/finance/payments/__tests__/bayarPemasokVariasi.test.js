@@ -96,7 +96,7 @@ test("cekNominalBayar — lebih bayar diblok, kurang bayar receh disebut, sebagi
   expect(cekNominalBayar({ ...base, amount: 2000000 }).blok).toMatch(/melebihi sisa hutang/);
   expect(nb(cekNominalBayar({ ...base, amount: 1864000 }).info)).toMatch(/^Kurang Rp 800 dari sisa hutang — masih di dalam toleransi selisih Rp 5\.000/);
   expect(cekNominalBayar({ ...base, amount: 500000 })).toEqual({ blok: "", info: "" });   // sebagian biasa: sisa tetap hutang
-  expect(cekNominalBayar({ ...base, amount: 1864000, type: "contra_bon" }).info).toBe("");   // kontrabon tanpa tutup otomatis
+  expect(nb(cekNominalBayar({ ...base, amount: 1864000, type: "contra_bon" }).info)).toMatch(/^Kurang Rp 800/);   // PP-13 (PG-522): kontrabon juga
   expect(cekNominalBayar({ ...base, amount: 1864000, tolerance: 0 }).info).toBe("");
   expect(nb(rpSen(1764800.5))).toBe("Rp 1.764.800,5");
   expect(nb(rpSen(7000000))).toBe("Rp 7.000.000");

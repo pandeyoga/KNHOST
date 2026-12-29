@@ -10,18 +10,19 @@
  * harga seluruh grup atau harga satu badan usaha saja — kesalahan yang mahal.
  *
  * Yang bisa dilakukan di sini:
- *   · **Set harga** badan usaha (dengan masa berlaku; record lama ditutup otomatis)
+ *   · **Set harga** badan usaha ini atau semua PT sekaligus (dengan masa berlaku; record lama ditutup otomatis). PP-08 (A13): satu-satunya
+ *     tempat mengganti harga barang yang sudah ada; kartu barang dan Koreksi Harga menuju ke sini.
  *   · **Kembalikan ke global** — melepas override tanpa menghapus riwayat
  *   · **Riwayat harga** per produk (termasuk yang terjadwal & kadaluarsa)
- *   · **Ekspor/impor CSV** lewat server (satu permintaan, laporan galat per SKU)
+ *   · **Ekspor/impor CSV** lewat server: diperiksa dulu (perubahan yang tak wajar disorot), dan satu impor bisa dibatalkan
  *
  * Urutan harga di pesanan/POS: harga khusus disetujui → pelanggan → badan usaha →
  * global. Layar ini mengelola lapisan **badan usaha**; lapisan pelanggan ada di
  * "Harga per Pelanggan".
  */
 import { useRef, useState } from "react";
-import { AlertTriangle, Info, RotateCcw, Wand2 } from "lucide-react";
-import { SetPriceModal, HistoryModal } from "./PricelistModals";
+import { AlertTriangle, Info, RotateCcw } from "lucide-react";
+import { HistoryModal, ImporHargaModal, RiwayatImporModal, SetPriceModal } from "./PricelistModals";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -42,7 +43,6 @@ import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { can } from "../../config/roles";
-import { useAppNav } from "../../context/AppNavContext";
 
 // Asal harga — kata yang sama dengan POS/keranjang (`hooks/useEffectivePrices.PRICE_SOURCE_META`). Produk yang belum punya
 // harga jual sama sekali (mis. barang sisa / kain grey) ditulis apa adanya, bukan "Rp 0" yang seolah-olah harga sah.
@@ -67,7 +67,6 @@ const selisih = (d) => (d === 0 ? "sama dengan global" : `${formatCurrency(Math.
 
 export default function PricelistView({ entities = [], selectedEntity, currentUser }) {
   const canManage = can(currentUser?.permissions, "pricelist", "manage");   // Sisir gerbang peran (2026-10-20) — tulis daftar harga
-  const { canOpen, go } = useAppNav();
   const activeList = entities.filter(isActiveEntity);
   // Fase 3 · P3 (D-14) — PT = PT di kepala aplikasi (pemilih lokal `pl-entity-select` dihapus); header "Semua" →
   // kartu "Pilih badan usaha" yang mengganti header.
@@ -80,6 +79,8 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   const [onlyOverride, setOnlyOverride] = useState(false);
   const [jenis, setJenis] = useState("jual");             // G7-L1 — harga sample dulu tabel kedua di bawah daftar ini
   const berkas = useRef(null);
+  const [impor, setImpor] = useState(null);               // { nama, teks } berkas yang sedang diperiksa
+  const [riwayatImpor, setRiwayatImpor] = useState(false);
 
   const entityName = entityShortById(activeList, entityId);
 
@@ -112,16 +113,13 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   const importCsv = async (file) => {
     if (!file) return;
     setError("");
-    try {
-      const text = await file.text();
-      const res = await axios.post(`${API}/pricelist/import`, { entity_id: entityId, csv_text: text });
-      const d = res.data || {};
-      notifySuccess(`Impor selesai: ${d.applied || 0} harga diterapkan${d.tidak_berubah ? `, ${d.tidak_berubah} tidak berubah` : ""}${d.skipped ? `, ${d.skipped} dilewati` : ""}.`);
-      if ((d.errors || []).length) setError(d.errors.slice(0, 5).join(" "));
-      load();
-    } catch (e) {
-      setError(apiErrorText(e, "Gagal membaca berkas CSV."));
-    }
+    try { setImpor({ nama: file.name, teks: await file.text() }); } catch { setError("Gagal membaca berkas CSV."); }
+  };
+  const imporSelesai = (d) => {
+    setImpor(null);
+    if (d.applied) notifySuccess(`Impor selesai: ${d.applied || 0} harga diterapkan${d.tidak_berubah ? `, ${d.tidak_berubah} tidak berubah` : ""}${d.skipped ? `, ${d.skipped} dilewati` : ""}. Bisa dibatalkan dari Impor dan ekspor.`);
+    if ((d.errors || []).length) setError(`${d.applied ? "" : "Tidak ada harga yang diterapkan. "}${d.errors.slice(0, 5).join(" ")}${d.errors.length > 5 ? ` Dan ${d.errors.length - 5} baris lain.` : ""}`);
+    load();
   };
 
   const revertToGlobal = async (row) => {
@@ -138,8 +136,6 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
     }
   };
 
-  // PRODUK-1 — Koreksi Harga dibuka dari sini (dulu tab kedelapan): harga satu barang diperbaiki beserta dokumen terbuka yang dipilih.
-  const koreksi = canOpen("price-corrections") && <Button icon={Wand2} testId="pl-koreksi" onClick={() => go("price-corrections")}>Koreksi harga</Button>;
   const pilihJenis = <FilterSelect value={jenis} onChange={setJenis} ariaLabel="Jenis harga" testId="pl-jenis" options={JENIS} />;
 
   if (jenis === "sample") {
@@ -149,7 +145,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   if (!entityId) {
     return (
       <div data-testid="pricelist-view" className="space-y-3">
-        <ListToolbar testId="pl-bilah" actions={koreksi}>{pilihJenis}</ListToolbar>
+        <ListToolbar testId="pl-bilah">{pilihJenis}</ListToolbar>
         <EntityRequiredNotice what="harga per badan usaha" testId="pl-entity-required"
           reason="Harga khusus badan usaha berlaku per PT. Pilihan Anda mengganti badan usaha di kepala aplikasi (berlaku di semua layar)." />
       </div>
@@ -163,11 +159,11 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
     { key: "base_unit", header: "Satuan", priority: 2 },
     { key: "global_price", header: "Harga global", align: "right", render: (r) => <span data-testid={`pl-global-${r.product_id}`}>{harga(r.global_price)}</span> },
     { key: "entity_price", header: `Harga ${entityName}`, align: "right", render: (r) => (
-      <span data-testid={`pl-entity-${r.product_id}`}>{r.entity_price == null ? "Ikut global" : <>
+      <span data-testid={`pl-entity-${r.product_id}`}>{r.entity_price == null ? (r.ikut_versi > 0 ? "Belum diisi khusus" : "Ikut global") : <>
         {formatCurrency(r.entity_price)}
         <span className="block text-fs-12 text-kn-text-2">{selisih(r.diff_vs_global)}{r.valid_until ? `, sampai ${formatDate(r.valid_until)}` : ""}</span></>}
         {r.scheduled_count > 0 && <span className="block text-fs-12 text-kn-action" data-testid={`pl-scheduled-${r.product_id}`}>{r.scheduled_count} harga terjadwal</span>}</span>) },
-    { key: "effective_price", header: "Harga yang dipakai", align: "right", mobile: "amount", render: (r) => <b data-testid={`pl-eff-${r.product_id}`}>{harga(r.effective_price)}</b> },
+    { key: "effective_price", header: "Harga yang dipakai", align: "right", mobile: "amount", render: (r) => <><b data-testid={`pl-eff-${r.product_id}`}>{harga(r.effective_price)}</b>{r.ikut_versi > 0 && <span className="block text-fs-12 text-kn-text-2" data-testid={`pl-ikut-${r.product_id}`}>ikut versi {r.ikut_versi}</span>}</> },
     { key: "price_source", header: "Asal harga", mobile: "badge", render: (r) => {
       const m = r.effective_price == null || Number(r.effective_price) === 0 ? SOURCE_META.none : (SOURCE_META[r.price_source] || SOURCE_META.global);
       return <StatusBadge tone={m.tone} label={m.label} testId={`pl-source-${r.product_id}`} />;
@@ -194,8 +190,8 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
             <RowMenu teks="Impor dan ekspor" label="Impor dan ekspor harga" testId="pl-berkas-menu" items={[
               { key: "ekspor", label: "Unduh CSV untuk diisi", testId: "pl-export", onClick: exportCsv },
               canManage && { key: "impor", label: "Impor CSV", testId: "pl-import", onClick: () => berkas.current?.click() },
+              canManage && { key: "riwayat", label: "Batalkan impor", testId: "pl-import-riwayat", onClick: () => setRiwayatImpor(true) },
             ]} />
-            {koreksi}
           </>}>
           {pilihJenis}
           <SearchInput value={search} onChange={setSearch} placeholder="Cari kode, nama, atau kategori" testId="pl-search" />
@@ -223,8 +219,10 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
       {priceModal && (
         <SetPriceModal row={priceModal} entityId={entityId} entityName={entityName}
           onClose={() => setPriceModal(null)}
-          onSaved={() => { setPriceModal(null); notifySuccess(`Harga ${priceModal.product_name} tersimpan untuk ${entityName}.`); load(); }} />
+          onSaved={(semua) => { setPriceModal(null); notifySuccess(`Harga ${priceModal.product_name} tersimpan untuk ${semua ? "semua PT" : entityName}.`); load(); }} />
       )}
+      {impor && <ImporHargaModal berkas={impor} entityId={entityId} entityName={entityName} onClose={() => setImpor(null)} onSelesai={imporSelesai} />}
+      {riwayatImpor && <RiwayatImporModal entityId={entityId} entityName={entityName} onClose={() => setRiwayatImpor(false)} onChanged={load} />}
       {historyRow && (
         <HistoryModal row={historyRow} entityId={entityId} entities={entities} canManage={canManage}
           onClose={() => setHistoryRow(null)} onChanged={() => { load(); }} />

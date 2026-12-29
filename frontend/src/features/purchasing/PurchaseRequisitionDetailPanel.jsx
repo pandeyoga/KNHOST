@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Pencil, Send, ShoppingCart, XCircle } from "lucide-react";
-import KNDatePicker from "@/components/KNDatePicker";
+import { AlertTriangle, CheckCircle2, Pencil, Send, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { actorLabel } from "../../utils/actorLabel";
@@ -12,32 +11,23 @@ import DetailPopup from "../../components/DetailPopup";
 import { DualName } from "../../components/DualName";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
-import KNSelect from "../../components/KNSelect";
 import OrderBriefPanel from "../../components/OrderBrief";   // G1-A
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
 import ResponsiveTable from "../../components/ResponsiveTable";
-import SiteSelect from "../../components/SiteSelect";
 import StatusBadge from "../../components/StatusBadge";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { DaftarNilai, Isian, Samping } from "./daftarBagian";
-import { AlasanPemasok, PeringatanPemasok, denganPeringatan } from "./PemasokPesananKhusus";
-import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
+import { PeringatanPemasok } from "./PemasokPesananKhusus";
 import PrLineQtyModal from "./PrLineQtyModal";   // AS-02 — ubah qty beli baris
 import PrSourcingPanel from "./PrSourcingPanel";
 import { akibatSetujuPr, SOURCE_LABEL, kabarSetujuPr, tingkatPr } from "./prConstants";
 import { FULFILLMENT_META } from "./supplier-items/supplierItemsApi";
 
-/** Jendela rincian PR + tindakannya (ajukan, setujui, tolak, batalkan, jadikan PO). */
-export default function DetailPanel({ pr, suppliers, warehouses, currentUser, onBack, onChanged, reload }) {
+/** Jendela rincian PR + tindakannya (ajukan, setujui, tolak, batalkan). Dijadikan PO lewat panel Pemenuhan: satu tombol, semua baris atau yang dipilih (PP-07). */
+export default function DetailPanel({ pr, suppliers, warehouses, currentUser, onBack, onChanged, reload, error = "", onDismissError }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [showConvert, setShowConvert] = useState(false);
-  const [convSupplier, setConvSupplier] = useState(pr.preferred_supplier_id || "");
-  const lebih = useAlasanLebih();
-  const [convAlasan, setConvAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
   const [ingat, setIngat] = useState([]);             // G1-H — peringatan PO yang baru dibuat, tampil di jendela ini
-  const [convSite, setConvSite] = useState(pr.ship_to_site_id || "");
-  const [convDate, setConvDate] = useState("");
   const [showReject, setShowReject] = useState(false);   // H3 — tangkap alasan tolak
   const [rejectReason, setRejectReason] = useState("");
   const [qtyLine, setQtyLine] = useState(null);         // AS-02 — baris yang qty-nya diubah
@@ -95,22 +85,6 @@ export default function DetailPanel({ pr, suppliers, warehouses, currentUser, on
     } finally { setBusy(false); }
   }
 
-  async function doConvert() {
-    if (!convSupplier) { setDlgErr("Pilih pemasoknya dulu."); return; }
-    setBusy(true); setDlgErr("");
-    try {
-      const res = await axios.post(`${API}/purchase-requisitions/${pr.id}/convert-to-po`, {
-        supplier_id: convSupplier, ship_to_site_id: convSite, warehouse_id: convSite ? "" : (pr.warehouse_id || ""),
-        expected_delivery_date: convDate, supplier_reason: convAlasan.trim(), over_reason: lebih.kirim,
-      });
-      kabari(denganPeringatan(`${res.data.po.po_number} dibuat.`, res.data), res.data);
-      setShowConvert(false); lebih.kosongkan();
-      reload(pr.id);
-    } catch (e) {
-      setDlgErr(lebih.galat(e, "Konversi gagal."));
-    } finally { setBusy(false); }
-  }
-
   const putusan = pr.status === "pending_approval" ? pr.decision : null;   // G1-H — dinilai server untuk pengguna ini
   const bisaBatal = ["draft", "pending_approval", "approved"].includes(pr.status);
   const kaki = bisaBatal ? (
@@ -120,9 +94,6 @@ export default function DetailPanel({ pr, suppliers, warehouses, currentUser, on
       {putusan?.can_reject && <Button jenis="bahaya" icon={XCircle} testId="pr-action-reject" disabled={busy}
         onClick={() => { setRejectReason(""); setDlgErr(""); setShowReject(true); }}>Tolak</Button>}
       {putusan?.can_approve && <Button jenis="utama" icon={CheckCircle2} testId="pr-action-approve" disabled={busy} onClick={approve}>Setujui</Button>}
-      {pr.status === "approved" && <Button jenis="utama" icon={ShoppingCart} testId="pr-action-convert" disabled={busy || nonCatalog}
-        title={nonCatalog ? "Ada barang yang belum terdaftar" : undefined}
-        onClick={() => { setDlgErr(""); setShowConvert(true); }}>Jadikan PO</Button>}
     </>
   ) : null;
   const kolomBarang = [
@@ -143,7 +114,7 @@ export default function DetailPanel({ pr, suppliers, warehouses, currentUser, on
 
   return (
     <>
-      <DetailPopup open onClose={onBack} testId="pr-detail" maxWidth="max-w-5xl"
+      <DetailPopup open onClose={onBack} error={error} onDismissError={onDismissError} testId="pr-detail" maxWidth="max-w-5xl"
         title={<span data-testid="pr-detail-number">{pr.number}</span>} subtitle={SOURCE_LABEL[pr.source] || pr.source}
         badges={<StatusBadge status={pr.status} domain="purchase_requisition" testId={`pr-status-pill-${pr.status}`} />} footer={kaki}>
         <div className="grid gap-4">
@@ -178,22 +149,6 @@ export default function DetailPanel({ pr, suppliers, warehouses, currentUser, on
           )}
         </div>
       </DetailPopup>
-
-      <FormModal open={showConvert} onClose={() => setShowConvert(false)} size="sm" icon={ShoppingCart}
-        title={`Jadikan ${pr.number} pesanan pembelian`} subtitle="Pilih pemasok dan lokasi kirim."
-        testId="pr-convert-modal" onSubmit={doConvert} submitTestId="pr-convert-confirm"
-        submitLabel={busy ? "Memproses…" : "Buat PO"} busy={busy} error={dlgErr}>
-        <div className="grid gap-3">
-          <Isian label="Pemasok *">
-            <KNSelect data-testid="pr-convert-supplier" className="field" value={convSupplier} searchable onValueChange={setConvSupplier}
-              placeholder="Pilih pemasok" options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
-          </Isian>
-          <AlasanPemasok prs={[pr]} value={convAlasan} onChange={setConvAlasan} testId="pr-convert-supplier-reason" />
-          <AlasanLebih lebih={lebih} testId="pr-convert-over-reason" />
-          <SiteSelect testId="pr-convert-site" value={convSite} onChange={setConvSite} entityId={pr.entity_id || ""} />
-          <Isian label="Perkiraan tanggal terima"><KNDatePicker data-testid="pr-convert-date" value={convDate} onChange={setConvDate} /></Isian>
-        </div>
-      </FormModal>
 
       {/* AS-02 — ubah qty beli baris */}
       {qtyLine && (

@@ -45,8 +45,12 @@ async def run(c: Ctx) -> str:
                           {"mode": mode, "note": "[CONTOH P05] isi oleh MD"}, entity=KANDA)
             mapped.append(f"{t['name']}={mode}")
     so = await db.sales_orders.find_one({"number": "KANDA/SO-00006"}, {"_id": 0, "id": 1, "items": 1})
-    res = await sa.post(f"/sales-admin/orders/{so['id']}/fulfillment-decision",
-                        {"mode": "reorder", "note": "[CONTOH P05] artikel makloon — produksi ulang"}, entity=KANDA)
+    alamat = f"/sales-admin/orders/{so['id']}/fulfillment-plan"
+    o = await sa.get(alamat, entity=KANDA)
+    res = await sa.post(alamat, {
+        "note": "[CONTOH P05] artikel makloon — produksi ulang", "lines": [{"product_id": x["product_id"], "reorder_qty": x["backorder_qty"]} for x in o["lines"]],
+        "dilihat": {x["product_id"]: {"kurang": x["backorder_qty"], "direncanakan": x.get("planned_qty") or 0, "keputusan": len(o.get("decisions") or [])}
+                    for x in o["lines"]}}, entity=KANDA)
     pr_id = ((res.get("result") or res).get("ref_id")) or (res.get("decision") or {}).get("ref_id")
     if not pr_id:
         pr = await db.purchase_requisitions.find_one({"source_ref_id": so["id"]}, {"_id": 0, "id": 1})

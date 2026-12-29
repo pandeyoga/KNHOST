@@ -150,7 +150,8 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
   // ke Admin Sales. Dulu daftar peran di sini adalah kebenaran KEDUA (router punya
   // daftarnya sendiri) sehingga tombol menyala untuk sales lalu ditolak 403. Sekarang
   // satu izin `inventory.pegging` dipakai layar DAN server.
-  const canPeg = can(user?.permissions || {}, "inventory", "pegging");
+  // PP-06 (PG-958) — jendelanya memilih pelanggan: tombolnya hanya untuk yang boleh membuka daftar pelanggan.
+  const canPeg = can(user?.permissions || {}, "inventory", "pegging") && can(user?.permissions || {}, "customer", "view");
 
   // P2 — Paginasi server-side untuk tab Rolls & Ledger (koleksi terpanas).
   const rollParams = useMemo(() => {

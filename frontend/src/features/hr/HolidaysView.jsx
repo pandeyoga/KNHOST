@@ -157,7 +157,7 @@ export default function HolidaysView() {
   return (
     <div data-testid="hr-holidays-view">
       <OkNotice message={msg} onDismiss={() => setMsg("")} testId="hr-holidays-msg" />
-      <ErrorNotice message={actErr} onDismiss={() => setActErr("")} testId="hr-holidays-action-error" />
+      <ErrorNotice message={buka ? "" : actErr} onDismiss={() => setActErr("")} testId="hr-holidays-action-error" />
       <ListToolbar testId="hr-holidays-bilah" count={state === "ready" ? `${shown.length} hari libur` : ""}
         actions={(
           <>
@@ -175,7 +175,7 @@ export default function HolidaysView() {
         filtered={!!(q.trim() || jenis)} onReset={() => { setQ(""); setJenis(""); }}
         empty={(q.trim() || jenis) ? null : <span data-testid="hr-holidays-empty">{KOSONG}</span>} />
 
-      <DetailPopup open={!!buka} onClose={() => setBuka(null)} title={buka?.name || ""} testId="hr-holidays-rincian" maxWidth="max-w-lg" badges={buka ? <JenisLibur kind={buka.kind} /> : null}
+      <DetailPopup open={!!buka} onClose={() => setBuka(null)} error={actErr} onDismissError={() => setActErr("")} title={buka?.name || ""} testId="hr-holidays-rincian" maxWidth="max-w-lg" badges={buka ? <JenisLibur kind={buka.kind} /> : null}
         footer={buka && aksi ? tombolHapus(buka, "-rincian") : null}>
         {buka ? <Rincian isi={[["Tanggal", `${namaHari(buka.date)}, ${formatDate(buka.date)}`], ["Berlaku di", buka.semua.map((x) => namaPt(x.entity_id)).join(", ")],
           buka.created_by ? ["Ditambahkan oleh", buka.created_by] : null]} /> : null}

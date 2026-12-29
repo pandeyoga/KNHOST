@@ -25,7 +25,7 @@ from services import alokasi_pesanan as ap
 from services import hak_roll
 from services import rencana_kirim as rk
 from services import rencana_tugas as rt
-from services.doc_events import catat_di_pesanan
+from services.doc_events import catat_di_pesanan, sedang_ditulis
 from services.fulfillment_status import PRE_FULFILL
 from services.pesanan_tuntas import kunci_pesanan
 
@@ -140,11 +140,12 @@ async def _simpan_jadwal(order: Dict[str, Any], baru: List[Dict[str, Any]], acto
     dan status pesanannya tidak disentuh, jadi cukup satu tulisan."""
     from services import atomic_claim as saga
     versi = int(order.get("rencana_versi") or 0)
-    hasil = await ap.simpan_pesanan({"id": order["id"], "status": order["status"], saga.LOCK: {"$exists": False}, "rencana_versi": versi if versi else {"$in": [0, None]}}, {
-        "$set": {"rencana_kirim": baru, "rencana_versi": versi + 1, **rk.kepala([r for r in baru if r["status"] != rk.BATAL]), "updated_at": now_iso()}})
-    if not hasil:
-        raise _bentrok("Pesanan ini baru saja diubah orang lain. Muat ulang lalu coba lagi.")
-    await catat_di_pesanan(order["id"], kabar[0], f"rencana:{versi + 1}", kabar[1], aktor=actor.get("name", ""))
+    with sedang_ditulis("sales_orders", {"id": order["id"]}):   # tanggal kirim pesanannya ikut berganti: tulisan dan catatannya satu
+        hasil = await ap.simpan_pesanan({"id": order["id"], "status": order["status"], saga.LOCK: {"$exists": False}, "rencana_versi": versi if versi else {"$in": [0, None]}}, {
+            "$set": {"rencana_kirim": baru, "rencana_versi": versi + 1, **rk.kepala([r for r in baru if r["status"] != rk.BATAL]), "updated_at": now_iso()}})
+        if not hasil:
+            raise _bentrok("Pesanan ini baru saja diubah orang lain. Muat ulang lalu coba lagi.")
+        await catat_di_pesanan(order["id"], kabar[0], f"rencana:{versi + 1}", kabar[1], aktor=actor.get("name", ""))
     return hasil
 
 
@@ -152,12 +153,13 @@ async def _terapkan(doc: Dict[str, Any]) -> Dict[str, Any]:
     from services import atomic_claim as saga
     from services import so_override_service as mesin
     niat, oid = doc[saga.LOCK]["niat"], doc["id"]
-    if int(doc.get("rencana_versi") or 0) != niat["versi"]:
-        await ap.simpan_pesanan({"id": oid}, {"$set": {
-            "rencana_kirim": niat["rencana"], "rencana_versi": niat["versi"],
-            **rk.kepala([r for r in niat["rencana"] if r["status"] != rk.BATAL]), "updated_at": now_iso()}})
-    if niat.get("kabar"):
-        await catat_di_pesanan(oid, niat["kabar"][0], f"rencana:{niat['versi']}", niat["kabar"][1], aktor=niat["oleh"])
+    with sedang_ditulis("sales_orders", {"id": oid}):   # tanggal kirim pesanannya ikut berganti: tulisan dan catatannya satu
+        if int(doc.get("rencana_versi") or 0) != niat["versi"]:
+            await ap.simpan_pesanan({"id": oid}, {"$set": {
+                "rencana_kirim": niat["rencana"], "rencana_versi": niat["versi"],
+                **rk.kepala([r for r in niat["rencana"] if r["status"] != rk.BATAL]), "updated_at": now_iso()}})
+        if niat.get("kabar"):
+            await catat_di_pesanan(oid, niat["kabar"][0], f"rencana:{niat['versi']}", niat["kabar"][1], aktor=niat["oleh"])
     order = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
     if niat["sasaran"]:
         jauh = {p: g for p, g in (await _roll_jauh(order)).items() if p in niat["sasaran"]}

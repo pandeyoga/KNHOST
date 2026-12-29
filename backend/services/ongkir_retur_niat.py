@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from core_utils import now_iso
 from db import db
-from services import gl_service, niat
+from services import gl_service, kas_ongkir_retur, niat
 from services import return_logistics_service as rl
 from services.book_date import tanggal_buku   # PK-37
 
@@ -58,6 +58,7 @@ async def rencana(ret: Dict[str, Any], rows: List[Dict[str, Any]], tetap: Iterab
 async def periksa(langkah: List[Dict[str, Any]], ret: Dict[str, Any]) -> None:
     """Semua yang bisa ditolak (bulan terkunci, akun tidak aktif, pihak belum dikenal) ditolak di sini, sebelum ada yang ditulis."""
     hari = tanggal_buku()
+    await kas_ongkir_retur.periksa_batal(rl.SOURCE, [j["id"] for x in langkah for j in x["balik"]])   # PP-15
     for x in langkah:
         for je in x["balik"]:
             if await gl_service.reversal_of(je):
@@ -95,6 +96,13 @@ async def _balik(je: Dict[str, Any], alasan: str, actor: Dict[str, Any], sejak: 
     await rl._reverse(je, alasan, actor)
 
 
+async def _batalkan_kas_terbalik(ret: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> None:
+    """PP-15 — kas dari semua jurnal ongkir retur ini yang sudah dibalik ikut batal. Dibaca dari jurnalnya, jadi proses yang mati sesudah pembalik
+    dan sebelum kasnya batal tetap dituntaskan simpanan berikutnya."""
+    ids = [j["id"] async for j in db.journal_entries.find({"source_type": rl.SOURCE, "ref.return_id": ret["id"], "reversed": True}, {"_id": 0, "id": 1})]
+    await kas_ongkir_retur.batalkan(rl.SOURCE, ids, alasan, actor.get("name", ""))
+
+
 async def _kerjakan(ret: Dict[str, Any], rows: List[Dict[str, Any]], alasan: str, actor: Dict[str, Any], sejak: str, tetap: Iterable[str] = ()) -> None:
     for x in await rencana(ret, rows, tetap):
         for je in x["balik"]:
@@ -104,7 +112,10 @@ async def _kerjakan(ret: Dict[str, Any], rows: List[Dict[str, Any]], alasan: str
         if x["sama"]:
             await _lepas_klaim(x["sama"], sejak)
         je = await rl.sisip_jurnal(ret, x, actor) if x["baru"] else x["sama"] or {}
+        if je and x["r"].get("pay_kas"):   # PP-15 — uangnya keluar lewat pintu kas, satu kas per jurnal
+            await kas_ongkir_retur.catat(rl.SOURCE, je, x["r"]["pay_kas"], f"{x['r']['label']} · retur {ret.get('number', '')}", actor.get("name", ""))
         x["r"].update(journal_entry_id=je.get("id", ""), journal_entry_number=je.get("number", ""))
+    await _batalkan_kas_terbalik(ret, alasan, actor)
 
 
 # ── niatnya ─────────────────────────────────────────────────────────────────────────────────────────────────────────

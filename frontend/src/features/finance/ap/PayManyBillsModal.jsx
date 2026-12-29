@@ -33,18 +33,22 @@ import { usePaymentMethods } from "../../../config/paymentMethods";
 import { askConfirm } from "../../../services/confirmService";
 import { NO_ACCOUNT_TEXT, accountLabel, useApPayment } from "../../purchasing/apPayment";
 import { rpSen } from "../payments/PaySupplierModal";
+import RekeningTujuan from "../payments/RekeningTujuan";
+import { kalimatDilewati } from "../payments/potonganBayar";
 import { bayarBanyakConfirmText, bayarBerurutan, cekBayarBanyak, rencanaPotonganBanyak, ringkasHasil, teksPotonganBanyak,
   useBatchKeys } from "./apPartyApi";
 
 export const TEKS_PRATINJAU_GAGAL = "Pratinjau uang muka pemasok belum termuat — tutup lalu buka lagi sebelum membayar.";
 
-export default function PayManyBillsModal({ supplierName, entityId, ptName, bills, allPt = false, onClose, onDone }) {
+export default function PayManyBillsModal({ supplierId = "", supplierName, entityId, ptName, bills, allPt = false, onClose, onDone }) {
   const [amounts, setAmounts] = useState(() => Object.fromEntries((bills || []).map((b) => [b.bill_id,
     String(Math.round(Number(b.outstanding || 0) * 100) / 100)])));
+  const diketik = useRef({});   // tagihan yang nominalnya sudah diisi orang
   const [paidAt, setPaidAt] = useState(todayWib());
   const [method, setMethod] = useState("transfer");
   const [accountId, setAccountId] = useState("");
   const [notes, setNotes] = useState("");
+  const [alasan, setAlasan] = useState("");   // PP-13 — kenapa potongannya dilewati
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const [results, setResults] = useState(null);
@@ -80,9 +84,30 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
       .catch(() => { if (alive) setPratinjauGagal(true); });
     return () => { alive = false; };
   }, [bills, paidAt]);   // G1-I (X1-08) — uang muka yang dibayar sesudah tanggal bayar tidak ikut dipotong
+  // PP-13 — nominal yang belum diubah orang = sisa sesudah nota debit dan uang muka yang akan dipotongkan (sama dengan form Bayar satu tagihan).
+  useEffect(() => {
+    if (!Object.keys(pratinjau).length) return;
+    setAmounts((a) => isiKas(a));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pratinjau, bills]);
+  /** Kas tagihan yang belum diketik menyesuaikan potongan yang masih tersisa sesudah tagihan sebelumnya. */
+  function isiKas(a) {
+    const kas = (b) => { const n = parseDecimal(a[b.bill_id]); return Number.isFinite(n) ? n : 0; };
+    const r = rencanaPotonganBanyak((bills || []).map((bill) => ({ bill, amount: diketik.current[bill.bill_id] ? kas(bill) : null })), pratinjau);
+    return Object.fromEntries((bills || []).map((b) => [b.bill_id, diketik.current[b.bill_id] || !r.per[b.bill_id] ? a[b.bill_id] : String(r.per[b.bill_id].kas)]));
+  }
   const cek0 = cekBayarBanyak(pending, parsed, { accountId, allPt });
   const rencana = rencanaPotonganBanyak(cek0.items, pratinjau);
-  const cek = { ...cek0, blok: cek0.blok || (pratinjauGagal ? TEKS_PRATINJAU_GAGAL : "") };
+  const ditahan = Object.values(pratinjau).flatMap((p) => p?.ditahan || []);   // PG-1123
+  const lewat = kalimatDilewati(rencana.dilewati, "", rpSen);
+  const cek = { ...cek0, blok: (pratinjauGagal ? TEKS_PRATINJAU_GAGAL : "") || (lewat && alasan.trim().length < 5 ? "Tulis alasan potongannya dilewati." : "") || cek0.blok };
+  /** Alasan yang dikirim: yang ditulis orang, atau tagihan lain di pembayaran ini yang memakai potongannya. */
+  const alasanUntuk = (it) => {
+    if (!rencana.per[it.bill.bill_id]?.lewat) return undefined;
+    if (alasan.trim().length >= 5) return alasan;
+    const lain = cek0.items.filter((x) => x.bill.bill_id !== it.bill.bill_id && (rencana.per[x.bill.bill_id]?.potongan || rencana.per[x.bill.bill_id]?.nota));
+    return `dipotong di ${lain.map((x) => x.bill.bill_number).join(", ")} dalam pembayaran yang sama`;
+  };
   const selesai = results && !pending.length;
 
   async function bayar() {
@@ -94,12 +119,13 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
       const ok = await askConfirm({
         title: "Bayar beberapa tagihan",
         message: bayarBanyakConfirmText({ count: cek.items.length, total: cek.total, supplier: supplierName,
-          account: accLabel, pt: ptName }) + teksPotonganBanyak(rencana) + (info ? ` ${info}` : ""),
+          account: accLabel, pt: ptName }) + teksPotonganBanyak(rencana) + (lewat ? ` ${kalimatDilewati(rencana.dilewati, alasan, rpSen)}` : "")
+          + (info ? ` ${info}` : ""),
         confirmLabel: "Ya, bayar", cancelLabel: "Batal", testId: "pay-many-confirm",
       });
       if (!ok) return;
       setSaving(true); setErr("");
-      const items = cek.items.map((it) => ({ ...it, potongan: rencana.per[it.bill.bill_id]?.potongan }));
+      const items = cek.items.map((it) => ({ ...it, potongan: rencana.per[it.bill.bill_id]?.potongan, nota: rencana.per[it.bill.bill_id]?.nota, alasan: alasanUntuk(it) }));
       const out = await bayarBerurutan({ items, base: { method, paidAt, accountId, notes }, keys,
         post: moneyPost, api: API, errText: (e) => apiErrorText(e, "Pembayaran belum bisa dicatat.") });
       const prev = (results || []).filter((r) => r.ok);
@@ -151,6 +177,7 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
         )}
         {!selesai && (
           <>
+            <RekeningTujuan supplierId={supplierId} testId="pay-many-tujuan" />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="field-label">Rekening sumber</label>
@@ -179,18 +206,29 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
               { key: "outstanding", header: "Sisa hutang", align: "right", render: (b) => rpSen(b.outstanding) },
               { key: "bayar", header: "Nominal dibayar", align: "right", mobileWrap: true, render: (b) => (
                 <MoneyInput testId={`pay-many-amount-${b.bill_id}`} className="field w-40 max-sm:w-full" value={amounts[b.bill_id] ?? ""}
-                  onChange={(v) => setAmounts((a) => ({ ...a, [b.bill_id]: v }))} showPreview={false} />
+                  onChange={(v) => { diketik.current[b.bill_id] = true; setAmounts((a) => isiKas({ ...a, [b.bill_id]: v })); }} showPreview={false} />
               ) },
             ]} footer={(
               <p className="flex justify-between gap-3 border-t border-kn-divider px-3 py-2 text-fs-14 font-bold">
                 <span>Total dibayar</span><span className="tabular-nums" data-testid="pay-many-total">{rpSen(cek.total)}</span>
               </p>
             )} />
-            {rencana.total > 0.005 && (
+            {teksPotonganBanyak(rencana) && (
               <p className="text-fs-12 text-kn-text-2" data-testid="pay-many-advance">
-                Uang muka pemasok dipotong otomatis {rpSen(rencana.total)}
-                {rencana.nomor.length ? ` (${rencana.nomor.join(", ")})` : ""}, berurutan per tagihan — pelunasan non-kas di
-                luar total kas di atas.
+                {teksPotonganBanyak(rencana).trim()} Dipakai berurutan per tagihan.
+              </p>
+            )}
+            {lewat && (
+              <div className="rounded-md bg-kn-action-soft px-2 py-2 text-fs-12" data-testid="pay-many-dilewati">
+                <p className="mb-1 text-kn-warning-text">{lewat} Kurangi nominalnya supaya dipotong, atau tulis alasannya.</p>
+                <label className="field-label">Alasan tidak dipotong (wajib)</label>
+                <input data-testid="pay-many-alasan" className="field" value={alasan} onChange={(e) => setAlasan(e.target.value)}
+                  placeholder="Mis. pemasok minta dipotong bulan depan" />
+              </div>
+            )}
+            {ditahan.length > 0 && (
+              <p className="notice-bar warning text-fs-12" data-testid="pay-many-ditahan">
+                Sedang dipegang kontrabon, jadi belum bisa dipotong di sini: {ditahan.map((x) => `${x.jenis === "nota_debit" ? "nota debit" : "uang muka"} ${rpSen(x.amount)} di ${x.kontrabon} (${x.status_label})`).join(", ")}.
               </p>
             )}
             {cek.items.some((it) => it.info) && (

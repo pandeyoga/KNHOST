@@ -44,6 +44,7 @@ LAYANAN: dict[str, tuple[str, str]] = {
     "manual_receipt.py::create_manual_receipt": ("manual_receipt_service.py", "create"),
     "manual_receipt.py::update_manual_receipt": ("manual_receipt_service.py", "update"),
     "putaway_orders.py::patch_draft": ("putaway_draft_service.py", "update_draft"),
+    "rfq.py::create_rfq": ("site_receiving_service.py", "resolve_destination"),   # PP-07 — gudang penerimaan lokasinya, dinilai untuk PT permintaannya
     "special_orders.py::fulfillment_realize": ("special_order_fulfillment.py", "realize"),
 }
 # Di layanan juga sah: `placement_rules.warehouse_violations` menolak gudang khusus PT lain untuk tiap roll.

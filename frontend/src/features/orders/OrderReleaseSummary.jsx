@@ -11,7 +11,9 @@
 import { CheckCircle2, Circle, Clock, Hourglass, Info, PauseCircle, XCircle } from "lucide-react";
 import { Kotak } from "../../components/Kotak";
 import StatusBadge from "../../components/StatusBadge";
+import { memegangRoll } from "./lepasRoll";
 import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
+import { getSubStatus, labelAlasan, masaPesanBerjalan, menungguPutusan, sebabKredit } from "../../utils/soStatus";
 
 const PRE_RELEASE = ["reserved", "waiting_approval", "waiting_stock", "draft", "approved"];
 
@@ -33,7 +35,10 @@ export function releaseView(order) {
   else if (rel.requested && rel.hold) { label = "Ditahan Admin Sales"; tone = "warn"; }
   else if (pending.some((p) => p.type === "special_price")) label = "Menunggu ACC harga";
   else if (pending.length) label = "Menunggu ACC Manajer";
-  else if (order?.status === "waiting_stock") label = "Pending (menunggu barang)";
+  else if (order?.status === "draft") label = "Barangnya sudah dilepas";
+  else if (order?.status === "waiting_stock" || (order?.status === "approved" && getSubStatus(order).includes("menunggu_stok"))) label = "Pending (menunggu barang)";
+  else if (order?.credit_hold) label = "Ditahan kredit";                  // C5 — menunggak sesudah dibuat
+  else if (order?.pay_hold && order?.status === "approved") label = labelAlasan(order, "menunggu_bayar");
   else if (rel.requested) label = "Sudah diperiksa · siap dilepas";
   return { sp, pending, rejected, rel, label, tone };
 }
@@ -56,7 +61,7 @@ export default function OrderReleaseSummary({ order }) {
   const openSp = sp.filter((p) => p.status !== "approved");
   const saving = openSp.reduce((s, p) => s + (Number(p.normal_price || 0) - Number(p.requested_price || 0)) * qtyOf(p.product_id), 0);
   const ratio = Number(order.total_amount || 0) > 0 ? Number(order.grand_total || 0) / Number(order.total_amount) : 1;
-  const grand = Number(order.grand_total || order.total_amount || 0);
+  const grand = Number(order.grand_total ?? order.total_amount ?? 0);
   // Tinjauan akhir G3 (I-5) — nominal tersamar untuk peran pembaca ("••••"): `Number("••••")` = NaN dan dulu
   // `formatCurrency(NaN)` menulis "Rp 0" (angka palsu). Total ditulis "Rp ••••"; harga normal/diminta per baris tetap
   // lewat `formatCurrency` (penanda → "Rp ••••").
@@ -67,7 +72,8 @@ export default function OrderReleaseSummary({ order }) {
     <Kotak testId="order-release-summary" className="mb-3" judul="Sebelum masuk gudang"
       kanan={<StatusBadge tone={tone === "danger" ? "danger" : "warning"} icon={tone === "danger" ? "x" : "clock"} label={label} testId="order-release-label" />}>
       <div className="space-y-0.5">
-        <Step state="done" testId="order-release-step-created">Pesanan dibuat · stok dibooking</Step>
+        <Step state={memegangRoll(order) ? "done" : "wait"} testId="order-release-step-created">
+          {memegangRoll(order) ? "Pesanan dibuat, barangnya ditahan" : "Pesanan dibuat, belum ada barang yang ditahan"}</Step>
         {sp.length > 0 && (
           <Step state={spState} testId="order-release-step-price">
             Harga khusus · {spState === "bad" ? "ditolak, sales memilih langkah" : spState === "wait" ? "menunggu Manajer" : "disetujui"}
@@ -77,8 +83,13 @@ export default function OrderReleaseSummary({ order }) {
         <Step state={rel.requested ? (rel.hold ? "hold" : "done") : "wait"} testId="order-release-step-review">
           {rel.requested ? (rel.hold ? `Diperiksa ${rel.by || ""} · ditahan` : `Diperiksa ${rel.by || "Admin Sales"}`) : "Diperiksa Admin Sales · menunggu"}
         </Step>
+        {(order.credit_hold || (order.pay_hold && order.status === "approved")) && (
+          <Step state="wait" testId="order-release-step-pay">
+            Syarat bayar · {order.credit_hold ? `${sebabKredit(order)}, menunggu pembayaran atau izin Finance` : "menunggu pembayaran dicek Finance"}
+          </Step>
+        )}
         <Step state="todo" testId="order-release-step-warehouse">
-          Dikirim ke gudang {rel.requested && !rel.hold ? "(otomatis sesudah semua ACC beres)" : ""}
+          Dikirim ke gudang {rel.requested && !rel.hold ? "(otomatis sesudah semua syaratnya beres)" : ""}
         </Step>
       </div>
       {openSp.length > 0 && (
@@ -99,9 +110,9 @@ export default function OrderReleaseSummary({ order }) {
         <Info size={11} className="mt-0.5 shrink-0" />
         Belum masuk gudang dan belum dikabarkan ke pelanggan sampai semua keputusan beres.
       </p>
-      {order.reservation_expires_at && (
+      {masaPesanBerjalan(order) && (
         <p data-testid="order-release-booking" className="mt-0.5 flex items-start gap-1 text-fs-12 font-semibold text-kn-warning-text">
-          <Hourglass size={11} className="mt-0.5 shrink-0" /> Barang ditahan sampai {fmtWib(order.reservation_expires_at)} bila belum dilepas ke gudang
+          <Hourglass size={11} className="mt-0.5 shrink-0" /> Barang ditahan sampai {fmtWib(order.reservation_expires_at)} {menungguPutusan(order) ? "selama menunggu keputusan manajer" : "bila belum dilepas ke gudang"}
         </p>
       )}
     </Kotak>

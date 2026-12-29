@@ -157,7 +157,7 @@ test("modal kiriman berangkat: terima di Rancamalang lewat pindai; biaya (post_l
   expect(mockAskConfirm.mock.calls[0][0].title).toBe("Catat biaya kiriman KRT-00001 Rp 250.000 untuk PT Kain Suka Cita?");
   expect(mockPut).toHaveBeenCalledTimes(1);
   expect(mockPut.mock.calls[0][0]).toBe("/api/sales-returns-manifests/k1/cost");
-  expect(mockPut.mock.calls[0][1]).toEqual({ amount: 250000, vat_amount: 0, pay_account_code: "" });
+  expect(mockPut.mock.calls[0][1]).toEqual({ amount: 250000, vat_amount: 0, pay_account_code: "", pay_account_id: "" });
   expect(mockPut.mock.calls[0][2].headers["Idempotency-Key"]).toMatch(/^krt-biaya-/);
 });
 

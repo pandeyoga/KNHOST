@@ -96,7 +96,8 @@ async def admin(sesi):
 
 
 async def buat_voucher(klien, h, po: str, total: float, *, entitas: str = KSC) -> dict:
-    r = await klien.post("/api/landed-costs", headers=h, json={
+    # PP-15 — voucher uji berulang (penyedia dan nilai sama, tanpa nomor faktur): pertanyaan "mungkin sudah dicatat" dijawab tetap.
+    r = await klien.post("/api/landed-costs", headers={**h, "X-Tetap-Catat": "1"}, json={
         "po_ids": [po], "provider_name": "Ekspedisi Uji PK-26", "basis": "value", "entity_id": entitas,
         "cost_lines": [{"category": "freight", "description": "Ongkos angkut uji", "amount": total}],
         "submit_now": True, "created_by": ""})

@@ -281,7 +281,7 @@ test("daftar: perkiraan merah bila terlambat, kartu Terlambat menyaring lewat se
   await klik("special-order-stats-terlambat");
   expect(onTahap).toHaveBeenCalledWith("terlambat");
   await pasang(<DaftarPesananKhusus hp tahap="terlambat" onTahap={onTahap} onBuka={() => {}} />);
-  expect(mockGet).toHaveBeenLastCalledWith("/api/special-orders", { params: { terlambat: true } });
+  expect(mockGet).toHaveBeenLastCalledWith("/api/special-orders", { params: { terlambat: true, page: 1, page_size: 20 } });
   expect(q("m-special-o1")).not.toBeNull();
 });
 

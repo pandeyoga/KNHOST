@@ -162,7 +162,8 @@ async def _bayar_lebih(klien, db, kepala, eid: str) -> dict:
     for tag, nominal, selisih in (("t1", 1.3 * JT, {"kind": "ap_advance", "reason_code": "supplier_advance",
                                                     "note": "uji KB4 lebih bayar"}),
                                   ("t2", 503_000, None)):
-        body = {"amount": nominal, "paid_at": HARI_INI, "bank_account_id": f"rek_kb4_bank_{k}"}
+        body = {"amount": nominal, "paid_at": HARI_INI, "bank_account_id": f"rek_kb4_bank_{k}",
+                "alasan_potongan": "uji bayar tunai penuh"}   # PP-13 — uang muka T1 yang tidak dipotong di T2 butuh alasan
         if selisih:
             body["variance"] = selisih
         bid = f"vb_kb4_{tag}_{k}"
@@ -222,7 +223,9 @@ async def _kontrabon(klien, db, kepala, eid: str) -> dict:
     """ALUR: C1 bayar kontrabon — potongan uang muka pemasok 400.000 terjurnal + kas 1.600.000."""
     k = KODE[eid]
     r = await klien.post(f"/api/contra-bons/cb_kb4_{k}/pay", headers=_h(kepala, eid),
-                         json={"paid_at": HARI_INI, "bank_account_id": f"rek_kb4_bank_{k}"})
+                         json={"paid_at": HARI_INI, "bank_account_id": f"rek_kb4_bank_{k}",
+                               # PP-13 (PG-519) — sisa uang muka lain ikut diusulkan memotong; yang diuji di sini potongan yang sudah dipilih
+                               "potongan_uang_muka": 0, "alasan_potongan": "uji potongan kontrabon saja"})
     assert r.status_code == 200, r.text
     kas = await db.cash_transactions.find({"ref_type": "contra_bon", "ref_id": f"cb_kb4_{k}"},
                                           {"_id": 0}).to_list(5)

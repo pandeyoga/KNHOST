@@ -674,7 +674,7 @@ async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = ""
     counts = {r["_id"]: r["n"] async for r in db[COLL].aggregate([{"$match": dasar}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}])}
     saring = {"$and": [*syarat, {"status": status}]} if status else dasar
     total = await db[COLL].count_documents(saring)
-    rows = await db[COLL].find(saring, {"_id": 0, "timeline": 0}).sort([("tanggal", -1), ("number", -1)]).skip(
+    rows = await db[COLL].find(saring, {"_id": 0, "timeline": 0}).sort([("tanggal", -1), ("number", -1), ("id", -1)]).skip(
         (page - 1) * page_size).limit(page_size).to_list(page_size)
     dibawa = [p for p in rows if p.get("driver_user_id") == aku["driver_user_id"] and any(j.get("status") == "dibawa" for j in p.get("jemput") or [])]
     if dibawa:   # G4-B — sopir tetap melihat barang retur yang masih ia bawa, juga sesudah semua tujuannya didatangi
@@ -857,6 +857,8 @@ async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, setuju_kurang:
             sebut_ = ", ".join(dict.fromkeys(m["order_number"] for m in tanpa_sj)) or p["number"]
             raise rk.galat("SJ_BELUM_TERBIT", f"Surat jalan {sebut_} belum terbit. Terbitkan dulu, atau keluarkan kirimannya dari "
                                               "perjalanan ini.", 409)
+        from services import roll_ditolak_pesanan   # PP-06 (PG-911) — sebelum perjalanannya tercatat berangkat
+        await roll_ditolak_pesanan.periksa_berangkat([s for d in kirim if d["status"] in ("prepared", "loaded") for s in d.get("shipment_ids") or []])
         try:
             if p["vehicle_id"]:
                 await kendaraan_service.boleh_dipakai(p["vehicle_id"], perjalanan_id)

@@ -118,7 +118,7 @@ async def stock_by_product(product_ids: Iterable[str]) -> Dict[str, Dict[str, An
         {"$group": {"_id": {"p": "$product_id", "w": "$warehouse_id"},
                     "qty": {"$sum": {"$ifNull": ["$on_hand_qty", 0]}},
                     "rolls": {"$sum": {"$ifNull": ["$on_hand_roll_count", 0]}}}},
-    ]).to_list(20000)
+    ]).to_list(None)
     out: Dict[str, Dict[str, Any]] = {}
     for r in rows:
         qty, rolls = float(r.get("qty") or 0), int(r.get("rolls") or 0)
@@ -231,4 +231,19 @@ def duplicate_groups(products: List[Dict[str, Any]], usage: Dict[str, float]) ->
             out[m["id"]] = {"group": f"D-{n:03d}", "reasons": sorted(reasons.get(m["id"], set())),
                             "parent_sku": best.get("sku", ""), "is_parent": m["id"] == best["id"],
                             "size": len(members)}
+    return out
+
+
+async def harga_toko(pids: Iterable[str]) -> Dict[str, Dict[Tuple[str, str], float]]:
+    """PG-074 — harga yang sudah disepakati per toko (Harga per Pelanggan dan harga khusus seterusnya) yang masih berjalan atau terjadwal:
+    {product_id: {(PT, pelanggan): harga}}."""
+    from core_utils import now_iso
+    from services import price_approval_service as pas
+    from services.harga_masa import sudah_berakhir
+    now, ids, out = now_iso(), list(set(pids)), {}
+    for coll, saring, nilai in (("customer_prices", {"status": "active"}, "sell_price"), ("price_approvals", pas.STANDING, "requested_price")):
+        async for r in db[coll].find({**saring, "product_id": {"$in": ids}}, {
+                "_id": 0, "product_id": 1, "entity_id": 1, "customer_id": 1, "valid_until": 1, nilai: 1}):
+            if not sudah_berakhir(r.get("valid_until") or "", now):
+                out.setdefault(r["product_id"], {})[(r.get("entity_id") or "", r.get("customer_id") or "")] = float(r.get(nilai) or 0)
     return out

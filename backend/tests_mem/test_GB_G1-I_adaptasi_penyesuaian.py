@@ -116,7 +116,9 @@ async def _nasib_buang(db, ent: str) -> Dict[str, Any]:
     o = await _nasib(db, ent, 48, fate="buang", grade="BS")
     assert (o["fate"]["adjust_amount"], o["fate"]["writeoff_amount"]) == (40_000.0, 960_000.0)
     assert o["fate"]["adjust_gl_status"] == o["fate"]["writeoff_gl_status"]
-    return {**o, "status": o["fate"]["writeoff_gl_status"], "sisa": 48, "jenis": {"return_qc_adjust", "quarantine_scrap"}}
+    # PP-06 (PG-450) — roll yang dibuang panjangnya nol dari pintu mana pun, sama dengan Tujuan barang retur; yang dibuang tercatat 48 yd
+    assert (await db.inventory_rolls.find_one({"id": o["roll"]}))["disposed_qty"] == 48
+    return {**o, "status": o["fate"]["writeoff_gl_status"], "sisa": 0, "jenis": {"return_qc_adjust", "quarantine_scrap"}}
 
 
 async def _nasib_potong(db, ent: str) -> Dict[str, Any]:

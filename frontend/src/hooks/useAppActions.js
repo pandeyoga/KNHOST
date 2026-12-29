@@ -3,7 +3,7 @@ import axios, { API, setAuthToken, setActiveEntity, setLocationScope } from "../
 import { forgetDocEntities } from "../services/docEntityRegistry";
 import { defaultViewForRole, defaultNavIdForRole } from "../config/navigationConfig";
 import { can, registerDynamicRoles } from "../config/roles";
-import { formatQty } from "../utils/formatters";
+import { formatCurrency, formatQty } from "../utils/formatters";
 import { formatUnitTotals } from "../utils/qtyByUnit";
 import { offlinePost } from "../utils/offlineQueue";
 import { blocksOrder, isOrderable, notOrderableReason } from "../utils/lifecycle";
@@ -14,8 +14,10 @@ import { getStage, getSubStatus, stageMeta, subStatusLabel } from "../utils/soSt
 import { apiErrorText } from "../utils/apiError";
 import { makeCreateCustomer } from "../features/pos/customerCreateAction";
 import { tanyaPilihanLot } from "../features/pos/PilihanLot";
+import { tanyaPilihanVersi } from "../features/pos/pilihanVersi";
+import { tanyaVersi } from "../components/VersiWarna";
 import useIntentKey from "./useIntentKey";
-import { moneyPost } from "../utils/moneyRequest";
+import { aksiTagihan } from "../features/purchasing/aksiTagihan";
 import { confirmBillApprove } from "../utils/moneyConfirm";
 import { tinggalkan } from "../utils/penjagaIsian";
 import { alamatUtama } from "../utils/alamatPelanggan";
@@ -290,7 +292,22 @@ export function useAppActions(state) {
     setBreakdown(response.data);
   };
 
+  /** VP-3 — warna dari beberapa pemasok yang ditambahkan tanpa memilih versinya (deretan kasir, "Sering dibeli", barang pelengkap): server yang
+   *  menentukan versinya menurut toko dan jumlahnya. Tidak terjawab → versi yang tampil di kartunya. */
+  const tambahBerversi = async (product, qty, unit, extra) => {
+    let dipakai = product;
+    try {
+      const d = await tanyaVersi([{ product_id: product.id, quantity: Number(qty) || 0, unit: unit || product.base_unit }],
+        { customerId: selectedCustomerRef.current?.id || "", entityId: entityValue });
+      const baris = d?.lines?.[0];
+      const v = baris?.versions?.find((x) => x.versi === baris.chosen.versi);
+      if (v) dipakai = { ...product, ...v.product, available_qty: v.siap };
+    } catch { /* pesanannya tetap ditanya server saat dibuat */ }
+    addToCart(dipakai, qty, unit, { ...extra, versi_dipilih: true });
+  };
+
   const addToCart = (product, qty, unit, extra = {}) => {
+    if (product?.versi_warna?.jumlah > 1 && !extra?.versi_dipilih) { tambahBerversi(product, qty, unit, extra); return; }
     // L01 — kartu gabungan (beda grade/asal tersembunyi): qty dipecah ke SKU nyata, stok terbanyak dulu.
     const members = product?.merged_members;
     const sameUnit = !unit || unit === product?.base_unit;
@@ -383,6 +400,7 @@ export function useAppActions(state) {
 
   /** Hasil: `{ ok: true }` atau `{ ok: false, error }`; galatnya ditampilkan jendela checkout yang tetap terbuka (P1-D). */
   const submitOrder = async (extra = {}) => {
+    const isi = extra.cart || cart;   // VP-3 — keranjang sesudah pilihan versi warnanya diterapkan
     try {
       const payload = {
         customer_id: selectedCustomer.id,
@@ -394,6 +412,7 @@ export function useAppActions(state) {
         fulfillment_city: extra.fulfillment_city || "",         // G1-D — kota jualan ("Lokasi" di POS)
         fulfillment_site_id: extra.fulfillment_site_id || "",   // satu lokasi: tempat ambil sendiri
         lot_choice: extra.lot_choice || "",                     // G1-D — pilihan bila satu lot tidak cukup
+        ...(extra.versi_choice ? { versi_choice: extra.versi_choice, versi_approval: extra.versi_approval || null } : {}),   // VP-3
         lot_approval: extra.lot_approval || null,
         pickup_date: extra.pickup_date || "",
         delivery_date: extra.delivery_date || "",
@@ -410,16 +429,19 @@ export function useAppActions(state) {
         needs_tax_invoice: Boolean(extra.needs_tax_invoice),
         tax_override: extra.tax_override || "",
         tax_override_reason: extra.tax_override_reason || "",   // PK-45/TX-T1 — alasan pesanan tanpa PPN
+        ...(extra.syarat_dilihat ? { syarat_dilihat: extra.syarat_dilihat } : {}),   // PP-10 — termin dan PPN yang tampil; berubah → 409 SYARAT_BERUBAH
         // REVISI SAMPEL — jenis pesanan & skema bayar sample (SOS-, meja Admin Sample)
-        order_type: extra.order_type || (cart.length > 0 && cart.every((i) => i.is_sample) ? "sample" : "regular"),
+        order_type: extra.order_type || (isi.length > 0 && isi.every((i) => i.is_sample) ? "sample" : "regular"),
         sample_billing: extra.sample_billing || "",
-        items: cart.map((item) => {
+        items: isi.map((item) => {
           const sp = (extra.special_prices || {})[item.product.id];
           const req = (extra.special_requests || {})[item.product.id];   // Trial 22 Okt (E10) — untuk pesanan ini
           const base = {
             product_id: item.product.id, quantity: item.quantity, unit: item.unit,
             discount_percent: 0,
             price_approval_id: sp && sp.has_special ? (sp.price_approval_id || "") : "",
+            // PP-08 (PG-770) — harga yang dilihat pemesannya; sudah berubah → server bertanya dulu (409 HARGA_BERUBAH)
+            ...(extra.harga_tampil?.[item.product.id] != null ? { harga_dilihat: Number(extra.harga_disetujui?.[item.product.id] ?? extra.harga_tampil[item.product.id]) } : {}),
             ...(req && !item.is_sample ? { requested_price: Number(req.price), special_price_reason: req.reason } : {}),
           };
           // §3-C — baris sample: harga master sample / manual, dipenuhi lewat permintaan potong gudang.
@@ -436,8 +458,8 @@ export function useAppActions(state) {
           return base;
         }),
       };
-      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${cart.length} baris)`,
-        baris: cart.map((i) => i.product.name) });
+      const r = await offlinePost(`${API}/sales-orders`, payload, { label: `Pesanan ${selectedCustomer?.name || ""} (${isi.length} baris)`,
+        baris: isi.map((i) => i.product.name) });
       if (r.queued) {
         // Offline (HP sales): pesanan antre dengan Idempotency-Key — dikirim sekali saat sinyal kembali.
         setNotice("Tidak ada sinyal. Pesanan tersimpan di HP dan dikirim sendiri, satu kali, saat sinyal kembali.");
@@ -478,9 +500,25 @@ export function useAppActions(state) {
         if (ok) return submitOrder({ ...extra, confirm_makloon_override: true });
         return { ok: false, error: "Pesanan belum dibuat: stoknya dicadangkan untuk makloon." };
       }
+      if (["HARGA_BERUBAH", "SYARAT_BERUBAH"].includes(detail?.code)) {   // harga, termin, dan PPN ditanyakan sekaligus
+        const harga = detail.items || [];
+        const ok = await askConfirm({
+          title: harga.length ? "Harga sudah berubah" : "Termin atau PPN sudah berubah", confirmLabel: harga.length ? "Pesan dengan harga baru" : "Pesan dengan syarat baru", testId: "harga-berubah",
+          message: [...harga.map((h) => `${h.nama}: ${formatCurrency(h.lama)} menjadi ${formatCurrency(h.baru)} per ${h.unit}${h.khusus_berakhir ? " (harga khususnya sudah berakhir)" : ""}.`), detail.syarat?.kalimat].filter(Boolean).join(" "),
+        });
+        if (ok) return submitOrder({ ...extra, harga_disetujui: { ...extra.harga_disetujui, ...Object.fromEntries(harga.map((h) => [h.product_id, h.baru])) },
+          ...(detail.syarat ? { syarat_dilihat: { payment_term_code: detail.syarat.payment_term_code, tanpa_ppn: detail.syarat.tanpa_ppn } } : {}) });
+        return { ok: false, error: "Pesanan belum dibuat. Tutup lalu buka lagi keranjangnya untuk melihat yang baru." };
+      }
       // G1-D — aturan "wajib satu lot": tanya pilihannya (stok bisa berubah sesudah layar checkout dibuka), lalu kirim ulang.
       if (["SINGLE_LOT_NOT_ENOUGH", "LOT_NEEDS_APPROVAL"].includes(detail?.code) && detail.options?.length) {
         const isian = await tanyaPilihanLot(detail);
+        if (isian) return submitOrder({ ...extra, ...isian });
+        return { ok: false, error: `Pesanan belum dibuat. ${detail.message}` };
+      }
+      // VP-3 — satu versi warna tidak cukup, atau dua versi tanpa persetujuan toko (stoknya bisa berubah sesudah checkout dibuka).
+      if (["VERSI_TIDAK_CUKUP", "VERSI_CAMPUR"].includes(detail?.code) && detail.options?.length) {
+        const isian = await tanyaPilihanVersi(detail);
         if (isian) return submitOrder({ ...extra, ...isian });
         return { ok: false, error: `Pesanan belum dibuat. ${detail.message}` };
       }
@@ -509,16 +547,6 @@ export function useAppActions(state) {
     } catch (error) {
       setNotice(error.response?.data?.detail || "Gagal approve PO.");
       return null;
-    }
-  };
-
-  const releaseReservation = async (orderId) => {
-    try {
-      const response = await axios.post(`${API}/sales-orders/${orderId}/release-reservation`);
-      setNotice(`Reserved qty untuk order ${response.data.number} berhasil di-release. Status order → Draft.`);
-      await loadAll();
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Gagal release reservation.");
     }
   };
 
@@ -790,7 +818,7 @@ export function useAppActions(state) {
       if (!(await confirmBillApprove(bill, entities))) return null;
       try {
         const res = await billApproveIntent.send({ id: notif.action_id, aksi: "approve" },
-          (k) => moneyPost(`${API}/vendor-bills/${notif.action_id}/approve`, undefined, k));
+          (k) => aksiTagihan("approve", notif.action_id, undefined, k));
         setNotice(`Tagihan ${res.data.bill_number} disetujui — Beban Pemasaran & Hutang dijurnal.`);
         await loadNotifications();
         await loadAll();
@@ -817,7 +845,7 @@ export function useAppActions(state) {
   return {
     login, logout, showMetricDetail, loadAll,
     inspectProduct, addToCart, createCustomer, submitOrder, mutateOrder,
-    releaseReservation, markDelivered, generateDocument, generateLabel,
+    markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder,
     adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
     seedDemo, previewTemplate,

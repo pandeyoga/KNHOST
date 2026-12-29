@@ -7,23 +7,25 @@ tindak lanjut Finance (kliring eksplisit di Hutang › GR/IR), bukan jurnal otom
 from typing import Any, Dict, List
 
 from db import db
-from core_utils import now_iso
+from core_utils import now_iso, total_dokumen
 
 EPS = 0.01
 
 
 async def build(po: Dict[str, Any]) -> Dict[str, Any]:
+    from services.isi_tagihan import porsi_po, saringan_po
     from services.vendor_bill_service import AP_BILL_STATUSES
     ordered_g = sum(float(i.get("quantity") or 0) * float(i.get("price") or 0) for i in po.get("items") or [])
     received_g = sum(float(i.get("received_qty") or 0) * float(i.get("price") or 0) for i in po.get("items") or [])
-    grand = float(po.get("grand_total") or 0) or ordered_g
+    grand = total_dokumen({"grand_total": po.get("grand_total")}, ordered_g)
     ratio = grand / ordered_g if ordered_g > EPS else 1.0      # basis tagihan (diskon & PPN) per nilai baris
     received = round(received_g * ratio, 2)
     returned = round(float(po.get("returned_amount") or 0), 2)
     billed = paid_bills = 0.0
     bills: List[Dict[str, Any]] = []
-    async for b in db.vendor_bills.find({"po_id": po["id"], "status": {"$in": list(AP_BILL_STATUSES)}}, {"_id": 0}):
-        g, p = float(b.get("grand_total") or b.get("total_amount") or 0), float(b.get("amount_paid") or 0)
+    async for b in db.vendor_bills.find({**saringan_po([po["id"]]), "status": {"$in": list(AP_BILL_STATUSES)}}, {"_id": 0}):
+        porsi = porsi_po(b, po["id"])
+        g, p = total_dokumen(b) * porsi, float(b.get("amount_paid") or 0) * porsi
         billed += g
         paid_bills += p
         bills.append({"id": b.get("id"), "number": b.get("bill_number"), "grand_total": round(g, 2),

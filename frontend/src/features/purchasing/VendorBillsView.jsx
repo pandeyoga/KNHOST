@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { moneyPost } from "../../utils/moneyRequest";
+import { aksiTagihan } from "./aksiTagihan";
 import { confirmBillApprove } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import useIntentKey from "../../hooks/useIntentKey";
@@ -44,6 +44,7 @@ import useViewPreset from "../../hooks/useViewPreset";   // tinjauan akhir G6 M-
 import FocusNotice from "../../components/FocusNotice";
 import { SupplierCardLink } from "../finance/cards/partyCards";   // MN-T3 — nama pemasok → kartu pemasok
 import PaySupplierModal from "../finance/payments/PaySupplierModal";   // MN-T3 — satu form Bayar pemasok
+import { labelDitahan } from "./tagihanPo";
 import { labelBerulang } from "../finance/recurring/recurringShared";   // G6-A (VB-3) — draf berulang
 
 /**
@@ -71,7 +72,7 @@ const TABS = [
 const STATUS_LABEL = { draft: "Draf", pending_approval: "Menunggu persetujuan", posted: "Terposting", paid: "Lunas", cancelled: "Dibatalkan",
   awaiting_invoice: "Menunggu faktur" };   // tagihan jasa makloon (MP-T4b) — dulu kode mentah
 const COCOK = { matched: { label: "Cocok", tone: "success", icon: "check" }, warning: { label: "Selisih", tone: "warning", icon: "alert" },
-  blocked: { label: "Lebih tagih", tone: "danger", icon: "ban" } };
+  blocked: { tone: "danger", icon: "ban" } };
 const LEWAT = ["1-30", "31-60", "61-90", ">90"];
 // PK-41 (RP-07) — judul kelompok umur hutang dari server (`aging_labels`); cadangan = judul baku.
 const AP_LABELS = { not_due: "Belum jatuh tempo", "1-30": "1–30 hari", "31-60": "31–60 hari", "61-90": "61–90 hari", ">90": "> 90 hari" };
@@ -104,7 +105,7 @@ function ApReconciliation({ rec }) {
 // KP-T4 — parameter pertanyaan "boleh memutus?" untuk tagihan yang menunggu persetujuan.
 const vbDecideParams = (b) => (b.status === "pending_approval"
   ? { docKind: b.bill_type === "campaign_expense" ? "vendor_bill.kampanye" : b.bill_type === "expense" ? "vendor_bill.biaya"
-    : "vendor_bill", entityId: b.entity_id, amount: b.grand_total || b.total_amount || 0 } : null);
+    : "vendor_bill", entityId: b.entity_id, amount: b.grand_total ?? b.total_amount ?? 0 } : null);
 
 /** G4-C T10 — rekonsiliasi Hutang Biaya: sisa tagihan biaya ↔ saldo akun Hutang Biaya (server `reconciliation_by_ledger`). */
 function ApReconciliationBiaya({ rec }) {
@@ -127,7 +128,7 @@ function ApReconciliationBiaya({ rec }) {
 
 /** Pesan halaman sesudah aksi dari rincian tagihan. S4 (pelatihan 18 Nov) — `payment_void` dulu tampil mentah:
  *  "VB-00012: payment_void." */
-export const PESAN_AKSI_TAGIHAN = { submit: "dikirim", approve: "disetujui & terposting", reject: "ditolak", cancel: "dibatalkan",
+export const PESAN_AKSI_TAGIHAN = { jatuh_tempo: "jatuh tempo diganti", ubah: "draf diperbarui", submit: "dikirim", approve: "disetujui & terposting", reject: "ditolak", cancel: "dibatalkan",
   attachment: "lampiran diunggah",
   pay: "pembayaran dicatat", payment_void: "pembayaran dibatalkan, jurnalnya dibalik — hutang terbuka kembali" };
 
@@ -149,6 +150,8 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
   const [aging, setAging] = useState("");
   const [cocokkan, setCocokkan] = useState(false);   // jendela "Cocokkan buku besar"
   const [search, setSearch] = useState("");
+  // PG-543 — "Catat tagihan" di Barang belum ditagih membawa PO-nya (`?view=vendor-bills&po=<id>`): formnya terbuka dengan PO itu terpilih.
+  const [poAwal] = useState(() => new URLSearchParams(window.location.search).get("po") || "");
   const [showCreate, setShowCreate] = useState(false);
   const [showBiaya, setShowBiaya] = useState(false);   // G4-C T10 — pop-up Buat tagihan biaya
   const [ledger, setLedger] = useState("");            // G4-C T10 — saringan Jenis ("" = semua jenis terlihat)
@@ -159,6 +162,13 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
 
   const perms = currentUser?.permissions;
   const canCreate = can(perms, "vendor_bill", "create");   // POST /vendor-bills
+  useEffect(() => {
+    if (!poAwal || !canCreate) return;
+    setShowCreate(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("po");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [poAwal, canCreate]);
   const canCreateBiaya = can(perms, "expense_bill", "create");   // G4-C T10 — POST /expense-bills
   // G4-C T10 — izin per JENIS tagihan (server `_izin_jenis`): tagihan biaya = `expense_bill.*`, lainnya `vendor_bill.*`.
   const boleh = (b, aksi) => can(perms, biayaBill(b) ? "expense_bill" : "vendor_bill", aksi);
@@ -195,7 +205,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       const mp = (selectedEntity && selectedEntity !== "all") ? { entity_id: selectedEntity } : {};
       if (ledger) mp.ledger = ledger;
       const [poRes, sRes, cRes] = await Promise.all([
-        axios.get(`${API}/purchase-orders`, { params: { ...mp, ledger: undefined } }).catch(() => ({ data: [] })),
+        axios.get(`${API}/purchase-orders`, { params: { ...mp, ledger: undefined, ringkas: 1 } }).catch(() => ({ data: [] })),
         axios.get(`${API}/vendor-bills/payables/summary`, { params: mp }).catch(() => ({ data: null })),
         axios.get(`${API}/vendor-bills/status-counts`, { params: mp }).catch(() => ({ data: {} })),
       ]);
@@ -226,6 +236,10 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
 
   // Baris ringkasan hutang tidak membawa isi tagihan (item, linimasa) — rinciannya diambil dulu.
   async function openBill(b) {
+    if (b.jenis === "biaya_masuk") {   // PP-22 — biaya masuk ikut daftar hutang; rincian dan bayarnya di Biaya Masuk
+      onOpenDocument?.({ view: "landed-cost", nav_id: "accounts-payable", focus_type: "landed_cost", focus_id: b.id, number: b.bill_number });
+      return;
+    }
     if (!b.aging_bucket) { setDetail(b); return; }
     try {
       const r = await axios.get(`${API}/vendor-bills/${b.id}`);
@@ -274,18 +288,15 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
     if (action === "approve" && !(await confirmBillApprove(bill, entities))) return;
     setQuickBusy(`${bill.id}:${action}`);
     try {
-      const urls = {
-        submit: `${API}/vendor-bills/${bill.id}/submit`,
-        approve: `${API}/vendor-bills/${bill.id}/approve`,
-      };
       const payload = body || {};
       const r = await quickIntents[action].send({ id: bill.id, aksi: action, ...payload },
-        (k) => moneyPost(urls[action], payload, k));
+        (k) => aksiTagihan(action, bill.id, payload, k));
       const labels = { submit: "dikirim", approve: "disetujui & terposting" };
       setNotice(`${r.data.bill_number}: ${labels[action] || action}.`);
       reload();
     } catch (e) {
       setError(e.response?.data?.detail || `Gagal ${action}.`);
+      if (action === "approve") reload();   // PP-12 — isinya bisa berubah sejak diajukan
     } finally { setQuickBusy(""); }
   }
 
@@ -304,12 +315,12 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
     (!selectedEntity || selectedEntity === "all") && { key: "entity", header: "PT", priority: 3, render: (b) => <EntityBadge entityId={b.entity_id} /> },
     { key: "po_number", header: "No. PO", priority: 2, lebar: 130, render: (b) => (labelBerulang(b)
       ? <span data-testid={`vb-berulang-${b.id}`}>{labelBerulang(b)}{b.nominal_mode === "perkiraan" ? " · sesuaikan nominal" : ""}</span>
-      : biayaBill(b) ? "Tagihan biaya" : b.po_number) },
+      : biayaBill(b) ? "Tagihan biaya" : b.jenis === "biaya_masuk" ? "Biaya masuk" : b.po_number) },
     { key: "due_date", header: "Jatuh tempo", render: (b) => (b.due_date || b.aging_bucket ? (
       <span className={lewat(b) ? "font-semibold text-kn-danger-text" : ""} data-testid={`vb-due-${b.id}`}>
         {formatDate(b.due_date) || ""}{b.days_past_due > 0 ? `${b.due_date ? ", " : ""}lewat ${b.days_past_due} hari` : ""}</span>) : null) },
     { key: "match_status", header: "Pencocokan", priority: 1, render: (b) => (COCOK[b.match_status]
-      ? <StatusBadge status={b.match_status} {...COCOK[b.match_status]} /> : null) },
+      ? <StatusBadge status={b.match_status} label={labelDitahan(b)} {...COCOK[b.match_status]} /> : null) },
     { key: "status", header: "Status", mobile: "badge",
       render: (b) => <StatusBadge status={b.status} domain="vendor_bill" label={STATUS_LABEL[b.status] || undefined} /> },
     { key: "grand_total", header: "Total (Rp)", align: "right", priority: 1, render: (b) => <Angka v={b.grand_total} /> },
@@ -333,11 +344,19 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       return <Button kecil testId={`vb-open-rpr-${b.id}`} title={`Faktur mitranya dicocokkan di ${b.repair_number || "Perbaikan"}`}
         onClick={() => onOpenDocument(b.repair_order_link)}>Buka perbaikan</Button>;
     }
+    if (b.jenis === "biaya_masuk") return <Button kecil testId={`vb-open-lcv-${b.id}`} onClick={() => openBill(b)}>Buka</Button>;
+    const cb = b.contra_bon || (summary?.bills || []).find((x) => x.bill_id === b.id)?.contra_bon;
+    if (cb) {   // PG-535 — dibayar lewat kontrabonnya
+      return cb.id && onOpenDocument
+        ? <Button kecil testId={`vb-open-cb-${b.id}`} onClick={() => onOpenDocument({ view: "contra-bons", nav_id: "accounts-payable", focus_type: "contra_bon", focus_id: cb.id, number: cb.number })}>Buka kontrabon</Button>
+        : <span className="text-fs-13 text-kn-text-2">Lewat kontrabon</span>;
+    }
     if (b.status === "posted" && canPay(b) && sisa(b) > 0.01) {
       return <Button kecil testId={`vb-quick-pay-${b.id}`} onClick={() => setPayBill(b)}>Bayar</Button>;
     }
     return null;
   };
+  const biayaMasuk = sumMoney((summary?.bills || []).filter((b) => b.jenis === "biaya_masuk").map((b) => b.outstanding));
   const rec = summary?.reconciliation;
   const recBiaya = summary?.reconciliation_by_ledger?.biaya;
   const bersihkan = () => { setSearch(""); setTab("all"); setAging(""); setLedger(""); };
@@ -361,7 +380,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
           lengkap di saringan "Umur", pencocokan ke buku besar di jendela sendiri supaya daftar naik ke atas. */}
       {summary && (
         <MetricRow testId="vb-summary" items={[
-          kartu("open", "Total hutang", summary.total_outstanding, "vb-summary-total", { hint: "belum dibayar" }),
+          kartu("open", "Total hutang", summary.total_outstanding, "vb-summary-total", { hint: biayaMasuk > 0 ? `termasuk biaya masuk ${formatCurrency(biayaMasuk)}` : "belum dibayar" }),
           kartu("not_due", apLabel(summary, "not_due"), summary.aging?.not_due, "vb-summary-not-due"),
           kartu("lewat", "Sudah lewat jatuh tempo", sumMoney(LEWAT.map((k) => summary.aging?.[k])), "vb-summary-overdue", { tone: "var(--kn-danger-text)" }),
           kartu(">90", `Lewat ${apLabel(summary, ">90")}`, summary.aging?.[">90"], "vb-summary-over-90", { tone: "var(--kn-danger-text)" }),
@@ -420,6 +439,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       <VendorBillCreateModal
         open={showCreate}
         pos={pos}
+        poAwal={poAwal}
         selectedEntity={selectedEntity}
         onClose={() => setShowCreate(false)}
         onCreated={onCreated}
@@ -437,6 +457,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
             decideHint={milikSendiri(detail) ? "Tagihan Anda — disetujui orang lain (kontrol dua orang)." : (decide[detail.id]?.message || "")}
             currentUser={currentUser}
             onClose={() => setDetail(null)}
+            onBasi={(id) => { refreshDetail(id); reload(); }}
             onAction={onAction}
             onError={(m) => setError(m)}
             onOpenDocument={onOpenDocument}

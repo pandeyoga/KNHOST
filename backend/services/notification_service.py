@@ -6,10 +6,10 @@ kedaluwarsa). Dedupe berbasis `ref` agar tidak menumpuk duplikat.
 """
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from datetime import datetime, timezone, timedelta
 from db import db
-from core_utils import new_id, now_iso, safe_doc, rupiah
+from core_utils import new_id, now_iso, safe_doc, rupiah, total_dokumen
 from services.book_date import tanggal_buku
 logger = logging.getLogger(__name__)
 
@@ -198,7 +198,7 @@ async def notify_po_awaiting_approval(po: Dict[str, Any]) -> Optional[Dict[str, 
     role = po.get("required_approval_role") or "manager"
     dev = po.get("price_deviation") or {}
     # G2-D — angka yang sama dengan layar Persetujuan Pembelian: yang dibayar, termasuk PPN bila ada.
-    nilai = rupiah(float(po.get("grand_total") or po.get("total_amount") or 0)) + (" termasuk PPN" if float(po.get("ppn_amount") or 0) > 0 else "")
+    nilai = rupiah(total_dokumen(po)) + (" termasuk PPN" if float(po.get("ppn_amount") or 0) > 0 else "")
     extra = ""
     if dev.get("flagged"):
         extra = f" Harga di atas price-list (+{dev.get('max_deviation_pct')}%)."
@@ -283,6 +283,7 @@ async def generate_system_notifications() -> int:
     jam_ingat = int(await nilai("notif.reservation_expiry_warn_hours"))
     sekarang = datetime.now(timezone.utc)
     soon = (sekarang + timedelta(hours=jam_ingat)).isoformat()
+    from services import masa_tahan
     from services.inventory_service import EXPIRABLE_SO_STATUSES
     orders = await db.sales_orders.find(
         # LB-T5 — hanya status yang memang dikedaluwarsakan penyapu cadangan (`inventory_service.EXPIRABLE_SO_STATUSES`).
@@ -305,14 +306,19 @@ async def generate_system_notifications() -> int:
     for order in orders:
         # Trial 22 Okt (E10) — pengingat H-1 juga ke sales pemilik (dulu `assigned_sales_id` yang tak pernah diisi) dan,
         # bila masih ada keputusan Manajer yang ditunggu, ke pemegang `order.approve`: merekalah yang menahan pesanan.
-        waiting_mgr = any(p.get("status") == "pending" for p in order.get("pending_approvals") or [])
+        waiting_mgr = masa_tahan.menunggu(order)
+        # PP-28 (C32) — yang menunggu manajer tidak gugur: barangnya lepas dan pesanannya menjadi Pending. Yang batasnya belum ikut
+        # tertulis (pesanan lama) dilewati, penyapu menggesernya.
+        if waiting_mgr and (await masa_tahan.batas_menunggu(order)).isoformat() > soon:
+            continue
         nasib = ("menunggu keputusan Manajer" if waiting_mgr else "belum diperiksa & dilepas Admin Sales")
         kw = dict(notif_type="reservation_expiring", ref=f"resv:{order['id']}",
                   title=f"Keep segera habis: {order.get('number', '')}",
                   body=(f"{order.get('number', '')} ({order.get('customer_name', '')}) {nasib}. Barangnya ditahan sampai "
-                        f"{_wib(order.get('reservation_expires_at')) or f'≤ {jam_ingat} jam'} — lewat dari itu pesanan "
-                        f"gugur dan barangnya dilepas. Bisa diperpanjang di Keep & Pending."),
-                  severity="warning", link="orders", entity_id=order.get("entity_id"))
+                        f"{_wib(order.get('reservation_expires_at')) or f'≤ {jam_ingat} jam'}. " + (
+                            "Lewat dari itu barangnya dilepas, tetapi pesanannya tetap ada sebagai Pending dan bisa dipesan ulang." if waiting_mgr else
+                            "Lewat dari itu pesanan gugur dan barangnya dilepas. Bisa diperpanjang di Keep & Pending.")),
+                  severity="warning", link="orders", entity_id=order.get("entity_id"), dedupe_scope="day")   # sekali per hari, dibaca atau belum
         sales_user = order.get("sales_id") or order.get("assigned_sales_id") or ""
         notes = await create_addressed(permission=("order", "confirm"), also_users=(sales_user,), **kw)
         if waiting_mgr:
@@ -383,6 +389,20 @@ async def generate_system_notifications() -> int:
     return created
 
 
+async def kabari_lepas_menunggu(order: Dict[str, Any], perbuatan: str) -> int:
+    """PP-28 (C32) — batas menunggu manajer lewat dan rollnya sudah lepas: sales pesanan, pemegang `order.confirm`, dan penyetujunya tahu
+    pesanannya masih ada. Sekali per pelepasan (`perbuatan`), juga bila diteruskan sesudah server mati."""
+    nomor = order.get("number") or ""
+    kw = dict(notif_type="reservation_expiring", ref=f"lepas_tunggu:{perbuatan}", severity="warning", dedupe_scope="ever",
+              title=f"Barang {nomor} dilepas, menunggu keputusan manajer",
+              body=(f"{nomor} ({order.get('customer_name', '')}) belum diputus manajer sampai batas tahannya, jadi barangnya bisa dijual ke pesanan "
+                    "lain. Pesanannya tetap ada sebagai Pending: keputusannya masih bisa diberikan, dan barangnya ditahan lagi dengan Pesan ulang "
+                    "barangnya di rincian pesanan."),
+              link="orders", entity_id=order.get("entity_id"), doc_type="sales_order", doc_id=order.get("id") or "")
+    notes = await create_addressed(permission=("order", "confirm"), also_users=(order.get("sales_id") or "",), **kw)
+    return len(notes + await create_addressed(permission=("order", "approve"), **kw))
+
+
 #: LB-T5 — jenis notifikasi batas bayar (rancangan Lapor Bayar §5.3).
 PAY_DUE_SOON_TYPE = "pay_due_soon"
 PAY_OVERDUE_PENDING_TYPE = "lapor_bayar_lewat_batas"
@@ -443,7 +463,8 @@ async def notify_pay_overdue_pending(order: Dict[str, Any], *, sebab: str, batas
     bank), atau `"tunggu_setor"` (G1-A — uang tercatat cukup, sebagian tunai titipan sales yang belum disetor). Ke
     pemegang `payment_report.decide` di PT pesanan (per orang), satu per pesanan per hari (`dedupe_scope="day"`;
     penyapu berjalan tiap 30 menit). `tunggu_setor` (perbaikan putaran 1 G1-A) — ke orang yang bisa bertindak: penerima
-    setoran (`cash_holding.approve`, `routers/cash_holdings.py` terima setoran) dan sales pemegang tunainya."""
+    setoran (`cash_holding.approve`, `routers/cash_holdings.py` terima setoran) dan sales pemegang tunainya. `tunggu_cair` (PP-28) = giro
+    yang belum cair."""
     nomor = order.get("number") or order.get("id") or ""
     pelanggan = order.get("customer_name") or "-"
     jam = _jam_wib(batas_iso)
@@ -457,6 +478,10 @@ async def notify_pay_overdue_pending(order: Dict[str, Any], *, sebab: str, batas
         title = f"Lewat batas bayar, tunai belum disetor — {nomor}"
         body = (f"{pelanggan} — {lewat}. Pelanggan sudah membayar tunai, tetapi uangnya masih di tangan sales (belum "
                 "disetor); pesanan tidak dikedaluwarsakan. Terima setorannya di Kas & Bank › Titipan Sales.")
+    elif sebab == "tunggu_cair":   # PP-28 (C19) — gironya sudah diterima, belum cair
+        title = f"Lewat batas bayar, menunggu giro cair: {nomor}"
+        body = (f"{pelanggan}. {lewat}. Gironya sudah diterima tetapi belum cair, jadi pesanannya tidak digugurkan dan belum dilepas ke "
+                "gudang. Cocokkan mutasinya di Rekonsiliasi Bank bila sudah cair, atau beri izin kirim tanpa lunas dengan alasan.")
     else:
         daftar = ", ".join(n for n in (report_numbers or []) if n) or "laporan bayar"
         title = f"Lapor bayar menunggu melewati batas — {nomor}"
@@ -619,6 +644,45 @@ async def notify_opname_diputus(doc: Dict[str, Any], *, hasil: str, oleh: Dict[s
         title=f"Opname kas {kata} — {nomor}", body=body[:400],
         severity="info" if hasil == "disetujui" else "warning", link=OPNAME_LINK,
         entity_id=doc.get("entity_id") or None)
+
+
+async def notify_pindah_sebagian(n: Dict[str, Any], hidup: List[str]) -> List[Dict[str, Any]]:
+    """PINDAH-1 — SATU penyusun `pindah_sebagian`: permintaan pindah gudang beberapa PT yang sebagian pindahannya sudah berjalan dan sisanya tidak
+    jadi → pembuatnya, sekali."""
+    uid = (n.get("actor") or {}).get("id") or ""
+    if not uid:
+        return []
+    sebab = str((n.get("langkah") or {}).get("urung") or "").rstrip(". ")
+    return await create_addressed(
+        also_users=(uid,), notif_type="pindah_sebagian", ref=str(n["id"]), dedupe_scope="ever",
+        title=f"Pindah gudang jadi sebagian: {', '.join(hidup)}", body=f"Sisanya tidak jadi dibuat: {sebab}. Ajukan lagi sisanya di Pindah Gudang."[:400],
+        severity="warning", link="/?view=operations", doc_type="warehouse_transfer", doc_id=n["doc_id"], entity_id=n.get("entity_id") or None)
+
+
+#: PP-05 — opname gudang yang stoknya disesuaikan di belakang layar. Dokumen: `cycle_count`, `ref = <id sesi>:<hasil>`.
+OPNAME_GUDANG_TYPE = "opname_gudang_hasil"
+
+
+async def notify_opname_gudang(sesi: Dict[str, Any], penerima: Iterable[str], *, hitung_lagi: List[str] = (), pesan: str = "",
+                               gagal: bool = False) -> List[Dict[str, Any]]:
+    """PP-05 — SATU penyusun `opname_gudang_hasil`: hasil penerapan opname yang tadinya dijawab "masih disesuaikan" → orang yang menekan
+    tombolnya. Selesai, ada roll yang harus dihitung lagi, atau gagal beserta sebabnya. Tiap penerapan satu kabar."""
+    nama = sesi.get("name") or "opname"
+    if str(sesi.get("status") or "").startswith("approved"):
+        hasil, judul, tone = "selesai", f"Opname selesai disesuaikan: {nama}", "info"
+        isi = f"Stoknya sudah disesuaikan. {pesan}".strip()
+    elif hitung_lagi and not gagal:
+        hasil, judul, tone = "hitung_lagi", f"{len(hitung_lagi)} roll harus dihitung lagi: {nama}", "warning"
+        sebut = ", ".join(hitung_lagi[:10]) + (f", dan {len(hitung_lagi) - 10} lagi" if len(hitung_lagi) > 10 else "")
+        isi = f"Berubah sesudah dihitung: {sebut}. Roll lainnya sudah disesuaikan. Opnamenya terbuka lagi: pindai roll itu, lalu kirim dan setujui."
+    else:
+        hasil, judul, tone = "gagal", f"Opname belum selesai disesuaikan: {nama}", "warning"
+        sebab = (sesi.get("terhenti") or {}).get("sebab") or "ada gangguan di sistem."
+        isi = f"Penyesuaian stoknya belum tuntas. Sebabnya: {sebab} Buka opnamenya dan tekan tombol yang sama lagi untuk menuntaskannya."
+    return await create_addressed(
+        also_users=tuple(sorted(p for p in penerima if p)), notif_type=OPNAME_GUDANG_TYPE, ref=f"{sesi.get('id', '')}:{hasil}", dedupe=False,
+        title=judul[:160], body=isi[:600], severity=tone, link="operations", doc_type="cycle_count", doc_id=str(sesi.get("id") or ""),
+        warehouse_id=str(sesi.get("warehouse_id") or ""), entity_id=None if sesi.get("gudang_bersama") else sesi.get("entity_id") or None)
 
 
 #: Kas & Bank 4 (C7) — tenggat LPJ uang muka karyawan (`cash_advances`). Dokumen: `cash_advance`, `ref = <id PD>:<h-1|lewat>`

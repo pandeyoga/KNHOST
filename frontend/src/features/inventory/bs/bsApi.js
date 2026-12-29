@@ -70,9 +70,10 @@ export const HAPUS_STATUS_OPSI = [
 ];
 export const HAPUS_STATUS_LABEL = Object.fromEntries(HAPUS_STATUS_OPSI.map((o) => [o.key, o.label]));
 
-/** Harga jual BS efektif per produk untuk pelanggan ini (`order.create`): `{harga: {product_id: {harga, satuan, kosong}}}`. */
-export async function hargaBs(customerId, productIds, entityId = "") {
-  const params = { customer_id: customerId, product_ids: productIds.join(",") };
+/** Harga jual BS untuk pelanggan ini dan jumlah yang dipilih (`baris` = [{ product_id, jumlah, unit }]), dihitung sama dengan pesanannya
+ *  (`order.create`): `{harga: {product_id: {harga, satuan, kosong}}}`. */
+export async function hargaBs(customerId, baris, entityId = "") {
+  const params = { customer_id: customerId, product_ids: baris.map((b) => b.product_id).join(","), jumlah: baris.map((b) => b.jumlah || 0).join(","), satuan: baris.map((b) => b.unit || "").join(",") };
   if (entityId && entityId !== "all") params.entity_id = entityId;
   return (await axios.get(`${API}/bs/harga`, { params })).data;
 }

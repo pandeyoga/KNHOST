@@ -6,7 +6,7 @@ dipindah ke `routers/sales_orders_extra.py` agar file di bawah batas guardrail.
 """
 from datetime import datetime
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
@@ -110,20 +110,23 @@ NON_PPN_MIN_REASON_LETTERS = 10
 
 
 async def _periksa_tax_override(actor: Dict[str, Any], payload: SalesOrderCreate) -> "tuple[str, str]":
-    """PK-45 (TX-04, K-33) — pilihan pajak pesanan penjualan: "" (ikut PT) atau "non_ppn" (butuh izin + alasan).
+    """PK-45 (TX-04, K-33) — pilihan pajak pesanan penjualan: "" (ikut kartu toko, lalu PT), "non_ppn" (butuh izin + alasan), atau "ppn" (toko
+    bertanda tanpa PPN, tetapi pesanan ini memakai PPN; butuh izin yang sama).
 
     Satu pintu untuk semua pemakaian `tax_override` pesanan penjualan (perhitungan harga & dokumen pesanan).
     Mengembalikan `(mode, alasan)`; alasan hanya terisi bila mode "non_ppn"."""
     from input_rules import count_letters
     mode = (payload.tax_override or "").strip().lower()
-    if mode not in ("", "non_ppn"):
+    if mode not in ("", "non_ppn", "ppn"):
         raise HTTPException(status_code=400, detail="Pilihan pajak pesanan tidak dikenal.")
-    if mode != "non_ppn":
+    if not mode:
         return "", ""
     if not await has_permission(actor, "order", "tax_override"):
         raise HTTPException(status_code=403, detail=(
             "Anda belum punya akses untuk membuat pesanan tanpa PPN. "
             "Minta Admin menambahkan akses 'Pesanan Penjualan'."))
+    if mode == "ppn":
+        return mode, ""
     reason = (payload.tax_override_reason or "").strip()
     if count_letters(reason) < NON_PPN_MIN_REASON_LETTERS:
         raise HTTPException(status_code=400, detail=(
@@ -149,6 +152,20 @@ async def _price_refs(entity_id: str, product: Dict[str, Any], ref: Dict[str, An
     except Exception as exc:  # noqa: BLE001 — batas bawah pembanding saja; pesanan tidak boleh gagal karenanya
         logging.getLogger(__name__).warning("[create_order] batas bawah %s tidak terbaca: %s", product.get("id"), exc)
     return out
+
+
+def _sudah_berubah(baris: List[Dict[str, Any]], syarat: Optional[Dict[str, Any]]) -> HTTPException:
+    """Harga, termin, atau PPN sudah lain dari yang dilihat pemesannya: semuanya ditanyakan dalam satu jawaban."""
+    pesan = []
+    if baris:
+        satu = baris[0]
+        nama = satu["nama"] + (f" dan {len(baris) - 1} barang lain" if len(baris) > 1 else "")
+        pesan.append(f"Harga {nama} sudah berubah sejak keranjang ini dibuka: dulu {rupiah(satu['lama'])}, sekarang {rupiah(satu['baru'])} per {satu['unit']}.")
+    if syarat:
+        pesan.append(syarat["kalimat"])
+    return HTTPException(status_code=409, detail={
+        "code": "HARGA_BERUBAH" if baris else "SYARAT_BERUBAH", "items": baris, **({"syarat": syarat} if syarat else {}),
+        "message": f"{' '.join(pesan)} Pesanan belum dibuat; setujui yang baru dulu."})
 
 
 @router.post("/sales-orders")
@@ -236,6 +253,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                          for pid, q in _smpc.catalogue_items(catalogue_doc).items()]
     elif any((it.sample_kind or "").strip().lower() == "catalogue" for it in payload.items):
         raise HTTPException(status_code=400, detail="Sample catalogue dibuat lewat komposisi catalogue (template + warna soft).")
+    # VP-3 — versi warna diputus sebelum barangnya dibaca dan harganya dihitung: pilihannya bisa menyusun ulang barisnya. Warna yang
+    # pemasoknya hanya satu tidak tersentuh.
+    from services import versi_warna
+    versi = await versi_warna.gerbang(payload, customer=customer, actor=actor, tetap=lanjutan_berjalan(), asal=_warisan.get("versi"),
+                                      entity_id=payload.entity_id or customer.get("entity_id") or active_entity_or(DEFAULT_ENTITY_ID))
     # S-5 (Gelombang 2) — lookup produk TERARAH by id (bukan cap 100 pertama katalog).
     prod_ids = list({it.product_id for it in payload.items})
     products = {p["id"]: p for p in await db.products.find(
@@ -248,7 +270,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     _od_own = (getattr(payload, "source_special_order_id", "") or "").strip()
     await rnd_gate.assert_orderable([{**p, "lifecycle": "produksi"} if _od_own and p.get("special_order_id") == _od_own else p
                                      for p in products.values()],   # hanya tahap R&D yang dikecualikan; nonaktif tetap ditolak
-                                    entity_id=payload.entity_id or "", where="Pesanan Penjualan")
+                                    entity_id=payload.entity_id or customer.get("entity_id") or active_entity_or(DEFAULT_ENTITY_ID), where="Pesanan Penjualan")
     fixed_factors = await load_fixed_factors()   # Sub-fase 1.13 — peta faktor UOM (FIXED)
     # REVISI SAMPEL — jenis pesanan diputus di POS sebelum checkout. Sample & roll biasa
     # TIDAK boleh bercampur dalam satu dokumen: nomor, penyetuju, dan meja kerjanya berbeda.
@@ -272,6 +294,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # `DEFAULT_ENTITY_ID` hanya cadangan terakhir (skrip/seed di luar request).
     entity_id = (payload.entity_id or customer.get("entity_id")
                  or active_entity_or(DEFAULT_ENTITY_ID))
+    # PP-10 — pajak pesanan: pilihan di pesanannya, lalu kartu tokonya, lalu PT; tersimpan di pesanan dan tidak berubah lagi bersama kartunya.
+    from services import cara_bayar_toko as _cbt
+    pajak = {**{k: _pajak.get(k) or "" for k in ("tax_override", "tax_override_reason", "tax_override_by", "tax_source")}} if _pajak else \
+        await _cbt.pajak_pesanan(customer, entity_id, tax_mode, tax_reason, actor.get("name") or "")
+    tax_mode = pajak["tax_override"]
     from services import bs_penjualan as _bsp   # BSK — Pesanan BS / pesanan reguler diperiksa sebelum nomor & reservasi
     _pesanan_bs = await _bsp.periksa_pesanan(payload, customer, entity_id, products)   # BSK
     # PM-T2 — cara bayar & rekening tujuan (daftar induk PM-T1): diperiksa SEBELUM harga dihitung, nomor diambil, dan roll
@@ -290,13 +317,14 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         entity_id, payload.payment_method_code, payload.receiving_account_id,
         wajib=dari_checkout and bool(await _nilai_pengaturan("payment.wajib_cara_bayar_di_pesanan",
                                                              {"entity_id": entity_id})))
-    # F1a/F1b — harga jual: harga langganan PELANGGAN → harga per-entitas (PT) →
-    # harga global `products.price`. Harga khusus per-order (price_approvals) tetap
-    # menang di bawah, karena itu keputusan sadar yang disetujui manajemen.
-    entity_price_map = await customer_price_service.resolve_many(
-        entity_id, customer["id"], [it.product_id for it in payload.items], products)
+    # F1a/F1b — harga jual: harga khusus yang masih berlaku → harga PELANGGAN → harga per-entitas (PT) → harga global `products.price`.
+    # PP-08 — urutan penuh diputus server untuk semua pintu; dulu harga khusus hanya dipakai bila kliennya mengirim id-nya.
+    jumlah_pesan = customer_price_service.jumlah_dasar([(it.product_id, it.quantity, it.unit) for it in payload.items], products, fixed_factors,
+                                                       versi.kelompok.values())
+    entity_price_map = await customer_price_service.untuk_pesanan(entity_id, customer["id"], jumlah_pesan, products)
     raw_items = []
     special_count = 0
+    berubah: List[Dict[str, Any]] = []   # PG-770 — harga yang tidak lagi sama dengan yang dilihat pemesannya
     stock_only_pids: set = set()
     acuan: List[tuple] = []   # G5-D — (barang, harga, faktor, isian khusus) tiap baris; harga pembandingnya dibaca bersamaan
     for item_in in payload.items:
@@ -316,9 +344,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         # (mis. price/meter × (meter per 1 yard) = price/yard) → subtotal konsisten ke base.
         # Faktor dihitung presisi tinggi (precision=6) agar harga tidak kehilangan akurasi;
         # base_quantity (inventori) tetap dibulatkan ke precision 2.
-        sell_factor = to_base(product, 1.0, item_in.unit, fixed_factors, precision=6)
-        base_sell_price = float((entity_price_map.get(product["id"]) or {}).get("price", product["price"]))
-        unit_price = round(base_sell_price * sell_factor, 2)
+        sell_factor = customer_price_service.faktor_jual(product, item_in.unit, fixed_factors)
+        harga_toko = entity_price_map.get(product["id"]) or {}
+        base_sell_price = customer_price_service.harga_biasa(harga_toko)   # tanpa harga khusus
+        unit_price = round(float(harga_toko.get("price") or 0) * sell_factor, 2)
         special_meta: Dict[str, Any] = {}
         appr_id = (getattr(item_in, "price_approval_id", "") or "").strip()
         # Fase 3 OD — SO dari pesanan khusus memakai HARGA FINAL TERKUNCI (bukan pricelist); margin & cost tercatat.
@@ -352,7 +381,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 raise HTTPException(status_code=400, detail={
                     "code": "SAMPLE_NOT_ALLOWED", "product_id": product.get("id"),
                     "message": f"'{product.get('name') or product.get('sku')}' adalah benang \u2014 tidak bisa dipesan sebagai sample."})
-            sp = await _smp.resolve_sample_price(product, getattr(item_in, "sample_price", None))
+            sp = await _smp.resolve_sample_price(product, getattr(item_in, "sample_price", None), entity_id, customer["id"], item_in.quantity)
             if is_sample_order and sample_billing == "free":
                 sp = {"price_per_unit": 0.0, "source": "sampel_gratis", "unit": product.get("base_unit") or "yard"}
             unit_price = round(float(sp["price_per_unit"]) * sell_factor, 2)
@@ -361,23 +390,22 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             special_meta = {"is_sample": True, "sample_price_source": sp["source"], "sample_price_per_unit": sp["price_per_unit"],
                             "sample_kind": _kind, "cut_warehouse_id": (getattr(item_in, "cut_warehouse_id", "") or "").strip(),
                             "sample_limit": _smp.sample_limit_for(product, _kind)}
-        if appr_id:
-            # Sub-fase 1.7 — harga khusus: harus approved, berlaku, & qty >= min.
-            appr = await get_effective_special_price(
-                entity_id, customer["id"], product["id"], item_in.quantity, approval_id=appr_id,
-            )
-            if not appr:
+        if appr_id and appr_id != harga_toko.get("price_approval_id") and not special_meta and item_in.harga_dilihat is None:
+            # Klien yang tidak mengirim harga yang dilihatnya: id harga khusus yang tidak berlaku lagi ditolak seperti dulu.
+            if not await get_effective_special_price(entity_id, customer["id"], product["id"], jumlah_pesan.get(product["id"], 0.0), approval_id=appr_id):
                 raise HTTPException(
                     status_code=400,
                     detail=f"Harga khusus untuk {product['name']} tidak berlaku (belum disetujui / kadaluarsa / qty di bawah minimum)",
                 )
-            unit_price = float(appr["requested_price"])
+        if harga_toko.get("price_approval_id") and not special_meta:
             special_count += 1
-            special_meta = {
-                "price_approval_id": appr["id"],
-                "special_price": True,
-                "normal_price": round(base_sell_price * sell_factor, 2),
-            }
+            special_meta = {"price_approval_id": harga_toko["price_approval_id"], "special_price": True,
+                            "normal_price": round(base_sell_price * sell_factor, 2)}
+        if item_in.harga_dilihat is not None and not special_meta.get("special_order_number") and not (
+                is_sample_order and sample_billing == "free") and rupiah(unit_price) != rupiah(item_in.harga_dilihat):   # hanya beda yang terlihat di layar
+            berubah.append({"product_id": product["id"], "nama": product["name"], "sku": product["sku"], "unit": item_in.unit,
+                            "lama": round(float(item_in.harga_dilihat), 2), "baru": unit_price,
+                            "khusus_berakhir": bool(appr_id) and not harga_toko.get("price_approval_id")})
         raw_items.append({
             "product_id": product["id"], "sku": product["sku"], "product_name": product["name"],
             "quantity": item_in.quantity, "unit": item_in.unit, "price": unit_price,
@@ -396,6 +424,16 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             **({"required_grade": item_in.required_grade.strip()} if item_in.required_grade.strip() else {}),
         })
         acuan.append((product, entity_price_map.get(product["id"]) or {}, sell_factor, special_meta))
+    # Term pembayaran: pilihan user → cara bayar tokonya → bawaan PT (PP-10, `cara_bayar_toko.bawaan`)
+    term_code, termin_asal = (payload.payment_term_code or "").strip(), {"sumber": "dipilih", "catatan": ""}
+    if not term_code:
+        termin_asal = await _cbt.bawaan(customer, entity_id, khusus=bool(_od_own))
+        term_code = termin_asal["code"]
+    # Kiriman antrean luring dan checkout yang lama terbuka: termin atau PPN tokonya bisa sudah lain dari yang dilihat pemesannya.
+    syarat_baru = None if payload.syarat_dilihat is None or (is_sample_order and sample_billing == "free") else await _cbt.beda_dilihat(
+        payload.syarat_dilihat.model_dump(), entity_id, term_code, tax_mode == "non_ppn")
+    if berubah or syarat_baru:   # sebelum nomor dan roll diambil: pesanan yang sama dikirim lagi sesudah yang baru disetujui pemesannya
+        raise _sudah_berubah(berubah, syarat_baru)
     # KM-T1 (KM-01, K-23) — potret HARGA PEMBANDING di SEMUA baris (dulu `normal_price` hanya di baris harga khusus dan
     # berisi harga langganan): harga daftar PT (bila PT belum punya harga: harga umum), harga umum, dan batas bawah
     # `price_guard_service.floor_for` — per satuan jual, saat pesanan dibuat. Isian khusus baris menang.
@@ -464,12 +502,6 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if not bool(await _cfg_value("sales.allow_partial_shipment", {"entity_id": entity_id})):
         _shipment_policy = "require_full_shipment"
     total_amount = pricing["total_amount"]            # GROSS = Σ subtotal (invarian)
-    # Term pembayaran: pilihan user → fallback default settings
-    term_code = (payload.payment_term_code or "").strip()
-    if not term_code:
-        # KF-T3 (KP-11) — termin bawaan PT pesanan (dulu dokumen grup dibaca langsung; nilai khusus PT diabaikan).
-        from services.config_service import default_payment_term_code
-        term_code = await default_payment_term_code(entity_id)
     # FASE E-4 (E4.3) — syarat bayar BERLAPIS: override badan usaha menang atas global.
     # Tanpa ini pesanan CV Kanda Suka bisa memakai net_days milik baris global.
     from services import entity_master_service as _ems
@@ -598,9 +630,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     async def _cadangkan_otomatis(it: Dict[str, Any]):
         pid = it["product_id"]
         return await ap.cadangkan(
-            lot_ctx, pid, it["base_quantity"], campur=lot_pilihan.campur, tunggu=lot_pilihan.tunggu(pid),
-            sebagian=(payload.allow_backorder or lot_pilihan.sisa_menunggu(pid)) and pid not in stock_only_pids,
+            lot_ctx, pid, it["base_quantity"], campur=lot_pilihan.campur, tunggu=ap.PENUH if versi.tunggu(pid) else lot_pilihan.tunggu(pid),
+            sebagian=(payload.allow_backorder or lot_pilihan.sisa_menunggu(pid) or versi.sisa_menunggu(pid)) and pid not in stock_only_pids,
             makloon_override=payload.confirm_makloon_override, makloon_prompt=True)
+    di_roll = ""   # VP-3 — yang ditolak roll pilihan orang: sebabnya sendiri yang tampil, bukan pertanyaan versi
     try:
         dicadangkan = iter(await serempak_per(otomatis, lambda it: it["product_id"], _cadangkan_otomatis))
         for item in items:
@@ -612,12 +645,14 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 continue
             # ── SALES REVAMP V2 — Mode "Beli per Roll" (pilihan roll eksplisit) ──
             if item["product_id"] in roll_mode_map:
+                di_roll = item["product_id"]
                 rr = await _reserve_roll_mode_item(
                     order_id, item["product_id"], roll_mode_map[item["product_id"]],
                     entity_id, actor["name"], warehouses_map, products,
                     policy=alloc_policy, makloon_override=payload.confirm_makloon_override,
                     ctx=lot_ctx, campur=lot_pilihan.campur,
                 )
+                di_roll = ""
                 allocs = rr["allocations"]
                 if rr.get("makloon_overlap_qty", 0) > 0.01:
                     item["makloon_overlap_qty"] = rr["makloon_overlap_qty"]
@@ -673,10 +708,13 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             if backorder_qty > 0.01:
                 has_backorder = True
                 tahan = ap.tahanan_lot(lot_info)
-                penanda = {"lot_wait": True} if lot_pilihan.tunggu(pid) else ({"lot_hold": tahan} if tahan else {})
+                penanda = ({"lot_wait": True, "versi_wait": True} if versi.tunggu(pid) else {"lot_wait": True} if lot_pilihan.tunggu(pid)
+                           else {"lot_hold": tahan} if tahan else {})
                 backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, {**penanda, **ikat}))
+        await versi.periksa_hasil(items)   # didahului orang di antara pemeriksaan dan pencadangan → tanya lagi
+        await versi_warna.tandai_baris(items, versi.setuju)
         lot_approvals = await lot_checkout.catat_persetujuan(lot_ctx, lot_pilihan, items, roll_mode_map, actor)
-    except HTTPException:
+    except HTTPException as sebab:
         await release_order_rolls(order_id)
         for _tid in created_transfer_ids:
             await _release_rolls_by_ref_id(_tid)
@@ -684,6 +722,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         if izin_dipakai:
             await _cg.release_use(izin_dipakai, order_id)   # CR-T3 — pesanan tidak lahir: izin dikembalikan
         await _niat.tutup(_n, batal=True)
+        await versi.tanya_lagi(items, sebab, di_roll)   # VP-3 — versi warna ini baru saja habis diambil pesanan lain
         raise
     except Exception as e:
         await release_order_rolls(order_id)
@@ -768,10 +807,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         # F6 — Faktur Pajak per-order + mode pajak efektif (ikut entitas atau override)
         "needs_tax_invoice": bool(getattr(payload, "needs_tax_invoice", False)),
         "tax_override": tax_mode,
-        "tax_override_reason": tax_reason,   # PK-45 (K-33) — terisi hanya bila tax_override == "non_ppn"
+        "tax_override_reason": pajak["tax_override_reason"],   # PK-45 (K-33) — terisi hanya bila tax_override == "non_ppn"
         # TX-T1 — pembuat pesanan tanpa PPN (melengkapi alasan PK-45) + potret aturan pajak saat pesanan dibuat (D3;
         # tidak pernah dihitung ulang — override/amandemen menghitung ulang DARI potret ini).
-        "tax_override_by": _pajak.get("tax_override_by") or ((actor.get("name") or "") if tax_mode else ""),
+        "tax_override_by": pajak["tax_override_by"], "tax_source": pajak.get("tax_source") or "",   # PP-10 — kartu_toko · pesanan · pt
         "tax_snapshot": pricing["tax_snapshot"],
         "tax_mode": "non_ppn" if not pricing["is_pkp"] else "ppn",
         # Term pembayaran
@@ -779,6 +818,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "payment_term_name": term.get("name", term_code),
         # G1-F (SSOT-10) — potret hari termin saat pesanan dibuat: jatuh tempo tidak bergeser bila master berubah
         "payment_term_days": _ems.hari_termin_dari(term),
+        "payment_term_source": termin_asal["sumber"], "payment_term_note": termin_asal["catatan"],   # PP-10 — dari mana terminnya
         "payment_status": "pending",
         # PM-T2 — cara bayar, rekening tujuan + potretnya (D3); kode bayar lahir saat pesanan bayar-dulu dikonfirmasi.
         **tujuan_bayar, "payment_code": "",
@@ -835,6 +875,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         },
         "has_mixed_lot": has_mixed_lot,
         "lot_approvals": lot_approvals,   # G1-D — toko setuju lot berbeda: siapa di toko, siapa yang mencatat, kapan
+        **versi.isi_pesanan(),   # VP-3 — toko setuju campur versi warna
         # §3-C — ada baris "Jual sebagai sample" (permintaan potong ke gudang saat confirmed)
         "has_sample": has_sample,
         "catalogue": catalogue_doc,   # L06 LN-060 — komponen dasar & soft disimpan TERPISAH
@@ -852,6 +893,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     }
     # F4 — derive stage + sub_status (SSOT 2-level) dari status awal + konteks backorder/approval.
     order.update(stage_fields(order))
+    from services import masa_tahan
+    order.update(await masa_tahan.ubahan({}, order))   # PP-28 (C32) — yang lahir menunggu keputusan manajer ditahan lebih lama
     # KN-E01 — nama sales diisi SERVER (PIC tim → user login), bukan dari payload.
     _pic = next((m for m in (order.get("sales_team") or []) if m.get("role") == "pic"), None)
     order["sales_name"] = ((_pic or {}).get("name") or actor.get("name") or "").strip()
@@ -897,7 +940,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "has_backorder": has_backorder,
         "backorder_lines": len(backorders),
         "special_price_lines": special_count,
-        **({"tax_override": tax_mode, "tax_override_reason": tax_reason,
+        **({"tax_override": tax_mode, "tax_override_reason": pajak["tax_override_reason"],
             "tax_override_by": order["tax_override_by"]} if tax_mode else {}),
     })
     return {**strip_cost_fields(safe_doc(order), actor.get("role")), "pasokan": pasokan}
@@ -928,6 +971,8 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
             "E9.2 janji pasokan antar-PT gagal dimuat utk order %s: %s", order_id, exc)
         doc["interco_supply"] = []
     from services.pasokan_bebas import pasokan_pesanan
+    from services.masa_tahan import tercatat
+    doc["tahan"] = tercatat(order)   # PP-28 — sudah berapa kali dan sejak kapan stoknya ditahan pesanan ini
     doc["pasokan"] = await pasokan_pesanan(order)   # G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
     return doc
 

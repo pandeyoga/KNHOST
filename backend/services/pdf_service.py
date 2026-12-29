@@ -793,7 +793,8 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
         if cfg_override:
             cfg = merge_cfg(cfg, _clean_cfg(cfg_override))
     branding = await branding_beberapa(beberapa) if beberapa else await get_branding(eid)
-    doc = await reg["resolver"](source, db)
+    from services import versi_warna
+    doc = await versi_warna.cetak(doc_type, source, await reg["resolver"](source, db))   # VP-3 — "(versi 1)" bila pesanannya tercampur
     if doc_type in DOKUMEN_PELANGGAN:   # KODE (R-10) — kode format baru tersamar di dokumen pelanggan (cetak/WA/e-sign)
         doc = samarkan_kode_pelanggan(doc)
     from services.cetak_pemasok import sembunyikan_pelanggan

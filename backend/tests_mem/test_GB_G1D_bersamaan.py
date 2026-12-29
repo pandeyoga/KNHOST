@@ -79,7 +79,7 @@ async def _tolak(klien, h, siap, jalur: str) -> tuple:
         r = await klien.post(f"/api/sales-orders/{siap['id']}/items/{siap['q']}/release-rolls", headers=h,
                              json={"roll_ids": [siap["roll_q"]], "reason": "roll cacat, perlu diperiksa"})
     else:
-        r = await klien.post(f"/api/sales-orders/{siap['id']}/release-reservation", headers=h)
+        r = await klien.post(f"/api/sales-orders/{siap['id']}/items/semua/release-rolls", headers=h, json={"roll_ids": [], "reason": "toko menunda"})
     return r.status_code, r.json()
 
 

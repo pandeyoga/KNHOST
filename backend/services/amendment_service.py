@@ -382,7 +382,7 @@ def _apply_changes(items: List[Dict[str, Any]], changes: List[Dict[str, Any]],
             if nb + 0.0001 < reserved:
                 raise AmendmentError(
                     f"Jumlah baru {qty_num_id(new)} di bawah qty yang sudah direservasi/dikirim untuk "
-                    f"'{item.get('product_name') or pid}'. Lepas reservasi atau short-pick dulu.")
+                    f"'{item.get('product_name') or pid}'. Lepas rollnya dulu di rincian pesanan.")
             item["base_quantity"] = nb
             if "backorder_qty" in item:
                 bo = round(nb - reserved, 2)
@@ -474,7 +474,7 @@ async def _prior_amendment_load(doc_id: str, current_total: float, kecuali: str 
     permintaan perubahan dihitung sebesar bobotnya (barang ditukar seharga: selisihnya nol, nilai yang berpindah tidak)."""
     rows = await db[AMD_COLL].find(
         {"doc_id": doc_id, "id": {"$ne": kecuali}, "status": {"$in": list(_COUNTED_STATUSES)}},
-        {"_id": 0, "impact": 1, "before": 1, "bobot": 1, "created_at": 1}).sort("created_at", 1).to_list(1000)
+        {"_id": 0, "impact": 1, "before": 1, "bobot": 1, "created_at": 1}).sort("created_at", 1).to_list(None)
     if not rows:
         return current_total, 0.0
     base = float((rows[0].get("before") or {}).get("grand_total") or current_total)
@@ -514,7 +514,7 @@ async def _note_baseline(order: Dict[str, Any], exclude_id: str = ""
     rows = await db[AMD_COLL].find(
         {"doc_id": order["id"], "method": {"$in": list(_NOTE_METHODS)}, "id": {"$ne": exclude_id},
          "status": {"$in": ["pending_approval", "approved", "applied", "auto_applied"]}},
-        {"_id": 0, "id": 1, "changes": 1, "status": 1, "created_at": 1}).sort("created_at", 1).to_list(1000)
+        {"_id": 0, "id": 1, "changes": 1, "status": 1, "created_at": 1}).sort("created_at", 1).to_list(None)
     # disetujui dan notanya sudah terbit, tetapi prosesnya mati sebelum tercatat berlaku: harganya sudah berlaku
     terbit = {n["amendment_id"] async for n in db.credit_notes.find(
         {"amendment_id": {"$in": [r["id"] for r in rows if r["status"] == "approved"]}, "status": {"$ne": "void"}},
@@ -855,9 +855,10 @@ PRICE_EDIT_PERMISSION = "order.approve_price_edit"
 async def record_event(order: Dict[str, Any], reason_code: str, reason_label: str,
                        changes: List[Dict[str, Any]], actor: Dict[str, Any], note: str = "",
                        before_total: Optional[float] = None,
-                       after_total: Optional[float] = None) -> Dict[str, Any]:
+                       after_total: Optional[float] = None, penanda: str = "") -> Dict[str, Any]:
     """Perubahan yang SUDAH berlaku (override Admin / keputusan pemenuhan) → amandemen
-    bernomor ber-status `auto_applied` supaya SO punya satu jejak koreksi."""
+    bernomor ber-status `auto_applied` supaya SO punya satu jejak koreksi. `penanda` = keputusan yang dicatat: diulang sesudah
+    server mati menuntaskan amandemen yang sama, bukan menambah yang kedua."""
     entity_id = order.get("entity_id") or ""
     before = float(order.get("grand_total") or 0) if before_total is None else float(before_total or 0)
     after = before if after_total is None else float(after_total or 0)
@@ -866,8 +867,7 @@ async def record_event(order: Dict[str, Any], reason_code: str, reason_label: st
     ref = {"rel": "applied_to", "doc_type": "sales_order", "doc_id": order["id"],
            "doc_number": order.get("number", ""), "note": reason_label}
     amd: Dict[str, Any] = {
-        "id": new_id("amd"),
-        "number": await next_doc_number(AMD_COLL, "number", "AMD-", entity_id=entity_id or None),
+        "id": new_id("amd"), "number": "",
         "entity_id": entity_id, "doc_type": "sales_order", "doc_id": order["id"],
         "doc_number": order.get("number", ""), "reason_code": reason_code, "reason_label": reason_label,
         "affects_master": False, "note": (note or "").strip()[:400], "attachments": [],
@@ -880,10 +880,15 @@ async def record_event(order: Dict[str, Any], reason_code: str, reason_label: st
         "proposed_by": actor.get("name", ""), "proposed_by_id": actor.get("id", ""), "proposed_at": now,
         "decided_by": actor.get("name", ""), "decided_by_id": actor.get("id", ""), "decided_at": now,
         "decision_note": "", "applied_at": now, "result_refs": [ref], "refs": [ref], "payload": {},
-        "created_at": now, "updated_at": now,
+        "created_at": now, "updated_at": now, **({"penanda": penanda} if penanda else {}),
     }
-    await db[AMD_COLL].insert_one(dict(amd))
-    await db.sales_orders.update_one({"id": order["id"]}, {
+    ada = await db[AMD_COLL].find_one({"doc_id": order["id"], "penanda": penanda}, {"_id": 0}) if penanda else None
+    if ada:
+        amd = ada
+    else:
+        amd["number"] = await next_doc_number(AMD_COLL, "number", "AMD-", entity_id=entity_id or None)
+        await db[AMD_COLL].insert_one(dict(amd))
+    await db.sales_orders.update_one({"id": order["id"], "timeline.label": {"$ne": f"Amandemen {amd['number']} — {reason_label}"}}, {
         "$set": {"last_amendment_id": amd["id"], "last_amendment_number": amd["number"]},
         "$inc": {"amendment_count": 1},
         "$push": {"timeline": timeline_entry(
@@ -1468,7 +1473,7 @@ async def _notify_approvers(amd: Dict[str, Any]) -> None:
 
 
 # ── Query ────────────────────────────────────────────────────────────────────
-async def list_amendments(flt: Dict[str, Any], limit: int = 200) -> List[Dict[str, Any]]:
+async def list_amendments(flt: Dict[str, Any], limit: Optional[int] = 200) -> List[Dict[str, Any]]:
     rows = await db[AMD_COLL].find(flt, {"_id": 0}).sort("proposed_at", -1).to_list(limit)
     return [safe_doc(r) for r in rows]
 

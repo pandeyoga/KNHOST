@@ -592,7 +592,10 @@
     "uang_muka_pemasok_langsung",
     "customer_verify",
     "hapus_bs",
-    "barang_keluar_manual"
+    "barang_keluar_manual",
+    "uang_keluar_langsung",
+    "setor_pajak",
+    "uang_antar_pt"
    ],
    "qc": [
     "view",
@@ -3490,6 +3493,10 @@
     "create"
    ],
    [
+    "credit_override",
+    "approve"
+   ],
+   [
     "payment_report",
     "decide"
    ],
@@ -3546,6 +3553,10 @@
    [
     "ar_receipt",
     "create"
+   ],
+   [
+    "credit_override",
+    "approve"
    ],
    [
     "payment_report",
@@ -5501,11 +5512,8 @@
    "pricelist"
   ],
   "price-corrections": [
-   "color",
-   "product",
-   "product_route",
-   "template",
-   "uom"
+   "price_approval",
+   "pricelist"
   ],
   "pricelist": [
    "price_approval",

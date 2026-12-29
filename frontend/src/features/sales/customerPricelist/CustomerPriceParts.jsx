@@ -33,10 +33,11 @@ export const kolomHarga = ({ onOpenApprovals }) => [
   { key: "customer_price", header: "Harga pelanggan", align: "right", render: (r) => (
     <span data-testid={`cpl-custprice-${r.product_id}`}>
       {r.customer_price != null ? formatCurrency(r.customer_price) : "Belum diatur"}
-      {r.pending_price != null && <span className="block"><Button jenis="teks" kecil testId={`cpl-pending-${r.product_id}`} onClick={onOpenApprovals}>Menunggu {formatCurrency(r.pending_price)}</Button></span>}
+      {r.pending_price != null && <span className="block"><Button jenis="teks" kecil testId={`cpl-pending-${r.product_id}`} onClick={onOpenApprovals}>{r.pending_draf ? "Belum dikirim" : "Menunggu"} {formatCurrency(r.pending_price)}</Button></span>}
     </span>) },
   { key: "effective_price", header: "Harga yang dipakai", align: "right", mobile: "amount", render: (r) => (
     <span data-testid={`cpl-eff-${r.product_id}`}><b>{harga(r.effective_price)}</b>
+      {r.ikut_versi > 0 && <span className="block text-fs-12 text-kn-text-2" data-testid={`cpl-ikut-${r.product_id}`}>ikut versi {r.ikut_versi}</span>}
       {r.special_price != null && r.min_quantity > 0 && <span className="block text-fs-12 text-kn-text-2">paling sedikit {formatQty(r.min_quantity)} {r.base_unit}</span>}
     </span>) },
   { key: "price_source", header: "Asal harga", mobile: "badge", render: (r) => (Number(r.effective_price) > 0

@@ -36,7 +36,8 @@ async def siap(klien, kepala_admin, akun, sesi, peran_tanpa_acuan):
 
 
 async def _draf(klien, h, vid, **kw):
-    r = await klien.post("/api/expense-bills", headers=h, json=_isi(vid, **kw))
+    # PP-15 — vendor dan nilai yang sama dipakai beberapa uji: pertanyaan "mungkin sudah dicatat" dijawab tetap.
+    r = await klien.post("/api/expense-bills", headers={**h, "X-Tetap-Catat": "1"}, json=_isi(vid, **kw))
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
@@ -166,7 +167,7 @@ async def test_G4C_T6_U8_lampiran_wajib(klien, db, siap):
         r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=siap["a"])
         assert r.status_code == 409 and "wajib berlampiran" in r.text, r.text
         png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
-        await klien.post(f"/api/expense-bills/{bid}/attachments", headers=siap["a"], files={"file": ("n.png", png, "image/png")})
+        await klien.post(f"/api/vendor-bills/{bid}/attachments", headers=siap["a"], files={"file": ("n.png", png, "image/png")})
         r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=siap["a"])
         assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     finally:

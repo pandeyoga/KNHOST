@@ -33,7 +33,7 @@ sales tanpa perlu izin tambahan.
 from typing import Any, Dict, List, Optional
 
 from db import db
-from core_utils import rupiah, safe_doc
+from core_utils import rupiah, safe_doc, total_dokumen
 
 STATUS_BATAL = ("cancelled", "expired")
 
@@ -59,7 +59,7 @@ async def _outbound_tasks(order_id: str) -> List[Dict[str, Any]]:
         {"_id": 0, "id": 1, "status": 1, "product_name": 1, "quantity": 1, "picked_qty": 1,
          "unit": 1, "warehouse_name": 1, "completed_at": 1, "created_at": 1, "updated_at": 1,
          "flow_type": 1, "task_subtype": 1}
-    ).sort("created_at", 1).to_list(100)
+    ).sort("created_at", 1).to_list(None)
     return [safe_doc(r) for r in rows if (r.get("flow_type") or "") != "inbound"]
 
 
@@ -91,7 +91,7 @@ async def _receipts(order_id: str) -> List[Dict[str, Any]]:
         {"allocations.order_id": order_id},
         {"_id": 0, "id": 1, "number": 1, "receipt_date": 1, "method": 1,
          "allocations": 1, "status": 1}
-    ).sort("receipt_date", 1).to_list(100)
+    ).sort("receipt_date", 1).to_list(None)
     out = []
     for r in rows:
         applied = sum(float(a.get("applied") or 0)
@@ -213,7 +213,7 @@ async def _bayar_dicek(order: Dict[str, Any], status: str) -> Dict[str, Any]:
     disetujui = bool(status) and status not in _STATUS_PRA_SETUJU
     if not disetujui:
         return {"skipped": False, "na": False, "done": False, "wajib": False, "at": "", "detail": ""}
-    izin = bool(order.get("dispatch_payment_release"))
+    izin = bool(order.get("dispatch_payment_release")) and not (st or {}).get("release_exceeded")
     if izin or not (st and st["blocked"]):
         return {"skipped": False, "na": False, "done": True, "wajib": True, "at": "",
                 "detail": "Pengecualian berizin — kirim tanpa lunas" if izin else "Pembayaran dicek Finance"}
@@ -237,7 +237,7 @@ async def journey(order: Dict[str, Any]) -> Dict[str, Any]:
     pemenuhan = await _fulfillment_block(order)
 
     ver = order.get("verification") or {}
-    grand = float(order.get("grand_total") or order.get("total_amount") or 0)
+    grand = total_dokumen(order)
     dibayar = float(order.get("paid_total") or 0)
     sisa = 0.0 if dibatalkan else round(max(0.0, grand - dibayar), 2)
     # KEB-PDPT — kebijakan pendapatan: uang muka yang masih kewajiban vs sudah diakui.

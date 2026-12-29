@@ -6,8 +6,8 @@
  * menekan "Buat desain dari permintaan" kode desain terbentuk otomatis tanpa input ulang.
  *
  * Fase 3 · P6 (API untuk P7 / D-27) — form ini juga dipakai aplikasi HP (MD) menggantikan form HP ringkas:
- *  · `meta` & `orders` OPSIONAL: bila tidak dikirim, dimuat sendiri (`/design-requests/meta`, `/sales-orders`
- *    saat sumber = pesanan) — pemanggil HP cukup `<DesignRequestCreateModal open onClose onCreated />`;
+ *  · `meta` OPSIONAL: bila tidak dikirim, dimuat sendiri (`/design-requests/meta`); pesanan selalu dicari sendiri ke
+ *    server (`/sales-orders?q=`) saat sumber = pesanan — pemanggil HP cukup `<DesignRequestCreateModal open onClose onCreated />`;
  *  · sumber "Permintaan pelanggan" kini punya pemilih pelanggan (`customer_id`; dulu hanya di form HP);
  *  · `prefill` ({ source, so_id, customer_id, brief, due_date }) untuk membuka dari pesanan/pelanggan;
  *  · `testId` (bawaan `dsr-create-modal`). Di layar ≤640 px FormModal otomatis layar penuh 1 kolom; isian
@@ -33,13 +33,13 @@ const EMPTY = {
 };
 const listOf = (d) => (Array.isArray(d) ? d : (d?.items || []));
 
-export default function DesignRequestCreateModal({ open, onClose, onCreated, meta: metaProp, orders: ordersProp,
+export default function DesignRequestCreateModal({ open, onClose, onCreated, meta: metaProp,
   prefill = null, testId = "dsr-create-modal" }) {
   const [form, setForm] = useState(() => ({ ...EMPTY, ...(prefill || {}) }));
   const [ownMeta, setOwnMeta] = useState(null);
-  const [ownOrders, setOwnOrders] = useState(null);
+  const [orders, setOrders] = useState([]);
+  const [cariPesanan, setCariPesanan] = useState("");
   const meta = metaProp || ownMeta;
-  const orders = ordersProp || ownOrders || [];
   const [colors, setColors] = useState([]);
   const [refs, setRefs] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -51,11 +51,17 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
     if (!open || metaProp || ownMeta) return;
     dsrMeta().then(setOwnMeta).catch((e) => setErr(apiText(e, "Pilihan isian tidak bisa dimuat.")));
   }, [open, metaProp, ownMeta]);
+  // PP-05 (PG-195) — pesanan dicari ke server: pesanan lama tetap bisa dipilih, bukan hanya 50 terbaru. Yang sudah dipilih tidak hilang.
   useEffect(() => {
-    if (!open || ordersProp || ownOrders || form.source !== "so") return;
-    axios.get(`${API}/sales-orders`, { params: { page: 1, page_size: 50 } })
-      .then((r) => setOwnOrders(listOf(r.data))).catch(() => setOwnOrders([]));
-  }, [open, ordersProp, ownOrders, form.source]);
+    if (!open || form.source !== "so") return undefined;
+    let hidup = true;
+    const jeda = setTimeout(() => {
+      axios.get(`${API}/sales-orders`, { params: { page: 1, page_size: 50, ...(cariPesanan.trim() ? { q: cariPesanan.trim() } : {}) } })
+        .then((r) => { if (hidup) setOrders((lama) => { const baru = listOf(r.data); return [...lama.filter((o) => o.id === form.so_id && !baru.some((x) => x.id === o.id)), ...baru]; }); })
+        .catch(() => {});
+    }, cariPesanan.trim() ? 300 : 0);
+    return () => { hidup = false; clearTimeout(jeda); };
+  }, [open, form.source, form.so_id, cariPesanan]);
   const designerOptions = [{ value: "", label: "Belum ditugaskan" }].concat(
     (meta?.designers || []).map((d) => ({ value: d.id, label: d.has_account ? d.name : `${d.name} (belum punya akun)` })));
   const sourceOptions = (meta?.sources || []).map((s) => ({ value: s.id, label: s.label }));
@@ -98,7 +104,7 @@ export default function DesignRequestCreateModal({ open, onClose, onCreated, met
           </Isian>
           {form.source === "so" && (
             <Isian label="Pesanan pelanggan *">
-              <KNSelect data-testid="dsr-so-select" value={form.so_id} onValueChange={(v) => set({ so_id: v })} options={orderOptions} className="field" placeholder="Pilih pesanan" searchable />
+              <KNSelect data-testid="dsr-so-select" value={form.so_id} onValueChange={(v) => { set({ so_id: v }); setCariPesanan(""); }} options={orderOptions} onSearchChange={setCariPesanan} className="field" placeholder="Pilih atau cari nomor pesanan" searchable />
             </Isian>
           )}
           {form.source === "customer" && (

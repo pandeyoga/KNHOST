@@ -13,7 +13,8 @@ import usePagedRows from "../../hooks/usePagedRows";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
-import KNSelect from "../../components/KNSelect";
+import SiteSelect from "../../components/SiteSelect";
+import useIntentKey from "../../hooks/useIntentKey";
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
@@ -35,20 +36,14 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
   const [toast, setToast] = useState("");
   const [checked, setChecked] = useState({});       // product_id -> bool
   const [editQty, setEditQty] = useState({});       // product_id -> jumlah yang diubah
-  const [warehouses, setWarehouses] = useState([]);
-  const [warehouseId, setWarehouseId] = useState("");
+  const [siteId, setSiteId] = useState("");        // PP-07 — dipilih orangnya; dulu gudang pertama di daftar terpilih sendiri
+  const [alasanJalur, setAlasanJalur] = useState("");
+  const niat = useIntentKey("saran-beli");
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
   const [saring, setSaring] = useState("");         // "" | belum | pilih
   const [rinci, setRinci] = useState(null);
 
-  useEffect(() => {
-    axios.get(`${API}/warehouses`).then((w) => {
-      const list = Array.isArray(w.data) ? w.data : (w.data?.items || []);
-      setWarehouses(list);
-      if (list[0]) setWarehouseId(list[0].id);
-    }).catch((e) => setGalatAksi(`Daftar gudang tidak bisa dimuat: ${apiErrorText(e)}`));
-  }, []);
   useEffect(() => { load(); }, [selectedEntity]);    // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load() {
@@ -67,6 +62,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
 
   const diminta = (r) => Array.isArray(r.existing_prs) && r.existing_prs.length > 0;
   const terpilih = useMemo(() => rows.filter((r) => checked[r.product_id]), [rows, checked]);
+  const perluAlasan = terpilih.filter((r) => r.route_reason_needed);   // barang yang biasanya dimakloon: membeli jadi butuh alasan
   const nilai = sumMoney(terpilih.map((r) => (isMasked(r.est_price) ? r.est_price : (Number(editQty[r.product_id]) || 0) * (r.est_price || 0))));
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -78,26 +74,28 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
   const centangSemua = () => setChecked((c) => ({ ...c, ...Object.fromEntries(shown.map((r) => [r.product_id, !semua])) }));
 
   async function createPR() {
-    if (!warehouseId) { setGalatAksi("Pilih gudang tujuan dulu."); return; }
+    if (!siteId) { setGalatAksi("Pilih dulu barangnya dikirim ke lokasi mana."); return; }
+    if (perluAlasan.length && !alasanJalur.trim()) { setGalatAksi(`Isi alasan membeli jadi: ${perluAlasan.map((r) => r.product_name).slice(0, 3).join(", ")} biasanya dibuat di makloon.`); return; }
     setBusy(true); setGalatAksi("");
     try {
       // Tanggal dibutuhkan = perkiraan tiba terjauh di antara barang terpilih; pemasok diisi bila semuanya sama.
       const tiba = terpilih.map((r) => r.expected_arrival_date).filter(Boolean).sort();
       const pemasok = [...new Set(terpilih.map((r) => r.preferred_supplier_id).filter(Boolean))];
-      const res = await axios.post(`${API}/purchase-requisitions`, {
+      const isi = {
         items: terpilih.map((r) => ({
           product_id: r.product_id, quantity: Number(editQty[r.product_id]) || r.suggested_qty, unit: r.unit,
-          est_price: isMasked(r.est_price) ? 0 : r.est_price,   // harga tersamar tidak dikirim balik: server mengisinya sendiri
+          est_price: 0,   // taksirannya dihitung server dari pemasoknya, dengan asal harganya; bukan ketikan orang
         })),
-        warehouse_id: warehouseId,
+        ship_to_site_id: siteId, route_reason: alasanJalur.trim(),
         entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
         needed_by_date: tiba.length ? tiba[tiba.length - 1] : "",
         preferred_supplier_id: pemasok.length === 1 ? pemasok[0] : "",
         source: "reorder", over_reason: lebih.kirim, reason: "Replenishment otomatis (di bawah reorder point)",
         submit_now: true,
-      });
+      };
+      const res = await niat.send(isi, (kunci) => axios.post(`${API}/purchase-requisitions`, isi, { headers: { "Idempotency-Key": kunci } }));
       setToast(`${res.data.number} dibuat (${terpilih.length} barang). Lihat di Permintaan Pembelian.`);
-      setSaring(""); lebih.kosongkan();
+      setSaring(""); lebih.kosongkan(); setAlasanJalur("");
       load();
     } catch (e) {
       setGalatAksi(lebih.galat(e, "Permintaan pembelian tidak bisa dibuat."));
@@ -128,7 +126,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
     { key: "eta", header: "Perkiraan tiba", align: "right", priority: 6,
       render: (r) => <span data-testid={`reorder-eta-${r.product_id}`}>{r.expected_arrival_date
         ? <>{formatDateShort(r.expected_arrival_date)}<Samping>{r.lead_time_days} hari</Samping></> : "—"}</span> },
-    { key: "preferred_supplier_name", header: "Pemasok", priority: 7, lebar: 160 },
+    { key: "preferred_supplier_name", header: "Pemasok", priority: 7, lebar: 160, render: (r) => r.preferred_supplier_name || "Belum ada" },
   ];
 
   return (
@@ -147,9 +145,9 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
       <ListToolbar testId="reorder-bilah" count={`${shown.length} barang`}
           actions={terpilih.length > 0 && (
             <div className="flex flex-wrap items-center gap-2" data-testid="reorder-pr-target">
-              <span className="text-fs-14 text-kn-text-2">Kirim ke</span>
-              <KNSelect data-testid="reorder-warehouse" aria-label="Gudang tujuan" className="field w-auto" value={warehouseId}
-                onValueChange={setWarehouseId} placeholder="Pilih gudang" options={warehouses.map((w) => ({ value: w.id, label: w.name }))} />
+              {perluAlasan.length > 0 && <input data-testid="reorder-route-reason" className="field w-56" value={alasanJalur} onChange={(e) => setAlasanJalur(e.target.value)}
+                aria-label="Alasan membeli jadi" placeholder="Alasan membeli jadi" title={`${perluAlasan.map((r) => r.product_name).join(", ")} biasanya dibuat di makloon`} />}
+              <SiteSelect label="" testId="reorder-site" value={siteId} onChange={setSiteId} entityId={selectedEntity !== "all" ? selectedEntity : ""} showReceiving={false} />
               <Button jenis="utama" icon={ShoppingCart} testId="reorder-create-pr" sibuk={busy} onClick={createPR}>
                 Buat permintaan ({terpilih.length})
               </Button>
@@ -192,7 +190,7 @@ function RincianSaran({ r, onClose, onSaved }) {
         [`Diminta${r.existing_prs?.length ? ` (${r.existing_prs.join(", ")})` : ""}`, dgSatuan(r.on_request, r)],
         ["Proyeksi stok", dgSatuan(r.projected, r)], ["Titik restock", dgSatuan(r.reorder_point, r), `reorder-rp-${r.product_id}`],
         ["Kekurangan", dgSatuan(kurang(r), r)], ["Perkiraan harga", r.est_price ? `${formatCurrency(r.est_price)} / ${r.unit}` : ""],
-        ["Pemasok", r.preferred_supplier_name],
+        ["Pemasok", r.preferred_supplier_name || "Belum ada"],
       ]} />
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Isian label={`Titik restock (${r.unit})`}>

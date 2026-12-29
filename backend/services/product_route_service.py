@@ -10,7 +10,7 @@ Keputusan pemilik 16 Nov 2026 (docs/blueprint/01_KEPUTUSAN.md bagian E):
 Rute disimpan per PT (`entity_id`) karena mitra, kontrak, resep, dan BOM milik PT; artikel dipakai bersama semua PT.
 Satu pembaca untuk semua pemakai: `effective_for_product` (rute utama yang berlaku untuk satu varian).
 """
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import domain_registry as dr
 from core_utils import new_id, now_iso
@@ -331,7 +331,7 @@ async def set_primary(route_id: str, actor: Dict[str, Any], entity_id: str) -> D
 async def list_for_template(template_id: str, entity_id: str) -> Dict[str, Any]:
     await _template(template_id)
     rows = await db[COLL].find({"template_id": template_id, "entity_id": entity_id, "status": "active"},
-                               {"_id": 0}).sort("created_at", 1).to_list(200)
+                               {"_id": 0}).sort("created_at", 1).to_list(None)
     primary = next((r["id"] for r in rows if r.get("is_primary") and not r.get("product_id")), "")
     return {"items": rows, "primary_id": primary, "status": "diatur" if primary else "belum_diatur"}
 
@@ -357,13 +357,23 @@ def route_mode(route: Optional[Dict[str, Any]]) -> str:
 
 async def modes_for_product(product: Dict[str, Any], entity_id: str) -> Tuple[str, List[str]]:
     """(jalur rute utama, semua jalur rute aktif) untuk satu varian — dipakai cek jalur pengadaan (MP-T1 (b))."""
-    eff = await effective_for_product(product, entity_id)
-    if not eff:
-        return "", []
-    rows = await db[COLL].find({"entity_id": entity_id, "template_id": product["template_id"], "status": "active",
-                                "product_id": {"$in": ["", product.get("id", "")]}},
-                               {"_id": 0, "steps.kind": 1}).to_list(200)
-    return route_mode(eff), sorted({route_mode(r) for r in rows} - {""})
+    return (await modes_for_products([product], entity_id)).get(product.get("id") or "", ("", []))
+
+
+async def modes_for_products(products: Iterable[Dict[str, Any]], entity_id: str) -> Dict[str, Tuple[str, List[str]]]:
+    """Sama untuk banyak varian, dalam satu kueri; varian tanpa rute utama tidak ada di hasilnya."""
+    prods = [p for p in products if p.get("template_id") and entity_id]
+    per: Dict[str, List[Dict[str, Any]]] = {}
+    async for r in db[COLL].find({"entity_id": entity_id, "template_id": {"$in": sorted({p["template_id"] for p in prods})}, "status": "active"} if prods else {"id": ""},
+                                 {"_id": 0, "template_id": 1, "product_id": 1, "is_primary": 1, "steps.kind": 1}):
+        per.setdefault(r["template_id"], []).append(r)
+    out: Dict[str, Tuple[str, List[str]]] = {}
+    for p in prods:
+        rows = [r for r in per.get(p["template_id"], []) if (r.get("product_id") or "") in ("", p.get("id") or "")]
+        utama = next((r for x in (p.get("id") or "-", "") for r in rows if r.get("is_primary") and (r.get("product_id") or "") == x), None)
+        if utama:
+            out[p.get("id") or ""] = (route_mode(utama), sorted({route_mode(r) for r in rows} - {""}))
+    return out
 
 
 async def step_options(entity_id: str, from_stage: str = "") -> Dict[str, Any]:
@@ -371,7 +381,7 @@ async def step_options(entity_id: str, from_stage: str = "") -> Dict[str, Any]:
     fs = dr.normalize_stage(from_stage) or ""
     makloons = await db.makloons.find({"entity_id": {"$in": [entity_id, *_VISIBLE]}},
                                       {"_id": 0, "id": 1, "name": 1, "process_types": 1, "status": 1,
-                                       "is_active": 1}).sort("name", 1).to_list(500)
+                                       "is_active": 1}).sort("name", 1).to_list(None)
     out = []
     for r in await mreg.active_stages(entity_id):
         meta = await mreg.stage_meta(r.get("value") or "", entity_id)
@@ -401,7 +411,7 @@ async def step_options(entity_id: str, from_stage: str = "") -> Dict[str, Any]:
     boms = await db.mfg_boms.find({"entity_id": entity_id, "status": "active"},
                                   {"_id": 0, "id": 1, "code": 1, "name": 1, "output_product_id": 1, "output_sku": 1,
                                    "version": 1, "is_primary": 1}) \
-        .sort([("output_sku", 1), ("is_primary", -1), ("version", -1)]).to_list(500)   # M27 — utama dulu
+        .sort([("output_sku", 1), ("is_primary", -1), ("version", -1)]).to_list(None)   # M27 — utama dulu
     return {"from_stage": fs, "stages": out,
             "stage_labels": {k: v for k, v in STAGE_SHORT.items()},
             "suppliers": [{"id": s["id"], "name": s.get("name", "")} for s in sups if _active(s)],
@@ -586,7 +596,7 @@ async def rute_makloon(product_id: str, template_id: str, entity_id: str) -> Lis
     if not template_id:
         return []
     rows = await db[COLL].find({"entity_id": entity_id, "template_id": template_id, "status": "active",
-                                "product_id": {"$in": [product_id, ""]}}, {"_id": 0}).sort("created_at", 1).to_list(200)
+                                "product_id": {"$in": [product_id, ""]}}, {"_id": 0}).sort("created_at", 1).to_list(None)
     return [r for r in rows if route_mode(r) == "makloon"]
 
 

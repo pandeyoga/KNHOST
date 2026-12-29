@@ -134,19 +134,19 @@ async def test_G4C_T5_ubah_draf_dan_lampiran(klien, kepala_admin, akun, sesi, pe
     b = await db.vendor_bills.find_one({"id": bid}, {"_id": 0})
     assert b["grand_total"] == 500000 and u["id"] in b["editors"] and len(b["editors"]) == 2
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
-    r = await klien.post(f"/api/expense-bills/{bid}/attachments", headers=h,
+    r = await klien.post(f"/api/vendor-bills/{bid}/attachments", headers=h,
                          files={"file": ("nota.png", png, "image/png")})
     assert r.status_code == 200, r.text
     att = r.json()["id"]
-    r = await klien.get(f"/api/expense-bills/{bid}/attachments/{att}", headers=h)
+    r = await klien.get(f"/api/vendor-bills/{bid}/attachments/{att}", headers=h)
     assert r.status_code == 200 and r.content == png
-    r = await klien.delete(f"/api/expense-bills/{bid}/attachments/{att}", headers=h)
+    r = await klien.delete(f"/api/vendor-bills/{bid}/attachments/{att}", headers=h)
     assert r.status_code == 200, r.text
     await db.vendor_bills.update_one({"id": bid}, {"$set": {"status": "pending_approval"}})
     try:
         r = await klien.patch(f"/api/expense-bills/{bid}", headers=h, json=_isi(siap["vid"], inv="INV-T5-1"))
         assert r.status_code == 409 and "hanya draf" in r.text, r.text
-        r = await klien.post(f"/api/expense-bills/{bid}/attachments", headers=h, files={"file": ("n.png", png, "image/png")})
+        r = await klien.post(f"/api/vendor-bills/{bid}/attachments", headers=h, files={"file": ("n.png", png, "image/png")})
         assert r.status_code == 409, r.text
     finally:
         await db.vendor_bills.update_one({"id": bid}, {"$set": {"status": "draft"}})

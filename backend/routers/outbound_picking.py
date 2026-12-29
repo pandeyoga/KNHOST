@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from db import db
 from services import pintu_status
 from dependencies import require_permission, audit
-from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_work_scope
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proyeksi_pagar, pt_disaring, resolve_work_scope
 from core_utils import new_id, now_iso, safe_doc
 from services.fulfillment_status import recompute_so_status
 from services.doc_events import atas_nama
@@ -78,7 +78,7 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
         total, tasks = len(ids), await sg.halaman(ids, sk, lim)
     else:
         total = await db.wms_tasks.count_documents(query)
-        tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort("created_at", -1)
+        tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)])
                        .skip(sk).limit(lim).to_list(lim))
     await sg.lengkapi_kirim(tasks)
     
@@ -93,7 +93,9 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     from services import dispatch_payment_gate as _gate
     holds = await _gate.holds_for_orders(so_ids)
     from services import so_cancel_service   # BTP-3 — tanda tahan; SATU kueri untuk seluruh halaman
+    from services import syarat_kirim        # C5 — sebab dan jalannya, tanpa angka uang
     held = await so_cancel_service.held_orders(so_ids)
+    tahan = await syarat_kirim.tanda_kirim(so_ids, holds)
     for task in tasks:
         if task.get("order_id"):
             order = orders.get(task["order_id"], {})
@@ -103,12 +105,34 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
             task["so_backorder_qty"] = open_backorder_qty(order, task.get("product_id", ""))
             hold = holds.get(task["order_id"])
             task["payment_hold"] = hold if hold and hold["applies"] else None
-            task["held_reason"] = so_cancel_service.HELD_LABEL if task["order_id"] in held else None
+            task["tahan_kirim"] = tahan.get(task["order_id"]) if task.get("status") not in sg.SELESAI_KELUAR else None
+            task["held_reason"] = so_cancel_service.HELD_LABEL if task["order_id"] in held else (task["tahan_kirim"] or {}).get("label")
     from services.work_labels import label_rows
     await label_rows(tasks)
     from fastapi.encoders import jsonable_encoder
     from starlette.responses import JSONResponse
     return JSONResponse(jsonable_encoder(tasks), headers=window_headers(window_meta(total, len(tasks), sk, lim)))
+
+
+@router.get("/outbound/tertahan")
+async def outbound_tertahan(request: Request, warehouse_id: str = "", entity_id: str = None) -> Dict[str, Any]:
+    """C5 — barang yang sudah dipesan di gudang ini tetapi tugas ambilnya menunggu syarat bayar: sebab dan jalannya, tanpa angka uang."""
+    await require_permission(request, "wms", "view")
+    from services import syarat_kirim
+    from services.location_scope import view_for
+    ctx = await entity_ctx(request)
+    ids = (await view_for(ctx))["ids"]
+    if warehouse_id:
+        ids = [warehouse_id] if ids is None or warehouse_id in ids else []
+    if ctx.lintas_pt_gudang and ids is not None:   # G3-A — petugas gudang: barang PT mana pun yang ada di gudangnya
+        pt = pt_disaring(ctx, entity_id)
+        saring = {"entity_id": pt} if pt and pt != "all" else {}
+    else:
+        saring = await resolve_work_scope("sales_orders", {}, ctx, entity_id)
+    rows = await syarat_kirim.belum_turun({**saring, **({"allocations.warehouse_id": {"$in": ids}} if ids is not None else {})}, ids)
+    from services.work_labels import label_rows
+    await label_rows(rows)
+    return {"rows": rows, "total": len(rows)}
 
 
 @router.get("/outbound/filter-options")
@@ -155,7 +179,7 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
         {"reserved_ref.id": task.get("order_id"), "product_id": task.get("product_id"),
          "warehouse_id": task.get("warehouse_id"), "status": {"$nin": ["delivered", "in_transit_sales", "cancelled"]}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "bin_id": 1, "bin_code": 1, "location_code": 1, "length_remaining": 1,
-         "unit": 1, "status": 1}).sort("roll_no", 1).to_list(500)
+         "unit": 1, "status": 1}).sort("roll_no", 1).to_list(None)
     lain = await _roll_tugas_lain(task, picked)
     rolls = [r for r in rolls if r["id"] not in lain]
     from services.roll_ditolak_pesanan import tanda_banyak   # G3-C — roll pesanan ini yang ditolak MD Quality/QC
@@ -172,7 +196,7 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
         rak = {b["bin_id"]: b["path"] for b in flatten_bins(await db.warehouses.find_one({"id": task.get("warehouse_id")}, {"_id": 0}) or {})}
         rolls = [{**r, "bin_code": r.get("bin_code") or r.get("location_code") or rak.get(r.get("bin_id"), "")} for r in rolls]
     from services import saringan_gudang as sg   # untuk siapa dan ke mana: rakitan yang sama dengan daftar barang keluar
-    (kirim,) = await sg.lengkapi_kirim([{k: task.get(k) for k in ("id", "order_id", "order_number", "rencana_id", "status", "product_name", "sku", "quantity",
+    (kirim,) = await sg.lengkapi_kirim([{k: task.get(k) for k in ("id", "order_id", "order_number", "rencana_id", "status", "product_id", "product_name", "sku", "quantity",
                                                                   "picked_qty", "unit", "warehouse_name", "entity_id")}])
     return {"task_id": task_id, "tugas": kirim, "order_id": task.get("order_id"), "unit": task.get("unit") or "",
             "rolls": [{**r, "picked": r["id"] in picked, "ditolak": ditolak.get(r["id"]), "qc": per_qc.get(r["id"], "")} for r in rolls], "qc": qc or None,
@@ -329,6 +353,8 @@ async def _ambil(task: Dict[str, Any], actor: Dict[str, Any], *, actual_qty: Opt
     _ots.assert_can(task, "scan_pick")   # FIX-3b (STM-OUT-2) — `escalated`/`scheduled`/terminal ditolak
     from services import so_cancel_service   # BTP-3 (A2-4) — tahan selama permintaan batal/tutup sisa menunggu
     await so_cancel_service.assert_not_pending(task.get("order_id"))
+    from services import versi_warna   # VP-3 — versi yang tokonya tidak (jadi) setuju tidak ikut disiapkan
+    await versi_warna.pastikan_kirim(task.get("order_id") or "", [task.get("product_id")], ambil=True)
 
     if actual_qty is not None:
         actual_qty = require_qty(actual_qty, label="Qty pick")

@@ -5,6 +5,9 @@
  * (master alasan izin kredit, `GET /api/credit-override-reasons`), "Catatan" (wajib bila "Lainnya"). Kirim
  * `POST /api/customers/{id}/credit-override` lewat `moneyPost` + `useIntentKey` (klik ganda = satu izin).
  * Galat server tampil di dalam pop-up (INV-UI-03); isian tidak dihapus.
+ *
+ * C5 — `langsung`: pemegang izin memutus memberi izinnya sekali jalan (ajukan lalu putuskan, dua pintu yang sama). Bila aturan
+ * persetujuan meminta orang lain yang memutus, pengajuannya tetap tersimpan dan kalimat server ditampilkan.
  */
 import { useState } from "react";
 import { Loader2, Send, ShieldAlert } from "lucide-react";
@@ -22,10 +25,10 @@ import { useSaatBuka } from "../../hooks/useSaatBuka";
 
 const MIN_LETTERS = 5;
 const countLetters = (t) => (String(t || "").match(/\p{L}/gu) || []).length;
-import { SCOPE_LABEL } from "./creditOverrideUi";
+import { SCOPE_LABEL, putusIzinKredit } from "./creditOverrideUi";
 
 export default function CreditOverrideModal({ open, customer, entityId = "", entityName = "", amount = 0, order = null,
-  rejectionId = "", onClose, onSaved }) {
+  rejectionId = "", langsung = false, onClose, onSaved }) {
   const [scope, setScope] = useState(order ? "pesanan" : "pelanggan");
   const [nominal, setNominal] = useState("");
   const [reasonCode, setReasonCode] = useState("");
@@ -36,6 +39,7 @@ export default function CreditOverrideModal({ open, customer, entityId = "", ent
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const intent = useIntentKey("izin-kredit");
+  const putus = useIntentKey("izin-kredit-putus");
 
   useSaatBuka(open && `${customer?.id || ""}|${order?.id || ""}`, () => {
     setScope(order ? "pesanan" : "pelanggan");
@@ -63,8 +67,17 @@ export default function CreditOverrideModal({ open, customer, entityId = "", ent
     const body = { customer_id: customer.id, amount: num, scope, reason_code: reasonCode, reason: note.trim(),
       entity_id: entityId || "", order_id: scope === "pesanan" ? order?.id || "" : "", rejection_id: rejectionId || "" };
     try {
-      await intent.send(body, (k) => moneyPost(`${API}/customers/${customer.id}/credit-override`, body, k));
-      onSaved?.(`Izin kredit ${formatCurrency(num)} untuk ${customer.name || "pelanggan"} diajukan — menunggu keputusan.`);
+      const r = await intent.send(body, (k) => moneyPost(`${API}/customers/${customer.id}/credit-override`, body, k));
+      const nama = `Izin kredit ${formatCurrency(num)} untuk ${customer.name || "pelanggan"}`;
+      if (!langsung) { onSaved?.(`${nama} diajukan — menunggu keputusan.`); return; }
+      const alasan = [reasons.find((x) => x.code === reasonCode)?.label, note.trim()].filter(Boolean).join(": ");
+      const isi = { decision: "approve", reason: alasan };
+      try {
+        await putus.send({ id: r?.data?.id, ...isi }, (k) => putusIzinKredit(r?.data?.id, isi, k));
+        onSaved?.(`${nama} diberikan. Pesanannya jalan lagi.`);
+      } catch (e) {
+        onSaved?.(`${nama} diajukan, tetapi harus diputus orang lain. ${apiErrorText(e, "")}`.trim());
+      }
     } catch (e) {
       setError(apiErrorText(e, "Izin kredit belum terkirim."));
     } finally { setBusy(false); }
@@ -76,7 +89,7 @@ export default function CreditOverrideModal({ open, customer, entityId = "", ent
   ];
   return (
     <FormModal open onClose={onClose} size="md" testId="credit-override-modal" busy={busy} error={error}
-      icon={ShieldAlert} title="Ajukan izin kredit"
+      icon={ShieldAlert} title={langsung ? "Beri izin kredit" : "Ajukan izin kredit"}
       subtitle={`${customer.name || ""}${entityName ? ` · ${entityName}` : ""}`}
       footer={(
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -88,7 +101,7 @@ export default function CreditOverrideModal({ open, customer, entityId = "", ent
           <button type="button" className="primary-button btn-sm whitespace-nowrap" disabled={busy} onClick={submit}
             data-testid="credit-override-submit">
             {busy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Send size={13} aria-hidden="true" />}
-            {busy ? "Mengirim..." : "Ajukan izin"}
+            {busy ? "Mengirim..." : langsung ? "Beri izin" : "Ajukan izin"}
           </button>
         </div>
       )}>

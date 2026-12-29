@@ -61,15 +61,27 @@ def _hutang_po_stages() -> List[Dict[str, Any]]:
 
     def nol(p: str) -> Dict[str, Any]:
         return {"$ifNull": [p, 0]}
-    total = {"$cond": [{"$gt": [nol("$$b.grand_total"), 0]}, "$$b.grand_total", nol("$$b.total_amount")]}
+    total = {"$ifNull": ["$$b.grand_total", nol("$$b.total_amount")]}
     tutup = {"$add": [nol("$$b.amount_paid"), nol("$$b.ap_variance_closed")]}
+
+    def nilai(syarat: Any) -> Dict[str, Any]:
+        return {"$sum": {"$map": {"input": {"$filter": {"input": nol2("$$b.items"), "as": "i", "cond": syarat}}, "as": "i",
+                                  "in": nol("$$i.line_total")}}}
+
+    def nol2(p: str) -> Dict[str, Any]:
+        return {"$ifNull": [p, []]}
+    porsi = {"$cond": [{"$gt": [{"$size": nol2("$$b.po_ids")}, 1]},
+                       {"$divide": [nilai({"$eq": ["$$i.po_id", "$id"]}), {"$max": [nilai(True), 0.01]}]}, 1]}
     return [
         {"$lookup": {"from": "vendor_bills", "localField": "id", "foreignField": "po_id", "as": "_vb"}},
+        # PP-12 — faktur beberapa PO: PO selain yang utama menemukannya di `po_ids`; nilainya sebesar baris PO itu
+        {"$lookup": {"from": "vendor_bills", "localField": "id", "foreignField": "po_ids", "as": "_vbm"}},
+        {"$addFields": {"_vb": {"$concatArrays": ["$_vb", {"$filter": {"input": "$_vbm", "as": "m", "cond": {"$ne": ["$$m.po_id", "$id"]}}}]}}},
         {"$addFields": {"_vb": {"$filter": {"input": "$_vb", "as": "b",
                                             "cond": {"$in": ["$$b.status", sorted(AP_BILL_STATUSES)]}}}}},
         {"$addFields": {"_vb": {"$map": {"input": "$_vb", "as": "b", "in": {
-            "total": total, "tutup": tutup, "bayar": nol("$$b.amount_paid"),
-            "sisa": {"$max": [{"$subtract": [total, tutup]}, 0]}}}}}},
+            "total": {"$multiply": [total, porsi]}, "tutup": {"$multiply": [tutup, porsi]}, "bayar": {"$multiply": [nol("$$b.amount_paid"), porsi]},
+            "sisa": {"$multiply": [{"$max": [{"$subtract": [total, tutup]}, 0]}, porsi]}}}}}},
         {"$addFields": {
             "billed_total": {"$round": [{"$sum": "$_vb.total"}, 2]},
             "outstanding": {"$round": [{"$sum": "$_vb.sisa"}, 2]}, "_tutup": {"$sum": "$_vb.tutup"},
@@ -328,15 +340,14 @@ DATASETS: List[Dict[str, Any]] = [
      # G4-C T8 (M25) — tahap pertama: hanya Hutang Usaha (= `vendor_kind.Q_TAGIHAN_USAHA`); tagihan biaya di dataset
      # `expense_bills` (izin `expense_bill.view`).
      "stages": [{"$match": {"bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}},
-                {"$addFields": {"_vb_grand": {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]},
-                                                       "$grand_total", {"$ifNull": ["$total_amount", 0]}]},
+                {"$addFields": {"_vb_grand": {"$ifNull": ["$grand_total", {"$ifNull": ["$total_amount", 0]}]},
                                 "_vb_paid": {"$ifNull": ["$amount_paid", 0]},
                                 "_vb_closed": {"$ifNull": ["$ap_variance_closed", 0]}}},
                 {"$addFields": {"outstanding": {"$round": [{"$max": [{"$subtract": [
                     "$_vb_grand", {"$add": ["$_vb_paid", "$_vb_closed"]}]}, 0]}, 2]}}},
                 {"$addFields": {"payment_status": {"$switch": {"branches": [
-                    {"case": {"$and": [{"$lte": ["$_vb_paid", 0.01]}, {"$lte": ["$_vb_closed", 0.01]}]}, "then": "unpaid"},
-                    {"case": {"$lte": ["$outstanding", 0.01]}, "then": "paid"}], "default": "partial"}}}},
+                    {"case": {"$lte": ["$outstanding", 0.01]}, "then": "paid"},
+                    {"case": {"$and": [{"$lte": ["$_vb_paid", 0.01]}, {"$lte": ["$_vb_closed", 0.01]}]}, "then": "unpaid"}], "default": "partial"}}}},
                 {"$project": {"_vb_grand": 0, "_vb_paid": 0, "_vb_closed": 0}}],
      "joins": [SUPPLIER_JOIN, ENTITY_JOIN()]},
     {"id": "ar_receipts", "label": "Uang Masuk (Kwitansi AR)", "group": "Keuangan", "collection": "ar_receipts",

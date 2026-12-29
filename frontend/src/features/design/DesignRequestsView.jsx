@@ -128,7 +128,6 @@ export default function DesignRequestsView({ currentUser, selectedEntity = "all"
   const [search, setSearch] = useState("");
   const [detail, setDetail] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [orders, setOrders] = useState([]);
   const [error, setError] = useState("");
   const { go, canOpen } = useAppNav();
 
@@ -154,11 +153,6 @@ export default function DesignRequestsView({ currentUser, selectedEntity = "all"
   const muat = () => { paged.refresh(); loadSummary(); };
 
   useEffect(() => { dsrMeta().then(setMeta).catch((e) => setError(apiText(e, "Pilihan layar belum bisa dimuat."))); }, []);
-  useEffect(() => {
-    if (!canCreate) return;
-    axios.get(`${API}/sales-orders`, { params: { page: 1, page_size: 50 } })
-      .then((r) => setOrders(Array.isArray(r.data) ? r.data : (r.data?.items || []))).catch(() => setOrders([]));
-  }, [canCreate]);
 
   const openDetail = useCallback(async (id) => {
     try { setDetail(await getDesignRequest(id)); }
@@ -218,7 +212,7 @@ export default function DesignRequestsView({ currentUser, selectedEntity = "all"
           footer={<PaginationBar testId="dsr-pager" label="permintaan" {...propHalaman(paged)} exportConfig={{ columns: KOLOM_UNDUH_DSR, rows, fetchAll: paged.fetchAll, filename: "permintaan-desain" }} />} />
       )}
 
-      <DesignRequestCreateModal open={showCreate} onClose={() => setShowCreate(false)} meta={meta} orders={orders} onCreated={() => { setShowCreate(false); muat(); }} />
+      <DesignRequestCreateModal open={showCreate} onClose={() => setShowCreate(false)} meta={meta} onCreated={() => { setShowCreate(false); muat(); }} />
       {detail && (
         <DetailModal framed onClose={() => setDetail(null)} label="Rincian permintaan desain" testId="dsr-detail-modal">
           <DesignRequestDetailPanel doc={detail} meta={meta} onChanged={(fresh) => { if (fresh) setDetail(fresh); muat(); }} />

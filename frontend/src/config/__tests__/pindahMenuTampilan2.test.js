@@ -58,8 +58,8 @@ test("melebur: dua layar satu tab bagi yang boleh keduanya, tab sendiri bagi yan
   expect(tab("master-pembelian", "md")).toEqual(["suppliers", "makloon-claim-recap"]);
 });
 
-test("PRODUK-1: Produk & Harga paling banyak tujuh tab bagi peran mana pun; Koreksi Harga tetap terbuka bagi yang dulu boleh", () => {
-  const boleh = BAWAAN.filter((r) => { masuk(r); return resolveDeepLinkTarget("price-corrections", r)?.view === "price-corrections"; });
+test("PRODUK-1: Produk & Harga paling banyak tujuh tab bagi peran mana pun; Koreksi Harga membuka Harga per PT (PP-09)", () => {
+  const boleh = BAWAAN.filter((r) => { masuk(r); return Boolean(resolveDeepLinkTarget("price-corrections", r)); });
   expect(boleh.sort()).toEqual(["admin", "finance", "manager"]);
   BAWAAN.forEach((r) => { masuk(r); expect([r, tab("products-pricing", r).length <= 7]).toEqual([r, true]); });
   boleh.forEach((r) => {
@@ -69,11 +69,13 @@ test("PRODUK-1: Produk & Harga paling banyak tujuh tab bagi peran mana pun; Kore
     expect(breadcrumbFor("price-corrections", "products-pricing", r).slice(-2)).toEqual(["Harga per PT", "Koreksi Harga"]);
     expect(buildPaletteEntries(r).some((e) => e.view === "price-corrections" && !e.aliasOf)).toBe(true);
   });
-  // Peran kustom yang hanya boleh produk, tidak boleh daftar harga: tabnya sendiri tetap ada.
+  // Peran kustom yang hanya boleh produk tidak mendapat pintu harga lewat alamat lama.
   registerDynamicRoles([{ id: "cr_produk", label: "Uji PRODUK-1", custom: true, base_role: "", nav: { add: ["md-products", "price-corrections"], remove: [] } }]);
   setAccessContext({ role: "cr_produk", permissions: { product: ["view", "update"] }, view_resources: builtin.view_resources, view_actions: builtin.view_actions, hidden_views: [] });
-  expect(tab("products-pricing", "cr_produk")).toEqual(expect.arrayContaining(["md-products", "price-corrections"]));
+  expect(tab("products-pricing", "cr_produk")).toEqual(["md-products"]);
   expect(tab("products-pricing", "cr_produk")).not.toContain("pricelist");
+  masuk("md");
+  expect(tab("products-pricing", "md")).toContain("pricelist");   // PP-08 (A13): MD mengganti harga di Harga per PT
   registerDynamicRoles([]);
 });
 

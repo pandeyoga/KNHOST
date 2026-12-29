@@ -6,11 +6,13 @@ import { Receipt, Truck } from "lucide-react";
 import FilterChips from "../../components/FilterChips";
 import { Kotak } from "../../components/Kotak";
 import { formatCurrency, formatDate, todayWib, formatQty, formatDecimal } from "../../utils/formatters";
+import { labelVersi } from "../../utils/variants";
+import { TandaVersi } from "../../components/VersiWarna";
 import { Row } from "./CheckoutItemCard";
 import TitikWarna from "../../components/TitikWarna";
 import CreditOverrideRequest from "./CreditOverrideRequest";
 import CreditGateBox from "./CreditGateBox";   // CR-T3 — hasil satu mesin gerbang kredit
-import CheckoutNonPpn from "./CheckoutNonPpn";
+import { PajakPesanan } from "./SyaratPesanan";
 import TempatAmbil from "./TempatAmbil";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 import Button from "../../components/Button";
@@ -23,7 +25,7 @@ export default function CheckoutStep3({
   selectedCustomer, selectedAddress, setSelectedAddress, setSelectedCustomer, p, cart, pricedCart, paymentTerm,
   needsTaxInvoice, setNeedsTaxInvoice, credit, creditBlocked, spReq = {}, requestedGrand = null,
   hasBackorderLine, allowBackorder, requiresLotConfirmation, mixedLotLines, sampleCount = 0,
-  sampleMode = false, sampleBilling = "", termInfo = null, nonPpn = null, entityId = "", onRecheckCredit = null, barisKurang = [],
+  sampleMode = false, sampleBilling = "", termInfo = null, syarat = null, entityId = "", onRecheckCredit = null, barisKurang = [],
   kirim = null,   // G4-A — {kurir, setKurir, ongkir, setOngkir, ekspedisi, barang, kiriman, setKiriman, kurang, mulai, gabung, bisaPecah}
 }) {
   const today = todayWib();   // batas bawah tanggal ambil/kirim = hari ini WIB (bukan zona perangkat)
@@ -110,7 +112,7 @@ export default function CheckoutStep3({
             return (
               <li key={it.product?.id} data-testid={`checkout-review-line-${it.product?.id}`} className="flex items-start justify-between gap-2 py-1">
                 <span className="min-w-0">
-                  <span className="block break-words font-medium">{it.product?.color ? <TitikWarna barang={it.product} ukuran={12} className="mr-1.5" /> : null}{it.product?.name}{it.is_sample ? <span data-testid={`checkout-review-sample-${it.product?.id}`} className="ml-1 text-fs-12 font-medium text-kn-warning-text">Sampel</span> : null}</span>
+                  <span className="block break-words font-medium">{it.product?.color ? <TitikWarna barang={it.product} ukuran={12} className="mr-1.5" /> : null}{it.product?.name}<TandaVersi barang={it.product} testId={`checkout-review-versi-${it.product?.id}`} className="ml-1 text-fs-12 font-normal text-kn-text-2" />{it.is_sample ? <span data-testid={`checkout-review-sample-${it.product?.id}`} className="ml-1 text-fs-12 font-medium text-kn-warning-text">Sampel</span> : null}</span>
                   <span className="block text-fs-12 text-kn-text-2 tabular-nums">{formatQty(it.quantity)} {unit}{freeLine && !(price > 0) ? " · Gratis" : ` × ${formatCurrency(price)}`}{disc > 0 ? `, diskon ${formatDecimal(disc)}%` : ""}</span>
                 </span>
                 <span className="shrink-0 tabular-nums" data-testid={`checkout-review-line-total-${it.product?.id}`}>{money(price * Number(it.quantity || 0) * (1 - disc / 100), freeLine)}</span>
@@ -122,7 +124,7 @@ export default function CheckoutStep3({
           <Row label="Subtotal (bruto)" value={money(p.gross)} />
           {p.discountTotal > 0 && <Row label="Diskon" value={`- ${formatCurrency(p.discountTotal)}`} />}
           {p.ppn > 0 && <Row label={`PPN ${formatDecimal(p.ppnRate)}%${p.dppNilaiLain ? ` (DPP ${p.dppFactorLabel})` : ""}`} value={formatCurrency(p.ppn)} />}
-          {p.isPkp === false && <Row label="PPN" value={nonPpn?.on ? "Tanpa PPN (0)" : "Non-PKP (0)"} muted />}
+          {p.isPkp === false && <Row label="PPN" value={syarat?.tanpaPpn ? "Tanpa PPN (0)" : "Non-PKP (0)"} muted />}
           <Row label="Termin" value={termInfo?.name || paymentTerm || "Bawaan"} />
         </div>
         {/* G5-B — yang dipesan melebihi stok: dari kedatangan berapa, dan berapa yang belum ada pasokannya. */}
@@ -144,7 +146,7 @@ export default function CheckoutStep3({
           <p className="mb-1 font-semibold text-kn-warning-text">Harga khusus diminta (pesanan ini)</p>
           {(pricedCart || cart).filter((it) => spReq[it.product?.id] && !it.is_sample).map((it) => (
             <p key={it.product.id} className="flex flex-wrap justify-between gap-1 tabular-nums" data-testid={`checkout-special-request-${it.product.id}`}>
-              <span className="min-w-0 break-words">{it.product.name} · {formatQty(it.quantity)} {it.unit || it.product.base_unit}</span>
+              <span className="min-w-0 break-words">{it.product.name}{labelVersi(it.product) && `, ${labelVersi(it.product).toLowerCase()}`} · {formatQty(it.quantity)} {it.unit || it.product.base_unit}</span>
               <span>Normal {formatCurrency(it.product.price)} → diminta <b className="text-kn-warning-text">{formatCurrency(spReq[it.product.id].price)}</b></span>
             </p>
           ))}
@@ -157,8 +159,8 @@ export default function CheckoutStep3({
         </div>
       )}
 
-      {/* TX-T1 (K-33) — pesanan tanpa PPN: pemegang izin di PT PKP; ringkasan di atas langsung tanpa PPN. */}
-      <CheckoutNonPpn value={nonPpn} />
+      {/* TX-T1 (K-33), PP-10 — tanpa PPN: dari kartu toko, atau diputus pemegang izin; ringkasan di atas langsung tanpa PPN. */}
+      {syarat && (syarat.bolehPpn || syarat.tanpaPpn) && !(sampleMode && sampleBilling === "free") && <Kotak><PajakPesanan s={syarat} /></Kotak>}
 
       {/* F6 — Faktur Pajak per-order: hanya relevan bila entitas PKP (kena PPN) */}
       {p.isPkp !== false ? (
@@ -171,7 +173,7 @@ export default function CheckoutStep3({
         </label>
       ) : (
         <p data-testid="checkout-tax-nonpkp-note" className="px-1 text-fs-13 text-kn-text-2">
-          {nonPpn?.on ? <>Pesanan <b>tanpa PPN</b>, jadi faktur pajak tidak diterbitkan.</> : <>PT ini <b>non-PKP</b>: tanpa PPN dan tanpa faktur pajak.</>}
+          {syarat?.tanpaPpn ? <>Pesanan <b>tanpa PPN</b>, jadi faktur pajak tidak diterbitkan.</> : <>PT ini <b>non-PKP</b>: tanpa PPN dan tanpa faktur pajak.</>}
         </p>
       )}
 

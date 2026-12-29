@@ -57,10 +57,10 @@ async def harga(klien, db, kepala_admin, akun, jalur):
             r = await klien.get(f"/api/{self.dasar}/export", headers=kepala_admin, params={"entity_id": KSC, **cus})
             return list(csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
 
-        async def impor(self, baris):
+        async def impor(self, baris, **isi):
             out = io.StringIO()
             csv.writer(out, delimiter=";").writerows(baris)
-            return await klien.post(f"/api/{self.dasar}/import", headers=kepala_admin, json={"entity_id": KSC, "csv_text": out.getvalue(), **cus})
+            return await klien.post(f"/api/{self.dasar}/import", headers=kepala_admin, json={"entity_id": KSC, "csv_text": out.getvalue(), **cus, **isi})
 
         def baris(self, harga_jual="71000", dari="", sampai=""):
             b = [kode, p["name"], *([""] * (self.kolom - 2)), harga_jual, dari, sampai, ""]
@@ -147,19 +147,22 @@ async def test_catatan_lama_yang_terlanjur_salah_bisa_dibetulkan_lewat_impor(har
 
 
 async def test_pengajuan_harga_khusus(klien, db, kepala_admin, akun):
+    """A14 (28 Des 2026): harga seterusnya satu toko diajukan di Harga per Pelanggan; pengajuan lama yang masih draf tetap bisa diubah."""
     await db.products.insert_one({"id": "prd_tglpa", "sku": "TGLPA", "name": "Kain", "price": 50_000.0, "base_unit": "meter", "status": "active"})
     cus = await pelanggan(db, nama="Toko Pengajuan", sales_id=(await akun("sales", entitas=(KSC,)))["id"])
 
     async def ajukan(sampai):
-        return await klien.post("/api/price-approvals", headers=kepala_admin, json={
-            "customer_id": cus["id"], "product_id": "prd_tglpa", "requested_price": 48_000, "entity_id": KSC, "valid_until": sampai, "submit_now": False})
+        return await klien.post("/api/customer-prices", headers=kepala_admin, json={
+            "customer_id": cus["id"], "product_id": "prd_tglpa", "sell_price": 48_000, "entity_id": KSC, "valid_until": sampai})
     for isi in NGAWUR:
         r = await ajukan(isi)
         assert r.status_code == 400 and isi in r.json()["detail"], (isi, r.text)
-    assert await db.price_approvals.count_documents({"product_id": "prd_tglpa"}) == 0
+    assert await db.customer_prices.count_documents({"product_id": "prd_tglpa"}) == 0
     r = await ajukan(_excel(_tgl(9)))
     assert r.status_code == 200 and r.json()["valid_until"] == f"{_tgl(9)}T23:59:59+00:00", r.text
-    alamat = f"/api/price-approvals/{r.json()['id']}"
+    await db.price_approvals.insert_one({"id": "apv_tglpa", "customer_id": cus["id"], "product_id": "prd_tglpa", "entity_id": KSC, "requested_price": 48_000.0, "normal_price": 50_000.0,
+                                         "status": "draft", "valid_until": r.json()["valid_until"], "attachments": [], "created_at": now_iso()})
+    alamat = "/api/price-approvals/apv_tglpa"
     r = await klien.patch(alamat, headers=kepala_admin, json={"data": {"valid_until": "ngawur"}})
     assert r.status_code == 400 and "ngawur" in r.json()["detail"], r.text
     r = await klien.patch(alamat, headers=kepala_admin, json={"data": {"valid_until": None}})
@@ -209,7 +212,7 @@ async def test_rupiah_meragukan_ditolak_per_baris(harga):
     for t in MERAGUKAN:
         r = await harga.impor(harga.baris(t))
         assert "Baris 2" in r.text and t in r.text and "126.540" in r.text and await harga.catatan() == [], (t, r.text)
-    h = (await harga.impor(harga.baris("126.540"))).json()
+    h = (await harga.impor(harga.baris("126.540"), tetap_lanjut=True)).json()   # PP-08: ubahan di atas 50 % menunggu "tetap lanjut"
     assert h["applied"] == 1 and await harga.berlaku() == 126_540.0, h
 
 

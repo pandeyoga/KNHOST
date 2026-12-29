@@ -16,7 +16,7 @@ from core_utils import now_iso, safe_doc
 async def _makloon_orders_for(makloon_id: str) -> List[Dict[str, Any]]:
     return await db.makloon_orders.find(
         {"steps.makloon_id": makloon_id}, {"_id": 0}
-    ).sort("created_at", -1).to_list(200)
+    ).sort("created_at", -1).to_list(None)
 
 
 async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]:
@@ -100,16 +100,15 @@ async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]
 async def makloon_360(makloon_id: str) -> Optional[Dict[str, Any]]:
     """Profil makloon + riwayat order + tagihan jasa + resep terhubung + scorecard +
     ringkasan keuangan (hutang jasa/AP) + daftar dokumen (SPK + tagihan)."""
-    from services.book_date import umur_hari
-    from services.vendor_bill_service import bill_financials  # hindari import melingkar
+    from services.vendor_bill_service import bill_financials, open_payables  # hindari import melingkar
 
     mk = safe_doc(await db.makloons.find_one({"id": makloon_id}, {"_id": 0}))
     if not mk:
         return None
     orders = await _makloon_orders_for(makloon_id)
-    bills = await db.vendor_bills.find({"makloon_id": makloon_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    bills = await db.vendor_bills.find({"makloon_id": makloon_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     recipes = await db.process_recipes.find(
-        {"default_makloon_id": makloon_id, "status": "active"}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        {"default_makloon_id": makloon_id, "status": "active"}, {"_id": 0}).sort("created_at", -1).to_list(None)
     scorecard = await compute_makloon_scorecard(makloon_id)
 
     ap_outstanding = 0.0
@@ -123,13 +122,11 @@ async def makloon_360(makloon_id: str) -> Optional[Dict[str, Any]]:
         b["pay_status"] = fin.get("pay_status")
         b["grand_total"] = fin.get("grand_total", b.get("grand_total", 0))
         bill_total += float(b.get("grand_total", 0) or 0)
-        status = (b.get("status") or "").lower()
-        if status in {"posted", "paid"} and out > 0.01:
-            ap_outstanding += out
-            lewat = umur_hari(b.get("due_date"))   # G2-D — hari WIB sesudah jatuh tempo; hari jatuh temponya belum lewat
-            if lewat > 0:
-                overdue_amount += out
-                overdue_days = max(overdue_days, lewat)
+    for x in await open_payables({"makloon_id": makloon_id}):   # PP-22 — satu daftar hutang; tanpa tanggal = tanggal faktur + termin mitranya
+        ap_outstanding += x["fin"]["outstanding"]
+        if x["days"] > 0:
+            overdue_amount += x["fin"]["outstanding"]
+            overdue_days = max(overdue_days, x["days"])
 
     open_statuses = {"draft", "pending", "in_progress", "in_process", "processing", "diproses", "waiting", "partial", "sent", "issued",
                      "partially_received"}   # G1-D MK-0 (N10-02) — SPK "Sebagian" masih terbuka

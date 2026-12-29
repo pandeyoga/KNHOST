@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import ErrorNotice from "@/components/ErrorNotice";
+import useGalatJendela from "@/hooks/useGalatJendela";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
@@ -65,8 +67,12 @@ export default function DetailModal({
   ket = null,
   ikon: Ikon = null,
   tutupTestId = "",
+  // Penolakan atas tombol di dalam jendela `framed`: menempel di bawah isinya, sama dengan `DetailPopup`.
+  error = "",
+  onDismissError,
   children,
 }) {
+  const galat = useGalatJendela(open, error);
   // Esc menutup lewat tumpukan lapisan (INV-UI-10): pemilih/dropdown di dalam panel
   // rincian menutup dirinya saja, panelnya tetap terbuka.
   useEscapeClose(open, onClose);
@@ -115,6 +121,7 @@ export default function DetailModal({
             <div className="kn-detail-isi min-h-0 flex-1 overflow-y-auto p-4">
               {children}
             </div>
+            {galat && <div className="shrink-0 border-t border-kn-divider px-4 pb-[env(safe-area-inset-bottom)] pt-3 [&>.notice-bar]:!mb-3"><ErrorNotice message={galat} onDismiss={onDismissError} testId={`${testId}-error`} /></div>}
           </div>
         ) : children}
       </div>

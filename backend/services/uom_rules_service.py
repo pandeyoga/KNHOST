@@ -224,6 +224,25 @@ async def create_rule(payload: Dict[str, Any], actor: str = "") -> Dict[str, Any
     return doc
 
 
+class UomRuleTerpakai(UomRuleError):
+    """Aturannya sudah dipakai dokumen → 409."""
+
+
+async def _tolak_bila_terpakai(lama: Dict[str, Any], baru: Dict[str, Any]) -> None:
+    """PP-11 (PG-094) — faktor yang sudah dipakai dokumen terkunci dari tombol mana pun: sama dengan faktor di daftar satuan
+    (`routers/uoms._assert_used_identity_unchanged`). Dipakai = kedua satuannya sudah ada di dokumen atau barang."""
+    if lama.get("status") != "active":
+        return
+    beda = [k for k in ("from_unit", "to_unit", "kind", "formula") if (lama.get(k) or "") != (baru.get(k) or "")]
+    if not beda and abs(float(lama.get("factor") or 0) - float(baru.get("factor") or 0)) < 1e-12 and baru["status"] == "active":
+        return
+    jumlah = [sum((await uom_service.count_unit_usage([lama.get(k)])).values()) for k in ("from_unit", "to_unit")]
+    if min(jumlah) > 0:
+        raise UomRuleTerpakai(
+            f"Aturan {lama.get('from_unit')} ke {lama.get('to_unit')} sudah dipakai {min(jumlah)} dokumen, jadi tidak bisa diubah atau dimatikan: "
+            "jumlah di dokumen lama akan berubah arti. Untuk barang yang isinya lain, isi konversi khusus di data barangnya, atau buat satuan baru.")
+
+
 async def update_rule(rule_id: str, payload: Dict[str, Any], actor: str = "") -> Dict[str, Any]:
     cur = await db[RULES_COLL].find_one({"id": rule_id}, {"_id": 0})
     if not cur:
@@ -238,6 +257,7 @@ async def update_rule(rule_id: str, payload: Dict[str, Any], actor: str = "") ->
             raise UomRuleError(
                 f"Aturan aktif untuk {doc['from_unit']} → {doc['to_unit']} sudah ada "
                 f"({dupe.get('label')}).")
+    await _tolak_bila_terpakai(cur, doc)
     doc["updated_at"] = now_iso()
     doc["updated_by"] = actor
     await db[RULES_COLL].update_one({"id": rule_id}, {"$set": {

@@ -21,8 +21,8 @@ import { apiErrorText } from "../../../utils/apiError";
 import BarisPesananUbah from "./BarisPesananUbah";
 import BuktiUnggah from "./BuktiUnggah";
 import DampakPerubahan from "./DampakPerubahan";
-import { kepalaBerubah, PembayaranUbah, PengirimanUbah, useTempatPesananUbah } from "./PengirimanUbah";
-import { adaPerubahan, ajukanPerubahan, daftarNama, konteksPerubahan, pesananBerubah, pratinjauPerubahan, susunPermintaan, unggahBukti } from "./perubahanApi";
+import { kepalaBerubah, PajakUbah, PembayaranUbah, PengirimanUbah, useTempatPesananUbah } from "./PengirimanUbah";
+import { adaPerubahan, ajukanPerubahan, daftarNama, konteksPerubahan, perluPenyetujuVersi, pesananBerubah, pratinjauPerubahan, susunPermintaan, unggahBukti } from "./perubahanApi";
 
 const JUDUL = "Permintaan perubahan";
 
@@ -32,6 +32,19 @@ function Pemberitahuan({ children, testId, saran = [] }) {
       <div className="min-w-0 text-fs-13">
         <p>{children}</p>
         {saran.map((s) => <p key={s.code} className="mt-1"><b>{s.label}:</b> {s.text}</p>)}
+      </div>
+    </div>
+  );
+}
+
+/** VP-3 — versi warna diganti atau dicampur: siapa di toko yang setuju. Dampaknya dihitung sesudah namanya diisi. */
+function PenyetujuVersi({ pesan, bisa, value, onChange }) {
+  return (
+    <div className="notice-bar warning my-2" data-testid="ubah-versi">
+      <div className="min-w-0 flex-1 text-fs-13">
+        {pesan && <p>{pesan}</p>}
+        {bisa && <label className="mt-2 block sm:max-w-sm"><span className="field-label">Nama orang toko yang setuju *</span>
+          <input className="field w-full" data-testid="ubah-versi-penyetuju" value={value} onChange={(e) => onChange(e.target.value)} /></label>}
       </div>
     </div>
   );
@@ -66,6 +79,7 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
   const [alasan, setAlasan] = useState("");
   const [catatan, setCatatan] = useState("");
   const [berkas, setBerkas] = useState([]);
+  const [penyetuju, setPenyetuju] = useState("");   // VP-3 — orang toko yang setuju versi warnanya diganti atau dicampur
   const [hitungan, setHitungan] = useState({ kunci: "", data: null, galat: null });
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
@@ -92,9 +106,9 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
   const hargaSaja = konteks?.mode === "harga_saja";
   const tempat = useTempatPesananUbah(order, isian.fulfillment_site_id ?? order.fulfillment_site_id ?? "");
   const permintaan = useMemo(() => susunPermintaan({
-    order, versi: konteks?.version, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan,
+    order, versi: konteks?.version, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan, penyetuju,
     header: hargaSaja || !pelanggan ? {} : kepalaBerubah(order, isian, tempat.siteId, pelanggan),
-  }), [order, konteks?.version, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan, hargaSaja, pelanggan, isian, tempat.siteId]);
+  }), [order, konteks?.version, baris, tambah, diskonPesanan, rollKotaLain, alasan, catatan, penyetuju, hargaSaja, pelanggan, isian, tempat.siteId]);
   const berubah = Boolean(konteks) && adaPerubahan(permintaan);
   // catatan & alasan tidak mengubah hitungan: mengetik catatan tidak memanggil server
   const kunci = useMemo(() => JSON.stringify({ ...permintaan, note: "", reason_code: "" }), [permintaan]);
@@ -113,6 +127,7 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
   const segar = hitungan.kunci === kunci;
   const dampak = berubah && segar ? hitungan.data : null;
   const siap = Boolean(dampak) && !dampak.pending && !sibuk;
+  const perluToko = segar && perluPenyetujuVersi(hitungan.galat);
 
   async function kirimBukti(id, daftar) {
     const sisa = [];
@@ -172,6 +187,7 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
                 <DecimalInput data-testid="ubah-diskon-pesanan" suffix="%" value={diskonPesanan ?? (order.order_discount_percent || 0)} onChange={setDiskonPesanan} /></label>)}
             {!hargaSaja && pelanggan && <PengirimanUbah order={order} isian={isian} setIsian={setIsian} pelanggan={pelanggan} setPelanggan={setPelanggan} tempat={tempat} />}
             {bolehTermin && <PembayaranUbah order={order} isian={isian} setIsian={setIsian} konteks={konteks} termin={termin} />}
+            {!hargaSaja && konteks.can.tax && <PajakUbah order={order} isian={isian} setIsian={setIsian} faktur={konteks.invoice?.number} />}
             <section aria-labelledby="ubah-alasan-judul">
               <h4 id="ubah-alasan-judul" className="mb-2 text-fs-14 font-semibold text-kn-text">Alasan dan bukti</h4>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -185,9 +201,10 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
             </section>
             <section data-testid="ubah-dampak-bagian" aria-labelledby="ubah-dampak-judul" aria-live="polite">
               <h4 id="ubah-dampak-judul" className="text-fs-14 font-semibold text-kn-text">Dampak perubahan</h4>
+              {(penyetuju || perluToko) && <PenyetujuVersi pesan={perluToko?.message} bisa={!perluToko || perluToko.can_record} value={penyetuju} onChange={setPenyetuju} />}
               {!berubah ? <p className="py-2 text-fs-13 text-kn-text-2" data-testid="ubah-belum-ada">Belum ada yang diubah.</p>
                 : !segar ? <LoadingLine text="Menghitung dampak…" />
-                  : hitungan.galat ? <div className="py-2"><ErrorNotice message={hitungan.galat} testId="ubah-galat-dampak"
+                  : perluToko ? null : hitungan.galat ? <div className="py-2"><ErrorNotice message={hitungan.galat} testId="ubah-galat-dampak"
                     {...(pesananBerubah(hitungan.galat) ? { onAction: muat, actionLabel: "Muat ulang" } : {})} /></div>
                     : <DampakPerubahan data={dampak} onPilihKota={setRollKotaLain} testId="ubah-dampak" />}
             </section></>)}

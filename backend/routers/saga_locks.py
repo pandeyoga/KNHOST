@@ -47,6 +47,7 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       "supplier_prepayments", "return_supplier_claims", "return_manifests",
                       # G1-I — terima hasil perbaikan / celup ulang (`repair_order_service.receive`).
                       "repair_orders",
+                      "inventory_lots",   # PP-06 — pindah lot
                       # G2-C — nota denda: terbit, bebaskan, dan ubah nominal memegang notanya selama jurnalnya ditulis.
                       "penalties",
                       # G7-T3 — rekening kas/bank: kuncinya hidup selama jurnal saldo awalnya ditulis atau dibalik.
@@ -169,7 +170,7 @@ async def _efek_lain(collection: str, doc: Dict[str, Any], since: str, sudah: se
         if coll in sudah:
             continue
         kena = []
-        async for d in db[coll].find({waktu: {"$gte": since, "$lte": sampai}}, {"_id": 0}).limit(2000):
+        async for d in db[coll].find({waktu: {"$gte": since, "$lte": sampai}}, {"_id": 0}):
             isi = json.dumps(d, default=str)
             if not (coll == collection and d.get("id") == doc["id"]) and any(f'"{k}' in isi for k in kunci):
                 kena.append(d.get("number") or d.get("roll_no") or d.get("po_number") or d.get("id"))

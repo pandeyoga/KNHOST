@@ -18,6 +18,9 @@ import { Bagian, DaftarNilai } from "./daftarBagian";
 import FormModal from "../../components/FormModal";
 import CashAccountField from "../../components/CashAccountField";   // PK-20 — rekening penerima refund pemasok
 import ReturnBookValue from "./ReturnBookValue";
+import IsiHargaRetur from "./IsiHargaRetur";
+import { nilaiRetur } from "./hargaRetur";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import { shipFacts } from "./shipToSupplier";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";   // 23 Okt — detail & keputusan PER ROLL (sama dgn retur jual)
 
@@ -62,9 +65,10 @@ const toPanelItems = (ret) => (ret.items || []).map((it) => ({
 
 // G3-A — `currentUser` diteruskan ke bar dokumen retur (tombol cetak/WA menurut izin).
 export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete, canDecideRolls, onClose, onChanged,
-  currentUser,
+  currentUser, bolehIsiHarga = false, bolehKirim = false, error = "", onDismissError,
   onSubmit, onApprove, onReject, onDelete,
   onShip, onSupplierAccept, onSupplierReject, onGoodsBack, onPartialGoodsBack, onReverse }) {
+  const { lingkupGudang } = useEntityScope() || {};
   const [outcome, setOutcome] = useState("ap_credit");
   // 23 Okt — supplier menerima SEBAGIAN: roll yang ia tolak (+ alasan) tidak ikut Nota Debit.
   const [supRejected, setSupRejected] = useState({});   // roll_id -> alasan
@@ -109,6 +113,18 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
     })();
     return () => { active = false; };
   }, [canApprove]);
+  // PP-12 — ditolak sesudah ditekan: kotak jawabannya digulir ke atas kalimat galatnya, jadi tombol dan sebabnya terbaca bersama. Isi di atasnya
+  // (linimasa, rantai retur) memuat ulang sesudah itu dan mendorongnya turun, jadi digulir lagi setiap tingginya berubah.
+  useEffect(() => {
+    const kotak = error ? document.querySelector('[data-testid="rma-actions"]') : null;
+    if (!kotak) return undefined;
+    const gulir = () => kotak.scrollIntoView?.({ block: "nearest" });
+    gulir();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const amati = new ResizeObserver(gulir);
+    amati.observe(kotak.parentElement);
+    return () => amati.disconnect();
+  }, [error, ret?.id]);
   if (!ret) return null;
   const [nada, label] = STATUS_RETUR[ret.status] || ["neutral", ret.status];
   const sup = ret.supplier_flow ? (STATUS_PEMASOK[ret.supplier_status] || ["neutral", ret.supplier_status || "—"]) : null;
@@ -132,15 +148,15 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
   ) : ret.status === "pending_approval" && canApprove ? (
     <>
       <Button jenis="bahaya" icon={XCircle} testId="return-detail-reject" onClick={() => onReject(ret)}>Tolak</Button>
-      <Button jenis="utama" icon={CheckCircle2} testId="return-detail-approve" onClick={() => onApprove(ret)}>
-        {ret.supplier_flow ? "Setujui, lanjut kirim ke pemasok" : "Setujui dan terbitkan nota"}</Button>
+      {!ret.harga_belum_diisi && <Button jenis="utama" icon={CheckCircle2} testId="return-detail-approve" onClick={() => onApprove(ret)}>
+        {ret.supplier_flow ? "Setujui, lanjut kirim ke pemasok" : "Setujui dan terbitkan nota"}</Button>}
     </>
   ) : canReverse ? (
     <Button jenis="bahaya" icon={RotateCcw} testId="pr-reverse-btn" onClick={() => { setReverseErr(null); setShowReverse(true); }}>Batalkan retur</Button>
   ) : null;
   return (
     <>
-    <DetailPopup open onClose={onClose} testId="return-detail-panel" maxWidth="max-w-4xl"
+    <DetailPopup open onClose={onClose} error={error} onDismissError={onDismissError} testId="return-detail-panel" maxWidth="max-w-4xl"
       title={<span data-testid="return-detail-number">{ret.number || "Retur beli"}</span>}
       subtitle={[ret.supplier_name || supName?.(ret.supplier_id), ret.po_number ? `dari ${ret.po_number}` : "tanpa PO"].filter(Boolean).join(", ")}
       badges={<>
@@ -152,14 +168,19 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
       <PosisiRetur posisi={ret.posisi} />
       <DaftarNilai testId="return-detail-cells" isi={[
         ["Pemasok", ret.supplier_name || supName?.(ret.supplier_id)],
-        ["Nilai retur", formatCurrency(ret.total_amount)],
+        ["Nilai retur", nilaiRetur(ret, lingkupGudang), "return-detail-value"],
+        // PP-12 — nilai yang memotong hutang, dan yang dibandingkan saat disetujui atau diterima pemasoknya.
+        !ret.harga_belum_diisi && Number(ret.ppn_amount) > 0 && ["Nilai dengan PPN", nilaiRetur(ret, lingkupGudang, ret.grand_total), "return-detail-grand"],
+        ret.nilai_belum_ditagih > 0 && ["Belum ditagih, tidak ikut nota debit", formatCurrency(ret.nilai_belum_ditagih)],
         ["Nota debit", ret.debit_note_number],
         ["Alasan", REASON_LABEL[ret.reason] || ret.reason],
         ret.supplier_flow && ["Alur", `Lewat pemasok${ret.origin_type === "import" ? ", barang impor" : ""}`],
         ret.origin_sales_return_number && ["Asal retur jual", ret.origin_sales_return_number],
         ret.origin_interco_return_number && ["Asal retur antar-PT", ret.origin_interco_return_number],
         ret.notes && ["Catatan", ret.notes],
+        ret.panjang_disesuaikan?.length > 0 && ["Panjang berubah", `${ret.panjang_disesuaikan.join(", ")}. Jumlah dan nilainya sudah mengikuti.`],
       ]} />
+      <IsiHargaRetur ret={ret} bolehIsi={bolehIsiHarga} onSaved={onChanged} />
       {/* PK-27 (IV-06) — nilai buku roll yang keluar dari persediaan vs nilai nota debit (retur yang sudah disetujui). */}
       <ReturnBookValue ret={ret} />
 
@@ -197,8 +218,8 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
       <ReturnTimeline ret={ret} jenis="beli" posisi={false} />
 
       {/* R4 — Supplier RMA lifecycle actions */}
-      {ret.supplier_flow && canApprove && ret.status === "approved" && !["accepted_supplier", "goods_back"].includes(ss) && (
-        <Bagian garis judul="Jawaban pemasok" testId="rma-actions">
+      {ret.supplier_flow && (canApprove || (bolehKirim && ss === "requested_supplier")) && ret.status === "approved" && !["accepted_supplier", "goods_back"].includes(ss) && (
+        <Bagian garis judul={ss === "requested_supplier" ? "Barang siap dikirim ke pemasok" : "Jawaban pemasok"} testId="rma-actions">
 
           {ss === "requested_supplier" && (
             <Button jenis="utama" icon={Truck} testId="rma-ship-btn" onClick={() => onShip && onShip(ret)}>Kirim ke pemasok</Button>

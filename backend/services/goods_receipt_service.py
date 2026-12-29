@@ -187,6 +187,15 @@ async def _pt_kedatangan(body: Any, ctx: EntityContext) -> List[str]:
     return out
 
 
+async def _batalkan_baru(gid: str, actor: Dict[str, Any], alasan: str) -> None:
+    """Kedatangan yang baru dibuat dan belum sempat dipakai siapa pun."""
+    from services import grn_state
+    await pintu_status.tulis("goods_receipts", {"id": gid, "status": "draft"},
+                             {"$set": {"status": "cancelled", "cancel_reason": alasan, "updated_at": now_iso()}, "$inc": {"version": 1},
+                              "$push": {"status_history": grn_state.history_entry("cancelled", actor["name"], alasan[:1].lower() + alasan[1:], "cancel")}},
+                             aktor=actor, catatan=alasan)
+
+
 async def create_grn(body: Any, actor: Dict[str, Any], ctx: EntityContext,
                      entity_override: str = "") -> Dict[str, Any]:
     """`entity_override` — FIX-6 (D9): GRN untuk PT pemilik PO dalam satu kedatangan lintas PT (`create_arrival`);
@@ -258,6 +267,15 @@ async def create_grn(body: Any, actor: Dict[str, Any], ctx: EntityContext,
         "closed_by": "", "closed_at": "", "reject_reason": "", "cancel_reason": "", "updated_at": now_iso(),
     }
     await db.goods_receipts.insert_one(dict(doc))
+    # PP-07 — pemasok PO terkunci sejak kedatangannya dibuka. PO-nya ditandai di sini supaya pergantian pemasok yang sedang berjalan kalah (ia menulis menurut
+    # `updated_at`); pergantian, penutupan, atau pembatalan PO yang sudah lebih dulu menang membuat kedatangan ini batal.
+    from routers.purchase_orders import TERMINAL_PO_STATUSES
+    for po_id in body.po_ids if body.partner_type == "supplier" else []:
+        res = await db.purchase_orders.update_one({"id": po_id, "supplier_id": body.partner_id, "status": {"$nin": list(TERMINAL_PO_STATUSES)}},
+                                                  {"$set": {"updated_at": now_iso()}})
+        if not res.matched_count:
+            await _batalkan_baru(gid, actor, "PO-nya baru saja diubah")
+            raise HTTPException(status_code=409, detail="PO ini baru saja diganti pemasoknya, ditutup, atau dibatalkan orang lain. Muat ulang, lalu periksa PO-nya sebelum mencatat kedatangan.")
     from services import doc_refs_service as _refs
     for po_id in body.po_ids:
         await _refs.safe_link(("goods_receipt", gid), ("purchase_order", po_id), "parent")
@@ -353,15 +371,8 @@ async def create_arrival(body: Any, actor: Dict[str, Any], ctx: EntityContext) -
             created.append(await create_grn(GRNCreateIn(partner_type="supplier", partner_id=body.partner_id,
                                                         warehouse_id=wh, po_ids=ids), actor, ctx, entity_override=ent))
     except Exception:
-        from services import grn_state
         for g in created:   # tidak meninggalkan sebagian kedatangan
-            await pintu_status.tulis("goods_receipts",
-                {"id": g["id"], "status": "draft"},
-                {"$set": {"status": "cancelled", "cancel_reason": "Kedatangan lintas PT gagal dibuat utuh",
-                          "updated_at": now_iso()}, "$inc": {"version": 1},
-                 "$push": {"status_history": grn_state.history_entry(
-                     "cancelled", actor["name"], "kedatangan lintas PT gagal dibuat utuh", "cancel")}},
-                aktor=actor, catatan="Kedatangan lintas PT gagal dibuat utuh")
+            await _batalkan_baru(g["id"], actor, "Kedatangan lintas PT gagal dibuat utuh")
         raise
     from services.work_labels import entity_names
     names = await entity_names(g["entity_id"] for g in created)
@@ -818,6 +829,9 @@ async def start_count(grn_id: str, expected_version: int, actor: Dict[str, Any],
     if errors:
         raise HTTPException(status_code=400, detail={"code": "NOT_READY", "message": " ".join(errors),
                                                      "errors": errors})
+    from services import mungkin_kembar   # PP-15 (PG-299, 877) — dicatat lewat terima per PO, Barang Masuk Manual, atau order makloon
+    await mungkin_kembar.tanya_surat_jalan(grn["entity_id"], grn.get("partner_id") or "", (grn.get("dn") or {}).get("number") or "", nama=grn.get("partner_name") or "",
+                                           kecuali=[grn_id, *task_ids], di_luar_kedatangan=True)
     key = active_key_of(grn)
     try:
         doc = await cas(grn, ["review"], expected_version,
@@ -1019,7 +1033,8 @@ async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str
     task = await db.wms_tasks.find_one({"id": ln["target"]["task_id"]}, {"_id": 0})
     po = await db.purchase_orders.find_one({"id": task.get("po_id")}, {"_id": 0, "entity_id": 1, "supplier_id": 1,
                                                                        "supplier_name": 1}) or {}
-    product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
+    from services.receiving_uom_service import barang_tugas
+    product = await barang_tugas(task)
     res = await create_counted_roll(
         task=task, product=product, owner_entity_id=po.get("entity_id") or task.get("entity_id"), actor=actor,
         length=body.length, length_unit=(body.length_unit or "").strip() or task.get("unit") or "",
@@ -1105,7 +1120,7 @@ async def list_rolls(grn_id: str, ctx: EntityContext) -> List[Dict[str, Any]]:
         {"grn_id": grn_id}, {"_id": 0, "id": 1, "roll_no": 1, "grn_line_no": 1, "length_initial": 1, "unit": 1,
                              "weight_kg": 1, "lot": 1, "dye_lot": 1, "grade": 1, "status": 1, "scan_source": 1,
                              "supplier_roll_no": 1, "actual_task_qty": 1, "declared_task_qty": 1,
-                             "created_at": 1}).sort("created_at", 1).to_list(2000)
+                             "created_at": 1}).sort("created_at", 1).to_list(None)
     for ln in grn.get("lines") or []:
         for r in (ln.get("counted") or {}).get("makloon_rolls") or []:
             rows.append({"id": r["id"], "roll_no": "", "grn_line_no": ln["line_no"], "length_initial": r["length"],
@@ -1124,7 +1139,7 @@ async def supplier_variance(ctx: EntityContext, since: str = "") -> List[Dict[st
     from services import location_scope   # FIX-1 (B3b matriks daftar) — petugas berpagar: GRN di lokasi tugasnya saja
     flt = location_scope.narrow("goods_receipts", flt, getattr(ctx, "warehouse_ids", None))
     agg: Dict[str, Dict[str, Any]] = {}
-    for g in await db.goods_receipts.find(flt, {"_id": 0}).sort("closed_at", -1).to_list(5000):
+    for g in await db.goods_receipts.find(flt, {"_id": 0}).sort("closed_at", -1).to_list(None):
         a = agg.setdefault(g["partner_id"], {
             "partner_id": g["partner_id"], "partner_name": g["partner_name"], "partner_type": g["partner_type"],
             "grn_count": 0, "lines": 0, "short_lines": 0, "short_qty": 0.0, "rolls_mismatch": 0, "not_arrived": 0,

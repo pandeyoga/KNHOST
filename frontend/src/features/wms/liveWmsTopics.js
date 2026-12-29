@@ -19,7 +19,8 @@ export const LIVE_TOPICS_WMS = {
   // lewat penerimaan pembayaran /api/ar-receipts, terima bukti bayar /api/payment-reports/{id}/terima, dan penerimaan
   // otomatis rekonsiliasi bank /api/bank-reconciliation (ulasan akhir C1).
   // DS-T17 — `rfid`: gate OUT memvalidasi SJ/tugas keluar dan mengisi bukti keluar (inventaris RFID G9).
-  outbound: ["outbound", "wms", "cutting", "ar-receipts", "payment-reports", "bank-reconciliation", "rfid"],
+  // C5 — izin kredit yang diputus melepas pesanan yang ditahan karena menunggak: /api/credit-overrides.
+  outbound: ["outbound", "wms", "cutting", "ar-receipts", "payment-reports", "bank-reconciliation", "rfid", "credit-overrides"],
   // cek muat akhir: /api/outbound/…/loading-check (+ cek muat handheld → outbound), tag roll /api/rfid. PP-03: perjalanan yang disusun
   // logistik (/api/logistics) menyalakan tombol Kirim orang gudang yang menunggunya.
   loadingCheck: ["outbound", "rfid", "logistics"],
@@ -42,7 +43,7 @@ export const LIVE_TOPICS_WMS = {
 // /api/ar-receipts, /api/payment-reports (terima bukti bayar), /api/bank-reconciliation (ulasan akhir C1).
 export const LIVE_TOPICS_MOBILE_TASKS = {
   inbound: ["inbound", "wms", "goods-receipts", "purchase-orders", "inspections"],
-  outbound: ["outbound", "wms", "ar-receipts", "payment-reports", "bank-reconciliation"],
+  outbound: ["outbound", "wms", "ar-receipts", "payment-reports", "bank-reconciliation", "credit-overrides"],
   sample_cut: ["wms", "cutting"],
 };
 

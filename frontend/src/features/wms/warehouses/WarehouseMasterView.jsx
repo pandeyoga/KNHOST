@@ -175,7 +175,7 @@ export default function WarehouseMasterView({ entities = [], selectedEntity, cur
 
   const setCekMuat = async (w, v) => {
     try { await patchWarehouse(w.id, { loading_check_policy: v }); notifySuccess("Tersimpan", `Cek muat ${w.name}: ${CEK_MUAT[v].toLowerCase()}.`); load(); }
-    catch (ex) { setError(errText(ex, "Gagal mengubah aturan cek muat.")); }
+    catch (ex) { setDetailId(null); setError(errText(ex, "Gagal mengubah aturan cek muat.")); }   // jendelanya ditutup supaya sebabnya terbaca
   };
   const siteName = (w) => sites.find((s) => s.id === w.site_id)?.name || w.city || "";
   const buka = (w) => setDetailId(w.id);

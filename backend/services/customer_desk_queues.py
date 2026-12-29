@@ -7,7 +7,6 @@ from db import db
 from services import customer_dormancy as dorm
 from services import customer_dormancy_cases as kasus
 
-LIMIT = 200
 #: Verifikasi toko yang digabung / nonaktif tidak menunggu keputusan siapa pun (review akhir M5; sama dengan QUEUES).
 STATUS_BUKAN_ANTREAN = ["merged", "inactive"]
 
@@ -26,7 +25,7 @@ async def baris_toko_tanpa_belanja(scope: Dict[str, Any], hari_ini: Optional[str
     from services.work_desk_service import _age_days, _row
     hari = dorm.hari_ini_atau(hari_ini)
     saring = {**dict(scope or {}), "status": "terbuka"}
-    rows = await db[kasus.COLL].find(saring, {"_id": 0}).sort("created_at", 1).to_list(LIMIT)
+    rows = await db[kasus.COLL].find(saring, {"_id": 0}).sort("created_at", 1).to_list(None)
     out = []
     for k in rows:
         n = _hari_kasus(k, hari)
@@ -47,7 +46,7 @@ async def baris_permintaan_pegang(scope: Dict[str, Any]) -> List[Dict[str, Any]]
     from services import customer_claims as klaim
     from services.work_desk_service import _age_days, _row
     saring = {**dict(scope or {}), "status": "diajukan"}
-    rows = await db[klaim.COLL].find(saring, {"_id": 0}).sort("created_at", 1).to_list(LIMIT)
+    rows = await db[klaim.COLL].find(saring, {"_id": 0}).sort("created_at", 1).to_list(None)
     return [_row(ref_type="customer_claim_request", ref_id=r["id"], number=r.get("requested_by_name") or "—",
                  title=r.get("customer_name") or "—",
                  subtitle=f"Diajukan {r.get('requested_by_name') or '—'} · {r.get('reason') or ''}",
@@ -67,7 +66,7 @@ async def baris_verifikasi_toko(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     saring = {**dict(scope or {}), "verification.status": "menunggu", "status": {"$nin": STATUS_BUKAN_ANTREAN}}
     proyeksi = {"_id": 0, "id": 1, "code": 1, "name": 1, "entity_id": 1, "verification.captured_by_name": 1,
                 "verification.submitted_at": 1, "verification.lat": 1}
-    rows = await db.customers.find(saring, proyeksi).sort("verification.submitted_at", 1).to_list(LIMIT)
+    rows = await db.customers.find(saring, proyeksi).sort("verification.submitted_at", 1).to_list(None)
     return [_row(ref_type="customer", ref_id=c["id"], number=c.get("code") or "—", title=c.get("name") or "—",
                  subtitle=f"Foto dari {(c.get('verification') or {}).get('captured_by_name') or '—'}",
                  value=1, age_days=_age_days((c.get("verification") or {}).get("submitted_at")),

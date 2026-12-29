@@ -76,7 +76,7 @@ GROUP_LEVEL_EXACT: frozenset = frozenset({
     # (S) konfigurasi sistem (system_settings = SHARED); nilai per-entitas dipilih
     #     lewat payload `entity_id`, bukan lewat konteks aktif.
     "/api/config/values", "/api/config/values/reset", "/api/config/values/clear",
-    "/api/config/simulate", "/api/config/impact-preview", "/api/config/impact-apply",
+    "/api/config/simulate",
     # (S) master katalog bersama
     "/api/products", "/api/product-categories", "/api/product-templates",
     "/api/color-library",
@@ -122,7 +122,7 @@ GROUP_LEVEL_EXACT: frozenset = frozenset({
     "/api/process-recipes/forecast", "/api/makloon-orders/estimate",
     "/api/supplier-contracts/resolve", "/api/supplier-contracts/tariff-preview",
     "/api/uom-conversions/convert", "/api/uom-conversions/check-variance",
-    "/api/sales-orders/preview-allocation", "/api/sales-orders/preview-lots",
+    "/api/sales-orders/preview-allocation", "/api/sales-orders/preview-lots", "/api/sales-orders/preview-versi",
     "/api/sales-orders/preview-roll-reconcile",
     "/api/esign/verify",
     # L11 — Pusat Export: preview & job export hanya membaca data bisnis (job milik pengguna)

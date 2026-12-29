@@ -1050,8 +1050,11 @@ async def backfill(dry_run: bool = True) -> Dict[str, Any]:
                "purchase_orders", "pr_id", note="PR sumber PO")
     await rule("grn", "purchase_order", "parent", "wms_tasks", "po_id",
                flt={"flow_type": "inbound"}, note="penerimaan dari PO")
-    await rule("vendor_bill", "purchase_order", "parent", "vendor_bills", "po_id",
-               note="tagihan atas PO")
+    from services.isi_tagihan import po_tagihan
+    async for row in db.vendor_bills.find({"$or": [{"po_id": {"$nin": [None, ""]}}, {"po_ids.0": {"$exists": True}}]},   # PP-12 — faktur beberapa PO
+                                          {"_id": 0, "id": 1, "po_id": 1, "po_ids": 1}):
+        plan += [{"src_type": "vendor_bill", "src_id": row["id"], "dst_type": "purchase_order", "dst_id": pid, "rel": "parent",
+                  "note": "tagihan atas PO"} for pid in po_tagihan(row)]
     await rule("purchase_return", "purchase_order", "reverses", "purchase_returns", "po_id",
                note="retur atas PO")
     await rule("makloon_order", "purchase_order", "parent", "makloon_orders", "po_id")

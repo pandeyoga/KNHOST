@@ -10,14 +10,14 @@ from fastapi import APIRouter, HTTPException, Request
 from db import db
 from services import pintu_status
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
-from dependencies import require_permission, audit
+from dependencies import require_any_permission, require_permission, audit
 from core_utils import now_iso, safe_doc, timeline_entry
-from entity_scope import entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
 from pagination import halaman_baris, is_paged
 from services import niat
 from services.atomic_claim import LOCK, kunci_baru, tolak_kalah
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
-from schemas import POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest
+from schemas import POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest, BlanketPriceConfirm
 from services import blanket_po_service
 from services.alokasi_pesanan import kedatangan_berubah
 from services.grir_service import po_status_label
@@ -30,6 +30,7 @@ router = APIRouter(prefix="/api")
 async def create_blanket_po(payload: BlanketPOCreate, request: Request) -> Dict[str, Any]:
     """P2 — buat kontrak Blanket/Contract PO (1.c qty per item + plafon nilai). Tanpa inbound task."""
     actor = await require_permission(request, "purchase_order", "create")
+    payload.entity_id = resolve_requested_entity(await entity_ctx(request), payload.entity_id)
     blanket = await blanket_po_service.create_blanket(payload, actor)
     await audit(actor["name"], "blanket_po_created", "purchase_order", blanket["id"], {
         "po_number": blanket["po_number"], "supplier": blanket.get("supplier_name"),
@@ -38,16 +39,37 @@ async def create_blanket_po(payload: BlanketPOCreate, request: Request) -> Dict[
 
 
 @router.get("/purchase-orders/blanket")
-async def list_blanket_pos(request: Request, entity_id: str = None, status: str = "") -> Any:
-    """P2 — daftar Blanket PO + drawdown ringkas (called/remaining/status)."""
+async def list_blanket_pos(request: Request, entity_id: str = None, status: str = "", harga_ragu: bool = False) -> Any:
+    """P2 — daftar Blanket PO + drawdown ringkas (called/remaining/status). `harga_ragu` = hanya kontrak yang harganya perlu dipastikan."""
     await require_permission(request, "purchase_order", "view")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("purchase_orders", {}, ctx, entity_id)
     rows = await blanket_po_service.list_blankets(scope=scope)
+    ragu = [b for b in rows if b["harga_ragu"] and (b.get("contract_status") or "active") == "active"]
+    rows = ragu if harga_ragu else rows
     if is_paged(request):   # status kontrak dihitung layanan (masa berlaku & sisa), jadi disaring sesudahnya
-        return halaman_baris(request, rows, status=status, status_dari=lambda b: b.get("contract_status") or "active",
-                             cari=lambda b: [b.get("po_number"), b.get("supplier_name"), b.get("warehouse_name")])
+        return {**halaman_baris(request, rows, status=status, status_dari=lambda b: b.get("contract_status") or "active",
+                                cari=lambda b: [b.get("po_number"), b.get("supplier_name"), b.get("warehouse_name")]), "harga_ragu": len(ragu)}
     return rows
+
+
+@router.get("/purchase-orders/supplier-tax")
+async def supplier_tax(request: Request, supplier_id: str = "", entity_id: str = "") -> Dict[str, Any]:
+    """PP-07 — PPN PO ke pemasok ini selama belum dipilih orang ({tax_mode, note}), sama dengan yang dipakai saat PO disimpan."""
+    await require_any_permission(request, [("purchase_order", "create"), ("purchase_order", "update"), ("purchase_order", "create_bahan")])
+    from services.supplier_service import pajak_pemasok
+    pt = resolve_requested_entity(await entity_ctx(request), entity_id)
+    p = await pajak_pemasok(supplier_id, "" if pt == "all" else pt)
+    return {"tax_mode": p["tax_mode"], "note": p["note"]}
+
+
+@router.get("/purchase-orders/{po_id}/price-without-ppn")
+async def po_price_without_ppn(po_id: str, request: Request) -> Dict[str, Any]:
+    """PP-07 — harga PO ini sebelum dan sesudah dijadikan tanpa PPN, dari hitungan yang dipakai saat revisinya disimpan."""
+    await require_permission(request, "purchase_order", "update")
+    po = await owner_scope.ambil_dokumen(request, "purchase_orders", po_id, tidak_ada="PO tidak ditemukan")
+    from services.po_amendment_service import harga_tanpa_ppn
+    return {"items": await harga_tanpa_ppn(po)}
 
 
 @router.post("/purchase-orders/{blanket_id}/call-off")
@@ -59,22 +81,37 @@ async def create_call_off(blanket_id: str, payload: CallOffCreate, request: Requ
     """
     actor = await require_permission(request, "purchase_order", "create")
     await owner_scope.ambil_dokumen(request, "purchase_orders", blanket_id, tidak_ada="Blanket PO tidak ditemukan")
-    prep = await blanket_po_service.prepare_call_off(blanket_id, payload, actor)
-    notes = []
-    if prep["has_override"]:
-        notes.append(f"override harga: {prep['price_override_reason']}")
-    if prep["force_approval"]:
-        notes.append("over-call: " + "; ".join(prep["over_items"]))
-    po = await _create_po_core(
-        prep["po_payload"], actor, po_type="call_off", parent=prep["blanket"],
-        force_approval=prep["force_approval"], force_reason=prep["force_reason"],
-        extra_note="; ".join(notes))
-    await blanket_po_service.recompute_blanket_drawdown(prep["blanket"], persist=True)
+    from services import po_susun
+    kunci, lahir = await po_susun.kiriman_ulang(payload.model_dump())   # sebelum sisanya dibaca: PO pertamanya sudah memakai sisa itu
+    if lahir:
+        return safe_doc(lahir)
+    # PP-07 — sisa dibaca dan PO-nya ditulis di bawah satu kunci kontrak: tarikan kedua yang bersamaan membaca sisa sesudah yang pertama.
+    async with blanket_po_service.terkunci([blanket_id], actor.get("name", "")):
+        prep = await blanket_po_service.prepare_call_off(blanket_id, payload, actor)
+        notes = []
+        if prep["has_override"]:
+            notes.append(f"override harga: {prep['price_override_reason']}")
+        if prep["force_approval"]:
+            notes.append("over-call: " + "; ".join(prep["over_items"]))
+        po = await _create_po_core(   # gudang dan aturannya diperiksa atas nama PT pemilik kontraknya (dulu selalu PT utama)
+            prep["po_payload"], actor, po_type="call_off", parent=prep["blanket"],
+            force_approval=prep["force_approval"], force_reason=prep["force_reason"],
+            extra_note="; ".join(notes), active_entity_id=prep["blanket"].get("entity_id") or "", kunci_kirim=kunci)
     await audit(actor["name"], "po_call_off_created", "purchase_order", po["id"], {
         "po_number": po.get("po_number"), "blanket_id": blanket_id,
         "blanket_po_number": prep["blanket"].get("po_number"),
         "over_call": prep["force_approval"], "price_override": prep["has_override"]})
     return po
+
+
+@router.post("/purchase-orders/{blanket_id}/contract-prices")
+async def confirm_blanket_prices(blanket_id: str, payload: BlanketPriceConfirm, request: Request) -> Dict[str, Any]:
+    """PP-07 — pastikan atau betulkan harga beli di kontrak lama yang sama dengan harga jual. Sebelum itu harganya tidak dipakai PO mana pun."""
+    actor = await require_permission(request, "purchase_order", "update")
+    await owner_scope.ambil_dokumen(request, "purchase_orders", blanket_id, tidak_ada="Kontrak Pembelian tidak ditemukan")
+    result = await blanket_po_service.pastikan_harga(blanket_id, {i.product_id: i.contract_price for i in payload.items}, actor)
+    await audit(actor["name"], "blanket_po_price_confirmed", "purchase_order", blanket_id, {"items": len(payload.items), "value_cap": result.get("contract_value_cap")})
+    return result
 
 
 @router.post("/purchase-orders/{blanket_id}/close-contract")
@@ -189,6 +226,8 @@ async def akibat_tutup(po: Dict[str, Any], actor: Dict[str, Any], reason: str) -
     from services.special_order_perkiraan import segarkan_dokumen
     await samakan_realisasi_po(po_id, actor_name=actor["name"], alasan=reason or "")
     await samakan_catatan_pesanan(po, actor_name=actor["name"], event="ditutup-kurang")
+    from services.po_susun import sesudah_berubah
+    await sesudah_berubah(po)   # PP-07
     await segarkan_dokumen(po)
     await kedatangan_berubah(po)   # G5-B — yang tidak jadi datang bukan lagi janji ke pesanan yang menunggu
 
@@ -282,3 +321,5 @@ async def akibat_batal(updated_po: Dict[str, Any], actor: Dict[str, Any]) -> Non
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(updated_po)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
     await kedatangan_berubah(updated_po)   # G5-B
+    from services.po_susun import sesudah_berubah
+    await sesudah_berubah(updated_po)   # PP-07 — harga PO batal bukan harga terakhir, dan jatah kontraknya kembali

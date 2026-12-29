@@ -39,7 +39,7 @@ from services import gl_service
 from services.book_date import umur_hari
 from services import roll_cost_history as _cost_history
 from services.costing_service import wac_for_product
-from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
+from services.roll_state import BEBAS   # G3-C — roll yang ditahan siapa pun tidak diambil
 
 EPS = 0.01
 
@@ -337,6 +337,13 @@ async def create(payload: Dict[str, Any], actor: str = "",
     if not items_in:
         raise IntercoError("Minimal satu barang harus dimasukkan.")
 
+    from services import niat as _niat
+    kunci = "" if payload.get("source_request_id") else _niat.kunci_niat("interco_transaction", payload)
+    lama = await db[COLL_ICT].find_one({"kunci_kirim": kunci, "role": "seller", "status": {"$ne": "cancelled"}}, {"_id": 0, "pair_id": 1, "status": 1}) if kunci else None
+    if lama:   # permintaan yang sama dikirim lagi sesudah servernya mati: pasangannya sudah lahir, tinggal ekornya
+        gl_res = await lanjutkan_konfirmasi(lama["pair_id"], actor) if lama["status"] != "draft" else {}
+        return {**(await get_by_pair(lama["pair_id"]) or {}), **({"gl": gl_res, "warning": await _gl_warning(gl_res, lama["pair_id"])} if gl_res else {})}
+
     # PK-30 (IC-10) — nilai STANDAR = pengaturan PT penjual; isi permintaan yang berbeda = penyimpangan.
     std_pricing = await _config("antar_entitas.pricing_mode", seller) or "fixed_price"
     pricing_req = (payload.get("pricing_mode") or "").strip().lower()
@@ -458,6 +465,7 @@ async def create(payload: Dict[str, Any], actor: str = "",
         "source_request_number": (payload.get("source_request_number") or "").strip(),
         "source_order_id": (payload.get("source_order_id") or "").strip(),
         "source_order_number": (payload.get("source_order_number") or "").strip(),
+        **({"kunci_kirim": kunci} if kunci else {}),
         "doc_date": doc_date,
         "due_date": due_date,
         "notes": (payload.get("notes") or "").strip(),
@@ -511,11 +519,13 @@ async def create(payload: Dict[str, Any], actor: str = "",
 
     gl_res: Dict[str, Any] = {}
     if submit_now:
-        # Auto-post GL saat confirmed (US2/US3) — per sisi, tahan-gagal (PK-06)
-        gl_res = await repost_gl(pair_id, actor)
-        await _update_account_balance(seller, buyer)
-        # US7/INV-IC-03 — margin antar-PT langsung dieliminasi di laporan grup.
-        await _sync_group_elimination(pair_id)
+        # Auto-post GL saat confirmed (US2/US3) — per sisi, tahan-gagal (PK-06). Saldo antar-PT dan eliminasinya di dalam kunci yang sama: server
+        # yang mati sesudah kedua jurnalnya terbit meninggalkan kuncinya, dan penyapu menuntaskannya (`lanjutkan_pasangan`).
+        async with kunci_pasangan(pair_id, "interco_repost", actor):
+            gl_res = await repost_gl(pair_id, actor)
+            await _update_account_balance(seller, buyer)
+            # US7/INV-IC-03 — margin antar-PT langsung dieliminasi di laporan grup.
+            await _sync_group_elimination(pair_id)
 
     out = await get_by_pair(pair_id)
     if submit_now:
@@ -542,9 +552,14 @@ async def get_one(interco_id: str) -> Optional[Dict[str, Any]]:
     return pair
 
 
+CARI_TRANSAKSI = ("number", "counterpart_number", "seller_entity_name", "buyer_entity_name", "items.product_name", "items.sku", "notes")
+
+
 async def list_transactions(scope_entity_ids: List[str], entity_id: str = "",
                             status: str = "", role: str = "",
-                            limit: int = 200, refund_open: bool = False) -> List[Dict[str, Any]]:
+                            limit: int = 200, refund_open: bool = False, halaman: Optional[Dict[str, Any]] = None) -> Any:
+    """`halaman` {page, page_size, q} → satu halaman {items, total, …} (PP-05: daftar lama tetap bisa dibuka); tanpa itu = `limit` terbaru.
+    `refund_open` selalu lengkap: itulah pilihan dokumen yang refundnya dicatat."""
     q: Dict[str, Any] = {"entity_id": {"$in": scope_entity_ids} if scope_entity_ids else None}
     if entity_id and entity_id != "all":
         q["entity_id"] = entity_id
@@ -559,7 +574,12 @@ async def list_transactions(scope_entity_ids: List[str], entity_id: str = "",
         q.update({"role": "seller", "returned_amount": {"$gt": 0}, "status": {"$nin": ["draft", "cancelled"]}})
     if q.get("entity_id") is None:
         q.pop("entity_id")
-    rows = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    if halaman and not refund_open:
+        from pagination import envelope, fetch_page
+        from services.cari_dokumen import saring_cari
+        rows, total = await fetch_page(db[COLL_ICT], await saring_cari(COLL_ICT, q, halaman["q"], CARI_TRANSAKSI), halaman["page"], halaman["page_size"])
+        return envelope([safe_doc(r) for r in rows], total, halaman["page"], halaman["page_size"])
+    rows = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", -1).to_list(None if refund_open else limit)
     if refund_open:
         rows = [{**r, "refund_left": refund_left_of(r)} for r in rows if refund_left_of(r) > EPS]
     return [safe_doc(r) for r in rows]
@@ -1040,13 +1060,14 @@ async def _update_account_balance(seller_entity_id: str, buyer_entity_id: str) -
     menerbitkan transaksi arah balik. Sejak sekarang identitas baris memuat arah
     dagang DAN peran, jadi dua arah hidup berdampingan.
     """
-    docs = await db[COLL_ICT].find({
+    # PP-05 (PG-1162) — hanya yang masih terbuka, SEMUANYA: dulu 1.000 transaksi pertama termasuk yang sudah lunas, jadi sesudah seribu
+    # transaksi lunas utang yang baru tidak pernah masuk saldo.
+    open_docs = await db[COLL_ICT].find({
         "seller_entity_id": seller_entity_id,
         "buyer_entity_id": buyer_entity_id,
         "role": "seller",
-        "status": {"$in": list(OPEN_STATUSES) + ["settled"]},
-    }, {"_id": 0}).to_list(1000)
-    open_docs = [d for d in docs if d.get("status") in OPEN_STATUSES]
+        "status": {"$in": list(OPEN_STATUSES)},
+    }, {"_id": 0, "grand_total": 1, "settled_amount": 1, "returned_amount": 1}).to_list(None)
     gross = sum(float(d.get("grand_total") or 0) for d in open_docs)
     settled = sum(float(d.get("settled_amount") or 0) for d in open_docs)
     # FASE G-6b — barang yang DIRETUR mengurangi utang antar-PT persis seperti
@@ -1160,7 +1181,7 @@ async def list_accounts(scope_entity_ids: List[str]) -> List[Dict[str, Any]]:
         return []
     q = {"$or": [{"from_entity_id": {"$in": scope_entity_ids}},
                  {"to_entity_id": {"$in": scope_entity_ids}}]}
-    rows = await db[COLL_ICA].find(q, {"_id": 0}).sort("outstanding", -1).to_list(1000)
+    rows = await db[COLL_ICA].find(q, {"_id": 0}).sort("outstanding", -1).to_list(None)
     # UAT 24 Okt (audit UI tahap 2) — G1-31: baris saldo adalah CACHE yang dihitung ulang hanya saat dokumen
     # berubah lewat layanan ini. Di data acuan cache KSC→CST tertinggal (Rp 7.015.200, 2 dokumen) padahal dokumen
     # terbuka saat ini 1 (Rp 6.993.000 — angka yang sama dengan Jadwal Bayar). Angka yang DITAMPILKAN kini dibaca
@@ -1224,7 +1245,13 @@ async def get_account(from_entity_id: str, to_entity_id: str,
 # ═══════════════════════════════════════════════════════════════════════════
 # SETTLEMENT / NETTING (US6, pola kontrabon G-7)
 # ═══════════════════════════════════════════════════════════════════════════
-async def create_settlement(payload: Dict[str, Any], actor: str = "", idempotency_key: str = "") -> Dict[str, Any]:
+async def _pembuat_transaksi(rows: List[Dict[str, Any]]) -> List[str]:
+    """PP-14 — pembuat dan penyetuju transaksi yang dilunasi (kedua sisinya)."""
+    return [str(x) async for d in db[COLL_ICT].find({"pair_id": {"$in": [r.get("pair_id") for r in rows]}}, {"_id": 0, "created_by": 1, "approved_by": 1})
+            for x in (d.get("created_by"), d.get("approved_by")) if x]
+
+
+async def create_settlement(payload: Dict[str, Any], actor: str = "", idempotency_key: str = "", pelaku: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """PK-06 (IC-08) — pelunasan antar-PT: PERIKSA (validasi, rekening kedua PT, jurnal kedua buku) → NIAT (settlement
     `pending`, id tetap dari kunci) → EFEK 1 (sisa tiap dokumen, CAS + `settlement_ids`) → EFEK 2 (kas kembar) →
     JURNAL per sisi (tahan-gagal) → SELESAI. Kunci sama → hasil yang sama; diulang dari langkah yang belum tuntas."""
@@ -1327,7 +1354,7 @@ async def create_settlement(payload: Dict[str, Any], actor: str = "", idempotenc
     if method == "netting":
         reverse_open = await db[COLL_ICT].find({
             "seller_entity_id": payer, "buyer_entity_id": payee, "role": "seller",
-            "status": {"$in": list(OPEN_STATUSES)}}, {"_id": 0}).sort("created_at", 1).to_list(1000)
+            "status": {"$in": list(OPEN_STATUSES)}}, {"_id": 0}).sort("created_at", 1).to_list(None)
         ar_reverse = round(sum(
             float(d.get("grand_total") or 0) - float(d.get("settled_amount") or 0)
             - float(d.get("returned_amount") or 0) for d in reverse_open), 2)
@@ -1389,6 +1416,10 @@ async def create_settlement(payload: Dict[str, Any], actor: str = "", idempotenc
     from services import twin_journal as _twin
     await _twin.preflight_twin(source_type="interco_settlement", base_id=settle_id, date=settle_date,
                                sides=await _settlement_sides(doc))
+    from services import uang_keluar   # PP-14 (PG-1160)
+    if method != "netting":
+        await uang_keluar.periksa_antar_pt(pelaku or {"name": actor}, pembayar=payer, nominal=total_applied, pembuat=await _pembuat_transaksi(applied_rows),
+                                           dok=doc, sebab="Anda yang membuat atau menyetujui transaksi yang dilunasi")
     doc["number"] = await next_doc_number(COLL_ICS, "number", "ICS-", entity_id=payer)
     await db[COLL_ICS].insert_one(dict(doc))
     return await _run_settlement(doc, actor)
@@ -1543,7 +1574,7 @@ def assert_refund_parties(payer: str, payee: str) -> None:
         raise IntercoError(PESAN_REFUND_PT)
 
 
-async def create_refund(payload: Dict[str, Any], actor: str = "", idempotency_key: str = "") -> Dict[str, Any]:
+async def create_refund(payload: Dict[str, Any], actor: str = "", idempotency_key: str = "", pelaku: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """PK-31 (IC-07) — refund antar-PT dengan mesin settlement PK-06: PERIKSA (pasangan, sisa refund, rekening kedua PT,
     jurnal kedua buku) → NIAT (`interco_settlements` `kind="refund"` `pending`, id tetap dari kunci) → EFEK 1
     (`refund_paid` dinaikkan CAS pada kedua dokumen kembar) → EFEK 2 (kas kembar: keluar di PT penjual, masuk di PT
@@ -1618,6 +1649,9 @@ async def create_refund(payload: Dict[str, Any], actor: str = "", idempotency_ke
     from services import twin_journal as _twin
     await _twin.preflight_twin(source_type="interco_settlement", base_id=sid, date=settle_date,
                                sides=await _settlement_sides(doc))
+    from services import uang_keluar   # PP-14 (PG-1160)
+    await uang_keluar.periksa_antar_pt(pelaku or {"name": actor}, pembayar=payer, nominal=total, pembuat=await _pembuat_transaksi(rows), dok=doc,
+                                       sebab="Anda yang membuat atau menyetujui transaksinya")
     doc["number"] = await next_doc_number(COLL_ICS, "number", "ICS-", entity_id=payer)
     await db[COLL_ICS].insert_one(dict(doc))
     return await _run_refund(doc, actor)
@@ -1772,7 +1806,7 @@ async def payment_schedule(scope_entity_ids: List[str], payer: str = "", payee: 
         q["buyer_entity_id"] = payer
     if payee:
         q["seller_entity_id"] = payee
-    docs = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", 1).to_list(2000)
+    docs = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", 1).to_list(None)
     # PK-43 (UX-08) — dokumen kembar (pembeli) yang jurnalnya gagal: pelunasan ditolak server (409), jadi barisnya
     # ditandai tidak bisa dilunasi dulu.
     cp_gagal = {d["id"] async for d in db[COLL_ICT].find(
@@ -2190,7 +2224,7 @@ async def pair_journal(pair_id: str) -> Dict[str, Any]:
 
     # ── FASE G-6b: retur antar-PT (dokumen + jurnalnya) ─────────────────────
     returns = await db.interco_returns.find(
-        {"origin_pair_id": pair_id}, {"_id": 0}).sort("created_at", -1).to_list(100)
+        {"origin_pair_id": pair_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     return_jes: List[Dict[str, Any]] = []
     seen_rp = {r["return_pair_id"] for r in returns}
     for rp in sorted(seen_rp):
@@ -2756,7 +2790,7 @@ async def _auto_fulfill_after_interco_receipt(
         if linked_so:
             moved = [r["id"] async for r in db.inventory_rolls.find(
                 {"acquired.ref_id": transfer.get("id"), "owner_entity_id": buyer_entity, "product_id": pid,
-                 "status": "available", **TIDAK_DITAHAN}, {"_id": 0, "id": 1})]
+                 "status": "available", **BEBAS}, {"_id": 0, "id": 1})]
             if moved:
                 try:
                     r1 = await _fill_order(linked_so, pid, buyer_entity, actor_name=actor or "system",
@@ -2824,7 +2858,7 @@ async def supply_for_order(order_id: str, buyer_entity_id: str = "") -> List[Dic
         "due_date": 1, "seller_entity_id": 1, "seller_entity_name": 1,
         "warehouse_transfer_status": 1, "warehouse_transfer_code": 1,
         "source_request_number": 1, "pair_id": 1,
-    }).sort("created_at", 1).to_list(200)
+    }).sort("created_at", 1).to_list(None)
     out: List[Dict[str, Any]] = []
     for d in docs:
         out.append({

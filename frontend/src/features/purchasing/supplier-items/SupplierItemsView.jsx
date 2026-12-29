@@ -47,12 +47,14 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
   }, []);
 
   async function tandaiBenar(r) {
+    setGalat("");
     try { await axios.post(`${API}/supplier-items/${r.id}/resolve-review`, { note: "Ditinjau dari layar Barang Pemasok" }); setNotice(`${r.supplier_sku} ditandai benar.`); setRinci(null); h.refresh(); }
     catch (e) { setGalat(apiErrorText(e, "Tanda periksa tidak bisa disimpan.")); }
   }
   async function hapus(r) {
     if (!(await askConfirm({ title: `Hapus ${r.supplier_sku}?`, message: `Kode ${r.supplier_sku} dari ${r.supplier_name || "pemasok ini"} tidak dikenali lagi saat membuat PO dan menerima barang.`,
       confirmLabel: "Hapus", danger: true }))) return;
+    setGalat("");
     try { await deleteSupplierItem(r.id); setNotice(`${r.supplier_sku} dihapus.`); setRinci(null); h.refresh(); }
     catch (e) { setGalat(apiErrorText(e, "Barang pemasok tidak bisa dihapus.")); }
   }
@@ -80,7 +82,7 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
     <div data-testid="supplier-items-view" className="view-container">
       <PageHeader title="Barang Pemasok" help="Kode dan nama yang dipakai pemasok untuk barang kita, beserta isi satuannya. Dipakai saat membuat PO dan menerima barang." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="supplier-items-toast" />
-      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="supplier-items-error" />
+      <ErrorNotice message={rinci ? "" : galat} onDismiss={() => setGalat("")} testId="supplier-items-error" />
       <ListToolbar testId="supplier-items-toolbar" count={`${h.total} barang`}
         actions={<>
           {boleh("import") && <Button icon={Upload} testId="supplier-items-import" onClick={() => setImpor(true)}>Impor</Button>}
@@ -94,13 +96,13 @@ export default function SupplierItemsView({ currentUser, selectedEntity }) {
             { key: "active", label: "Aktif", count: h.jumlah("active") }, { key: "inactive", label: "Nonaktif", count: h.jumlah("inactive") }]} />
       </ListToolbar>
       <ResponsiveTable testId="supplier-items-list" what="barang pemasok" rows={h.items} columns={kolom} loading={h.loading} error={h.error} onRetry={h.refresh}
-        onRowClick={setRinci} activeKey={rinci?.id} rowTestId={(r) => `supplier-item-row-${r.id}`} filtered={Boolean(cari || pemasok || status)}
+        onRowClick={(r) => { setGalat(""); setRinci(r); }} activeKey={rinci?.id} rowTestId={(r) => `supplier-item-row-${r.id}`} filtered={Boolean(cari || pemasok || status)}
         onReset={() => { setCari(""); setPemasok(""); setStatus(""); }}
         empty="Belum ada barang pemasok. Tambah satu per satu atau impor dari berkas supaya PO memakai kode pemasok."
         footer={<PaginationBar testId="supplier-items-pager" label="barang" {...propHalaman(h)} exportConfig={{ filename: "barang-pemasok", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
-        <DetailPopup open testId="supplier-item-detail" onClose={() => setRinci(null)} title={rinci.supplier_item_name || rinci.supplier_sku}
+        <DetailPopup open testId="supplier-item-detail" onClose={() => { setRinci(null); setGalat(""); }} error={galat} onDismissError={() => setGalat("")} title={rinci.supplier_item_name || rinci.supplier_sku}
           subtitle={[rinci.supplier_item_name && rinci.supplier_sku, rinci.supplier_name].filter(Boolean).join(", ")}
           badges={<StatusBadge domain="mitra" status={rinci.status === "active" ? "active" : "inactive"} />}
           footer={<div className="kn-modal-actions">

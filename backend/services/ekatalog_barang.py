@@ -43,7 +43,7 @@ _BUANG = {"_id": 0, "batch_lot_rolls": 0, "uom_conversions": 0, "description": 0
 _RINGAN = {"_id": 0, **{k: 1 for k in (
     "id", "sku", "name", "template_id", "template_name", "category", "color", "color_name", "grade", "variant_attrs", "bs_kiloan",
     "special_order_id", "source_special_order_id", "superseded_by", "status", "lifecycle", "dibuat_dari", "needs_review",
-    "needs_review_reasons", "exclusive_customer_id", "exclusive_allow_customer_ids")}}
+    "needs_review_reasons", "exclusive_customer_id", "exclusive_allow_customer_ids", "kelompok_jual")}}
 
 
 # ─── nama, kode, dan teks yang aman untuk umum ──────────────────────────────────────────────────────────────────────
@@ -131,11 +131,14 @@ def kelompokkan(produk: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, An
 
 
 def _warna_unik(varian: List[Dict[str, Any]], pemasok: Dict[str, List[str]]) -> List[Tuple[str, List[Dict[str, Any]]]]:
-    """[(nama warna, produknya)] — lot berbeda dari warna yang sama digabung."""
+    """[(nama warna, produknya)] — lot berbeda dari warna yang sama digabung, juga warna yang datang dari beberapa pemasok (VP-3,
+    `kelompok_jual`): pelanggan melihat satu warna."""
     out: Dict[str, Tuple[str, List[Dict[str, Any]]]] = {}
+    milik: Dict[str, str] = {}
     for p in varian:
         nama = _nama_warna(p, pemasok.get(p["id"], ()))
-        out.setdefault(nama.casefold(), (nama, []))[1].append(p)
+        k = milik.setdefault(p.get("kelompok_jual") or p["id"], nama.casefold())
+        out.setdefault(k, (nama, []))[1].append(p)
     return list(out.values())
 
 
@@ -254,7 +257,8 @@ async def pilih_artikel(actor: Dict[str, Any], entity_id: str, customer_id: str,
         mau = set(b.get("warna") or [])
         if mau:
             nama = {_nama_warna(p, ()).casefold() for p in varian if p["id"] in mau}
-            varian = [p for p in varian if _nama_warna(p, ()).casefold() in nama]
+            sewarna = {p["kelompok_jual"] for p in varian if p["id"] in mau and p.get("kelompok_jual")}
+            varian = [p for p in varian if _nama_warna(p, ()).casefold() in nama or p.get("kelompok_jual") in sewarna]
         if varian:
             hasil.setdefault(b["artikel"], ("", varian))
     asal = {p["id"]: a for a, vs in grup.items() for p in vs}

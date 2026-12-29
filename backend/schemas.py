@@ -18,23 +18,23 @@ from schemas_makloon import (  # noqa: F401 — re-export Makloon/Subcon schemas
     MakloonClaimIn, MakloonClaimDecisionIn, MakloonEstimateIn,
 )
 from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurement schemas
-    POItemCreate, PurchaseOrderCreate, PurchaseOrderAmend,
-    BlanketPOItemCreate, BlanketPOCreate, CallOffItemCreate, CallOffCreate, BlanketCloseRequest,
+    POItemCreate, POItemAmend, PurchaseOrderCreate, PurchaseOrderAmend,
+    BlanketPOItemCreate, BlanketPOCreate, CallOffItemCreate, CallOffCreate, BlanketCloseRequest, BlanketPriceConfirm, BlanketPriceItem,
     SupplierCreate, SupplierPriceListCreate, CashTransactionCreate,
     ReturnPolicyInput, SUPPLIER_REFUND_MODES, ORIGIN_TYPES,
     RollDefectInput,
     POCloseRequest,
-    VendorBillItemInput, VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision,
+    VendorBillItemInput, VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision, JatuhTempoUbah,
     LandedCostLineInput, LandedCostCreate, LandedCostPaymentCreate, LandedCostDecision,
     InputTaxInvoiceCreate, InputTaxInvoiceCancel,
     RFQItemInput, RFQCreate, RFQQuoteLine, RFQQuoteSubmit, RFQLineAward, RFQAward, RFQDecision,
     RollInspectionInput,
-    PurchaseReturnItem, PurchaseReturnCreate, PurchaseReturnDecision,
+    PurchaseReturnItem, PurchaseReturnCreate, PurchaseReturnApproval, PurchaseReturnDecision, PurchaseReturnPriceIn,
     SupplierShipInput, SupplierAcceptInput, SupplierRejectInput,
     GoodsBackRegradeLine, GoodsBackInput, SalesToPurchaseReturnInput,
     POReceiveItem, GRRollLine, GRCompletePayload, QCDecision,
     ReceiveUomPreviewIn,
-    PRRealizePoIn, PRRealizeMakloonIn,
+    PRRealizeMakloonIn,
 )
 from schemas_hr import (  # noqa: F401 — re-export HRD schemas (FASE H0)
     HrOrgUnitCreate, HrEmployeeCreate, AllowanceInput,
@@ -336,30 +336,6 @@ class VariantGenerateIn(BaseModel):
     asal: str = ""                        # VP-1 — lokal | impor, hanya untuk pemasok yang belum ada di artikel ini
 
 
-class StockHoldIn(BaseModel):
-    """F2 — tahan stok (soft hold / Pending SO): available → hold.
-    F2b — `hold_type` membedakan tujuan hold: general | delivery (permintaan
-    customer/kredit) | reservation. Surface di papan Hold Aktif."""
-    product_id: str
-    warehouse_id: str
-    owner_entity_id: str
-    quantity: float = Field(..., ge=0)
-    reason: str = ""
-    hold_type: str = "general"        # general | delivery | reservation (F2b)
-    ref_type: str = ""                # mis. 'sales_order' (Pending SO)
-    ref_id: str = ""                  # id SO/dokumen terkait (opsional)
-    expires_at: str = ""              # iso/tanggal (opsional)
-
-
-class StockWipIn(BaseModel):
-    """F2 — mulai proses (WIP): available → wip."""
-    product_id: str
-    warehouse_id: str
-    owner_entity_id: str
-    quantity: float = Field(..., ge=0)
-    note: str = ""
-
-
 class WarehousePayload(BaseModel):
     code: str
     name: str
@@ -462,6 +438,7 @@ class SalesOrderItemIn(BaseModel):
     # pengajuan langsung terikat ke SO (ACC menulis harga baris; ditolak → sales ajukan lagi/lanjut normal/batal).
     requested_price: Optional[float] = Field(None, gt=0)
     special_price_reason: str = ""
+    harga_dilihat: Optional[float] = Field(None, ge=0)   # PG-770 — harga per satuan yang tampil saat dipesan; sudah berubah → 409 HARGA_BERUBAH
     special_order_item_id: str = ""      # FE-01 — baris SO dari item Pesanan Khusus multi-item (harga terkunci per item)
     # SALES REVAMP V2 — Beli per Roll / rekonsiliasi roll
     purchase_mode: str = "qty"           # "qty" (per yard, FEFO auto) | "roll" (pilih roll eksplisit)
@@ -502,6 +479,23 @@ class LotApprovalIn(BaseModel):
     lots: List[str] = Field(default_factory=list, max_length=50)
 
 
+class PersetujuanVersiIn(BaseModel):
+    """VP-3 — orang TOKO yang setuju satu pesanan berisi lebih dari satu versi warna (yang mencatat = pengguna yang masuk)."""
+    approved_by: str = Field("", max_length=200)
+    note: str = Field("", max_length=1000)
+
+
+class VersiTawarIn(PersetujuanVersiIn):
+    """VP-3 — sisa `product_id` yang menunggu diisi versi lain (`to_product_id`) sesudah orang toko setuju."""
+    product_id: str
+    to_product_id: str = ""
+
+
+class VersiCabutIn(BaseModel):
+    reason: str = Field("", max_length=500)
+    keep_product_id: str = ""      # versi yang tetap dikirim; kosong = yang sudah berangkat, atau yang paling banyak dicadangkan
+
+
 class BarisKiriman(BaseModel):
     line_id: str
     qty: float = Field(0, ge=0)            # satuan jual baris pesanan
@@ -518,6 +512,11 @@ class RencanaKirimIn(BaseModel):
     kurir: Dict[str, Any] = Field(default_factory=dict)    # {jenis, ekspedisi_id, layanan}
     ongkir: Dict[str, Any] = Field(default_factory=dict)   # {perkiraan, ditanggung}
     catatan: str = Field("", max_length=300)
+
+
+class SyaratDilihat(BaseModel):
+    payment_term_code: str = ""
+    tanpa_ppn: bool = False
 
 
 class SalesOrderCreate(BaseModel):
@@ -542,6 +541,7 @@ class SalesOrderCreate(BaseModel):
     needs_tax_invoice: bool = False        # F6 — minta Faktur Pajak untuk order ini
     tax_override: str = ""                 # F6 — paksa mode pajak: "" (ikut entitas) | "non_ppn"
     tax_override_reason: str = ""          # PK-45 (K-33) — wajib (≥ 10 huruf) bila tax_override == "non_ppn"
+    syarat_dilihat: Optional[SyaratDilihat] = None   # PP-10 — termin dan PPN yang tampil saat dipesan; sudah berubah → 409 SYARAT_BERUBAH
     fulfillment_method: str = "kirim"      # "kirim" (dikirim) | "ambil" (Order Pengambilan di gudang)
     fulfillment_site_id: str = ""          # UAT 24 Okt (P8/P9) — satu lokasi (tempat ambil / klien lama); kosong = ikut kota
     fulfillment_city: str = ""             # G1-D — kota pilihan sales ("Lokasi"); kosong = kota lokasi pesanan
@@ -556,6 +556,9 @@ class SalesOrderCreate(BaseModel):
     # G1-D — toko "wajib satu lot" dan tidak ada satu lot yang cukup: "split" | "approved_mix" | "wait" ("" = tanya dulu)
     lot_choice: str = ""
     lot_approval: Optional[LotApprovalIn] = None   # wajib bila lot_choice == "approved_mix"
+    # VP-3 — satu versi warna tidak cukup, atau dua versi di satu pesanan: "ganti" | "split" | "approved_mix" | "wait" ("" = tanya dulu)
+    versi_choice: str = ""
+    versi_approval: Optional[PersetujuanVersiIn] = None   # wajib bila versi_choice == "approved_mix"
 
 
 class AllocationPreviewItem(BaseModel):
@@ -572,6 +575,15 @@ class AllocationPreviewIn(BaseModel):
     fulfillment_city: str = ""   # G1-D — kota pilihan sales (urutan gudang di pratinjau lot)
     fulfillment_method: str = ""   # G1-D — "ambil" = hanya stok kota itu
     fulfillment_site_id: str = ""  # G1-D — tempat ambil
+
+
+class PratinjauVersiItem(AllocationPreviewItem):
+    purchase_mode: str = "qty"   # "roll" = roll yang ditunjuk orang: tidak bisa dipindah ke versi lain
+
+
+class PratinjauVersiIn(AllocationPreviewIn):
+    """VP-3 — versi warna barang-barang di layar dan yang akan ditanyakan saat pesanannya dibuat (tidak menulis)."""
+    items: List[PratinjauVersiItem] = Field(..., max_length=300)
 
 
 class InterCompanyTransferItem(BaseModel):
@@ -987,7 +999,7 @@ class PurchaseRequisitionItem(BaseModel):
     product_id: str = ""              # opsional — kosong = item non-katalog (special order)
     description: str = ""            # wajib bila product_id kosong
     quantity: QtyDecimal = Field(..., ge=0)       # PS-15/R5 — terima "10,5" & "10.5"
-    unit: str = "meter"
+    unit: str = ""                                # kosong = satuan dasar barangnya
     est_price: MoneyDecimal = Field(0.0, ge=0)    # estimasi harga satuan (untuk evaluasi approval)
     note: str = ""
     # FASE E — routing pemenuhan per BARIS: dibeli jadi vs diproses via makloon.
@@ -1044,16 +1056,6 @@ class RepeatRestockIn(BaseModel):
     submit_now: bool = True       # True = PR langsung diajukan (pending_approval/approved)
 
 
-class PurchaseRequisitionConvert(BaseModel):
-    supplier_id: str = ""             # wajib (atau pakai preferred_supplier_id PR)
-    ship_to_site_id: str = ""         # UAT 24 Okt (P9) — lokasi kirim; default = lokasi PR
-    warehouse_id: str = ""            # default = warehouse PR
-    expected_delivery_date: str = ""
-    notes: str = ""
-    supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
-    over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
-
-
 class SpecialOrderToPR(BaseModel):
     """Jembatan Special Order → PR pengadaan (Depth #2c)."""
     item_key: str = ""                             # G1-H — satu barang saja; kosong = semua barang yang belum punya PR
@@ -1074,6 +1076,8 @@ class EntityPriceCreate(BaseModel):
     valid_until: str = ""             # kosong = tanpa kadaluarsa
     is_listed: bool = True
     note: str = ""
+    alasan: str = ""                 # C16 — wajib bila harganya di bawah harga pokok
+    semua_pt: bool = False           # A13 — satu harga untuk semua PT yang boleh diatur penggunanya
 
 
 class EntityPriceImportRow(BaseModel):
@@ -1090,6 +1094,10 @@ class EntityPriceImportIn(BaseModel):
     entity_id: str = ""
     rows: List[EntityPriceImportRow] = Field(default_factory=list)
     csv_text: str = ""
+    pratinjau: bool = False          # PG-769 — hitung dan sorot saja
+    tetap_lanjut: bool = False       # perubahan yang tak wajar sudah dilihat dan memang dimaksud
+    dilihat: Optional[Dict[str, str]] = None   # penanda harga tiap barang dari pratinjaunya; sudah diganti orang lain → barisnya dilewati
+    alasan: str = ""                 # C16 — untuk baris yang di bawah harga pokok
 
 
 # ─── M0 — Color Library (master warna Pantone-style) ─────────────────────────

@@ -16,6 +16,8 @@ import TransferCreateForm from "./transfer/TransferCreateForm";
 import TransferList, { TRANSFER_OPTIONAL_COLUMNS, transferKindOf } from "./transfer/TransferList";
 import FormModal from "../../components/FormModal";
 import TransferDetailModal from "./transfer/TransferDetailModal";
+import useIntentKey from "../../hooks/useIntentKey";
+import { moneyPost } from "../../utils/moneyRequest";
 import { JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, setujuiTransfer, tolakTransfer } from "./transfer/transferDecision";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-5 (LST-01)
@@ -208,6 +210,7 @@ export default function TransferManagement({
     }
   };
 
+  const niatBuat = useIntentKey("trf");
   const resetForm = () => setFormData({ source_warehouse_id: "", dest_warehouse_id: "", items: [], notes: "", sales_order_id: "" });
 
   const handleCreateTransfer = async () => {
@@ -223,7 +226,9 @@ export default function TransferManagement({
     setSaving(true);
     try {
       const items = formData.items.map(({ rolls, ...it }) => it);   // snapshot roll hanya untuk tampilan
-      const res = await axios.post(`${API}/transfers`, { ...formData, items, requested_by: user?.name || "User" });
+      // satu tekanan = satu transfer, juga bila jawabannya hilang atau servernya mati lalu dikirim lagi (PINDAH-1)
+      const isi = { ...formData, items, requested_by: user?.name || "User" };
+      const res = await niatBuat.send(isi, (k) => moneyPost(`${API}/transfers`, isi, k));
       notifySuccess("Transfer dibuat", kalimatPecahan(res.data, "transfer")
         ? `${kalimatPecahan(res.data, "transfer")} Menunggu persetujuan manajer.` : res.data?.code ? `${res.data.code} menunggu persetujuan manajer.` : "Menunggu persetujuan manajer.");
       setShowCreateForm(false);

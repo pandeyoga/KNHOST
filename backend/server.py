@@ -165,6 +165,8 @@ app = FastAPI(title="Kain Nusantara API", lifespan=lifespan)
 
 from services.pegangan import LingkupMiddleware  # noqa: E402 — G7-T: paling dalam, satu permintaan = satu lingkup kunci
 app.add_middleware(LingkupMiddleware)
+from services.mungkin_kembar import TetapCatatMiddleware  # noqa: E402 — PP-15: jawaban "tetap catat" untuk catatan yang mungkin kembar
+app.add_middleware(TetapCatatMiddleware)
 # FASE E-3/E-4 (user story 7) — pagar tulis mode "Semua Entitas".
 # Dipasang SEBELUM CORS di daftar (Starlette menjalankan middleware terakhir-
 # ditambahkan paling luar), sehingga respons 409-nya tetap membawa header CORS
@@ -411,7 +413,7 @@ app.include_router(supplier_contracts.router)
 # Fase E — Barang Supplier (`supplier_items`): peta SKU/nama versi supplier + impor massal
 app.include_router(supplier_items.router)
 # FASE G-0 — Pusat Pengaturan: registry configurable + resolver berlapis + simulator +
-# riwayat + berlaku-sejak + Daftar Dampak (blast-radius picker).
+# riwayat + berlaku-sejak.
 app.include_router(config.router)
 app.include_router(amendments.router)
 app.include_router(payment_plans.router)   # FASE G-2

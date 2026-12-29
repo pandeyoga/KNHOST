@@ -44,6 +44,7 @@ from services import line_scope as _lines      # FASE L — satu pintu normalisa
 from services import master_registry as mreg   # FASE T — satu pembaca master tahapan
 from services import makloon_po_bahan as mpb      # PO bahan "Beli + Proses": diperiksa dulu, dibuat sesudah ordernya tersimpan
 from services import makloon_persetujuan as mpj   # G1-H — batas persetujuan order, saat lahir dan sesudahnya
+from services import isi_tagihan as _isi_t      # PP-12 — tagihan jasa lahir lewat pintu yang sama dengan tagihan pemasok lain
 from services import atomic_claim as _saga     # FIX-3b — klaim MKO issue/batal (STM-OUT-6)
 logger = logging.getLogger(__name__)
 
@@ -1611,6 +1612,7 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
 
     if not can_set_service_value:   # PK-38 (IA-08) — sebelum tarif dihitung & tagihan lahir
         data = _nilai_jasa_dari_kontrak(data, step)
+    await _periksa_nomor_mitra(order, step, {**data, "supplier_dn": ""})   # PP-15 (PG-1033)
 
     entity_id = order["entity_id"]
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum tagihan jasa & jurnalnya dicatat.
@@ -1662,6 +1664,12 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                    "kain — kalau biayanya nol, langkah ini tidak punya alasan dicatat "
                    "(hapus langkahnya atau isi tarifnya).")
 
+    from services import makloon_ap_service as _ap      # MP-T4b — mode tagihan jasa (sakelar PT, dipotret di tagihan)
+    _mode = await _ap.ap_mode(entity_id)
+    kolom_faktur = await _ap.kolom_terima(entity_id, step, mode=_mode, neto=net_service, ppn=ppn,   # PP-12 — isinya diperiksa seperti faktur
+                                          nomor="" if _lanjut else data.get("supplier_invoice_no"))
+    if _lanjut:
+        kolom_faktur.pop("supplier_invoice_no", None)
     service_bill_id = new_id("vb")
     # INV-ATOMIC-01 — klaim order SESUDAH validasi, sebelum tagihan jasa lahir; klik ganda → 409.
     if _lanjut:   # G7-T
@@ -1676,12 +1684,10 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         {"_id": 0, "id": 1, "bill_number": 1}) or {}
     service_bill_id = _lama.get("id") or service_bill_id
     bill_no = _lama.get("bill_number") or await _next_service_bill_no(entity_id)   # KP-T5 — PT order makloon (N1)
-    from services import makloon_ap_service as _ap      # MP-T4b — mode tagihan jasa (sakelar PT, dipotret di tagihan)
-    _mode = await _ap.ap_mode(entity_id)
     if _mode == _ap.MODE_FAKTUR:
         ppn = 0.0
     if not _lama:
-        await db.vendor_bills.insert_one({
+        await _isi_t.lahirkan({**{
             "id": service_bill_id, "bill_number": bill_no, "bill_type": "makloon_service",
             "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id, "step_seq": seq,
             "po_id": "", "supplier_id": step.get("makloon_id"),
@@ -1696,7 +1702,7 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             "status": "awaiting_invoice" if _mode == _ap.MODE_FAKTUR else "posted", "entity_id": entity_id,
             "bill_date": now_iso(), "posted_at": now_iso(),
             "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
-        })
+        }, **kolom_faktur})
     from services import doc_refs_service as _refs   # PK-18 — jurnal jasa sesudah langkah tersimpan (`_post_step_gl`)
     await _refs.safe_link(("vendor_bill", service_bill_id), ("makloon_order", mko_id),
                           "settles", note=f"jasa langkah {seq} (tanpa kain)")
@@ -1743,6 +1749,17 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
 
 # ─── Receive ─────────────────────────────────────────────────────────────────
 
+async def _periksa_nomor_mitra(order: Dict[str, Any], step: Dict[str, Any], data: Dict[str, Any]) -> None:
+    """PP-15 (PG-877, 1033) — nomor surat jalan mitra yang sudah dicatat ditanyakan, nomor faktur yang sudah dipakai ditolak; keduanya sebelum apa pun
+    berubah. Yang datang dari Kedatangan sudah diperiksa di sana."""
+    from services import isi_tagihan, mungkin_kembar
+    pihak, nama = step.get("makloon_id") or "", step.get("makloon_name") or "Mitra"
+    if not data.get("grn_id"):
+        await mungkin_kembar.tanya_surat_jalan(order.get("entity_id") or "", pihak, data.get("supplier_dn") or "", nama=nama, kecuali=[f"{order['id']}:{step.get('seq')}"])
+    await isi_tagihan.tolak_nomor_ganda(order.get("entity_id") or "", pihak, data.get("supplier_invoice_no") or "", kecuali=step.get("service_bill_id") or "",
+                                        saran="Bila satu faktur menagih beberapa pekerjaan, tambahkan -1, -2 di belakang nomornya.")
+
+
 async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                        actor_name: str = "system", can_set_service_value: bool = True,
                        _lanjut: bool = False) -> Dict[str, Any]:
@@ -1754,7 +1771,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     _k = order.get("saga_lock") or {}
     if not _lanjut and _k.get("action") == "makloon_receive_step" and _saga.terhenti(_k) \
             and (_k.get("niat") or {}).get("seq") == int(seq):
-        return await lanjutkan_terima_hasil(order, {"name": actor_name})
+        # PP-12 — PPN atau nomor faktur yang salah ketik dibetulkan di sini; dulu pengulangannya memakai isian lama dan tertolak terus.
+        return await lanjutkan_terima_hasil(order, {"name": actor_name}, betul=data)
     step = _find_step(order, seq)
     if step.get("status") != "issued":
         raise HTTPException(status_code=409, detail=f"Step {seq} belum di-issue / sudah diterima")
@@ -1774,6 +1792,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await tolak_bila_kiriman_tertunda(step)
     if not can_set_service_value:   # PK-38 (IA-08) — sebelum klaim & konsumsi roll input
         data = _nilai_jasa_dari_kontrak(data, step)
+    if not _lanjut:   # PP-15 — sebelum bahan di mitra berkurang
+        await _periksa_nomor_mitra(order, step, data)
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum roll hasil lahir (jurnal WIP → persediaan).
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="dokumen makloon")
@@ -1878,8 +1898,14 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         lain = parse_decimal(data.get("aux_cost") if data.get("aux_cost") is not None else step.get("aux_cost"), 2)
         ketik = parse_decimal(data.get("tariff"), 2)
         jasa = float((ketik or max(parse_decimal(step.get("tariff"), 2) - parse_decimal(kir_jasa, 2), 0)) + lain) + kir_jasa
-        ongkos = None if ketik > 0 else await mpj.jasa_kontrak(order, step, hasil=actual_out + kir_q, bahan=float(step.get("input_qty") or 0),
-                                                               roll=len(rolls_in), lain=lain)
+        di_mitra = [float(r.get("length_remaining") or 0) async for r in db.inventory_rolls.find(   # PP-12 — bahan yang benar-benar akan dihitung
+            {"bucket_ref.id": step.get("issue_ref"), "status": "subcon"}, {"_id": 0, "length_remaining": 1})]
+        bahan = round(sum(di_mitra) + sum(float(x.get("consumed_qty") or 0) for x in kir), 4) or float(step.get("input_qty") or 0)
+        ongkos = None if ketik > 0 else await mpj.jasa_kontrak(order, step, hasil=actual_out + kir_q, bahan=bahan, roll=len(rolls_in), lain=lain,
+                                                               warna=int(data.get("colors") or 0), ulang=int(data.get("repeats") or 0))
+        from services import makloon_ap_service as _ap_isi
+        ditagih = float(ketik + lain) if ketik > 0 else (jasa if ongkos is None else ongkos) - kir_jasa
+        await _ap_isi.periksa_terima(order, step, data, max(round(ditagih, 2), 0.0))   # PP-12 — PPN dan nomor fakturnya, sebelum bahannya terpakai
         await mpj.periksa_ketikan(order, seq, jenis=mpj.ONGKOS, jasa=jasa, kontrak=ongkos, actor_name=actor_name)
         order = await _saga.claim("makloon_orders", mko_id, "makloon_receive_step", actor=actor_name,
                                   precondition={**mpj.TIDAK_MENUNGGU, "steps": {"$elemMatch": {"seq": step["seq"], "status": "issued",
@@ -1984,8 +2010,13 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         ppn = 0.0   # PPN datang bersama faktur mitra saat dicocokkan
     if net_service > 0 and not service_bill_id:
         service_bill_id = new_id("vb")
+        try:
+            kolom_faktur = await _ap.kolom_terima(entity_id, step, mode=_mode, neto=net_service, ppn=ppn, nomor=data.get("supplier_invoice_no"))
+        except HTTPException as exc:   # bahannya sudah terpakai: kunci dibiarkan + sebabnya tercatat, terima diulang dengan PPN yang benar
+            await _saga.mark_failed("makloon_orders", mko_id, str(exc.detail))
+            raise
         bill_no = await _next_service_bill_no(entity_id)   # KP-T5 — PT order makloon (N1)
-        await db.vendor_bills.insert_one({
+        await _isi_t.lahirkan({**{
             "receive_op_id": prog["op_id"],
             "id": service_bill_id, "bill_number": bill_no, "bill_type": "makloon_service",
             "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id, "step_seq": seq,
@@ -1997,7 +2028,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             "status": "awaiting_invoice" if _mode == _ap.MODE_FAKTUR else "posted", "entity_id": entity_id,
             "bill_date": now_iso(), "posted_at": now_iso(),
             "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
-        })
+        }, **kolom_faktur})
         # PK-18 — jurnal jasa diterbitkan sesudah langkah tersimpan (`_post_step_gl`, idempoten per tagihan).
         # FASE G-4 — tagihan jasa makloon menaut ke order makloonnya (dua arah).
         from services import doc_refs_service as _refs
@@ -2288,9 +2319,20 @@ async def janji_ikut(order: Optional[Dict[str, Any]]) -> None:
     await kedatangan_berubah(order, *(x for x in (o.get("final_output_product_id"), *(s.get("output_product_id") for s in o.get("steps") or [])) if x))
 
 
-async def lanjutkan_terima_hasil(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """G7-T (KB-06) — teruskan penerimaan hasil langkah yang prosesnya mati, dengan isian permintaan pertama."""
+async def lanjutkan_terima_hasil(doc: Dict[str, Any], actor: Dict[str, Any], betul: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """G7-T (KB-06) — teruskan penerimaan hasil langkah yang prosesnya mati, dengan isian permintaan pertama. `betul` = isian orang yang
+    mengulangnya: yang hanya menyangkut tagihannya (`makloon_ap_service.ISIAN_TAGIHAN`) menggantikan yang lama, bila yang lama ditolak dan
+    tagihannya belum lahir."""
+    from services.makloon_ap_service import ISIAN_TAGIHAN
     n = doc[_saga.LOCK]["niat"]
+    if betul and doc[_saga.LOCK].get("failed_at") and not (_find_step(doc, n["seq"]).get("receive_progress") or {}).get("bill_id"):
+        baru = {k: betul[k] for k in ISIAN_TAGIHAN if betul.get(k) is not None and betul[k] != n["data"].get(k)}
+    else:   # servernya mati, atau tagihannya sudah lahir: isian permintaan pertama
+        baru = {}
+    if baru:
+        n = {**n, "data": {**n["data"], **baru}}
+        await db.makloon_orders.update_one({"id": doc["id"], "saga_lock.token": doc[_saga.LOCK].get("token")},
+                                           {"$set": {f"saga_lock.niat.data.{k}": v for k, v in baru.items()}})
     return await receive_step(doc["id"], n["seq"], n["data"], actor_name=n.get("pelaku") or actor.get("name") or "system",
                               can_set_service_value=bool(n.get("nilai_jasa")), _lanjut=True)
 
@@ -3017,7 +3059,7 @@ async def makloon_order_detail(mko_id: str) -> Optional[Dict[str, Any]]:
     await mqc.annotate_detail(o)   # karantina QC hasil langkah terakhir (diharapkan / status tugas QC)
     # Tagihan jasa terkait
     o["service_bills"] = await db.vendor_bills.find(
-        {"makloon_order_id": mko_id}, {"_id": 0}).sort("created_at", 1).to_list(100)
+        {"makloon_order_id": mko_id}, {"_id": 0}).sort("created_at", 1).to_list(None)
     o["claim_summary"] = mclaim.summarize(o)
     await mpb.tandai([o])
     return safe_doc(o)

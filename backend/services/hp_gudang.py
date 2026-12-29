@@ -45,7 +45,8 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
     from services import placement_rules as pr
     from services.bs_regrade import _tolak as tolak_bs
     from services.repair_order_service import ELIGIBLE_STATUSES
-    from services.roll_hold_service import HOLDABLE_STATUSES, PESAN_MILIK_MD, boleh_lepas_mutu, yang_bisa_dilepas
+    from services import pemegang_roll
+    from services.roll_hold_service import PESAN_MILIK_MD, bisa_ditahan, boleh_lepas_mutu, cara_lama, yang_bisa_dilepas
     from services.roll_service import ORDER_HELD_STATUSES
     from services.roll_correction_service import ATURAN as ATURAN_KOREKSI
     izin = {k: await has_permission(actor, *k) for k in (
@@ -54,7 +55,8 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
     st = roll.get("status") or ""
     dipesan = st in ORDER_HELD_STATUSES or float(roll.get("length_reserved") or 0) > 0
     sebab_pesan = await _nomor_pemesan(roll, tugas) if dipesan else ""
-    ditahan = st == "blocked" or ((roll.get("inspection") or {}).get("hold") or {}).get("held")
+    dipegang = (await pemegang_roll.kalimat([roll], abaikan=("tahanan", "qc_datang"))).get(roll["id"], "")   # PP-06 — kalimat yang sama di semua layar
+    ditahan = st == "blocked" or cara_lama(roll) or ((roll.get("inspection") or {}).get("hold") or {}).get("held")
     out: List[Dict[str, Any]] = []
 
     def tambah(key: str, label: str, boleh: bool = True, alasan: str = "", ref: Optional[Dict[str, Any]] = None) -> None:
@@ -85,16 +87,17 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
         tambah("periksa", "Periksa mutu")
     if ditahan:
         if izin[("wms", "approve")]:
+            from services.inspection_service import min_reason_len
             tambah("lepas", "Lepas tahanan", bool(yang_bisa_dilepas(roll, await boleh_lepas_mutu(actor))), PESAN_MILIK_MD)
+            out[-1]["minimal"] = await min_reason_len()
     elif izin[("wms", "update")] and st != "in_transit_transfer":
-        tambah("tahan", "Tahan roll", st in HOLDABLE_STATUSES and not dipesan, sebab_pesan or "Roll ini tidak sedang tersedia di gudang.")
+        tambah("tahan", "Tahan roll", bisa_ditahan(roll), dipegang or "Roll ini tidak sedang berada di gudang.")
     if izin[("bs", "create")] and st != "in_transit_transfer":
         kode = tolak_bs(roll, "roll")
         if kode != "SUDAH_BS":
-            tambah("bs", "Turunkan ke BS", not kode, sebab_pesan or "Keadaan roll belum memungkinkan diturunkan ke BS.")
+            tambah("bs", "Turunkan ke BS", not kode, dipegang or sebab_pesan or "Keadaan roll belum memungkinkan diturunkan ke BS.")
     if izin[("repair_order", "create")]:
-        tambah("perbaikan", "Kirim ke perbaikan", st in ELIGIBLE_STATUSES and not dipesan and not roll.get("repair_open"),
-               sebab_pesan or ("Sudah ada di dokumen perbaikan." if roll.get("repair_open") else "Roll ini tidak sedang berada di gudang."))
+        tambah("perbaikan", "Kirim ke perbaikan", st in ELIGIBLE_STATUSES and not dipegang, dipegang or "Roll ini tidak sedang berada di gudang.")
     if izin[("inventory", "correct_roll")]:
         boleh = st in (ATURAN_KOREKSI.get("status_boleh") or [])
         tambah("koreksi", "Ubah data roll", boleh, sebab_pesan or "Data roll hanya bisa diubah saat rollnya ada di gudang.")

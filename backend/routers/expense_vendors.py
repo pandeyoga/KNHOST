@@ -24,6 +24,7 @@ _TOLAK_UBAH_JENIS = ("Anda belum punya akses untuk mengubah jenis pemasok. Minta
 class ExpenseVendorIn(BaseModel):
     name: str = ""
     npwp: str = ""
+    status_pkp: str = ""                    # PP-12 — pkp | non_pkp | kosong (belum diisi)
     pic_name: str = ""
     phone: str = ""
     email: str = ""

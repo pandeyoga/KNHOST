@@ -15,6 +15,8 @@ from types import SimpleNamespace
 import pytest
 
 import config_registry as registry
+from pembantu_bsk import produk, roll
+from pembantu_plg import pelanggan
 
 pytestmark = pytest.mark.anyio
 
@@ -56,16 +58,24 @@ async def test_KFT3_U1c_tulis_ppn_pt_bukan_pkp_tersimpan_tetapi_tidak_dipakai(kl
 
 
 # ── U10 — termin bawaan pesanan per PT (KP-11) ──────────────────────────────────────────────────────────────────────
-async def test_KFT3_U10_termin_bawaan_per_pt(klien, kepala_admin):
+async def test_KFT3_U10_termin_bawaan_per_pt(klien, kepala_admin, sesi, db):
     from services import config_service
     await _simpan(klien, kepala_admin, "finance.default_payment_term_code", "NET7")
     assert await config_service.default_payment_term_code("ent_ksc") == "NET7"
     assert await config_service.default_payment_term_code("ent_kanda") == "NET30"
-    # Pembacaan langsung dokumen grup di sekitar termin tidak ada lagi.
-    src = (BACKEND / "routers/sales_orders.py").read_text(encoding="utf-8")
-    i = src.index("Term pembayaran: pilihan user")
-    assert "system_settings.find_one" not in src[i - 200:i + 800]
-    assert "default_payment_term_code(entity_id)" in src[i:i + 800]
+    # Pesanan tanpa pilihan termin, untuk toko yang kartunya belum menyebut cara bayar: tiap PT memakai bawaannya sendiri. Dulu yang diperiksa
+    # teks kodenya; sejak PP-10 terminnya dibaca lewat `cara_bayar_toko.bawaan`, jadi yang diuji sekarang hasilnya di pesanan.
+    pid = await produk(db, "Kain Termin PT")
+    await db.products.update_one({"id": pid}, {"$set": {"price": 20_000, "status": "active", "lifecycle": "produksi"}})
+    hasil = {}
+    for pt in ("ent_ksc", "ent_kanda"):
+        await roll(db, pt, length=50.0, product_id=pid)
+        cus = await pelanggan(db, nama=f"Toko Termin {pt}", ent=pt)
+        r = await klien.post("/api/sales-orders", headers=await sesi("admin@kainnusantara.id", entitas=pt), json={
+            "customer_id": cus["id"], "shipping_address_id": f"addr_{cus['id']}", "entity_id": pt, "items": [{"product_id": pid, "quantity": 5, "unit": "yard"}]})
+        assert r.status_code == 200, r.text
+        hasil[pt] = (r.json()["payment_term_code"], r.json()["payment_term_source"])
+    assert hasil == {"ent_ksc": ("NET7", "pt"), "ent_kanda": ("NET30", "pt")}
 
 
 # ── U10b — satuan bawaan produk baru = PT aktif pembuat ─────────────────────────────────────────────────────────────

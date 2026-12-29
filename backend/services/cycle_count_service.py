@@ -172,7 +172,7 @@ async def list_counts(warehouse_id: Optional[str], scope_ids: List[str], limit: 
                       skip: int = 0) -> List[Dict[str, Any]]:
     rows = await db.rfid_cycle_counts.find(_counts_query(warehouse_id, scope_ids),
                                            {"_id": 0, "missing_items": 0, "extra_items": 0}) \
-        .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).to_list(limit)
+        .sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     return [safe_doc(r) for r in rows]
 
 

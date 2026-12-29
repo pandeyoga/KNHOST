@@ -98,7 +98,7 @@ async def list_returns(
         return envelope(await _clean(items), total, page, page_size)
 
     sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", RETURN_SORT_FIELDS)
-    docs = await _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(500))
+    docs = await _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(None if status else 500))
     return {"items": docs, "total": len(docs)}
 
 
@@ -674,7 +674,7 @@ async def settle_return(
             return_warehouse_id=payload.return_warehouse_id,
             refund_account_code=payload.refund_account_code,
             nego_payout=(payload.payout or "").strip(),
-            refund_account_id=getattr(payload, "refund_account_id", "") or "")
+            refund_account_id=getattr(payload, "refund_account_id", "") or "", pelaku=user)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     decision = {"by": user.get("name", user.get("email", "")), "role": user.get("role", ""),

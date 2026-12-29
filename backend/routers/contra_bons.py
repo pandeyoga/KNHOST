@@ -14,7 +14,7 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, resolve_scope_ids
 from schemas_contrabon import (
-    ContraBonCreate, ContraBonDecisionIn, ContraBonDeductionIn, ContraBonNoteIn,
+    ContraBonCreate, ContraBonDecisionIn, ContraBonDeductionIn, ContraBonMutasiIn, ContraBonNoteIn,
     ContraBonPayIn, ContraBonScheduleIn, InvoiceExchangeIn,
 )
 from services import contra_bon_reminder as reminder
@@ -175,7 +175,7 @@ async def list_contra_bons(request: Request, entity_id: str = "", status: str = 
                            supplier_id: str = "", q: str = "") -> List[Dict[str, Any]]:
     actor = await require_permission(request, "contra_bon", "view")
     rows = await cbs.list_contra_bons(await _scope(request, entity_id), entity_id,
-                                      status=status, supplier_id=supplier_id, q=q)
+                                      status=status, supplier_id=supplier_id, q=q, limit=None if status and status != "all" else 200)
     return [r if await _boleh_nominal(actor, r) else redact_contra_bon(r) for r in rows]
 
 
@@ -187,7 +187,7 @@ async def get_contra_bon(cb_id: str, request: Request) -> Dict[str, Any]:
     except cbs.ContraBonError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     dec = await cbs.decorate(cb)
-    return dec if await _boleh_nominal(actor, dec) else redact_contra_bon(dec)
+    return {**dec, "akibat_tarik": await cbs.akibat_tarik(cb, actor)} if await _boleh_nominal(actor, dec) else redact_contra_bon(dec)
 
 
 @router.get("/contra-bons/{cb_id}/receipt")
@@ -201,9 +201,10 @@ async def contra_bon_receipt(cb_id: str, request: Request) -> Dict[str, Any]:
     dec = await cbs.decorate(cb)
     receipts: List[Dict[str, Any]] = []
     for b in dec.get("bills", []):
-        if not b.get("po_id"):
+        po_ids = [i for i in b.get("po_ids") or [b.get("po_id")] if i]
+        if not po_ids:
             continue
-        async for t in db.wms_tasks.find({"po_id": b["po_id"], "flow_type": "inbound"},
+        async for t in db.wms_tasks.find({"po_id": {"$in": po_ids}, "flow_type": "inbound"},
                                           {"_id": 0, "id": 1, "status": 1, "completed_at": 1}):
             receipts.append({"bill_number": b.get("bill_number", ""),
                              "po_number": b.get("po_number", ""),
@@ -252,6 +253,19 @@ async def remove_deduction(cb_id: str, ded_id: str, request: Request) -> Dict[st
         raise _fail(exc) from exc
     await audit(actor["name"], "contra_bon_deduction_removed", "contra_bon", cb_id,
                 {"deduction_id": ded_id})
+    return cb
+
+
+@router.post("/contra-bons/{cb_id}/deductions/{ded_id}/tarik")
+async def tarik_potongan(cb_id: str, ded_id: str, payload: ContraBonNoteIn, request: Request) -> Dict[str, Any]:
+    """PP-13 (PG-521) — tarik satu potongan yang sudah diterapkan, dengan alasan (`contra_bon_service.tarik_potongan`). Izin sama dengan membayar
+    dan membatalkan pembayarannya."""
+    actor = await require_permission(request, "contra_bon", "pay")
+    try:
+        cb = await cbs.tarik_potongan(cb_id, ded_id, payload.model_dump(), actor, await _scope(request))
+    except cbs.ContraBonError as exc:
+        raise _fail(exc) from exc
+    await audit(actor["name"], "contra_bon_deduction_withdrawn", "contra_bon", cb_id, {"number": cb.get("number"), "deduction_id": ded_id}, reason=payload.note)
     return cb
 
 
@@ -322,6 +336,24 @@ async def schedule_contra_bon(cb_id: str, payload: ContraBonScheduleIn,
     return cb
 
 
+@router.get("/contra-bons/{cb_id}/potongan-tersedia")
+async def contra_bon_potongan(cb_id: str, request: Request, amount: float = 0, nota: Optional[float] = None, tanggal: str = "") -> Dict[str, Any]:
+    """PP-13 (PG-519) — pratinjau form bayar kontrabon: uang muka dan nota debit pemasoknya yang belum menjadi potongan, dan usulannya untuk kas
+    `amount` (`ap_payment_service.usulan_kontrabon`). Izin sama dengan membayarnya."""
+    actor = await require_permission(request, "contra_bon", "pay")
+    from services import ap_payment_service as aps
+    from services.tanggal_hutang import tanggal as _tgl
+    try:
+        cb = await cbs._get(cb_id, await _scope(request))
+    except cbs.ContraBonError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await vk.periksa_izin_kontrabon(actor, cb, "pay")
+    if not await _boleh_nominal(actor, cb):   # PK-17 — nominal hutang tidak dibuka lewat pratinjaunya
+        return {"amount_hidden": True, "usulan": 0, "tersedia": 0, "nota_debit": {}, "ditahan": []}
+    u = await aps.usulan_kontrabon(cb, amount, _tgl(tanggal), nota)
+    return {k: v for k, v in u.items() if k != "versi"}
+
+
 @router.post("/contra-bons/{cb_id}/pay")
 async def pay_contra_bon(cb_id: str, payload: ContraBonPayIn,
                          request: Request) -> Dict[str, Any]:
@@ -355,7 +387,7 @@ async def void_contra_bon_payment(cb_id: str, payment_id: str, payload: ContraBo
 
 @router.post("/contra-bons/{cb_id}/pay-from-bank-line/{line_id}")
 async def pay_from_bank_line(cb_id: str, line_id: str, request: Request,
-                             payload: Optional[ContraBonNoteIn] = None) -> Dict[str, Any]:
+                             payload: Optional[ContraBonMutasiIn] = None) -> Dict[str, Any]:
     """US8 — bayar kontrabon dari baris mutasi bank keluar lalu tautkan barisnya (G-8)."""
     actor = await require_permission(request, "contra_bon", "pay")
     from services.ap_payment_service import ApPaymentError

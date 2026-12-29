@@ -3,8 +3,8 @@
  * Tanpa layar ini tidak ada satu pun tempat di sistem yang menjawab "penerimaan mana yang belum ditagih?" — sehingga
  * hutang bisa lupa dicatat dan pemasok menagih belakangan tanpa pembanding.
  *
- * Angka dihitung dari penerimaan gudang dikurangi yang sudah tertagih (bukan koleksi terpisah), sehingga tidak bisa
- * berbeda dengan layar Gudang. G7-L4: klik baris = rincian barangnya.
+ * PP-22 (PG-1121) — nilai dan umurnya sama dengan Hutang › Barang Belum Ditagih (buku besar): sesudah diskon, dikurangi yang sudah ditagih dan
+ * diretur, termasuk jasa makloon yang fakturnya belum datang. G7-L4: klik baris = rincian barangnya.
  */
 import { useState } from "react";
 import DetailPopup from "../../../components/DetailPopup";
@@ -29,9 +29,9 @@ export default function UnbilledReceiptsTab({ data, loading, canWrite = true }) 
   const rows = telat ? semua.filter((r) => r.overdue) : semua;
   const h = useHalaman(rows);
   // G1-24 — GR tanpa tagihan belum bisa dikontrabon (kontrabon butuh tagihan terposting): jalan keluarnya catat tagihannya dulu.
-  const catat = (r) => (canWrite ? (
+  const catat = (r) => (canWrite && r.po_id && (r.items || []).length ? (
     <a className="secondary-button btn-sm" data-testid={`cb-unbilled-make-${r.po_id}`}
-      href={`?view=vendor-bills&po=${encodeURIComponent(r.po_number || r.po_id)}`}
+      href={`?view=vendor-bills&po=${encodeURIComponent(r.po_id)}${r.entity_id ? `&entity=${encodeURIComponent(r.entity_id)}` : ""}`}
       title="Kontrabon baru bisa dibuat setelah tagihan pemasok dicatat dan diposting">Catat tagihan</a>
   ) : null);
   return (
@@ -45,14 +45,14 @@ export default function UnbilledReceiptsTab({ data, loading, canWrite = true }) 
           tone: data?.overdue_count ? "var(--kn-danger-text)" : undefined, hint: `lewat ${humanDays(data?.age_threshold_days)} sejak penerimaan terakhir`,
           active: telat, onClick: () => setTelat((v) => !v) },
       ]} />
-      <ResponsiveTable testId="cb-unbilled-table" rows={h.pageRows} rowKey="po_id" rowTestId={(r) => `cb-unbilled-row-${r.po_id}`} loading={loading}
-        what="penerimaan belum ditagih" onRowClick={setBuka} activeKey={buka?.po_id} filtered={telat} onReset={() => setTelat(false)} cardFields={2}
+      <ResponsiveTable testId="cb-unbilled-table" rows={h.pageRows} rowKey="doc_id" rowTestId={(r) => `cb-unbilled-row-${r.doc_id || r.po_id}`} loading={loading}
+        what="penerimaan belum ditagih" onRowClick={setBuka} activeKey={buka?.doc_id} filtered={telat} onReset={() => setTelat(false)} cardFields={2}
         empty={telat ? "Tidak ada yang tertunggak." : "Semua penerimaan barang sudah tertagih."}
         columns={[
-          { key: "po_number", header: "Pesanan pembelian", mobile: "subtitle", render: (r) => <b className="font-semibold">{r.po_number || r.po_id}</b> },
+          { key: "po_number", header: "Pesanan", mobile: "subtitle", render: (r) => <b className="font-semibold">{r.po_number || r.po_id}</b> },
           { key: "supplier_name", header: "Pemasok", mobile: "title", lebar: 240 },
           // UAT 24 Okt (audit UI tahap 2) — G1-23: status PO berbahasa Indonesia, bukan "status completed".
-          { key: "po_status", header: "Status PO", priority: 3, render: (r) => docStatusLabel(r.po_status) },
+          { key: "po_status", header: "Status PO", priority: 3, render: (r) => (r.kind === "makloon" ? "Jasa makloon" : docStatusLabel(r.po_status)) },
           { key: "last_receipt_at", header: "Terakhir diterima", priority: 1, render: (r) => fmtDate(r.last_receipt_at) },
           { key: "grn_number", header: "Dokumen terima", priority: 2, render: (r) => r.grn_number || (r.grn_task_id ? "Lewat tugas gudang" : "") },
           { key: "age_days", header: "Umur", mobile: "badge", render: (r) => (r.overdue
@@ -70,11 +70,12 @@ export default function UnbilledReceiptsTab({ data, loading, canWrite = true }) 
       {buka && (
         <DetailPopup open onClose={() => setBuka(null)} title={buka.po_number || "Pesanan pembelian"} testId="cb-unbilled-detail" maxWidth="max-w-4xl"
           subtitle={`${buka.supplier_name || "Pemasok"} · belum ditagih ${money(buka.unbilled_value)}`} footer={catat(buka)}>
-          <ResponsiveTable testId="cb-unbilled-items" rows={buka.items || []} rowKey="product_id" empty="Tidak ada rincian barang." columns={[
+          <ResponsiveTable testId="cb-unbilled-items" rows={buka.items || []} rowKey="product_id" empty={buka.kind === "makloon" ? "Jasa makloon: cocokkan fakturnya di rincian order." : "Barangnya sudah ditagih semua; sisanya selisih harga yang dibereskan di Barang Belum Ditagih."} columns={[
             { key: "product_name", header: "Barang", mobile: "title", lebar: 240 },
             { key: "sku", header: "Kode", mobile: "subtitle" },
             { key: "received_qty", header: "Diterima", align: "right", render: (it) => `${formatQty(it.received_qty)} ${it.unit || ""}` },
             { key: "billed_qty", header: "Sudah ditagih", align: "right", render: (it) => `${formatQty(it.billed_qty)} ${it.unit || ""}` },
+            (buka.items || []).some((it) => Number(it.returned_qty) > 0) && { key: "returned_qty", header: "Diretur", align: "right", render: (it) => `${formatQty(it.returned_qty)} ${it.unit || ""}` },
             { key: "unbilled_qty", header: "Belum ditagih", align: "right", render: (it) => <b>{formatQty(it.unbilled_qty)} {it.unit}</b> },
             { key: "unbilled_value", header: "Nilai (Rp)", align: "right", mobile: "amount", render: (it) => <Nilai v={it.unbilled_value} tebal /> },
           ]} />

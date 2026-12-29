@@ -122,14 +122,15 @@ def _limit(args: Dict[str, Any], default: int = 50) -> int:
 async def _result(fc: FinCall, tool: str, args: Dict[str, Any], *, title: str, columns, rows, totals=None,
                   scope: Dict[str, Any], period_label: str, period: Optional[Dict[str, Any]] = None,
                   notes: Optional[List[str]] = None, link: Optional[Dict[str, Any]] = None, definition: str = "",
-                  free_keys: Tuple[str, ...] = ()) -> Dict[str, Any]:
-    """Simpan hasil (baris ASLI, untuk layar) dan kembalikan hasil untuk model (teks bebas dibungkus)."""
+                  free_keys: Tuple[str, ...] = (), tampil: int = cat.ROW_RETURN_LIMIT) -> Dict[str, Any]:
+    """Simpan hasil (baris ASLI, untuk layar) dan kembalikan hasil untuk model (teks bebas dibungkus). `rows` = semua baris;
+    `tampil` = berapa yang ikut di jawaban (PP-05: `row_count` menghitung semuanya)."""
     from services.analytics_engine import save_result
     rows = list(rows or [])
     res = {"result_id": "r_" + uuid.uuid4().hex[:10], "title": title, "definition": definition,
            "period": period or {"label": period_label}, "entity_scope": None, "columns": columns,
-           "rows": rows[:cat.ROW_RETURN_LIMIT], "totals": totals or {}, "compare": None, "row_count": len(rows),
-           "truncated": len(rows) > cat.ROW_RETURN_LIMIT, "warnings": [], "denied": [], "source": SOURCE_VERSION,
+           "rows": rows[:tampil], "totals": totals or {}, "compare": None, "row_count": len(rows),
+           "truncated": len(rows) > tampil, "warnings": [], "denied": [], "source": SOURCE_VERSION,
            "entity_label": scope.get("label") or "", "period_label": period_label,
            "notes": [n for n in (_base_notes(scope) + list(notes or [])) if n],
            "link": link}
@@ -177,10 +178,9 @@ async def fin_journal_search(args, fc: FinCall):
     notes = [f"Rentang tanggal {fmt_id(p.date_from)} – {fmt_id(p.date_to)}"]
     if stopped:
         notes.append(f"Pencarian berhenti di {JOURNAL_SCAN_LIMIT} jurnal terbaru; persempit saringan untuk jurnal lebih lama")
-    shown = rows[:_limit(args, 30)]
     return await _result(fc, "fin_journal_search", args, title="Jurnal", columns=[
         _txt("number", "Nomor jurnal"), _txt("date", "Tanggal"), _txt("description", "Keterangan"),
-        _txt("source", "Sumber"), _txt("status", "Status"), _col("total", "Nilai", "idr")], rows=shown,
+        _txt("source", "Sumber"), _txt("status", "Status"), _col("total", "Nilai", "idr")], rows=rows, tampil=_limit(args, 30),
         totals={"count": len(rows), "total": round(sum(r["total"] for r in rows), 2)}, scope=fc.scope,
         period_label=p.label, period=p.to_dict(), notes=notes, link=_link("general-ledger", "ledger"),
         definition="Jurnal ber-status sesuai saringan, tanggal jurnal dalam rentang", free_keys=("description",))
@@ -349,7 +349,7 @@ async def fin_ar_aging(args, fc: FinCall):
     return await _result(fc, "fin_ar_aging", args, title="Umur piutang", columns=[
         _txt("customer", "Pelanggan"), _txt("sales_person", "Sales"), *[_col(k, l, "idr") for k, l in _BUCKETS],
         _col("outstanding", "Sisa tagihan", "idr"), _col("overdue", "Lewat jatuh tempo", "idr"),
-        _col("oldest_days", "Telat terlama (hari)", "count")], rows=rows[:_limit(args, 50)],
+        _col("oldest_days", "Telat terlama (hari)", "count")], rows=rows, tampil=_limit(args, 50),
         totals={"total": _num(tot.get("total")), "overdue": _num(tot.get("overdue")),
                 **{k: _num(tot.get(k)) for k, _ in _BUCKETS}, "customers": int(tot.get("customers") or 0),
                 "orders": int(tot.get("orders") or 0)},
@@ -394,22 +394,27 @@ async def fin_ap_summary(args, fc: FinCall):
 
 async def fin_vendor_bills(args, fc: FinCall):
     status = args.get("status") or None
-    lim = _limit(args, 30)
-    body = await fc.api.call("GET", "/api/vendor-bills", params={"status": status, "page": 1, "page_size": min(lim, _PAGE)})
+    lim, bills, page = _limit(args, 30), [], 1
+    while True:   # PP-05 — semuanya, supaya jumlah sisa hutangnya bukan jumlah 30 baris yang tampil
+        body = await fc.api.call("GET", "/api/vendor-bills", params={"status": status, "page": page, "page_size": _PAGE})
+        bills += body.get("items") or []
+        if not body.get("has_more") or not body.get("items"):
+            break
+        page += 1
     rows = [{"number": b.get("bill_number"), "supplier": b.get("supplier_name") or "", "bill_date": str(b.get("bill_date") or "")[:10],
              "due_date": str(b.get("due_date") or "")[:10], "status": b.get("status"),
-             "total": _num(b.get("grand_total") or b.get("total_amount")), "paid": _num(b.get("amount_paid")),
+             "total": _num(b.get("total_amount") if b.get("grand_total") is None else b.get("grand_total")), "paid": _num(b.get("amount_paid")),
              "outstanding": _num(b.get("outstanding") if b.get("outstanding") is not None
-                                 else _num(b.get("grand_total") or b.get("total_amount")) - _num(b.get("amount_paid"))),
-             "notes": b.get("notes") or ""} for b in body.get("items") or []]
+                                 else _num(b.get("total_amount") if b.get("grand_total") is None else b.get("grand_total")) - _num(b.get("amount_paid"))),
+             "notes": b.get("notes") or ""} for b in bills]
     return await _result(fc, "fin_vendor_bills", args, title="Tagihan pemasok", columns=[
         _txt("number", "Nomor tagihan"), _txt("supplier", "Pemasok"), _txt("bill_date", "Tanggal"),
         _txt("due_date", "Jatuh tempo"), _txt("status", "Status"), _col("total", "Nilai", "idr"),
-        _col("outstanding", "Sisa", "idr")], rows=rows,
-        totals={"count": int(body.get("total") or len(rows)), "outstanding": round(sum(r["outstanding"] for r in rows), 2)},
+        _col("outstanding", "Sisa", "idr")], rows=rows, tampil=lim,
+        totals={"count": len(rows), "outstanding": round(sum(r["outstanding"] for r in rows), 2)},
         scope=fc.scope, period_label="saat ini",
         notes=[f"Status disaring: {status}" if status else "Semua status"]
-        + ([f"Menampilkan {len(rows)} dari {body.get('total')} tagihan"] if body.get("has_more") else []),
+        + ([f"Menampilkan {lim} dari {len(rows)} tagihan"] if len(rows) > lim else []),
         link=_link("vendor-bills", "accounts-payable"), free_keys=("notes",))
 
 
@@ -440,7 +445,7 @@ async def fin_bank_unmatched(args, fc: FinCall):
     st = summ.get("statement") or {}
     return await _result(fc, "fin_bank_unmatched", args, title="Mutasi bank belum cocok", columns=[
         _txt("date", "Tanggal"), _txt("description", "Keterangan"), _txt("direction", "Arah"), _col("amount", "Jumlah", "idr"),
-        _txt("status", "Status")], rows=rows[:_limit(args, 50)],
+        _txt("status", "Status")], rows=rows, tampil=_limit(args, 50),
         totals={"lines": len(rows), "statement_in": _num(st.get("in")), "statement_out": _num(st.get("out")),
                 "unmatched_lines": int(summ.get("unmatched_lines") or 0) if not isinstance(summ.get("unmatched_lines"), list)
                 else len(summ.get("unmatched_lines"))},
@@ -532,10 +537,10 @@ async def fin_tax_invoices(args, fc: FinCall):
     items = list(body or [])
     rows = [{"number": f.get("number") or f.get("nsfp") or "", "date": str(f.get("invoice_date") or f.get("created_at") or "")[:10],
              "customer": f.get("customer_name") or "", "status": f.get("status") or "", "dpp": _num(f.get("dpp")),
-             "ppn": _num(f.get("ppn") or f.get("ppn_amount"))} for f in items[:_limit(args, 50)]]
+             "ppn": _num(f.get("ppn") or f.get("ppn_amount"))} for f in items]
     return await _result(fc, "fin_tax_invoices", args, title="Faktur pajak keluaran", columns=[
         _txt("number", "Nomor faktur"), _txt("date", "Tanggal"), _txt("customer", "Pelanggan"), _txt("status", "Status"),
-        _col("dpp", "DPP", "idr"), _col("ppn", "PPN", "idr")], rows=rows,
+        _col("dpp", "DPP", "idr"), _col("ppn", "PPN", "idr")], rows=rows, tampil=_limit(args, 50),
         totals={"count": len(items), "dpp": round(sum(_num(f.get("dpp")) for f in items), 2),
                 "ppn": round(sum(_num(f.get("ppn") or f.get("ppn_amount")) for f in items), 2)},
         scope=fc.scope, period_label="saat ini", notes=[f"Status disaring: {status}" if status else "Semua status"],

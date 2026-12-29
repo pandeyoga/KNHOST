@@ -17,13 +17,12 @@ from pymongo import ReturnDocument
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import has_permission, require_permission, audit
-from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, rupiah
+from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas import PriceApprovalCreate, PriceApprovalDecision, GenericPatch
 from services import storage_service as storage
 from services.atomic_claim import tolak_kalah
 from services import pintu_status
-from services.notification_service import create_notification
 from services import pemilik_dokumen   # G1-C — cakupan data peran (PR-T4), satu aturan dengan unduhannya
 # F1b — bagian BERSAMA alur harga khusus (bentuk dokumen, keberlakuan, efek keputusan)
 # dipakai juga oleh Daftar Harga per Pelanggan supaya tidak ada dua definisi.
@@ -46,18 +45,21 @@ EVIDENCE_REQUIRED = True
 
 @router.get("/price-approvals/hint")
 async def price_hint(request: Request, product_id: str = Query(...), price: float = Query(...),
-                     entity_id: str = Query("")) -> Dict[str, Any]:
+                     entity_id: str = Query(""), customer_id: str = Query("")) -> Dict[str, Any]:
     """§3-B isyarat untuk sales TANPA membocorkan HPP: % di bawah harga daftar + apakah
     harga itu biasanya langsung berlaku atau perlu persetujuan manajer (penilai yang
     sama dengan yang dipakai saat pengajuan dibuat). Hanya-baca."""
-    await require_permission(request, "price_approval", "create")
+    user = await require_permission(request, "price_approval", "create")
     product = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     ctx = await entity_ctx(request)
     eid = entity_id or ctx.active_entity_id or DEFAULT_ENTITY_ID
     verdict = await guard.evaluate(float(price), eid, product)
-    list_price = float(product.get("price") or 0)
+    if customer_id:
+        from services import owner_scope
+        await owner_scope.pagari_pelanggan(user, customer_id)
+    list_price = (await cps.resolve_one(eid, customer_id, product_id, product))["price"]   # PG-014 — yang dibayar toko itu tanpa harga khusus
     gap_pct = round((1 - float(price) / list_price) * 100, 1) if list_price > 0 and price > 0 else 0.0
     needs = bool(verdict.get("below_floor") or verdict.get("needs_approval"))
     # Cek UI UAT v3 (S4) — dulu "penyetuju: admin_sales/…" untuk harga dalam batas, padahal Admin Sales tidak punya
@@ -102,35 +104,10 @@ async def get_effective_special_price(
     entity_id: str, customer_id: str, product_id: str,
     quantity: Optional[float] = None, approval_id: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """Cari price_approval DISETUJUI & berlaku untuk (entity, customer, product).
-    Dipakai oleh sales_orders saat membuat SO. None bila tidak ada/expired/qty<min."""
-    q: Dict[str, Any] = {"customer_id": customer_id, "product_id": product_id, "status": "approved"}
-    if entity_id:
-        q["entity_id"] = entity_id
-    if approval_id:
-        q["id"] = approval_id
-    else:
-        # Aturan STANDING saja yang berlaku lintas order via /effective.
-        # Harga khusus scope "order" terikat SO tertentu (tak boleh bocor ke order lain).
-        q["scope"] = {"$ne": "order"}
-        # F1b — pengajuan yang lahir dari Daftar Harga per Pelanggan bukan aturan
-        # tersendiri (hanya jejak keputusan record harga langganan) → jangan dihitung
-        # dua kali; harga langganannya sudah dipakai resolver customer_price_service.
-        q["$or"] = [{"customer_price_id": {"$exists": False}}, {"customer_price_id": ""},
-                    {"customer_price_id": None}]
-    rows = await db.price_approvals.find(q, {"_id": 0}).sort("decided_at", -1).to_list(50)
-    now = now_iso()
-    for r in rows:
-        # P16d (COMM-03) — harga khusus lingkup PESANAN hanya milik SO asalnya (harga barisnya
-        # sudah ditulis saat disetujui); tidak boleh dipakai ulang SO lain walau id-nya dikirim.
-        if (r.get("scope") or "standing") == "order" or (r.get("so_id") or ""):
-            continue
-        if not _is_active_approval(r, now):
-            continue
-        if quantity is not None and float(quantity) < float(r.get("min_quantity", 0) or 0):
-            continue
-        return r
-    return None
+    """Harga khusus DISETUJUI & berlaku untuk (entity, customer, product); None bila tidak ada, sudah berakhir, atau jumlahnya kurang.
+    Pemilihnya satu: `price_approval_service.standing_for` (PG-041)."""
+    return (await pas.standing_for(entity_id, customer_id, [product_id], hanya_id=approval_id,
+                                   quantity_map=None if quantity is None else {product_id: float(quantity)})).get(product_id)
 
 
 def _so_bound(doc: Dict[str, Any]) -> bool:
@@ -193,7 +170,7 @@ async def list_price_approvals(
     query = resolve_list_scope("price_approvals", query, ctx, entity_id)
     # Row-level: sales hanya melihat pengajuannya sendiri
     query = await pemilik_dokumen.saring("price_approvals", query, user)   # PR-T4 — satu aturan dengan unduhan
-    rows = await db.price_approvals.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
+    rows = await db.price_approvals.find(query, {"_id": 0}).sort("created_at", -1).to_list(None if status else 300)
     return [_decorate(safe_doc(r)) for r in rows]
 
 
@@ -268,6 +245,11 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
             "code": "EVIDENCE_REQUIRED",
             "message": "Bukti (tangkapan chat/penawaran) wajib dilampirkan sebelum diajukan. "
                        "Simpan sebagai draf, unggah bukti, lalu ajukan."})
+    if lingkup != pas.SCOPE_ORDER:   # A14 — satu pintu untuk harga seterusnya
+        raise HTTPException(status_code=409, detail={
+            "code": "LEWAT_HARGA_PELANGGAN", "customer_id": customer["id"], "product_id": product["id"],
+            "message": "Harga seterusnya untuk satu toko diajukan di Harga per Pelanggan. Untuk satu pesanan saja, pakai Ajukan harga khusus di "
+                       "pesanannya."})
     status = "pending" if payload.submit_now else "draft"
     # F1b — SATU penilaian "harga terlalu murah" (harga PT / HPP), sama seperti yang
     # dipakai Daftar Harga per Pelanggan. Disimpan sebagai snapshot supaya approver
@@ -276,6 +258,7 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
     doc = pas.build_doc(
         customer=customer, product=product, entity_id=entity_id,
         requested_price=req_price, requester=user,
+        normal_price=(await cps.resolve_one(entity_id, customer["id"], product["id"], product))["price"],   # PG-014
         min_quantity=payload.min_quantity or 0, reason=payload.reason or "",
         valid_until=berlaku_sampai, status=status,
         scope=lingkup,   # Cek UI UAT v3 (S4) — lihat `lingkup` di atas
@@ -414,62 +397,15 @@ async def approve_price_approval(approval_id: str, payload: PriceApprovalDecisio
     async with cps.giliran_setuju(doc):
         updated = await pintu_status.ambil("price_approvals", {"id": approval_id}, {"$set": update}, hanya_dari=doc["status"])
         side = await pas.after_decision(updated or {}, user, "approved")
-    # Override/replace: aturan STANDING yang baru disetujui menggantikan (supersede)
-    # aturan approved lain untuk (entity, customer, product) yang sama → yang terbaru menang.
+    # Aturan STANDING yang baru disetujui menggantikan aturan lain untuk toko dan barang yang sama. Yang lahir dari Harga per Pelanggan sudah
+    # menggantikannya saat harganya diberlakukan (`customer_price_service._berlakukan`).
     superseded = 0
-    superseded_docs: List[Dict[str, Any]] = []
-    if (updated or {}).get("scope", "standing") != "order":
-        sup_filter = {
-            "id": {"$ne": approval_id}, "status": "approved",
-            "scope": {"$ne": "order"},
-            "entity_id": updated.get("entity_id"),
-            "customer_id": updated.get("customer_id"),
-            "product_id": updated.get("product_id"),
-        }
-        superseded_docs = await db.price_approvals.find(
-            sup_filter,
-            {"_id": 0, "id": 1, "requested_by": 1, "requested_by_name": 1,
-             "requested_price": 1, "entity_id": 1, "customer_name": 1,
-             "product_name": 1, "sku": 1, "unit": 1},
-        ).to_list(200)
-        res = await db.price_approvals.update_many(
-            sup_filter,
-            {"$set": {"status": "superseded", "superseded_by": approval_id,
-                      "superseded_at": now_iso(), "updated_at": now_iso()}},
-        )
-        superseded = res.modified_count
-    # Notifikasi ke pengaju yang aturannya di-supersede (dedupe per approval lama).
-    new_price = float((updated or {}).get("requested_price") or 0)
-    approver_name = user.get("name", "") or "Approver"
-    for old in superseded_docs:
-        owner_id = (old.get("requested_by") or "").strip()
-        if not owner_id:
-            continue
-        old_price = float(old.get("requested_price") or 0)
-        delta = new_price - old_price
-        delta_pct = (delta / old_price * 100.0) if old_price else 0.0
-        arrow = "↓" if delta < 0 else ("↑" if delta > 0 else "→")
-        cust = old.get("customer_name") or ""
-        prod = old.get("product_name") or old.get("sku") or ""
-        unit = old.get("unit") or "meter"
-        await create_notification(
-            notif_type="price_approval_superseded",
-            ref=f"pra_superseded:{old.get('id', '')}",
-            title=f"Aturan harga Anda diganti: {prod}",
-            body=(f"Aturan Anda untuk {cust} · {prod} digantikan oleh "
-                  f"pengajuan {approval_id} yang baru disetujui {approver_name}. "
-                  f"Harga: {rupiah(old_price)}/{unit} {arrow} {rupiah(new_price)}/{unit} "
-                  f"(Δ {delta_pct:+.1f}%)."),
-            severity="warning",
-            link="price-approvals",
-            entity_id=old.get("entity_id"),
-            # FASE N (K2): "Aturan harga ANDA diganti" hanya untuk pengajunya.
-            recipient_role="",
-            recipient_user=owner_id,
-            action_type="price_approval_view",
-            action_id=approval_id,
-            action_role="sales",
-        )
+    if side:
+        superseded = await db.price_approvals.count_documents({"superseded_by": side.get("customer_price_id")})
+    elif (updated or {}).get("scope", "standing") != "order":
+        superseded = await pas.gantikan_aturan(updated.get("entity_id"), updated.get("customer_id"), updated.get("product_id"), oleh=approval_id,
+                                               mulai=updated.get("valid_from") or "", harga=float(updated.get("requested_price") or 0),
+                                               pelaku=user.get("name", ""), kecuali=approval_id)
     await audit(user.get("name", ""), "price_approval_approved", "price_approval", approval_id, {
         "requested_price": doc.get("requested_price"), "approved_by": user.get("name", ""),
         "superseded_count": superseded,
@@ -538,22 +474,8 @@ async def revoke_price_approval(approval_id: str, payload: PriceApprovalDecision
               "revoked_by_name": user.get("name", ""), "revoked_at": now_iso(),
               "decision_notes": reason, "updated_at": now_iso()}
     updated = await pintu_status.ambil("price_approvals", {"id": approval_id}, {"$set": update}, hanya_dari=doc["status"])
-    owner_id = (doc.get("requested_by") or "").strip()
-    if owner_id and owner_id != user.get("id"):
-        unit = doc.get("unit", "meter")
-        await create_notification(
-            notif_type="price_approval_revoked",
-            ref=f"pra_revoked:{approval_id}",
-            title=f"Harga khusus diakhiri: {doc.get('product_name') or doc.get('sku')}",
-            body=(f"{doc.get('customer_name', '')} · "
-                  f"{rupiah(doc.get('requested_price') or 0)}/{unit} tidak berlaku lagi "
-                  f"(diakhiri {user.get('name', '')}). Alasan: {reason}"),
-            severity="warning", link="price-approvals",
-            entity_id=doc.get("entity_id"),
-            # FASE N (K2): pemberitahuan pribadi ke pengaju, bukan ke semua sales.
-            recipient_role="", recipient_user=owner_id,
-            action_type="price_approval_view", action_id=approval_id, action_role="sales",
-        )
+    await pas.hidupkan_yang_digantikan(approval_id)
+    await pas.kabari_diakhiri(doc, user, reason)
     await audit(user.get("name", ""), "price_approval_revoked", "price_approval", approval_id,
                 {"reason": reason, "requested_price": doc.get("requested_price"),
                  "customer": doc.get("customer_name"), "product": doc.get("product_name")})

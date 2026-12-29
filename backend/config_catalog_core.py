@@ -239,7 +239,7 @@ E("finance.dispatch_payment_gate", group="pembayaran-pelanggan", section="syarat
          "keberangkatan trip menolak pesanan yang belum dibayar sesuai syarat bayar. Persen per syarat bayar diatur "
          "di Syarat Bayar.",
   example="Pesanan CBD Rp 10.000.000 baru dibayar Rp 4.000.000 → tertahan (kurang Rp 6.000.000)",
-  consumers=("services/dispatch_payment_gate.py:evaluate", "services/loading_check_service.py:dispatch_guard"),
+  consumers=("services/dispatch_payment_gate.py:_mode",),
   risk="high")
 
 # UAT v3 (2026-10-22) — gudang tanpa perangkat RFID (UAT / pelatihan) tetap bisa menjalankan alur kirim penuh.
@@ -438,6 +438,24 @@ E("pricelist.customer_price_tolerance_pct", group="penjualan", section="harga", 
   example="Batas Rp 150.000 · toleransi 2% → harga ≥ Rp 147.000 tetap langsung berlaku",
   consumers=("services/price_guard_service.py",),
   related=("pricelist.customer_price_approval",), risk="medium")
+
+E("pricelist.ingat_harga_pt_hari", group="penjualan", section="harga", type="int", default=7, min=0, max=365, step=1, unit="hari",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Harga PT lama masih menjadi pembanding",
+  help="Sesudah harga PT diturunkan, harga pelanggan tetap dibandingkan dengan harga PT sebelumnya selama sekian hari. 0 = langsung memakai "
+       "harga PT yang baru.",
+  impact="Mencegah harga pelanggan lolos tanpa persetujuan karena harga PT diturunkan sebentar lalu dikembalikan.",
+  example="Harga PT turun dari Rp 40.000 ke Rp 20.000 hari ini, harga pelanggan Rp 21.000 tetap menunggu persetujuan selama 7 hari",
+  consumers=("services/price_guard_service.py",),
+  related=("pricelist.customer_price_approval",), risk="medium")
+
+E("pricelist.batas_ubahan_wajar_pct", group="penjualan", section="harga", type="pct", default=50.0, min=0, max=1000, step=5, unit="%",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Perubahan harga impor yang tidak wajar",
+  help="Impor harga yang naik atau turun lebih dari angka ini berhenti dulu dan menampilkan barisnya untuk diperiksa. 0 = tidak diperiksa.",
+  impact="Menahan salah kolom di berkas harga sebelum dipakai pesanan.",
+  example="Rp 25.000 menjadi Rp 180 (turun 99%) → impor berhenti dan menampilkan barisnya",
+  consumers=("services/pricelist_service.py",), risk="low")
 
 E("commission.strategy", group="penjualan", section="komisi", type="enum", default="per_sku",
   options=({"value": "per_sku", "label": "Per SKU (tarif per barang)"},
@@ -688,7 +706,7 @@ E("purchasing.price_deviation_approval_percent", group="pembelian", section="mem
        "dibaca sistem sebagai 10%.",
   impact="Menentukan PO mana yang tertahan menunggu persetujuan karena harga naik, dan sejauh mana nilai order makloon boleh melewati PR yang sudah disetujui.",
   example="Harga acuan Rp 100.000 · PO Rp 115.000 (+15%) · ambang 10% → wajib persetujuan",
-  consumers=("routers/purchase_orders.py", "services/pr_sourcing_service.py"), risk="high")
+  consumers=("services/po_persetujuan.py:batas_penyimpangan",), risk="high")
 
 # AS-01 (catatan demo 2026-09) — persetujuan NILAI manajer setelah Admin Sales DITIADAKAN.
 E("sales.require_so_validation", group="penjualan", section="alur-pesanan", type="bool",
@@ -760,7 +778,7 @@ E("purchasing.require_supplier_master", group="pembelian", section="memesan", ty
   help="Bila aktif, PO tidak boleh diisi nama pemasok bebas; harus memilih dari daftar pemasok.",
   impact="Pembuatan PO tanpa pemasok terdaftar ditolak, supaya data pemasok rapi dan tagihannya bisa dicocokkan.",
   example="Aktif → PO tanpa pemasok terdaftar ditolak",
-  consumers=("routers/purchase_orders.py:_create_po_core",), risk="medium")
+  consumers=("services/po_susun.py:pemasok_sah",), risk="medium")
 
 E("purchasing.qc_on_receipt", group="penerimaan", section="menerima", type="bool", default=True,
   scopes=("global", "entity"),
@@ -792,7 +810,7 @@ E("purchasing.allow_order_discount", sensitif_baca=False,  # KF-T1 — dibaca la
   consumers=("services/config_service.py:compute_order_pricing",), risk="low")
 
 E("purchasing.bill_qty_tolerance_percent", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
-  group="pembelian", section="tagihan", type="pct", default=0.0,
+  group="pembelian", section="isi-tagihan", type="pct", default=0.0,
   min=0, max=100, step=0.5, unit="%", scopes=("global", "entity"), simulate="bill_match",
   label="Toleransi jumlah di tagihan pemasok",
   help="Selisih jumlah di tagihan pemasok dibanding barang yang benar-benar diterima yang masih boleh lewat tanpa "
@@ -801,12 +819,42 @@ E("purchasing.bill_qty_tolerance_percent", sensitif_baca=False,  # KF-T1 — dib
   example="Diterima 1.000 yard · ditagih 1.010 · toleransi 0% → tagihan ditolak",
   consumers=("services/three_way_policy.py",), risk="medium")
 
+# PP-12 (PG-1120) — persen saja meloloskan selisih jutaan rupiah di tagihan besar tanpa ada yang melihatnya.
+E("purchasing.bill_diff_max_rupiah", sensitif_baca=False,
+  group="pembelian", section="isi-tagihan", type="money", default=1000000,
+  min=0, step=100000, unit="Rp", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False, simulate="bill_match",
+  label="Selisih tagihan terbesar tanpa persetujuan",
+  help="Selisih harga di tagihan barang yang persennya masih di dalam batas tetap menunggu persetujuan bila jumlah rupiahnya di atas angka "
+       "ini. Dihitung per tagihan, dan per PO bersama tagihan PO itu yang sebelumnya. Isi 0 = hanya persennya yang dilihat.",
+  impact="Menurunkan angka ini membuat lebih banyak tagihan berselisih menunggu persetujuan. Tagihan yang cocok tidak terpengaruh.",
+  example="Batas Rp 1.000.000 · faktur 6.000 yard Rp 28.500, PO Rp 27.500 (selisih 3,6% = Rp 6.000.000) → menunggu persetujuan",
+  consumers=("services/isi_tagihan.py:ambang",), risk="medium",
+  related=("purchasing.bill_price_tolerance_percent", "contra_bon.value_tolerance_rupiah"))
+
+# PP-12 (PG-1116) — tahun yang salah ketik dulu langsung menjadi jurnal di tahun itu.
+E("purchasing.bill_date_max_past_days", group="pembelian", section="isi-tagihan", type="int", default=365, min=0, max=3650, unit="hari",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Tanggal tagihan paling lama",
+  help="Tagihan pemasok yang tanggalnya lebih lama dari jumlah hari ini ditolak, supaya tahun yang salah ketik tidak masuk pembukuan. "
+       "Berlaku untuk tagihan barang, jasa makloon, biaya, kampanye, dan biaya masuk. Isi 0 = tidak dibatasi.",
+  impact="Menaikkan angka ini mengizinkan faktur yang lebih lama dicatat.",
+  example="365 hari · hari ini 28 Des 2026, faktur bertanggal 1 Jan 2020 → ditolak",
+  consumers=("services/isi_tagihan.py:tanggal_faktur",), risk="low")
+
+E("purchasing.bill_date_max_future_days", group="pembelian", section="isi-tagihan", type="int", default=90, min=0, max=365, unit="hari",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Tanggal tagihan paling jauh ke depan",
+  help="Tagihan pemasok yang tanggalnya lebih jauh ke depan dari jumlah hari ini ditolak. Isi 0 = tidak dibatasi.",
+  impact="Menaikkan angka ini mengizinkan faktur bertanggal maju dicatat lebih awal.",
+  example="90 hari · hari ini 28 Des 2026, faktur bertanggal 1 Jun 2027 → ditolak",
+  consumers=("services/isi_tagihan.py:tanggal_faktur",), risk="low")
+
 E("purchasing.bill_price_tolerance_percent", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
-  group="pembelian", section="tagihan", type="pct", default=5.0,
+  group="pembelian", section="isi-tagihan", type="pct", default=5.0,
   min=0, max=100, step=0.5, unit="%", scopes=("global", "entity"), simulate="bill_match",
   label="Toleransi harga tagihan pemasok",
-  help="Selisih harga satuan pada tagihan pemasok dibanding harga PO yang masih boleh lewat. Isi 0 = harga harus "
-       "sama persis.",
+  help="Selisih harga di tagihan pemasok dibanding harga PO (sesudah diskon, sebelum PPN) yang masih boleh lewat. Faktur "
+       "jasa mitra makloon punya persennya sendiri: “Toleransi selisih faktur jasa makloon”. Isi 0 = harga harus sama persis.",
   impact="Tagihan dengan harga di atas toleransi ditandai selisih dan butuh keputusan.",
   example="Harga PO Rp 100.000 · ditagih Rp 108.000 (+8%) · toleransi 5% → ditandai selisih",
   consumers=("services/three_way_policy.py",), risk="medium")

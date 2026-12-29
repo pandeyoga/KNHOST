@@ -281,7 +281,7 @@ async def identity_trace(code: str, scope_ids: List[str], limit: int = 50) -> Di
         raise ls.LotError("Masukkan minimal 2 karakter nomor lot / lot supplier / alias.")
     exact = {"$regex": f"^{ls.re.escape(code)}$", "$options": "i"}
     lots = await db[COLL].find({"owner_entity_id": {"$in": scope_ids},
-                                "$or": [{f: exact} for f, _ in MATCH_FIELDS]}, {"_id": 0}).to_list(limit)
+                                "$or": [{f: exact} for f, _ in MATCH_FIELDS]}, {"_id": 0}).limit(limit).to_list(limit)
     rows = []
     for lot in lots:
         matched = [label for f, label in MATCH_FIELDS

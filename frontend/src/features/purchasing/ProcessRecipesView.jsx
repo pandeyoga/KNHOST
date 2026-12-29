@@ -39,6 +39,7 @@ export default function ProcessRecipesView({ currentUser, selectedEntity }) {
 
   async function nonaktifkan(r) {
     if (!(await askConfirm({ title: `Nonaktifkan ${r.name}?`, message: "Resep ini tidak muncul lagi saat membuat order makloon. Order yang sudah berjalan tidak berubah.", confirmLabel: "Nonaktifkan", danger: true }))) return;
+    setGalat("");
     try { await axios.delete(`${API}/process-recipes/${r.id}`); setRinci(null); setNotice(`${r.name} dinonaktifkan.`); h.refresh(); }
     catch (e) { setGalat(apiErrorText(e, "Resep tidak bisa dinonaktifkan.")); }
   }
@@ -72,7 +73,7 @@ export default function ProcessRecipesView({ currentUser, selectedEntity }) {
       <PageHeader title={<span data-testid="recipes-title">Resep Makloon</span>}
         help="Bahan apa menjadi hasil apa di mitra makloon, beserta susutnya. Dipakai mengisi order makloon." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="recipe-notice" />
-      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="recipe-error" />
+      <ErrorNotice message={rinci ? "" : galat} onDismiss={() => setGalat("")} testId="recipe-error" />
       {/* T-28 — bilah dan kepala tabel tetap ada saat belum ada resep. */}
       <ListToolbar testId="recipe-toolbar" count={`${h.total} resep`} actions={buat}>
         <SearchInput testId="recipe-search" placeholder="Cari resep, SKU, atau mitra" value={cari} onChange={setCari} />
@@ -81,13 +82,13 @@ export default function ProcessRecipesView({ currentUser, selectedEntity }) {
         <FilterSelect testId="recipe-status-filter" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")}
           options={[{ key: "", label: "Semua status", count: semua }, { key: "active", label: "Aktif", count: h.jumlah("active") }, { key: "inactive", label: "Nonaktif", count: h.jumlah("inactive") }]} />
       </ListToolbar>
-      <ResponsiveTable testId="recipe-list" what="resep" rows={h.items} columns={kolom} loading={h.loading} error={h.error} onRetry={h.refresh} onRowClick={setRinci} activeKey={rinci?.id}
+      <ResponsiveTable testId="recipe-list" what="resep" rows={h.items} columns={kolom} loading={h.loading} error={h.error} onRetry={h.refresh} onRowClick={(r) => { setGalat(""); setRinci(r); }} activeKey={rinci?.id}
         rowTestId={(r) => `recipe-row-${r.id}`} filtered={saring} onReset={() => { setCari(""); setProses(""); setStatus(""); }}
         empty={{ testId: "recipe-empty", title: "Belum ada resep.", text: "Dengan resep, order makloon cukup diisi bahannya: hasil, perkiraan jumlah jadi, dan mitranya terisi sendiri." }}
         footer={<PaginationBar testId="recipe-pager" label="resep" {...propHalaman(h)} exportConfig={{ filename: "resep-makloon", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
-        <DetailPopup open testId="recipe-detail" onClose={() => setRinci(null)} title={rinci.name} subtitle={namaProses(rinci.process_type)} badges={<StatusBadge domain="mitra" status={rinci.status} />}
+        <DetailPopup open testId="recipe-detail" onClose={() => { setRinci(null); setGalat(""); }} error={galat} onDismissError={() => setGalat("")} title={rinci.name} subtitle={namaProses(rinci.process_type)} badges={<StatusBadge domain="mitra" status={rinci.status} />}
           footer={(boleh("update") || boleh("delete")) && <div className="kn-modal-actions">
             {boleh("delete") && rinci.status === "active" && <Button jenis="teks" testId={`deactivate-recipe-${rinci.id}`} onClick={() => nonaktifkan(rinci)}>Nonaktifkan</Button>}
             {boleh("update") && <Button jenis="utama" testId={`edit-recipe-${rinci.id}`} onClick={() => setForm({ resep: rinci })}>Ubah</Button>}

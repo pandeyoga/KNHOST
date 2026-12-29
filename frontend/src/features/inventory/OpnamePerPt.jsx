@@ -10,13 +10,14 @@ import { entityShortById } from "../../utils/entityLabel";
 import { formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 
 const jumlah = (n) => (Number(n) > 0 ? formatQty(n) : "0");
+const SEBUT = 20;   // nomor roll yang ditulis di catatan; hasil tiap roll ada di daftarnya
 
 /** Keterangan sesi: penutupan yang terhenti di tengah (tombol untuk menuntaskannya), yang belum selesai beserta opname lanjutannya
  *  (`onBuka` = tombol membukanya), dan barang PT lain yang tidak ditampilkan untuk peran yang bekerja per PT. */
 export function CatatanOpname({ session, onBuka, testId = "opname-catatan" }) {
-  const { terhenti, barang_pt_lain: lain, tindak_lanjut: lanjut, lanjutan } = session || {};
+  const { terhenti, barang_pt_lain: lain, tindak_lanjut: lanjut, lanjutan, hitung_ulang: ulang } = session || {};
   const dibuka = session?.status === "open" && session.reopened_at && session.roll_count;   // G7-T2
-  if (!terhenti && !lain && !lanjut?.kalimat && !lanjutan && !dibuka) return null;
+  if (!terhenti && !lain && !lanjut?.kalimat && !lanjutan && !dibuka && !ulang) return null;
   return (
     <div className="grid gap-1 text-fs-13" data-testid={testId}>
       {terhenti && (
@@ -26,7 +27,9 @@ export function CatatanOpname({ session, onBuka, testId = "opname-catatan" }) {
           {session.status === "submitted" ? " Setujui lagi untuk menuntaskan sisanya, atau Hitung ulang bila sisanya perlu dihitung lagi."
             : " Finalisasi lagi untuk menuntaskan sisanya."}
         </p>)}
-      {dibuka && <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-dibuka`}>
+      {ulang?.jumlah > 0 && <p className="break-words font-semibold text-kn-warning-text" data-testid={`${testId}-hitung-lagi`}>
+        {formatQty(ulang.jumlah)} roll berubah sesudah dihitung dan harus dihitung lagi: {ulang.roll.slice(0, SEBUT).join(", ")}{ulang.jumlah > SEBUT ? `, dan ${formatQty(ulang.jumlah - SEBUT)} lagi` : ""}. Pindai lagi roll itu, lalu kirim lagi.</p>}
+      {dibuka && !ulang && <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-dibuka`}>
         Opname ini dibuka kembali untuk dihitung ulang. Pindai lagi roll yang salah dan ukur panjangnya: hitungan barunya menggantikan yang lama.</p>}
       {lanjut?.kalimat && <p className="font-semibold text-kn-warning-text" data-testid={`${testId}-tindak-lanjut`}>{lanjut.kalimat}</p>}
       {lanjutan && onBuka && (
@@ -109,7 +112,7 @@ export function AdjustmentLine({ adj, itemId }) {
     <div data-testid={`cc-adj-${itemId}`}
       className={`text-fs-13 ${ok ? "text-kn-success-text" : "text-kn-warning-text"}`}>
       Diminta {fmt.format(adj.requested)} · diterapkan {fmt.format(adj.applied)}
-      {!ok && <b> · belum terterapkan {fmt.format(adj.unresolved)}</b>}
+      {!ok && <b> · belum terterapkan {fmt.format(adj.unresolved)}{adj.sebab ? `. ${adj.sebab}` : ""}</b>}
       {!tanpaNilai && <span>{" · "}nilai Rp {rp.format(Math.abs(adj.value || 0))}</span>}
       {adj.cost_basis && adj.unit_cost !== undefined && !isMasked(adj.unit_cost)
         && <span> (HPP {fmt.format(adj.unit_cost)}/unit · {adj.cost_basis})</span>}

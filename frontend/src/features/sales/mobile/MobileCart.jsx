@@ -3,11 +3,12 @@ import { Minus, Plus, Trash2, ShoppingCart } from "lucide-react";
 import Button, { IconButton } from "../../../components/Button";
 import EmptyState from "../../../components/EmptyState";
 import TitikWarna from "../../../components/TitikWarna";
+import { TandaVersi } from "../../../components/VersiWarna";   // VP-3
 import { PosFBT } from "../../pos/PosFBT";
 import CheckoutDrawer from "../../pos/CheckoutDrawer";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { onImageError, productImage } from "../../../utils/productImage";
-import { useEffectivePrices, pickPrice, sourceMeta } from "../../../hooks/useEffectivePrices";
+import { hargaBaris, useEffectivePrices, sourceMeta } from "../../../hooks/useEffectivePrices";
 import { clampSampleQty, isSampleCart } from "../../../utils/sampleOrder";
 import { alamatUtama } from "../../../utils/alamatPelanggan";
 import MobileCustomerBar, { useCreditStatus } from "./MobileCustomerBar";
@@ -29,8 +30,8 @@ export default function MobileCart({
     enabled: cart.length > 0 && !!selectedCustomer?.id,
   });
   const linePrices = {};
-  cart.forEach((i) => { linePrices[i.product.id] = i.is_sample ? null : pickPrice(priceMap[i.product.id], i.quantity); });
-  const unitPrice = (it) => Number(linePrices[it.product.id]?.price ?? it.product?.price ?? 0);
+  cart.forEach((i) => { linePrices[i.product.id] = i.is_sample ? null : hargaBaris(i, priceMap).entry; });
+  const unitPrice = (it) => (it.is_sample ? Number(it.product?.price ?? 0) : hargaBaris(it, priceMap).harga);
   const lineTotal = (it) => unitPrice(it) * Number(it.quantity || 0);
   const subtotal = cart.reduce((s, it) => s + lineTotal(it), 0);
   const setQty = (it, qv) => setCart((cur) => cur.map((x) => x.product.id === it.product.id
@@ -64,7 +65,7 @@ export default function MobileCart({
               <img src={productImage(it.product)} onError={onImageError} alt={it.product.name} className="h-14 w-14 rounded-lg object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="text-fs-14 font-semibold">{it.product.name}</p>
-                {it.product.color && <p className="flex items-center gap-1 text-fs-14 text-kn-text-2"><TitikWarna barang={it.product} ukuran={12} testId={`mobile-cart-warna-${it.product.id}`} /> {it.product.color}</p>}
+                {it.product.color && <p className="flex items-center gap-1 text-fs-14 text-kn-text-2"><TitikWarna barang={it.product} ukuran={12} testId={`mobile-cart-warna-${it.product.id}`} /> {it.product.color}<TandaVersi barang={it.product} testId={`mobile-cart-versi-${it.product.id}`} className="font-semibold text-kn-text" /></p>}
                 {it.is_sample ? (
                   <p className="text-fs-14 text-kn-warning-text" data-testid={`mobile-cart-sample-${it.product.id}`}>Sample · {formatQty(it.quantity)} {it.unit}</p>
                 ) : (

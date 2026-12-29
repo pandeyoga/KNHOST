@@ -252,7 +252,7 @@ async def test_roll_bukan_available_ditolak(klien, db, h, mode_aktif):
     a = await _roll(db, wh, pid, 40, status="hold")
     d = await _draf(klien, h, _isi(wh, a["id"]))
     r = await _post(klien, h, d)
-    assert r.status_code == 409 and "lepas tahan dulu" in r.json()["detail"]["message"], r.text
+    assert r.status_code == 409 and "sedang ditahan. Lepas tahanannya dulu" in r.json()["detail"]["message"], r.text   # PP-06 — satu kalimat
     assert (await db.manual_issues.find_one({"id": d["id"]}))["status"] == "draft"
 
 

@@ -463,14 +463,16 @@ async def resolve_vendor_bill(doc, db):
     sup = (await db.suppliers.find_one({"id": doc.get("supplier_id")}, {"_id": 0}) or {}) if db is not None else {}
     po_no = doc.get("po_number") or doc.get("makloon_order_number") or ""
     items = []
+    beberapa = len(doc.get("po_ids") or []) > 1   # PP-12 — satu faktur beberapa PO: PO tiap baris ikut dicetak
     for i, it in enumerate(doc.get("items") or [], 1):
-        qty = it.get("billed_qty", it.get("quantity", 0))
-        items.append({"no": i, "sku": it.get("sku", ""), "desc": it.get("product_name") or it.get("description", ""),
+        # PP-12 — jumlah menurut faktur (satuan fakturnya); `billed_qty` = jumlah yang sama dalam satuan PO
+        qty = it.get("quantity") if it.get("po_unit") else it.get("billed_qty", it.get("quantity", 0))
+        items.append({"no": i, "sku": it.get("sku", ""), "desc": it.get("product_name") or it.get("description", ""), "po": it.get("po_number", ""),
                       "qty": f"{fmt_num(qty)} {it.get('unit', '')}".strip(), "price": fmt_rp(it.get("price")),
                       "disc": f"{fmt_num(it.get('discount_percent', 0))}%",
                       "total": fmt_rp(it.get("line_total", it.get("subtotal")))})
     if items:
-        columns = [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Barang / Jasa"),
+        columns = [_col("no", "No", "num"), *([_col("po", "PO")] if beberapa else []), _col("sku", "SKU"), _col("desc", "Barang / Jasa"),
                    _col("qty", "Jumlah", "num"), _col("price", "Harga", "num"), _col("disc", "Disc", "num"),
                    _col("total", "Subtotal", "num")]
     else:
@@ -1189,7 +1191,7 @@ async def resolve_delivery_note(doc, db):
     oid = doc.get("id")
     loads = [ld for ld in await sls.loads_for_order(oid) if ld["status"] != "cancelled"]
     docs = [d for d in await db.shipments.find({"order_id": oid}, {"_id": 0}).sort(
-        [("created_at", 1), ("id", 1)]).to_list(2000) if d.get("status") not in sls.INACTIVE]
+        [("created_at", 1), ("id", 1)]).to_list(None) if d.get("status") not in sls.INACTIVE]
     # ── per barang: dipesan (tugas gudang aktif + backorder terbuka) · terkirim · diterima · belum dikirim ──
     per: dict = {}
 
@@ -2028,7 +2030,9 @@ async def resolve_landed_cost(doc, db):
     lines = doc.get("cost_lines") or []
     items = [{"no": i, "jenis": _KATEGORI_BIAYA_MASUK.get(c.get("category"), c.get("category") or "Biaya"),
               "desc": c.get("description") or "-", "amount": fmt_rp(c.get("amount"))} for i, c in enumerate(lines, 1)]
-    total = _num(doc.get("total_cost")) or round(sum(_num(c.get("amount")) for c in lines), 2)
+    biaya = _num(doc.get("total_cost")) or round(sum(_num(c.get("amount")) for c in lines), 2)
+    ppn = _num(doc.get("ppn_amount"))
+    total = round(biaya + ppn, 2)   # PP-12 — PPN faktur penyedia ikut dibayar
     meta = [{"label": "PO Terkait", "value": ", ".join(doc.get("po_numbers") or []) or "-"},
             {"label": "Penyedia Jasa", "value": doc.get("provider_name") or "-"},
             {"label": "No. Invoice Penyedia", "value": doc.get("supplier_invoice_no") or "-"},
@@ -2042,7 +2046,8 @@ async def resolve_landed_cost(doc, db):
         "columns": [_col("no", "No", "num"), _col("jenis", "Jenis Biaya"), _col("desc", "Keterangan"),
                     _col("amount", "Nilai", "num")],
         "items": items,
-        "totals": [{"label": "Total Biaya Masuk", "value": fmt_rp(total), "strong": True}],
+        "totals": ([{"label": "Biaya dibebankan ke barang", "value": fmt_rp(biaya)}, {"label": "PPN", "value": fmt_rp(ppn)}] if ppn else [])
+        + [{"label": "Total Biaya Masuk", "value": fmt_rp(total), "strong": True}],
         "terbilang": terbilang(total), "notes": doc.get("notes"),
         "signatures": [{"label": "Dibuat", "role": "Finance", "name": doc.get("created_by")},
                        {"label": "Disetujui", "role": "Manager", "name": doc.get("approved_by") or ""}],

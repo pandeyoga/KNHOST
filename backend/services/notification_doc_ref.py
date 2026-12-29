@@ -160,6 +160,8 @@ def _key_of(n: Dict[str, Any]) -> Optional[Tuple[str, str]]:
         return ("pkk", ref.split(":", 1)[0])
     if t in OPNAME_TYPES:
         return ("opk", ref.split(":", 1)[0])
+    if t == "opname_gudang_hasil":   # PP-05 — kabarnya meminta opnamenya dibuka, jadi kliknya harus sampai ke opname itu
+        return ("opg", ref.split(":", 1)[0])
     if t in PD_TYPES:
         return ("pd", ref.split(":", 1)[0])
     return None
@@ -168,7 +170,7 @@ def _key_of(n: Dict[str, Any]) -> Optional[Tuple[str, str]]:
 async def attach_doc_refs(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Tambahkan `doc` (dan perbaiki `link` lama) pada notifikasi yang ditangani. In-place, lalu balik list."""
     keys: Dict[str, set] = {"cn": set(), "design": set(), "claim": set(), "file": set(), "pkk": set(), "opk": set(),
-                            "pd": set()}
+                            "opg": set(), "pd": set()}
     for n in rows:
         if isinstance(n, dict):
             if n.get("link") in LEGACY_LINK:
@@ -220,6 +222,10 @@ async def attach_doc_refs(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             async for c in db.cash_counts.find({"id": {"$in": list(keys["opk"])}}, {"_id": 0, "id": 1, "number": 1}):
                 found[("opk", c["id"])] = {"ref_type": "cash_count", "ref_id": c["id"], "number": c.get("number") or "",
                                            "label": f"Opname kas {c.get('number') or ''}".strip()}
+        if keys["opg"]:
+            async for c in db.cycle_count_sessions.find({"id": {"$in": list(keys["opg"])}}, {"_id": 0, "id": 1, "name": 1}):
+                found[("opg", c["id"])] = {"ref_type": "cycle_count", "ref_id": c["id"], "number": c.get("name") or "",
+                                           "label": f"Opname {c.get('name') or ''}".strip()}
         if keys["pd"]:
             async for c in db.cash_advances.find({"id": {"$in": list(keys["pd"])}}, {"_id": 0, "id": 1, "number": 1}):
                 found[("pd", c["id"])] = {"ref_type": "cash_advance", "ref_id": c["id"], "number": c.get("number") or "",

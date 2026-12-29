@@ -24,8 +24,8 @@ def _tanpa_roll(monkeypatch):
 async def test_po_dari_halaman_pr_tercatat_di_pesanan(klien, kepala_admin, db, d):
     od = await pesanan_beli(db, d)
     pr = await _pr_siap(db, d, od)
-    r = await klien.post(f"/api/purchase-requisitions/{pr['id']}/realize-po", headers=kepala_admin,
-                         json={"supplier_id": d["sup"], "expected_delivery_date": "2027-01-20"})
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin,
+                         json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": d["sup"], "expected_delivery_date": "2027-01-20"})
     assert r.status_code == 200, r.text
     po, kunci = r.json()["po"], od["items"][0]["id"]
     simpan = await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0})
@@ -91,8 +91,8 @@ async def test_pr_biasa_tidak_membawa_tautan(klien, kepala_admin, db, d):
                                        fulfillment_mode="purchase")],
         warehouse_id=d["wh"], entity_id=KSC, reason="stok", source="manual"), created_by="Uji")
     await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {"status": "approved"}})
-    r = await klien.post(f"/api/purchase-requisitions/{pr['id']}/realize-po", headers=kepala_admin,
-                         json={"supplier_id": d["sup"]})
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin,
+                         json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": d["sup"]})
     assert r.status_code == 200, r.text
     po = await db.purchase_orders.find_one({"id": r.json()["po"]["id"]}, {"_id": 0})
     assert not po.get("special_order_id") and "special_order_ids" not in po

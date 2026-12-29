@@ -161,7 +161,7 @@ async def test_BTP3_eskalasi_dibayar_pesan_baru(klien, db, siap):
 
 async def test_BTP3_daftar_tugas_membawa_held_reason(klien, db, siap):
     so_a = await _ajukan(klien, db, siap)
-    so_b = await _pesanan(klien, db, siap)
+    so_b = await _pesanan(klien, db, siap, bayar=1_000_000)   # C5 — yang belum dibayar kini juga ditahan, jadi pembandingnya yang lunas
     ta, tb = await _tugas(db, so_a, "created"), await _tugas(db, so_b, "created")
     r = await klien.get("/api/outbound/tasks", headers=siap["h"], params={"limit": 500})
     assert r.status_code == 200, r.text
@@ -173,7 +173,7 @@ async def test_BTP3_daftar_tugas_membawa_held_reason(klien, db, siap):
 async def test_BTP3_wms_tasks_membawa_held_reason(klien, db, siap):
     """Daftar `/api/wms/tasks` (layar HP & Operasi Gudang) membawa tanda tahan yang sama dengan daftar outbound."""
     so_a = await _ajukan(klien, db, siap)
-    so_b = await _pesanan(klien, db, siap)
+    so_b = await _pesanan(klien, db, siap, bayar=1_000_000)   # C5 — yang belum dibayar kini juga ditahan, jadi pembandingnya yang lunas
     ta, tb = await _tugas(db, so_a, "created"), await _tugas(db, so_b, "created")
     r = await klien.get("/api/wms/tasks", headers=siap["h"])
     assert r.status_code == 200, r.text

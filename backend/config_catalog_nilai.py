@@ -63,6 +63,17 @@ E("sales.reservation_days", group="harga-diskon", section="alur-pesanan", type="
   example="3 → pesanan dibuat Senin pukul 10.00 dan belum disetujui melepas stoknya Kamis pukul 10.00",
   consumers=("services/inventory_service.py:reservation_expires_at", "services/keep_pending.py:batas_pt"), **_P)
 
+# PP-28 (keputusan pemilik C32) — batas tersendiri selama menunggu keputusan manajer. Pembaca satu-satunya: `masa_tahan.hari_tunggu`.
+E("sales.tahan_tunggu_putusan_hari", group="harga-diskon", section="alur-pesanan", type="duration", default=7, min=1, max=60,
+  step=1, unit="hari", scopes=_GE,
+  label="Lama ditahan selama menunggu manajer",
+  help="Barang pesanan yang diajukan ke manajer (nilai, harga khusus, kredit) ditahan paling lama sekian hari sejak diajukan. "
+       "Manajer diingatkan tiap hari, dan sales dikabari sebelum barangnya lepas.",
+  impact="Lewat batas ini rollnya dilepas, tetapi pesanannya tidak gugur: tetap ada sebagai Pending dan bisa dipesan ulang. "
+         "Sesudah manajer memutus, lama Keep biasa dihitung lagi dari awal.",
+  example="7 → harga khusus diajukan Senin pukul 08.00 dan belum diputus: barangnya ditahan sampai Senin berikutnya pukul 08.00",
+  consumers=("services/masa_tahan.py:hari_tunggu",), related=("sales.reservation_days",), bertanggal=False, **_P)
+
 # LB-T1 — Lapor Bayar CBD & DP: lama pesanan yang wajib bayar dulu menunggu bukti bayar sebelum tahannya jatuh tempo.
 # Pembaca SATU-SATUNYA: `services/pay_hold_service.py:due_at` (dipanggil `start` saat tahan dimulai → `pay_hold.due_at`,
 # tidak pernah dihitung ulang). Tanggal tersimpan itu dipakai (tanpa membaca pengaturan) oleh penyapu
@@ -108,6 +119,16 @@ E("sales.special_order_margin_pct", group="harga-diskon", section="pesanan-khusu
   impact="Usulan harga jual pesanan khusus yang belum dikunci ikut berubah; harga yang sudah dikunci tidak berubah.",
   example="30 → harga pokok Rp 50.000 per meter → usulan harga jual Rp 65.000 per meter",
   consumers=("services/special_order_phase2.py:default_margin_pct",), **_P)
+
+E("sales.special_order_uang_muka_persen", group="harga-diskon", section="pesanan-khusus", type="pct", default=0, min=0,
+  max=100, step=5, unit="%", scopes=("global", "entity", "customer"), permission=("settings", "manage"), bertanggal=False,
+  label="Uang muka wajib pesanan khusus",
+  help="Persen uang muka yang wajib dibayar toko untuk pesanan khusus. 0 = tidak wajib. "
+       "Bisa dibedakan per pelanggan dari kartu pelanggan.",
+  impact="Termin pesanan khusus yang baru dipilih otomatis sebesar uang muka ini, dan termin yang uang mukanya kurang tidak bisa dipilih. "
+         "Pesanan yang sudah ada tidak berubah.",
+  example="PT 50%, toko langganan 0%: pesanan khusus toko lain memakai DP 50%, toko itu memakai termin biasanya",
+  consumers=("services/cara_bayar_toko.py",), risk="medium")
 
 E("sales.special_order_multi_item_min", group="harga-diskon", section="pesanan-khusus", type="int", default=2, min=2,
   max=50, step=1, unit="barang", scopes=_G,

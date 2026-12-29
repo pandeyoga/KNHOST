@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from core_utils import from_cents, rupiah, to_cents
+from core_utils import from_cents, rupiah, to_cents, total_dokumen
 from db import db
 
 AKSI_UANG_MUKA = "uang_muka_supplier"       # kasus "lebih bayar pemasok" → uang muka (Dr uang muka / Cr 2-1100)
@@ -862,7 +862,7 @@ async def kelebihan_bayar(entity_id: str, supplier_id: str, *, bill_id: str = ""
     out: List[Dict[str, Any]] = []
     async for b in db.vendor_bills.find(q, {"_id": 0, "id": 1, "bill_number": 1, "grand_total": 1, "total_amount": 1, "amount_paid": 1,
                                             "ap_variance_closed": 1, "kelebihan_dipakai": 1, "kelebihan_rev": 1}).sort("created_at", 1):
-        nilai = to_cents(b.get("grand_total")) or to_cents(b.get("total_amount"))
+        nilai = to_cents(total_dokumen(b))
         sisa = to_cents(b.get("amount_paid")) + to_cents(b.get("ap_variance_closed")) - nilai \
             - sum(to_cents(x.get("nominal")) for x in b.get("kelebihan_dipakai") or [])
         if sisa > 0:

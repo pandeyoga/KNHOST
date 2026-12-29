@@ -4,7 +4,7 @@ import axios, { API } from "../../services/apiClient";
 import { askReason } from "../../services/confirmService";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
-import { diffMoney, formatCurrency, formatDate, formatQty, formatDecimal } from "../../utils/formatters";
+import { diffMoney, formatCurrency, formatDate, formatQty, formatDecimal, isMasked } from "../../utils/formatters";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -12,11 +12,12 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { alasanSetuju, getStatusBadge } from "../admin/po/poUtils";
 import CallOffModal from "./CallOffModal";
-import { Bagian, DaftarNilai, Samping } from "./daftarBagian";
+import MoneyInput from "../../components/MoneyInput";
+import { Bagian, DaftarNilai, Isian, Samping } from "./daftarBagian";
 
 const KOLOM_BARANG = [
   { key: "barang", header: "Barang", mobile: "title", lebar: 300, render: (it) => <><b>{it.product_name || it.sku}</b>{it.product_name && <Samping>{it.sku}</Samping>}</> },
-  { key: "harga", header: "Harga", align: "right", render: (it) => `${formatCurrency(it.contract_price)} / ${it.unit}` },
+  { key: "harga", header: "Harga", align: "right", render: (it) => <>{formatCurrency(it.contract_price)} / {it.unit}{it.harga_ragu && <Samping perlu testId={`blanket-ragu-${it.product_id}`}>perlu dipastikan</Samping>}</> },
   { key: "kontrak", header: "Kontrak", align: "right", render: (it) => `${formatQty(it.contract_qty || 0)} ${it.unit}` },
   { key: "ditarik", header: "Ditarik", align: "right", render: (it) => `${formatQty(it.called_qty || 0)} ${it.unit}` },
   { key: "sisa", header: "Sisa", align: "right", mobile: "amount",
@@ -29,6 +30,36 @@ const KOLOM_PENARIKAN = [
   { key: "approval_reason", header: "Alasan persetujuan", lebar: 240, render: (c) => alasanSetuju(c) || "—" },
   { key: "status", header: "Status", mobile: "badge", render: (c) => getStatusBadge(c.status) },
 ];
+
+/** PP-07 — kontrak lama terisi harga jual sendiri: harganya baru dipakai PO sesudah dipastikan atau dibetulkan di sini. */
+function PastikanHarga({ po, boleh, onSelesai }) {
+  const baris = (po.contract_items || []).filter((it) => it.harga_ragu);
+  const [harga, setHarga] = useState(() => Object.fromEntries(baris.map((it) => [it.product_id, it.contract_price])));
+  const [sibuk, setSibuk] = useState(false);
+  const [galat, setGalat] = useState("");
+  const simpan = async () => {
+    const kosong = baris.find((it) => !(Number(harga[it.product_id]) > 0));
+    if (kosong) { setGalat(`Isi harga beli ${kosong.sku}.`); return; }
+    setSibuk(true); setGalat("");
+    try {
+      await axios.post(`${API}/purchase-orders/${po.id}/contract-prices`, { items: baris.map((it) => ({ product_id: it.product_id, contract_price: Number(harga[it.product_id]) })) });
+      onSelesai();
+    } catch (e) { setGalat(apiErrorText(e, "Harga kontrak belum tersimpan. Coba lagi.")); } finally { setSibuk(false); }
+  };
+  return (
+    <section data-testid="blanket-pastikan-harga" className="grid gap-3">
+      <p className="notice-bar warning"><span>Harga barang ini sama persis dengan harga jualnya, jadi belum dipakai di PO mana pun. {boleh
+        ? "Cocokkan dengan kesepakatan pemasoknya, betulkan bila salah, lalu simpan." : "Minta bagian pembelian memastikannya."}</span></p>
+      {boleh && <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+        {baris.map((it) => (
+          <Isian key={it.product_id} label={`${it.sku}, harga beli per ${it.unit}`}><MoneyInput testId={`blanket-pastikan-${it.product_id}`} className="field text-right" value={harga[it.product_id]}
+            onChange={(v) => setHarga((h) => ({ ...h, [it.product_id]: v }))} /></Isian>))}
+        <div><Button jenis="utama" testId="blanket-pastikan-simpan" sibuk={sibuk} onClick={simpan}>Harganya sudah benar, simpan</Button></div>
+      </div>}
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="blanket-pastikan-galat" />
+    </section>
+  );
+}
 
 /** Jendela rincian satu kontrak: sisa per barang, daftar penarikan, tarik barang, dan tutup kontrak. */
 export default function BlanketPODetailPanel({ blanketId, currentUser, onClose, onChanged }) {
@@ -91,6 +122,7 @@ export default function BlanketPODetailPanel({ blanketId, currentUser, onClose, 
             ["Harga", po.price_includes_ppn === true ? "Sudah termasuk PPN" : po.price_includes_ppn === false ? "Belum termasuk PPN" : "Ikut pengaturan badan usaha", "blanket-terms-incl"],
             po.notes && ["Catatan", po.notes],
           ]} />
+          {Number(po.harga_ragu) > 0 && <PastikanHarga po={po} boleh={aktif && bolehTutup && !(po.contract_items || []).some((it) => isMasked(it.contract_price))} onSelesai={() => { muat(); onChanged?.(`Harga kontrak ${po.po_number} sudah dipastikan dan dipakai di PO.`); }} />}
           <Bagian judul="Barang kontrak">
             <ResponsiveTable testId="blanket-items" rows={po.contract_items || []} rowKey={(_, i) => `b${i}`} columns={KOLOM_BARANG} rowTestId={(_, i) => `blanket-item-${i}`} />
           </Bagian>

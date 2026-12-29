@@ -7,7 +7,7 @@ import { useKatalog, useSaringanKatalog } from "../../../hooks/useKatalog";
 import { idHargaKatalog } from "../../pos/hargaKartu";
 import MobileQuickView from "./MobileQuickView";
 import { formatCurrency } from "../../../utils/formatters";
-import { useEffectivePrices, pickPrice } from "../../../hooks/useEffectivePrices";
+import { hargaBaris, useEffectivePrices } from "../../../hooks/useEffectivePrices";
 import MobileCustomerBar from "./MobileCustomerBar";
 import Button from "../../../components/Button";
 import EmptyState from "../../../components/EmptyState";
@@ -44,9 +44,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
 
   const cartCount = (cart || []).length;   // jumlah barang; yard dan kg tidak bisa dijumlahkan
   const cartSubtotal = (cart || []).reduce((s, it) => {
-    const e = pickPrice(priceMap[it.product?.id], it.quantity);
-    const unit = e && e.price != null ? Number(e.price) : Number(it.product?.price || 0);
-    return s + unit * Number(it.quantity || 0);
+    return s + (it.product ? hargaBaris(it, priceMap).harga : 0) * Number(it.quantity || 0);
   }, 0);
 
   // P1-E (S-15) — katalog yang dibuka dari "Buat sample": tombol Tambah di kartu pun memasukkan sample, bukan barang ecer.

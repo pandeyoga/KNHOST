@@ -64,6 +64,7 @@ async def tunggu_pengubah_stok(entity_id: str) -> None:
     for ke in range(COBA + 1):
         jalan = ""
         for koleksi, label in KOLEKSI.items():
+            # contoh: satu dokumen saja sudah menahan; sisanya terbaca di putaran berikutnya
             async for d in db[koleksi].find({LOCK: {"$exists": True}, "$or": [{f: entity_id} for f in _PIHAK]},
                                             {"_id": 0, "id": 1, LOCK: 1, **{f: 1 for f in _NOMOR}}).limit(20):
                 if terhenti(d[LOCK]):

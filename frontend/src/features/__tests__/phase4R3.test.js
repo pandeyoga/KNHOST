@@ -100,14 +100,16 @@ describe("L-03 — PR: Konversi & Tolak = FormModal; galat di DALAM pop-up; alas
     expect(q("pr-reject-modal")).toBeNull();
   });
 
-  test("Konversi ke PO: pop-up baku, supplier kosong → galat di pop-up", async () => {
-    axios.get.mockResolvedValue({ data: [] });
+  test("Buat PO dari permintaan: form Buat PO, supplier kosong → galat di pop-up", async () => {   // PP-07 (A19) — pengganti pop-up "Jadikan PO"
+    axios.get.mockImplementation((u) => Promise.resolve({ data: String(u).endsWith("/sourcing") ? { lines: [{ line_no: 1, product_id: "p1", product_name: "Kain", quantity: 10, unit: "yard",
+      fulfillment_mode: "purchase", remaining_qty: 10, realizations: [] }], summary: {} } : [] }));
     await mount(<PurchaseRequisitionDetailPanel pr={{ ...PR, status: "approved" }} suppliers={[{ id: "s1", name: "Sup" }]}
       warehouses={[]} onBack={() => {}} onChanged={() => {}} reload={() => {}} />);
-    await act(async () => { q("pr-action-convert").click(); });
-    expect(isFormModal("pr-convert-modal")).toBe(true);
-    await act(async () => { q("pr-convert-confirm").click(); });
-    expect(q("pr-convert-modal-error").textContent).toMatch(/Pilih pemasoknya/);
+    await flush();
+    await act(async () => { q("pr-realize-po-open").click(); });
+    expect(isFormModal("po-create-modal")).toBe(true);
+    await act(async () => { q("submit-po-button").click(); });
+    expect(q("po-form-error").textContent).toMatch(/Pilih pemasoknya/);
   });
 });
 
@@ -150,12 +152,12 @@ describe("L-03 — GRN & roll: wizard kedatangan dan dialog tahan roll = FormMod
     await act(async () => { q("grn-wizard-close").click(); });
     expect(onClose).toHaveBeenCalled();
   });
-  test("tahan roll: alasan ≥ 5 huruf, submit lewat FormModal", async () => {
+  test("tahan roll: alasan ≥ 5 huruf, submit lewat jendela baku yang digambar di atas tabelnya", async () => {
     axios.post.mockResolvedValue({ data: {} });
     const onChanged = jest.fn();
-    await mount(<RollHoldControl roll={{ id: "r1", roll_no: "R-1", status: "available" }} onChanged={onChanged} />);
+    await mount(<RollHoldControl roll={{ id: "r1", roll_no: "R-1", status: "available", aksi_tahan: { aksi: "hold", minimal: 5 } }} onChanged={onChanged} />);
     await act(async () => { q("roll-hold-btn-r1").click(); });
-    expect(isFormModal("roll-hold-dialog")).toBe(true);
+    expect([q("roll-hold-dialog").getAttribute("role"), q("roll-hold-dialog-overlay").parentElement === document.body]).toEqual(["dialog", true]);   // PP-06
     expect(q("roll-hold-submit").disabled).toBe(true);
     await type(q("roll-hold-reason-input"), "Belang warna");
     await act(async () => { q("roll-hold-submit").click(); });
@@ -211,10 +213,10 @@ describe("Lot & Silsilah — /makloons hanya untuk peran berizin (crawl HP: 403 
     await mount(<LotsView user={{ role: "sales_admin", permissions: { inventory: ["view"] } }} />);
     expect(axios.get.mock.calls.some(([u]) => u === "/api/makloons")).toBe(false);
   });
-  test("gudang berizin ubah + baca mitra makloon tetap memuat daftar mitra", async () => {
+  test("PP-06 — jendela proses ulang sudah ditutup: gudang berizin pun tidak lagi memuat daftar mitra", async () => {
     axios.get.mockImplementation(lotsGet);
     await mount(<LotsView user={{ role: "warehouse", permissions: { inventory: ["view", "update"], makloon: ["view"] } }} />);
-    expect(axios.get.mock.calls.some(([u]) => u === "/api/makloons")).toBe(true);
+    expect(axios.get.mock.calls.some(([u]) => u === "/api/makloons")).toBe(false);
   });
 });
 

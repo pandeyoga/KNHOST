@@ -58,6 +58,28 @@ def ppn_mode_of(price_includes_ppn: Any) -> Optional[str]:
     return "included" if bool(price_includes_ppn) else "excluded"
 
 
+async def pajak_pemasok(supplier_id: str, entity_id: str = "", *, pemasok: Optional[Dict[str, Any]] = None, kecuali_po: str = "") -> Dict[str, Any]:
+    """PP-07 — PPN PO ke pemasok ini selama orangnya tidak memilih sendiri: {tax_mode: "non_ppn" | "", note, tercatat}. Tercatat bukan PKP =
+    tanpa PPN. Statusnya belum diisi = ikut PO sah terakhir ke pemasok itu bila PO-nya tanpa PPN, selain itu pengaturan PT seperti biasa, dan
+    `note` menyebutnya. `tercatat` = dari data pemasoknya, bukan dari PO terakhir."""
+    out = {"tax_mode": "", "note": "", "tercatat": False}
+    if not supplier_id:
+        return out
+    if pemasok is None or "status_pkp" not in pemasok:
+        pemasok = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "status_pkp": 1}) or {}
+    status = pemasok.get("status_pkp") or ""
+    if status == "non_pkp":
+        return {"tax_mode": "non_ppn", "note": "Pemasok ini tercatat bukan PKP, jadi PO-nya tanpa PPN.", "tercatat": True}
+    if status == "pkp":
+        return out
+    from services.hpp_perkiraan import SARING_PO, URUT_PO
+    akhir = await db.purchase_orders.find_one({**SARING_PO, "supplier_id": supplier_id, **({"entity_id": entity_id} if entity_id else {}), **({"id": {"$ne": kecuali_po}} if kecuali_po else {})},
+                                              {"_id": 0, "po_number": 1, "tax_mode": 1}, sort=URUT_PO) or {}
+    if str(akhir.get("tax_mode") or "").lower() == "non_ppn":
+        return {**out, "tax_mode": "non_ppn", "note": f"Tanpa PPN, sama dengan {akhir.get('po_number')}. Status PKP pemasok ini belum diisi di datanya."}
+    return {**out, "note": "Status PKP pemasok ini belum diisi di datanya, jadi PPN-nya mengikuti pengaturan."}
+
+
 async def resolve_payment_term(code: str, entity_id: str = "") -> Dict[str, Any]:
     """Snapshot termin dari master `payment_terms` (lapisan efektif badan usaha)."""
     code = (code or "").strip().upper()
@@ -124,6 +146,14 @@ def _parse_dt(value: Any) -> Optional[datetime]:
         return d
     except (ValueError, TypeError):
         return None
+
+
+def periksa_mata_uang(mata_uang: Any) -> str:
+    """PP-07 — harga beli hanya rupiah: PO, tagihan, dan pembayaran belum mengenal mata uang asing maupun kurs. ValueError bila lain."""
+    kode = str(mata_uang or "IDR").strip().upper() or "IDR"
+    if kode != "IDR":
+        raise ValueError(f"Harga beli hanya bisa dicatat dalam rupiah. Hitung dulu harga {kode}-nya ke rupiah, lalu tulis kursnya di catatan.")
+    return kode
 
 
 # ─── Price-List resolution ───────────────────────────────────────────────────
@@ -196,7 +226,7 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0, *,
                 "min_qty": float(best.get("min_qty", 0) or 0),
                 "valid_until": best.get("valid_until", "") or "",
                 "currency": best.get("currency", "IDR") or "IDR",
-                "entry_id": best.get("id", ""),
+                "entry_id": best.get("id", ""), "price_includes_ppn": best.get("price_includes_ppn"),
                 "entered_at": max(str(best.get("updated_at") or best.get("created_at") or ""), str(best.get("valid_from") or "")),
                 "source": "price_list",
             })
@@ -249,7 +279,7 @@ async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
 
     pos = await db.purchase_orders.find(
         {"supplier_id": supplier_id, "status": {"$nin": list(NON_COUNTED_PO)}},
-        {"_id": 0}).sort("created_at", -1).to_list(1000)
+        {"_id": 0}).sort("created_at", -1).to_list(None)
 
     total_spend = 0.0
     ordered_qty = 0.0
@@ -299,7 +329,7 @@ async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
     rets = await db.purchase_returns.find(
         {"supplier_id": supplier_id,
          "status": {"$nin": list(COUNTED_RETURN_STATUS_EXCLUDE)}},
-        {"_id": 0}).to_list(1000)
+        {"_id": 0}).to_list(None)
     rejected_qty = 0.0
     for r in rets:
         rejected_qty += sum(float(it.get("quantity", 0) or 0) for it in r.get("items", []))
@@ -363,25 +393,25 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
 
     G4-C susulan gabung (M25) — `ledgers` = jenis hutang yang terlihat pelaku (`vendor_kind.jenis_terlihat`): tagihan,
     ringkasan keuangan hutang, dan dokumen tagihan hanya jenis itu. `None` = semua jenis (pemanggil sistem)."""
-    from services.vendor_bill_service import bill_financials  # hindari import melingkar
+    from services.vendor_bill_service import bill_financials, open_payables  # hindari import melingkar
     from services import vendor_kind as _vk
 
     sup = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}))
     if not sup:
         return None
     pos = await db.purchase_orders.find(
-        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     bill_q: Dict[str, Any] = {"supplier_id": supplier_id}
     bills = await db.vendor_bills.find(
         bill_q if ledgers is None else _vk.saring_tagihan(bill_q, tuple(ledgers)),
-        {"_id": 0}).sort("created_at", -1).to_list(200)
+        {"_id": 0}).sort("created_at", -1).to_list(None)
     rets = await db.purchase_returns.find(
-        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     price_list = await db.supplier_price_lists.find(
-        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
+        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     scorecard = await compute_scorecard(supplier_id)
 
-    from services.book_date import hari_ini, umur_hari
+    from services.book_date import hari_ini
     cur_year = str(hari_ini().year)   # tahun berjalan di WIB
 
     # ── Ringkasan keuangan (AP / hutang) dari vendor bills ──
@@ -396,13 +426,12 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
         b["pay_status"] = fin.get("pay_status")
         b["grand_total"] = fin.get("grand_total", b.get("grand_total", 0))
         paid_total += float(b.get("amount_paid", 0) or 0)
-        status = (b.get("status") or "").lower()
-        if status in {"posted", "paid"} and out > 0.01:
-            ap_outstanding += out
-            lewat = umur_hari(b.get("due_date"))   # G2-D — hari WIB sesudah jatuh tempo; hari jatuh temponya belum lewat
-            if lewat > 0:
-                overdue_amount += out
-                overdue_days = max(overdue_days, lewat)
+    # PP-22 — sisa dan jatuh temponya dari satu daftar hutang (`open_payables`), termasuk biaya masuk pemasok ini
+    for x in await open_payables(bill_q if ledgers is None else _vk.saring_tagihan(bill_q, tuple(ledgers))):
+        ap_outstanding += x["fin"]["outstanding"]
+        if x["days"] > 0:
+            overdue_amount += x["fin"]["outstanding"]
+            overdue_days = max(overdue_days, x["days"])
 
     po_total_value = round(sum(float(p.get("total_amount", 0) or 0) for p in pos), 2)
     open_po_value = round(sum(
@@ -431,8 +460,11 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
 
     # ── Daftar harga (pricelist) + riwayat harga per produk (dari item PO) ──
     price_history: Dict[str, Dict[str, Any]] = {}
+    from services.po_persetujuan import MENUNGGU
     for p in pos:
-        for it in (p.get("items") or []):
+        # PP-07 — hanya PO yang sah, sama dengan "harga terakhir" di form PO: yang batal, ditolak, atau belum disetujui bukan harga beli.
+        sah = p if (p.get("status") or "").lower() not in ("cancelled", "rejected", "draft", MENUNGGU) else (p.get("isi_berlaku") or {}) if p.get("status") == MENUNGGU else {}
+        for it in (sah.get("items") or []):
             pid = it.get("product_id")
             if not pid:
                 continue
@@ -463,6 +495,7 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
             **bucket,
             "entries": entries,
             "last_price": entries[0]["price"] if entries else None,
+            "last_price_unit": entries[0]["unit"] if entries else None,
             "min_price": min(prices) if prices else None,
             "max_price": max(prices) if prices else None,
             "points": len(entries),
@@ -485,12 +518,15 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
             "date": b.get("created_at"), "status": b.get("status"),
             "amount": float(b.get("grand_total", 0) or 0), "entity_id": b.get("entity_id"),
         })
+    from services.retur_tanpa_harga import untuk_layar
+    rets = await untuk_layar(rets)   # PP-07 — yang menunggu harga tampil kosong, bukan Rp 0
     for r in rets:
         documents.append({
             "doc_type": "purchase_return", "label": "Retur Beli",
             "source_id": r.get("id"), "number": r.get("debit_note_number") or r.get("number") or r.get("id"),
             "date": r.get("created_at"), "status": r.get("status"),
-            "amount": float(r.get("total_amount", 0) or 0), "entity_id": r.get("entity_id"),
+            "amount": None if r.get("harga_belum_diisi") else float(r.get("total_amount", 0) or 0), "entity_id": r.get("entity_id"),
+            **({"harga_belum_diisi": True} if r.get("harga_belum_diisi") else {}),
         })
     documents.sort(key=lambda d: str(d.get("date") or ""), reverse=True)
 
@@ -513,25 +549,38 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
 # ─── Price-deviation guard (Depth #3 — approval bila harga PO > price-list) ────
 
 async def assess_price_deviation(supplier_id: str, items: List[Dict[str, Any]],
-                                 threshold_pct: float = 10.0) -> Dict[str, Any]:
+                                 threshold_pct: float = 10.0, *, entity_id: str = "", termasuk_ppn: Optional[bool] = None) -> Dict[str, Any]:
     """Bandingkan harga item PO terhadap harga price-list supplier (acuan).
 
     `items` = list {product_id, sku?, product_name?, price, quantity}.
     Hanya entri price-list (source=price_list) yang dianggap acuan; bila produk
     tak punya price-list supplier, item dilewati (tak bisa dinilai menyimpang).
     Flag bila ada item dengan kenaikan harga > `threshold_pct`%.
+    PP-07 — yang dibandingkan nilainya: sesudah diskon barang, di satuan dan dasar PPN yang sama (`termasuk_ppn` = dasar harga di `items`).
     """
+    from services import harga_beli
+    at = await harga_beli.aturan(entity_id)
+    dasar = at["termasuk_ppn"] if termasuk_ppn is None else termasuk_ppn
     flagged_items: List[Dict[str, Any]] = []
     max_pct = 0.0
     for it in items:
-        price = float(it.get("price", 0) or 0)
+        price = round(float(it.get("price", 0) or 0) * (1 - float(it.get("discount_percent") or 0) / 100), 2)
         qty = float(it.get("quantity", 0) or 0)
         if price <= 0:
             continue
-        resolved = await resolve_price(supplier_id, it.get("product_id", ""), qty)
+        resolved = await resolve_price(supplier_id, it.get("product_id", ""), qty, qty_unit=it.get("unit") or "")
         if resolved.get("source") != "price_list":
             continue  # tak ada acuan price-list → tak dinilai
-        ref = float(resolved.get("price", 0) or 0)
+        # PP-07 — dibandingkan di satuan yang sama (dulu Rp54.864/yard dibandingkan mentah dengan Rp60.000/meter).
+        from services.uom_rules_service import UomRuleError
+        satuan = it.get("unit") or resolved.get("unit") or ""
+        try:
+            ref = await harga_beli.ke_satuan(await db.products.find_one({"id": it.get("product_id", "")}, {"_id": 0}) or {},
+                                             float(resolved.get("price", 0) or 0), resolved.get("unit") or satuan, satuan)
+            asal = harga_beli.dasar_ppn(resolved)
+            ref = harga_beli.ubah_ppn(ref, at["termasuk_ppn"] if asal is None else asal, dasar, at["faktor"])
+        except UomRuleError:
+            continue
         if ref <= 0:
             continue
         pct = round((price - ref) / ref * 100, 2)
@@ -543,7 +592,7 @@ async def assess_price_deviation(supplier_id: str, items: List[Dict[str, Any]],
                 "product_name": it.get("product_name", ""),
                 "price": round(price, 2),
                 "ref_price": round(ref, 2),
-                "unit": resolved.get("unit", ""),
+                "unit": satuan,
                 "deviation_pct": pct,
             })
     return {

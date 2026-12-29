@@ -503,6 +503,7 @@ async def _rancang_produk(cur: Dict[str, Any], payload: Dict[str, Any], actor: D
     prod = _product_draft(cur, sku, name, payload.get("price") or cur.get("target_price") or 0)
     prod["template_id"] = tid
     if target_product:
+        prod["price"] = target_product.get("price") or prod.get("price") or 0   # A13 — harga barang yang sudah ada tidak ditulis dari sini
         prod = {**target_product, **prod, 'id': target_product['id'], 'media': target_product.get('media', []), 'image': target_product.get('image', '')}
     from services import product_variant_service as pvs
     prod['exclusivity'] = parent.get('exclusivity') or 'umum'

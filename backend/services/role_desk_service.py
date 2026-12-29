@@ -14,6 +14,7 @@ peran kustom tanpa acuan nama — memakai tata letak `rakit`: setiap sumber yang
 from datetime import date
 from typing import Any, Dict, List, Optional
 
+from core_utils import total_dokumen
 from db import db
 from services.kunci_kerja import pekerjaan_gudang
 from services.desk_queue_access import ME as QUEUE_PERMISSIONS  # noqa: F401 — G2-C2: tabel bersama (kunci "me")
@@ -32,7 +33,7 @@ SUMBER_ANTREAN: Dict[str, tuple] = {
     # izin KERJA (`KERJA_ME` tidak memuatnya) sehingga tidak membuat Meja Saya sendiri.
     "tugas": ("tugas_saya",),
     "eskalasi": ("eskalasi_keputusan",),
-    "persetujuan": ("so_acc", "po_acc", "retur_acc", "harga_khusus"),
+    "persetujuan": ("so_acc", "po_acc", "retur_acc", "retur_harga", "harga_khusus"),
     "pesanan_saya": ("so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya", "retur_belum_kembali"),
     "gudang": ("tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"),
     "desain": ("desain_saya", "desain_bebas"),
@@ -70,14 +71,15 @@ def _scope_q(scope: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
 
 
 async def _turn_queue(actor: Dict[str, Any], scope: Optional[Dict[str, Any]] = None, *, skip_sample_orders: bool = False) -> Dict[str, Any]:
+    from services import kunci_kerja, retur_tanpa_harga
     from services.lingkup_gudang import di_gudang_lain
     from services.turn_notification_service import pola_kerja, stage_text, sudah_beres, urai_ref
-    # Kabar yang sudah dibaca selesai, pekerjaan yang sudah dibaca belum. Disaring di basis data supaya kabar terbaca
-    # tidak menghabiskan batas 300 baris dan menyembunyikan pekerjaan yang lebih lama.
+    # Kabar yang sudah dibaca selesai, pekerjaan yang sudah dibaca belum. Dibaca semuanya: pekerjaan yang lebih lama tidak
+    # tersembunyi di belakang kabar yang lebih baru (PP-05); yang dikirim ke layar dibatasi `_queue`.
     notes = await db.notifications.find(
         {"recipient_user": actor["id"], "type": "turn", "resolved_at": {"$exists": False},
          "$or": [{"read": {"$ne": True}}, {"ref": {"$regex": pola_kerja()}}]}, {"_id": 0}
-    ).sort("created_at", -1).limit(300).to_list(300)
+    ).sort("created_at", -1).to_list(None)
     tahap = {id(n): urai_ref(n.get("ref")) for n in notes}   # (koleksi, id, status) saat giliran dibuat
     # Masukan 16 Nov — baris giliran yang dokumennya SUDAH pindah tahap tidak ditampilkan (dulu tampil 40 hari berlencana
     # "Info"); lencana = tahap dokumen saat giliran dibuat, bukan tingkat notifikasi.
@@ -94,10 +96,12 @@ async def _turn_queue(actor: Dict[str, Any], scope: Optional[Dict[str, Any]] = N
             proj = {"_id": 0, "id": 1, "status": 1, "flow": 1}
             if coll_name == "sales_orders":
                 proj["order_type"] = 1
+            if coll_name == "purchase_returns":
+                proj.update(dict.fromkeys(retur_tanpa_harga.DIBACA, 1))
             now_status[coll_name] = {}
             async for d in db[coll_name].find({"id": {"$in": list(ids)}}, proj):
                 now_status[coll_name][d["id"]] = str(d.get("status") or "")
-                alur[d["id"]] = str(d.get("flow") or "")
+                alur[d["id"]] = kunci_kerja.ISI_HARGA if coll_name == "purchase_returns" and retur_tanpa_harga.belum(d) else str(d.get("flow") or "")
                 if coll_name == "sales_orders" and d.get("order_type") == "sample":
                     sample_ids.add(d["id"])
         except Exception:  # noqa: BLE001 — koleksi tak dikenal: biarkan baris tampil apa adanya
@@ -135,12 +139,14 @@ async def _turn_queue(actor: Dict[str, Any], scope: Optional[Dict[str, Any]] = N
 def _so_rows(docs: List[Dict[str, Any]], action: str) -> List[Dict[str, Any]]:
     return [_row(ref_type="sales_order", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"),
                  subtitle=f"{o.get('status')} · {o.get('sales_name') or o.get('created_by') or '—'}",
-                 value=o.get("grand_total") or o.get("total_amount") or 0, age_days=_age_days(o.get("updated_at") or o.get("created_at")), at=o.get("updated_at") or o.get("created_at"),
+                 value=total_dokumen(o), age_days=_age_days(o.get("updated_at") or o.get("created_at")), at=o.get("updated_at") or o.get("created_at"),
                  badge=o.get("status", ""), action=action, entity_id=o.get("entity_id", ""), extra=_so_extra(o)) for o in docs]
 
 
-async def _find(coll: str, q: Dict[str, Any], limit: int = 100) -> List[Dict[str, Any]]:
-    return await db[coll].find(q, {"_id": 0}).sort("updated_at", -1).limit(limit).to_list(limit)
+async def _find(coll: str, q: Dict[str, Any], arah: int = 1) -> List[Dict[str, Any]]:
+    """Semua dokumen antrean, yang paling lama menunggu di atas (PP-05, PG-694). Yang dikirim ke layar dibatasi `_queue`, yang juga
+    menghitung jumlah sebenarnya; dulu di sini dipotong 100 yang terakhir berubah, jadi yang tertua tidak pernah terlihat."""
+    return await db[coll].find(q, {"_id": 0}).sort("updated_at", arah).to_list(None)
 
 
 async def _so_langkah_aktor(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -204,8 +210,9 @@ async def _kontrol_dua_orang(kind: str, doc: Dict[str, Any], actor: Dict[str, An
         from services.return_service import nilai_retur
         cek = (("retur_penjualan", doc, await nilai_retur(doc), [doc.get("created_by_id"), doc.get("created_by")]),)
     elif kind == "purchase_return":
-        cek = (("retur_pembelian", doc, float(doc.get("grand_total") or doc.get("total_amount") or 0),
-                [doc.get("created_by_id"), doc.get("created_by")]),)
+        from services.retur_tanpa_harga import pengaju as pengaju_retur_beli
+        cek = (("retur_pembelian", doc, total_dokumen(doc),
+                pengaju_retur_beli(doc)),)
     elif kind == "price":
         from routers.price_approvals import _pengaju_harga
         cek = (("harga_khusus", doc, 0.0, _pengaju_harga(doc)),)
@@ -281,7 +288,8 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
     so = await _find("sales_orders", {**sq, "status": "waiting_approval", "order_type": {"$ne": "sample"}})
     po = await _find("purchase_orders", {**sq, "status": "waiting_approval"})
     sr = await _find("sales_returns", {**sq, "status": "pending_approval"})
-    pr = await _find("purchase_returns", {**sq, "status": "pending_approval"})
+    from services import retur_tanpa_harga
+    pr = await _find("purchase_returns", {"$and": [{**sq, "status": "pending_approval"}, {"$nor": [retur_tanpa_harga.KUERI]}]})   # PP-07 — yang belum berharga: `retur_harga`
     pa = await _find("price_approvals", {**sq, "status": "pending"})
     from services.work_desk_service import return_claim_values
     sr_value = await return_claim_values(sr)   # F-17 — nilai klaim retur (dulu `total_amount` kosong → Rp0)
@@ -305,7 +313,7 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
                value_label=TOTAL_LABEL),
         _queue("po_acc", "Pesanan pembelian menunggu ACC", "PO di atas ambang persetujuan.",
                [_row(ref_type="purchase_order", ref_id=o["id"], number=o.get("po_number") or o.get("number", ""), title=o.get("supplier_name", "—"),
-                     value=o.get("grand_total") or o.get("total_amount") or 0, age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge=o.get("status", ""), action="Putuskan", entity_id=o.get("entity_id", "")) for o in po],
+                     value=total_dokumen(o), age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge=o.get("status", ""), action="Putuskan", entity_id=o.get("entity_id", "")) for o in po],
                action_label="Putuskan", owner="manager", value_label=TOTAL_LABEL),
         _queue("retur_acc", "Retur menunggu ACC", "Retur penjualan & pembelian yang perlu keputusan.",
                [_row(ref_type="sales_return", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"), value=sr_value.get(o["id"], 0.0),
@@ -314,6 +322,7 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
                        age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge="retur pembelian", action="Putuskan", entity_id=o.get("entity_id", "")) for o in pr],
                # 12-CC-02 — retur jual (klaim pelanggan) + retur beli (klaim ke pemasok) berlawanan arah: tanpa total.
                action_label="Putuskan", owner="manager", total=False),
+        *await retur_tanpa_harga.antrean(sq, actor),
         _queue("harga_khusus", "Permintaan harga khusus", "Harga di bawah pricelist yang diajukan sales.",
                # Cek UI UAT v3 (S4) — dulu nomor = id mentah (pra_…) tanpa produk/SO/harga normal: manajer tak tahu apa yang diputus.
                [_row(ref_type="price_approval", ref_id=o["id"],
@@ -330,7 +339,7 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
     jenis_baris = {"purchase_order": "purchase_order", "sales_return": "sales_return",
                    "purchase_return": "purchase_return", "price_approval": "price"}
     for q in queues[1:]:
-        for row in q["rows"]:
+        for row in q["rows"] if q["id"] != "retur_harga" else ():
             row["can_decide"] = putus.get((jenis_baris.get(row["ref_type"], ""), row["ref_id"]), False)
     return queues
 
@@ -351,7 +360,7 @@ async def sales_queues(actor, scope, ids) -> List[Dict[str, Any]]:
     # G2-D (4a, audit 12-CC-05) — jendela "Ditolak / dibatalkan" = `sales.meja_ditolak_hari` (bawaan 7; satu angka grup).
     from services.nilai_pengaturan import nilai
     hari_tolak = int(await nilai("sales.meja_ditolak_hari", ""))
-    rejected = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(hari_tolak)}}))
+    rejected = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(hari_tolak)}}), -1)   # kabar: yang terbaru di atas
     samples = await _find("sales_orders", _mine({"order_type": "sample", "status": {"$nin": ["done", "cancelled", "expired", "rejected"]}}))
     from services import return_qc2_desk as _rqd
     retur_saya = await sales_ownership.return_clause(actor, mine=True, antara={"$and": [sq, _rqd.SARING_BELUM_KEMBALI]})
@@ -386,22 +395,22 @@ async def warehouse_queues(scope, ids) -> List[Dict[str, Any]]:
                                                  "task_subtype": {"$ne": "sample_cut"}}, {"_id": 0}).sort("created_at", 1)]
     po = await _find("purchase_orders", {**sq_po, "status": {"$in": ["pending", "receiving"]}})
     samples = await _find("wms_tasks", {**sq, "task_subtype": "sample_cut", "status": {"$in": ["created", "picking"]}, "picked_qty": {"$in": [0, 0.0, None]}})
-    # F-10 — SO bertermin CBD/DP yang belum dibayar: baris diberi lencana "tertahan bayar" + kekurangannya.
-    from services import dispatch_payment_gate as _gate
-    holds = await _gate.holds_for_orders(t.get("order_id") for t in tasks if t.get("flow_type") == "outbound")
+    # F-10 — SO bertermin CBD/DP yang belum dibayar: baris diberi lencana "tertahan bayar" atau "ditahan kredit" (C5), tanpa angka uang.
+    from services.syarat_kirim import catatan_meja   # C5 — juga pelanggan yang menunggak
+    tahan = await catatan_meja(t.get("order_id") for t in tasks if t.get("flow_type") == "outbound")
     tugas = [_row(ref_type="wms_task", ref_id=t["id"], number=t.get("number") or t.get("order_number") or t.get("po_number") or t.get("ref_number") or t["id"],
                       title=t.get("customer_name") or t.get("product_name") or t.get("type", "tugas"),
                       # Cek UI UAT v3 (S10) — SO multi-gudang: baris menyebut gudangnya (Woven/Knitting/…).
                       subtitle=" · ".join(x for x in (t.get("flow_type") or t.get("type", ""), _task_qty(t),
                                                       t.get("warehouse_name") or "",
-                                                      _gate.desk_note(holds.get(t.get("order_id")))) if x),
+                                                      (tahan.get(t.get("order_id")) or {}).get("catatan", "")) if x),
                       age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
-                      badge="tertahan bayar" if _gate.desk_note(holds.get(t.get("order_id"))) else t.get("status", ""),
+                      badge=(tahan.get(t.get("order_id")) or {}).get("lencana") or t.get("status", ""),
                       action="Kerjakan",
                       extra={"flow_type": t.get("flow_type") or "", "po_id": t.get("po_id") or "", "status": t.get("status", ""),
                              "order_id": t.get("order_id") or "", "warehouse_id": t.get("warehouse_id") or "",
                              "pekerjaan": pekerjaan_gudang(t) if t.get("order_id") else "",
-                             "payment_blocked": bool(_gate.desk_note(holds.get(t.get("order_id"))))}, entity_id=t.get("entity_id", "")) for t in tasks]
+                             "payment_blocked": t.get("order_id") in tahan}, entity_id=t.get("entity_id", "")) for t in tasks]
     return [
         {**_queue("tugas_wms", "Tugas gudang (terima, picking & kirim)", "Kerjakan urut umur tugas.", tugas,
                   action_label="Kerjakan", owner="warehouse", value_kind="count", value_label="Tugas"), "rows": tugas, "shown": len(tugas)},

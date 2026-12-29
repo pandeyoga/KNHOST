@@ -40,7 +40,7 @@ _WARISAN: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kn_warisan_pesanan"
 def pesanan_lanjutan(asal: str, warisan: Optional[Dict[str, Any]] = None) -> Iterator[None]:
     """Tandai pesanan yang dibuat DI DALAM blok ini sebagai lanjutan dokumen yang sudah berjalan (`asal`). `warisan`
     (G6-C) = yang diturunkan dokumen itu: `id` pesanan, `pajak` (field pajak pesanan asal), `isi` (field yang ikut tersimpan
-    sejak pesanannya lahir), `niat` (rujukan di niat pembuatannya)."""
+    sejak pesanannya lahir), `niat` (rujukan di niat pembuatannya), `versi` (VP-3: nomor dan persetujuan versi warna pesanan asal)."""
     token, token_w = _LANJUTAN.set(asal), _WARISAN.set(warisan)
     try:
         yield

@@ -9,6 +9,7 @@ from fastapi.responses import Response
 
 from dependencies import require_permission, audit
 from db import db
+from pagination import envelope, get_page_params, is_paged
 from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
 from services.lingkup_gudang import gudang_dilihat, lingkup_gudang
 from schemas_logistics import (DeliveryCreateIn, DeliveryUpdateIn, MyRouteIn, PickupHandoverIn, PositionIn,
@@ -244,10 +245,16 @@ async def delivery_manifest(delivery_id: str, request: Request) -> Dict[str, Any
 
 
 @router.get("/shipments/unassigned")
-async def unassigned_shipments(request: Request, entity_id: Optional[str] = Query(None)) -> List[Dict[str, Any]]:
+async def unassigned_shipments(request: Request, entity_id: Optional[str] = Query(None), sertakan: str = Query("")) -> Any:
+    """`?page=&page_size=&q=` → satu halaman; `sertakan` = id surat jalan yang selalu ikut di halaman pertama. Tanpa `page` = semuanya."""
     await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
-    return await lg.unassigned_shipments(await _cakupan("shipments", ctx, entity_id))
+    cakupan = await _cakupan("shipments", ctx, entity_id)
+    if not is_paged(request):
+        return await lg.unassigned_shipments(cakupan)
+    page, page_size, cari, _sort = get_page_params(request)
+    items, total = await lg.halaman_belum_diangkut(cakupan, cari=cari, page=page, page_size=page_size, sertakan=sertakan)
+    return envelope(items, total, page, page_size)
 
 
 @router.get("/drivers")

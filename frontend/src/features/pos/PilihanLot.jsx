@@ -34,19 +34,21 @@ export function AsalKota({ lines = [], testId = "checkout-city-note" }) {
   );
 }
 
-/** `note` = kalimat bagi yang tidak boleh mencatat persetujuan toko (pilihannya tidak dikirim server). */
-export default function PilihanLot({ lines = [], options = [], note = "", value, onChange, testId = "checkout-lot-choice" }) {
+/** `note` = kalimat bagi yang tidak boleh mencatat persetujuan toko (pilihannya tidak dikirim server). `judul`, `sebutan`, dan `teks` tiap baris
+ *  diisi pemakai lain dengan pertanyaan yang sama bentuknya (VP-3: versi warna). */
+export default function PilihanLot({ lines = [], options = [], note = "", value, onChange, testId = "checkout-lot-choice", sebutan = "Pilihan lot",
+  judul = "Toko ini wajib satu lot per kiriman, tetapi belum ada satu lot yang cukup." }) {
   const v = value || {};
   return (
     <fieldset data-testid={testId} className="rounded-md border border-kn-divider bg-white p-3">
-      <legend className="sr-only">Pilihan lot</legend>
+      <legend className="sr-only">{sebutan}</legend>
       <p className="flex items-start gap-2 text-fs-13 font-semibold text-kn-text">
-        <Layers size={15} className="mt-0.5 shrink-0 text-kn-warning-text" aria-hidden="true" /> Toko ini wajib satu lot per kiriman, tetapi belum ada satu lot yang cukup.
+        <Layers size={15} className="mt-0.5 shrink-0 text-kn-warning-text" aria-hidden="true" /> {judul}
       </p>
       <ul className="mt-1.5 space-y-0.5 text-fs-12 text-kn-text-2">
-        {lines.map((l) => <li key={l.product_id} data-testid={`${testId}-line-${l.product_id}`}>{kalimat(l)}</li>)}
+        {lines.map((l) => <li key={l.product_id} data-testid={`${testId}-line-${l.product_id}`}>{l.teks || kalimat(l)}</li>)}
       </ul>
-      <div className="mt-2 space-y-1.5" role="radiogroup" aria-label="Pilihan lot">
+      <div className="mt-2 space-y-1.5" role="radiogroup" aria-label={sebutan}>
         {options.map((o) => (
           <label key={o.key} className={`flex min-h-[44px] cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 ${v.key === o.key ? "border-kn-action bg-kn-action-soft" : "border-kn-divider"}`}>
             <input type="radio" name={testId} data-testid={`${testId}-${o.key}`} className="mt-1" checked={v.key === o.key}
@@ -69,9 +71,9 @@ export default function PilihanLot({ lines = [], options = [], note = "", value,
 }
 
 /** Nama orang toko yang setuju lot berbeda. null = batal. */
-export const tanyaPenyetuju = (message = "") => askText({
-  title: "Toko setuju lot berbeda?", message, reasonLabel: "Nama orang toko yang setuju", reasonMinLength: PENYETUJU_MIN,
-  confirmLabel: "Catat persetujuan", testId: "lot-approver",
+export const tanyaPenyetuju = (message = "", { title = "Toko setuju lot berbeda?", testId = "lot-approver" } = {}) => askText({
+  title, message, reasonLabel: "Nama orang toko yang setuju", reasonMinLength: PENYETUJU_MIN,
+  confirmLabel: "Catat persetujuan", testId,
 });
 
 /** Penolakan aturan lot dari server (409 ber-`options`) → isian untuk dikirim ulang, atau null bila batal. */

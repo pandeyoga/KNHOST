@@ -145,10 +145,25 @@ def day(offset: int = 0) -> str:
 # ═════════════════════════════════════════════════════════════════════════════
 def make_bill(admin: str, po_id: str, items: List[Dict[str, Any]], mode: str,
               inv_no: str, ent: str = ENT_A) -> Dict[str, Any]:
-    r = api("POST", "/vendor-bills", admin, ent, json={
-        "po_id": po_id, "supplier_invoice_no": inv_no, "match_mode": mode,
-        "items": items, "bill_date": day(-1), "due_date": day(20),
-        "notes": f"{POC_TAG} faktur supplier", "entity_id": ent, "submit_now": True})
+    # PP-12 — sejak 28 Des 2026 tagihan yang melebihi barang diterima tidak bisa dikirim lagi. `mode="lama"` meniru tagihan dari
+    # sebelum itu: jumlah diterimanya dinaikkan selama tagihannya dibuat, lalu dikembalikan.
+    asal: Dict[str, float] = {}
+
+    async def _diterima(db, nilai):
+        po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "items": 1})
+        for i, it in enumerate(po.get("items") or []):
+            if it.get("product_id") in nilai:
+                asal.setdefault(it["product_id"], float(it.get("received_qty") or 0))
+                await db.purchase_orders.update_one({"id": po_id}, {"$set": {f"items.{i}.received_qty": nilai[it["product_id"]]}})
+    if mode == "lama":
+        dbrun(lambda db: _diterima(db, {i["product_id"]: i["billed_qty"] for i in items}))
+    try:
+        r = api("POST", "/vendor-bills", admin, ent, json={
+            "po_id": po_id, "supplier_invoice_no": inv_no, "items": items, "bill_date": day(-1), "due_date": day(20),
+            "notes": f"{POC_TAG} faktur supplier", "entity_id": ent, "submit_now": True})
+    finally:
+        if mode == "lama":
+            dbrun(lambda db: _diterima(db, dict(asal)))
     assert r.status_code == 200, f"gagal buat faktur {inv_no}: {r.status_code} {r.text[:220]}"
     bill = r.json()
     made["bills"].append(bill["id"])
@@ -161,7 +176,7 @@ def setup(admin: str) -> Dict[str, Any]:
     # inilah kasus nyata "faktur lebih besar dari barang yang datang".
     bill_a = make_bill(admin, "po_003",
                        [{"product_id": "prod_lurik_classic", "billed_qty": 200, "price": 88000}],
-                       "ordered", f"{POC_TAG}/INV-A")
+                       "lama", f"{POC_TAG}/INV-A")
     ok(bill_a.get("status") == "posted", "faktur A (tagih 200 yard, diterima 180) posted",
        f"{bill_a.get('bill_number')} · {rp(bill_a.get('grand_total'))}")
     # Faktur B: harga 3% di atas harga PO → lolos toleransi PEMBELIAN (5%) tetapi
@@ -204,7 +219,7 @@ def setup(admin: str) -> Dict[str, Any]:
                        [{"product_id": "prod_endek_bali", "billed_qty": 4, "price": 255000}],
                        "received", f"{POC_TAG}/INV-D")
     over = api("POST", f"/vendor-bills/{bill_d['id']}/pay", admin, ENT_A, json={
-        "amount": float(bill_d["grand_total"]) + 500000, "method": "transfer",
+        "amount": float(bill_d["grand_total"]) + 500000, "method": "transfer", "alasan_potongan": "uji bayar tunai",
         "cash_type": "kas_besar", "bank_account_id": BANK_A,   # PK-05 — rekening wajib
         "notes": f"{POC_TAG} sengaja lebih bayar",
         "variance": {"kind": "ap_advance", "reason_code": "supplier_advance",
@@ -739,7 +754,7 @@ def test_isolation(admin: str, mgr: str) -> Optional[str]:
     head("12 · ISOLASI LINTAS-PT (US11)")
     bill = make_bill(admin, "po_006",
                      [{"product_id": "prod_endek_bali", "billed_qty": 80, "price": 270000}],
-                     "ordered", f"{POC_TAG}/INV-KANDA", ent=ENT_B)
+                     "lama", f"{POC_TAG}/INV-KANDA", ent=ENT_B)
     r = api("POST", "/contra-bons", admin, ENT_B, json={
         "supplier_id": SUP_B, "entity_id": ENT_B, "bills": [{"bill_id": bill["id"]}],
         "notes": f"{POC_TAG} kontrabon PT KANDA"})

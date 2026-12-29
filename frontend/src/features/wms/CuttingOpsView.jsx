@@ -135,14 +135,16 @@ export default function CuttingOpsView() {
   const { pageRows, pager } = usePagedRows(baris, { testId: "cutting-ops-pager" });
   const terbuka = buka ? semua.find((r) => r.key === buka) : null;
 
+  const galat = error || potong.error;
+  const tutupGalat = () => { setError(""); potong.setError(""); };
   const cutAll = async (p) => {
     setBusy(p.key); setError("");
     try {
       const { data } = await axios.post(`${API}/outbound/so/${p.order_id}/cut-samples`, { warehouse_id: p.warehouse_id });
       printSampleLabels(data.cut);
       if (data.cut.length) notifySuccess(`${p.order_number}: ${data.cut.length} baris dipotong`, "Labelnya dicetak. Serahkan potongannya ke Admin Cutting.");
+      await load();   // muat ulang mengosongkan galat, jadi yang gagal dipotong disebut sesudahnya
       if (data.failed.length) setError(`${data.failed.length} baris belum dipotong, potong manual: ${data.failed.map((f) => `${f.product_name} (${f.error})`).join("; ")}`);
-      await load();
     } catch (e) { setError(apiErrorText(e, "Gagal memotong paket.")); } finally { setBusy(""); }
   };
   const tombolSemua = (r, testId, jenis = "biasa") => (
@@ -172,7 +174,7 @@ export default function CuttingOpsView() {
           options={[{ key: "", label: "Semua jenis" }, ...Object.entries(JENIS).map(([key, label]) => ({ key, label }))]} />
         <SaringanGudang testId="cutting-ops-wh" value={wh} onChange={setWh} warehouses={warehouses} />
       </ListToolbar>
-      <ErrorNotice message={error || potong.error} onRetry={() => { load(); potong.muat(); }} onDismiss={() => { setError(""); potong.setError(""); }} testId="cutting-ops-error" />
+      <ErrorNotice message={terbuka ? "" : galat} onRetry={() => { load(); potong.muat(); }} onDismiss={tutupGalat} testId="cutting-ops-error" />
       <LabelRollTerakhir potong={potong} />
 
       <ResponsiveTable testId="cutting-ops" rows={pageRows} rowKey="key" rowTestId={(r) => r.testId} loading={!loaded} error={loadErr} onRetry={load} what="potongan"
@@ -190,7 +192,7 @@ export default function CuttingOpsView() {
         ]} />
 
       {terbuka && (
-        <DetailPopup open onClose={() => { setBuka(""); setManual(null); }} title={terbuka.nomor || terbuka.barang} maxWidth={terbuka.paket ? "max-w-3xl" : "max-w-xl"}
+        <DetailPopup open onClose={() => { setBuka(""); setManual(null); }} error={galat} onDismissError={tutupGalat} title={terbuka.nomor || terbuka.barang} maxWidth={terbuka.paket ? "max-w-3xl" : "max-w-xl"}
           subtitle={[terbuka.pelanggan, terbuka.gudang || namaGudang[terbuka.gudang_id], terbuka.maju].filter(Boolean).join(" · ")} badges={<StatusBadge {...TAHAP[terbuka.tahap]} />}
           testId={terbuka.paket ? `cutting-detail-${terbuka.paket.order_id}` : "cutting-detail"}
           footer={terbuka.belum?.length > 0 ? tombolSemua(terbuka, `cutting-detail-cut-all-${terbuka.paket.order_id}`, "utama") : null}>

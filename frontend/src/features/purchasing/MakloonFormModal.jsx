@@ -24,6 +24,7 @@ import { uomSelectOptions } from "../../utils/uomCatalog";
 import apiErrorText from "../../utils/apiError";
 import { PilihBanyak } from "../rnd/RndField";
 import { Isian } from "./daftarBagian";
+import { PILIHAN_PKP } from "./statusPkp";
 import { angkaKirim } from "../../utils/isianTertutup";
 import { BELUM_BERUBAH } from "../../utils/simpanUsang";
 import useSimpanUsang from "../../hooks/useSimpanUsang";
@@ -48,7 +49,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
     extra: [editTarget?.capacity_unit || "yard"],
   });
   const isiDari = (t) => ({
-    name: t?.name || "", npwp: t?.npwp || "", pic_name: t?.pic_name || "",
+    name: t?.name || "", npwp: t?.npwp || "", status_pkp: t?.status_pkp || "", pic_name: t?.pic_name || "",
     phone: t?.phone || "", email: t?.email || "", city: t?.city || "", ...pickLoc(t || {}),
     address: t?.address || "", process_types: t?.process_types || [],
     capacity_per_month: t?.capacity_per_month ? teksBaku(t.capacity_per_month) : "",
@@ -122,6 +123,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Isian label="Nama mitra *"><input data-testid="makloon-name-input" className="field" value={form.name} onChange={set("name")} placeholder="Contoh: PT Tenun Nusantara" /></Isian>
             <Isian label="NPWP"><input data-testid="makloon-npwp-input" className="field" value={form.npwp} onChange={set("npwp")} placeholder="00.000.000.0-000.000" /></Isian>
+            <Isian label="Status PKP"><KNSelect data-testid="makloon-pkp-select" className="field" value={form.status_pkp} options={PILIHAN_PKP} onValueChange={(v) => setForm({ ...form, status_pkp: v || "" })} /></Isian>
             <Isian label="Nama kontak"><input data-testid="makloon-pic-input" className="field" value={form.pic_name} onChange={set("pic_name")} /></Isian>
             <Isian label="Telepon"><input data-testid="makloon-phone-input" className="field" value={form.phone} onChange={set("phone")} placeholder="Contoh: 081234567890" /></Isian>
             <Isian label="Email"><input data-testid="makloon-email-input" className="field" value={form.email} onChange={set("email")} placeholder="Contoh: nama@mitra.co.id" /></Isian>

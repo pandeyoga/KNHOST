@@ -20,6 +20,7 @@ import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
+import RekeningTujuan from "../finance/payments/RekeningTujuan";
 import { Bagian, DaftarNilai, Isian } from "./daftarBagian";
 import { KATEGORI_BIAYA } from "./LandedCostCreateModal";
 
@@ -141,12 +142,13 @@ export default function LandedCostDetailPanel({ voucher, canApprove, decideHint 
             <Isian label="Sumber uang"><KNSelect data-testid="lc-pay-cashtype" value={cashType} onValueChange={setCashType} className="field"
               options={[{ value: "kas_besar", label: "Bank (transfer)" }, { value: "kas_kecil", label: "Kas Kecil (tunai)" }]} /></Isian>
             <Isian label="Cara bayar"><KNSelect data-testid="lc-pay-method" value={method} onValueChange={setMethod} className="field" options={payMethods.options} /></Isian>
+            {voucher.supplier_id && <div className="sm:col-span-2"><RekeningTujuan supplierId={voucher.supplier_id} testId="lc-pay-tujuan" /></div>}
             <CashAccountField entityId={voucher.entity_id} cashType={cashType} value={accountId} onChange={setAccountId} onState={setAccState} testId="lc-pay-account" className="sm:col-span-2" />
             {terkunci && accState !== "kosong" && <p className="self-end text-fs-14 text-kn-text-2" data-testid="lc-pay-account-reason">{cashAccountBlockReason(accState)}</p>}
           </div>
         )}
         <DaftarNilai testId="lc-ringkas" isi={[
-          ["Total biaya", formatCurrency(fin.total_cost), "lc-fin-total"], ["Sudah dibayar", formatCurrency(fin.amount_paid), "lc-fin-paid"],
+          ["Total biaya", formatCurrency(fin.total_cost), "lc-fin-total"], Number(fin.ppn_amount) > 0 && ["PPN di faktur", formatCurrency(fin.ppn_amount), "lc-fin-ppn"], ["Sudah dibayar", formatCurrency(fin.amount_paid), "lc-fin-paid"],
           ["Belum dibayar", formatCurrency(fin.outstanding), "lc-fin-outstanding"],
           ["Dibagi ke", `${voucher.target_roll_count || roll.length || 0} roll`, "lc-fin-rolls"],
           ["Dibagi menurut", BASIS[voucher.effective_basis || voucher.basis]], ["PO", (voucher.po_numbers || []).join(", ")],

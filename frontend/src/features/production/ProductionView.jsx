@@ -1,7 +1,7 @@
 /**
  * ProductionView (R6.4 — Produksi In-House) — BOM (Resep) + Work Order board.
  * Sumber: /api/production/boms, /api/production/work-orders (+ release/complete/cancel),
- * /api/production/summary. Complete WO = konsumsi roll bahan (FEFO) → produksi roll barang jadi
+ * /api/production/summary. Selesai = hasil nyata per roll dan bahan yang dipakai diisi (`SelesaikanWO`) → roll barang jadi
  * (Roll-as-SSOT), dinilai HPP produksi (bahan + overhead). GL-safe (akun Persediaan 1-1300).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -22,6 +22,7 @@ import { notifySuccess } from "../../utils/feedback";
 import { formatQty } from "../../utils/formatters";
 import { compactIDR, entityParam } from "../finance/financeShared";
 import { BOMTable, BOMFormModal, prodPerms } from "./ProductionParts";
+import SelesaikanWO from "./SelesaikanWO";
 import { WOTable, WOCreateModal, WODetailPanel, WO_STATUS, WoStatus, woTombol } from "./ProductionWO";
 import { askConfirm, askReason } from "@/services/confirmService";
 import { useAppNav } from "../../context/AppNavContext";
@@ -45,6 +46,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
   const [bomModal, setBomModal] = useState(null); // {mode:'create'|'edit', bom}
   const [woModal, setWoModal] = useState(false);
   const [detailWo, setDetailWo] = useState(null);
+  const [selesaikan, setSelesaikan] = useState(null);   // perintah kerja yang hasilnya sedang diisi
   const [busyId, setBusyId] = useState("");
 
   const eParam = useMemo(() => entityParam(selectedEntity), [selectedEntity]);
@@ -134,9 +136,12 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
     } else if (action === "release") {
       if (!(await askConfirm({ title: `Rilis ${wo.wo_number}?`, message: `${isi} siap dikerjakan. Stok bahan belum berubah.`,
         confirmLabel: "Rilis", testId: "wo-release-confirm" }))) return;
-    } else if (!(await askConfirm({ title: `Selesaikan ${wo.wo_number}?`,
-      message: `Roll bahan di ${wo.warehouse_name || "gudang produksi"} langsung terpakai dan ${isi} masuk stok. Langkah ini tidak bisa dibatalkan.`,
-      confirmLabel: "Selesaikan produksi", testId: "wo-complete-confirm" }))) return;
+    } else {   // PP-06 — hasil nyata dan roll bahan yang dipakai diisi dulu; roll yang bisa dipilih dibaca segar
+      setBusyId(wo.id); setError("");
+      try { setSelesaikan((await axios.get(`${API}/production/work-orders/${wo.id}`)).data); }
+      catch (e) { setError(apiErrorText(e, "Gagal membuka perintah kerja.")); } finally { setBusyId(""); }
+      return;
+    }
     setBusyId(wo.id);
     setError("");
     try {
@@ -150,6 +155,13 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
       setDetailWo(null);
       setError(apiErrorText(e, `Gagal ${verb} perintah kerja.`));
     } finally { setBusyId(""); }
+  };
+  const simpanSelesai = async (isian) => {
+    const { data } = await axios.post(`${API}/production/work-orders/${selesaikan.id}/complete`, isian);
+    setSelesaikan(null);
+    notifySuccess(`${data.wo_number} selesai`, data.qc?.task_id ? "Hasilnya menunggu pemeriksaan di Inspeksi." : "Hasilnya masuk stok.");
+    if (detailWo && detailWo.id === data.id) setDetailWo(data);
+    load();
   };
   const openDetail = async (wo) => {
     try {
@@ -224,6 +236,7 @@ export default function ProductionView({ selectedEntity, entities, currentUser }
 
       {bomModal && <BOMFormModal bom={bomModal.bom} onCancel={() => setBomModal(null)} onSave={saveBom} />}
       {woModal && <WOCreateModal boms={activeBoms} warehouses={warehouses} balances={balances} onCancel={() => setWoModal(false)} onCreate={createWo} />}
+      {selesaikan && <SelesaikanWO wo={selesaikan} onCancel={() => setSelesaikan(null)} onSelesai={simpanSelesai} />}
       {detailWo && (
         <DetailPopup open onClose={() => setDetailWo(null)} title={detailWo.wo_number} testId="wo-rinci" maxWidth="max-w-2xl"
           subtitle={`${formatQty(detailWo.planned_qty)} ${detailWo.output_unit || ""} ${detailWo.output_name || ""} · ${detailWo.warehouse_name || "gudang tanpa nama"}`}

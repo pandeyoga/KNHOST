@@ -7,6 +7,7 @@
  *  · Sales melihat harga final & mengajukan "harga nego" lewat mekanisme harga khusus SO (diputus Manajer);
  *    selama nego belum beres, realisasi pengadaan ditahan.
  */
+import { terbitkanPesananKhusus } from "./terbitkanPesananKhusus";
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
@@ -86,10 +87,17 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
       const r = await axios.post(`${API}/special-orders/${order.id}/lock-price`, body);
       onUpdated?.(r.data.special_order);
       const od = r.data.special_order || {};
-      notifySuccess("Harga dikunci", `${order.number}, total ${formatCurrency(r.data.pricing?.total || od.total_amount)}.`
-        + (od.linked_sales_order_number ? ` SO ${od.linked_sales_order_number} terbit. Sales bisa mengajukan harga nego sebelum PO.` : od.shipping_error ? ` ${od.shipping_error}` : ""));
+      // PG-005 — harganya terkunci tetapi pesanannya belum jadi: dikatakan sebagai galat, bukan kabar berhasil
+      if (r.data.pesanan_gagal) setErr(`Harga sudah dikunci, tetapi pesanan penjualannya belum terbentuk. ${r.data.pesanan_gagal} Sesudah beres, tekan Buat pesanan penjualan.`);
+      else notifySuccess("Harga dikunci", `${order.number}, total ${formatCurrency(r.data.pricing?.total || od.total_amount)}.`
+        + (od.linked_sales_order_number ? ` SO ${od.linked_sales_order_number} terbit. Sales bisa mengajukan harga nego sebelum PO.` : ""));
     }
     catch (e) { setErr(apiErrorText(e, "Harga gagal dikunci.")); } finally { setBusy(false); }
+  };
+  const buatPesanan = async () => {
+    setBusy(true); setErr("");
+    try { const r = await terbitkanPesananKhusus(order.id); notifySuccess(`Pesanan ${r.sales_order?.number || ""} dibuat.`); await refresh(); }
+    catch (e) { setErr(apiErrorText(e, "Pesanan penjualan belum bisa dibuat.")); } finally { setBusy(false); }
   };
   const savePic = async () => {
     setBusy(true); setErr("");
@@ -183,6 +191,7 @@ export default function SpecialOrderPricingPanel({ order, currentUser, onUpdated
         {locked && can(perms, "order", "update") && can(perms, "od_pricing", "unlock") && !order.linked_pr_id && !order.linked_sales_order_id && !order.linked_po_id && !order.linked_mko_id && (
           <Button disabled={busy} onClick={unlock} testId="od-price-unlock-button">Buka kunci harga</Button>
         )}
+        {locked && !order.linked_sales_order_id && can(perms, "order", "update") && <Button jenis="utama" sibuk={busy} onClick={buatPesanan} testId="od-price-buat-pesanan">Buat pesanan penjualan</Button>}
         {saved.unlocked_at && !locked && <span className="text-kn-warning-text">Dibuka {saved.unlocked_by}: {saved.unlock_reason}</span>}
       </div>
       {locked && <NegoBox orderId={order.id} nego={nego} canNego={canNego} onChanged={refresh} />}

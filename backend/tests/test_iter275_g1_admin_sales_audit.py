@@ -305,6 +305,17 @@ class TestAlurA:
         assert str(int(minv)) in _detail(r)
 
 
+def _putuskan(hdr, so_id, mode, sumber="", note="", **kw):
+    """Atur pemenuhan (satu-satunya pintu sejak rute keputusan lama ditutup): seluruh kekurangan diputus dengan satu cara."""
+    alamat = f"{BASE}/api/sales-admin/orders/{so_id}/fulfillment-plan"
+    o = requests.get(alamat, headers=hdr, timeout=90).json()
+    lines = o.get("lines") or []
+    baris = [{"product_id": x["product_id"], "reorder_qty": x["backorder_qty"] if mode == "reorder" else 0, "wait_qty": x["backorder_qty"] if mode == "wait" else 0,
+              "interco": [{"entity_id": sumber, "qty": x["backorder_qty"]}] if mode == "interco" else []} for x in lines]
+    dilihat = {x["product_id"]: {"kurang": x["backorder_qty"], "direncanakan": x.get("planned_qty") or 0, "keputusan": len(o.get("decisions") or [])} for x in lines}
+    return requests.post(alamat, headers=hdr, timeout=90, json={"note": note, "lines": baris, "dilihat": dilihat}, **kw)
+
+
 # ═══════════════════ ALUR B ═══════════════════
 class TestAlurB:
     def test_b1_backorder_created(self, T):
@@ -352,9 +363,7 @@ class TestAlurB:
         assert not bad, f"kartu tak layak TANPA alasan: {bad}"
 
     def test_b_reorder_creates_pr(self, T):
-        r = requests.post(f"{BASE}/api/sales-admin/orders/{STATE['so_b']}/fulfillment-decision",
-                          json={"mode": "reorder", "note": "TEST_iter275 reorder ke supplier"},
-                          headers=H(T["salesadmin"]), timeout=90)
+        r = _putuskan(H(T["salesadmin"]), STATE["so_b"], "reorder", note="TEST_iter275 reorder ke supplier")
         assert r.status_code == 200, f"{r.status_code} {r.text[:300]}"
         dec = r.json()["decision"]
         STATE["pr_ref"] = dec.get("ref_number") or dec.get("ref_id")
@@ -391,10 +400,7 @@ class TestAlurB:
         STATE["b6_available_modes"] = avail
         tried = {}
         for mode in ("reorder", "wait", "interco"):
-            r = requests.post(
-                f"{BASE}/api/sales-admin/orders/{STATE['so_b']}/fulfillment-decision",
-                json={"mode": mode, "note": "TEST_iter275 keputusan ulang"},
-                headers=H(T["salesadmin"]), timeout=90)
+            r = _putuskan(H(T["salesadmin"]), STATE["so_b"], mode, note="TEST_iter275 keputusan ulang")
             tried[mode] = (r.status_code, _detail(r)[:140])
             if r.status_code == 200:
                 break

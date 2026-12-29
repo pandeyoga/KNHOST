@@ -369,7 +369,7 @@ async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
     # tanpa nama/SKU).
     _LIMIT = 2000
     total = await db.inventory_balances.count_documents(query)
-    balances = await db.inventory_balances.find(query, {"_id": 0}).to_list(_LIMIT)
+    balances = await db.inventory_balances.find(query, {"_id": 0}).limit(_LIMIT).to_list(_LIMIT)
     warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(1000)}
     _pids = list({b.get("product_id") for b in balances if b.get("product_id")})
     products = {p["id"]: p for p in await db.products.find({"id": {"$in": _pids}}, {"_id": 0}).to_list(len(_pids) or 1)}
@@ -576,6 +576,7 @@ async def list_rolls(
         return rows
 
     from services.field_visibility import hidden_for_user
+    from services.roll_hold_service import tandai_aksi   # PP-06 — boleh ditahan atau dilepas
     tersembunyi = await hidden_for_user(actor)
 
     async def _with_search(qry: Dict[str, Any], text: str) -> Dict[str, Any]:
@@ -587,6 +588,7 @@ async def list_rolls(
         items, total = await fetch_page(db.inventory_rolls, query, page, page_size,
                                         sort_field="created_at", sort_dir=-1)
         _enrich(items, pq)
+        await tandai_aksi(items)
         data = envelope(items, total, page, page_size)
         data["items"] = strip_cost_fields(data["items"], actor.get("role"))
         return data
@@ -597,11 +599,12 @@ async def list_rolls(
     limit = clamp_limit(limit, 5000, 5000)
     sk = clamp_limit(skip, 0, 10 ** 7, minimum=0)
     query = await _with_search(query, (q or "").strip())
-    rolls = await (db.inventory_rolls.find(query, {"_id": 0}).sort("created_at", -1)
+    rolls = await (db.inventory_rolls.find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)])
                    .skip(sk).limit(limit + 1).to_list(limit + 1))
     more = len(rolls) > limit
     rolls = rolls[:limit]
     _enrich(rolls, (q or "").strip())
+    await tandai_aksi(rolls)
     # FIX-5 (B3b LST-01) — array telanjang tetap (kompatibel), batas TIDAK lagi senyap: `X-Truncated` dari baris ke-(n+1)
     # (murah). Jumlah sungguhan saat terpotong hanya bila diminta (`with_total=1`) — menghitung ratusan ribu roll
     # menambah ±0,3 dtk; layar memakai mode berhalaman (`page`/`page_size`) yang sudah membawa `total`.

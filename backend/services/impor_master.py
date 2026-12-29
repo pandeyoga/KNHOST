@@ -222,6 +222,9 @@ async def rencana_produk(baris: Dict[str, str], no: int, lama: Dict[str, Any], a
         catat.abaikan(no, kode, "Status", LEWAT_IMPOR)
     isi = await mata.isian(_isi_produk(baris, lama, gambar_aman), lama)
     isi = {k: v for k, v in isi.items() if not sama(lama.get(k), v)}
+    if "price" in isi:   # A13 — impor barang hanya mengisi harga barang baru
+        isi.pop("price")
+        catat.abaikan(no, kode, "Harga jual", "diganti lewat Harga per PT, satu PT atau semua PT")
     if "supplier" in isi and urai_kode(kode):
         isi.pop("supplier")
         catat.abaikan(no, kode, "Pemasok", "mengikuti pemasok induknya")

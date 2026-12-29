@@ -245,24 +245,27 @@ def _bill_match(c: Dict[str, Any], s: Dict[str, Any]) -> Dict[str, Any]:
     tq = _f(c.get("purchasing.bill_qty_tolerance_percent"), 0)
     tp = _f(c.get("purchasing.bill_price_tolerance_percent"), 5)
     # G3 D4-SIM-01 — evaluator transaksi yang SAMA (vendor_bill_service.evaluate_match), basis diterima.
+    # PP-12 — juga selisih receh dan batas rupiah terbesar; pembandingnya selalu barang yang sudah diterima.
+    from services.isi_tagihan import ukuran_beda
     from services.vendor_bill_service import evaluate_match
-    mode = str(s.get("match_mode") or "received")
-    mode = mode if mode in ("received", "ordered") else "received"
+    receh, besar = _f(c.get("contra_bon.value_tolerance_rupiah"), 0), _f(c.get("purchasing.bill_diff_max_rupiah"), 0)
     ordered_q = _f(s.get("ordered_qty"), max(recv_q, bill_q))
     already = _f(s.get("already_billed_qty"), 0)
     po = {"items": [{"product_id": "SIM", "quantity": ordered_q, "received_qty": recv_q, "price": po_p}]}
     res = evaluate_match(po, [{"product_id": "SIM", "billed_qty": bill_q, "quantity": bill_q, "price": bill_p}],
-                         mode, {"SIM": already}, tq, tp)
+                         "received", {"SIM": already}, tq, tp, value_tol=receh)
     m = res["items"][0]["match"]
     dp = m["price_variance_pct"]
-    base = recv_q if mode == "received" else ordered_q
-    steps = [{"label": "Basis pencocokan", "value": "qty diterima" if mode == "received" else "qty dipesan"},
-             {"label": "Sisa boleh ditagih", "value": f"{_num(m['qty_remaining'])} (basis {_num(base)})"},
+    steps = [{"label": "Pembanding", "value": "PO dan barang yang sudah diterima"},
+             {"label": "Sisa boleh ditagih", "value": f"{_num(m['qty_remaining'])} (diterima {_num(recv_q)})"},
              {"label": "Qty ditagih", "value": f"{_num(bill_q)} (toleransi {_num(tq)}%)"},
-             {"label": "Selisih harga", "value": f"{_num(dp)}% (toleransi {_num(tp)}%)"}]
-    if mode == "received" and recv_q <= 0 and bill_q > 0:
+             {"label": "Selisih harga", "value": f"{_num(dp)}% = {_rp(res['selisih_rp'])} (toleransi {_num(tp)}%, sampai {_rp(besar)})"}]
+    if recv_q <= 0 and bill_q > 0:
         return {"steps": steps, "verdict": "block",
                 "result": "DIBLOKIR — barang belum diterima, tagihan belum bisa dicocokkan (3-way match)"}
+    if res["match_status"] == "matched" and ukuran_beda(res["selisih_rp"], res["dasar_rp"],
+                                                       {"harga_pct": 100.0, "abaikan_rp": receh, "paling_besar_rp": besar}) == "besar":
+        return {"steps": steps, "verdict": "warn", "result": f"Perlu persetujuan — selisihnya {_rp(res['selisih_rp'])}, di atas batas {_rp(besar)}"}
     if res["match_status"] == "matched":
         return {"steps": steps, "result": "3-way match LOLOS — tagihan bisa langsung diproses",
                 "verdict": "ok"}
@@ -611,7 +614,8 @@ SIMULATORS: Dict[str, Dict[str, Any]] = {
                        "run": _receiving_over},
     "bill_match": {"label": "Uji 3-way match tagihan supplier",
                    "needs": ["purchasing.bill_qty_tolerance_percent",
-                             "purchasing.bill_price_tolerance_percent"],
+                             "purchasing.bill_price_tolerance_percent",
+                             "contra_bon.value_tolerance_rupiah", "purchasing.bill_diff_max_rupiah"],
                    "inputs": [I("received_qty", "Qty diterima", "decimal", 1000, "satuan"),
                               I("billed_qty", "Qty ditagih", "decimal", 1010, "satuan"),
                               I("po_price", "Harga PO", "money", 100_000, "Rp"),

@@ -8,6 +8,7 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Scissors, Trash2, Banknote, History, PackageCheck, AlertTriangle, Undo2, Ban } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
 import { docStatusLabel } from "../../../utils/docStatus";
+import { kalimatDilewati } from "../../finance/payments/potonganBayar";
 import DocLink from "../../documents/preview/DocLink";   // Meja gelombang 2 — nomor faktur membuka rincian barang
 import { EVENT_LABEL, EXCEPTION_TYPE_LABEL, fmtDate, fmtDateTime } from "./contraBonApi";
 
@@ -96,8 +97,9 @@ export function BillsSection({ cb, canDecide, onDecide, perms }) {
   );
 }
 
-export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
+export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy, canTarik = false, onTarik, akibatTarik = {} }) {
   const rows = cb.deductions || [];
+  const ditarik = cb.deductions_ditarik || [];
   return (
     <div data-testid="cb-detail-deductions">
       <div className="mb-1 flex items-center justify-between">
@@ -130,9 +132,12 @@ export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
                   <p className="text-fs-12 text-kn-text-2">
                     {d.ref_number ? `${d.ref_number} · ` : ""}
                     {d.posts_gl ? "berjurnal saat dibayar" : "tanpa jurnal baru (sudah ada di sumber)"}
-                    {d.applied_at ? " · sudah diterapkan" : ""}
+                    {d.applied_at ? " · sudah mengurangi tagihan" : ""}
                   </p>
                   {d.note && <p className="text-fs-12 text-kn-text-2">{d.note}</p>}
+                  {canTarik && d.applied_at && akibatTarik[d.id] && (
+                    <p className="text-fs-12 text-kn-warning-text" data-testid={`cb-akibat-tarik-${d.id}`}>{akibatTarik[d.id]}</p>
+                  )}
                 </div>
                 {canEdit && !d.applied_at && (
                   <button className="link-button" style={{ color: "var(--kn-danger-text)" }}
@@ -141,10 +146,21 @@ export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
                     <Trash2 size={11} /> Hapus
                   </button>
                 )}
+                {canTarik && d.applied_at && (   /* PP-13 — salah potong, atau pemasok menolak returnya: pembayaran lainnya tetap */
+                  <button className="link-button shrink-0 whitespace-nowrap" data-testid={`cb-tarik-deduction-${d.id}`}
+                    disabled={!!busy} onClick={() => onTarik(d)}>
+                    <Undo2 size={11} /> Tarik potongan
+                  </button>
+                )}
               </div>
             ))}
           </div>
         )}
+      {ditarik.map((d) => (
+        <p key={d.id} className="mt-1 text-fs-12 text-kn-text-2" data-testid={`cb-ditarik-${d.id}`}>
+          Ditarik: {d.label} {d.ref_number || ""} {formatCurrency(d.amount)} · {d.ditarik_by} · {d.ditarik_alasan}
+        </p>
+      ))}
     </div>
   );
 }
@@ -232,6 +248,11 @@ export function PaymentsSection({ cb, canVoid = false, onVoid = null, busy = "" 
                   kas {p.cash_txn_number || "—"} · {fmtDateTime(p.paid_at)} · oleh {p.paid_by}
                   {p.bank_line_id ? " · dari mutasi bank" : ""}
                 </p>
+                {(p.potongan_dilewati || []).length > 0 && (
+                  <p className="text-fs-12 text-kn-warning-text" data-testid={`cb-payment-dilewati-${p.id}`}>
+                    {kalimatDilewati(p.potongan_dilewati, p.alasan_dilewati, rpTampil)}
+                  </p>
+                )}
                 {(p.allocations || []).length > 0 && (
                   <p className="text-fs-12 text-kn-text-2">
                     melunasi {(p.allocations || []).map((a) => `${a.bill_number} `
@@ -305,6 +326,22 @@ export function TimelineSection({ cb }) {
             ))}
           </div>
         )}
+    </div>
+  );
+}
+
+/** Nominal yang disembunyikan server (`null`) tidak boleh terbaca "Rp 0". */
+const rpTampil = (v) => (v === null || v === undefined ? "(nilai disembunyikan)" : formatCurrency(v));
+
+/** PP-13 — nilainya naik sesudah disetujui (potongan ditarik): sisanya baru bisa dibayar sesudah disetujui lagi. */
+export function NaikBanner({ cb }) {
+  const n = cb.naik_sesudah_disetujui;
+  if (!n) return null;
+  return (
+    <div className="notice-bar warning" data-testid="cb-naik-banner">
+      <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+      <span className="text-fs-12">{n.sebab}{n.oleh ? ` oleh ${n.oleh}` : ""}. Nilai bersih naik dari {rpTampil(n.approved_net)} yang disetujui menjadi {rpTampil(n.net_sekarang)}.
+        Sisanya dibayar sesudah kontrabon ini disetujui lagi.</span>
     </div>
   );
 }

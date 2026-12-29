@@ -72,8 +72,8 @@ async def _setujui(db, pr_id):
 
 
 async def _jadi_po(klien, h, d, pr_id, sup="", **isi):
-    return await klien.post(f"/api/purchase-requisitions/{pr_id}/convert-to-po", headers=h,
-                            json={"supplier_id": sup or d["sup"], "warehouse_id": d["wh"], **isi})
+    return await klien.post("/api/purchase-requisitions/realize-many", headers=h,
+                            json={"pr_refs": [{"pr_id": pr_id}], "supplier_id": sup or d["sup"], "warehouse_id": d["wh"], **isi})
 
 
 async def _terima(klien, h, db, d, po_id, v, qty=100):
@@ -195,7 +195,7 @@ async def test_dihentikan_tetap_tidak_bisa_dibeli(klien, kepala_admin, db, d):
     od = await _dua(klien, kepala_admin, db, d, rilis="dihentikan")
     await _jalur(klien, kepala_admin, {**od, "items": [{"id": od["i"][0]}]}, "purchase")
     r = await _buat_pr(klien, kepala_admin, od, item_key=od["i"][0])
-    assert r.status_code == 400 and "R&D" in r.json()["detail"]
+    assert r.status_code == 400 and "sudah dihentikan" in r.json()["detail"]   # PP-07 — kalimatnya tidak lagi menyuruh menjalankan R&D
 
 
 async def test_pemasok_bukan_pemenang_lewat_halaman_pr(klien, kepala_admin, db, d):

@@ -247,7 +247,7 @@ async def pratinjau_pesanan(order_id: str) -> Dict[str, Any]:
     """Angka faktur per pesanan bila diterbitkan sekarang, dari pembuat yang sama dengan penerbitannya."""
     order, entity, customer = await _load_order_entity_customer(order_id)
     snap = await _potret_pesanan(order, entity, customer)
-    nota = await db.credit_notes.find({"id": {"$in": snap.get("nota_koreksi_ids") or []}}, {"_id": 0, "number": 1}).sort("created_at", 1).to_list(100)
+    nota = await db.credit_notes.find({"id": {"$in": snap.get("nota_koreksi_ids") or []}}, {"_id": 0, "number": 1}).sort("created_at", 1).to_list(None)
     return {**{k: snap[k] for k in ("dpp", "ppn_amount", "grand_total")}, "nota_koreksi": [n["number"] for n in nota]}
 
 

@@ -11,7 +11,9 @@ import GroupEntityBadge, { isGroupEntityPartner } from "../../components/GroupEn
 import ProductSelect from "../../components/ProductSelect";
 import PageTabs from "../../components/PageTabs";
 import DecimalInput from "../../components/DecimalInput";
-import { formatQty } from "../../utils/formatters";
+import SiteSelect from "../../components/SiteSelect";
+import useIntentKey from "../../hooks/useIntentKey";
+import { formatDate, formatQty } from "../../utils/formatters";
 
 /**
  * RFQCreateModal (Fase 6.1) — buat RFQ dari PR approved atau manual,
@@ -20,14 +22,15 @@ import { formatQty } from "../../utils/formatters";
 export default function RFQCreateModal({ open, selectedEntity, onClose, onCreated, onError }) {
   const [source, setSource] = useState("manual");
   const [title, setTitle] = useState("");
-  const [warehouseId, setWarehouseId] = useState("");
+  const [siteId, setSiteId] = useState("");
+  const [routeReason, setRouteReason] = useState("");
+  const niat = useIntentKey("rfq");
   const [prId, setPrId] = useState("");
   const [neededBy, setNeededBy] = useState("");
   const [dueDate, setDueDate] = useState("");
-  const [rows, setRows] = useState([{ product_id: "", quantity: "", unit: "meter" }]);
+  const [rows, setRows] = useState([{ product_id: "", quantity: "", unit: "" }]);
   const [supplierIds, setSupplierIds] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
-  const [warehouses, setWarehouses] = useState([]);
   const [prs, setPrs] = useState([]);
   const [busy, setBusy] = useState(false);
   const [memuat, setMemuat] = useState(true);   // pilihan belum ada selama daftar dimuat: kotaknya dikunci, bukan terbuka kosong
@@ -39,13 +42,11 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
     setMemuat(true);
     (async () => {
       try {
-        const [s, w, pr] = await Promise.all([
+        const [s, pr] = await Promise.all([
           axios.get(`${API}/suppliers`),
-          axios.get(`${API}/warehouses`),
           axios.get(`${API}/purchase-requisitions`, { params: { status: "approved" } }).catch(() => ({ data: { items: [] } })),
         ]);
-        setSuppliers(Array.isArray(s.data) ? s.data : []);
-        setWarehouses(Array.isArray(w.data) ? w.data : []);
+        setSuppliers((Array.isArray(s.data) ? s.data : []).filter((x) => x.status !== "inactive"));
         const prItems = Array.isArray(pr.data) ? pr.data : (pr.data?.items || []);
         setPrs(prItems.filter((x) => x.status === "approved" && !x.po_id));
       } catch (e) { setErr("Data pendukung tidak bisa dimuat."); onError?.("Data pendukung tidak bisa dimuat."); }
@@ -54,28 +55,31 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
   }, [open]); // eslint-disable-line
 
   function reset() {
-    setSource("manual"); setTitle(""); setWarehouseId(""); setPrId(""); setNeededBy(""); setDueDate(""); setErr("");
-    setRows([{ product_id: "", quantity: "", unit: "meter" }]); setSupplierIds([]);
+    setSource("manual"); setTitle(""); setSiteId(""); setRouteReason(""); setPrId(""); setNeededBy(""); setDueDate(""); setErr("");
+    setRows([{ product_id: "", quantity: "", unit: "" }]); setSupplierIds([]);
   }
 
   const selectedPr = useMemo(() => prs.find((p) => p.id === prId), [prs, prId]);
-  const warehouseOptions = useMemo(() => warehouses.map((w) => ({ value: w.id, label: w.name })), [warehouses]);
+  // PP-07 — lokasi dan tanggal butuh ikut permintaannya; masih bisa diganti, dan bedanya disebut.
+  const pilihPr = (id) => { const p = prs.find((x) => x.id === id); setPrId(id); setSiteId(p?.ship_to_site_id || ""); setNeededBy(String(p?.needed_by_date || "").slice(0, 10)); };
+  const beda = selectedPr ? [siteId && siteId !== (selectedPr.ship_to_site_id || "") && `lokasinya ${selectedPr.ship_to_site_name || selectedPr.warehouse_name}`,
+    neededBy !== String(selectedPr.needed_by_date || "").slice(0, 10) && selectedPr.needed_by_date && `dibutuhkan ${formatDate(selectedPr.needed_by_date)}`].filter(Boolean) : [];
   const prOptions = useMemo(() => prs.map((p) => ({ value: p.id, label: `${p.number} · ${(p.items || []).length} barang` })), [prs]);
 
   function setRow(i, patch) { setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r))); }
-  function addRow() { setRows((rs) => [...rs, { product_id: "", quantity: "", unit: "meter" }]); }
+  function addRow() { setRows((rs) => [...rs, { product_id: "", quantity: "", unit: "" }]); }
   function delRow(i) { setRows((rs) => rs.filter((_, idx) => idx !== i)); }
   function toggleSupplier(id) {
     setSupplierIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   }
 
   async function submit() {
-    if (!warehouseId) { setErr("Pilih gudang tujuan."); return; }
+    if (!siteId && !(source === "pr" && selectedPr?.warehouse_id)) { setErr("Pilih lokasi kirim."); return; }
     if (supplierIds.length === 0) { setErr("Undang paling sedikit satu pemasok."); return; }
     let items = [];
     if (source === "manual") {
       items = rows.filter((r) => r.product_id && Number(r.quantity) > 0)
-        .map((r) => ({ product_id: r.product_id, quantity: Number(r.quantity), unit: r.unit || "meter" }));
+        .map((r) => ({ product_id: r.product_id, quantity: Number(r.quantity), unit: r.unit || "" }));
       if (items.length === 0) { setErr("Isi paling sedikit satu barang dan jumlahnya."); return; }
     } else if (!prId) { setErr("Pilih permintaan asalnya."); return; }
 
@@ -84,9 +88,9 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
       const body = {
         source, pr_id: source === "pr" ? prId : "", title,
         entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : "",
-        warehouse_id: warehouseId, items, supplier_ids: supplierIds, needed_by_date: neededBy, due_date: dueDate,
+        ship_to_site_id: siteId, route_reason: routeReason.trim(), items, supplier_ids: supplierIds, needed_by_date: neededBy, due_date: dueDate,
       };
-      const r = await axios.post(`${API}/rfqs`, body);
+      const r = await niat.send(body, (kunci) => axios.post(`${API}/rfqs`, body, { headers: { "Idempotency-Key": kunci } }));
       onCreated?.(r.data);
     } catch (e) {
       setErr(apiErrorText(e, "RFQ tidak bisa dibuat."));
@@ -112,7 +116,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Isian label="Judul"><input data-testid="rfq-title-input" value={title} onChange={(e) => setTitle(e.target.value)} className="field" placeholder="Boleh kosong, contoh: kain triwulan 1" /></Isian>
-            <Isian label="Gudang tujuan *"><KNSelect value={warehouseId} onValueChange={setWarehouseId} options={warehouseOptions} className="field" disabled={memuat} placeholder={memuat ? "Memuat…" : "Pilih gudang"} data-testid="rfq-warehouse-select" /></Isian>
+            <SiteSelect testId="rfq-site" value={siteId} onChange={setSiteId} entityId={selectedEntity !== "all" ? selectedEntity : ""} />
           </div>
 
           {source === "pr" ? (
@@ -120,7 +124,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
               {prs.length === 0 ? (
                 <p className="text-fs-14 text-kn-text-2" data-testid="rfq-no-pr">{memuat ? "Memuat permintaan…" : "Tidak ada permintaan disetujui yang belum jadi PO."}</p>
               ) : (
-                <KNSelect value={prId} onValueChange={setPrId} options={prOptions} className="field" placeholder="Pilih permintaan" data-testid="rfq-pr-select" />
+                <KNSelect value={prId} onValueChange={pilihPr} options={prOptions} className="field" placeholder="Pilih permintaan" data-testid="rfq-pr-select" />
               )}
               {selectedPr && (
                 <div className="mt-2 text-fs-14" data-testid="rfq-pr-items">
@@ -147,6 +151,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
                 ))}
               </div>
               <Button kecil className="mt-2" icon={Plus} testId="rfq-add-item" onClick={addRow}>Tambah barang</Button>
+              <Isian label="Alasan membeli jadi" className="mt-3"><input data-testid="rfq-route-reason" className="field" value={routeReason} onChange={(e) => setRouteReason(e.target.value)} placeholder="Wajib bila barangnya juga bisa dibuat di makloon" /></Isian>
             </div>
           )}
 
@@ -155,6 +160,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
             <Isian label="Barang dibutuhkan sebelum"><KNDatePicker data-testid="rfq-needed-date" value={neededBy} onChange={setNeededBy} /></Isian>
           </div>
 
+          {beda.length > 0 && <p className="notice-bar warning" data-testid="rfq-beda-permintaan"><span>Beda dari permintaannya: di {selectedPr.number} {beda.join(", ")}.</span></p>}
           <div>
             <span className="field-label">Undang pemasok * ({supplierIds.length} dipilih)</span>
             {suppliers.some(isGroupEntityPartner) && (

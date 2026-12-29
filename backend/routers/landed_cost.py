@@ -4,7 +4,7 @@ Koleksi kanonik: `landed_cost_vouchers` (prefix `lcv_`, nomor `LCV-NNNNN`).
 Lifecycle: draft → pending_approval → applied (→ paid) | cancelled.
 Aplikasi ke HPP roll hanya saat APPROVE (manager+, SoD pembuat≠approver, idempotent).
 """
-from typing import Any, Dict, List
+from typing import Any, Dict
 from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 from db import db
@@ -18,8 +18,8 @@ from services.landed_cost_service import (
     next_voucher_number, total_cost_of, voucher_financials, resolve_target_rolls,
     compute_allocation, apply_allocation_to_rolls, build_landed_cost_context,
     attach_allocation_names, split_allocation, capitalization_of, with_treatment, preview_treatment,
-    expensed_to_for,
-    ACTIVE_VOUCHER_STATUSES, PAYABLE_VOUCHER_STATUSES, COST_CATEGORIES,
+    expensed_to_for, total_hutang,
+    PAYABLE_VOUCHER_STATUSES, COST_CATEGORIES,
 )
 
 router = APIRouter(prefix="/api")
@@ -51,9 +51,7 @@ async def po_landed_cost_context(po_id: str, request: Request) -> Dict[str, Any]
 async def landed_cost_payables(request: Request, entity_id: str = None) -> Dict[str, Any]:
     """Ringkasan hutang biaya landed cost (voucher applied yang belum lunas)."""
     await require_permission(request, "landed_cost", "view")
-    q: Dict[str, Any] = {"status": {"$in": list(PAYABLE_VOUCHER_STATUSES)}}
-    if entity_id and entity_id != "all":
-        q["entity_id"] = entity_id
+    q = resolve_list_scope("landed_costs", {"status": {"$in": list(PAYABLE_VOUCHER_STATUSES)}}, await entity_ctx(request), entity_id)
     vouchers = await db.landed_cost_vouchers.find(q, {"_id": 0}).to_list(2000)
     total_outstanding = 0.0
     total_applied = 0.0
@@ -61,7 +59,7 @@ async def landed_cost_payables(request: Request, entity_id: str = None) -> Dict[
     rows = []
     for v in vouchers:
         fin = voucher_financials(v)
-        total_applied += fin["total_cost"]
+        total_applied += fin["grand_total"]
         out = fin["outstanding"]
         if out > 0.01:
             total_outstanding += out
@@ -142,18 +140,30 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
     pos = await db.purchase_orders.find({"id": {"$in": payload.po_ids}}, {"_id": 0}).to_list(100)
     if len(pos) != len(set(payload.po_ids)):
         raise HTTPException(status_code=404, detail="Sebagian PO tidak ditemukan.")
-    entity_id = payload.entity_id or (pos[0].get("entity_id") if pos else "") or DEFAULT_ENTITY_ID
+    for po in pos:
+        await guard_doc(request, "purchase_orders", po, not_found="Sebagian PO tidak ditemukan.")
+    entity_id = pos[0].get("entity_id") or payload.entity_id or DEFAULT_ENTITY_ID
+    if any((p.get("entity_id") or entity_id) != entity_id for p in pos) or (payload.entity_id and payload.entity_id != entity_id):
+        raise HTTPException(status_code=400, detail="PT biaya masuk mengikuti PO-nya, dan semua PO harus dari PT yang sama.")
     po_numbers = [p.get("po_number", "") for p in pos]
 
-    # Dedupe nomor invoice penyedia (cegah double voucher eksternal).
-    inv_no = (payload.supplier_invoice_no or "").strip()
-    if inv_no:
-        dup = await db.landed_cost_vouchers.find_one(
-            {"provider_name": payload.provider_name or "", "supplier_invoice_no": inv_no,
-             "status": {"$in": list(ACTIVE_VOUCHER_STATUSES)}}, {"_id": 0, "voucher_number": 1})
-        if dup:
-            raise HTTPException(status_code=409,
-                                detail=f"No. invoice '{inv_no}' sudah dipakai pada {dup.get('voucher_number')}.")
+    # PP-12 — penyedia, nomor faktur, tanggal, jatuh tempo, dan PPN diperiksa aturan yang sama dengan tagihan lain (PG-531, PG-1116).
+    from services import isi_tagihan as isi
+    penyedia = await isi.pihak(payload.supplier_id)
+    if payload.supplier_id and not penyedia:
+        raise HTTPException(status_code=400, detail="Penyedia jasa tidak ditemukan di data pemasok.")
+    nama_penyedia = (penyedia.get("name") or payload.provider_name or "").strip()
+    from services import group_partner_service as _grp   # PT grup menagih lewat Antar Entitas, juga bila namanya hanya diketik
+    await _grp.assert_supplier_not_group_entity(penyedia or {"name": nama_penyedia}, doc_label="Biaya masuk")
+    kepala = await isi.kepala(entity_id=entity_id, pihak_id=payload.supplier_id, nama_pihak=nama_penyedia, nomor=payload.supplier_invoice_no,
+                              tanggal=payload.voucher_date, jatuh_tempo_isian=payload.due_date, koleksi="landed_cost_vouchers")
+    kepala.pop("pihak")
+    tgl, ppn = kepala.pop("bill_date"), float(payload.ppn_amount or 0)
+    pajak = await isi.pajak(entity_id, tgl, isi.sen(total_cost), ppn=ppn or None, tax_mode="ppn" if ppn else "non_ppn", pemasok=penyedia)
+    pajak.pop("net_amount")
+    from services import mungkin_kembar   # PP-15 (PG-820) — tanpa nomor faktur, atau nilainya sama: ditanya dulu
+    await mungkin_kembar.tanya_tagihan(entity_id=entity_id, pihak_id=payload.supplier_id, nama=nama_penyedia, nomor=payload.supplier_invoice_no, tanggal=tgl,
+                                       nilai=pajak["grand_total"])
 
     basis = payload.basis if payload.basis in ("value", "quantity") else "value"
     rolls = await resolve_target_rolls(payload.po_ids, entity_id)
@@ -169,8 +179,8 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
     voucher = {
         "id": new_id("lcv"),
         "voucher_number": voucher_number,
-        "provider_name": payload.provider_name or "",
-        "supplier_invoice_no": inv_no,
+        "provider_name": nama_penyedia, "supplier_id": payload.supplier_id,
+        **kepala, **pajak,
         "po_ids": list(payload.po_ids),
         "po_numbers": po_numbers,
         "entity_id": entity_id,
@@ -178,8 +188,7 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
         "effective_basis": preview["basis"],
         "cost_lines": cost_lines,
         "total_cost": total_cost,
-        "voucher_date": payload.voucher_date or now_iso(),
-        "due_date": payload.due_date or "",
+        "voucher_date": tgl,
         "target_roll_count": preview["roll_count"],
         # PK-26 — pratinjau memuat golongan roll (`treatment`) untuk tampilan; persetujuan menghitung ulang.
         "allocation_preview": preview_treatment(rolls, preview["allocations"]),
@@ -201,7 +210,8 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }
-    await db.landed_cost_vouchers.insert_one(voucher)
+    voucher["pihak_kunci"] = isi.kunci_nama(nama_penyedia) or payload.supplier_id or voucher["id"]   # tanpa nama: tidak sama dengan siapa pun
+    await isi.lahirkan_biaya_masuk(voucher)
     # FASE G-4 — voucher biaya masuk menaut ke SEMUA PO yang dibebaninya.
     from services import doc_refs_service as _refs
     for _poid in voucher.get("po_ids") or []:
@@ -301,7 +311,7 @@ async def _bebankan(v: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
     updated = await db.landed_cost_vouchers.find_one_and_update(
         {"id": voucher_id, "status": "pending_approval"},
         {**_saga.finish_set({"status": "applied", "approval_status": "approved",
-                             "approved_by": actor["name"], "approved_at": now_iso(), "applied_at": now_iso(),
+                             "approved_by": actor["name"], "approved_by_id": actor.get("id", ""), "approved_at": now_iso(), "applied_at": now_iso(),
                              "effective_basis": alloc["basis"], "allocations": allocations,
                              "target_roll_count": alloc["roll_count"],
                              # PK-18 — nominal yang dikapitalisasi disimpan: ulang posting memakai angka yang sama
@@ -396,7 +406,14 @@ async def pay_landed_cost(voucher_id: str, payload: LandedCostPaymentCreate, req
     # dua pembayaran bersamaan tidak boleh sama-sama lolos cek sisa → satu 409.
     from services import atomic_claim as _saga
     from services import niat
-    n = {"pay_id": new_id("pay"), "amount": amount, "method": payload.method, "notes": payload.notes,
+    pay_id = new_id("pay")
+    from services import uang_keluar   # PP-14 — aturan orang kedua bayar hutang, sama dengan bayar tagihan
+    await uang_keluar.periksa(
+        "bayar_hutang", v, actor, entity_id=cash_entity, nominal=round(float(v.get("amount_paid") or 0) + amount, 2), nominal_kini=amount,
+        pengaju=[v.get("approved_by_id") or v.get("approved_by")], sebab="Anda yang menyetujui biaya masuknya", izin=(("landed_cost", "pay"),),
+        pihak=v.get("supplier_id") or v.get("provider_name") or "", kunci=pay_id,
+        rujukan=[("landed_cost_vouchers", {"id": voucher_id, "payments.id": pay_id}), ("landed_cost_vouchers", {"id": voucher_id, "saga_lock.niat.pay_id": pay_id})])
+    n = {"pay_id": pay_id, "amount": amount, "method": payload.method, "notes": payload.notes,
          "paid_at": payload.paid_at or "", "account_id": rek["account_id"], "cash_type": rek["cash_type"],
          "pelaku": niat.pelaku(actor)}
     await _saga.claim("landed_cost_vouchers", voucher_id, "landed_cost_pay",
@@ -437,7 +454,7 @@ async def _catat_bayar(v: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
         "paid_by": actor["name"], "paid_at": n["paid_at"] or now_iso(),
     }
     new_paid = round(float(v.get("amount_paid", 0) or 0) + amount, 2)
-    new_pay_status = "paid" if new_paid + 0.01 >= float(v.get("total_cost", 0) or 0) else "partial"
+    new_pay_status = "paid" if new_paid + 0.01 >= total_hutang(v) else "partial"
     new_status = "paid" if new_pay_status == "paid" else "applied"
     await db.landed_cost_vouchers.update_one(
         {"id": voucher_id},

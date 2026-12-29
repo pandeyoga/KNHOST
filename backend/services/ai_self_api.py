@@ -57,10 +57,11 @@ def set_app(app: Any) -> None:
 
 
 class SelfApiError(Exception):
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, isi: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(message)
         self.status = int(status)
         self.message = str(message)
+        self.isi = isi or {}   # PP-07 — `{code, message}` dari pintunya, supaya layar bisa menanyakan alasan yang diminta
 
 
 def _has_entity_key(obj: Any) -> bool:
@@ -79,10 +80,20 @@ def _detail(resp: httpx.Response) -> str:
     d = body.get("detail") if isinstance(body, dict) else body
     if isinstance(d, str):
         return d
+    if isinstance(d, dict) and d.get("message"):
+        return str(d["message"])
     if isinstance(d, list):   # galat validasi FastAPI → kalimat singkat, tanpa struktur teknis
         locs = [".".join(str(x) for x in (it.get("loc") or [])[1:]) for it in d if isinstance(it, dict)]
         return "Isian alat tidak sah: " + ", ".join(x for x in locs if x) if any(locs) else "Isian alat tidak sah."
     return str(d)[:300]
+
+
+def _kode(resp: httpx.Response) -> Dict[str, Any]:
+    try:
+        d = resp.json().get("detail")
+    except (ValueError, AttributeError):
+        return {}
+    return d if isinstance(d, dict) and d.get("code") else {}
 
 
 class SelfApi:
@@ -157,7 +168,7 @@ class SelfApi:
         resp = await self._http().request(method, path, params=clean, json=json, headers=headers)
         self.last_status = resp.status_code
         if resp.status_code >= 400:
-            raise SelfApiError(resp.status_code, _detail(resp))
+            raise SelfApiError(resp.status_code, _detail(resp), _kode(resp))
         try:
             return resp.json()
         except ValueError:

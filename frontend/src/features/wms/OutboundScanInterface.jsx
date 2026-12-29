@@ -21,6 +21,7 @@ import { Badge, HeldMark } from "./OutboundScanBadges";
 import Button from "../../components/Button";
 import KirimMuatan from "./muat/KirimMuatan";
 import PanelAmbilKirim, { siapKirim } from "./outbound/PanelAmbilKirim";
+import { PitaBelumTurun } from "./outbound/TahanKirim";   // C5 — barang yang tugasnya menunggu syarat bayar
 import { useLocationScope } from "./LocationScopeBadge";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import HelpTip from "../../components/HelpTip";
@@ -307,6 +308,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
         <SaringanKerja kerja={kerja} testId="outbound-kerja" />
       </ListToolbar>
       {!selectedTask && pesan}
+      <PitaBelumTurun warehouseId={whFilter} cari={q} />
 
       <ResponsiveTable testId="outbound-task-list" rows={pageRows} rowKey="id" rowTestId={(t) => `outbound-task-${t.id}`} rowClassName={(t) => freshClass(freshIds, t.id)}
         loading={loading || !fetched} error={loadErr} onRetry={fetchTasks} what="tugas barang keluar" empty="Tidak ada tugas barang keluar." filtered={filtered} onReset={kosongkan}
@@ -356,7 +358,10 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
               onReload={fetchTasks} onPick={handleScanPick} onRelease={handleRelease}
               onEscalate={() => { stopCamera(); setEscalateError(""); setShowEscalateModal(true); }}
               onSampleCut={(t) => { setTasks((prev) => prev.map((x) => (x.id === t.id ? withEnrichment(x, t) : x))); setSelectedTask((cur) => withEnrichment(cur, t)); loadTurn.dropQuiet(); }}
-              onGate={(g) => { setTasks((prev) => prev.map((x) => (x.order_id === selectedTask.order_id ? { ...x, payment_hold: g } : x))); setSelectedTask((t) => ({ ...t, payment_hold: g })); loadTurn.dropQuiet(); }} />
+              onGate={(g) => {
+                // C5 — izin baru: tanda "belum dibayar" padam sekarang; sebab lain (menunggak) dibaca lagi dari server
+                const jadi = (x) => ({ ...x, payment_hold: g, ...(!g?.blocked && x.tahan_kirim?.bayar ? { tahan_kirim: null, held_reason: null } : {}) });
+                setTasks((prev) => prev.map((x) => (x.order_id === selectedTask.order_id ? jadi(x) : x))); setSelectedTask(jadi); loadTurn.dropQuiet(); }} />
           </div>
         </DetailPopup>
       )}

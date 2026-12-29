@@ -77,7 +77,7 @@ export default function ExpenseVendorsView({ currentUser, selectedEntity = "all"
         subtitle="Dipakai semua PT; tagihannya per PT."
         help="Pemasok biaya (ATK, sewa, listrik, jasa, kurir) yang dikelola Keuangan — tanpa PO dan tanpa stok. Hutangnya dicatat sebagai tagihan biaya di Hutang Biaya, terpisah dari hutang pemasok produk." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="expense-vendors-ok" />
-      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="expense-vendors-error" />
+      <ErrorNotice message={open ? "" : err} onDismiss={() => setErr("")} testId="expense-vendors-error" />
       <ListToolbar testId="expense-vendors-toolbar" count={`${paged.total} pemasok`} actions={can(perms, "vendor_biaya", "create") ? (
         <Button jenis="utama" icon={Plus} testId="expense-vendor-add" onClick={() => setForm({})}>Pemasok baru</Button>) : null}>
         <SearchInput testId="expense-vendors-search" placeholder="Cari nama, kode, NPWP, atau jenis jasa" value={q} onChange={setQ} />
@@ -106,7 +106,7 @@ export default function ExpenseVendorsView({ currentUser, selectedEntity = "all"
           exportSpec={{ dataset: "expense_vendors", label: "vendor-non-produk", search: q,
             filters: status ? [["status", "eq", status]] : [], sort: [{ key: "name", dir: "asc" }] }} />} />
       {(open || detailErr) && (
-        <DetailModal onClose={() => { setOpen(null); setDetailErr(""); }} label="Rincian pemasok non-produk"
+        <DetailModal onClose={() => { setOpen(null); setDetailErr(""); setErr(""); }} error={err} onDismissError={() => setErr("")} label="Rincian pemasok non-produk"
           testId="expense-vendor-detail-modal" framed>
           <ExpenseVendorDetail vendor={open} error={detailErr} currentUser={currentUser}
             onRetry={() => open && muatRincian(open)} onEdit={() => setForm(open)} onToggle={() => ubahStatus(open)}

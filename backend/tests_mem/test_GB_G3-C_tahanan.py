@@ -118,7 +118,7 @@ async def test_roll_bebas_hanya_sesudah_semua_tahanan_lepas(klien, uji, db, pert
     r = await _r(db, rid)
     assert r["status"] == "blocked" and r["tahanan_aktif"] == [rh.MD, rh.QC] and "Warna" in r["hold"]["reason"] and "4-point" in r["hold"]["reason"], "kedua alasan disebut"
     lepas_md = lambda: klien.post(f"/api/inspections/{md['id']}/lines/{_baris(md, rid)['id']}/release-hold", headers=uji["md"], json={"reason": "Warna diterima pelanggan"})  # noqa: E731
-    lepas_qc = lambda: klien.post(f"/api/inventory/rolls/{rid}/release", headers=uji["gudang"], json={"note": "Tepi sudah dipotong"})  # noqa: E731
+    lepas_qc = lambda: klien.post(f"/api/inventory/rolls/{rid}/release", headers=uji["gudang"], json={"note": "Tepi yang rusak sudah dipotong"})  # noqa: E731
     langkah = [(lepas_md, [rh.QC]), (lepas_qc, [])] if pertama == "md" else [(lepas_qc, [rh.MD]), (lepas_md, [])]
     for kerja, sisa in langkah:
         _ok(await kerja())
@@ -130,7 +130,7 @@ async def test_roll_bebas_hanya_sesudah_semua_tahanan_lepas(klien, uji, db, pert
 async def test_gudang_tanpa_izin_tidak_bisa_melepas_tahanan_md_quality(klien, uji, db):
     md, _qc = await _dua_spk(klien, db, uji, "g3ct-izin")
     _ok(await _isi(klien, uji["md"], md, "g3ct-izin", "md_quality", **WARNA))
-    lepas = lambda h: klien.post("/api/inventory/rolls/g3ct-izin/release", headers=h, json={"note": "Boleh dipakai"})  # noqa: E731
+    lepas = lambda h: klien.post("/api/inventory/rolls/g3ct-izin/release", headers=h, json={"note": "Boleh dipakai, sudah dilihat ulang"})  # noqa: E731
     r = await lepas(uji["gudang"])
     assert r.status_code == 400 and "MD Quality" in r.text and (await _r(db, "g3ct-izin"))["status"] == "blocked"
     _ok(await lepas(uji["admin"]))

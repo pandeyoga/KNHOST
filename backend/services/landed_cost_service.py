@@ -131,8 +131,13 @@ def total_cost_of(cost_lines: List[Dict[str, Any]]) -> float:
     return round(sum(float(c.get("amount", 0) or 0) for c in (cost_lines or [])), 2)
 
 
+def total_hutang(v: Dict[str, Any]) -> float:
+    """Yang dibayar ke penyedia: biaya yang dibebankan ke barang + PPN di fakturnya (PP-12, PG-531; voucher lama tanpa PPN)."""
+    return from_cents(to_cents(v.get("total_cost")) + to_cents(v.get("ppn_amount")))
+
+
 def voucher_financials(v: Dict[str, Any]) -> Dict[str, Any]:
-    total = round(float(v.get("total_cost", 0) or 0), 2)
+    total = total_hutang(v)
     paid = round(float(v.get("amount_paid", 0) or 0), 2)
     outstanding = round(max(total - paid, 0.0), 2)
     if v.get("status") not in PAYABLE_VOUCHER_STATUSES:
@@ -143,8 +148,25 @@ def voucher_financials(v: Dict[str, Any]) -> Dict[str, Any]:
         payment_status = "paid"
     else:
         payment_status = "partial"
-    return {"total_cost": total, "amount_paid": paid, "outstanding": outstanding,
-            "payment_status": payment_status}
+    return {"total_cost": round(float(v.get("total_cost", 0) or 0), 2), "ppn_amount": round(float(v.get("ppn_amount") or 0), 2),
+            "grand_total": total, "amount_paid": paid, "outstanding": outstanding, "payment_status": payment_status}
+
+
+async def voucher_berhutang(scope_q: Dict[str, Any]) -> List[tuple]:
+    """PP-22 (PG-536) — voucher biaya masuk yang menjadi hutang, dalam bentuk tagihan: `[(tagihan, ringkasan bayar)]`. Dibaca lewat
+    `vendor_bill_service.open_payables`. `scope_q` = saringan tagihan (PT, pemasok, jenis hutang), diterapkan pada bentuk tagihannya."""
+    lingkup = {k: v for k, v in scope_q.items() if k not in ("status", "payment_status")}
+    kolom = {"bill_number": "$voucher_number", "supplier_name": "$provider_name", "bill_date": "$voucher_date", "po_number": "", "po_id": "",
+             "po_number_list": "$po_numbers", "bill_type": "landed_cost", "ap_ledger": "usaha"}
+    pipa = [{"$match": {"status": {"$in": sorted(PAYABLE_VOUCHER_STATUSES)}}},
+            {"$addFields": {k: ({"$literal": v} if not v.startswith("$") else {"$ifNull": [v, ""]}) for k, v in kolom.items()}},
+            *([{"$match": lingkup}] if lingkup else []), {"$project": {"_id": 0, "allocations": 0, "target_rolls": 0}}]
+    out = []
+    async for v in db.landed_cost_vouchers.aggregate(pipa):
+        fin = voucher_financials(v)
+        out.append(({**v, "grand_total": fin["grand_total"], "supplier_id": v.get("supplier_id") or "",
+                     "po_number": ", ".join(str(x) for x in v.pop("po_number_list", None) or [])}, fin))
+    return out
 
 
 async def resolve_target_rolls(po_ids: List[str], entity_id: str = "") -> List[Dict[str, Any]]:

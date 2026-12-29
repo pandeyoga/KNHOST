@@ -11,7 +11,6 @@ Invarian (verify_data_integrity L4-PR):
   - total_est_amount == Σ item.subtotal
   - status 'converted' ⟹ po_id terisi
 """
-import re
 from typing import Any, Dict, List, Optional
 from db import db
 from services import pintu_status
@@ -44,26 +43,20 @@ async def _wh_name(warehouse_id: str) -> str:
     return (wh or {}).get("name", "")
 
 
-async def _harga_daftar(raw_items: List[Any], products: Dict[str, Dict[str, Any]], pemasok_id: str) -> Dict[int, Dict[str, Any]]:
-    """Harga daftar pemasok untuk baris yang perkiraannya kosong (nomor baris → hasil `resolve_price`): pemasok yang ditunjuk
-    PR, lalu pemasok barangnya. Aturannya sama dengan Saran beli (`reorder_suggestions`), jadi nilai PR dan persetujuannya
-    tidak bergantung pada boleh tidaknya pembuat melihat harga (G2-D; dulu baris itu dihitung dari harga pokok)."""
-    from services.supplier_service import resolve_price
-    from services.vendor_kind import Q_PRODUK
-    kosong = [(i, products[pid], float(getattr(it, "quantity", 0) or 0)) for i, it in enumerate(raw_items, start=1)
-              if float(getattr(it, "est_price", 0) or 0) <= 0 and (pid := (getattr(it, "product_id", "") or "").strip()) in products]
-    if not kosong:
-        return {}
-    nama = sorted({p["supplier"] for _i, p, _q in kosong if p.get("supplier")})
-    per_nama = {s["name"]: s async for s in db.suppliers.find({**Q_PRODUK, "name": {"$in": nama}}, {"_id": 0, "id": 1, "name": 1, "lead_time_days": 1})}
-    out: Dict[int, Dict[str, Any]] = {}
-    for i, prod, qty in kosong:
-        for sid in dict.fromkeys(x for x in (pemasok_id, (per_nama.get(prod.get("supplier") or "") or {}).get("id")) if x):
-            hasil = await resolve_price(sid, prod["id"], qty)
-            if hasil["found"] and hasil["price"] > 0:
-                out[i] = hasil
-                break
-    return out
+async def _harga_pemasok(prod: Dict[str, Any], qty: float, unit: str, entity_id: str, pemasok_id: str, engine: Any) -> Dict[str, Any]:
+    """Perkiraan baris yang harganya kosong: harga beli dari pemasok yang ditunjuk PR, lalu dari pemasok barangnya, dengan pencari yang
+    sama dengan PO (`harga_beli`). Aturannya sama dengan Saran beli, jadi nilai PR dan persetujuannya tidak bergantung pada boleh
+    tidaknya pembuat melihat harga (G2-D)."""
+    from services import harga_beli, pemasok_barang
+    for sid in dict.fromkeys(x for x in (pemasok_id, (await pemasok_barang.untuk([prod], entity_id)).get(prod["id"], {}).get("id")) if x):
+        src = await harga_beli.cari(supplier_id=sid, product_id=prod["id"], qty=qty, unit=unit, entity_id=entity_id, prod=prod, engine=engine)
+        if src["price"] > 0:
+            return src
+    return {}
+
+
+#: Asal perkiraan di PR (kata lama yang sudah tersimpan) menurut sumber harga belinya.
+_ASAL_PERKIRAAN = {"price_list": "harga_daftar", "supplier_item": "harga_daftar"}
 
 
 async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = "", pemasok_id: str = "",
@@ -77,9 +70,9 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
     from services.muat_data import produk_untuk
     products = await produk_untuk((getattr(it, "product_id", "") or "").strip() for it in raw_items)
     from services import uom_rules_service as uomr
+    from services import harga_beli
     from services.pr_sourcing_service import normalize_mode
     engine = await uomr.load_engine(entity_id or "")   # KF-T3 — toleransi satuan PT dokumen
-    daftar = await _harga_daftar(raw_items, products, pemasok_id)
     items: List[Dict[str, Any]] = []
     total = 0.0
     for idx, it in enumerate(raw_items, start=1):
@@ -87,7 +80,7 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
         est_price = round(float(getattr(it, "est_price", 0) or 0), 2)
         qty = float(getattr(it, "quantity", 0) or 0)
         if qty <= 0:
-            raise ValueError("Quantity item harus > 0")
+            raise ValueError("Isi jumlah tiap barangnya, lebih dari 0.")
         sku = ""
         name = (getattr(it, "description", "") or "").strip()
         prod: Dict[str, Any] = {}
@@ -101,26 +94,18 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
         unit = (getattr(it, "unit", "") or "").strip() or (prod or {}).get("base_unit") or "meter"
         est_source = sumber_harga if est_price > 0 else ""
         if prod and est_price <= 0:
-            # Trial 22 Okt (D3) — harga master = per SATUAN DASAR; dikonversi ke satuan baris PR (dulu Rp/yard dipakai
-            # mentah sebagai Rp/meter). Sumber estimasi dicatat supaya harga jual tidak terbaca sebagai harga beli.
-            dasar = prod.get("base_unit", "meter")
-            base_price = float(prod.get("harga_pokok", 0) or 0)
-            est_source = "harga_pokok" if base_price > 0 else ""
-            if idx in daftar:
-                try:   # harga daftar per satuan daftarnya → per satuan dasar
-                    ke_dasar = await uomr.convert_with_trail(prod, 1, daftar[idx]["unit"], dasar, engine=engine, context="purchase_requisition")
-                    base_price, est_source = daftar[idx]["price"] / float(ke_dasar["factor"]), "harga_daftar"
-                except (uomr.UomRuleError, ZeroDivisionError):
-                    pass   # satuan daftar tanpa aturan konversi: harga pokok seperti sebelumnya
-            if base_price <= 0 and float(prod.get("price", 0) or 0) > 0:
-                base_price, est_source = float(prod.get("price")), "harga_jual"
-            if base_price > 0:
-                try:
-                    per_unit = await uomr.convert_with_trail(prod, 1, unit, dasar,
-                                                             engine=engine, context="purchase_requisition")
-                    est_price = round(base_price * float(per_unit["factor"]), 2)
+            # PP-07 — harga beli dari pemasoknya; belum ada → harga pokok barang sebagai TAKSIRAN nilai permintaan (tidak pernah menjadi harga
+            # PO). Harga jual tidak dipakai; tidak ada keduanya = kosong, dan harganya diisi saat PO dibuat.
+            if src := await _harga_pemasok(prod, qty, unit, entity_id, pemasok_id, engine):
+                est_price, est_source = harga_beli.taksiran(src), _ASAL_PERKIRAAN.get(src["source"], src["source"])
+            elif float(prod.get("harga_pokok", 0) or 0) > 0:
+                try:   # harga pokok = per SATUAN DASAR → satuan baris PR (Trial 22 Okt D3)
+                    per_unit = await uomr.convert_with_trail(prod, 1, unit, prod.get("base_unit", "meter"), engine=engine, context="purchase_requisition")
+                    est_price, est_source = round(float(prod["harga_pokok"]) * float(per_unit["factor"]), 2), "harga_pokok"
                 except uomr.UomRuleError:
-                    est_source = ""   # faktor per dokumen (mis. panel) → estimasi diisi manual; qty dicek di bawah
+                    pass   # faktor per dokumen (mis. panel) → estimasi diisi manual; qty dicek di bawah
+        elif prod and est_source == "input" and await harga_beli.sama_harga_jual(prod, est_price, unit):
+            est_source = "harga_jual"   # form lama mengisi harga jual tanpa keterangan: tetap tercatat, tetapi tidak menjadi harga beli
         if not name:
             raise ValueError("Deskripsi item wajib diisi untuk item non-katalog")
         # FASE E — routing pemenuhan per baris (purchase | makloon).
@@ -213,16 +198,14 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "", 
     pref_sup_id = getattr(payload, "preferred_supplier_id", "") or ""
     pref_sup_name = ""
     if pref_sup_id:
-        sup = await db.suppliers.find_one({"id": pref_sup_id}, {"_id": 0})
-        if not sup:
+        if not await db.suppliers.find_one({"id": pref_sup_id}, {"_id": 1}):
             raise ValueError("Supplier preferensi tidak ditemukan")
         # FASE E-7 (E7.2) — pagar dipasang SEJAK di hulu (PR), bukan hanya di PO.
         # Kalau PR sudah menunjuk badan usaha grup sebagai pemasok preferensi, orang
         # akan menyetujuinya lalu baru ditolak saat realisasi ke PO — pekerjaan yang
         # sudah lewat persetujuan jadi mubazir. Lebih jujur menolak di sini.
-        from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
-        await _vk.assert_pemasok_produk(sup, doc_label="Permintaan Pembelian (PR)")
-        pref_sup_name = sup.get("name", "")
+        from services.po_susun import pemasok_sah   # pemeriksaan yang sama dengan PO: aktif, pemasok barang, bukan PT sendiri
+        pref_sup_name = (await pemasok_sah(pref_sup_id, entity_id=entity_id, sebutan="Permintaan Pembelian (PR)"))["name"]
 
     appr = await pr_persetujuan.potret(total, entity_id)   # G1-H — semua jenjang, bukan hanya yang pertama
     needs = appr["approval_required"]
@@ -270,7 +253,16 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "", 
     if status == "approved":
         from services import material_reservation_service as _mres
         await _mres.reserve_for_pr(doc["id"], created_by)  # W2-REQ-07
-    return safe_doc(doc)
+    return {**safe_doc(doc), "warnings": await _sudah_diminta(doc)}
+
+
+async def _sudah_diminta(doc: Dict[str, Any]) -> List[str]:
+    """PP-07 — kalimat untuk pembuat PR: barangnya sudah ada di permintaan lain yang belum dibeli. Dibaca SESUDAH PR ini tersimpan, jadi
+    dua orang yang meminta bersamaan tetap ada yang diberi tahu."""
+    from services.pr_sourcing_service import permintaan_disetujui
+    lain = [t for t in await permintaan_disetujui([i.get("product_id") for i in doc["items"] if i.get("fulfillment_mode") == "purchase"], doc["entity_id"],
+                                                  status=OPEN_PR_STATUSES) if t["id"] != doc["id"]]
+    return [f"{t['sku'] or 'Barang ini'} juga sudah diminta di {t['number']} ({t['sisa']:g} {t['unit']}) dan belum dibeli." for t in lain[:8]]
 
 
 QTY_EDITABLE_STATUSES = ("draft", "pending_approval", "approved")
@@ -442,6 +434,8 @@ async def reject_requisition(pr_id: str, actor: Dict[str, Any], reason: str = ""
     }, putusan=True)
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, "PR ditolak", actor.get("name", ""))  # W2-REQ-07
+    from services.rfq_service import batal_bersama_permintaan
+    await batal_bersama_permintaan(pr, actor.get("name", ""), reason)   # PP-07
     return safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
 
 
@@ -463,30 +457,9 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
     from services import material_reservation_service as _mres
     await _mres.release(pr_id, f"PR dibatalkan: {reason.strip()}" if reason and reason.strip() else "PR dibatalkan",
                         actor_name or "Sistem")  # W2-REQ-07
-    return safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0}))
-
-
-async def convert_to_po(pr_id: str, supplier_id: str, actor: Dict[str, Any],
-                        warehouse_id: str = "", expected_delivery_date: str = "",
-                        notes: str = "", *, supplier_reason: str = "", over_reason: str = "", dari_pesanan: bool = False,
-                        line_nos: Optional[List[int]] = None) -> Dict[str, Any]:
-    """Konversi PR approved → Purchase Order.
-
-    FASE E: sejak routing per-baris diperkenalkan, fungsi ini **mendelegasikan** ke
-    `pr_sourcing_service.realize_to_po` (semua baris ber-mode `purchase` yang masih terbuka).
-    Perilaku lama tetap: bila SEMUA baris ber-mode `purchase` (kasus data lama & default),
-    hasilnya identik — PR menjadi `converted` dengan `po_id`/`po_number` terisi.
-    Baris ber-mode `makloon` TIDAK ikut (dipenuhi via `realize_to_makloon`).
-    """
-    from services.pr_sourcing_service import SourcingError, realize_to_po
-    try:
-        return await realize_to_po(
-            pr_id, supplier_id=supplier_id, actor=actor, warehouse_id=warehouse_id, line_nos=line_nos,
-            expected_delivery_date=expected_delivery_date, notes=notes, supplier_reason=supplier_reason, over_reason=over_reason,
-            dari_pesanan=dari_pesanan)
-    except SourcingError as exc:
-        raise ValueError(str(exc)) from exc
-
+    from services.rfq_service import batal_bersama_permintaan
+    rfq = await batal_bersama_permintaan(pr, actor_name, (reason or "").strip())   # PP-07 — dulu penawarannya masih bisa dimenangkan
+    return {**safe_doc(await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})), **({"cancelled_rfqs": rfq} if rfq else {})}
 
 
 # ─── Reorder Point / Replenishment (Depth #2b) ───────────────────────────────
@@ -501,7 +474,7 @@ def _belum_jadi_po(it: Dict[str, Any]) -> float:
 #: Kolom barang yang dipakai saran beli: isi baris, konversi satuan (`uom_service`), dan tahap barang (`rnd_gate`).
 #: Titik pesan menambah `titik_pesan.KOLOM`.
 _KOLOM_SARAN = {k: 1 for k in (
-    "id", "sku", "name", "base_unit", "supplier", "price", "harga_pokok", "status", "lifecycle", "uom_conversions",
+    "id", "sku", "name", "base_unit", "supplier", "supplier_id", "template_id", "price", "harga_pokok", "status", "lifecycle", "stage", "uom_conversions",
     "gramasi", "lebar", "lebar_inch", "kg_per_meter", "dibuat_dari", "needs_review", "needs_review_reasons")}
 
 
@@ -571,12 +544,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             if pr.get("number") and pr["number"] not in lst:
                 lst.append(pr["number"])
 
-    # supplier preferensi via master (match nama supplier produk → suppliers)
-    from services.vendor_kind import Q_PRODUK   # G4-C (VB-1) — vendor non-produk bukan calon pemasok PR
-    suppliers = await db.suppliers.find(dict(Q_PRODUK), {"_id": 0, "id": 1, "name": 1, "lead_time_days": 1}).to_list(None)
-    sup_by_name = {s["name"]: s for s in suppliers}
-
-    from services.supplier_service import resolve_price
+    from services import harga_beli, pemasok_barang
     from services.stock_analytics_service import product_sales_velocity
     from services.config_service import get_effective_settings
     from datetime import timedelta
@@ -596,19 +564,15 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
     # mengabaikan mode akan memutus alur yang sah pada mode `warn`.
     lc_mode = await rnd_gate.enforcement_mode(entity_id if entity_id and entity_id != "all" else "")
 
-    async def _supplier_lead(p: Dict[str, Any], qty: float):
-        pref = sup_by_name.get(p.get("supplier", ""), {})
-        pref_id = pref.get("id", "")
-        resolved = await resolve_price(pref_id, p["id"], qty, muat={
-            "produk": p, "entri": harga_beli.get((pref_id, p["id"])) or [], "pemasok": pref}) if pref_id else {}
-        lead = int(resolved.get("lead_time_days", 0) or 0) or int(pref.get("lead_time_days", 0) or 0)
-        return pref, pref_id, resolved, lead
-
     # G1-I (X1-12) — titik pesan yang berlaku: milik barang, atau bawaan PT; BS kiloan tidak pernah disarankan.
     bawaan = await _tp.bawaan(entity_id or "")
-    harga_beli: Dict[tuple, List[Dict[str, Any]]] = {}   # G5-D — daftar harga pemasok sekali baca, bukan per barang
-    async for e in db.supplier_price_lists.find({"status": "active"}, {"_id": 0}):
-        harga_beli.setdefault((e.get("supplier_id"), e.get("product_id")), []).append(e)
+    # PP-07 — pemasoknya menurut rute, data barang, atau PO terakhir; dibaca sekaligus untuk semua barang yang dipantau atau bergerak.
+    pantau = [p for p in products if not p.get("bs_kiloan") and (_tp.berlaku(p, bawaan)[0] > 0 or float((velocity.get(p["id"]) or {}).get("avg_daily") or 0) > 0)]
+    pemasok = await pemasok_barang.untuk(pantau, entity_id or "")
+    pt_harga = entity_id if entity_id and entity_id != "all" else ""
+    from services import restock_source_service as rss
+    butuh = await rss.butuh_alasan(pantau, pt_harga)
+    bahan = await harga_beli.muat({pid: x["id"] for pid, x in pemasok.items()}, pt_harga) if pemasok else None
     rows = []
     rop_candidates = []
     for p in products:
@@ -632,22 +596,27 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             suggested = roq if roq > 0 else round(rop - projected, 2)
             if suggested <= 0:
                 suggested = round(max(rop - projected, 0.0), 2)
-            pref, pref_id, resolved, lead = await _supplier_lead(p, suggested)
-            est_price = float(resolved.get("price", 0) or 0) if resolved.get("price", 0) else \
-                float(p.get("harga_pokok", 0) or p.get("price", 0) or 0)
+            # PP-07 — jumlah, satuan, dan harganya satu satuan: satuan stok. Dulu satuannya diambil dari daftar harga pemasok, sehingga
+            # kekurangan 400 yard diminta 400 roll. Harga yang belum diketahui kosong; harga pokok hanya taksiran nilainya.
+            pref, dasar = pemasok.get(pid, {}), p.get("base_unit") or "meter"
+            pref_id = pref.get("id", "")
+            src = await harga_beli.cari(supplier_id=pref_id, product_id=pid, qty=suggested, unit=dasar, entity_id=pt_harga, prod=p, engine=mesin, bahan=bahan) if pref_id else {}
+            est_price, lead = harga_beli.taksiran(src) if src else 0.0, int(src.get("lead_time_days") or 0) or int(pref.get("lead_time_days") or 0)
+            sumber = src.get("source", "") if est_price > 0 else ("harga_pokok" if float(p.get("harga_pokok") or 0) > 0 else "")
+            est_price = est_price or float(p.get("harga_pokok") or 0)
             eta = (today + timedelta(days=lead)).isoformat() if lead > 0 else ""
             suggested_rop = round(avg_daily * (lead + safety_days), 2) if avg_daily > 0 else 0.0
             rows.append({
                 "product_id": pid, "sku": p.get("sku", ""), "product_name": p.get("name", ""),
-                "unit": resolved.get("unit") or p.get("base_unit", "meter"),
+                "unit": dasar,
                 "available": av, "on_order": oo, "on_request": orq, "projected": projected,
                 "existing_prs": existing_prs.get(pid, []),  # R1-05 — badge "Sudah ada PR #…"
                 "reorder_point": rop, "reorder_qty": roq, "suggested_qty": suggested,
                 "est_price": round(est_price, 2),
-                "price_source": resolved.get("source", "product_fallback"),
+                "price_source": sumber, "route_reason_needed": pid in butuh,
                 "lead_time_days": lead, "expected_arrival_date": eta,
                 "preferred_supplier_id": pref_id,
-                "preferred_supplier_name": pref.get("name", p.get("supplier", "")),
+                "preferred_supplier_name": pref.get("name", ""),   # PP-07 — hanya pemasok yang dikenal; tulisan nama di data barang tidak ditampilkan sebagai pemasoknya
                 "avg_daily_sold": round(avg_daily, 3),
                 "suggested_rop": suggested_rop,
                 "rop_source": "manual" if _tp.sendiri(p) else "bawaan",
@@ -656,8 +625,8 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             })
         elif avg_daily > 0:
             # Produk bergerak tapi BELUM punya ROP → sarankan ROP berbasis velocity.
-            nominal_qty = max(round(avg_daily * safety_days, 2), 1.0)
-            pref, pref_id, resolved, lead = await _supplier_lead(p, nominal_qty)
+            pref = pemasok.get(pid, {})
+            pref_id, lead = pref.get("id", ""), int(pref.get("lead_time_days") or 0)
             suggested_rop = round(avg_daily * (lead + safety_days), 2)
             if suggested_rop <= 0:
                 continue
@@ -670,7 +639,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
                 "suggested_rop": suggested_rop,
                 "suggested_qty": round(max(suggested_rop - projected, 0.0), 2),
                 "preferred_supplier_id": pref_id,
-                "preferred_supplier_name": pref.get("name", p.get("supplier", "")),
+                "preferred_supplier_name": pref.get("name", ""),
                 "below_suggested": projected <= suggested_rop,
             })
 

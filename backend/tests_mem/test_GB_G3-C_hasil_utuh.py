@@ -249,7 +249,9 @@ async def test_impor_kolom_lebar_kosong_tidak_menghapus_lebar(klien, uji, db):
     hasil = await impor("gramasi,lebar", ",")
     p = await db.products.find_one({"id": "prod_g3cu_csv"})
     assert hasil["updated"] == 1, hasil
-    assert (p["price"], p["lebar"], p["gramasi"]) == (2500, 1.5, 180) and not p.get("needs_review")
+    # PP-08 (A13): harga barang yang sudah ada tidak lagi diganti lewat impor barang; kolomnya dilewati dan disebut, isian lain tetap masuk.
+    assert (p["price"], p["lebar"], p["gramasi"]) == (1000, 1.5, 180) and not p.get("needs_review")
+    assert [(x["kode"], x["kolom"]) for x in hasil["diabaikan"]] == [("G3CU-CSV", "Harga jual")] and "Harga per PT" in hasil["diabaikan"][0]["alasan"]
     await impor("gramasi,lebar", "200,160 cm")
     p = await db.products.find_one({"id": "prod_g3cu_csv"})
     assert (p["lebar"], p["gramasi"]) == (1.6, 200)

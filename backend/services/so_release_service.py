@@ -29,7 +29,7 @@ from fastapi import HTTPException
 
 from core_utils import now_iso, safe_doc
 from db import db
-from services import so_approvals
+from services import so_approvals, syarat_kirim
 from services.doc_events import oleh_sistem
 
 OPEN_FOR_REVIEW = ("reserved", "waiting_stock", "waiting_approval", "approved")
@@ -59,9 +59,11 @@ def release_state(order: Dict[str, Any]) -> Dict[str, Any]:
     # G2-A T5 (M4) — permintaan batal/tutup sisa menunggu: lepas ditunda sampai diputus (alasan paling atas)
     waiting = ("batal" if (order.get("cancel_request") or {}).get("status") == "pending"
                else "ditolak" if s["has_rejected"] else "acc" if s["has_pending"]
-               else "stok" if order.get("status") == "waiting_stock"
+               else "stok" if order.get("status") == "waiting_stock" or not syarat_kirim.barang_ada(order)
                # LB-T2 — disetujui tetapi wajib bayar dulu: menunggu pembayaran dicek Finance (`pay_hold_service`)
-               else "bayar" if order.get("pay_hold") and order.get("status") == "approved" else "")
+               else "bayar" if order.get("pay_hold") and order.get("status") == "approved"
+               # C5 — pelanggan menunggak: menunggu pembayaran atau izin kredit Finance
+               else "kredit" if order.get("credit_hold") and order.get("status") in OPEN_FOR_REVIEW else "")
     return {"requested": bool(rel.get("requested")), "hold": bool(rel.get("hold")), "waiting": waiting,
             "by": rel.get("by", ""), "at": rel.get("at", ""), "released_at": rel.get("released_at", "")}
 
@@ -70,6 +72,19 @@ def dilepas(res: Optional[Dict[str, Any]]) -> bool:
     """Apakah hasil `try_release`/`auto_release` berarti pesanan benar-benar dilepas ke gudang. `None` = belum;
     `{released: False, waiting: "bayar"}` = menunggu bayar (LB-T2); dokumen pesanan = dilepas."""
     return bool(res) and res.get("released", True) is not False
+
+
+def tinggal_lepas(order: Dict[str, Any]) -> bool:
+    """Tidak ada lagi yang ditunggu sebelum pesanan ini dilepas: yang belum turun berarti terputus (`syarat_kirim.sapu`)."""
+    rel = order.get("release") or {}
+    return bool(rel.get("requested") and not rel.get("hold") and order.get("status") in ("reserved", "approved")
+                and not menunggu_produksi(order) and not release_state(order)["waiting"])
+
+
+def menunggu_produksi(order: Dict[str, Any]) -> bool:
+    """C5 — pesanan khusus yang barangnya belum ada: uang atau izin yang masuk duluan tidak melepasnya ke gudang tanpa barang. Lepasnya
+    saat barangnya diterima (`special_order_phase2.on_goods_received`)."""
+    return bool(order.get("source_special_order_id") and not order.get("allocations"))
 
 
 async def try_release(order_id: str, actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -90,12 +105,15 @@ async def try_release(order_id: str, actor: Dict[str, Any]) -> Optional[Dict[str
             return None
     from services.pay_hold_service import MenungguBayar
     from services.so_cancel_service import DiajukanBatal
+    from services.syarat_kirim import BelumAdaBarang
     try:
         out = await confirm_core(order_id, actor)
     except DiajukanBatal:
         # G2-A T5 (10-DP-06, M4) — sedang diajukan batal/tutup sisa: lepas ditunda (tanpa tugas gudang); dilepas otomatis
         # bila permintaannya ditolak/ditarik (`so_cancel_service._lanjut_lepas`). `release_state.waiting = "batal"`.
         return {"released": False, "waiting": "batal"}
+    except BelumAdaBarang:   # PP-28 — semua barangnya Pending: dilepas sendiri begitu barangnya ditahan (`syarat_kirim._batas_ikut`)
+        return {"released": False, "waiting": "stok"}
     except MenungguBayar:
         # Jalur anggun "Periksa & lepas": pesanan pindah ke tahap "Bayar dicek Finance" dan dilepas otomatis sesudah
         # tahan dibuka (`pay_hold_service.clear_if_paid` → `auto_release`). `confirm_core` sendiri tetap menolak 409.
@@ -138,7 +156,14 @@ async def wewenang_periksa(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict
 
 
 async def review_and_release(order_id: str, actor: Dict[str, Any], note: str = "", hold: bool = False) -> Dict[str, Any]:
-    """Satu tombol Admin Sales: verifikasi → ajukan gerbang → lepas (atau tunggu ACC / tahan)."""
+    """Satu tombol Admin Sales: verifikasi → ajukan gerbang → lepas (atau tunggu ACC / tahan). Menunggu kunci pesanannya: pembagian stok yang
+    berjalan sesudah jawaban orang lain memegangnya sampai setengah detik, dan dulu penekannya langsung ditolak."""
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order_id, "memeriksa dan melepas pesanan"):
+        return await _periksa_dan_lepas(order_id, actor, note, hold)
+
+
+async def _periksa_dan_lepas(order_id: str, actor: Dict[str, Any], note: str, hold: bool) -> Dict[str, Any]:
     from services import so_verify_service as ver
     order = await _load(order_id)
     if order.get("order_type") == "sample":
@@ -170,6 +195,12 @@ async def review_and_release(order_id: str, actor: Dict[str, Any], note: str = "
 
 async def release_hold(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Lepas pesanan yang sebelumnya "Tahan dulu"."""
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order_id, "memeriksa dan melepas pesanan"):
+        return await _lepas_tahanan(order_id, actor)
+
+
+async def _lepas_tahanan(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     order = await _load(order_id)
     if not (order.get("release") or {}).get("requested"):
         raise HTTPException(status_code=409, detail="Pesanan belum diperiksa Admin Sales — gunakan Periksa & lepas ke gudang.")
@@ -215,12 +246,19 @@ async def continue_normal_price(order_id: str, approval_id: str, actor: Dict[str
             await _tutup_penolakan(order, entry, actor, kunci)
         finally:
             await _saga.release("sales_orders", order_id, kunci)
-    await try_release(order_id, actor)
+    if not await _yang_tertahan(order_id, actor, "harga normal dilanjutkan"):
+        await try_release(order_id, actor)
     from dependencies import audit
     await audit(actor.get("name", ""), "so_special_price_continue_normal", "sales_order", order_id,
                 {"approval_id": approval_id, "product": entry.get("product_name")})
     final = await _load(order_id)
     return {"order": final, "release_state": release_state(final)}
+
+
+async def _yang_tertahan(order_id: str, trigger: Dict[str, Any], why: str) -> bool:
+    """PP-28 — barangnya sudah dipesan dan hanya menunggu keputusan ini (pesanan khusus yang barangnya sudah datang, sisa pesanan yang
+    sudah di gudang): tugasnya turun sekarang, tanpa menunggu "Periksa & lepas" lagi. → True bila turun."""
+    return bool(syarat_kirim.tertunda(await _load(order_id)) and await syarat_kirim.lanjutkan_aman(order_id, trigger, why))
 
 
 async def auto_release(order_id: str, trigger: Dict[str, Any], why: str = "ACC") -> Optional[Dict[str, Any]]:
@@ -230,9 +268,11 @@ async def auto_release(order_id: str, trigger: Dict[str, Any], why: str = "ACC")
     itu `None` (termasuk menunggu bayar). Efek samping — kegagalan tidak boleh membatalkan keputusan yang memicunya."""
     import logging
     try:
+        if await _yang_tertahan(order_id, trigger, why):
+            return await _load(order_id)
         order = await _load(order_id)
         rel = order.get("release") or {}
-        if not rel.get("requested") or rel.get("hold"):
+        if syarat_kirim.tertunda(order) or not rel.get("requested") or rel.get("hold") or menunggu_produksi(order):
             return None
         actor = {"id": trigger.get("id", ""), "role": trigger.get("role", ""),
                  "name": f"{rel.get('by') or 'Admin Sales'} (otomatis sesudah {why} {trigger.get('name', '')})".strip()}

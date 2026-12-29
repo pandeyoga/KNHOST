@@ -23,6 +23,7 @@ import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import { kirimanTugas, rincianKirim } from "../../wms/SaringanKerja";
 import { TandaQcRoll } from "../../../components/QcStatusBadge";
+import { TahanKirimNote } from "../../wms/outbound/TahanKirim";   // C5
 import RollDitolak, { TandaDitolak } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -205,6 +206,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
         </div>}
       </div>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-muat-galat" />
+      <TahanKirimNote task={t} testId="hp-muat-tahan" />
       <ErrorNotice message={k.galat} onDismiss={() => k.setGalat("")} testId="hp-muat-isi-galat" />
       {k.lanjut && <p className="notice-bar warning" data-testid="hp-muat-terhenti"><span>Surat jalan untuk {naik.length} roll ini berhenti di tengah. Tekan Lanjutkan untuk menyelesaikannya.</span></p>}
       {cek.data && !k.lanjut && !sendiri && (d.susun || d.perlu_truk || d.truk?.length > 0) && <section className="m-card space-y-2 p-3" data-testid="hp-muat-truk"><h3 className="kn-hp-title">{d.susun ? "Dikirim dengan" : "Truk"}</h3>
@@ -235,7 +237,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       </>}
       <TombolBawah testId="hp-muat-bawah">
         {sesi ? <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "selesai"} disabled={!nAda} onClick={selesaiCek} testId="hp-muat-cek-selesai">Selesai cek {nAda} roll</Button>
-          : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} disabled={!cek.data || (!k.lanjut && tertahan > 0) || Boolean(qcSebab) || Boolean(sebabTruk) || !naik.length} onClick={berangkat} testId="hp-muat-berangkat">{tombol}</Button>}
+          : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} disabled={!cek.data || (!k.lanjut && (tertahan > 0 || Boolean(t.tahan_kirim))) || Boolean(qcSebab) || Boolean(sebabTruk) || !naik.length} onClick={berangkat} testId="hp-muat-berangkat">{t.tahan_kirim && !k.lanjut ? "Menunggu syarat bayar" : tombol}</Button>}
       </TombolBawah>
     </Subhalaman>
   );

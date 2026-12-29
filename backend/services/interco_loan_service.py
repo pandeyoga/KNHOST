@@ -83,8 +83,8 @@ async def get_one(loan_id: str) -> Optional[Dict[str, Any]]:
     return await get_pair(doc["pair_id"]) if doc else None
 
 
-async def list_loans(query: Dict[str, Any], limit: int = 300) -> List[Dict[str, Any]]:
-    rows = await db[COLL].find(query, {"_id": 0}).sort("created_at", -1).to_list(limit)
+async def list_loans(query: Dict[str, Any]) -> List[Dict[str, Any]]:
+    rows = await db[COLL].find(query, {"_id": 0}).sort("created_at", -1).to_list(None)
     return [safe_doc(r) for r in rows]
 
 
@@ -298,6 +298,9 @@ async def disburse(loan_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         raise LoanConflict(f"Pinjaman ini {_keadaan(doc)}, jadi tidak bisa dicairkan. Muat ulang untuk melihat keadaannya.")
     await money.assert_pair(doc["lender_entity_id"], doc["borrower_entity_id"], what="Pencairan pinjaman antar-PT")
     await _approval_gate(doc["lender_entity_id"], round(float(doc["principal"]), 2), actor)
+    from services import uang_keluar   # PP-14 (PG-1160)
+    await uang_keluar.periksa_antar_pt(actor, pembayar=doc["lender_entity_id"], nominal=round(float(doc["principal"]), 2), pembuat=[doc.get("created_by")],
+                                       dok=doc, sebab="Anda yang membuat pinjamannya")
     return await _tuntaskan(await _pegang(
         doc, AKSI_CAIR, actor, {"status": STATUS_DRAFT},
         "Pinjaman ini baru saja dicairkan atau dibatalkan orang lain. Muat ulang untuk melihat keadaannya."))
@@ -347,6 +350,9 @@ async def repay(loan_id: str, actor: Dict[str, Any], amount: float, note: str = 
                            "angsuran ini belum tercatat, lalu catat lagi bila memang belum.")
     if amount > out + EPS:
         raise LoanError(f"Angsuran {rupiah(amount)} melebihi sisa pinjaman ({rupiah(out)}).")
+    from services import uang_keluar   # PP-14 (PG-1160)
+    await uang_keluar.periksa_antar_pt(actor, pembayar=doc["borrower_entity_id"], nominal=amount, pembuat=[doc.get("created_by")], dok=doc,
+                                       sebab="Anda yang membuat pinjamannya")
     seq = max([len(doc.get("repayments") or []), *(int(r.get("seq") or 0) for r in doc.get("repayments") or [])]) + 1
     return await _tuntaskan(await _pegang(
         doc, AKSI_ANGSUR, actor, {"status": {"$in": list(OPEN_STATUSES)}, "outstanding": doc.get("outstanding"),

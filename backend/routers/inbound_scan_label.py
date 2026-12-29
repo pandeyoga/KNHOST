@@ -91,7 +91,7 @@ async def test_label_pattern(payload: LabelPatternTestIn, request: Request) -> D
 @router.get("/inbound/tasks/{task_id}/scanned-rolls")
 async def list_scanned_rolls(task_id: str, request: Request) -> Dict[str, Any]:
     task = await _load_task(task_id, request, "view")
-    rolls = await db.inventory_rolls.find({"grn_task_id": task_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    rolls = await db.inventory_rolls.find({"grn_task_id": task_id}, {"_id": 0}).sort("created_at", 1).to_list(None)
     po = await db.purchase_orders.find_one({"id": task.get("po_id")}, {"_id": 0, "supplier_id": 1, "entity_id": 1}) or {}
     sup = await db.suppliers.find_one({"id": po.get("supplier_id", "")}, {"_id": 0, "label_pattern": 1, "name": 1}) or {}
     wh = await db.warehouses.find_one({"id": task.get("warehouse_id")}, {"_id": 0}) or {}
@@ -181,7 +181,8 @@ async def confirm_measure(roll_id: str, payload: ConfirmMeasureIn, request: Requ
                             if flagged else "Dalam toleransi."), "confirmed_by": actor["name"],
                 "confirmed_at": now_iso()}
     from services.receiving_roll_service import conv_qty, uom_engine
-    product = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0}) or {"base_unit": base_unit}
+    from services.receiving_uom_service import barang_tugas
+    product = await barang_tugas({**task, "product_id": roll.get("product_id")}) or {"base_unit": base_unit}   # PP-11 — isi satuan menurut PO
     new_task_qty = round(act_wt if task_unit.lower() == "kg"
                          else conv_qty(product, act_len, base_unit, task_unit, await uom_engine()), 2)  # IX-13
     prev_task_qty = float(roll.get("actual_task_qty") if roll.get("actual_task_qty") is not None
@@ -316,7 +317,7 @@ async def scan_label_stats(request: Request, supplier_id: str = "") -> List[Dict
                     "flagged": {"$sum": {"$cond": [{"$eq": ["$label_variance.flagged", True]}, 1, 0]}},
                     "confirmed": {"$sum": {"$cond": [{"$eq": ["$measure_confirmed", True]}, 1, 0]}}}},
         {"$sort": {"total": -1}},
-    ]).to_list(200)
+    ]).to_list(None)
     return [{"supplier_id": r["_id"].get("supplier_id", ""), "supplier_name": r["_id"].get("supplier_name", ""),
              "total_rolls": r["total"], "manual_override": r["manual"],
              "manual_pct": round(r["manual"] / r["total"] * 100, 1) if r["total"] else 0,

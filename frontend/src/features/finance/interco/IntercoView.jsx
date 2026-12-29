@@ -30,6 +30,7 @@ import { formatCurrency } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import usePagedList from "../../../hooks/usePagedList";
 import { askConfirm } from "../../../services/confirmService";
 import { can } from "../../../config/roles";
 import useViewPreset from "../../../hooks/useViewPreset";   // PK-43 — tautan daftar periksa tutup buku membuka tab saldo
@@ -96,7 +97,6 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
     return (only && !only.includes(hint) ? only[0] : hint) || "transactions";
   });
   useViewPreset(only ? "" : "interco-transactions", (p) => { if (p.tab) setTab(p.tab); });
-  const [rows, setRows] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [settlements, setSettlements] = useState([]);
   const [returns, setReturns] = useState([]);
@@ -155,6 +155,14 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
     if (!tabs.some((t) => t.id === tab)) setTab(tabs[0]?.id || "transactions");
   }, [tabs, tab]);
 
+  // PP-05 (PG-1162) — daftar transaksi berhalaman dan dicari di server; dulu berhenti di 200 terakhir tanpa lanjutan.
+  const [cariTrx, setCariTrx] = useState("");
+  const trx = usePagedList("/interco/transactions", { enabled: !returnsMode, search: cariTrx,
+    params: { ...(entityId ? { entity_id: entityId } : {}), ...(fStatus ? { status: fStatus } : {}), ...(fRole ? { role: fRole } : {}) } });
+  const trxRef = useRef(trx.refresh);
+  trxRef.current = trx.refresh;
+  const muatTrx = useCallback(() => trxRef.current(), []);
+  const pertama = useRef(true);   // muatan pertama sudah dilakukan `usePagedList` sendiri
   const refresh = useCallback(async () => {
     setBusy(true); setErr("");
     try {
@@ -163,27 +171,25 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
         setReturns(rt.data || []);
         return;
       }
-      const params = { entity_id: entityId, status: fStatus, role: fRole };
       const money = (url, cfg) => (canMoney
         ? axios.get(url, cfg)
         : Promise.resolve({ data: null }));
-      const [s, t, a, st, rt, mg] = await Promise.all([
+      if (pertama.current) pertama.current = false; else muatTrx();
+      const [s, a, st, rt, mg] = await Promise.all([
         axios.get(`${API}/interco/summary`, { params: { entity_id: entityId } }),
-        axios.get(`${API}/interco/transactions`, { params }),
         money(`${API}/interco/accounts`),
         money(`${API}/interco/settlements`, { params: { entity_id: entityId } }),
         axios.get(`${API}/interco/returns`, { params: { entity_id: entityId } }),
         money(`${API}/interco/margin-report`, { params: { entity_id: entityId } }),
       ]);
       setSummary(s.data);
-      setRows(t.data || []);
       setAccounts(a.data || []);
       setSettlements(st.data || []);
       setReturns(rt.data || []);
       setMargin(mg.data || null);
     } catch (e) { setErr(apiErrorText(e)); }
     finally { setBusy(false); }
-  }, [entityId, fStatus, fRole, canMoney, returnsMode]);
+  }, [entityId, canMoney, returnsMode, muatTrx]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -358,9 +364,9 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
 
       {tab === "transactions" && (
         <TransactionsPanel
-          rows={rows} fStatus={fStatus} fRole={fRole}
+          daftar={trx} cari={cariTrx} setCari={setCariTrx} fStatus={fStatus} fRole={fRole}
           setFStatus={setFStatus} setFRole={setFRole}
-          loading={busy && rows.length === 0} error={err && !busy && rows.length === 0 ? "Daftar transaksi belum bisa dimuat." : ""} onRetry={refresh} onView={(r) => setDetailId(r.id)} activeKey={detailId} {...aksiTransaksi}
+          loading={trx.loading && trx.items.length === 0} error={trx.error && trx.items.length === 0 ? "Daftar transaksi belum bisa dimuat." : ""} onRetry={refresh} onView={(r) => setDetailId(r.id)} activeKey={detailId} {...aksiTransaksi}
           onCreate={canWrite ? () => setShowCreate(true) : undefined}
         />
       )}
@@ -381,7 +387,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
       {tab === "schedule" && <IntercoPaymentSchedule selectedEntity={selectedEntity} entities={entities} />}
       {tab === "returns" && (
         <IntercoReturnsPanel
-          rows={returns} canWrite={canWrite} focusId={sorot} loading={busy}
+          rows={returns} canWrite={canWrite} focusId={sorot} loading={busy} error={err} onDismissError={() => setErr("")}
           canDecideRolls={can(perms, "interco", "decide_rolls")} activeEntityId={entityId}
           canChangeRolls={can(perms, "interco", "return")} canCancelApproved={can(perms, "interco", "return") && can(perms, "interco", "approve")}
           onRollsChanged={(r, hasil) => { showMsg(`Roll retur ${r.number} diganti${hasil?.tugas_ditutup ? `. Tugas gudang ${hasil.tugas_ditutup} ditutup, buat lagi` : ""}`); refresh(); }}
@@ -458,7 +464,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
         <DetailModal onClose={() => setDetailId(null)}
           label="Rincian transaksi antar-PT" testId="interco-detail-modal">
           <IntercoDetailPanel intercoId={detailId} currentUser={currentUser} onClose={() => setDetailId(null)}
-            aksi={(doc) => <AksiTransaksi r={rows.find((x) => x.id === doc.id) || doc} {...aksiRincian} />} />
+            aksi={(doc) => <AksiTransaksi r={trx.items.find((x) => x.id === doc.id) || doc} {...aksiRincian} />} />
         </DetailModal>
       )}
       {cancelDoc && (

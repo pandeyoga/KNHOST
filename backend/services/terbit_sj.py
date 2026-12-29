@@ -320,7 +320,7 @@ async def bereskan(order_id: str, actor: Optional[Dict[str, Any]] = None) -> Lis
     for n in await db[_niat.COLL].find({"jenis": JENIS, "isi.order_id": order_id, "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0}).sort("created_at", 1).to_list(None):
         hasil = None
         if await _utuh(n["isi"]["kelompok"]):
-            await _tutup_bila_utuh(await _niat.ambil_mati(n["id"]))
+            await _tutup_bila_utuh(await _niat.ambil(n["id"], mati=True))
         else:
             try:
                 hasil = await _niat.lanjutkan(n["id"], actor, mati=True)

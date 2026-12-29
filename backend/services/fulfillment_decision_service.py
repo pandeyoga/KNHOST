@@ -22,8 +22,6 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 from db import db
 from core_utils import now_iso, safe_doc
 
-MODES = ("interco", "reorder", "wait")
-
 
 class FulfillmentError(Exception):
     """Kegagalan ber-alasan (dipetakan ke 400/409 oleh router)."""
@@ -191,6 +189,11 @@ async def _record(order: Dict[str, Any], decision: Dict[str, Any]) -> None:
              "status": "fulfillment_decision", "stage": decision["mode"],
              "timestamp": decision["at"], "user": decision["by"],
              "note": decision["summary"]}}})
+    await catat_amandemen(order, decision)
+
+
+async def catat_amandemen(order: Dict[str, Any], decision: Dict[str, Any]) -> None:
+    """Satu amandemen per keputusan: yang bertanda `rencana_id` tidak dicatat dua kali."""
     # 2026-10 — keputusan Admin Sales = SUMBER resmi pemenuhan → tercatat sebagai amandemen SO.
     from services import amendment_service as _amd
     labels = {"stock": "Stok sendiri", "interco": "Transfer PT lain", "reorder": "PO supplier",
@@ -208,51 +211,24 @@ async def _record(order: Dict[str, Any], decision: Dict[str, Any]) -> None:
          "from": "Kekurangan", "to": decision.get("summary", "")}]
     await _amd.record_event(order, "fulfillment_decision", "Keputusan pemenuhan Admin Sales", changes,
                             {"name": decision.get("by", ""), "id": decision.get("by_id", "")},
-                            note=decision.get("note") or decision.get("summary", ""))
+                            note=decision.get("note") or decision.get("summary", ""), penanda=decision.get("rencana_id") or "")
 
 
-async def decide(order_id: str, mode: str, actor: Dict[str, Any], *,
-                 source_entity_id: str = "", note: str = "",
-                 product_ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    if mode not in MODES:
-        raise FulfillmentError(f"Mode pemenuhan tidak dikenal: {mode}")
-    # Dua putusan bersamaan atas pesanan yang sama: yang kedua membaca sisa kekurangannya. Koreksi yang terhenti dituntaskan dulu.
-    from services.pesanan_tuntas import kunci_pesanan
-    async with kunci_pesanan(order_id, "memutuskan pemenuhan"):
-        return await _putuskan(order_id, mode, actor, source_entity_id, note, product_ids)
+async def permintaan_rencana(penanda: str) -> Optional[Dict[str, Any]]:
+    """Permintaan antar-PT yang lahir dari satu rencana pemenuhan (`rencana_ref`, ditulis bersama dokumennya)."""
+    return await db.internal_requests.find_one({"rencana_ref": penanda}, {"_id": 0}) if penanda else None
 
 
-async def _putuskan(order_id: str, mode: str, actor: Dict[str, Any], source_entity_id: str, note: str,
-                    product_ids: Optional[List[str]]) -> Dict[str, Any]:
-    order = await _order(order_id)
-    kurang = await shortages(order)
-    if product_ids:
-        kurang = [b for b in kurang if b["product_id"] in set(product_ids)]
-    if not kurang:
-        raise FulfillmentError(
-            "Tidak ada kekurangan yang perlu diputuskan pada pesanan ini "
-            "(tidak ada barang Pending di pesanan ini).")
+async def transaksi_rencana(penanda: str) -> Optional[Dict[str, Any]]:
+    """Transaksi antar-PT yang SUDAH lahir dari rencana itu (sisi penjualnya). Permintaannya saja belum menggerakkan apa pun."""
+    p = await permintaan_rencana(penanda)
+    return await db.interco_transactions.find_one({"source_request_id": p["id"], "role": "seller", "status": {"$ne": "cancelled"}},
+                                                  {"_id": 0, "id": 1, "number": 1, "status": 1}) if p else None
 
-    hasil: Dict[str, Any] = {}
-    if mode == "interco":
-        hasil = await _take_from_other_entity(order, kurang, actor, source_entity_id, note)
-    elif mode == "reorder":
-        hasil = await _reorder_supplier(order, kurang, actor, note)
-    else:
-        hasil = await _wait_incoming(order, kurang, actor, note)
 
-    decision = {
-        "mode": mode, "by": actor.get("name", ""), "by_id": actor.get("id", ""),
-        "by_role": actor.get("role", ""), "at": now_iso(),
-        "note": (note or "").strip()[:400],
-        "summary": hasil["summary"],
-        "ref_type": hasil.get("ref_type", ""), "ref_id": hasil.get("ref_id", ""),
-        "ref_number": hasil.get("ref_number", ""),
-        "products": [b["product_id"] for b in kurang],
-    }
-    await _record(order, decision)
-    return {"order_id": order["id"], "order_number": order.get("number"),
-            "decision": decision, "decisions": decision_history(order) + [decision], **hasil}
+async def pr_rencana(penanda: str) -> Optional[Dict[str, Any]]:
+    """PR yang lahir dari satu rencana pemenuhan."""
+    return await db.purchase_requisitions.find_one({"rencana_ref": penanda}, {"_id": 0}) if penanda else None
 
 
 async def _roll_note(roll_ids) -> str:
@@ -263,8 +239,9 @@ async def _roll_note(roll_ids) -> str:
     return f" · roll pilihan: {', '.join(nos)}"
 
 
-async def _take_from_other_entity(order, kurang, actor, source_entity_id, note):
-    """PIN → transaksi antar-PT, bertaut pesanan (E8.12: `source_order_id`)."""
+async def _take_from_other_entity(order, kurang, actor, source_entity_id, note, penanda: str = ""):
+    """PIN → transaksi antar-PT, bertaut pesanan (E8.12: `source_order_id`). `penanda` ditulis di permintaannya sejak lahir: server yang mati
+    sebelum keputusannya tercatat meneruskan permintaan dan transaksi yang sama, bukan membuat yang kedua."""
     from services import internal_request_service as irs
     if not source_entity_id:
         raise FulfillmentError(
@@ -288,15 +265,20 @@ async def _take_from_other_entity(order, kurang, actor, source_entity_id, note):
                            f"({order.get('customer_name')})")[:400],
         "notes": note or "",
         "source_order_id": order["id"],
+        **({"rencana_ref": penanda} if penanda else {}),
     }
-    req = None
+    req = await permintaan_rencana(penanda)
+    if req and req["status"] in (irs.STATUS_CANCELLED, irs.STATUS_REJECTED):
+        raise FulfillmentError(f"Permintaan antar-PT {req.get('number')} dari rencana ini sudah {'ditolak' if req['status'] == irs.STATUS_REJECTED else 'dibatalkan'}"
+                               f"{': ' + req['decision_reason'] if req.get('decision_reason') else ''}.")
     try:
         # `cross_entity=False`: Admin Sales BUKAN peran lintas-entitas — sumber tidak
         # ditulis saat membuat permintaan, melainkan saat mengesahkannya di bawah.
-        req = await irs.create(payload, actor, order.get("entity_id") or "", cross_entity=False)
-        pair = await irs.convert(req["id"], actor, source_entity_id=source_entity_id,
-                                 submit_now=True,
-                                 notes=f"Pemenuhan {order.get('number')}")
+        lama = bool(req)
+        req = req or await irs.create(payload, actor, order.get("entity_id") or "", cross_entity=False)
+        pair = await (irs.teruskan if lama else irs.convert)(req["id"], actor, source_entity_id=source_entity_id,
+                                                             submit_now=True,
+                                                             notes=f"Pemenuhan {order.get('number')}")
     except irs.InternalRequestError as exc:
         # 2026-10 — konversi gagal (mis. belum ada harga internal) → permintaan tidak boleh yatim.
         if req:
@@ -333,9 +315,12 @@ async def _take_from_other_entity(order, kurang, actor, source_entity_id, note):
     }
 
 
-async def _reorder_supplier(order, kurang, actor, note):
-    """PR dari SO — mesin `restock_service` (jejak dua arah `source_ref_id`)."""
+async def _reorder_supplier(order, kurang, actor, note, penanda: str = ""):
+    """PR dari SO — mesin `restock_service` (jejak dua arah `source_ref_id`). `penanda` = lihat `_take_from_other_entity`."""
     from services import restock_service
+    milik = await pr_rencana(penanda)   # sudah lahir sebelum server mati: jumlahnya tetap terhitung baru, ekornya dipastikan
+    if milik:
+        await restock_service.catat_di_pesanan(order, milik, actor)
     # T4 — memutuskan ulang "Reorder" saat PR-nya masih terbuka BUKAN galat: keputusan
     # ditegaskan ulang menunjuk PR yang ada (tidak lahir PR kembar). Baris yang belum
     # ber-PR tetap dibuatkan PR.
@@ -343,7 +328,7 @@ async def _reorder_supplier(order, kurang, actor, note):
                 if p.get("status") in restock_service.OPEN_PR_STATUSES]
     already: Dict[str, Dict[str, Any]] = {}
     for p in open_prs:
-        for it in p.get("items") or []:
+        for it in p.get("items") or [] if p["id"] != (milik or {}).get("id") else []:
             already.setdefault(it.get("product_id", ""), p)
     baru = [b for b in kurang if b["product_id"] not in already]
     # G3 D4-PLAN-01 — qty yang BENAR-BENAR menjadi pasokan baru per produk (reaffirm = 0) +
@@ -357,6 +342,8 @@ async def _reorder_supplier(order, kurang, actor, note):
                 "ref_number": nomor, "requisition": pr, "reaffirmed": True,
                 "added": {}, "existing_pr_qty": existing,
                 "summary": f"Reorder ditegaskan ulang — {nomor} masih terbuka"}
+    if milik:
+        return _hasil_pr(milik, baru, existing)
     items = [{"product_id": b["product_id"], "quantity": b["backorder_qty"],
               "unit": b.get("unit", ""), "note": f"kekurangan {order.get('number')}"}
              for b in baru]
@@ -364,10 +351,13 @@ async def _reorder_supplier(order, kurang, actor, note):
         res = await restock_service.request_repeat_restock(
             order["id"], items, actor,
             reason=(note or f"Reorder untuk memenuhi {order.get('number')}")[:300],
-            notes=note or "", submit_now=True, route_reason=note or "")
+            notes=note or "", submit_now=True, route_reason=note or "", penanda=penanda)
     except restock_service.RestockError as exc:
         raise FulfillmentError(str(exc)) from exc
-    pr = res.get("requisition") or res.get("pr") or res
+    return _hasil_pr(res.get("requisition") or res.get("pr") or res, baru, existing)
+
+
+def _hasil_pr(pr: Dict[str, Any], baru: List[Dict[str, Any]], existing: Dict[str, float]) -> Dict[str, Any]:
     nomor = pr.get("number") or pr.get("pr_number") or ""
     return {"ref_type": "purchase_requisition", "ref_id": pr.get("id", ""),
             "ref_number": nomor, "requisition": pr,
@@ -375,17 +365,3 @@ async def _reorder_supplier(order, kurang, actor, note):
             "summary": (f"Reorder lewat produksi makloon {nomor}"
                         if any(i.get("fulfillment_mode") == "makloon" for i in pr.get("items") or [])
                         else f"Reorder ke supplier lewat {nomor or 'permintaan pembelian'}")}
-
-
-async def _wait_incoming(order, kurang, actor, note):
-    """Tahan untuk barang masuk: tegaskan janji tanggal dari PO yang sudah di jalan."""
-    incoming = round(sum(float(b.get("incoming_total") or 0) for b in kurang), 4)
-    promise = next((b.get("promise_date") for b in kurang if b.get("promise_date")), "")
-    if incoming <= 0:
-        raise FulfillmentError(
-            "Tidak ada barang masuk terjadwal untuk baris ini — menahan berarti pesanan "
-            "menggantung. Pilih ambil dari PT lain atau reorder ke supplier.")
-    return {"ref_type": "incoming_supply", "ref_id": "", "ref_number": "",
-            "incoming_total": incoming, "promise_date": promise,
-            "summary": (f"Ditahan menunggu barang masuk {incoming:g} "
-                        + (f"· janji {str(promise)[:10]}" if promise else "")).strip()}

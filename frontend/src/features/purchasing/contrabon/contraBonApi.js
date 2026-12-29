@@ -41,11 +41,14 @@ export const CASH_TYPE_OPTIONS = [
 export const EXCEPTION_TYPE_LABEL = {
   qty_over_billed: "Ditagih lebih banyak dari yang diterima",
   price_variance: "Harga faktur berbeda dari harga PO",
+  supplier_mismatch: "Pemasoknya bukan pemasok PO-nya",
 };
 
 /** Peristiwa jejak waktu → kalimat manusia. */
 export const EVENT_LABEL = {
   dibuat: "Kontrabon dibuat",
+  perlu_setuju_lagi: "Kembali menunggu persetujuan",
+  potongan_ditarik: "Potongan ditarik",
   diajukan: "Diajukan untuk verifikasi",
   diverifikasi: "3-way match diverifikasi",
   disetujui: "Disetujui",

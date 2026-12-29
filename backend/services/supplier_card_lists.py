@@ -53,7 +53,7 @@ BELUM_DICOCOKKAN = "Barang belum dicocokkan"
 # ─── "Terbuka" ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def kueri_terbuka_tagihan() -> Dict[str, Any]:
     from services.vendor_bill_service import PAYABLE_BILL_STATUSES
-    return {"status": {"$in": list(PAYABLE_BILL_STATUSES)}, "payment_status": {"$ne": "paid"}}
+    return {"status": {"$in": list(PAYABLE_BILL_STATUSES)}, "payment_status": {"$ne": "paid"}, "grand_total": {"$ne": 0}}   # nol = barang gratis
 
 
 def terbuka_tagihan(b: Dict[str, Any]) -> bool:
@@ -193,7 +193,8 @@ async def daftar_retur(sid, scope_ids, actor, ctx, *, state, page, page_size, q)
         flt = await saring_cari("purchase_returns", flt, q, ["number", "debit_note_number", "po_number", "items.sku",
                                                              "items.product_name"])
     rows, total = await _halaman("purchase_returns", flt, page, page_size)
-    return envelope([_potong_barang(safe_doc(r)) for r in rows], total, page, page_size)
+    from services.retur_tanpa_harga import untuk_layar
+    return envelope([_potong_barang(r) for r in await untuk_layar([safe_doc(r) for r in rows])], total, page, page_size)
 
 
 async def _po_ids(sid: str, scope_ids: List[str]) -> List[str]:
@@ -239,7 +240,7 @@ async def _cari_grn(q: str, sid: str, scope_ids: List[str]) -> Dict[str, Any]:
     cari = build_search(q, _GRN_CARI)
     po_ids = [p["id"] async for p in db.purchase_orders.find(
         merge_query({"supplier_id": sid, **_ent_q(scope_ids)}, build_search(q, ["po_number"])),
-        {"_id": 0, "id": 1}).limit(200)]
+        {"_id": 0, "id": 1})]
     if po_ids:
         cari["$or"].append({"source.po_ids": {"$in": po_ids}})
     return cari

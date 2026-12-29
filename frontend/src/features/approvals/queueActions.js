@@ -34,6 +34,12 @@ export const hariSejak = (iso) => {
 };
 export const nadaTunggu = (days) => (days >= 7 ? "font-semibold text-kn-danger-text" : days >= 3 ? "text-kn-warning-text" : "text-kn-text-2");
 
+/** Kalimat sebelum memutus dari baris. PG-1109 — selisih tagihan dengan PO/penerimaan (`peringatan` dari server) selalu disebut, dari
+ *  Pusat Persetujuan, papan beranda, maupun HP. */
+export const pesanBaris = (row) => [
+  [judulBaris(row?.title), row?.amount > 0 ? formatCurrency(row.amount) : ""].filter(Boolean).join(" · "),
+  row?.peringatan ? `Ada selisih: ${row.peringatan}.` : ""].filter(Boolean).join(". ");
+
 /**
  * Jalankan keputusan yang dikirim server untuk satu baris. `null` = dibatalkan pengguna; galat server dilempar.
  * Catatan hanya ditanyakan bila dokumennya memang menyimpan catatan (`note_field`).
@@ -42,7 +48,7 @@ export async function putuskanBaris(row, testId = "antrean-putuskan") {
   const a = row?.action;
   if (!a || a.blocked_reason) return null;
   const title = `${a.label} ${row.number}?`;
-  const message = [judulBaris(row.title), row.amount > 0 ? formatCurrency(row.amount) : ""].filter(Boolean).join(" · ");
+  const message = pesanBaris(row);
   const body = { ...(a.body || {}) };
   if (a.note_field) {
     const note = await askReason({ title, message, confirmLabel: a.label, reasonLabel: "Catatan (opsional)", reasonRequired: false,

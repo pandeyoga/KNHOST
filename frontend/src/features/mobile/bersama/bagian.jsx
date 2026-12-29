@@ -6,44 +6,66 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
+import Button from "../../../components/Button";
 import EmptyState, { isForbidden } from "../../../components/EmptyState";
 import EntityBadge from "../../../components/EntityBadge";
 import { freshClass, useFreshIds, useLive, useLoadTurn } from "../../../hooks/useLiveList";
 import { formatQty } from "../../../utils/formatters";
 import { useSubpageBack } from "../../sales/mobile/subpageBack";
 
+/** Nilai yang ditunda: pencarian dikirim ke server sesudah jari berhenti mengetik. */
+export function useTunda(nilai, jeda = 300) {
+  const [v, setV] = useState(nilai);
+  useEffect(() => { const t = setTimeout(() => setV(nilai), jeda); return () => clearTimeout(t); }, [nilai, jeda]);
+  return v;
+}
+
 const barisDari = (d) => (Array.isArray(d) ? d : d?.items || d?.rolls || d?.orders || d?.tasks || []);
 
 /**
  * Muat satu daftar/rincian dari server dan ikuti perubahannya. `url` kosong = belum dimuat.
  * → `{ data, baris, galat, memuat, muat, tersimpan, segar(id) }`; `tersimpan` = data terakhir di HP (sedang tanpa sinyal).
+ *
+ * `bertahap` = daftar panjang dimuat sepotong-sepotong (PP-05): banyaknya baris sekali muat; `cara: "halaman"` untuk server yang memakai
+ * `page`/`page_size`, selain itu `limit`/`skip`. → tambahan `total` (jumlah sebenarnya menurut server), `sisa`, `lagi()`, dan `menambah`;
+ * tombolnya `<MuatLagi />`.
  */
-export function useMuat(url, { params, topik = null, saring = null } = {}) {
+export function useMuat(url, { params, topik = null, saring = null, bertahap = 0, cara = "geser" } = {}) {
   const [isi, setIsi] = useState({ data: null, galat: null, tersimpan: false });
   const giliran = useLoadTurn();
   const { freshIds, markFrom } = useFreshIds();
   const kunci = JSON.stringify(params || {});
+  const [potong, setPotong] = useState({ untuk: "", n: 1 });
+  const alamat = `${url}|${kunci}`;
+  const nPotong = bertahap && potong.untuk === alamat ? potong.n : 1;
   const lalu = useRef([]);
   const saringRef = useRef(saring); saringRef.current = saring;
   const muat = useCallback(async (opts) => {
     if (!url) return null;
     const turn = giliran(opts);
     try {
-      const r = await axios.get(`${API}${url}`, { params: JSON.parse(kunci) });
+      const bagian = bertahap ? Array.from({ length: nPotong }, (_, i) => (cara === "halaman" ? { page: i + 1, page_size: bertahap } : { skip: i * bertahap, limit: bertahap })) : [{}];
+      const semua = await Promise.all(bagian.map((b) => axios.get(`${API}${url}`, { params: { ...JSON.parse(kunci), ...b } })));
       if (!turn.current()) return null;
-      const data = saringRef.current ? saringRef.current(r.data) : r.data;
+      const r = semua[0], isian = semua.map((x) => (saringRef.current ? saringRef.current(x.data) : x.data));
+      const data = isian.length === 1 ? isian[0] : Array.isArray(isian[0]) ? isian.flatMap(barisDari) : { ...isian[0], items: isian.flatMap(barisDari) };
       const baris = barisDari(data);
       rememberDocEntities(baris.length ? baris : [data]);
       if (turn.quiet) markFrom(lalu.current, baris);
       lalu.current = baris;
-      setIsi({ data, galat: null, tersimpan: r.headers?.["x-from-cache"] === "true" });
+      setIsi({ data, galat: null, tersimpan: r.headers?.["x-from-cache"] === "true", total: Number(r.data?.total ?? r.headers?.["x-total-count"] ?? baris.length) });
       return data;
     } catch (galat) {
       if (turn.current() && !turn.quiet) setIsi((x) => ({ ...x, galat }));
       return null;
     } finally { turn.end(); }
-  }, [url, kunci]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setIsi((x) => ({ ...x, data: null, galat: null })); lalu.current = []; muat(); }, [muat]);
+  }, [url, kunci, bertahap, cara, nPotong]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const alamatLalu = useRef("");
+  const [menambah, setMenambah] = useState(false);
+  useEffect(() => {
+    if (alamatLalu.current === alamat && nPotong > 1) { setMenambah(true); muat({ quiet: true }).finally(() => setMenambah(false)); return; }   // potongan berikutnya: yang sudah tampil tetap di layar
+    alamatLalu.current = alamat; setIsi((x) => ({ ...x, data: null, galat: null })); lalu.current = []; muat();
+  }, [muat]);   // eslint-disable-line react-hooks/exhaustive-deps
   useLive(topik || [], (o) => muat(o), { anyEntity: true });
   useEffect(() => {   // yang tampil data simpanan HP: diambil lagi begitu tersambung, supaya "Belum ada sinyal" tidak tertinggal
     if (!isi.tersimpan) return undefined;
@@ -52,7 +74,20 @@ export function useMuat(url, { params, topik = null, saring = null } = {}) {
     const t = setInterval(lagi, 10000);
     return () => { window.removeEventListener("online", lagi); clearInterval(t); };
   }, [isi.tersimpan, muat]);
-  return { ...isi, baris: barisDari(isi.data), memuat: Boolean(url) && !isi.data && !isi.galat, muat, segar: (id) => freshClass(freshIds, id) };
+  const baris = barisDari(isi.data), total = isi.data ? isi.total ?? baris.length : 0;
+  return { ...isi, baris, memuat: Boolean(url) && !isi.data && !isi.galat, muat, segar: (id) => freshClass(freshIds, id),
+    total, sisa: Math.max(0, total - baris.length), menambah, lagi: () => setPotong({ untuk: alamat, n: nPotong + 1 }) };
+}
+
+/** "Menampilkan 60 dari 240 transfer" dan tombol potongan berikutnya; tidak tampil bila semuanya sudah termuat. */
+export function MuatLagi({ muat, apa, testId }) {
+  if (!muat.sisa) return null;
+  return (
+    <div className="space-y-2" data-testid={testId}>
+      <p className="text-center kn-hp-support" data-testid={`${testId}-teks`}>Menampilkan {formatQty(muat.baris.length)} dari {formatQty(muat.total)} {apa}</p>
+      <Button className="btn-touch w-full" sibuk={muat.menambah} onClick={muat.lagi} testId={`${testId}-tombol`}>Tampilkan berikutnya</Button>
+    </div>
+  );
 }
 
 /** Isi layar atau keadaannya (memuat / galat / tanpa akses / kosong). */

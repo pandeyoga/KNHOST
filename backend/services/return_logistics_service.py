@@ -98,6 +98,7 @@ def _norm(c: Dict[str, Any], ret: Dict[str, Any]) -> Dict[str, Any]:
     return {"type": t, "label": TYPES[t], "mode": mode, "mode_label": MODES[mode], "bearer": bearer,
             "bearer_label": BEARER_LABEL[(mode, bearer)], "amount": amount, "vat_amount": vat,
             "note": (c.get("note") or "").strip(), "pay_account_code": (c.get("pay_account_code") or "").strip(),
+            "pay_account_id": (c.get("pay_account_id") or "").strip() if bearer == "company" else "",   # PP-15 — rekening yang membayar
             "charged_entity_id": c.get("charged_entity_id") or ret.get("entity_id") or ""}
 
 
@@ -116,7 +117,9 @@ async def _desired_lines(ret: Dict[str, Any], r: Dict[str, Any]) -> Optional[Lis
     if r["vat_amount"] > 0:
         lines.append({"account_key": "retur.ongkir_ppn_masukan", "debit": r["vat_amount"], "credit": 0.0,
                       "description": f"PPN masukan ongkir · {desc}"})
-    pay = {"account_code": r["pay_account_code"], "fixed_account": True} if r["pay_account_code"] \
+    from services.kas_ongkir_retur import akun_jurnal
+    kode = akun_jurnal(r.get("pay_kas") or {}, r["pay_account_code"])   # PP-15 — akun kas rekening yang membayar
+    pay = {"account_code": kode, "fixed_account": True} if kode \
         else {"account_key": "retur.ongkir_pembayaran"}
     lines.append({**pay, "debit": 0.0, "credit": round(r["amount"] + r["vat_amount"], 2),
                   "description": f"Pembayaran {desc}"})
@@ -197,6 +200,14 @@ async def _simpan(ret: Dict[str, Any], costs: List[Dict[str, Any]], actor: Dict[
             if bawaan in await glm.control_accounts(r["charged_entity_id"] or None):
                 raise ValueError(await _pesan_akun_bayar(r["charged_entity_id"], bawaan)
                                  + " (akun bawaan dari Pemetaan Akun 'Lawan ongkir bawaan')")
+        if r["type"] == "replacement_shipping" and r["amount"] > 0:   # PP-15 (PG-368) — satu perjalanan satu catatan ongkir
+            from services.ongkir_service import tolak_bila_pengganti_tercatat
+            await tolak_bila_pengganti_tercatat(ret)
+        r["pay_kas"] = {}
+        if r["bearer"] == "company" and r["mode"] != "pickup" and r["amount"] > 0:   # PP-15 (PG-367)
+            from services import kas_ongkir_retur
+            r["pay_kas"] = await kas_ongkir_retur.rekening(r["charged_entity_id"], r["pay_account_code"], r["pay_account_id"],
+                                                           round(r["amount"] + r["vat_amount"], 2), actor, ret)
         rows.append(r)
     doc = {"costs": rows, "customer_total": round(sum(r["amount"] for r in rows if r["bearer"] == "customer"), 2),
            "company_total": round(sum(r["amount"] for r in rows if r["bearer"] == "company"), 2),

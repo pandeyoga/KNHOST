@@ -16,8 +16,8 @@ from pagination import is_paged, paged_with_counts
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc, resolve_scope_ids
 from schemas import InputTaxInvoiceCreate, InputTaxInvoiceCancel
 from services.input_tax_service import (
-    next_input_number, normalize_nsfp, format_nsfp_display, period_of,
-    find_active_duplicate_nsfp, snapshot_from_bill, eligible_vendor_bills, vat_summary, kunci_aktif_masukan,
+    next_input_number, format_nsfp_display, period_of,
+    potret_dari_tagihan, tagihan_dari_biaya_masuk, eligible_vendor_bills, vat_summary, kunci_aktif_masukan,
     ELIGIBLE_BILL_STATUSES, ACTIVE_INPUT_STATUSES,
 )
 
@@ -71,7 +71,7 @@ async def list_input_tax(
         return {**hal, "items": [_hydrate(d) for d in hal["items"]]}
     if status:
         query["status"] = status
-    docs = await db.tax_invoices_in.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
+    docs = await db.tax_invoices_in.find(query, {"_id": 0}).sort("created_at", -1).to_list(None)
     return [_hydrate(d) for d in docs]
 
 
@@ -93,9 +93,13 @@ async def get_input_tax(fpm_id: str, request: Request) -> Dict[str, Any]:
 async def create_input_tax(payload: InputTaxInvoiceCreate, request: Request) -> Dict[str, Any]:
     """Catat Faktur Pajak Masukan dari Vendor Bill ber-PPN. NSFP wajib + dedupe."""
     actor = await require_permission(request, "input_tax", "create")
+    koleksi = "vendor_bills"
     bill = safe_doc(await db.vendor_bills.find_one({"id": payload.vendor_bill_id}, {"_id": 0}))
-    await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")   # PK-09 E31
-    if bill.get("status") not in ELIGIBLE_BILL_STATUSES:
+    if not bill:   # PP-12 (PG-531) — biaya masuk ber-PPN
+        lc = safe_doc(await db.landed_cost_vouchers.find_one({"id": payload.vendor_bill_id}, {"_id": 0}))
+        koleksi, bill = ("landed_cost_vouchers", tagihan_dari_biaya_masuk(lc)) if lc else (koleksi, bill)
+    await guard_doc(request, koleksi, bill, not_found="Tagihan tidak ditemukan")   # PK-09 E31
+    if bill.get("status") not in (ELIGIBLE_BILL_STATUSES if koleksi == "vendor_bills" else ("applied", "paid")):
         raise HTTPException(
             status_code=400,
             detail=f"Vendor Bill harus posted/paid (status sekarang: {bill.get('status')}).")
@@ -106,18 +110,13 @@ async def create_input_tax(payload: InputTaxInvoiceCreate, request: Request) -> 
             status_code=409,
             detail=f"Bill ini sudah punya Faktur Masukan aktif ({bill.get('input_faktur_number','')}).")
 
+    from services import isi_tagihan as isi
     nsfp_raw = (payload.nsfp or "").strip()
-    nsfp_digits = normalize_nsfp(nsfp_raw)
-    if len(nsfp_digits) < 1:
-        raise HTTPException(status_code=400, detail="NSFP (Nomor Seri Faktur Pajak) supplier wajib diisi.")
-    from services.tax_invoice_service import pesan_nsfp
-    dup = await find_active_duplicate_nsfp(nsfp_digits)   # jalan cepat; penjaminnya indeks `uq_fpm_nsfp` (PK-40)
-    if dup:
-        raise HTTPException(status_code=409, detail=pesan_nsfp(nsfp_raw, dup.get("number")))
+    nsfp_digits = await isi.periksa_nsfp(nsfp_raw)   # jalan cepat; penjaminnya indeks `uq_fpm_nsfp` (PK-40)
 
-    snap = snapshot_from_bill(bill)
+    snap = await potret_dari_tagihan(bill)
     entity_id = snap.get("entity_id") or DEFAULT_ENTITY_ID
-    faktur_date = payload.faktur_date or bill.get("bill_date") or now_iso()
+    faktur_date = payload.faktur_date or isi.tanggal_di_faktur(bill) or now_iso()   # PG-512 — tanggal faktur mitra, bukan hari barang diterima
     from services.tax_center_service import assert_masa_terbuka   # PK-40 — masa terkunci → 409 sebelum tulis
     await assert_masa_terbuka(entity_id, faktur_date, aksi="pencatatan faktur masukan")
     number = await next_input_number(entity_id)   # KP-T5 — PT dokumen (N1)
@@ -133,6 +132,7 @@ async def create_input_tax(payload: InputTaxInvoiceCreate, request: Request) -> 
         "faktur_date": faktur_date,
         "period": period_of(faktur_date),
         **snap,
+        "sumber": "landed_cost" if koleksi == "landed_cost_vouchers" else "vendor_bill",
         "notes": payload.notes or "",
         "timeline": [timeline_entry(
             "recorded", "Faktur Pajak Masukan dicatat", actor_name,
@@ -146,7 +146,7 @@ async def create_input_tax(payload: InputTaxInvoiceCreate, request: Request) -> 
     # INV-ATOMIC-01 — klaim vendor_bills (belum punya faktur aktif) SESUDAH semua validasi,
     # sebelum faktur ditulis: dua pencatatan bersamaan atas bill yang sama → satu 409.
     from services import atomic_claim as _saga
-    await _saga.claim("vendor_bills", bill["id"], "input_tax_record",
+    await _saga.claim(koleksi, bill["id"], "input_tax_record",
                       precondition={"input_faktur_status": {"$nin": list(ACTIVE_INPUT_STATUSES)}},
                       actor=actor.get("name", ""), niat={"faktur": dict(doc)})
     await _simpan_faktur(bill["id"], doc)
@@ -160,11 +160,12 @@ async def _simpan_faktur(bill_id: str, doc: Dict[str, Any]) -> None:
     """Sesudah tagihannya diklaim: faktur tersimpan → tanda di tagihannya, sekaligus melepas kuncinya. Aman diulang."""
     from services import atomic_claim as _saga
     from services.tax_invoice_service import galat_kunci_kembar
+    koleksi = "landed_cost_vouchers" if doc.get("sumber") == "landed_cost" else "vendor_bills"
     try:
         if not await db.tax_invoices_in.find_one({"id": doc["id"]}, {"_id": 1}):
             await db.tax_invoices_in.insert_one(dict(doc))
     except Exception as exc:  # noqa: BLE001
-        await _saga.release("vendor_bills", bill_id)   # faktur belum lahir → aman dilepas
+        await _saga.release(koleksi, bill_id)   # faktur belum lahir → aman dilepas
         if isinstance(exc, DuplicateKeyError):   # PK-40 — NSFP sama dicatat bersamaan: yang kalah 409
             err = await galat_kunci_kembar(
                 "tax_invoices_in", exc, doc, kecuali_id=doc["id"], nsfp=doc["nsfp"],
@@ -173,7 +174,7 @@ async def _simpan_faktur(bill_id: str, doc: Dict[str, Any]) -> None:
                 raise err from exc
         raise
     # Tandai bill agar tak dobel + tampil di UI (tulisan akhir sekaligus mencabut kunci).
-    await db.vendor_bills.update_one(
+    await db[koleksi].update_one(
         {"id": bill_id},
         _saga.finish_set({"input_faktur_id": doc["id"], "input_faktur_number": doc["number"],
                           "input_faktur_status": "recorded", "input_faktur_nsfp": doc["nsfp"],
@@ -183,7 +184,8 @@ async def _simpan_faktur(bill_id: str, doc: Dict[str, Any]) -> None:
 async def lanjutkan_catat(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
     """G7-T3 — pelanjut `input_tax_record`: faktur yang isiannya tersimpan di kunci tagihannya."""
     from services import niat
-    return await niat.teruskan("vendor_bills", doc, "input_tax_record", lambda b, n: _simpan_faktur(b["id"], n["faktur"]))
+    koleksi = "landed_cost_vouchers" if doc.get("voucher_number") else "vendor_bills"
+    return await niat.teruskan(koleksi, doc, "input_tax_record", lambda b, n: _simpan_faktur(b["id"], n["faktur"]))
 
 
 # ── Cancel ────────────────────────────────────────────────────────────────────
@@ -212,7 +214,7 @@ async def _batalkan_faktur(d: Dict[str, Any], alasan: str, actor: Dict[str, Any]
     klaim = await _saga.claim("tax_invoices_in", fpm_id, "input_tax_cancel", precondition={"status": {"$ne": "cancelled"}},
                               actor=actor.get("name", ""), niat={"alasan": alasan, "pelaku": niat.pelaku(actor)})
     if d.get("vendor_bill_id"):
-        await db.vendor_bills.update_one(
+        await db["landed_cost_vouchers" if d.get("sumber") == "landed_cost" else "vendor_bills"].update_one(
             {"id": d["vendor_bill_id"], "input_faktur_id": {"$in": [fpm_id, None, ""]}},
             {"$set": {"input_faktur_status": "cancelled", "updated_at": now_iso()},
              "$unset": {"input_faktur_id": "", "input_faktur_number": "", "input_faktur_nsfp": ""}})

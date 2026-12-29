@@ -275,6 +275,51 @@ async def test_kirim_per_barang_ditutup_yang_lewat_truk_tercatat(klien, db, d):
     assert event == "sj_terbit" and (await sj(db, so["id"]))[0]["shipment_no"] in note
 
 
+@pytest.mark.parametrize("pencatat", ["ubah pesanan", "tetapkan rencana", "ubah jadwal"])
+async def test_jaring_menunggu_pencatat_tanggal_yang_lambat(klien, db, d, monkeypatch, pencatat):
+    """GALAT-JENDELA B (GitHub, `ca200190`): di mesin lambat, menghitung ulang janji barang memisahkan tanggal yang sudah tertulis dari catatannya.
+    Jaring audit yang berjalan di sela itu dulu menulis "tidak tercatat siapa" lebih dulu, lalu pencatat aslinya datang."""
+    import asyncio
+
+    from services import alokasi_pesanan as ap
+    from services import rencana_ubah, so_override_service
+    a = await barang(db, d, f"Katun {pencatat}")
+    so = await pesan(klien, db, d, [(a, 50)], delivery_date=hari(2))
+    await _tenang("sales_orders", so["id"])
+    asli = ap.bagikan_ulang
+
+    async def lambat(*x, **k):
+        await asyncio.sleep(0.25)
+        return await asli(*x, **k)
+    monkeypatch.setattr(ap, "bagikan_ulang", lambat)
+    tenggat = so_override_service.catat_tenggat
+
+    async def tenggat_lambat(*x, **k):
+        await asyncio.sleep(0.25)
+        await tenggat(*x, **k)
+    monkeypatch.setattr(so_override_service, "catat_tenggat", tenggat_lambat)
+    monkeypatch.setattr(doc_events, "MANTAP_DETIK", 0.03)
+    versi = await pk.rencana(klien, d, so["id"])
+
+    async def ubah():
+        if pencatat == "ubah pesanan":
+            return await so_override_service.apply(so["id"], {"header": {"delivery_date": hari(6)}, "note": "Toko minta mundur"}, d["log"])
+        if pencatat == "ubah jadwal":
+            kini = await _db.sales_orders.find_one({"id": so["id"]}, {"_id": 0})
+            return await rencana_ubah._simpan_jadwal(kini, [{**kini["rencana_kirim"][0], "tanggal": hari(6)}] if kini.get("rencana_kirim") else [
+                {**versi["rencana"][0], "status": "tetap", "tanggal": hari(6)}], d["log"], ["rencana_kirim", "Jadwal kirim mundur."])
+        r = versi["rencana"][0]
+        x = await klien.post(f"/api/logistics/rencana/{so['id']}/{r['id']}/tetapkan", headers=d["h_log"], json={
+            "versi": r["versi"], "tanggal": hari(6), "alasan": "Toko minta mundur"})
+        assert x.status_code == 200, x.text
+    kerja = asyncio.create_task(ubah())
+    while not kerja.done():
+        await asyncio.gather(doc_events.selaraskan("sales_orders", so["id"]), asyncio.sleep(0.01))
+    await kerja
+    kini = await _kiriman(so["id"])   # tidak ada baris "tidak tercatat siapa"
+    assert (await so_kini(db, so["id"]))["delivery_date"] == hari(6) and len(kini) == 1 and kini[0][2] == d["log"]["name"], kini
+
+
 async def test_ongkir_dicatat_ditagih_dan_dibatalkan(klien, db, d):
     from services import config_resolver
     url = "/api/logistics/ongkir"

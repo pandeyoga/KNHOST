@@ -6,6 +6,7 @@ import { FulfillmentInfo } from "../../components/FulfillmentInfo";
 import { SampleLineFields } from "./SampleLineFields";
 import { sampleLimit, canSample } from "../../utils/sampleOrder";
 import TitikWarna from "../../components/TitikWarna";
+import { TandaVersi } from "../../components/VersiWarna";   // VP-3
 import DecimalInput from "../../components/DecimalInput";
 import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
 
@@ -19,7 +20,7 @@ export function CheckoutItemCard({
   item, sp, notice, allowItemDiscount = false, selectedCustomer,
   onRemove, onUpdateQty, onUpdateDiscount, onRequestSpecial,
   allocationLine, allocationLoading = false, reqStatus, onRequestTransfer, stockEntityName = "",
-  onToggleSample, onUpdateSample, sampleBilling = "",
+  onToggleSample, onUpdateSample, sampleBilling = "", customerId = "", entityId = "",
 }) {
   const pid = item.product.id;
   const isSample = !!item.is_sample;
@@ -49,7 +50,7 @@ export function CheckoutItemCard({
         <div className="min-w-0">
           <p data-testid={`cart-item-name-${pid}`} className="break-words text-fs-13 font-semibold">{item.product.name}</p>
           <p className="flex items-center gap-1 text-fs-12 text-kn-text-2 [overflow-wrap:anywhere]">
-            {item.product.color && <><TitikWarna barang={item.product} ukuran={12} testId={`cart-item-warna-${pid}`} /> {item.product.color} · </>}{item.product.sku}
+            {item.product.color && <><TitikWarna barang={item.product} ukuran={12} testId={`cart-item-warna-${pid}`} /> {item.product.color} · </>}{item.product.sku}<TandaVersi barang={item.product} testId={`cart-item-versi-${pid}`} className="font-semibold text-kn-text" />
           </p>
           {showSource && (
             <p data-testid={`cart-item-special-${pid}`}
@@ -86,7 +87,7 @@ export function CheckoutItemCard({
           <p data-testid={`cart-item-pasokan-${pid}`} className="mt-0.5 text-fs-12 text-kn-warning-text">{kalimatPasokan(bagi, al.unit || baseUnit)}</p>
         )}
       </div>
-      {isSample && <SampleLineFields item={item} onUpdateSample={onUpdateSample} billing={sampleBilling} onToggleSample={onToggleSample} />}
+      {isSample && <SampleLineFields item={item} onUpdateSample={onUpdateSample} billing={sampleBilling} onToggleSample={onToggleSample} customerId={customerId} entityId={entityId} />}
       {/* Shortcut Harga Khusus — ajukan tanpa pindah menu. Notice tetap tampil
           walau isSpecial (approve path) agar feedback 'diterapkan/menunggu'
           tidak hilang saat badge muncul. */}

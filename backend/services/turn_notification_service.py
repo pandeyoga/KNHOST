@@ -20,7 +20,7 @@ import logging
 from typing import Any, Dict, Iterable, List, Optional
 
 from db import db
-from core_utils import now_iso, rupiah
+from core_utils import now_iso, rupiah, total_dokumen
 logger = logging.getLogger(__name__)
 
 
@@ -80,11 +80,22 @@ TURN_MAP_QC2: Dict[str, Dict[str, Dict[str, Any]]] = {
 QC2_MAP_KEY = {"sales_returns": "sales_returns_qc2"}
 
 
+#: PP-07 — retur beli yang harganya belum diketahui: statusnya menunggu persetujuan, tetapi gilirannya mengisi harga dulu.
+ISI_HARGA: Dict[str, Any] = {"roles": ("manager",), "permission": ("purchase_return", "update"), "title": "Isi harga beli retur", "link": "purchase-returns"}
+
+
+def _menunggu_harga(coll: str, doc: Dict[str, Any]) -> bool:
+    from services.retur_tanpa_harga import belum
+    return coll == "purchase_returns" and doc.get("status") == "pending_approval" and belum(doc)
+
+
 def rule_for(coll: str, doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Aturan giliran dokumen pada statusnya: retur qc2 → `TURN_MAP_QC2`; selain itu `TURN_MAP` (perilaku lama)."""
     status = str((doc or {}).get("status") or "")
     if coll in QC2_MAP_KEY and str((doc or {}).get("flow") or "") == "qc2":
         return TURN_MAP_QC2[QC2_MAP_KEY[coll]].get(status)
+    if _menunggu_harga(coll, doc or {}):
+        return ISI_HARGA
     return TURN_MAP.get(coll, {}).get(status)
 
 
@@ -184,8 +195,8 @@ async def _pesanan_berfaktur(ids: List[str], terbaca: set) -> set:
 
 
 async def _po_bertagihan(ids: List[str], _terbaca: set) -> set:
-    return set(await db.vendor_bills.distinct("po_id", {"po_id": {"$in": ids},
-                                                        "status": {"$nin": ["void", "cancelled", "rejected"]}}))
+    from services.isi_tagihan import po_yang_ditagih
+    return await po_yang_ditagih(ids, {"$nin": ["void", "cancelled", "rejected"]})
 
 
 async def _retur_beli_terkirim(ids: List[str], _terbaca: set) -> set:
@@ -273,17 +284,20 @@ async def notify_turn(coll: str, doc: Dict[str, Any], *, stale_days: int = 0) ->
         if coll in TURN_MAP and await _mark(coll, doc["id"], status):
             await resolve_action("turn", f"{coll}:{doc['id']}", outcome=f"tahap → {status}", actor="sistem")
         return 0
-    if not await _mark(coll, doc["id"], status):
+    # PP-07 — tandanya dibedakan, jadi begitu harganya terisi penyetujunya dikabari walau statusnya tetap.
+    if not await _mark(coll, doc["id"], f"{status}:isi_harga" if rule is ISI_HARGA else status):
         return 0
     ref = f"turn:{coll}:{doc['id']}:{status}"
     # Tutup pemberitahuan giliran tahap sebelumnya untuk dokumen ini — SEBELUM lompatan dokumen lama (dulu sesudahnya,
     # sehingga dokumen lama yang berpindah tahap meninggalkan giliran lama terbuka).
-    await resolve_action("turn", f"{coll}:{doc['id']}", outcome=f"tahap → {status}", actor="sistem", kecuali_ref=ref)
+    await resolve_action("turn", f"{coll}:{doc['id']}", outcome=f"tahap → {status}", actor="sistem",
+                         kecuali_ref="" if coll == "purchase_returns" else ref)   # PP-07 — kabar "isi harga" memakai ref yang sama
     if stale_days and _is_stale(doc, stale_days):
         return 0   # dokumen lama saat sapuan pertama: ditandai diam-diam, tidak membanjiri lonceng
     owner = await _owner_user_id(doc) if rule.get("owner") else ""
-    total = doc.get("grand_total") or doc.get("total_amount")
-    body = " · ".join(x for x in [_party(doc), rupiah(float(total)) if total else "", f"tahap: {stage_text(status)}"] if x)
+    total = total_dokumen(doc)
+    tahap = "harga belum diisi" if rule is ISI_HARGA else f"tahap: {stage_text(status)}"
+    body = " · ".join(x for x in [_party(doc), rupiah(float(total)) if total else "", tahap] if x)
     # G3-A — giliran yang dikerjakan di gudang dikirim ke petugas gudangnya (PT mana pun), per gudang tempat barangnya;
     # `ref` per orang mencegah kabar ganda. Nominalnya disamarkan per penerima, sama dengan layar.
     from services.lingkup_gudang import gudang_dokumen
@@ -355,6 +369,8 @@ def turn_map_public() -> List[Dict[str, Any]]:
     lama = [{"collection": c, "status": s, "roles": list(r.get("roles") or ()),
              "permission": list(r.get("permission") or ()), "owner": bool(r.get("owner")), "title": r["title"]}
             for c, m in TURN_MAP.items() for s, r in m.items()]
+    lama.append({"collection": "purchase_returns", "status": "pending_approval", "roles": list(ISI_HARGA["roles"]),
+                 "permission": list(ISI_HARGA["permission"]), "owner": False, "title": ISI_HARGA["title"]})   # PP-07
     # RQC-FIX 6b — peta giliran retur qc2 ikut tampil (koleksi asal + penanda `flow`); baris lama tidak berubah
     asal = {v: k for k, v in QC2_MAP_KEY.items()}
     qc2 = [{"collection": asal.get(c, c), "flow": "qc2", "status": s, "roles": list(r.get("roles") or ()),

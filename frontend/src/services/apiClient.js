@@ -6,6 +6,7 @@ import { kodeGalat } from "../utils/intentKeys";
 import { docEntityFor, allowedEntityIds } from "./docEntityRegistry";
 import { periksaPutarUlang } from "./putarUlang";
 import { pasangKabarUang } from "./perubahanUang";
+import { tanyaKembar } from "./tanyaKembar";
 import { LIVE_TAB_ID } from "./live/liveTab";
 
 // SEC-2 — kirim/terima HttpOnly session cookie (same-origin via ingress)
@@ -64,12 +65,14 @@ axios.interceptors.response.use(
   },
 );
 
-/* G5-D — jawaban yang belum memuat semua baris diberi tahu ke pita `PeringatanTerpotong` di kerangka layar. Permintaan
+/* G5-D, PP-05 — jawaban yang belum memuat semua baris diberi tahu ke pita `PeringatanTerpotong` di kerangka layar (kepalanya "500/1234" =
+ * 500 dari 1.234 baris, atau "1" bila jumlahnya tidak diketahui). Permintaan
  * latar milik kerangka (lonceng, data awal) tidak ikut: isinya memang ringkasan terbaru, bukan daftar layar yang dibuka. */
 const LATAR = /\/(notifications|dashboard|auth|live)(\/|\?|$)/;
 axios.interceptors.response.use((res) => {
   if (res?.headers?.["x-data-terpotong"] && (res.config?.method || "get") === "get" && !LATAR.test(res.config?.url || "")) {
-    window.dispatchEvent(new CustomEvent("kn:data-terpotong"));
+    const [tampil, semua] = String(res.headers["x-data-terpotong"]).split("/").map(Number);
+    window.dispatchEvent(new CustomEvent("kn:data-terpotong", { detail: semua ? { tampil, semua } : null }));
   }
   return res;
 });
@@ -98,6 +101,8 @@ axios.interceptors.response.use((res) => res, async (err) => {
   if (cfg.signal?.aborted) return Promise.reject(err);
   return axios({ ...cfg, knTunggu: ke + 1 });
 });
+// PP-15 — "mungkin sudah pernah dicatat": ditanyakan di satu tempat, lalu permintaan yang sama dikirim lagi bila jawabannya tetap.
+axios.interceptors.response.use((res) => res, (err) => tanyaKembar(err, axios));
 // G1-F (tinjauan P1) — jawaban lama yang diputar ulang di form yang dibuka baru: tanya dulu, jangan tulis "dicatat".
 axios.interceptors.response.use((res) => periksaPutarUlang(res, axios));
 // P1-E (K-3) — uang tersimpan → semua angka dan daftar yang tampil dimuat ulang lewat satu sinyal.

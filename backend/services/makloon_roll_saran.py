@@ -117,6 +117,8 @@ async def pilah_roll(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: 
     await hak_roll.tandai(rolls)   # G5-B — yang sudah dijanjikan ke pesanan tidak disarankan
     epc = await epc_map([r["id"] for r in rolls])
     base = str(step.get("input_unit") or "")
+    from services import pemegang_roll
+    sebab = await pemegang_roll.kalimat(rolls, milik=own_ids)   # PP-06 — dengan nomor dokumen pemegangnya
     layak: List[Dict[str, Any]] = []
     ditolak: List[Dict[str, Any]] = []
     for r in rolls:
@@ -135,7 +137,7 @@ async def pilah_roll(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: 
             bad = block_reason(r, product_id=step.get("input_product_id"), warehouse_id=warehouse_id,
                                owner_entity_id=order.get("entity_id"), own_lock_ids=own_ids)
             if bad:
-                kode, alasan, http = "TERTAHAN", bad[1], bad[0]
+                kode, alasan, http = "TERTAHAN", (sebab.get(r["id"]) if bad[0] == 409 else "") or bad[1], bad[0]
             elif kecualikan_bs and adalah_bs(r.get("grade")):   # GRG-BSK-FIX (I1)
                 kode, alasan, http = "GRADE_BS", ALASAN["GRADE_BS"], 409
         if kode:

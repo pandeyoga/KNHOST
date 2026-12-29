@@ -206,8 +206,8 @@ async def test_CRT3_U7_U9_U10_tahan_lepas(klien, db, siap):
     assert so["credit_hold"] is False and so["credit_hold_info"] is None
     assert len(so["credit_hold_history"]) == 1 and so["credit_hold_history"][0]["checkpoint"] == "pesanan_diubah"
     assert "tahan_kredit" not in so["sub_status"]
-    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=h, json={})
-    assert r.status_code == 200, r.text
+    # C5 — sudah diminta lepas oleh Admin Sales: turun ke gudang sendiri begitu tahanannya lepas (dulu tombolnya ditekan lagi)
+    assert so["status"] == "confirmed"
 
 
 async def test_CRT3_U8_kunci_bawaan_tidak_menahan(klien, db, siap):
@@ -337,16 +337,17 @@ async def test_CRT3_titik_surat_jalan_menahan(db):
         "id": oid, "number": f"SO-{oid}", "customer_id": f["cid"], "entity_id": KANDA, "status": "picked",
         "payment_status": "unpaid", "grand_total": JUTA, "total_amount": JUTA, "paid_total": 0, "payments": [],
         "payment_term_code": "NET30", "items": [], "created_at": now_iso()})
-    await lcs.dispatch_guard(oid)                                   # titik bawaan mati → lolos
-    await atur("ar.periksa_kredit_surat_jalan", True, KANDA)
+    await atur("ar.periksa_kredit_surat_jalan", False, KANDA)       # C5 — bawaannya kini menyala
     try:
+        await lcs.dispatch_guard(oid)                               # titik dimatikan → lolos
+        await cabut("ar.periksa_kredit_surat_jalan", KANDA)
         with pytest.raises(HTTPException) as e:
             await lcs.dispatch_guard(oid)
+        assert e.value.status_code == 409 and "ditahan kredit" in e.value.detail
+        await atur("ar.periksa_kredit_surat_jalan", False, KANDA)
+        await lcs.dispatch_guard(oid)                               # C5 — titik gudang dimatikan: yang ditahannya ikut lepas
     finally:
         await cabut("ar.periksa_kredit_surat_jalan", KANDA)
-    assert e.value.status_code == 409 and "ditahan kredit" in e.value.detail
-    with pytest.raises(HTTPException):                              # tahanan tetap berlaku walau titik dimatikan
-        await lcs.dispatch_guard(oid)
 
 
 # ── pembungkus request-credit-approval ───────────────────────────────────────────────────────────────────────────────

@@ -106,6 +106,9 @@ CANONICAL_COLLECTIONS = {
     "recurring_templates",   # G6-A (VB-3) — templat tagihan & jurnal berulang per PT (draf lahir lewat job `recurring_drafts`)
     # ── G5-B (E7 + VB-4) — uang muka pemasok (UMP-), pemakaiannya (potong tagihan, kembali, hangus), kunci kolam ──
     "supplier_prepayments", "uang_muka_pemakaian", "uang_muka_kunci",
+    "rekening_terakhir",   # PP-14 — rekening pemasok dan karyawan yang terakhir berlaku (id tetap `<koleksi>:<id>`)
+    "uang_keluar_hari",   # PP-14 — jumlah uang keluar per aksi, pemasok, dan hari (batas orang kedua "per pemasok per hari")
+    "nota_debit_pemakaian",   # PP-13 — nota debit retur yang memotong tagihan saat dibayar (id tetap per niat bayar)
     # ── G6-D (kartu pihak Bagian 4, E8) — cek harian buku pembantu (satu per PT per hari) + catatan skrip ID pihak jurnal
     #    lama (sumber `--batalkan`; skrip disiapkan, dijalankan hanya atas izin pemilik — H3) ──
     "subledger_checks", "journal_party_backfills",

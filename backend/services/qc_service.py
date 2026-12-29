@@ -30,7 +30,7 @@ async def get_quarantine_rolls(task_id: str) -> List[Dict[str, Any]]:
     return await db.inventory_rolls.find(
         {"qc_task_id": task_id, "status": "quarantine", "length_remaining": {"$gt": 0}},
         {"_id": 0},
-    ).to_list(1000)
+    ).to_list(None)
 
 
 async def quarantine_qty_for_task(task_id: str) -> float:
@@ -193,29 +193,32 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
     if ada:
         return safe_doc(ada)
     product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
-    price = 0.0
-    po_unit = ""
-    if po:
-        for it in po.get("items", []):
-            if it.get("product_id") == task["product_id"]:
-                price = float(it.get("price", 0) or 0)
-                po_unit = it.get("unit") or ""
-                break
-    if price <= 0:
-        price = float(product.get("price", 0) or 0)
+    product.setdefault("id", task["product_id"])
+    from services import harga_beli, retur_tanpa_harga
+    from services import nilai_retur_beli as _nilai
+    di_po = await retur_tanpa_harga.barang_di_po(po, task["product_id"])   # roll yang mutunya turun: barang di PO-nya
+    baris_po = next((it for it in (po or {}).get("items") or [] if di_po and it.get("product_id") == di_po), {})
     base_unit = product.get("base_unit", "meter")
-    unit = po_unit or task.get("unit") or base_unit
+    unit = baris_po.get("unit") or task.get("unit") or base_unit
+    # PP-07 — PO-nya tidak berharga = biaya beli rollnya atau harga beli terakhir, bukan harga jual; tidak ada juga = kosong dan menunggu diisi.
+    asal = await _nilai.sumber_harga(product, po=po, supplier_id=(po or {}).get("supplier_id") or "", entity_id=(po or {}).get("entity_id") or DEFAULT_ENTITY_ID, rolls=qrolls)
+    try:
+        price = await harga_beli.ke_satuan(product, asal.get("price") or 0.0, base_unit, unit)
+    except ValueError:   # aturan satuannya belum ada
+        price = 0.0
     qty_base = round(qty, 2)
     qty_purchase = await _purchase_qty_of_pieces(product, list(qrolls or []), qty_base, unit) if qrolls else qty_base
-    subtotal = round(price * qty_purchase, 2)
-    # P19 QC-04 — PPN ikut dibalik seperti retur manual (KN-B21); dulu retur QC penuh menyisakan hutang PPN
-    from services.purchase_return_service import po_ppn_rate
-    ppn_rate = po_ppn_rate(po)
-    ppn_amount = round(subtotal * ppn_rate / 100.0, 2)
+    ret_id = f"pret_{op}" if op else new_id("pret")
+    # P19 QC-04 — PPN ikut dibalik seperti retur manual (KN-B21). PP-12 — nilainya dari hitungan yang sama dengan retur manual.
+    nilai = await _nilai.hargai([{
+        "product_id": task["product_id"], "sku": product.get("sku", ""), "product_name": product.get("name", task.get("product_name", "")),
+        "quantity": qty_purchase, "unit": unit, "qty_base": qty_base, "unit_base": base_unit,
+        "price": price, "price_source": asal.get("source") or "", "price_ref": asal.get("ref") or "",
+        "reason": reason or "QC reject", "condition": "rejected_qc"}], po, kecuali=ret_id)
     number = await _next_return_number((po or {}).get("entity_id", DEFAULT_ENTITY_ID))   # KP-T5 — PT dokumen (N1)
     now = now_iso()
     doc = {
-        "id": f"pret_{op}" if op else new_id("pret"), "number": number,
+        "id": ret_id, "number": number,
         "supplier_id": (po or {}).get("supplier_id", ""),
         "supplier_name": (po or {}).get("supplier_name", ""),
         "po_id": (po or {}).get("id", task.get("po_id")),
@@ -223,16 +226,7 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
         "warehouse_id": task["warehouse_id"],
         "warehouse_name": task.get("warehouse_name", ""),
         "entity_id": (po or {}).get("entity_id", DEFAULT_ENTITY_ID),
-        "items": [{
-            "product_id": task["product_id"], "sku": product.get("sku", ""),
-            "product_name": product.get("name", task.get("product_name", "")),
-            "quantity": qty_purchase, "unit": unit,
-            "qty_base": qty_base, "unit_base": base_unit,
-            "price": price, "subtotal": subtotal,
-            "reason": reason or "QC reject", "condition": "rejected_qc",
-        }],
-        "total_amount": subtotal,
-        "ppn_rate": ppn_rate, "ppn_amount": ppn_amount, "grand_total": round(subtotal + ppn_amount, 2),
+        **nilai,
         "reason": reason or "Ditolak saat inspeksi QC penerimaan",
         "notes": f"Auto dari QC penerimaan task {task['id']}",
         "source": "qc_reject",
@@ -392,6 +386,8 @@ async def process_qc_decision(
     if reject_qty > 0.01 and reject_disposition == "return" and task.get("source_type") == "makloon_order":
         raise ValueError("Hasil makloon yang ditolak dicatat sebagai barang rusak — tuntutan ke mitra lewat Klaim "
                          "Selisih di Order Makloon. Retur ke supplier (Nota Debit) hanya untuk barang PO.")
+    if reject_qty > 0.01 and reject_disposition == "return" and task.get("source_type") == "work_order":   # PP-06
+        raise ValueError("Hasil produksi sendiri tidak punya pemasok untuk diretur. Catat yang ditolak sebagai barang rusak.")
     remedy = None
     if reject_qty > 0.01 and reject_disposition == "return":
         from services import purchase_return_remedy as _prr

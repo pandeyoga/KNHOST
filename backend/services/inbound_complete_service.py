@@ -128,6 +128,11 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                 "(Pengaturan › Gudang, Pembelian & Produksi › Aturan Gudang & Mutu › Nomor SJ supplier)."))
         if _sj_mode == "warn":
             _sj_missing_warning = "Nomor SJ supplier belum diisi — lot baru tidak membawa SJ asal."
+    if _sj_in and not _lanjut and not via_grn and task.get("po_id"):   # PP-15 (PG-299) — sebelum stoknya masuk
+        from services import mungkin_kembar
+        _po = await db.purchase_orders.find_one({"id": task["po_id"]}, {"_id": 0, "supplier_id": 1, "supplier_name": 1}) or {}
+        await mungkin_kembar.tanya_surat_jalan(task.get("entity_id") or "", _po.get("supplier_id") or "", _sj_in, nama=_po.get("supplier_name") or "", kecuali=[task_id],
+                                               product_id=task.get("product_id") or "")
 
     # Check if qty is finalized
     final_qty = task.get("quantity", 0.0)
@@ -170,7 +175,8 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         default_grade = (payload.grade if payload else "") or _grade_or_400(task.get("grade"), "A")
 
         # Fase 8 (Catch-weight) — roll length dlm BASE unit (meter) + weight_kg AKTUAL.
-        product_doc = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
+        from services.receiving_uom_service import barang_tugas
+        product_doc = await barang_tugas(task)   # PP-11 — isi satuannya menurut PO-nya, bukan isi hari ini
         gr_base_unit = product_doc.get("base_unit", "meter")
         gr_task_unit = task.get("unit", "meter")
         from services.uom_service import load_fixed_factors, resolve_roll_measures
@@ -340,6 +346,9 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         # (Fase 5.4) menambah di atas base ini. Fallback: harga_pokok produk.
         _po_doc = None
         if task.get("po_id"):
+            # PP-07 — harga dan dasar PPN-nya dibaca SESUDAH PO ditandai berubah: revisi yang dibuka sebelum ini kalah (CAS `updated_at`), dan
+            # revisi yang dibuka sesudahnya melihat penerimaan ini sedang berjalan (`po_amendment_service._terapkan`).
+            await db.purchase_orders.update_one({"id": task["po_id"]}, {"$set": {"updated_at": now_iso()}})
             _po_doc = safe_doc(await db.purchase_orders.find_one({"id": task["po_id"]}, {"_id": 0}))
         _po_unit_price = 0.0
         if _po_doc:

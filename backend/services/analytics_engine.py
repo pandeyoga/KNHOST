@@ -316,27 +316,25 @@ async def _src_ar(metrics, dims, grain, p, filters, sc: Scope, w, _s):
 
 
 async def _src_ap(metrics, dims, grain, p: Period, filters, sc, w, _s):
-    fq = _match_filters("ap", filters, w)
-    # G3 D4-AI-01 — sama dengan vendor_bill_service.bill_financials: grand_total 0 → total_amount
-    gross = {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]}, "$grand_total", {"$ifNull": ["$total_amount", 0]}]}
-    remaining = {"$subtract": [gross, {"$ifNull": ["$amount_paid", 0]}]}
-    due_field = {"$ifNull": ["$due_date", "$bill_date"]}
+    """PP-22 (PG-537) — hutang dari satu daftar dengan layar Hutang (`vendor_bill_service.open_payables`): yang belum disetujui, yang menunggu
+    faktur, dan sisa yang sudah ditutup bukan hutang; biaya masuk ikut; jatuh temponya yang tertulis, jadwal kontrabon, atau termin."""
     from services import vendor_kind as vk   # G4-C R1 (I8-2) — Hutang Usaha / Hutang Biaya per izin lihat jenisnya
-    # G4-C R2 — saringan jenis DITAMBAHKAN ke `$and` saringan dimensi (`fq`), bukan `{**fq, **jenis_q}` (keduanya
-    # berkunci `$and`: yang kedua menimpa saringan pemasok/PT bagi pemegang satu izin jenis).
-    dasar = vk.saring_tagihan({"entity_id": {"$in": sc.entity_ids},
-                               "status": {"$nin": ["draft", "cancelled", "void", "paid", "rejected"]}, **fq},
-                              await vk.jenis_terlihat(sc.user))
-    pre = [{"$match": dasar},
-           {"$addFields": {"_rem": remaining, "_due": due_field}}, {"$match": {"_rem": {"$gt": 0.005}}}]
+    from services.vendor_bill_service import open_payables
+    fq = _match_filters("ap", filters, w)
+    lingkup = vk.saring_tagihan({"entity_id": {"$in": sc.entity_ids}, **fq}, await vk.jenis_terlihat(sc.user))
     if grain:
         w.append("Hutang adalah posisi saat ini; tidak dipecah per waktu.")
     if p.date_to < now_wib().date():   # KN-E36 — hutang tidak punya snapshot historis
         w.append("Hutang selalu POSISI HARI INI; periode masa lalu tidak diterapkan.")
-    res = await _group("vendor_bills", pre, dims, "ap", "" if grain else None, {
-        "outstanding": {"$sum": "$_rem"},
-        "due": {"$sum": {"$cond": [{"$lt": ["$_due", p.end_utc]}, "$_rem", 0]}}})
-    return {k: {m: r[cat.METRICS[m]["agg"]] for m in metrics} for k, r in res.items()}
+    fmap, sampai = cat.SOURCE_DIMS["ap"], p.date_to.isoformat()
+    out: Dict[Key, Dict[str, float]] = {}
+    for x in await open_payables(lingkup):
+        k = tuple(x["bill"].get(fmap[d]) or "" for d in dims) + (("",) if grain else ())
+        nilai = {"outstanding": x["fin"]["outstanding"], "due": x["fin"]["outstanding"] if x["due"] and x["due"] <= sampai else 0.0}
+        row = out.setdefault(k, {m: 0.0 for m in metrics})
+        for m in metrics:
+            row[m] = round(row[m] + nilai[cat.METRICS[m]["agg"]], 2)
+    return out
 
 
 async def _src_purchases(metrics, dims, grain, p, filters, sc, w, _s):

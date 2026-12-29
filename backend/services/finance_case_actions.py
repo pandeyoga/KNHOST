@@ -1481,4 +1481,7 @@ async def execute(action: str, case: Dict[str, Any], payload: Dict[str, Any],
     finally:
         for var, tok in reversed(tokens):
             var.reset(tok)
+    # PP-28 (PG-026) — uang yang dipindah lewat kasus melepas pesanan yang ditahan bayar, sama dengan kwitansi (tidak pernah menggagalkan)
+    from services import ar_receipt_service as _ars
+    await _ars.buka_tahan_bayar([e.split(":", 1)[1] for e in efek if e.startswith("bayar:")], actor, f"kasus {case.get('number') or case['id']}")
     return {**res, "gl": gl_hasil, "efek": efek}

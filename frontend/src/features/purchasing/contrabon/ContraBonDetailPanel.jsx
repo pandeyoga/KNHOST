@@ -24,7 +24,7 @@ import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import DocRefsPanel from "../../documents/trace/DocRefsPanel";
 import {
-  BillsSection, DecisionsSection, DeductionsSection, DisputeBanner, PaymentsSection,
+  BillsSection, DecisionsSection, DeductionsSection, DisputeBanner, NaikBanner, PaymentsSection,
   ReceiptSection, TimelineSection, TotalsGrid,
 } from "./ContraBonParts";
 import DeductionModal from "./DeductionModal";
@@ -50,6 +50,15 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
   const [err, setErr] = useState("");
   const [modal, setModal] = useState("");            // deduction|pay|schedule|dispute|cancel
   const [decideOn, setDecideOn] = useState(null);
+  // PP-13 — akibat menarik tiap potongan (perlu disetujui lagi, oleh siapa), dinilai server untuk pembacanya; dimuat ulang tiap kontrabonnya berubah.
+  const [akibatTarik, setAkibatTarik] = useState({});
+  const adaDiterapkan = (cb.deductions || []).some((d) => d.applied_at);
+  useEffect(() => {
+    if (!adaDiterapkan) { setAkibatTarik({}); return undefined; }
+    let hidup = true;
+    axios.get(`${API}/contra-bons/${cb.id}`).then((r) => { if (hidup) setAkibatTarik(r?.data?.akibat_tarik || {}); }).catch(() => {});
+    return () => { hidup = false; };
+  }, [cb.id, cb.version, adaDiterapkan]);
   const [receipt, setReceipt] = useState(null);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
   // PK-12 — aksi alur (ajukan/verifikasi/setujui) & hapus potongan: satu niat per aksi = satu Idempotency-Key.
@@ -104,6 +113,30 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         (k) => moneyDelete(`${API}/contra-bons/${cb.id}/deductions/${dedId}`, k));
       onChanged(r.data);
       onNotify?.("Potongan dihapus — nilai bersih kontrabon dihitung ulang.");
+    } catch (e) {
+      setErr(apiErrorText(e));
+      onError?.(e);
+    } finally { setBusy(""); }
+  }
+
+  /** PP-13 (PG-521) — tarik satu potongan yang sudah diterapkan; pembayaran kasnya tetap berlaku. */
+  async function tarikPotongan(d) {
+    const reason = await askReason({
+      title: `Tarik potongan ${formatCurrency(d.amount)}?`,
+      message: `${d.label} ${d.ref_number || ""} tersedia lagi untuk dokumen lain, dan hutang tagihannya terbuka lagi sebesar potongan ini`
+        + `${d.posts_gl ? "; jurnalnya dibalik" : ""}. Pembayaran yang sudah keluar tetap berlaku.`
+        + (akibatTarik[d.id] ? ` ${akibatTarik[d.id]}` : ""),
+      reasonLabel: "Alasan menarik (min. 5 karakter)", reasonRequired: true, reasonMinLength: 5,
+      confirmLabel: "Tarik potongan", danger: true, testId: "cb-tarik-confirm",
+    });
+    if (!reason) return;
+    setBusy(`tarik-${d.id}`); setErr("");
+    try {
+      const body = { note: reason };
+      const r = await dedDelIntent.send({ id: cb.id, potongan: d.id, aksi: "tarik", ...body },
+        (k) => moneyPost(`${API}/contra-bons/${cb.id}/deductions/${d.id}/tarik`, body, k));
+      onChanged(r.data);
+      onNotify?.(`Potongan ${formatCurrency(d.amount)} ditarik. Sisa kontrabon ${cb.number} sekarang ${formatCurrency((r.data.totals || {}).outstanding)}.`);
     } catch (e) {
       setErr(apiErrorText(e));
       onError?.(e);
@@ -179,6 +212,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         )}
 
         <DisputeBanner cb={cb} />
+        <NaikBanner cb={cb} />
 
         <TotalsGrid totals={cb.totals} />
 
@@ -210,7 +244,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
               <AlertTriangle size={14} /> Sengketakan
             </button>
           )}
-          {canWrite && ["draft", "submitted", "verified", "disputed"].includes(cb.status) && (
+          {canWrite && ["draft", "submitted", "verified", "disputed"].includes(cb.status) && Number((cb.totals || {}).paid_total || 0) === 0 && (
             <button className="secondary-button" data-testid="cb-action-cancel"
               style={{ color: "var(--kn-danger-text)" }} onClick={() => setModal("cancel")}>
               <Ban size={14} /> Batalkan
@@ -252,7 +286,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         <BillsSection cb={cb} canDecide={canEdit} onDecide={(e) => setDecideOn(e)} perms={currentUser?.permissions} />
 
         <DeductionsSection cb={cb} canEdit={canEdit} busy={busy}
-          onAdd={() => setModal("deduction")} onRemove={removeDeduction} />
+          onAdd={() => setModal("deduction")} onRemove={removeDeduction} canTarik={canVoidPay} onTarik={tarikPotongan} akibatTarik={akibatTarik} />
 
         <DecisionsSection cb={cb} />
 

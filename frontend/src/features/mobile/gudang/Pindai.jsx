@@ -18,7 +18,7 @@ import MobileRegistration from "../MobileRegistration";
 import KartuRoll, { useKartuRoll } from "../pindai/KartuRoll";
 import KotakPindai from "../pindai/KotakPindai";
 import useTindakanRoll from "../pindai/useTindakanRoll";
-import { Keadaan, cocokCari, useGudang, useMuat } from "./bagian";
+import { Keadaan, MuatLagi, useGudang, useMuat, useTunda } from "./bagian";
 
 const HALAMAN = 30;
 
@@ -43,18 +43,18 @@ function BagianPindai({ buka, muatan, selesaiMuatan }) {
 }
 
 function BelumTag() {
-  const daftar = useMuat("/rfid/untagged-rolls", { topik: LIVE_TOPICS_UNTAGGED });
-  const { nama } = useGudang();
   const [q, setQ] = useState("");
-  const [tampil, setTampil] = useState(HALAMAN);
-  const baris = daftar.baris.filter((r) => cocokCari(q, r.roll_no, r.product_name, r.sku, r.lot, nama(r.warehouse_id)));
+  const cari = useTunda(q.trim());
+  const daftar = useMuat("/rfid/untagged-rolls", { params: cari ? { q: cari } : {}, bertahap: HALAMAN, topik: LIVE_TOPICS_UNTAGGED });
+  const { nama } = useGudang();
+  const baris = daftar.baris;
   return (
     <div className="space-y-3" data-testid="mw-untagged-list">
-      <SearchInput value={q} onChange={(v) => { setQ(v); setTampil(HALAMAN); }} placeholder="Cari nomor roll atau barang" ariaLabel="Cari roll belum bertag" testId="mw-untagged-search" className="kn-search-touch" />
+      <SearchInput value={q} onChange={setQ} placeholder="Cari nomor roll atau barang" ariaLabel="Cari roll belum bertag" testId="mw-untagged-search" className="kn-search-touch" />
       <Keadaan muat={daftar} apa="roll belum bertag" jumlah={baris.length} saring={Boolean(q.trim())} onReset={() => setQ("")} kosong="Semua roll sudah bertag." testId="mw-untagged">
-        <p className="kn-hp-support" data-testid="mw-untagged-count">{daftar.baris.length >= 500 ? "Lebih dari 500 roll" : `${daftar.baris.length} roll`} belum bertag</p>
+        <p className="kn-hp-support" data-testid="mw-untagged-count">{formatQty(daftar.total)} roll belum bertag</p>
         <div className="space-y-2">
-          {baris.slice(0, tampil).map((r) => (
+          {baris.map((r) => (
             <div key={r.id} className={`m-card space-y-2 p-3 ${daftar.segar(r.id)}`} data-testid={`mw-untagged-${r.id}`}>
               <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="kn-hp-title">{r.roll_no}</p><p className="kn-hp-support">{r.product_name || r.sku || "Barang tanpa nama"}</p>
                 <p className="kn-hp-support">{nama(r.warehouse_id, r.warehouse_name)}{r.length_remaining != null ? ` · ${formatQty(r.length_remaining)} ${r.unit || ""}` : ""}</p></div>
@@ -62,7 +62,7 @@ function BelumTag() {
               <PrintRfidButton rollIds={[r.id]} testId={`mw-untagged-print-${r.id}`} label="Cetak label" className="secondary-button btn-touch w-full" title={`Cetak label ${r.roll_no}`} onCreated={() => daftar.muat({ quiet: true })} />
             </div>))}
         </div>
-        {baris.length > tampil && <Button className="btn-touch w-full" onClick={() => setTampil((n) => n + HALAMAN)} testId="mw-untagged-more">Tampilkan {Math.min(HALAMAN, baris.length - tampil)} lagi</Button>}
+        <MuatLagi muat={daftar} apa="roll" testId="mw-untagged-more" />
       </Keadaan>
     </div>
   );

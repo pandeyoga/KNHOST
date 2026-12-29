@@ -17,8 +17,10 @@ import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import { JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, perluAlasanAturan, setujuiTransfer, tolakTransfer } from "../../wms/transfer/transferDecision";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
+import useIntentKey from "../../../hooks/useIntentKey";
+import { moneyPost } from "../../../utils/moneyRequest";
 import PilihGudang, { useGudangKerja } from "./PilihGudang";
-import { ChipSaring, KartuKerja, Keadaan, Kemajuan, Rinci, Subhalaman, TombolBawah, useMuat } from "./bagian";
+import { ChipSaring, KartuKerja, Keadaan, Kemajuan, MuatLagi, Rinci, Subhalaman, TombolBawah, useMuat } from "./bagian";
 
 const JALAN = ["dispatched", "partially_received"];
 const SIAP = ["approved", "picking", "staging"];
@@ -63,11 +65,13 @@ function Ajukan({ awal, onTutup, onJadi }) {
       setAsal(r.warehouse_id); setRolls((x) => [r, ...x]); setHasil({ jenis: "cocok", teks: `${r.roll_no} ditambahkan`, rinci: `${rolls.length + 1} roll` });
     } catch (e) { setHasil({ jenis: "gagal", teks: e.response?.status === 404 ? `${kode} tidak dikenal` : apiErrorText(e, "Belum terbaca.") }); } finally { setSibuk(""); }
   };
+  const niat = useIntentKey("trf");
   const simpan = async () => {
     setSibuk("simpan"); setGalat("");
     const per = {}; rolls.forEach((r) => { (per[r.product_id] = per[r.product_id] || []).push(r.id); });
     try {
-      const { data } = await axios.post(`${API}/transfers`, { source_warehouse_id: dari, dest_warehouse_id: tujuan, notes: catatan, items: Object.entries(per).map(([product_id, roll_ids]) => ({ product_id, roll_ids, qty: 0 })) });
+      const isi = { source_warehouse_id: dari, dest_warehouse_id: tujuan, notes: catatan, items: Object.entries(per).map(([product_id, roll_ids]) => ({ product_id, roll_ids, qty: 0 })) };
+      const { data } = await niat.send(isi, (k) => moneyPost(`${API}/transfers`, isi, k));   // satu tekanan = satu transfer
       const pecah = data.pecahan?.length > 1 ? data.pecahan.map((x) => x.code).join(", ") : data.code;
       notifySuccess("Transfer diajukan", `${pecah}. Menunggu disetujui.`); onJadi();
     } catch (e) { setGalat(apiErrorText(e, "Transfer belum bisa diajukan.")); } finally { setSibuk(""); }
@@ -187,7 +191,9 @@ function Rincian({ awal, user, onTutup }) {
 }
 
 export default function Transfer({ user, muatan, selesaiMuatan }) {
-  const daftar = useMuat("/transfers", { topik: LIVE_TOPICS_WMS.transfers });
+  // PP-05 (PG-354) — yang belum tuntas dimuat terpisah dari yang selesai, jadi transfer lama yang masih berjalan tidak tersembunyi.
+  const daftar = useMuat("/transfers", { params: { kelompok: "aktif" }, bertahap: 500, topik: LIVE_TOPICS_WMS.transfers });
+  const tuntas = useMuat("/transfers", { params: { kelompok: "selesai" }, bertahap: 60, topik: LIVE_TOPICS_WMS.transfers });
   const { boleh } = useGudangKerja();
   const [bagian, setBagian] = useState("");
   const [pilih, setPilih] = useState(null);
@@ -199,23 +205,25 @@ export default function Transfer({ user, muatan, selesaiMuatan }) {
     else if (muatan.roll) setBaru({ roll: muatan.roll });
     selesaiMuatan?.();
   }, [muatan]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const n = useMemo(() => { const x = { setuju: 0, kirim: 0, terima: 0, lain: 0, selesai: 0 }; daftar.baris.forEach((t) => { x[kelompok(t, boleh)] += 1; }); return x; }, [daftar.baris, boleh]);
-  const segarkan = () => daftar.muat({ quiet: true });
+  const n = useMemo(() => { const x = { setuju: 0, kirim: 0, terima: 0, lain: 0 }; daftar.baris.forEach((t) => { x[kelompok(t, boleh)] += 1; }); return x; }, [daftar.baris, boleh]);
+  const segarkan = () => { daftar.muat({ quiet: true }); tuntas.muat({ quiet: true }); };
   if (pilih) return <Rincian awal={pilih} user={user} onTutup={() => { setPilih(null); segarkan(); }} />;
   if (baru) return <Ajukan awal={baru.roll} onTutup={() => setBaru(null)} onJadi={() => { setBaru(null); setBagian("setuju"); segarkan(); }} />;
   const aktif = bagian || (n.terima ? "terima" : n.kirim ? "kirim" : n.setuju ? "setuju" : "terima");
-  const tampil = daftar.baris.filter((t) => kelompok(t, boleh) === aktif).slice(0, 60);
+  const sumber = aktif === "selesai" ? tuntas : daftar;
+  const tampil = aktif === "selesai" ? tuntas.baris : daftar.baris.filter((t) => kelompok(t, boleh) === aktif);
   return (
     <div className="space-y-3" data-testid="hp-transfer">
       <ChipSaring testId="hp-transfer-bagian" nilai={aktif} onPilih={setBagian} pilihan={[{ key: "terima", label: "Harus diterima", n: n.terima }, { key: "kirim", label: "Harus dikirim", n: n.kirim },
         { key: "setuju", label: "Menunggu disetujui", n: n.setuju },
-        n.lain > 0 && { key: "lain", label: "Dikerjakan gudang lain", n: n.lain }, { key: "selesai", label: "Selesai", n: n.selesai }]} />
-      <Keadaan muat={daftar} apa="transfer" jumlah={tampil.length} kosong="Tidak ada transfer di sini." testId="hp-transfer-list">
+        n.lain > 0 && { key: "lain", label: "Dikerjakan gudang lain", n: n.lain }, { key: "selesai", label: "Selesai", n: tuntas.total }]} />
+      <Keadaan muat={sumber} apa="transfer" jumlah={tampil.length} kosong="Tidak ada transfer di sini." testId="hp-transfer-list">
         <div className="space-y-2">{tampil.map((t) => (
-          <KartuKerja key={t.id} testId={`hp-transfer-${t.id}`} className={daftar.segar(t.id)} onBuka={() => setPilih(t)} judul={t.code} lencana={<StatusBadge status={t.status} domain="transfer" />} pt={t.entity_id}
+          <KartuKerja key={t.id} testId={`hp-transfer-${t.id}`} className={sumber.segar(t.id)} onBuka={() => setPilih(t)} judul={t.code} lencana={<StatusBadge status={t.status} domain="transfer" />} pt={t.entity_id}
             keterangan={[<span key="a" className="flex flex-wrap items-center gap-1">{t.source_warehouse_name}<ArrowRight size={14} aria-label="ke" />{t.dest_warehouse_name}</span>,
               (t.items || []).map((i) => i.product_name).filter(Boolean).slice(0, 2).join(", "),
               `${nRoll(t) ? `${nRoll(t)} roll, ` : ""}${(t.items || []).map((i) => `${formatQty(i.qty)} ${i.unit || ""}`.trim()).slice(0, 2).join(" + ")}`]} />))}</div>
+        <MuatLagi muat={sumber} apa="transfer" testId="hp-transfer-lagi" />
       </Keadaan>
       {can(user?.permissions, "transfer", "create") && <TombolBawah testId="hp-transfer-baru-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" icon={Plus} onClick={() => setBaru({})} testId="hp-transfer-ajukan">Ajukan transfer</Button></TombolBawah>}
     </div>

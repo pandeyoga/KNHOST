@@ -21,8 +21,11 @@ def fid(ret_id: str, roll_id: str) -> str:
 
 
 async def terapkan(klien, h, ret_id: str, roll_id: str, override: Optional[Dict[str, Any]] = None):
+    """PP-06 — alasannya selalu dikirim dan baris SPK-nya diberi foto: keduanya wajib bila nasibnya dibuang."""
+    await _db.inspections.update_one({"kind": "return_customer", "lines": {"$elemMatch": {"roll_id": roll_id, "qc_photos": {"$exists": False}}}},
+                                     {"$set": {"lines.$.qc_photos": [{"id": "foto_uji", "content_type": "image/png"}]}})
     return await klien.post(f"/api/sales-returns/{ret_id}/qc2/rolls/{roll_id}/fate", headers=h,
-                            json={"override": override} if override else {})
+                            json={"alasan": "Kainnya lapuk", **({"override": override} if override else {})})
 
 
 async def nasib(ret_id: str, roll_id: str) -> Optional[Dict[str, Any]]:

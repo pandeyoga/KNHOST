@@ -6,9 +6,9 @@ pembayarannya dibatalkan, uang itu tidak pernah keluar, jadi uang mukanya tidak 
   * uang muka belum dipakai → ikut ditarik, UTUH per kasus (kelebihan tagihan lain dalam kasus yang sama kembali "belum dicatat");
   * sudah dipakai di dokumen lain, walau sebagian → pembatalan ditolak 409 dengan nama dokumen pemakainya.
 
-Tiga pintu yang menurunkan `vendor_bills.amount_paid` memakainya dengan urutan yang sama: batal bayar tagihan
-(`bill_payment_void_service`), batal potongan uang muka (`uang_muka_pemakaian_service.batalkan_potongan`), dan batal bayar kontrabon
-(`contra_bon_service.void_payment`); dijaga `verify_uang_mundur`:
+Pintu yang menurunkan `vendor_bills.amount_paid` memakainya dengan urutan yang sama: batal bayar tagihan dan tarik potongan nota debit
+(`bill_payment_void_service`), tarik potongan uang muka (`uang_muka_pemakaian_service.batalkan_potongan`), batal bayar kontrabon
+(`contra_bon_service.void_payment`), dan tarik potongan kontrabon (`contra_bon_service.tarik_potongan`); dijaga `verify_uang_mundur`:
 
   `periksa` (tanpa tulisan) → kunci dokumen → `tahan` → kas atau potongannya dibalik (gagal → `lepas`) → `tuntaskan`
   → `amount_paid` turun bersama `LEPAS_TAGIHAN`.
@@ -24,7 +24,7 @@ from typing import Any, Dict, List
 
 from fastapi import HTTPException
 
-from core_utils import from_cents, now_iso, rupiah, timeline_entry, to_cents
+from core_utils import from_cents, now_iso, rupiah, timeline_entry, to_cents, total_dokumen
 from db import db
 from services import kas_void_klaim as kvk
 from services import supplier_advance_service as sas
@@ -40,7 +40,7 @@ def _tolak(kalimat: str) -> HTTPException:
 
 def _lebih(bill: Dict[str, Any], turun: float = 0.0) -> int:
     """Pelunasan di atas nilai tagihan (sen), sesudah pelunasan sebesar `turun` dibatalkan."""
-    nilai = to_cents(bill.get("grand_total")) or to_cents(bill.get("total_amount"))
+    nilai = to_cents(total_dokumen(bill))
     return max(0, to_cents(bill.get("amount_paid")) - to_cents(turun) + to_cents(bill.get("ap_variance_closed")) - nilai)
 
 

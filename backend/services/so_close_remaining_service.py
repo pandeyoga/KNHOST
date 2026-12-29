@@ -441,7 +441,10 @@ async def _tutup_tugas(plan: Dict[str, Any], tokens: Dict[str, str], actor_name:
 
 
 def _alokasi(order: Dict[str, Any], tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Alokasi bertugas → qty = terkirim tugasnya (0 → keluar); alokasi tanpa tugas tertaut dibiarkan (data lama)."""
+    """Alokasi bertugas → qty = terkirim tugasnya (0 → keluar). Yang tugasnya tidak pernah lahir (C5: menunggu syarat bayar) keluar juga,
+    rollnya sudah dilepas; yang ditutup tugas lama tanpa tautan dibiarkan (data lama)."""
+    from services.fulfillment_status import belum_bertugas
+    belum = {a.get("id") for a in belum_bertugas({**order, "closed_short": None}, tasks)[0]}
     tertaut = {t.get("allocation_id") for t in tasks if t.get("allocation_id")}
     kirim: Dict[str, float] = {}
     for t in tasks:
@@ -450,6 +453,8 @@ def _alokasi(order: Dict[str, Any], tasks: List[Dict[str, Any]]) -> List[Dict[st
     out = []
     for a in order.get("allocations") or []:
         aid = a.get("id")
+        if aid and aid in belum:
+            continue
         if not aid or aid not in tertaut:
             out.append(a)
         elif kirim.get(aid, 0.0) > EPS:
@@ -492,7 +497,7 @@ def _patch(order: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], r
             # yang dibaca `commission_rules.hitung_baris` (jumlah dasar tanpa pembulatan, jumlah jual, harga, diskon, nilai
             # baris) ikut disimpan supaya bulan yang sudah berakrual dihitung ulang PERSIS sama (batas margin & pita harga
             # membaca nilai baris).
-            "commission_basis": {"grand_total": plan["billed"],   # nilai tagihan, seperti komisi pesanan yang tidak ditutup
+            "commission_basis": (order.get("closed_short") or {}).get("commission_basis") or {"grand_total": plan["billed"],   # nilai tagihan, seperti komisi pesanan yang tidak ditutup
                                  "items": [{"product_id": it.get("product_id"),
                                             "base_quantity": float(it.get("base_quantity", it.get("quantity", 0)) or 0),
                                             "quantity": it.get("quantity"), "price": it.get("price"),

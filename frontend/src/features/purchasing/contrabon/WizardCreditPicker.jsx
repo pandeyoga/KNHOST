@@ -26,7 +26,7 @@ export default function WizardCreditPicker({ credits, picked, amounts, onToggleP
           Potongan tersedia untuk supplier ini ({credits.length})
         </p>
         <span className="text-fs-12 text-kn-text">
-          Centang untuk langsung dipotong di kontrabon ini
+          Yang dicentang langsung dipotong di kontrabon ini
         </span>
       </div>
       {credits.map((c) => (
@@ -53,9 +53,8 @@ export default function WizardCreditPicker({ credits, picked, amounts, onToggleP
         </div>
       ))}
       <p className="border-t border-kn-divider bg-kn-neutral-soft px-3 py-1.5 text-fs-12 text-kn-text-2">
-        Satu nota debit / uang muka hanya boleh dipotong SEKALI — yang sudah
-        terpakai di kontrabon lain tidak muncul di sini. Denda supplier & selisih 3-way
-        ditambahkan dari panel detail setelah kontrabon terbit.
+        Yang sudah dipakai di kontrabon atau pembayaran lain tidak muncul di sini. Denda supplier dan selisih 3-way ditambahkan
+        dari panel detail setelah kontrabon terbit.
       </p>
     </div>
   );

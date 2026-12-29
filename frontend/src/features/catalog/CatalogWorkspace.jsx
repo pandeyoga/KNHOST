@@ -111,7 +111,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
     {jenis === "tambah" && family && <GenerateVariants template={family} bolehWarna={!!caps.update} onClose={() => setModal(null)}
       onDone={r => selesai(`${r.created} varian dibuat${r.skipped ? `, ${r.skipped} kombinasi sudah ada` : ""}.`, r.variants?.[0]?.id)} />}
     {jenis === "tautkan" && family && <LinkExistingVariant template={family} onClose={() => setModal(null)} onSaved={pid => selesai("SKU tertaut. Kode dan dokumennya tetap.", pid)} />}
-    {["varian", "satu"].includes(jenis) && family && <VariantEditor bolehSorot={can(currentUser?.permissions, "etalase", "update")} template={family} product={jenis === "varian" ? selected : null} bagian={modal.bagian} onClose={() => setModal(null)}
+    {["varian", "satu"].includes(jenis) && family && <VariantEditor permissions={currentUser?.permissions} bolehSorot={can(currentUser?.permissions, "etalase", "update")} template={family} product={jenis === "varian" ? selected : null} bagian={modal.bagian} onClose={() => setModal(null)}
       onSaved={pid => selesai("Varian tersimpan.", pid || selectedId)} />}
   </div>;
 }

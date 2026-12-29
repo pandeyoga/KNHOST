@@ -24,17 +24,17 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 sys.path.insert(0, os.path.dirname(__file__))
 from _common import BACKEND, Guard, G, R, X  # noqa: E402
 
-LEPAS = {("services/so_lifecycle_service.py", "lepas_ke_gudang"),
-         ("services/special_order_phase2.py", "on_goods_received")}     # barang pesanan khusus tiba; tugasnya dibuat lebih dulu
+LEPAS = {("services/so_lifecycle_service.py", "lepas_ke_gudang")}
 PEMBUAT_TUGAS = {"services/so_lifecycle_service.py", "services/fulfillment_status.py", "services/backorder_service.py",
-                 "services/so_override_service.py", "services/special_order_phase2.py"}
+                 "services/so_override_service.py"}
 WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/so_lifecycle_service.py", "lepas_ke_gudang"): {"kunci_baru", "kunci_pesanan", "akibat"},
     ("services/so_lifecycle_service.py", "_akibat_lepas"): {"create_outbound_tasks_for_order", "recompute_so_status"},
     ("services/fulfillment_status.py", "lahirkan_tugas"): {"kunci_pesanan"},
     ("services/fulfillment_status.py", "create_outbound_tasks_for_order"): {"belum_bertugas"},
     ("services/fulfillment_status.py", "_recompute_so_status"): {"belum_bertugas"},
-    ("services/transfer_receipt_service.py", "_jalankan_terima"): {"kunci_pesanan", "mulai", "gagal", "tutup"},
+    ("services/transfer_receipt_service.py", "_jalankan_terima"): {"kunci_pesanan", "mulai", "belum_jadi", "tutup"},
+    ("services/niat.py", "belum_jadi"): {"gagal"},
     ("services/transfer_receipt_service.py", "_kerjakan_terima"): {"_receive_lines", "flush", "_rehome_allocation"},
     ("services/transfer_receipt_service.py", "_receive_lines"): {"_lengkapi", "_land"},
     ("services/transfer_receipt_service.py", "_lengkapi"): {"_mutasi", "touched"},
@@ -49,7 +49,6 @@ PENULIS_SALDO = {"services/baris_saldo.py", "services/roll_service.py"}
 MUTASI = {"release_reservation", "transfer_in", "transfer_cancelled"}
 #: (berkas, fungsi) → kenapa masih ber-id acak. Hanya boleh berkurang.
 ID_ACAK = {
-    ("routers/sales_orders_extra.py", "reallocate_line_rolls"): "Ganti Roll: aksi berkunci tanpa pelanjut, di luar P2-B",
     ("services/roll_service.py", "receive_wh_transfer_rolls"): "tidak dipanggil siapa pun; penerimaan lewat transfer_receipt_service",
 }
 BUKAN_PESANAN = {"services/makloon_perkiraan_service.py", "services/production_service.py", "services/stock_figures.py"}

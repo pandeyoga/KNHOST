@@ -33,6 +33,10 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "PUT /api/supplier-contracts/policy", "PUT /api/hr/settings", "PUT /api/hr/payroll/settings",),
     "Siapa menyetujui apa sekarang diatur di layar Aturan Persetujuan.": (
         "POST /api/approval-rules", "PATCH /api/approval-rules/{rule_id}", "DELETE /api/approval-rules/{rule_id}",),
+    "Harga jual sekarang diganti di Harga per PT, untuk satu PT atau semua PT. Harga di pesanan yang sudah ada diubah lewat Ubah pesanan.": (
+        "POST /api/config/impact-preview", "POST /api/config/impact-apply",),
+    "Sekarang lewat Lepas semua roll, dengan alasan; pesanannya tetap ada sebagai Pending. Kalau memang tidak jadi, tekan Batal.": (
+        "POST /api/sales-orders/{order_id}/release-reservation",),
     "Hak akses peran sekarang diubah di layar Peran & Hak Akses.": (
         "PUT /api/permissions",),
     "Harga pokok roll sekarang diisi Keuangan di Buku Besar, tab Harga Pokok Stok.": (
@@ -67,12 +71,20 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/outbound/tasks/{task_id}/dispatch", "POST /api/logistics/surat-jalan/{order_id}/rancang",),
     "Barang sekarang dipindahkan lewat Pindah Gudang.": (
         "POST /api/sales-returns/{return_id}/relocate",),
+    "Barang sekarang ditahan dan dilepas per roll, dari kartu rollnya atau SPK Inspeksi.": (   # PP-06, A04
+        "POST /api/stock/hold", "POST /api/stock/hold/{hold_id}/release",),
+    "Kain yang dikerjakan sekarang lewat dokumen Perbaikan atau perintah kerja produksi.": (
+        "POST /api/stock/wip/start", "POST /api/stock/wip/{wip_id}/complete",),
+    "Celup ulang sekarang lewat dokumen Perbaikan. Bila hasilnya menjadi barang lain, lewat order makloon.": (   # PP-06, A24
+        "POST /api/lots/{lot_id}/rework",),
     "Barang antar-PT dijual lewat transaksi di menu Antar-PT, atau diminta sales lewat Permintaan Internal.": (
         "POST /api/transfers/inter-company",),
     "Status kirim dan terima antar-PT mengikuti gudang: tekan Buat tugas gudang, lalu gudang menyetujuinya.": (
         "POST /api/interco/transactions/{interco_id}/ship", "POST /api/interco/transactions/{interco_id}/receive",),
     "Pesanan sekarang dilepas lewat tombol Periksa & lepas ke gudang di Meja Admin Sales.": (
         "POST /api/sales-orders/{order_id}/verify", "POST /api/sales-orders/{order_id}/confirm",),
+    "Barang yang kurang sekarang diputuskan lewat tombol Atur pemenuhan di Meja Admin Sales.": (
+        "POST /api/sales-admin/orders/{order_id}/fulfillment-decision",),
     "Perubahan pesanan sekarang diajukan lewat tombol Ubah pesanan di rincian pesanannya.": (
         "PATCH /api/sales-orders/{order_id}", "GET /api/sales-orders/{order_id}/override-context", "POST /api/sales-orders/{order_id}/override",
         "POST /api/sales-orders/{order_id}/override-preview", "POST /api/amendments", "POST /api/amendments/preview",),
@@ -97,6 +109,8 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "PUT /api/suppliers/{supplier_id}/label-pattern",),
     "Tagihan biaya sekarang diajukan, ditolak, dan dibatalkan dari rinciannya di Hutang, bagian Tagihan.": (
         "POST /api/expense-bills/{bill_id}/submit", "POST /api/expense-bills/{bill_id}/reject", "POST /api/expense-bills/{bill_id}/cancel",),
+    "Bukti tagihan biaya sekarang diunggah dan dihapus dari rincian tagihannya di Hutang, bagian Tagihan.": (   # PP-12
+        "POST /api/expense-bills/{bill_id}/attachments", "DELETE /api/expense-bills/{bill_id}/attachments/{att_id}",),
     "Pembayaran ke pemasok sekarang dicatat dari tagihannya di menu Hutang.": (
         "POST /api/purchase-orders/{po_id}/pay",),
     "Umur hutang dilihat di menu Hutang.": (

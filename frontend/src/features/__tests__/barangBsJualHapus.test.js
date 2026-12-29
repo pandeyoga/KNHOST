@@ -165,6 +165,9 @@ describe("BSK-T11 — Jual BS (Pesanan BS)", () => {
     expect(utuh.roll_lines).toEqual([{ roll_id: "r2", take_qty: 0 }]);
     mockPost.mockClear();
     await ketik(q("bs-jual-yard-r2"), "40");
+    expect(teks(q("bs-jual-total"))).toContain("dihitung");   // harga dihitung lagi untuk jumlah barunya (syarat minimum harga khusus)
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+    expect(mockGet.mock.calls.filter((c) => c[0] === "/api/bs/harga").pop()[1].params).toMatchObject({ product_ids: "p_katun", jumlah: "40", satuan: "yard" });
     expect(teks(q("bs-jual-total"))).toContain("480.000");
     await klik(q("bs-jual-simpan"));
     const body = mockPost.mock.calls.find((c) => c[0] === "/api/sales-orders")[1];
@@ -320,6 +323,12 @@ describe("BSK-T11 — layar Penghapusan", () => {
     const [url, body] = mockPost.mock.calls[0];
     expect(url).toBe("/api/bs/penghapusan/h1/putuskan");
     expect(body).toEqual({ setuju: true, alasan: "" });
+    // PP-06 — barang yang disisihkan disebut dulu untuk siapa, lalu dikirim sebagai sudah dilihat
+    mockGet.mockImplementationOnce(() => Promise.resolve({ data: { ...HAPUS_RINCI, items: HAPUS_RINCI.items.map((it, i) => ({ ...it, disisihkan_untuk: i ? "" : "Toko Sinar" })) } }));
+    await klik(q("bs-hapus-buka-h1"));
+    await klik(q("bs-hapus-setujui"));
+    expect(mockAskConfirm.mock.calls[1][0].message).toContain("disisihkan untuk Toko Sinar");
+    expect(mockPost.mock.calls[1][1]).toEqual({ setuju: true, alasan: "", sisihan_dilihat: [HAPUS_RINCI.items[0].roll_id] });
     // Tolak: alasan diminta dulu; dibatalkan = tidak ada kiriman
     mockPost.mockClear();
     mockAskReason.mockResolvedValueOnce(null);

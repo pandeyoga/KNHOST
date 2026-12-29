@@ -745,7 +745,7 @@ def _norm_lines(raw_lines: List[Dict[str, Any]], names: Dict[str, str]) -> List[
             "description": str(ln.get("description", "") or "").strip(),
         }
         # Digitalisasi Sukacita — bawa metadata voucher opsional bila ada. G6-D — bidang pihak baris (pemanggil / cap).
-        for extra in ("job", "memo", "tax_code", "mapping_key", *PIHAK_FIELDS):
+        for extra in ("job", "memo", "tax_code", "mapping_key", "po_id", *PIHAK_FIELDS):
             if ln.get(extra) not in (None, ""):
                 norm[extra] = ln.get(extra)
         out.append(norm)
@@ -1353,6 +1353,7 @@ async def create_manual_entry(payload, actor: Dict[str, Any],
     total_credit = round(sum(l["credit"] for l in lines), 2)
     # PK-10 (GL-07) — seimbang lewat VALIDATOR PUSAT (sen bulat), sebelum nomor jurnal diambil.
     await _validate_entry_lines(lines, eid)
+    await _periksa_isi_akun_sementara(eid, lines, payload.date or "")
     if hanya_periksa:   # KF-T6 — usulan: periode diperiksa dengan aturan yang sama, tidak ada yang ditulis
         await enforce_closed_period_guard(eid, payload.date or now_iso(), source_type="manual",
                                           can_backdate=can_backdate)
@@ -1449,7 +1450,7 @@ async def list_entries_paged(source: Optional[str] = None, account_code: Optiona
                 "source_label"]))   # Latihan Keuangan 17 Nov — nomor dokumen sumber (KSC/CASH-…, AR-…) bisa dicari
     total = await db.journal_entries.count_documents(query)
     rows = await (db.journal_entries.find(query, {"_id": 0})
-                  .sort("number", -1)
+                  .sort([("number", -1), ("id", -1)])
                   .skip((page - 1) * page_size)
                   .limit(page_size)
                   .to_list(page_size))
@@ -1690,7 +1691,8 @@ async def _reverse_once_ex(je: Dict[str, Any], *, source_type: str, source_id: s
                     # G6-D T3 (P7) — pembalik menyalin pihak baris asal (juga bila akunnya dialihkan ke akun baru).
                     # Putaran 1 (tinjauan T3 I1) — juga asal & status (`belum`/`campuran`/`tak_terdaftar`): diwarisi
                     # `_cap_pihak` (pembalik tidak ditolak `gl.pihak_wajib_akun_kontrol` = tolak).
-                    **{k: ln[k] for k in PIHAK_FIELDS if ln.get(k)}}
+                    # PP-12 — juga PO barisnya: faktur untuk beberapa PO dibatalkan → sisa Barang Belum Ditagih kembali ke PO masing-masing.
+                    **{k: ln[k] for k in ("po_id", *PIHAK_FIELDS) if ln.get(k)}}
                    for i, ln in enumerate(je.get("lines", []))],
             description=description, date=date or now_iso(), source_type=source_type, source_id=source_id,
             entity_id=je.get("entity_id", ""), created_by=created_by, source_label=source_label, ref=ref)
@@ -1969,7 +1971,7 @@ def _revenue_eligible(order: Dict[str, Any]) -> bool:
 async def _order_shipments(order_id: str) -> List[Dict[str, Any]]:
     return await db.shipments.find(
         {"order_id": order_id, "status": {"$nin": list(SHIPMENT_DEAD)}}, {"_id": 0}
-    ).sort("created_at", 1).to_list(500)
+    ).sort("created_at", 1).to_list(None)
 
 
 async def kode_akun_rekening(entity_id: str) -> set:
@@ -2729,6 +2731,19 @@ async def reclass_suspense(*, amount: float, side: str, target_account: str, not
                              "sisanya.") from exc
 
 
+async def _periksa_isi_akun_sementara(entity_id: str, lines: List[Dict[str, Any]], date: str) -> None:
+    """PP-14 (PG-585) — jurnal manual yang memindahkan isi akun sementara dibatasi isinya, sama dengan Reklas."""
+    from services.book_date import tanggal_buku
+    sus = await _known("lain.suspense")
+    gerak = to_cents(sum(float(b["debit"]) - float(b["credit"]) for b in lines if b["account_code"] in sus))
+    if not gerak:
+        return
+    side, tgl = "credit" if gerak > 0 else "debit", tanggal_buku(date or None)
+    sisa = await sisa_suspense(entity_id, side, tgl)
+    if 0 < to_cents(sisa) < abs(gerak):   # kosong atau di sisi yang sama = menambah isinya, boleh
+        raise ValueError(await _pesan_sisa_suspense(entity_id, side, tgl, sisa))
+
+
 async def _pesan_sisa_suspense(entity_id: str, side: str, tgl: str, sisa: float) -> str:
     from services.book_date import tanggal_panjang
     from services.cash_ledger import _nama_pt
@@ -2932,12 +2947,14 @@ async def post_subcon_service(*, bill_id: str, mko_id: str, step_seq: int, entit
 
 async def post_subcon_service_invoice(*, bill_id: str, entity_id: str, net_amount: float, ppn: float = 0.0,
                                       makloon_name: str = "", label: str = "", invoice_no: str = "",
-                                      date: str = "", mko_id: str = "") -> Optional[Dict[str, Any]]:
+                                      date: str = "", mko_id: str = "", pembulatan: float = 0.0) -> Optional[Dict[str, Any]]:
     """MP-T4b (K-63, K-78) — faktur mitra makloon dicocokkan: Dr GR/IR 2-1150 (nilai jasa) + Dr PPN Masukan 1-1500 /
-    Cr Hutang Usaha 2-1100 (total faktur). Idempoten per tagihan. `ref.grir_mko_id` = SPK (GR/IR per SPK)."""
+    Cr Hutang Usaha 2-1100 (total faktur). Idempoten per tagihan. `ref.grir_mko_id` = SPK (GR/IR per SPK).
+    PP-12 — `pembulatan` (paling banyak Rp 1) = beda faktur dengan nilai jasa: hutangnya tetap sebesar fakturnya."""
     net_amount = round(float(net_amount or 0), 2)
     ppn = round(float(ppn or 0), 2)
-    grand = round(net_amount + ppn, 2)
+    pembulatan = round(float(pembulatan or 0), 2)
+    grand = round(net_amount + ppn + pembulatan, 2)
     if grand <= EPS or not bill_id or await _already_posted("subcon_service_invoice", bill_id):
         return None
     await seed_default_coa()
@@ -2947,6 +2964,10 @@ async def post_subcon_service_invoice(*, bill_id: str, entity_id: str, net_amoun
     if ppn > EPS:
         lines.append({"account_code": ACC_PPN_IN, "debit": ppn, "credit": 0.0,
                       "description": f"PPN Masukan jasa makloon {invoice_no}".strip()})
+    if abs(pembulatan) > EPS:
+        # Akun yang sama dengan pembulatan lain di pembukuan; akun penampung (1-9999) menahan tutup buku.
+        lines.append({"account_code": ACC_PENDAPATAN_LAIN, "debit": max(pembulatan, 0.0), "credit": max(-pembulatan, 0.0),
+                      "description": "Pembulatan"})
     lines.append({"account_code": ACC_HUTANG, "debit": 0.0, "credit": grand,
                   "description": f"Hutang jasa makloon — {makloon_name} {invoice_no}".strip()})
     return await _insert_entry(
@@ -3366,23 +3387,34 @@ async def post_vendor_bill(bill: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     # G4-C (VB-2) — tagihan biaya tanpa PO: Dr beban TIAP akun baris (dijumlah per akun), tanggal = tanggal tagihan.
     is_expense = bill.get("bill_type") == "expense"
     debit_acc = (bill.get("expense_account_code") or ACC_BEBAN_PEMASARAN) if is_campaign else ACC_GRIR
-    variance = round(float(bill.get("price_variance_amount") or 0), 2)
-    split = (not is_campaign and not is_expense and bill.get("grir_amount") is not None and abs(variance) > 0.005
-             and bool(await account_for("pembelian.selisih_harga", bill.get("entity_id") or None)))
+    # PP-12 (PG-1117) — faktur untuk beberapa PO: satu baris Barang Belum Ditagih dan satu baris selisih harga per PO, supaya sisa tiap PO
+    # tetap terbaca dan selisih yang berlawanan tidak saling menutup.
+    per_po = bill.get("grir_per_po") or []
+    selisih_po = [(x.get("po_id") or "", round(float(x.get("price_variance_amount") or 0), 2)) for x in per_po or [bill]]
+    berpo = not is_campaign and not is_expense and bill.get("grir_amount") is not None
+    terpetakan = berpo and bool(await account_for("pembelian.selisih_harga", bill.get("entity_id") or None))
+    split = terpetakan and any(abs(v) > 0.005 for _, v in selisih_po)
     selisih_desc = f"Selisih harga terhadap PO {bill.get('po_number') or ''} — {num}".replace("  ", " ")
+    baris_selisih = [{"account_key": "pembelian.selisih_harga", "debit": max(v, 0.0), "credit": max(-v, 0.0), "description": selisih_desc,
+                      **({"po_id": pid} if per_po else {})} for pid, v in selisih_po if split and abs(v) > 0.005]
+    # PP-12 — PO lama termasuk PPN: PPN yang dulu ikut nilai barangnya keluar dari Barang Belum Ditagih. Nilai rollnya tidak diubah, jadi lawannya
+    # mengurangi harga pokok (atau akun selisih harga bila sudah dipetakan), bukan menunggu pemetaan.
+    ppn_barang = [(x.get("po_id") or "", round(float(x.get("ppn_di_barang") or 0), 2)) for x in per_po or [bill]] if berpo else []
+    ppn_po = dict(ppn_barang)
+    baris_selisih += [{"account_key": "pembelian.selisih_harga" if terpetakan else "persediaan.hpp", "debit": 0.0, "credit": v,
+                       "description": f"PPN yang dulu ikut nilai barang PO {bill.get('po_number') or ''} — {num}".replace("  ", " "),
+                       **({"po_id": pid} if per_po else {})} for pid, v in ppn_barang if v > 0.005]
     lines: List[Dict[str, Any]] = _baris_beban_tagihan(bill, num) if is_expense else [
-        {"account_code": debit_acc, "debit": round(float(bill["grir_amount"]), 2) if split else net, "credit": 0.0,
+        {"account_code": debit_acc, "debit": round(float(x["grir_amount"] if split else x["net_amount"] + ppn_po.get(x["po_id"], 0.0)), 2), "credit": 0.0,
+         "description": f"Tagihan supplier {num}", "po_id": x["po_id"]} for x in per_po] if per_po else [
+        {"account_code": debit_acc, "debit": round(float(bill["grir_amount"]), 2) if split else round(net + sum(ppn_po.values()), 2), "credit": 0.0,
          "description": (f"Biaya kampanye {bill.get('campaign_name', '')} {num}" if is_campaign
                          else f"Tagihan supplier {num}")}]
-    if split and variance > 0:
-        lines.append({"account_key": "pembelian.selisih_harga", "debit": variance, "credit": 0.0,
-                      "description": selisih_desc})
+    lines += [x for x in baris_selisih if x["debit"]]
     if ppn > EPS:
         lines.append({"account_code": ACC_PPN_IN, "debit": ppn, "credit": 0.0,
                       "description": f"PPN Masukan {num}"})
-    if split and variance < 0:
-        lines.append({"account_key": "pembelian.selisih_harga", "debit": 0.0, "credit": -variance,
-                      "description": selisih_desc})
+    lines += [x for x in baris_selisih if x["credit"]]
     diff = round(grand - sum(float(ln["debit"]) for ln in lines) + sum(float(ln["credit"]) for ln in lines), 2)
     if abs(diff) > EPS:
         if diff > 0:
@@ -3398,7 +3430,7 @@ async def post_vendor_bill(bill: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     je = await _insert_entry(
         lines=lines, description=f"{'Tagihan biaya' if is_expense else 'Tagihan pemasok'} {num}",
         date=(bill.get("bill_date") or bill.get("posted_at") or now_iso()) if is_expense
-        else (bill.get("posted_at") or bill.get("bill_date") or now_iso()),
+        else (bill.get("tanggal_buku") or bill.get("posted_at") or bill.get("bill_date") or now_iso()),   # PP-12 — kampanye: bulan tagihannya
         source_type="vendor_bill", source_id=bid, entity_id=bill.get("entity_id", ""),
         created_by="system", source_label=num, ref={"po_id": bill["po_id"]} if bill.get("po_id") else None)
     if split:   # PK-28 — selisih sudah pindah dari GR/IR ke akun selisih harga
@@ -4243,9 +4275,11 @@ async def purchase_return_basis(ret: Dict[str, Any], outcome: str = "ap_credit")
     lewat kontrabon. Dulu `gr_ir`, sehingga hutang dan akun barang belum ditagih sama-sama tersisa sebesar nota debitnya."""
     if (outcome or "").lower() == "refund":
         return "kas"
+    if ret.get("belum_ditagih"):   # PP-12 — PO-nya sudah punya faktur, tetapi bukan untuk barang yang diretur ini
+        return "gr_ir"
+    from services.isi_tagihan import tagihan_dibukukan
     po_id = ret.get("po_id")
-    if not po_id or await db.vendor_bills.find_one(
-            {"po_id": po_id, "status": {"$in": ["posted", "paid"]}}, {"_id": 0, "id": 1}):
+    if not po_id or await db.vendor_bills.find_one(tagihan_dibukukan([po_id]), {"_id": 0, "id": 1}):
         return "hutang"
     return "gr_ir"
 
@@ -4263,6 +4297,14 @@ def purchase_return_book_diff(*, amount: float, ppn: float = 0.0,
     return from_cents(to_cents(book_value) - (to_cents(amount) - to_cents(ppn)))
 
 
+def nilai_barang_retur(ret: Dict[str, Any], amount: float, ppn: float, basis: str = "") -> float:
+    """Nilai barang di jurnal retur beli: nota tanpa PPN. PP-07 — PO lama yang harganya sudah termasuk PPN dan belum ditagih: barangnya masuk ke
+    GR/IR beserta PPN-nya (`barang_termasuk_ppn`), jadi dibalik beserta PPN-nya juga."""
+    if ret.get("barang_termasuk_ppn") and (basis or ret.get("ap_basis")) == "gr_ir":
+        return from_cents(to_cents(amount))
+    return from_cents(to_cents(amount) - to_cents(ppn))
+
+
 async def purchase_return_book_lines(ret: Dict[str, Any], lines: List[Dict[str, Any]], *, net: float,
                                      book_value: Optional[float] = None, label: str = "") -> List[Dict[str, Any]]:
     """PK-27 (IV-06) — baris persediaan jurnal retur beli dinilai pada NILAI BUKU roll yang keluar.
@@ -4277,7 +4319,7 @@ async def purchase_return_book_lines(ret: Dict[str, Any], lines: List[Dict[str, 
     eid = ret.get("entity_id") or DEFAULT_ENTITY_ID
     if not await account_for(PURCHASE_RETURN_VARIANCE_KEY, eid):
         return lines
-    stok = [ln for ln in lines if ln.get("account_code") == ACC_PERSEDIAAN and float(ln.get("credit") or 0) > 0]
+    stok = [ln for ln in lines if ln.get("account_code") == ACC_PERSEDIAAN and not float(ln.get("debit") or 0)]
     if len(stok) != 1:
         return lines
     out = [ln for ln in lines if ln is not stok[0]]
@@ -4289,6 +4331,12 @@ async def purchase_return_book_lines(ret: Dict[str, Any], lines: List[Dict[str, 
     out.append({"account_key": PURCHASE_RETURN_VARIANCE_KEY, "debit": diff if diff > 0 else 0.0,
                 "credit": -diff if diff < 0 else 0.0, "description": desc})
     return out
+
+
+def retur_belum_ditagih(ret: Dict[str, Any]) -> float:
+    """PP-12 — bagian retur yang barangnya belum ditagih, di retur yang sebagian barangnya sudah: tidak ikut nota debit, menghapus Barang
+    Belum Ditagih. Retur yang seluruhnya belum ditagih berdasar `gr_ir` dan tidak memakai ini."""
+    return round(float(ret.get("nilai_belum_ditagih") or 0), 2)
 
 
 async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float = 0.0,
@@ -4304,13 +4352,17 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
     PK-27 (IV-06) — `book_value` (nilai buku roll yang diretur): baris persediaan = nilai buku + baris selisih
     (`purchase_return_book_lines`); tanpa `book_value` = Cr persediaan nilai nota tanpa PPN (perilaku lama)."""
     rid = ret.get("id")
+    if not rid or await _already_posted("purchase_return", rid):
+        return None
+    from services.retur_tanpa_harga import wajib_berharga
+    wajib_berharga(ret)   # PP-07 — harga yang belum diisi bukan retur senilai nol yang jurnalnya dilewati diam-diam
     amount = round(float(amount or 0), 2)
-    if not rid or amount <= EPS or await _already_posted("purchase_return", rid):
+    if amount < 0 or (amount <= EPS and not float(book_value or 0) and retur_belum_ditagih(ret) <= EPS):
         return None
     await seed_default_coa()
     ppn = round(float(ppn or 0), 2)
-    net = round(amount - ppn, 2)
     basis = ap_basis if ap_basis in PURCHASE_RETURN_BASES else await purchase_return_basis(ret, outcome)
+    net = nilai_barang_retur(ret, amount, ppn, basis)
     if basis == "kas":   # Kas & Bank 1 — akun kas refund dari pemanggil (`cash_ledger.akun_refund`)
         debit_acc = cash_account_code or await akun_kas(ret.get("entity_id", ""), "", "kas_besar")
         debit_amt = amount
@@ -4321,8 +4373,11 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
     else:
         debit_acc, debit_amt = ACC_GRIR, net
         debit_desc = f"Retur beli {label} (Nota Debit) — barang belum ditagih"
+    belum = retur_belum_ditagih(ret) if basis != "gr_ir" else 0.0
+    net = round(net + belum, 2)
     lines = [{"account_code": debit_acc, "debit": debit_amt, "credit": 0.0,
               "description": debit_desc},
+             *([{"account_code": ACC_GRIR, "debit": belum, "credit": 0.0, "description": f"Retur beli {label}: bagian yang belum ditagih"}] if belum > EPS else []),
              {"account_code": ACC_PERSEDIAAN, "debit": 0.0, "credit": net,
               "description": f"Barang keluar retur beli {label}"}]
     if ppn > EPS and basis != "gr_ir":
@@ -4330,6 +4385,9 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
                       "description": f"Reversal PPN Masukan {label}"})
 
     lines = await purchase_return_book_lines(ret, lines, net=net, book_value=book_value, label=label)   # PK-27
+    lines = [ln for ln in lines if ln.get("debit") or ln.get("credit")]   # PP-12 — barang gratis: notanya Rp 0, nilai buku rollnya tetap keluar
+    if not lines:
+        return None
     return await _insert_entry(
         lines=lines, description=f"Retur beli {label}",
         date=ret.get("approved_at") or now_iso(), source_type="purchase_return",
@@ -4337,7 +4395,7 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
         ref={"po_id": ret["po_id"]} if ret.get("po_id") else None)
 
 
-def landed_cost_lines(capitalization: Dict[str, Any], label: str = "") -> List[Dict[str, Any]]:
+def landed_cost_lines(capitalization: Dict[str, Any], label: str = "", ppn: Any = 0) -> List[Dict[str, Any]]:
     """PK-26 (IV-01, K-05) — baris jurnal voucher biaya masuk dari potret `capitalization` (murni, belum dipetakan).
 
     Dr persediaan (`inventory_amount`) · Dr persediaan dalam proses makloon (`wip_amount`) · Dr porsi sudah keluar
@@ -4357,7 +4415,10 @@ def landed_cost_lines(capitalization: Dict[str, Any], label: str = "") -> List[D
     total = sum(sen for _, sen, _ in porsi if sen > 0)
     if total <= 0:
         return []
-    lines.append({"account_key": "pembelian.hutang", "debit": 0.0, "credit": from_cents(total),
+    ppn = to_cents(ppn)
+    if ppn > 0:   # PP-12 (PG-531) — PPN faktur ekspedisi/impor bukan harga pokok barang
+        lines.append({"account_key": "pembelian.ppn_masukan", "debit": from_cents(ppn), "credit": 0.0, "description": f"PPN Masukan {label}"})
+    lines.append({"account_key": "pembelian.hutang", "debit": 0.0, "credit": from_cents(total + ppn),
                   "description": f"Hutang landed cost {label}"})
     return lines
 
@@ -4374,7 +4435,7 @@ async def post_landed_cost(voucher: Dict[str, Any], *, amount: float = 0.0,
     if not vid or await _already_posted("landed_cost", vid):
         return None
     if voucher.get("capitalization"):
-        lines = landed_cost_lines(voucher["capitalization"], label)
+        lines = landed_cost_lines(voucher["capitalization"], label, voucher.get("ppn_amount"))
         if not lines:
             return None
     else:
@@ -4581,7 +4642,8 @@ async def post_return_manifest_cost(*, manifest: Dict[str, Any], rev: int) -> Op
     await seed_default_coa()
     eid, nomor = manifest.get("entity_id") or "", manifest.get("number", "")
     desc = f"Ongkir kiriman retur {nomor}"
-    code = str(cost.get("pay_account_code") or "").strip()
+    from services.kas_ongkir_retur import akun_jurnal
+    code = str(akun_jurnal(cost.get("pay_kas") or {}, cost.get("pay_account_code") or "")).strip()   # PP-15 — akun kas rekening yang membayar
     pay = {"account_code": code, "fixed_account": True} if code else {"account_key": "retur.ongkir_pembayaran"}
     lines = [{"account_key": "retur.ongkir_perusahaan", "debit": amount, "credit": 0.0, "description": desc}]
     if vat > EPS:

@@ -118,7 +118,8 @@ async def _nama_user(user_id: str) -> str:
     return ((await db.users.find_one({"id": user_id}, {"_id": 0, "name": 1})) or {}).get("name") or ""
 
 
-async def periksa_pajak(isian: Dict[str, Any], entity_id: str) -> List[str]:
+async def periksa_pajak(isian: Dict[str, Any], entity_id: str, *, lama: Optional[Dict[str, Any]] = None,
+                        pelaku: Optional[Dict[str, Any]] = None) -> List[str]:
     """TX-T1 (K-33) — periksa `npwp` dan `tax_profile` (di tempat); kembalikan peringatan bentuk (`tax_data_warnings`).
     Bentuk angka/huruf yang salah → 400; jumlah digit yang menyimpang hanya peringatan (konfirmasi konsultan pajak).
     Kode transaksi pelanggan harus ada di daftar kode PT pelanggan. (Dipindah dari router PLG-T4.)"""
@@ -135,6 +136,9 @@ async def periksa_pajak(isian: Dict[str, Any], entity_id: str) -> List[str]:
             peringatan += warn
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    if "tax_profile" in isian:   # PP-10 — tanda "tanpa PPN" hanya oleh yang berizin, dan beralasan
+        from services import cara_bayar_toko
+        await cara_bayar_toko.periksa_tanda_ppn(isian["tax_profile"], lama, pelaku or {})
     return peringatan
 
 
@@ -306,7 +310,7 @@ async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity
     pajak: Dict[str, Any] = {"npwp": str(data.get("npwp") or "")}
     if data.get("tax_profile") is not None:
         pajak["tax_profile"] = data["tax_profile"]
-    peringatan = await periksa_pajak(pajak, entity_id)
+    peringatan = await periksa_pajak(pajak, entity_id, pelaku=actor)
     loc = normalize_location(data)
     if not loc.get("city") and sumber != "skrip" and not walk_in:
         raise _galat(400, "KOTA_WAJIB", PESAN_KOTA_WAJIB)
@@ -498,7 +502,7 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any], *
         pajak["npwp"] = masuk["npwp"]
     if "tax_profile" in masuk and not _sama(masuk["tax_profile"], existing.get("tax_profile")):
         pajak["tax_profile"] = masuk["tax_profile"]
-    peringatan = await periksa_pajak(pajak, ent) if pajak else []
+    peringatan = await periksa_pajak(pajak, ent, lama=existing.get("tax_profile"), pelaku=actor) if pajak else []
     cek_npwp = ""
     if "npwp" in pajak:
         data["npwp"], data["npwp_digits"] = pajak["npwp"], npwp_digits(pajak["npwp"])

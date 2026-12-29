@@ -16,10 +16,10 @@ import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
 import apiErrorText from "../../utils/apiError";
 import useIntentKey from "../../hooks/useIntentKey";
-import { moneyPost } from "../../utils/moneyRequest";
+import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
 import { confirmMoney, rupiahText } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
-import { formatCurrency, todayWib } from "../../utils/formatters";
+import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import ExpenseBillLinesEditor, { BARIS_KOSONG, salahBarisAset } from "./ExpenseBillLinesEditor";
 import MoneyInput from "../../components/MoneyInput";
 import { parseMoney } from "../../utils/parseMoney";
@@ -27,11 +27,11 @@ import { teksBaku } from "../../utils/decimalInput";
 
 const sen = (v) => Math.round((parseMoney(v) || 0) * 100);
 
-/** Jumlah tagihan dalam SEN: harga = Σ baris, saran/batas PPN = ⌈harga × tarif efektif⌉ (tarif × DPP nilai lain bila
- *  dipakai PT; aturan server `expense_bill_service._pajak`, `meta.ppn_efektif`). `dpp` = harga sebelum PPN. */
+/** Jumlah tagihan dalam SEN: harga = Σ baris, batas PPN = ⌈harga × tarif efektif⌉ dalam rupiah penuh (tarif × DPP nilai lain bila
+ *  dipakai PT; aturan server `isi_tagihan.pajak`, `meta.ppn_efektif`). `dpp` = harga sebelum PPN. */
 export function hitungTagihan(lines, taxMode, ppnAmount, ppnRate) {
   const dpp = (lines || []).reduce((s, l) => s + sen(l.amount), 0);
-  const batasPpn = Math.ceil((dpp * (Number(ppnRate) || 0)) / 100);
+  const batasPpn = Math.ceil(Math.round(dpp * (Number(ppnRate) || 0)) / 10000) * 100;
   const ppn = taxMode === "ppn" ? sen(ppnAmount) : 0;
   return { dpp: dpp / 100, batasPpn: batasPpn / 100, ppn: ppn / 100, total: (dpp + ppn) / 100 };
 }
@@ -84,7 +84,17 @@ function Field({ label, children, className = "" }) {
   );
 }
 
-export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", onClose, onCreated }) {
+/** PP-15 (PG-515) — isian formulir dari draf yang sudah ada. */
+export const isianDraf = (bill) => ({
+  form: { vendor_id: bill.supplier_id || "", supplier_invoice_no: bill.supplier_invoice_no || "", bill_date: String(bill.bill_date || "").slice(0, 10), due_date: String(bill.due_date || "").slice(0, 10),
+    tax_mode: Number(bill.ppn_amount) > 0 ? "ppn" : "non_ppn", ppn_amount: teksBaku(bill.ppn_amount || ""), notes: bill.notes || "" },
+  lines: (bill.items || []).map((it) => ({ ...BARIS_KOSONG, jenis: it.jenis_baris || "biaya", description: it.description || it.product_name || "",
+    expense_account_code: it.jenis_baris && it.jenis_baris !== "biaya" ? "" : it.expense_account_code || "", amount: teksBaku(it.line_total ?? it.subtotal ?? ""),
+    category: it.aset?.category || "", adp_id: it.aset?.adp_id || "", asset_name: it.aset?.name || "", serial_number: it.aset?.serial_number || "", location_id: it.aset?.location_id || "" })),
+});
+
+/** `bill` = draf yang diubah (PP-15); tanpa itu formulirnya membuat tagihan baru. */
+export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", bill = null, onClose, onCreated }) {
   const { entities } = useEntityScope();
   const satuPt = !!selectedEntity && selectedEntity !== "all";
   const [meta, setMeta] = useState(null);
@@ -93,7 +103,11 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
   const [lines, setLines] = useState([{ ...BARIS_KOSONG }]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const niat = useIntentKey("ebnew");
+  const niat = useIntentKey(bill ? "ebubah" : "ebnew");
+  const billId = bill?.id || "";
+  // PP-15 (PG-366, 1001) — ongkir ekspedisi ini yang belum dibayar; satu faktur boleh menagih beberapa perjalanan.
+  const [ongkir, setOngkir] = useState([]);
+  const [dipilih, setDipilih] = useState([]);
 
   useEffect(() => {
     if (!open) return;
@@ -101,10 +115,29 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
     setForm({ vendor_id: vendorId, supplier_invoice_no: "", bill_date: todayWib(), due_date: "", tax_mode: "non_ppn",
       ppn_amount: "", notes: "" });
     setLines([{ ...BARIS_KOSONG }]);
+    setDipilih([]);
+    if (bill) { const x = isianDraf(bill); setForm(x.form); setLines(x.lines.length ? x.lines : [{ ...BARIS_KOSONG }]); }
     if (!satuPt) { setMeta(null); return; }
     axios.get(`${API}/expense-bills/meta`).then((r) => setMeta(r.data || {}))
       .catch((e) => { setMeta(null); setMetaErr(apiErrorText(e, "Isian tagihan biaya belum bisa dimuat.")); });
-  }, [open, vendorId, satuPt, selectedEntity]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- draf yang sama dimuat sekali saat formulirnya dibuka
+  }, [open, vendorId, satuPt, selectedEntity, billId]);
+  useEffect(() => {
+    setOngkir([]); setDipilih([]);
+    if (!open || billId || !form.vendor_id || !satuPt) return undefined;
+    let hidup = true;
+    Promise.resolve(axios.get(`${API}/expense-bills/ongkir-belum-dibayar`, { params: { vendor_id: form.vendor_id } }))
+      .then((r) => { if (hidup) setOngkir(Array.isArray(r?.data) ? r.data : []); }).catch(() => {});
+    return () => { hidup = false; };
+  }, [open, billId, form.vendor_id, satuPt]);
+  /** Ongkir yang dicentang mengisi nilai baris pertama; barisnya bertambah sendiri tidak pernah. */
+  function pilihOngkir(id) {
+    const kini = dipilih.includes(id) ? dipilih.filter((x) => x !== id) : [...dipilih, id];
+    const baris = ongkir.filter((x) => kini.includes(x.id));
+    setDipilih(kini);
+    setLines((ls) => ls.map((l, i) => (i ? l : { ...l, amount: teksBaku(baris.reduce((s, x) => s + Math.round(Number(x.amount) * 100), 0) / 100 || ""),
+      description: baris.length ? `Ongkir ${baris.map((x) => x.number).join(", ")}`.slice(0, 200) : "" })));
+  }
 
   const pemasok = Array.isArray(meta?.pemasok) ? meta.pemasok : [];
   const akun = Array.isArray(meta?.akun_beban) ? meta.akun_beban : [];
@@ -138,8 +171,8 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
     const salah = periksa();
     if (salah) { setErr(salah); return; }
     const ok = await confirmMoney({
-      title: "Simpan tagihan biaya?",
-      effect: `Tagihan biaya dari ${vendor?.name || "pemasok"} disimpan sebagai draf. Ajukan dari rinciannya supaya `
+      title: bill ? "Simpan perubahan draf?" : "Simpan tagihan biaya?",
+      effect: `Tagihan biaya dari ${vendor?.name || bill?.supplier_name || "pemasok"} disimpan sebagai draf. Ajukan dari rinciannya supaya `
         + "dicatat sebagai hutang.",
       amount: jumlah.total, entityId: selectedEntity, entities, confirmLabel: "Simpan tagihan", testId: "eb-confirm",
     });
@@ -147,12 +180,12 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
     const payload = {
       vendor_id: form.vendor_id, supplier_invoice_no: form.supplier_invoice_no.trim(), bill_date: form.bill_date,
       due_date: form.due_date, tax_mode: form.tax_mode, ppn_amount: form.tax_mode === "ppn" ? jumlah.ppn : 0,
-      notes: form.notes, lines: barisKirim(lines),
+      notes: form.notes, lines: barisKirim(lines), ...(dipilih.length ? { ongkir_ids: dipilih } : {}),
     };
     setBusy(true); setErr("");
     try {
-      const r = await niat.send(payload, (k) => moneyPost(`${API}/expense-bills`, payload, k));
-      onCreated?.(r.data, `Tagihan biaya ${r.data?.bill_number || ""} disimpan sebagai draf.`);
+      const r = await niat.send({ ...payload, id: bill?.id || "" }, (k) => (bill ? moneyPatch(`${API}/expense-bills/${bill.id}`, payload, k) : moneyPost(`${API}/expense-bills`, payload, k)));
+      onCreated?.(r.data, bill ? `Draf ${r.data?.bill_number || bill.bill_number} diperbarui.` : `Tagihan biaya ${r.data?.bill_number || ""} disimpan sebagai draf.`);
     } catch (e) {
       setErr(apiErrorText(e, "Tagihan biaya belum bisa disimpan."));
     } finally { setBusy(false); }
@@ -160,9 +193,9 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
 
   const batas = catatanBatas(meta?.kontrol);
   return (
-    <FormModal open={open} onClose={onClose} title="Buat tagihan biaya" icon={Receipt} size="lg" testId="expense-bill-form"
+    <FormModal open={open} onClose={onClose} title={bill ? `Ubah draf ${bill.bill_number || "tagihan biaya"}` : "Buat tagihan biaya"} icon={Receipt} size="lg" testId="expense-bill-form"
       subtitle="Biaya dari pemasok non-produk (tanpa PO dan barang); hutangnya dicatat di Hutang Biaya."
-      onSubmit={simpan} submitLabel="Simpan tagihan" busy={busy} error={err} submitDisabled={!!mati || !meta}
+      onSubmit={simpan} submitLabel={bill ? "Simpan perubahan" : "Simpan tagihan"} busy={busy} error={err} submitDisabled={!!mati || !meta}
       submitTestId="expense-bill-save">
       {mati && <p className="mb-2 text-fs-12 text-kn-warning-text" data-testid="expense-bill-mati">{mati}</p>}
       {metaErr && <p className="mb-2 text-fs-12 text-kn-danger-text" data-testid="expense-bill-meta-error">{metaErr}</p>}
@@ -189,6 +222,22 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
           <KNDatePicker data-testid="expense-bill-due" value={form.due_date || ""} onChange={(v) => set("due_date")({ target: { value: v || "" } })} />
         </Field>
       </div>
+
+      {ongkir.length > 0 && (
+        <fieldset className="mt-3 rounded-md border border-kn-divider p-3" data-testid="expense-bill-ongkir">
+          <legend className="px-1 text-fs-12 font-semibold text-kn-text-2">Ongkir yang belum dibayar ke pemasok ini</legend>
+          <p className="mb-2 text-fs-12 text-kn-text-2">Centang perjalanan yang ditagih faktur ini, supaya ongkirnya tercatat sudah ditagih dan tidak dibayar dua kali.</p>
+          <div className="max-h-44 space-y-1 overflow-auto">
+            {ongkir.map((x) => (
+              <label key={x.id} className="flex cursor-pointer items-center gap-2 text-fs-13">
+                <input type="checkbox" checked={dipilih.includes(x.id)} onChange={() => pilihOngkir(x.id)} data-testid={`expense-bill-ongkir-${x.id}`} />
+                <span className="min-w-0 flex-1">{x.number}<span className="text-kn-text-2"> · {formatDate(x.tanggal)}</span></span>
+                <span className="tabular-nums">{formatCurrency(x.amount)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
 
       <ExpenseBillLinesEditor lines={lines} onChange={setLines} akun={akun}
         akunBawaan={vendor?.default_expense_account_code || ""} testId="expense-bill" opsiAset={meta} />

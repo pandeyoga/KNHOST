@@ -163,7 +163,7 @@ export default function EntitiesAccessView({ currentUser, selectedEntity, onNavi
           currentUser={currentUser}
           selectedEntity={selectedEntity}
           onChanged={(msg) => { setFlash(msg); refreshAll(); }}
-          onError={setError}
+          onError={setError} error={error} onDismissError={() => setError("")}
           bantuan={bantuan}
           muatUlang={muatUlang}
           versi={reloadKey}
@@ -188,7 +188,6 @@ export default function EntitiesAccessView({ currentUser, selectedEntity, onNavi
         <RoleRealityPanel
           canManage={canEditRoles}
           onChanged={(msg) => { setFlash(msg); refreshAll(); }}
-          onError={setError}
           bantuan={bantuan}
           muatUlang={muatUlang}
           versi={reloadKey}

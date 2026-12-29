@@ -12,7 +12,8 @@ from db import db
 from dependencies import audit
 from services import atomic_claim as _saga
 from services import pay_hold_service as _phs
-from services import pegangan, so_approvals
+from services import syarat_kirim as _syarat
+from services import masa_tahan, pegangan, so_approvals
 from services.config_service import evaluate_approval, get_effective_settings
 from services.fulfillment_status import create_outbound_tasks_for_order, recompute_so_status
 from services.roll_service import set_order_rolls_status
@@ -58,6 +59,7 @@ async def submit_core(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str,
             "approval_required": needs,
             "required_approval_role": req_role,
             "approval_amount": amount, "updated_at": now_iso(),
+            **await masa_tahan.ubahan(order, {**order, "pending_approvals": pa}),   # PP-28 (C32) — mulai menunggu keputusan
         }})
         if needs:
             return strip_cost_fields(
@@ -105,16 +107,8 @@ async def confirm_core(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                         f"(status: {_pre.get('status')}). Ajukan/tunggu persetujuan "
                         "nilai & kredit dulu — konfirmasi hanya untuk pesanan berstatus "
                         "Disetujui."))
-        # CR-T3 — titik periksa `lepas_gudang` (`ar.periksa_kredit_lepas_gudang`, bawaan mati) SEBELUM transisi:
-        # pesanan yang sudah "Tahan kredit" ditolak walau titiknya mati; gagal diperiksa → `hold(...)` lalu 409.
-        from services import credit_gate as _cg
-        await _cg.gate_checkpoint(order_id, _cg.LEPAS_GUDANG, actor)
-        # LB-T2 — tahan SEBELUM gudang: wajib bayar dulu (hitungan `dispatch_payment_gate.evaluate`), belum terbayar,
-        # dan tanpa pengecualian "kirim tanpa lunas" → tidak dikonfirmasi. Penanda + kode bayar dipastikan (pesanan yang
-        # disetujui sebelum fitur ini) lalu 409 pemandu; "Periksa & lepas" menangkapnya (`try_release`, bukan galat).
-        if await _phs.blocked(_pre):
-            await _phs.start(_pre, actor)
-            raise _phs.MenungguBayar()
+    # Syarat bayar (CR-T3 kredit, LB-T2 bayar dulu) dinilai pintunya sendiri, di dalam kunci pesanan (C5): yang wajib bayar dulu →
+    # `MenungguBayar`, ditangkap "Periksa & lepas" (`try_release`, bukan galat); yang menunggak → "Tahan kredit" lalu 409.
     await lepas_ke_gudang(order_id, actor, dari=["approved", "waiting_approval", "reserved"], catatan="order_confirmed")
     return await _kabari_dilepas(order_id, actor)
 
@@ -127,12 +121,16 @@ async def lepas_ke_gudang(order_id: str, actor: Dict[str, Any], *, dari: List[st
                           isian: Optional[Dict[str, Any]] = None, rincian: Optional[Dict[str, Any]] = None) -> None:
     """P2-B — pesanan (juga pesanan contoh) menjadi `confirmed` beserta semua tugas ambilnya. Statusnya ditulis bersama kunci dan
     niatnya; server yang mati di tengah tugas-tugasnya diteruskan penyapu (`lanjutkan_lepas`). Dulu sisanya tidak pernah lahir:
-    pesanan 3 barang dengan 1 tugas dianggap terkirim penuh dan ditagih penuh."""
+    pesanan 3 barang dengan 1 tugas dianggap terkirim penuh dan ditagih penuh.
+
+    C5 — satu-satunya pintu masuk gudang, jadi syarat bayarnya dinilai di sini, sesudah kuncinya didapat (`syarat_kirim`). PP-28 —
+    begitu juga persetujuan yang belum diputus dan permintaan batal, untuk SEMUA pemicunya (tombol, uang masuk, stok tiba, pesanan khusus)."""
     from services import niat
     from services.pesanan_tuntas import kunci_pesanan
     kunci = _saga.kunci_baru(AKSI_LEPAS, actor["name"], {"pelaku": niat.pelaku(actor), "catatan": catatan, "rincian": rincian or {}})
     async with kunci_pesanan(order_id, "lepas ke gudang"):   # G6-B — tugas gudang lahir dari alokasi yang tidak sedang
         # diubah koreksi pesanan
+        await _syarat.pastikan_lepas(order_id, dari, actor)
         for jeda in (*_saga.JEDA_TUNGGU, None):   # pengisian stok yang sedang menyimpan pesanan ini ditunggu sebentar
             try:
                 order = await _transition(order_id, dari, "confirmed", actor["name"], catatan, isian or {}, rincian=rincian, kunci=kunci)
@@ -164,14 +162,14 @@ async def _akibat_lepas(order: Dict[str, Any], n: Dict[str, Any]) -> None:
         await audit(nama, n["catatan"], "sales_order", order_id, {"status": "confirmed", **n["rincian"]})
     # LB-T2 — sudah dilepas ke gudang: penanda tahan bayar (bila masih ada, mis. dibayar lewat Uang Masuk) dicabut.
     await _phs.drop(order_id)
-    await create_outbound_tasks_for_order(order_id, nama, lengkapi=True)
+    await create_outbound_tasks_for_order(order_id, nama, lengkapi=True, lolos=True)   # C5 — dinilai sebelum statusnya ditulis
     jumlah = await db.wms_tasks.count_documents({"order_id": order_id, "flow_type": "outbound"})
     if jumlah and not await db.audit_logs.find_one({**jejak, "action": "outbound_tasks_auto_created"}, {"_id": 1}):
         await audit(nama, "outbound_tasks_auto_created", "sales_order", order_id, {"tasks_count": jumlah})
     await recompute_so_status(order_id)
     await db.sales_orders.update_one({"id": order_id, "release.requested": True, "release.released_at": {"$in": [None, ""]}}, {"$set": {
         "release.released_at": now_iso(), "release.released_by": nama}})
-    if n["catatan"] != "order_confirmed":   # pesanan contoh: bayarnya sudah beres sebelum sampai di sini
+    if n["catatan"] == "sample_forwarded_to_warehouse":   # pesanan contoh: bayarnya sudah beres sebelum sampai di sini
         return
     # PM-T2 — pesanan bayar-dulu mendapat kode bayar (idempoten) SEBELUM dokumen dikirim otomatis, supaya Konfirmasi
     # Pesanan yang terkirim sudah memuat instruksi bayar. Gagal = dicatat; pesanan tetap terkonfirmasi.

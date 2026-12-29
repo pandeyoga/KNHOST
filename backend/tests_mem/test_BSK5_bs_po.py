@@ -321,7 +321,7 @@ async def test_BSK5_U6_turunkan_tolak_menunggu_qc(db):
                                             hari_ini=HARI)
         assert ei.value.status_code == 409 and ei.value.detail == {
             "code": "BARANG_BERUBAH",
-            "message": f"{tunggu['roll_no']} sudah berubah (dijual, dipindah, atau diproses) — muat ulang."}
+            "message": f"Roll {tunggu['roll_no']} masih menunggu keputusan QC barang datang. Putuskan di SPK Inspeksi dulu."}   # PP-06, sebabnya disebut
     rr = await _roll(db, tunggu["id"])
     assert (rr["grade"], rr["status"], rr["unit_cost"]) == ("A", "quarantine", 10_000.0) and not rr.get("grade_history")
     assert await _bpn(db, roll_id=tunggu["id"]) == []

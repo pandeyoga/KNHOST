@@ -89,12 +89,12 @@ def e7a_group_partner_guard(adm, mgr):
         "notes": "POC E7 realisasi", "needed_by_date": "2026-12-01",
         "submit_now": True}).json()
     CLEANUP["prs"].append(pr.get("id"))
-    r = adm.post(f"/api/purchase-requisitions/{pr['id']}/convert-to-po",
-                 json={"supplier_id": G_SUPPLIER, "warehouse_id": wh["id"]})
+    r = adm.post("/api/purchase-requisitions/realize-many",
+                 json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": G_SUPPLIER, "warehouse_id": wh["id"]})
     check("PR → convert-to-po ke badan usaha grup DITOLAK 409 (kebocoran KSC/PO-00013)",
           r.status_code == 409, f"HTTP {r.status_code}")
-    r = adm.post(f"/api/purchase-requisitions/{pr['id']}/realize-po",
-                 json={"supplier_id": G_SUPPLIER, "warehouse_id": wh["id"], "line_nos": [1]})
+    r = adm.post("/api/purchase-requisitions/realize-many",
+                 json={"pr_refs": [{"pr_id": pr['id'], "line_nos": [1]}], "supplier_id": G_SUPPLIER, "warehouse_id": wh["id"], })
     check("PR → realize-po ke badan usaha grup DITOLAK 409", r.status_code == 409,
           f"HTTP {r.status_code}")
 

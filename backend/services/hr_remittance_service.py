@@ -123,7 +123,7 @@ async def list_remittances(scope: Dict[str, Any], *, period: str = "", kind: str
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 50), 200))
     total = await db[COLL].count_documents(q)
-    rows = await db[COLL].find(q, {"_id": 0}).sort([("paid_date", -1), ("created_at", -1)]) \
+    rows = await db[COLL].find(q, {"_id": 0}).sort([("paid_date", -1), ("created_at", -1), ("id", -1)]) \
         .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     return {"items": [safe_doc(r) for r in rows], "total": total, "page": page, "page_size": page_size}
 
@@ -133,6 +133,16 @@ def remittance_id(entity_id: str, idem_key: str = "") -> str:
     if idem_key:
         return "strm_" + hashlib.sha1(f"{entity_id}|{idem_key}".encode("utf-8")).hexdigest()[:20]
     return new_id("strm")
+
+
+async def periksa_orang_kedua(entity_id: str, period: str, amount: float, actor: Dict[str, Any]) -> None:
+    """PP-14 — setoran PPh 21 dan BPJS gaji: yang menyetor bukan yang mengesahkan gaji bulan itu."""
+    from services import uang_keluar
+    pengesah = await db.hr_payroll_runs.find({"entity_id": entity_id, "period": period, "status": {"$nin": ["draft", "cancelled", "void"]}},
+                                             {"_id": 0, "approved_by_id": 1, "approved_by": 1}).to_list(50)
+    await uang_keluar.periksa("setor_pajak", {"entity_id": entity_id, "period": period}, actor, entity_id=entity_id, nominal=amount,
+                              pengaju=[r.get("approved_by_id") or r.get("approved_by") for r in pengesah], izin=(("payroll", "pay"),),
+                              sebab="Anda yang mengesahkan gaji bulan itu")
 
 
 async def create_remittance(entity_id: str, payload: Dict[str, Any], actor: Dict[str, Any], *,
@@ -165,6 +175,7 @@ async def create_remittance(entity_id: str, payload: Dict[str, Any], actor: Dict
     cash_type = payload.get("cash_type") if payload.get("cash_type") in ("kas_besar", "kas_kecil") else "kas_besar"
     rek = await cash_ledger.periksa_rekening(entity_id, payload.get("account_id") or "", cash_type)
     contra = await gl.account_for(MAP_KEY[kind], entity_id)
+    await periksa_orang_kedua(entity_id, period, amount, actor)
     # ── 2. NIAT ────────────────────────────────────────────────────────────────────────────────────────────────────
     number = await next_doc_number(COLL, "number", "STR-", entity_id=entity_id)
     now = now_iso()

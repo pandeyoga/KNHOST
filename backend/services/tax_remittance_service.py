@@ -253,7 +253,7 @@ async def daftar(scope: Dict[str, Any], *, masa: str = "", jenis: str = "", stat
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 200))
     total = await db[COLL].count_documents(q)
-    rows = await db[COLL].find(q, {"_id": 0}).sort([("tanggal_setor", -1), ("created_at", -1)]) \
+    rows = await db[COLL].find(q, {"_id": 0}).sort([("tanggal_setor", -1), ("created_at", -1), ("id", -1)]) \
         .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     return {"items": [safe_doc(r) for r in rows], "total": total, "page": page, "page_size": page_size}
 
@@ -429,6 +429,14 @@ async def _periksa_posting(doc: Dict[str, Any]) -> Dict[str, Any]:
             "potret_kewajiban": potret}
 
 
+async def periksa_orang_kedua(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """PP-14 (PG-600) — yang memposting setor pajak bukan pembuat drafnya, bila PT menuntut dua orang atau nilainya di atas batas."""
+    from services import uang_keluar
+    await uang_keluar.periksa("setor_pajak", doc, actor, entity_id=doc.get("entity_id") or "", nominal=float(doc.get("nominal") or 0),
+                              pengaju=[doc.get("created_by_id"), doc.get("created_by")], izin=(("tax_remittance", "post"),),
+                              sebab="Anda yang membuat draf Setor Pajaknya. Simpan sebagai draf, lalu rekan Anda yang memposting")
+
+
 async def posting(sid: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Draf → kas keluar + jurnal Dr hutang pajak jenisnya / Cr kas-bank. Galat: `SetorPajakConflict` 409 (status,
     akun belum dipetakan/nonaktif, rekening), `ClosedPeriodError` 409, `cash_ledger.CashPostingError` 409 (kas
@@ -445,6 +453,7 @@ async def posting(sid: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         raise _tolak_status(doc, "diposting")
     # ── 1. PERIKSA (tanpa tulisan) ────────────────────────────────────────────────────────────────────────────────
     niat = await _periksa_posting(doc)
+    await periksa_orang_kedua(doc, actor)
     # ── 2. NIAT (klaim bersyarat draf → memposting) ───────────────────────────────────────────────────────────────
     now = now_iso()
     res = await db[COLL].update_one({"id": sid, "status": "draf"}, {"$set": {

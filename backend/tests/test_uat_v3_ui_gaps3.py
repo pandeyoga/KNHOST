@@ -225,18 +225,14 @@ def test_isyarat_harga_khusus_selalu_menyebut_manajer_sebagai_penyetuju():
         assert "admin_sales" not in str(h)                             # dulu: "penyetuju: admin_sales/manager/admin"
 
 
-def test_pengajuan_harga_khusus_tanpa_so_jadi_harga_langganan():
+def test_pengajuan_harga_khusus_tanpa_so_diarahkan_ke_harga_per_pelanggan():
     sales = base.Api("sales@kainnusantara.id")
     cust = DB.customers.find_one({"entity_id": base.ENT}, {"_id": 0, "id": 1})
     prod = DB.products.find_one({"price": {"$gt": 1000}}, {"_id": 0, "id": 1, "price": 1})
     c, d = sales.call("POST", "/price-approvals", {"customer_id": cust["id"], "product_id": prod["id"],
                                                    "requested_price": round(prod["price"] * 0.9), "submit_now": False,
                                                    "entity_id": base.ENT, "scope": "order", "so_id": ""})
-    try:
-        assert c == 200, d
-        assert d["scope"] == "standing", d          # dulu "order" tanpa SO → disetujui pun tak pernah terpakai
-    finally:
-        DB.price_approvals.delete_one({"id": (d or {}).get("id")})
+    assert c == 409 and d["detail"]["code"] == "LEWAT_HARGA_PELANGGAN", d   # A14 (28 Des 2026): harga seterusnya satu pintu di Harga per Pelanggan
 
 
 def test_daftar_pelanggan_untuk_harga_khusus_hp_hanya_milik_sales_plus_walk_in():

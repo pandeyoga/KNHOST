@@ -4,7 +4,8 @@ import { XCircle, Clock3, PackageX, ShieldAlert, Send, FileText, AlertTriangle, 
 import { can, roleLabel } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import { taxBreakdownRows, taxRuleRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
-import { hasPartialBackorder, isBackorderSo, isClosedSo, kalimatKekurangan, lotModeLabel, lotSelectionLabel, allocationExplain } from "./soStatusView";
+import { masaPesanBerjalan, menungguPutusan } from "../../utils/soStatus";
+import { hasPartialBackorder, isBackorderSo, isClosedSo, kalimatKekurangan, lotModeLabel, lotSelectionLabel, allocationExplain, namaKekurangan } from "./soStatusView";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { QcStatusBadge, soQcStatus } from "../../components/QcStatusBadge";
 import PaymentBadge from "../../components/PaymentBadge";
@@ -27,6 +28,7 @@ import OrderPaymentInstructionCard from "./OrderPaymentInstructionCard";   // PM
 import OrderFulfillmentBadges from "./OrderFulfillmentBadges";
 import KirimanPesanan, { bisaAturKiriman } from "./kiriman/KirimanPesanan";   // G4-A — kiriman per pesanan
 import QcPesanan from "./qc/QcPesanan";   // GQ-1 — QC yang diminta sales
+import OrderVersiWarna from "./OrderVersiWarna";   // VP-3 — versi warna dan persetujuan toko
 import OrderLotApproval from "./OrderLotApproval";   // G1-D — persetujuan toko atas lot berbeda
 import PasokanPesanan from "./PasokanPesanan";   // G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
 // FASE E-9 (E9.2 · US23/US24) — pita "diambil dari PT lain lewat KSC/IC-000xx".
@@ -40,8 +42,9 @@ import OrderExtraBilling from "./OrderExtraBilling";
 import { billingTotal, extraBillingTotal } from "../../utils/orderBilling";
 // Alokasi manual Admin Sales — Ganti Roll pilihan sistem (izin inventory.pegging).
 import ReallocateRollsModal from "./ReallocateRollsModal";
-// AS-03 — Lepas reservasi SEBAGIAN per baris (Admin Sales, alasan wajib, status SO tetap).
+// Lepas roll (A15): per baris di sini, semuanya lewat TombolRoll. Alasannya wajib, pesanannya tetap hidup sebagai Pending.
 import ReleaseRollsModal from "./ReleaseRollsModal";
+import TombolRoll, { CatatanDilepas } from "./TombolRoll";
 import PermintaanPerubahan from "./perubahan/PermintaanPerubahan";   // G6-B — satu pintu ubah pesanan
 import { bolehAjukanPerubahan } from "./perubahan/perubahanApi";
 import CancelOrderDialog from "./CancelOrderDialog";
@@ -70,7 +73,6 @@ export function OrderDetailPanel({
   onApprove,
   onCancel,
   onGenerateDocument,
-  onReleaseReservation,
   onSubmitForApproval,
   onMarkDelivered,
   onOpenDocument,
@@ -120,7 +122,7 @@ export function OrderDetailPanel({
   // Ganti Roll = KEPUTUSAN PEMENUHAN (izin inventory.pegging — Admin Sales/manajer/admin,
   // BUKAN sales lapangan), hanya sebelum pesanan dikonfirmasi/dipicking.
   const canReallocate = can(perms, "inventory", "pegging") &&
-    ["draft", "reserved", "waiting_approval", "approved", "waiting_stock"].includes(sel?.status);
+    ["reserved", "waiting_approval", "approved", "waiting_stock"].includes(sel?.status);   // draf tidak memegang roll (PP-28)
 
   useEffect(() => {
     let active = true;
@@ -188,9 +190,11 @@ export function OrderDetailPanel({
             <CustomerCardLink id={sel.customer_id} name={sel.customer_name} perms={user?.permissions} testId="order-customer-card" /></p>
           <p className="text-fs-12 text-kn-text-2">{sel.customer_city || sel.shipping_city || "—"} · Sales: {sel.sales_name || "—"}</p>
           {/* G2-06 — dulu tanggal ungu tanpa label ("28/10/2026, 12.53.59"), juga pada SO batal/selesai. */}
-          {sel.reservation_expires_at && ["reserved", "waiting_approval", "approved", "waiting_stock", "draft"].includes(sel.status) && (
+          {masaPesanBerjalan(sel) && (
             <p data-testid="order-expiry-detail" className="mt-0.5 flex items-center gap-1 text-fs-12 text-kn-text-2">
-              <Clock3 size={11} /> Reservasi berlaku s/d {formatDateTime(sel.reservation_expires_at)}
+              <Clock3 size={11} className="shrink-0" /> {menungguPutusan(sel)
+                ? `Ditahan sampai ${formatDateTime(sel.reservation_expires_at)} selama menunggu keputusan manajer. Lewat itu rollnya dilepas, pesanannya tetap ada.`
+                : `Barang ditahan sampai ${formatDateTime(sel.reservation_expires_at)}`}
             </p>
           )}
         </div>
@@ -237,7 +241,7 @@ export function OrderDetailPanel({
           <div data-testid="order-backorder-panel" className="rounded-md bg-kn-warning-soft p-2.5">
             <div className="flex items-center gap-1.5 mb-1.5">
               <AlertTriangle size={13} className="text-kn-warning-text" />
-              <p className="text-fs-13 font-bold text-kn-warning-text">{isBackorderSo(sel) ? "Pending (menunggu barang)" : "Sebagian Pending"}</p>
+              <p className="text-fs-13 font-bold text-kn-warning-text">{namaKekurangan(sel)}</p>
             </div>
             <p className="text-fs-12 text-kn-warning-text mb-2">
               {kalimatKekurangan(sel)}
@@ -246,7 +250,9 @@ export function OrderDetailPanel({
           </div>
         )}
 
+        <CatatanDilepas order={sel} />
         <OrderLotApproval order={sel} user={user} onChanged={onRefresh} />
+        <OrderVersiWarna key={sel.id} order={sel} user={user} onChanged={onRefresh} />
 
         {/* Rancangan Des 2026 — yang paling sering dicari (barang & harga) di atas; dokumen, bayar, dan jejak menyusul. */}
         <div className="rounded-md border border-kn-divider overflow-hidden">
@@ -259,7 +265,7 @@ export function OrderDetailPanel({
             >
               <p className="text-fs-12 font-bold text-kn-action">{item.sku}{item.is_sample && <span data-testid={`order-item-sample-${item.product_id}`} className="ml-1.5 rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text">Sampel</span>}</p>
               <div className="flex justify-between">
-                <p className="text-fs-12">{item.product_name}</p>
+                <p className="text-fs-12">{item.product_name}{item.versi_warna && <span data-testid={`order-item-versi-${item.product_id}`} className="font-semibold">, versi {item.versi_warna}</span>}</p>
                 <p className="text-fs-12 font-semibold"><QtyDual rolls={item.qty_rolls} measure={item.quantity} unit={item.unit} factor={item.unit_factor} factorTo={item.unit_factor_to} testId={`order-item-qty-${item.product_id}`} /></p>
               </div>
               {item.quantity_ordered_original != null && Number(item.quantity_ordered_original) !== Number(item.quantity) && (
@@ -634,11 +640,7 @@ export function OrderDetailPanel({
             </button>
           )}
           {/* PK-19 (SL-05) — tombol simulasi bayar dihapus: pembayaran pesanan dicatat lewat kwitansi. */}
-          {["reserved", "waiting_approval", "approved", "waiting_stock"].includes(sel.status) && (
-            <button data-testid={`release-reservation-button-${sel.id}`} className="secondary-button" onClick={() => onReleaseReservation(sel.id)}>
-              <PackageX size={13} /> Lepas reservasi
-            </button>
-          )}
+          <TombolRoll order={sel} perms={perms} onDone={onRefresh} />
           {sel.status === "shipped" && onMarkDelivered && canDeliver && (
             <button data-testid={`mark-delivered-button-${sel.id}`} className="primary-button" onClick={() => onMarkDelivered(sel.id)}>
               <PackageCheck size={13} /> Tandai Diterima (Selesai)

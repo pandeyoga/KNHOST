@@ -69,6 +69,8 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Dana Tetap Kas Kecil & Isi Ulang *(Kas & Bank 3, C2)* | bidang `bank_accounts.dana_tetap` / `location_id` (rekening kas kecil); isi ulang = `fund_transfers` ber-`jenis: isi_ulang_kas_kecil` + potret posisi; kunci `petty_float_locks` | `routers/petty_float.py` (`GET /kas-kecil/dana-tetap`, `GET /kas-kecil/dana-tetap/{account_id}` — `cash.view`, `POST …/{account_id}/isi-ulang` — `cash.create`), `services/petty_float_service.py` (`posisi`, `daftar`, `isi_ulang`) | `IsiUlangKasKecil` (`sumber_account_id`, `catatan`, `tanggal`, `nominal_dilihat`; `nominal` dari klien ditolak) | `features/pettycash/DanaTetapView.jsx` (Kas Kecil › chip Dana tetap), `IsiUlangModal.jsx`, aksi Isi ulang di kartu rekening |
 | Jadwal Tagihan & Saldo Piutang *(CR-T2)* | `payment_plans` (`origin: term` = jadwal tagihan mesin per surat jalan / uang muka / nota debit; `manual` = rencana cicilan), `customer_balances` (saldo turunan per pelanggan × PT) | `services/billing_schedule_service.py` (kait `on_order_confirmed` dari `confirm_core`, `on_shipment_posted` sesudah jurnal surat jalan, `on_order_changed` dari `so_transition` status mati, `on_debit_note`; `open_lines` = satu-satunya pembaca jatuh tempo), `services/customer_balance_service.py` (`compute`, `refresh`, `get`, `rebuild_all`, `job_refresh_overdue`), `routers/customer_balances.py` (`GET /customers/{id}/billing-schedule`, `GET /customers/{id}/balance`, `POST /ar/balances/rebuild`), `scripts/build_billing_schedule.py` | — | `ARAgingDetail` (rincian pelanggan: baris jadwal tersimpan) |
 | Proses Terhenti *(G7-T)* | `niat_transaksi` (satu baris per dokumen yang sedang lahir: `jenis`, `doc_id`, `isi` permintaan pertama, `langkah` yang sudah jalan, `kunci` kirim ulang, `gl_status` pending → posted / failed / not_required); perbuatan pada dokumen yang sudah ada menyimpan niatnya di `saga_lock.niat` + `saga_lock.langkah`; potongan roll yang belum lahir di `inventory_rolls.belah_tertunda[]`; langkah titipan pelanggan yang sudah jalan di `customers.titipan_langkah[]` | `services/niat.py` (`mulai`, `catat`, `tutup`, `lanjutkan`, `sapu`), `routers/saga_locks.py` (`POST /saga-locks/{collection}/{doc_id}/resume`), `routers/posting_failures.py` (jenis `niat_transaksi` dan jenis "… Terhenti") | — | `PostingFailuresView`, `SagaLocksPanel` (tombol Lanjutkan) |
+| Pindah Gudang *(PINDAH-1)* | niat `buat_pindah` di `niat_transaksi` (`isi.bagian[].{id, kode, pt, items}`), kunci `transfer_return`; `warehouse_transfers.roll_lepas[]` (roll yang keluar dari dokumen saat dikirim beserta sebabnya) | `services/pindah_gudang.py` (`buat`, `lanjutkan_buat`, `batalkan_buat`, `pastikan_berisi`, `isi_berangkat`, `cari_tertahan`), `routers/transfers.py` | — | `TransferManagement`, HP `gudang/Transfer` |
+| Rencana Pemenuhan *(28 Des 2026)* | niat `rencana_pemenuhan` di `niat_transaksi`; `internal_requests.rencana_ref`, `purchase_requisitions.rencana_ref` (penanda rencana yang melahirkannya), `sales_orders.fulfillment_decisions[].rencana_id`, `doc_amendments.penanda`, `interco_transactions.kunci_kirim` (kiriman yang melahirkannya) | `services/fulfillment_plan_service.py` (`decide_plan`, `lanjutkan`), `routers/work_desks.py` | — | `FulfillmentDecisionDialog` |
 | Ongkir & Barang Retur di Truk *(G4-B)* | niat `ongkir_retur` dan `jemput_retur` di `niat_transaksi`; `sales_returns.logistics_costs.{tinjau, dibatalkan}` (ongkir retur yang ditolak: periksa / sudah dibatalkan); surat jalan kembali = `shipments.kind: return_back` | `services/ongkir_retur_niat.py`, `services/jemput_niat.py`, `routers/sales_returns_qc2.py` (`POST /sales-returns/{id}/kembalikan`), `routers/logistik_rencana.py` (`POST /logistics/perjalanan/{pid}/jemput/{rid}/kembalikan`) | — | `KembalikanRetur`, `JemputSopir`, `ReturnLogisticsPanel` |
 | Buku Titipan Pelanggan per PT *(G5-A T1, keputusan M1)* | bidang `customers.titipan_per_pt.{PT}` (titipan per PT), `customers.titipan_rev` (versi tulis bersyarat), `customers.deposit_balance` (jumlah semua PT — cermin), `customers.titipan_pemetaan[]` (jejak skrip pemetaan titipan lama); titipan lama = `deposit_balance − Σ titipan_per_pt` dibaca milik PT pemilik data. G5-A R2 — dua ember: `customers.titipan_menunggu.{PT}.{id kwitansi asal}` = `{nominal, sebab, sejak, nomor, sumber}` (titipan dari uang belum pasti), siap = jumlah PT − Σ menunggu efektif; `ar_receipts.titipan_dilepas` (nominal yang dilepas peristiwa kepastian) dan `ar_receipts.titipan_kunci_ulang` (`{diminta, dikunci, kurang}` saat tautan mutasi dilepas) | `services/customer_deposit_service.py` (`saldo_dari`, `per_pt_dari`, `ubah` — satu pintu tulis; dipanggil `ar_receipt_service._adjust_deposit`), `routers/ar_receipts.py` (`GET /ar-receipts/deposit?entity_id`), `backend/scripts/titipan_per_pt.py` (`--cek` bawaan / `--apply --sidik` / `--undo`, H3) | — | `ReceivePaymentModal` (Pakai titipan PT kwitansi), `CustomerPaymentsSection` (titipan per PT) |
 | Profil Kredit Pelanggan *(CR-T1)* | `customer_credit_profiles` (satu per pelanggan × PT pesanan), `credit_profile_requests` | `routers/credit_profiles.py` (`GET /customers/{id}/credit-profile`, `POST /customers/{id}/credit-profile-requests`, `GET /credit-profile-requests`, `POST …/{id}/decision`, `POST …/{id}/cancel`), `services/credit_profile_service.py` (`effective`, `status_from` — dipakai `customer_service.compute_customer_credit`, `ar_aging_service`) | `CreditProfileRequestCreate`, `CreditProfileDecision`, `CreditProfileCancel` | `CustomerCreditTab` + `CreditProfileRequestModal` (kartu pelanggan › Kredit), `CreditProfileRequestsPanel` (Keuangan › Piutang › Kredit & Plafon) |
@@ -499,6 +501,9 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 >   `<SPK>:<langkah>:susut`), idempoten.
 > * `inventory_rolls.tahanan {<pemilik>: {reason, by, at, spk}}`, `tahanan_aktif[]`, `tahanan_rev` (G3-C): tahanan roll per
 >   pemilik (`md_quality`, `qc`, `periksa_acak`, `gudang`, `transfer`), hanya ditulis `roll_hold_service`; `hold` = ringkasannya.
+>   `tahanan.qc.lain[]` (PP-06) = tahanan QC dari SPK lain di roll yang sama. `inspections.lines[].hold_released_by/_at/hold_release_reason` = yang
+>   melepas tahanannya. `purchase_returns.panjang_disesuaikan[]` = roll yang panjangnya berubah sebelum sempat ditahan. `bucket_ref.type = turun_bs` =
+>   roll yang sedang diturunkan ke karung.
 > * Jurnal baru: `subcon_invoice_variance` (per tagihan), `makloon_susut_abnormal` (`<SPK>:<langkah>`),
 >   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman), `subcon_tutup_kiriman` (`<SPK>:<langkah>`, langkah per
 >   kiriman ditutup tanpa hasil tambahan: Dr 1-1300 porsi roll di gudang / Dr 1-1350 porsi roll di mitra / Dr HPP
@@ -709,7 +714,8 @@ Collection:  supplier_items              Prefix: sit_
 Scope:       SCOPED (entity_id)
 Router:      routers/supplier_items.py
 Service:     services/supplier_item_service.py (CRUD + lookup + resolve_for_product
-             + validate_rows/import_rows + csv_template + mark_used)
+             + validate_rows/import_rows + csv_template + segarkan_harga_terakhir (PP-07: `last_price` ditulis dari PO sah terakhir,
+             dalam satuan pemasok; layarnya hanya menampilkan))
 Schema:      schemas_supplier_items.py → SupplierItemCreate, SupplierItemPatch,
              SupplierItemImportRow, SupplierItemImportIn
 Component:   features/purchasing/supplier-items/SupplierItemsView.jsx,
@@ -765,11 +771,20 @@ FASE E — field additive:
   po_ids[], makloon_order_ids[], timeline[]
 Endpoints (FASE E):
   GET  /purchase-requisitions/{id}/sourcing          ringkasan realisasi + aksi per baris
-  POST /purchase-requisitions/{id}/realize-po        realisasi baris `purchase` (boleh sebagian)
+  POST /purchase-requisitions/realize-many           realisasi baris `purchase` dari satu atau beberapa PR (boleh sebagian): form Buat PO
   GET  /purchase-requisitions/{id}/makloon-prefill?line_no=N   payload Wizard Makloon ter-prefill
   POST /purchase-requisitions/{id}/realize-makloon   realisasi 1 baris `makloon` → Order Makloon
-ℹ️ `POST /{id}/convert-to-po` (lama) kini **mendelegasi** ke `realize_to_po` — perilaku lama tetap
-   bila semua baris ber-mode `purchase`. PR jadi `converted` HANYA bila semua baris penuh.
+ℹ️ PP-07 — `convert-to-po` dan `realize-po` ditutup; keduanya diganti `realize-many`. PR jadi `converted` HANYA bila semua baris penuh.
+ℹ️ PP-07 — semua PO disusun `services/po_susun.py`; harga belinya dicari `services/harga_beli.py` (INV-PO-BELI-01). Kolom baru di PO:
+`price_includes_ppn` selalu terisi, `nilai_tanpa_ppn` (harga neto baris tanpa PPN, `po_pricing`), `budget_date` (bulan anggarannya), `items[].over_request`
+(dibeli di atas permintaannya beserta alasannya), `items[].blanket_value` (nilainya menurut kontrak); di Kontrak Pembelian `contract_items[].harga_asal`
+dan `harga_dipastikan`. Dasar PPN juga dicatat di `supplier_contracts`, `supplier_price_lists`, `supplier_items.last_price_*`, dan penawaran di `rfqs.suppliers[]`.
+`suppliers.status_pkp` ("" | "pkp" | "non_pkp") menentukan PPN PO yang tidak dipilih orang. `items[].sourcing_explain[]` = `{teks, harga, per, ke_harga, ke_per}`
+(PO lama: kalimat). `purchase_returns.barang_termasuk_ppn` = PO lama yang barangnya dinilai beserta PPN; `items[].price_source`/`price_ref` = asal harga returnya (`tagihan`, `po`, `roll`, `last_po`, `manual`, `diisi`).
+`purchase_returns.harga_belum_diisi` (di baris dan dokumennya) = tidak ada satu pun sumber harganya; barang yang ada di PO-nya dengan harga 0 = gratis, bukan ini. Nilainya `null`
+(bukan 0), dan pembaca memakai `retur_tanpa_harga.tandai`, jadi yang tersimpan 0 pun tampil kosong. Tidak bisa disetujui atau dibukukan sampai terisi;
+diisi lewat `POST /purchase-returns/{id}/price` (`price_source` "diisi", `harga_diisi_oleh`/`_id`/`_at` = yang terakhir;
+`harga_riwayat[]` = {by, by_id, at, prices[{line, price}], tagihan?} semua pengisian, juga dari tagihan yang tercatat sesudahnya (`tagihan` = nomornya); semuanya dihitung pengaju).
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,
    `pr_line_no`; order-level `source_pr_line_nos[]`, `contract_ids[]`.
@@ -2339,6 +2354,11 @@ Key Fields:
                            tarif{id, asal_tingkat (varian|artikel|kategori), asal_lingkup (pt|semua_pt), per_unit_amount,
                            margin_cap_pct, discount_*}|null, price_basis, acuan, price_bands, price_source_rules}
                           Pesanan lama diisi sekali oleh `bootstrap.backfill_so_line_commission_rule` (sumber "isi_awal").
+                        items[].versi_warna  int  VP-3 — nomor versi warnanya; hanya bila warna itu punya lebih dari satu versi
+  versi_approvals list VP-3 — kata toko soal versi warna: [{id "vera_", jenis (campur|ganti), product_ids, versi, product_name, approved_by,
+                       note, source, by, by_id, at, dicabut?{by, by_id, at, reason, pertahankan}}]. Hanya "campur" yang belum dicabut mengizinkan dua
+                       versi satu warna di satu pesanan. Satu penulis: `services/versi_warna.py` (INV-VP-03)
+  backorders   list    [{…, versi_wait}]  VP-3 — true = menunggu versi itu juga, tidak diisi sebagian
   allocations  list    [{warehouse_id, warehouse_name, warehouse_city, product_id, quantity}]
                         SNAPSHOT fulfillment (top-level, dipakai render dokumen)
   status       enum    (lihat lifecycle di atas)
@@ -3331,6 +3351,21 @@ Pembaca: supplier_advance_service.uang_muka_tersedia(PT, pihak, ledger) (sumber:
 Pengaturan: `finance.potong_uang_muka_pemasok` (bawaan ya; per PT) · `kontrol.uang_muka_pemasok_langsung.min_orang`
   ("2") / `.batas_nominal` · F8 `kas.batas_biaya_tanpa_tagihan` (kas keluar manual berakun beban di PT bertagihan biaya).
 ```
+
+rekening_terakhir  [PP-14] (id `<suppliers|hr_employees>:<id dokumen>`; SHARED; uq_id)
+  bank · nomor · pemilik · at: rekening yang terakhir berlaku, ditulis sebelum rekeningnya berubah (`rekening_diganti.tanda`), pembanding saat
+  rekeningnya diisi lagi. Nomornya utuh, jadi koleksi ini TIDAK dibuka lewat layar, unduhan, atau laporan.
+
+uang_keluar_hari  [PP-14] (id `<aksi>|<PT>|<pemasok>|<tanggal>`; SCOPED; uq_id · (pihak, tanggal))
+  Jumlah nilai dokumen ke satu pemasok hari itu, hanya ditulis bila `kontrol.batas_dihitung = pemasok_hari`. aksi · entity_id · pihak · tanggal ·
+  butir{} {kunci, nominal, oleh, at, rujukan, batal}: satu butir per dokumen atau niat bayar, ditulis sebelum uangnya keluar dalam satu tulisan. Butir yang
+  dokumennya batal langsung tidak dihitung; yang prosesnya mati dibuang sesudah 2 menit. Tidak pernah dibaca laporan.
+
+nota_debit_pemakaian  [PP-13] (id tetap per niat bayar `ndp_<hash niat>`; SCOPED; uq_id · (sumber.id, status) · dokumen_id)
+  Nota debit retur beli yang memotong tagihan saat dibayar LANGSUNG. entity_id · supplier_id · dokumen_id · dokumen_nomor · nominal ·
+  sumber[] {id retur, nomor, nominal} · tanggal · status dipesan → diterapkan | batal · payment_intent_id · alasan. Tanpa jurnal: returnya sudah
+  mendebit hutang. Potongan lewat kontrabon tetap di `contra_bons.deductions`; keduanya hanya dibaca bersama lewat
+  `nota_debit_service.pakaian` / `tersedia`. Pengaturan `finance.potong_nota_debit_pemasok` (bawaan ya; per PT).
 
 ⚠️ **JANGAN BUAT** koleksi uang muka pemasok kedua (`supplier_deposits`, `vendor_advances`, …) — uang muka tanpa PO,
 jaminan vendor biaya, dan uang muka mitra makloon semuanya `supplier_prepayments`; pemakaiannya `uang_muka_pemakaian`.
@@ -4444,6 +4479,10 @@ Key Fields:
   items: [{id, product_id, expected_qty, actual_qty, variance, status}],
   submitted_by, approved_by, created_at
 
+PP-05 (28 Des 2026) — opname per roll yang rollnya lebih dari 1.000: isinya di koleksi `cycle_count_lines`, satu dokumen per roll
+  (`session_id`, `potret`, `jenis` = harap | pindai | dicari | ops, `kunci`, `urut`, `isi`); kepala sesinya menyimpan `roll_count.potret`, `n_harap`, `pt`.
+  Dibaca dan ditulis HANYA lewat `services/isi_opname.py` (`muat`, `tambah_pindai`, …). Sesi kecil dan sesi lama tetap menyimpannya di dalam sesinya.
+
 ⚠️ Approval generate inventory_movements (cycle_count_adjustment)
 ⚠️ JANGAN BUAT: stock_count, physical_count, stock_opname
 ```
@@ -4748,12 +4787,14 @@ Status:      draft → pending_approval → approved | rejected
 Key Fields:
   id, number (PRET-NNNNN), supplier_id, supplier_name, po_id, po_number,
   warehouse_id, warehouse_name, entity_id, items[{product_id, sku, product_name,
-  quantity, unit, price, subtotal, reason, condition}], total_amount, reason,
+  quantity, unit, price, subtotal, reason, condition, harga_ketik, produk_po, qty_belum_ditagih,
+  nilai_belum_ditagih}], total_amount, ppn_rate, ppn_amount, grand_total, nilai_belum_ditagih, belum_ditagih,
+  tagihan_dasar[] (PP-12: nilai dari tagihannya, atau PO bila belum ditagih; `services/nilai_retur_beli.py`), harga_belum_diisi, barang_termasuk_ppn, reason,
   status, debit_note_number (DN-NNNNN saat approved), stock_adjusted,
   ap_basis (gr_ir|hutang|kas — PK-28: akun yang didebit jurnal retur),
   created_by, approved_by, rejected_by, ...
 Endpoints:   GET/POST /purchase-returns · GET /purchase-returns/{id} ·
-             POST /{id}/submit · /{id}/approve · /{id}/reject
+             POST /{id}/submit · /{id}/price (harga yang belum diketahui) · /{id}/approve (`nilai_dilihat`; nilainya sudah lain = 409 `angka_berubah`) · /{id}/reject
 Efek approve: KURANGI inventory_rolls available (FIFO, status→returned_supplier),
              movement return_out, terbitkan Nota Debit, KURANGI AP (PO.returned_amount).
 PK-27:       (IV-06) nilai buku roll yang keluar, potret ditulis SEKALI bersama `stock_adjusted: true` (`02` D3):
@@ -4786,7 +4827,7 @@ Key Fields:
 Endpoints:   GET/POST /purchase-requisitions · GET /purchase-requisitions/{id} ·
              GET /purchase-requisitions/reorder-suggestions ·
              POST /{id}/submit · /{id}/approve · /{id}/reject · /{id}/cancel ·
-             POST /{id}/convert-to-po · POST /special-orders/{id}/create-pr (jembatan OD)
+             POST /realize-many · POST /special-orders/{id}/create-pr (jembatan OD)
              POST /sales-orders/{id}/repeat-restock (PS-21 — 1 klik SO → PR + notifikasi MD) ·
              GET  /sales-orders/{id}/restock-state (kandidat restock + pendingan + PR terkait)
              Service PS-21: services/restock_service.py · Component: features/orders/RestockPanel.jsx
@@ -4807,31 +4848,37 @@ Component:   VendorBillsView.jsx (Pembelian → Tagihan Supplier) +
 Status:      draft → pending_approval → posted → paid (+ cancelled)
 Key Fields:
   id, bill_number (VB-NNNNN), supplier_invoice_no (dedupe per supplier),
-  po_id, po_number, supplier_id, supplier_name, supplier_npwp,
-  warehouse_id, warehouse_name, entity_id, bill_date, due_date,
-  match_mode (received|ordered),
-  items[{product_id, sku, product_name, unit, billed_qty, quantity(=billed_qty),
+  nomor_kunci (PP-12: nomor tanpa spasi, tanda baca, dan huruf kecil; unik per PT + pemasok),
+  po_id (PO pertama), po_ids[] (PP-12: satu faktur beberapa PO), po_number, supplier_id, supplier_name, supplier_npwp,
+  warehouse_id, warehouse_name, entity_id (= PT PO-nya), bill_date, due_date,
+  tanggal_buku (PP-12: biaya dan kampanye = bill_date; yang lain kosong = hari dibukukan),
+  match_mode (selalu received; "ordered" hanya di tagihan lama),
+  items[{product_id, po_id, sku, product_name, unit, quantity (satuan faktur), po_unit, billed_qty (satuan PO),
     price, po_price, discount_percent, discount_amount, subtotal, line_total,
     ordered_qty, received_qty, already_billed_qty, remaining_qty,
     match{qty_status, price_status, price_variance_pct, messages[]}}],
   total_amount (GROSS Σ subtotal), items_discount_total, order_discount_percent,
   order_discount_amount, discount_total, net_subtotal, dpp, ppn_rate, ppn_mode,
-  is_pkp, ppn_amount, grand_total, tax_mode,
-  match_status (matched|warning|blocked), match_exceptions[], within_tolerance,
+  is_pkp, ppn_amount, ppn_hitungan, grand_total, tax_mode, attachments[] (semua jenis tagihan),
+  match_status (matched|warning|blocked), match_exceptions[], match_notes[], within_tolerance,
   approval_required, required_approval_role, approval_status, approved_by,
   amount_paid, outstanding, payment_status (unpaid|partial|paid), payments[],
   grir_amount, price_variance_amount, price_variance_posted   # PK-28 — nilai GR/IR & selisih harga terhadap PO
+  ppn_di_barang (PP-12, PO lama termasuk PPN: bagian `grir_amount` yang PPN)
+  grir_per_po[{po_id, grir_amount, net_amount, price_variance_amount, ppn_di_barang}]   # PP-12 — faktur beberapa PO; uang per PO dibaca `isi_tagihan.bagi_per_po`
   timeline[], created_by, created_by_id, created_at, updated_at
 Endpoints:   GET/POST /vendor-bills · GET /vendor-bills/{id} ·
              GET /vendor-bills/payables/summary ·
              GET /purchase-orders/{id}/billing-context ·
              POST /vendor-bills/{id}/submit · /{id}/approve · /{id}/reject ·
              POST /vendor-bills/{id}/pay · /{id}/cancel
-3-Way Match: PO (ordered) ↔ GR (received_qty) ↔ Bill (billed_qty). Toleransi
-             settings.purchasing.bill_qty_tolerance_percent (default 0) &
-             bill_price_tolerance_percent (default 5). blocked = over-billing di
-             luar toleransi (tak bisa submit). warning = variance dalam toleransi
-             (butuh approval manager). matched = bersih (auto-post).
+             POST/GET/DELETE /vendor-bills/{id}/attachments[/{att_id}]
+Isi:         diperiksa `services/isi_tagihan.py` dan lahir lewat `isi_tagihan.lahirkan`, dari cara mencatat yang mana pun
+             (INV-ISI-TAGIHAN-01). Isian dari PO disusun `services/tagihan_po_service.py`.
+3-Way Match: faktur ↔ PO ↔ barang diterima, sesudah diskon dan sebelum PPN. Beda ≤ contra_bon.value_tolerance_rupiah
+             diabaikan; ≤ bill_price_tolerance_percent dan ≤ purchasing.bill_diff_max_rupiah = beda kecil, dicatat (matched);
+             selain itu warning (disetujui orang lain). blocked = melebihi barang yang diterima (tetap draf).
+             matched = langsung menjadi hutang, satu orang, tanpa batas nilai (C12).
 Efek post:   AP berbasis bill. sync_po_billing() update PO.billed_total/unbilled_total.
 Pay:         cash_transaction(out, ref_type=vendor_bill) + update AP bill.
 ⚠️ JANGAN BUAT: bills, tagihan, vendor_invoice, ap_bills, supplier_bills, vendor_invoices
@@ -6761,7 +6808,7 @@ Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan
 |-----------|-----------|---------------|---------|
 | perjalanan_kirim | pjl_ (nomor `JLN-`) | services/perjalanan_service.py, services/terbit_sj.py, services/batal_sj.py | Satu armada sekali jalan. Bersama antar-PT (`entity_ids[]`, `gudang_ids[]`); `warehouse_id` = gudang asal, dipilih petugas atau terisi dari surat jalan pertamanya (`gudang_otomatis`); `muatan[]` = {pesanan, kiriman, barang (kosong = seluruh kiriman), `roll.<gudang>[]` = roll yang naik truk ini (PP-03; hanya `services/daftar_muat.py` yang menulis, kosong = semua yang sudah diambil)}. Surat jalan yang terbit dari daftar itu bertanda `shipments.daftar_truk`; hasil cek muatnya di `sales_orders.loading_checks_truk.<gudang>.<perjalanan>`. Kabar "siap dikirim, belum ada truknya" ke logistik di `sales_orders.siap_dikabari.<gudang>.<kiriman>` (`services/kabar_siap.py`); izin kirim yang diminta gudang dan belum diputus di `sales_orders.izin_muat_diminta.<gudang>.<kiriman>` (`services/izin_muat.py`). Pindah gudang menyimpan yang sejenis di `warehouse_transfers.muat.rolls[]`, dan yang tidak ikut di `tertinggal[]` (`services/muat_pindah.py`). Dibuka bila salah satu PT terjangkau, diubah bila semuanya. Status `disusun` → `berangkat` → `selesai`, atau `batal`. |
 | ekspedisi | eks_ | services/ekspedisi_service.py | Master ekspedisi: nama, `layanan[]`, kontak, `supplier_id` (pemasok penagih ongkir). Bersama semua PT. |
-| biaya_kirim | okr_ | services/ongkir_service.py, services/ongkir_nota.py | Ongkos kirim nyata satu perjalanan/pengiriman untuk satu PT: `rincian[]` per pesanan {ongkir, `ditanggung` kn/pelanggan, `nota`}, `bukti[]`, `dokumen[]` (draf tagihan ekspedisi `vendor_bills` atau `petty_expenses`). Tidak menjurnal; uangnya lewat dokumen itu dan nota debit `credit_notes.source: "ongkir_kirim"`. |
+| biaya_kirim | okr_ | services/ongkir_service.py, services/ongkir_nota.py | Ongkos kirim nyata satu perjalanan/pengiriman untuk satu PT: `rincian[]` per pesanan {ongkir, `ditanggung` kn/pelanggan, `nota`}, `bukti[]`, `dokumen[]` (draf tagihan ekspedisi `vendor_bills` atau `petty_expenses`; satu tagihan boleh menagih beberapa catatan, `vendor_bills.ongkir_ids`, PP-15). Tidak menjurnal; uangnya lewat dokumen itu dan nota debit `credit_notes.source: "ongkir_kirim"`. |
 
 ```
 Pesanan:     `sales_orders.rencana_kirim[]` = {id, baris:[{line_id, qty}], cara, address_id|alamat_ringkas, lokasi_ambil, tanggal,
@@ -6792,4 +6839,17 @@ Pengaturan:  `system_settings{scope: "integrations"}.cloudflare_r2`; kunci rahas
 Rute:        `/api/admin/integrations/penyimpanan-foto` (GET, PUT, /uji, /aktif, /pindahkan, /kosongkan), izin `integration.manage`.
 Penjadwal:   foto_awan_kirim (10 menit), foto_terhapus_buang (03.50).
 Baca gagal:  Cloudflare putus = 503 `PenyimpananTakTerhubung`, bukan 404.
+```
+
+### Pemegang roll (PP-06, 28 Des 2026)
+```
+Pintu:       `services/pemegang_roll.py`: `catatan(roll)` = semua yang memegang roll ini, dibaca dari kolomnya sendiri; `kalimat` / `alasan` / `tolak` = sebabnya, satu kalimat
+             untuk semua layar; `sisihkan` = penulis `earmarked_for`. Tidak ada koleksi baru.
+Kolom yang dibaca di `inventory_rolls`: status, reserved_ref, length_reservations[], repair_open, bucket_ref, supplier_return_ref, return_id + qc_status, qc_task_id, bs_hapus_id, bs_po,
+             active_movement, tahanan{} / inspection.hold, earmarked_for.
+Kolom baru:  `inventory_rolls.disposed_qty`, `disposed_at` = panjang roll yang dibuang (`length_remaining` = 0), juga dari Nasib barang retur · `inventory_rolls.pindah_lot` = penanda pindah lot terakhir ·
+             `mfg_work_orders.qc.{task_id}` + `completion.{qc, roll_ids[]}` · `wms_tasks.source_type: "work_order"` (`wo_id`, `wo_number`) = QC hasil produksi sendiri ·
+             `purchase_returns.dampak_diajukan[]` = pesanan yang kehilangan barang saat retur diajukan · `inventory_lots.saga_lock` aksi `lot_pindah_roll` ·
+             `cycle_count_sessions.items[].adjustment.sebab` = mengapa selisihnya tidak diterapkan.
+Untuk layar: `GET /api/inventory/rolls` membawa `aksi_tahan {aksi: hold|release|"", minimal}`; `GET /api/production/work-orders/{id}` membawa `roll_bahan {bahan: [roll]}` selama dirilis.
 ```

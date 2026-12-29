@@ -183,7 +183,7 @@ export function WaSettingsPanel({ wa, perms, saving, onSave, onTest, testing, on
 
 const penerima = (o) => [o.to_name, o.to_role === "pic" ? "nomor tambahan" : o.to_role ? roleLabel(o.to_role) : ""].filter(Boolean).join(", ");
 
-export function WaOutboxTable({ items, stats, loading, perms, busyId, onRetry, filter, onFilter }) {
+export function WaOutboxTable({ items, stats, loading, perms, busyId, onRetry, filter, onFilter, error = "", onDismissError }) {
   const [bukaId, setBukaId] = useState("");
   const srch = useListSearch(items || [], ["to", "to_name", "title", "text"], { testId: "wa-outbox", pageSize: 20 });
   const buka = (items || []).find((o) => o.id === bukaId);
@@ -208,7 +208,7 @@ export function WaOutboxTable({ items, stats, loading, perms, busyId, onRetry, f
         rowTestId={(o) => `wa-row-${o.id}`} onRowClick={(o) => setBukaId(o.id)} activeKey={bukaId} actions={perms.run ? (o) => ulangi(o) : undefined}
         filtered={!!(srch.q.trim() || filter)} onReset={() => { srch.setQ(""); onFilter(""); }}
         empty={(srch.q.trim() || filter) ? null : <span data-testid="wa-outbox-empty">Belum ada pesan. Nyalakan pengingat WhatsApp di tab Pengaturan; pesan berikutnya tercatat di sini.</span>} />
-      <DetailPopup open={!!buka} onClose={() => setBukaId("")} title={buka?.title || "Pesan uji"} testId="wa-rincian" maxWidth="max-w-xl"
+      <DetailPopup open={!!buka} onClose={() => setBukaId("")} error={error} onDismissError={onDismissError} title={buka?.title || "Pesan uji"} testId="wa-rincian" maxWidth="max-w-xl"
         badges={buka ? <Status o={buka} /> : null} footer={buka ? ulangi(buka, "-rincian") : null}>
         {buka ? (
           <>

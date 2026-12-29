@@ -8,9 +8,10 @@ Hilang / roll asing mengikuti SOP OPS-01 (hitung ulang → ACC); tanpa batas nil
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Set
 
 from fastapi import HTTPException
 
@@ -19,8 +20,10 @@ from db import db
 from services import harga_roll
 from services import adaptasi_service
 from services import cycle_count_state as _ccs   # FIX-10 — riwayat status sesi turunan
+from services import isi_opname as isi_op   # PP-05 — tempat menyimpan isinya (sesi besar: satu dokumen per roll)
 from services import roll_adjust_service as _adj   # ADAPTASI P4 — fungsi inti penyesuaian qty roll (satu rumus)
 from services.location_service import flatten_bins
+from services.muat_data import peta_dokumen
 from services.opname_per_pt import PROSES, diminta_ulang
 from services.roll_adjust_service import retire_tags_of_roll  # noqa: F401 — nama lama (stock_count_service, pendaftaran)
 from services.roll_service import PHYSICAL_ROLL_STATUSES, rebuild_balance
@@ -98,8 +101,9 @@ async def make_snapshot(session: Dict[str, Any], node_id: str, owners: Optional[
         pass
     if owners is not None:
         q["owner_entity_id"] = {"$in": owners}
-    rolls = await db.inventory_rolls.find(q, ROLL_FIELDS).to_list(20000)
-    unbinned = sum(1 for r in rolls if r.get("bin_id") not in set(bin_ids))
+    rolls = await db.inventory_rolls.find(q, ROLL_FIELDS).to_list(None)   # PP-05 — semua roll fisik; dulu berhenti di 20.000
+    dikenal = set(bin_ids)
+    unbinned = sum(1 for r in rolls if r.get("bin_id") not in dikenal)
     outside = 0
     if node_id:   # cakupan zona/rak: roll tanpa bin tidak bisa dipastikan zonanya — dilaporkan, tidak diharapkan
         outside = await db.inventory_rolls.count_documents({**{k: v for k, v in q.items() if k != "bin_id"},
@@ -123,7 +127,8 @@ async def find_roll(code: str) -> Optional[Dict[str, Any]]:
     return await db.inventory_rolls.find_one({"$or": [{"id": c}, {"roll_no": c}, {"rfid_epc": c}]}, ROLL_FIELDS)
 
 
-def classify_scan(rc: Dict[str, Any], scan: Dict[str, Any], warehouse_id: str) -> List[str]:
+def classify_scan(rc: Dict[str, Any], scan: Dict[str, Any], warehouse_id: str, diharapkan: Optional[Set[str]] = None) -> List[str]:
+    """`diharapkan` = id roll yang diharapkan, disusun sekali oleh pemanggil yang menilai banyak pindaian."""
     kinds: List[str] = []
     if scan.get("tag") == "damaged":
         kinds.append("tag_damaged")
@@ -131,8 +136,7 @@ def classify_scan(rc: Dict[str, Any], scan: Dict[str, Any], warehouse_id: str) -
         kinds.append("unreadable")
     if not scan.get("roll_id"):
         return kinds + ["unknown"]
-    exp = {e["roll_id"]: e for e in rc["expected"]}
-    if scan["roll_id"] not in exp:
+    if scan["roll_id"] not in ({e["roll_id"] for e in rc["expected"]} if diharapkan is None else diharapkan):
         same_place = scan.get("live_warehouse_id") == warehouse_id and scan.get("live_bin_id") == scan.get("bin_id") \
             and scan.get("live_bin_id") in rc["bin_ids"]
         if same_place:
@@ -146,14 +150,25 @@ def classify_scan(rc: Dict[str, Any], scan: Dict[str, Any], warehouse_id: str) -
 
 
 async def reconcile(session: Dict[str, Any]) -> Dict[str, Any]:
+    session = await isi_op.muat(session)
     rc = session.get("roll_count") or {}
     if not rc:
         return {"enabled": False}
     scanned = {s["roll_id"] for s in rc["scans"] if s.get("roll_id")}
-    lines = [{**s, "kinds": classify_scan(rc, s, session["warehouse_id"]), "hitung_lagi": bool(diminta_ulang(session, s))} for s in rc["scans"]]
-    missing, moved = [], []
     left = [e for e in rc["expected"] if e["roll_id"] not in scanned]
-    live = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": [e["roll_id"] for e in left]}}, ROLL_FIELDS).to_list(20000)}
+    live = await peta_dokumen("inventory_rolls", [e["roll_id"] for e in left], [k for k in ROLL_FIELDS if k != "_id"])
+    # PP-05 (PG-913) — hitungan puluhan ribu roll di utas lain: orang lain di aplikasi tidak ikut menunggu.
+    besar = len(rc["expected"]) + len(rc["scans"]) > isi_op.BATAS_SATU_DOKUMEN
+    out = await asyncio.to_thread(_susun, session, rc, scanned, left, live) if besar else _susun(session, rc, scanned, left, live)
+    await _lengkapi_temuan_lama(out["lines"])
+    return out
+
+
+def _susun(session: Dict[str, Any], rc: Dict[str, Any], scanned: Set[str], left: List[Dict[str, Any]], live: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """Hitungan `reconcile` tanpa database: tiap roll dibandingkan sekali dengan yang diharapkan."""
+    diharapkan = {e["roll_id"] for e in rc["expected"]}
+    lines = [{**s, "kinds": classify_scan(rc, s, session["warehouse_id"], diharapkan), "hitung_lagi": bool(diminta_ulang(session, s))} for s in rc["scans"]]
+    missing, moved = [], []
     recounts, madj = rc.get("missing_recounts") or {}, rc.get("missing_adjustments") or {}
     berjalan = {k[len("missing_"):] for k in rc.get("ops") or {} if k.startswith("missing_")}
     for e in left:
@@ -174,7 +189,6 @@ async def reconcile(session: Dict[str, Any]) -> Dict[str, Any]:
         for k in ln["kinds"]:
             counts[k] += 1
     counts["missing"], counts["moved_after_cutoff"] = len(missing), len(moved)
-    await _lengkapi_temuan_lama(lines)
     return {"enabled": True, "node_id": rc["node_id"], "node_label": rc.get("node_label"), "snapshot_at": rc["snapshot_at"],
             "expected_rolls": len(rc["expected"]), "scanned_rolls": len(scanned), "duplicates": rc.get("duplicates", 0),
             "lines": lines, "missing": missing, "moved_after_cutoff": moved, "counts": counts, "labels": KIND_LABEL,
@@ -211,7 +225,8 @@ async def _movement(roll: Dict[str, Any], qty: float, mtype: str, ref: str, extr
 # batas mana pun membaca catatan itu: roll yang membawa token SENDIRI = perubahan milik sendiri → lanjutkan (3)–(4);
 # roll tanpa token → CAS dicoba dengan syarat yang sama (gagal = roll diubah transaksi lain → recount). Lease
 # memastikan hanya satu pemroses yang melanjutkan; lease dilepas saat error dan kedaluwarsa bila proses mati.
-OPS = "roll_count.ops"
+# PP-05 — tempatnya `isi_opname.tempat_operasi`: di dokumen sesi, atau satu dokumen per roll pada opname besar.
+OPS = isi_op.OPS
 LEASE_TTL = 120   # detik
 BUSY = "Baris ini sedang diproses pemroses lain (atau proses sebelumnya terhenti < 2 menit lalu) — finalisasi lagi sebentar lagi."
 
@@ -235,10 +250,11 @@ async def _cas_op(op: Dict[str, Any]) -> bool:
         # seperti sebelumnya, jejak status roll). Saldo dibangun ulang di `_finish_op` (op["rebuild"]).
         from services import roll_state as _rs
         upd.pop("updated_at", None)
-        n = await _rs.transition(op["roll"]["id"], to, from_=PHYSICAL_ROLL_STATUSES,
+        n = await _rs.transition(op["roll"]["id"], to, from_=[op["status_roll"]] if op.get("status_roll") else PHYSICAL_ROLL_STATUSES,
                                  reason=f"opname — {op.get('ref') or ''}".strip(" —"), action="cycle_count",
                                  ref={"type": "cycle_count", "id": str(op.get("ref") or "").split(":")[0]},
-                                 extra_filter=dict(op["cas"]), extra_set={**upd, "count_op": op["token"]},
+                                 extra_filter={**op["cas"], **(_rs.TANPA_PEMEGANG if op.get("status_roll") else {})},   # PP-06 — keburu dipesan: dihitung ulang
+                                 extra_set={**upd, "count_op": op["token"]},
                                  rebuild=False)
         return n == 1
     cas = {"id": op["roll"]["id"], **op["cas"], "status": {"$in": PHYSICAL_ROLL_STATUSES}}
@@ -250,22 +266,19 @@ async def _owned(op: Dict[str, Any]) -> bool:
     return bool(await db.inventory_rolls.find_one({"id": op["roll"]["id"], "count_op": op["token"]}, {"_id": 1}))
 
 
-async def _take_lease(session_id: str, key: str, op: Dict[str, Any]) -> Optional[str]:
-    lid, path = new_id("lse"), f"{OPS}.{key}"
-    res = await db.cycle_count_sessions.update_one(
-        {"id": session_id, f"{path}.token": op["token"], f"{path}.status": "pending",
+async def _take_lease(session: Dict[str, Any], key: str, op: Dict[str, Any]) -> Optional[str]:
+    lid = new_id("lse")
+    kol, saring, path = isi_op.tempat_operasi(session, key)
+    res = await kol.update_one(
+        {**saring, f"{path}.token": op["token"], f"{path}.status": "pending",
          "$or": [{f"{path}.lease": None}, {f"{path}.lease.at": {"$lt": _cutoff(LEASE_TTL)}}]},
         {"$set": {f"{path}.lease": {"id": lid, "at": now_iso()}}})
     return lid if res.modified_count == 1 else None
 
 
-async def _drop_lease(session_id: str, key: str, lid: str) -> None:
-    await db.cycle_count_sessions.update_one({"id": session_id, f"{OPS}.{key}.lease.id": lid},
-                                             {"$set": {f"{OPS}.{key}.lease": None}})
-
-
-async def _drop_op(session_id: str, key: str, token: str) -> None:
-    await db.cycle_count_sessions.update_one({"id": session_id, f"{OPS}.{key}.token": token}, {"$unset": {f"{OPS}.{key}": ""}})
+async def _drop_lease(session: Dict[str, Any], key: str, lid: str) -> None:
+    kol, saring, path = isi_op.tempat_operasi(session, key)
+    await kol.update_one({**saring, f"{path}.lease.id": lid}, {"$set": {f"{path}.lease": None}})
 
 
 async def _adaptasi(roll: Dict[str, Any]) -> Dict[str, Any]:
@@ -288,9 +301,9 @@ async def _journal_op(op: Dict[str, Any]) -> Optional[str]:
 
 
 async def _done_op(session: Dict[str, Any], key: str, op: Dict[str, Any], out: Dict[str, Any]) -> Dict[str, Any]:
-    await db.cycle_count_sessions.update_one({"id": session["id"], f"{OPS}.{key}.token": op["token"]},
-                                             {"$set": {f"{OPS}.{key}.status": "done", f"{OPS}.{key}.result": out,
-                                                       f"{OPS}.{key}.lease": None, f"{OPS}.{key}.done_at": now_iso()}})
+    kol, saring, path = isi_op.tempat_operasi(session, key)
+    await kol.update_one({**saring, f"{path}.token": op["token"]},
+                         {"$set": {f"{path}.status": "done", f"{path}.result": out, f"{path}.lease": None, f"{path}.done_at": now_iso()}})
     await db.inventory_rolls.update_one({"id": op["roll"]["id"], "count_op": op["token"]}, {"$unset": {"count_op": ""}})
     return out
 
@@ -351,7 +364,7 @@ async def _drive_qty(session: Dict[str, Any], key: str, op: Dict[str, Any], conf
             source={"type": "cycle_count", "id": str(op.get("ref") or "").split(":")[0], "ref": op["ref"]},
             post_gl=bool(op.get("journal")), expected_length=q["expected"], langkah=_LangkahOpname(session, op))
     except _adj.RollChanged:
-        await _drop_op(session["id"], key, op["token"])
+        await isi_op.lupakan_operasi(session, key, op["token"])
         return {"status": "recount", "message": conflict, "at": now_iso()}
     out = dict(op["result"])
     if op.get("journal"):
@@ -365,24 +378,23 @@ async def _drive(session: Dict[str, Any], key: str, op: Dict[str, Any], lid: str
         if op.get("qty"):
             return await _drive_qty(session, key, op, conflict)
         if not await _owned(op) and not await _cas_op(op):
-            await _drop_op(session["id"], key, op["token"])
+            await isi_op.lupakan_operasi(session, key, op["token"])
             return {"status": "recount", "message": conflict, "at": now_iso()}
         return await _finish_op(session, key, op)
     except Exception:
-        await _drop_lease(session["id"], key, lid)
+        await _drop_lease(session, key, lid)
         raise
 
 
 async def _resume_op(session: Dict[str, Any], key: str, conflict: str) -> Optional[Dict[str, Any]]:
     """Hasil operasi milik sendiri (selesai/dilanjutkan) — None bila tidak ada catatan untuk baris ini."""
-    sess = await db.cycle_count_sessions.find_one({"id": session["id"]}, {"_id": 0, f"{OPS}.{key}": 1}) or {}
-    op = ((sess.get("roll_count") or {}).get("ops") or {}).get(key)
+    op = await isi_op.baca_operasi(session, key)
     if not op:
         return None
     if op.get("status") == "done":
         await db.inventory_rolls.update_one({"id": op["roll"]["id"], "count_op": op["token"]}, {"$unset": {"count_op": ""}})
         return op["result"]
-    lid = await _take_lease(session["id"], key, op)
+    lid = await _take_lease(session, key, op)
     if not lid:
         return {"status": "recount", "message": BUSY, "at": now_iso()}
     return await _drive(session, key, op, lid, conflict)
@@ -394,9 +406,7 @@ async def _apply_op(session: Dict[str, Any], key: str, cas_fields: Dict[str, Any
     cas_fields = {**cas_fields, **harga_roll.syarat(op["roll"])}   # GUDANG-1 — nilai jurnalnya dihitung dari harga ini
     op = {**op, "cas": cas_fields, "upd": upd, "token": new_id("cop"), "status": "pending", "at": now_iso(),
           "lease": {"id": lid, "at": now_iso()}}
-    res = await db.cycle_count_sessions.update_one({"id": session["id"], f"{OPS}.{key}": {"$exists": False}},
-                                                   {"$set": {f"{OPS}.{key}": op}})
-    if res.modified_count != 1:
+    if not await isi_op.mulai_operasi(session, key, op):
         return {"status": "recount", "message": BUSY, "at": now_iso()}
     return await _drive(session, key, op, lid, conflict)
 
@@ -424,6 +434,9 @@ async def apply_scan(session: Dict[str, Any], scan: Dict[str, Any], kinds: List[
         block = await _relocation_block(roll, scan["bin_id"])
         if block:
             return {"status": "exception", "message": block, "at": now_iso()}
+    if "qty_diff" in kinds and _adj.rencana(roll, scan["measured_qty"], scan["live_qty"])["upd"].get("status"):   # PP-06 — terhitung habis
+        if sebab := await _dipegang(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}) or roll):
+            return {"status": "exception", "message": sebab, "at": now_iso()}
     roll = {k: v for k, v in roll.items() if k in ROLL_FIELDS}
     upd: Dict[str, Any] = {"updated_at": now_iso()}
     out: Dict[str, Any] = {"status": "applied", "at": now_iso(), "by": actor}
@@ -471,6 +484,15 @@ async def start_roll_op(session: Dict[str, Any], key: str, cas_fields: Dict[str,
     return await _apply_op(session, key, cas_fields, upd, op, conflict)
 
 
+async def _dipegang(roll: Dict[str, Any]) -> str:
+    """PP-06 — sebab roll ini tidak boleh hilang dari stok lewat opname: masih dipesan, di bengkel, dipindah, diretur, diajukan hapus, atau disisihkan."""
+    from services import pemegang_roll
+    if sebab := await pemegang_roll.alasan([roll], abaikan=("tahanan", "qc_datang")):
+        return sebab
+    return "Roll hilang masih dipesan. Lepas dari pesanannya dulu, baru dihapus." if roll.get("status") in ("reserved", "committed", "picked", "packed") \
+        or float(roll.get("length_reserved") or 0) > EPS else ""
+
+
 async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: str, *,
                             post_journal: bool = True, label: str = "hilang",
                             tanpa_jurnal: Optional[bool] = None) -> Dict[str, Any]:
@@ -485,20 +507,19 @@ async def write_off_missing(session: Dict[str, Any], e: Dict[str, Any], actor: s
         return resumed
     cas = {"id": e["roll_id"], "warehouse_id": session["warehouse_id"], "bin_id": e["bin_id"],
            "length_remaining": e["qty"], "status": {"$in": PHYSICAL_ROLL_STATUSES}}
-    roll = await db.inventory_rolls.find_one(cas, {**ROLL_FIELDS, "length_reserved": 1, "active_movement": 1})
+    roll = await db.inventory_rolls.find_one(cas, {"_id": 0})
     if not roll:
         return {"status": "recount", "message": "Roll berubah sejak snapshot — tidak dihapus, hitung ulang.", "at": now_iso()}
-    if roll.get("status") in ("reserved", "committed", "picked", "packed") or float(roll.get("length_reserved") or 0) > EPS \
-            or (roll.get("active_movement") or {}).get("id"):
-        return {"status": "exception", "message": "Roll hilang masih dialokasikan/dipesan atau sedang dipindah — "
-                "lepas alokasi pesanan dulu, baru dihapus.", "at": now_iso()}
+    if sebab := await _dipegang(roll):
+        return {"status": "exception", "message": sebab, "at": now_iso()}
+    status_roll = roll["status"]
     roll = {k: v for k, v in roll.items() if k in ROLL_FIELDS}
     plan = _adj.rencana(roll, 0.0, e["qty"])   # ADAPTASI P4 — rumus satu sumber: qty → 0 = consumed, nilai × HPP
     value = plan["value"]
     upd = {**plan["upd"], "updated_at": now_iso(),
            "lost_in_count": {"session_id": session["id"], "qty": e["qty"], "by": actor, "at": now_iso()}}
     tanpa = await _adaptasi(roll) if tanpa_jurnal is None else ({"adaptasi": True} if tanpa_jurnal else {})
-    op = {"ref": ref, "roll": roll, "rebuild": True,
+    op = {"ref": ref, "roll": roll, "rebuild": True, "status_roll": status_roll,
           "qty": {"new": 0.0, "expected": float(e["qty"]), "type": "cycle_count_write_off"} if plan["changed"] else None,
           "movements": [{"qty": -float(e["qty"]), "type": "cycle_count_write_off",
                          "extra": {"qty_rolls": -1, **tanpa}}],
@@ -539,9 +560,8 @@ async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec:
     qty = float(spec.get("qty") or scan.get("measured_qty") or 0)
     if cost <= 0 and not zero_cost_reason:
         return {"status": "exception", "message": "Tidak ada biaya acuan — isi alasan biaya nol.", "at": now_iso()}
-    await db.cycle_count_sessions.update_one({"id": session["id"], "roll_count.scans.id": scan["id"]}, {"$set": {
-        "roll_count.scans.$.adjustment": {"status": PROSES, "spec": spec, "unit_cost": cost, "cost_basis": basis,
-                                          "tanpa_jurnal": tanpa, "at": now_iso(), "by": actor}}})
+    await isi_op.sesuaikan_pindai(session, scan, {"status": PROSES, "spec": spec, "unit_cost": cost, "cost_basis": basis,
+                                                  "tanpa_jurnal": tanpa, "at": now_iso(), "by": actor})
     roll = await create_inbound_roll(spec["product_id"], session["warehouse_id"], spec["owner_entity_id"], round(qty, 2),
                                      roll_id=rid, bin_id=scan["bin_id"], acquired_via="cycle_count_found", ref_id=session["id"],
                                      created_by=actor, unit_cost=cost, lot=f"OPN-{session['id'][-8:].upper()}",
@@ -572,6 +592,13 @@ async def create_followup_session(session: Dict[str, Any], rec: Dict[str, Any], 
     if await db.cycle_count_sessions.find_one({"id": sid}, {"_id": 1}):
         return {"id": sid, "name": f"Hitung ulang — {session.get('name') or session['id']}", "existing": True}
     rc0 = session.get("roll_count") or {}
+    # PP-05 — ribuan roll yang belum ketemu tersimpan dulu, baru sesinya menunjuk ke situ (tanda potretnya tetap: aman diulang)
+    isi_turunan = await isi_op.siapkan(sid, {
+        "node_id": rc0.get("node_id", ""), "node_label": rc0.get("node_label", ""), "bin_ids": rc0.get("bin_ids") or [], "snapshot_at": now_iso(),
+        "owners": rc0.get("owners"),
+        "expected": [{k: m.get(k) for k in ("roll_id", "roll_no", "product_id", "owner_entity_id", "bin_id", "qty", "unit", "status")} for m in pending],
+        "scans": [{k: v for k, v in ln.items() if k not in ("kinds", "adjustment")} for ln in kode], "duplicates": 0,
+        "followup_of": session["id"], **({"terpakai": True} if kode else {})}, f"ptr_{sid}")
     doc = {
         "id": sid, "entity_id": session.get("entity_id"), "warehouse_id": session["warehouse_id"],
         "warehouse_name": session.get("warehouse_name", ""), "warehouse_city": session.get("warehouse_city", ""),
@@ -581,12 +608,7 @@ async def create_followup_session(session: Dict[str, Any], rec: Dict[str, Any], 
         "status": "open", "mode": "roll", "items": [], "parent_session_id": session["id"],
         "status_history": _ccs.initial_history("open", actor, "create_followup",
                                                f"tindak lanjut {session.get('name') or session['id']}"),   # FIX-10
-        "roll_count": {"node_id": rc0.get("node_id", ""), "node_label": rc0.get("node_label", ""),
-                       "bin_ids": rc0.get("bin_ids") or [], "snapshot_at": now_iso(), "owners": rc0.get("owners"),
-                       "expected": [{k: m.get(k) for k in ("roll_id", "roll_no", "product_id", "owner_entity_id", "bin_id",
-                                                           "qty", "unit", "status")} for m in pending],
-                       "scans": [{k: v for k, v in ln.items() if k not in ("kinds", "adjustment")} for ln in kode],
-                       "duplicates": 0, "followup_of": session["id"]},
+        "roll_count": isi_turunan,
         "created_by": actor, "created_at": now_iso(), "updated_at": now_iso(),
     }
     await db.cycle_count_sessions.insert_one(dict(doc))

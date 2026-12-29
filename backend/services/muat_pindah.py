@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Optional
 
-from fastapi import HTTPException
 
 from core_utils import now_iso
 from db import db

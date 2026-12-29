@@ -6,7 +6,7 @@
  * dipakai. Fase C menaikkan lot menjadi ENTITAS (`inventory_lots`) dengan:
  *   • penomoran per entitas `KSC/LOT-YYMM-####` (D-26, deletion-safe),
  *   • pembentukan otomatis saat penerimaan/makloon/produksi (granularitas batch, D-10),
- *   • aksi genealogi split / merge / rework (induk–anak dua arah, bebas siklus),
+ *   • aksi genealogi split / merge (induk–anak dua arah, bebas siklus),
  *   • laporan recall (lot → roll → SO → pelanggan) & label/QR,
  *   • kebijakan penegakan yang bisa diubah tanpa deploy (D-27: peringatan / blokir).
  *
@@ -14,7 +14,6 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import axios, { API } from "../../../services/apiClient";
 import PaginationBar from "../../../components/PaginationBar";
 import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
@@ -26,7 +25,7 @@ import { notifySuccess } from "../../../utils/feedback";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import LotDetailPanel from "./LotDetailPanel";
 import LotIdentityTrace from "./LotIdentityTrace";
-import { CreateLotModal, LotLabelModal, LotStatusModal, MergeLotModal, ReworkLotModal,
+import { CreateLotModal, LotLabelModal, LotStatusModal, MergeLotModal,
          SplitLotModal } from "./LotActionModals";
 import { LotFilters, LotStatCards, LotTable, UnassignedRollsCard } from "./LotParts";
 import { openConfig } from "../../settings/config/configDeepLink";
@@ -39,9 +38,6 @@ const EMPTY_FILTER = { q: "", source: "", lot_status: "", stage: "", warehouse_i
 export default function LotsView({ user, warehouses = [], entityId }) {
   const { options, labelOf } = useDomainEnums();
   const canEdit = can(user?.permissions, "inventory", "update");   // Sisir gerbang peran (2026-10-20) — semua tulis /lots*
-  // Fase 4 · R3 (crawl HP) — daftar mitra makloon hanya dipakai pemilih "Mitra pelaksana" di pop-up Rework (butuh
-  // `canEdit`). Dulu `/makloons` selalu dipanggil saat layar dibuka → 403 untuk Admin Sales/peran tanpa `makloon.view`.
-  const canPickMakloon = canEdit && can(user?.permissions, "makloon", "view");
 
   const [lots, setLots] = useState([]);
   const [total, setTotal] = useState(0);
@@ -72,8 +68,7 @@ export default function LotsView({ user, warehouses = [], entityId }) {
   const [recall, setRecall] = useState(null);
   const [recallLoading, setRecallLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [modal, setModal] = useState("");   // split | merge | rework | status | create | label
-  const [makloons, setMakloons] = useState([]);
+  const [modal, setModal] = useState("");   // split | merge | status | create | label
 
   const params = useMemo(() => {
     const p = { page, page_size: pageSize };
@@ -144,11 +139,6 @@ export default function LotsView({ user, warehouses = [], entityId }) {
     { header: "Sumber", get: (l) => labelOf("lot_source", l.source) },
     { key: "created_at", header: "Dibuat", type: "date" },
   ], [labelOf]);
-  useEffect(() => {
-    if (!canPickMakloon) { setMakloons([]); return; }
-    axios.get(`${API}/makloons`).then((r) => setMakloons(Array.isArray(r.data) ? r.data : r.data?.items || []))
-      .catch(() => setMakloons([]));
-  }, [canPickMakloon]);
 
   const openLot = useCallback(async (id, nextTab) => {
     setActiveId(id); setDetailLoading(true);
@@ -228,14 +218,13 @@ export default function LotsView({ user, warehouses = [], entityId }) {
   const sourceOptions = options("lot_source");
   const statusOptions = options("lot_status");
   const stageOptions = options("stage");
-  const processOptions = options("process_type");
 
   const saring = Object.values(applied).some(Boolean);
   const tutupRincian = () => { setActiveId(""); setDetail(null); setGenealogy(null); setRecall(null); };
 
   return (
     <div data-testid="lots-view" className="space-y-3">
-      <ErrorNotice message={err} onDismiss={() => setErr("")} testId="lots-error" />
+      <ErrorNotice message={activeId ? "" : err} onDismiss={() => setErr("")} testId="lots-error" />
       <LotStatCards stats={stats} />
       <ListToolbar testId="lot-filters" actions={(
         <>
@@ -266,14 +255,14 @@ export default function LotsView({ user, warehouses = [], entityId }) {
           sort: [{ key: "created_at", dir: "desc" }] }} />
 
       {activeId && (
-        <LotDetailPanel lot={detail} loading={detailLoading} genealogy={genealogy}
+        <LotDetailPanel lot={detail} loading={detailLoading} error={err} onDismissError={() => setErr("")} genealogy={genealogy}
           genealogyLoading={genLoading} recall={recall} recallLoading={recallLoading}
           tab={tab} setTab={setTab} canEdit={canEdit} labelOf={labelOf} warehouses={warehouses}
           onClose={() => { if (!modal) tutupRincian(); }}
           onOpenLot={(id) => { setGenealogy(null); setRecall(null); openLot(id, tab); }}
           onSaveIdentity={saveIdentity} savingIdentity={saving}
           onSplit={() => setModal("split")} onMerge={() => setModal("merge")}
-          onRework={() => setModal("rework")} onStatus={() => setModal("status")}
+          onStatus={() => setModal("status")}
           onLabel={() => setModal("label")} />
       )}
       {modal === "trace" && (
@@ -293,11 +282,6 @@ export default function LotsView({ user, warehouses = [], entityId }) {
       )}
       {modal === "merge" && detail && (
         <MergeLotModal lot={detail} onClose={() => setModal("")} onDone={afterAction} />
-      )}
-      {modal === "rework" && detail && (
-        <ReworkLotModal lot={detail} rolls={detail.rolls || []} processOptions={processOptions}
-          stageOptions={stageOptions} makloons={canPickMakloon ? makloons : null} onClose={() => setModal("")}
-          onDone={afterAction} />
       )}
       {modal === "status" && detail && (
         <LotStatusModal lot={detail} statusOptions={statusOptions} onClose={() => setModal("")}

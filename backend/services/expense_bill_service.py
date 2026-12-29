@@ -13,18 +13,17 @@ Sakelar `tagihan_biaya.aktif` per PT bawaan mati (H5). Lampiran mengikuti pola L
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, rupiah, safe_doc, timeline_entry
 from db import db
+from services import isi_tagihan as isi_t
 
 BILL_TYPE = "expense"
 K_AKTIF = "tagihan_biaya.aktif"
-K_LAMPIRAN = "tagihan_biaya.wajib_lampiran"
-TAX_MODES = ("non_ppn", "ppn")
+K_LAMPIRAN = isi_t.K_LAMPIRAN
 UBAH_DIBOLEHKAN = ("draft",)   # draf (termasuk yang ditolak: kembali ke draf beralasan)
 PESAN_MATI = ("Tagihan biaya belum dipakai di PT ini. Pemegang izin kelola pengaturan bisa menyalakannya di "
               "Pengaturan › Pembelian, makloon & tagihan pemasok › Tagihan biaya (pemasok non-produk).")
@@ -47,18 +46,6 @@ async def periksa_aktif(entity_id: str) -> None:
     """Tagihan biaya BARU (buat, ajukan) hanya di PT yang menyalakan `tagihan_biaya.aktif` (409, tanpa tulisan)."""
     if not await aktif(entity_id):
         raise HTTPException(status_code=409, detail=PESAN_MATI)
-
-
-def lampiran_aktif(bill: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [a for a in bill.get("attachments") or [] if not a.get("is_deleted")]
-
-
-async def periksa_lampiran(bill: Dict[str, Any]) -> None:
-    """`tagihan_biaya.wajib_lampiran` PT tagihan → tanpa lampiran ditolak saat diajukan (409)."""
-    from services.config_resolver import value_of
-    if await value_of(K_LAMPIRAN, {"entity_id": bill.get("entity_id") or ""}) and not lampiran_aktif(bill):
-        raise HTTPException(status_code=409, detail=("Lampirkan bukti tagihan (faktur, nota, atau foto) dulu — di PT ini "
-                                                     "tagihan biaya wajib berlampiran."))
 
 
 def entitas_tulis(ctx) -> str:
@@ -127,96 +114,24 @@ async def _baris(lines: List[Any], entity_id: str) -> List[Dict[str, Any]]:
     return out
 
 
-async def _pajak(entity_id: str, bill_date: str, tax_mode: str, ppn_amount: Any, harga_sen: int) -> Dict[str, Any]:
-    """Pajak tagihan biaya dari aturan pajak PT pada TANGGAL TAGIHAN, rumus yang SAMA dengan tagihan ber-PO
-    (`config_service.compute_tax` → `ppn_breakdown`, harga belum termasuk PPN): DPP (nilai lain bila aturan PT
-    memakainya), tarif, mode, potret aturan (`tax_snapshot`, TX-T1 D3).
-
-    G4-C R1 (T5) — `non_ppn` → PPN 0 (DPP = harga); `ppn` → nominal faktur, > 0 dan ≤ ⌈harga × tarif efektif⌉ (tarif ×
-    DPP nilai lain; dulu ⌈harga × tarif⌉ menerima 12 % dari harga padahal PPN sah 11 %)."""
-    from services import tax_config_service as tcs
-    from services.config_resolver import saat_tanggal
-    from services.config_service import ppn_breakdown
-    if tax_mode not in TAX_MODES:
-        raise HTTPException(status_code=400, detail="Jenis pajak tagihan harus tanpa PPN atau dengan PPN.")
-    aturan = tcs.potret(await tcs.tax_settings(entity_id, saat_tanggal(bill_date)))
-    aturan["ppn_mode"] = "excluded"   # R2 (C3-P4) — potret = mode yang DIPAKAI (tagihan biaya: harga belum termasuk PPN)
-    harga = round(harga_sen / 100, 2)
-    pajak = {"tax_snapshot": aturan, "ppn_mode": "excluded"}
-    if tax_mode == "non_ppn":
-        # R2 (C3-P4) — sama dengan `compute_order_pricing` non_ppn: tanpa Faktur Pajak Masukan, potret bukan PKP.
-        aturan.update({"ppn_rate": 0.0, "is_pkp": False})
-        return {**pajak, "dpp": harga, "ppn_rate": 0.0, "dpp_nilai_lain": False, "is_pkp": False, "ppn_amount": 0.0}
-    tarif = float(aturan.get("ppn_rate") or 0)
-    if tarif <= 0 or not aturan.get("is_pkp", True):
-        raise HTTPException(status_code=400, detail=(f"Tarif PPN PT ini pada {bill_date} adalah 0 (PT bukan PKP): PPN "
-                                                     "masukan tidak bisa dikreditkan — masukkan PPN ke nominal baris."))
-    hit = ppn_breakdown(harga, tarif, "excluded", True, bool(aturan.get("dpp_nilai_lain")), aturan=aturan)
-    ppn_sen = _sen(ppn_amount)
-    if ppn_sen <= 0:
-        raise HTTPException(status_code=400, detail="Isi nominal PPN sesuai faktur, atau pilih tanpa PPN.")
-    batas = math.ceil(harga_sen * float(hit["effective_rate"]) / 100)
-    if ppn_sen > batas:
-        dasar = (f"{tarif:g}% × DPP nilai lain {rupiah(hit['dpp'])}" if hit["dpp_nilai_lain"]
-                 else f"{tarif:g}% × DPP {rupiah(hit['dpp'])}")
-        raise HTTPException(status_code=400, detail=(f"PPN {rupiah(ppn_sen / 100)} melebihi PPN faktur yang sah ({dasar} = "
-                                                     f"paling banyak {rupiah(batas / 100)}, aturan pajak pada {bill_date})."))
-    return {**pajak, "dpp": hit["dpp"], "ppn_rate": tarif, "dpp_nilai_lain": bool(hit["dpp_nilai_lain"]),
-            "is_pkp": True, "ppn_amount": round(ppn_sen / 100, 2)}
-
-
-def _tanggal(nilai: str, *, wajib: bool, label: str) -> str:
-    from services.book_date import tanggal_buku
-    if not (nilai or "").strip():
-        return tanggal_buku() if wajib else ""
-    try:
-        return tanggal_buku(nilai)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"{label} tidak dikenali (YYYY-MM-DD).") from exc
-
-
-def _pesan_invoice_ganda(inv_no: str) -> str:
-    return f"No. invoice pemasok “{inv_no}” sudah pernah ditagihkan."
-
-
-async def _invoice_ganda(supplier_id: str, inv_no: str, kecuali: str = "") -> None:
-    from services.vendor_bill_service import ACTIVE_BILL_STATUSES
-    if not inv_no:
-        return
-    q: Dict[str, Any] = {"supplier_id": supplier_id, "supplier_invoice_no": inv_no,
-                         "status": {"$in": sorted(ACTIVE_BILL_STATUSES)}}
-    if kecuali:
-        q["id"] = {"$ne": kecuali}
-    if await db.vendor_bills.find_one(q, {"_id": 1}):
-        raise HTTPException(status_code=409, detail=_pesan_invoice_ganda(inv_no))
-
-
-def _tolak_kembar(inv_no: str) -> HTTPException:
-    """Perbaikan G4 (M-2) — `DuplicateKeyError` dari indeks unik `uq_supplier_invoice` (dua pembuat bersamaan lolos
-    `_invoice_ganda` yang sama; yang kalah ditolak indeks) → 409 berkalimat, bukan 500. Pola `POST /vendor-bills`."""
-    return HTTPException(status_code=409, detail=_pesan_invoice_ganda(inv_no) if inv_no else
-                         "Tagihan ini bertabrakan dengan tagihan lain yang baru disimpan. Muat ulang lalu ulangi.")
-
-
-async def _isi(data: Dict[str, Any], entity_id: str, kecuali: str = "") -> Dict[str, Any]:
-    """PERIKSA + hitung isi tagihan dari permintaan (tanpa tulisan)."""
+async def _isi(data: Dict[str, Any], entity_id: str, kecuali: str = "", *, jarak: bool = True) -> Dict[str, Any]:
+    """PERIKSA + hitung isi tagihan dari permintaan (tanpa tulisan). Pemasok, nomor, tanggal, jatuh tempo, dan PPN diperiksa
+    `isi_tagihan` (PP-12); baris dan akunnya di sini. `jarak=False` = tanggalnya dari jadwal templat, bukan ketikan."""
     sup = await _vendor(data.get("vendor_id") or "")
-    inv_no = str(data.get("supplier_invoice_no") or "").strip()
-    await _invoice_ganda(sup["id"], inv_no, kecuali)
-    bill_date = _tanggal(data.get("bill_date") or "", wajib=True, label="Tanggal tagihan")
-    due_date = _tanggal(data.get("due_date") or "", wajib=False, label="Jatuh tempo")
-    if due_date and due_date < bill_date:
-        raise HTTPException(status_code=400, detail="Jatuh tempo tidak boleh sebelum tanggal tagihan.")
+    kepala = await isi_t.kepala(entity_id=entity_id, pihak_id=sup["id"], nomor=data.get("supplier_invoice_no"), tanggal=data.get("bill_date"),
+                                jatuh_tempo_isian=data.get("due_date"), kecuali=kecuali, jarak=jarak)
+    kepala.pop("pihak")
     items = await _baris(list(data.get("lines") or []), entity_id)
     harga_sen = sum(_sen(it["line_total"]) for it in items)
     tax_mode = str(data.get("tax_mode") or "non_ppn")
-    pajak = await _pajak(entity_id, bill_date, tax_mode, data.get("ppn_amount"), harga_sen)
+    # `non_ppn` → PPN 0 (nominal yang tertinggal di isian tidak dipakai); `ppn` → nominal faktur, wajib diisi
+    pajak = await isi_t.pajak(entity_id, kepala["bill_date"], harga_sen, tax_mode=tax_mode, pemasok=sup,
+                              ppn=(data.get("ppn_amount") or 0) if tax_mode == "ppn" else None)
+    pajak.pop("net_amount")
     harga = round(harga_sen / 100, 2)
-    grand = round((harga_sen + _sen(pajak["ppn_amount"])) / 100, 2)
-    return {"supplier_id": sup["id"], "supplier_name": sup.get("name", ""), "supplier_npwp": sup.get("npwp", ""),
-            "supplier_invoice_no": inv_no, "bill_date": bill_date, "due_date": due_date, "items": items,
-            "total_amount": harga, "net_subtotal": harga, **pajak, "grand_total": grand,
-            "outstanding": grand, "tax_mode": tax_mode, "notes": str(data.get("notes") or "").strip()}
+    return {"supplier_id": sup["id"], "supplier_name": sup.get("name", ""), **kepala, "items": items,
+            "total_amount": harga, "net_subtotal": harga, **pajak, "outstanding": pajak["grand_total"], "tax_mode": tax_mode,
+            "notes": str(data.get("notes") or "").strip()}
 
 
 def bill_id_dari_mutasi(entity_id: str, kunci: str) -> str:
@@ -252,19 +167,38 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, b
         lama = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
         if lama:
             return safe_doc(lama)
+    manual = isi is None and not bill_id
     isi = isi or await _isi(data, entity_id)
-    bill = await _draf_baru(isi, entity_id, bill_id=bill_id or new_id("vbill"), pembuat=actor,
+    ongkir, bid = [x for x in data.get("ongkir_ids") or [] if x] if manual else [], bill_id or new_id("vbill")
+    if manual:   # PP-15 — yang mungkin sudah dicatat ditanyakan dulu; catatan ongkir yang dipilih dipesan untuk tagihan ini
+        from services import mungkin_kembar, ongkir_service
+        if ongkir:
+            await ongkir_service.pesan_untuk_tagihan(ongkir, bid, isi, entity_id, actor)
+        else:
+            await ongkir_service.tanya_belum_dibayar(entity_id, isi["supplier_id"], isi["supplier_name"])
+            await mungkin_kembar.tanya_tagihan(entity_id=entity_id, pihak_id=isi["supplier_id"], nama=isi["supplier_name"], nomor=isi["supplier_invoice_no"],
+                                               tanggal=isi["bill_date"], nilai=isi["grand_total"])
+        for it in isi["items"]:
+            if it.get("jenis_baris") == "aset":   # PG-1110 — mesin yang sama mungkin sudah dicatat lewat Tambah aset
+                await mungkin_kembar.tanya_aset(entity_id=entity_id, nama=(it.get("aset") or {}).get("name") or it.get("description") or "",
+                                                nilai=float(it.get("line_total") or it.get("subtotal") or 0), tanggal=isi["bill_date"],
+                                                seri=(it.get("aset") or {}).get("serial_number") or "")
+    bill = await _draf_baru(isi, entity_id, bill_id=bid, pembuat=actor,
                             editors=[actor.get("id", "")],
                             jejak=timeline_entry("created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
                                                  f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}"))
     bill["attachments"] = list(lampiran or [])
     if dari_mutasi:
         bill["dari_mutasi"] = dict(dari_mutasi)
-    from pymongo.errors import DuplicateKeyError
+    if ongkir:
+        bill["ongkir_ids"] = ongkir
     try:
-        await db.vendor_bills.insert_one(dict(bill))
-    except DuplicateKeyError as exc:   # M-2 — balapan cek-lalu-sisip nomor invoice
-        raise _tolak_kembar(isi["supplier_invoice_no"]) from exc
+        await isi_t.lahirkan(bill, tanya=manual and not ongkir)
+    except HTTPException:
+        if ongkir:
+            from services import ongkir_service
+            await ongkir_service.lepas_tagihan(bid, actor)
+        raise
     await audit(actor.get("name", ""), "expense_bill_created", "vendor_bill", bill["id"],
                 {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "supplier_id": bill["supplier_id"]})
     return safe_doc(bill)
@@ -292,7 +226,7 @@ async def terbit_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, b
     isi = await _isi({"vendor_id": t.get("vendor_id"), "supplier_invoice_no": "", "bill_date": tanggal,
                       "due_date": jatuh, "lines": t.get("lines") or [], "tax_mode": t.get("tax_mode") or "non_ppn",
                       "ppn_amount": t.get("ppn_amount") or 0,
-                      "notes": f"Berulang · {label_periode(period)} · {t.get('name') or ''}"}, t["entity_id"])
+                      "notes": f"Berulang · {label_periode(period)} · {t.get('name') or ''}"}, t["entity_id"], jarak=False)
     pembuat = {"id": t.get("created_by_id", ""), "name": t.get("created_by_name", "")}
     catatan = f"{t.get('name') or ''} · {label_periode(period)} · {rupiah(isi['grand_total'])}"
     if dipindah_dari:
@@ -303,7 +237,7 @@ async def terbit_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, b
     bill.update({"recurring_template_id": t["id"], "recurring_key": recurring_key, "recurring_name": t.get("name", ""),
                  "period": period, "nominal_mode": t.get("nominal_mode") or "tetap", "dipindah_dari": dipindah_dari})
     try:
-        await db.vendor_bills.insert_one(dict(bill))
+        await isi_t.lahirkan(bill)
     except DuplicateKeyError as exc:
         # Hanya duplikat kunci draf ini (pemanggil serentak: `uq_recurring_key` / id tetap) = sudah lahir → dokumen
         # pemenang. Duplikat indeks lain (mis. nomor tagihan kembar) dilempar: templat tidak maju, gagalnya tercatat
@@ -427,6 +361,8 @@ async def ubah(bill: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     _harus_draf(bill)
     isi = await _isi(data, bill["entity_id"], kecuali=bill["id"])
     await _periksa_dari_mutasi(bill, isi)
+    from services import ongkir_service
+    await ongkir_service.periksa_nilai_tagihan(bill["id"], isi)   # PP-15 (PG-1002) — nilainya tetap sama dengan catatan ongkirnya
     sebelum = {k: bill.get(k) for k in ("grand_total", "ppn_amount", "bill_date", "supplier_id")}
     try:
         baru = await db.vendor_bills.find_one_and_update(
@@ -437,74 +373,12 @@ async def ubah(bill: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
                                                   f"{rupiah(isi['grand_total'])}")}},
             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     except DuplicateKeyError as exc:   # M-2 — balapan nomor invoice dengan tagihan lain
-        raise _tolak_kembar(isi["supplier_invoice_no"]) from exc
+        raise HTTPException(status_code=409, detail=isi_t.pesan_nomor_ganda(isi["supplier_invoice_no"])) from exc
     if not baru:
         raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan orang lain. Muat ulang.")
     await audit(actor.get("name", ""), "expense_bill_updated", "vendor_bill", bill["id"],
                 {k: isi[k] for k in sebelum}, before=sebelum)
     return safe_doc(baru)
-
-
-# ─── Lampiran (pola PK-24: unggah & hapus hanya saat draf) ─────────────────────────────────────────────────────────────
-async def tambah_lampiran(bill: Dict[str, Any], filename: str, content_type: str, data: bytes,
-                          actor: Dict[str, Any]) -> Dict[str, Any]:
-    from dependencies import audit
-    from services import storage_service as storage
-    _harus_draf(bill)
-    try:
-        ct = storage.validate_upload(filename, content_type, len(data), data[:16])
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    att_id = new_id("att")
-    path = f"vendor_bills/{bill['id']}/{att_id}.{storage.ext_of(filename)}"
-    await storage.put_object(path, data, ct)
-    att = {"id": att_id, "filename": filename or "lampiran", "content_type": ct, "size": len(data), "path": path,
-           "uploaded_by": actor.get("name", ""), "uploaded_by_id": actor.get("id", ""), "uploaded_at": now_iso()}
-    res = await db.vendor_bills.update_one({"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
-                                           {"$push": {"attachments": att}, "$set": {"updated_at": now_iso()},
-                                            "$addToSet": {"editors": actor.get("id", "")}})   # R1 M6-3 — pengubah draf
-    if not res.modified_count:
-        try:
-            await storage.delete_object(path)
-        except Exception:  # noqa: BLE001
-            pass
-        raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan — lampiran tidak disimpan.")
-    await audit(actor.get("name", ""), "expense_bill_attachment_added", "vendor_bill", bill["id"],
-                {"attachment_id": att_id, "filename": att["filename"]})
-    return att
-
-
-async def ambil_lampiran(bill: Dict[str, Any], att_id: str):
-    from services import storage_service as storage
-    att = next((a for a in lampiran_aktif(bill) if a.get("id") == att_id), None)
-    if not att:
-        raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan.")
-    try:
-        data, _ = await storage.get_object(att["path"])
-    except (FileNotFoundError, ValueError) as exc:
-        raise HTTPException(status_code=404, detail="Berkas lampiran tidak ditemukan di penyimpanan.") from exc
-    return att, data
-
-
-async def hapus_lampiran(bill: Dict[str, Any], att_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    from dependencies import audit
-    from services import storage_service as storage
-    _harus_draf(bill)
-    att = next((a for a in lampiran_aktif(bill) if a.get("id") == att_id), None)
-    if not att:
-        raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan.")
-    res = await db.vendor_bills.update_one({"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
-                                           {"$pull": {"attachments": {"id": att_id}}, "$set": {"updated_at": now_iso()},
-                                            "$addToSet": {"editors": actor.get("id", "")}})   # R1 M6-3 — pengubah draf
-    if not res.modified_count:
-        raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan — lampiran tidak dihapus.")
-    try:
-        await storage.delete_object(att["path"])
-    except Exception:  # noqa: BLE001 — berkas yatim tidak menggagalkan penghapusan dari dokumen
-        pass
-    await audit(actor.get("name", ""), "expense_bill_attachment_deleted", "vendor_bill", bill["id"],
-                {"attachment_id": att_id})
-    return {"deleted": att_id}
 
 
 # ─── Ajukan · Setujui · Tolak · Batalkan (kontrak posting `02` §1; kontrol dua orang `kontrol.tagihan_biaya.*`) ─────────
@@ -529,6 +403,7 @@ async def _periksa_posting(bill: Dict[str, Any], actor: Dict[str, Any], when: st
     from services import gl_service as gl
     from services.expense_vendor_service import akun_beban
     ent = bill.get("entity_id") or ""
+    await isi_t.periksa_bulan(bill, "tagihan biaya")   # PP-12 — kalimatnya sama dengan pintu lain
     for i, it in enumerate(bill.get("items") or [], 1):
         if (it.get("jenis_baris") or "biaya") == "biaya":
             await akun_beban(it.get("expense_account_code") or "", ent)
@@ -566,10 +441,18 @@ async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     ent = bill.get("entity_id") or ""
     await periksa_aktif(ent)
     await _vendor(bill.get("supplier_id") or "")
-    await _invoice_ganda(bill.get("supplier_id") or "", bill.get("supplier_invoice_no") or "", bill["id"])
-    await periksa_lampiran(bill)
+    await isi_t.tolak_nomor_ganda(ent, bill.get("supplier_id") or "", bill.get("supplier_invoice_no") or "", kecuali=bill["id"])
+    await isi_t.periksa_lampiran(bill)
     grand = _r(bill.get("grand_total"))
-    potret = await dc.potret_keputusan(AKSI_KONTROL, ent, grand)
+    if bill.get("recurring_key"):   # PP-15 (PG-1106) — draf bulanan: tagihan bulan itu mungkin sudah dicatat sendiri
+        from services import mungkin_kembar
+        await mungkin_kembar.tanya_tagihan(entity_id=ent, pihak_id=bill.get("supplier_id") or "", nama=bill.get("supplier_name") or "",
+                                           tanggal=bill.get("bill_date") or "", kecuali=bill["id"], sebulan=True, templat=bill.get("recurring_template_id") or "")
+    from services import uang_keluar   # PP-14 (PG-1128) — tagihan yang dipecah dijumlah per pemasok per hari bila PT mengaturnya
+    dinilai = await uang_keluar.dinilai(AKSI_KONTROL, entity_id=ent, nominal=grand, aktor=actor, pihak=bill.get("supplier_id") or "", kunci=bill["id"],
+                                        rujukan=[("vendor_bills", {"id": bill["id"], "status": {"$in": ["pending_approval", "posted", "partial", "paid"]}})],
+                                        batal=[("vendor_bills", {"id": bill["id"], "status": "cancelled"})])
+    potret = await dc.potret_keputusan(AKSI_KONTROL, ent, dinilai["nominal"], dua_orang=dinilai["dua_orang"], sebab="jumlah_hari" if dinilai["per_hari"] else "")
     langsung = not potret["dua_orang"]
     budget = await _periksa_posting(bill, actor, "bill_approve" if langsung else "bill_submit")
     sets = {"kontrol_potret": potret, "submitted_by": actor.get("name", ""), "submitted_by_id": actor.get("id", ""),
@@ -875,17 +758,6 @@ async def batal_dari_mutasi(bill: Dict[str, Any], alasan: str, actor: Dict[str, 
 _KOLOM_PEMASOK = ("id", "code", "name", "default_expense_account_code", "payment_term_code")
 
 
-async def _tarif_efektif(entity_id: str) -> float:
-    """Tarif PPN efektif hari ini atas harga (rumus `ppn_breakdown`): layar menghitung saran & batas PPN yang sama."""
-    from services import tax_config_service as tcs
-    from services.config_service import ppn_breakdown
-    a = tcs.potret(await tcs.tax_settings(entity_id))
-    if float(a.get("ppn_rate") or 0) <= 0 or not a.get("is_pkp", True):
-        return 0.0
-    return float(ppn_breakdown(100.0, float(a["ppn_rate"]), "excluded", True, bool(a.get("dpp_nilai_lain")),
-                               aturan=a)["effective_rate"])
-
-
 async def meta(entity_id: str) -> Dict[str, Any]:
     """Isian form: sakelar & lampiran PT, akun beban PT (kode & nama), tarif PPN hari ini (layar menghitung saran).
     G4-C T10 — `pemasok`: pilihan pemasok non-produk AKTIF (id, kode, nama, akun beban bawaan, termin) supaya pembuat
@@ -905,7 +777,7 @@ async def meta(entity_id: str) -> Dict[str, Any]:
             ).sort("name", 1)],
             "ppn_rate": float((await tax_settings(pt))["ppn_rate"] or 0) if pt else 0.0,
             # R1 (T5) — tarif EFEKTIF atas harga (tarif × DPP nilai lain bila dipakai PT) = dasar batas PPN server
-            "ppn_efektif": await _tarif_efektif(pt) if pt else 0.0,
+            "ppn_efektif": (await isi_t.aturan_ppn_layar(pt))["efektif"] if pt else 0.0,
             **(await _opsi_aset(pt))}
 
 

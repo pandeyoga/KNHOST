@@ -792,12 +792,14 @@ async def buka_tahan_bayar(order_ids: List[str], actor: Dict[str, Any], why: str
         from services import pay_hold_service as _phs
         tahan = [o["id"] async for o in db.sales_orders.find(
             {"id": {"$in": ids}, **_phs.saringan_ditahan()}, {"_id": 0, "id": 1})]
-        for oid in tahan:
+        from services import syarat_kirim   # C5 — banyak pesanan sekaligus: sisanya menyusul di latar, uangnya dijawab dulu
+        for oid in tahan[:syarat_kirim.LANGSUNG]:
             try:
                 if await _phs.clear_if_paid(oid, actor, why=why):
                     out.append(oid)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("[pay_hold] buka tahan bayar %s sesudah %s gagal: %s", oid, why, exc)
+        syarat_kirim.menyusul(lambda oid: _phs.clear_if_paid(oid, actor, why=why), tahan[syarat_kirim.LANGSUNG:])
     except Exception as exc:  # noqa: BLE001
         logger.warning("[pay_hold] pemeriksaan tahan bayar sesudah %s gagal: %s", why, exc)
     return out
@@ -1403,6 +1405,11 @@ async def _batalkan_kwitansi(receipt_id: str, actor: Dict[str, Any], reason: str
                                               "outstanding_after": ringkas.get("outstanding_after"),
                                               "payment_status": ringkas.get("payment_status")}}})
             done_orders.add(oid)
+        # PP-28 — giro ditolak bank: pesanannya kembali belum dibayar, dan izin kirim yang bertumpu pada giro itu gugur. Aman diulang.
+        from services import dispatch_payment_gate as _dpg, pay_hold_service as _phs
+        for oid in sorted(done_orders):
+            await _phs.mulai_lagi_sesudah_batal(oid, r, actor)
+            await _dpg.kabari_izin_gugur(oid, r)
 
         # EFEK 4 — kas kwitansi di-void (saldo kas tak lagi menghitungnya); jurnal pembalik di langkah JURNAL.
         async for c in db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": receipt_id,

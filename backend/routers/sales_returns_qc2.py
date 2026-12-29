@@ -228,6 +228,7 @@ LUAR_CAKUPAN = "Pelanggan ini di luar cakupan Anda."
 class FateIn(BaseModel):
     #: koreksi usulan baris SPK oleh Admin/QC: fate, grade, cut_from, cut_to, cut_treatment, cause, finding
     override: Optional[Dict[str, Any]] = None
+    alasan: str = Field("", max_length=500)   # PP-06 — wajib bila nasibnya dibuang
 
 
 async def _retur_qc2(request: Request, return_id: str) -> Dict[str, Any]:
@@ -260,7 +261,7 @@ async def qc2_apply_fate(return_id: str, roll_id: str, payload: FateIn, request:
     ret = await _retur_qc2(request, return_id)
     from services.lingkup_gudang import wajib_barang_retur
     await wajib_barang_retur(await entity_ctx(request), ret, "memutus barang retur di gudang ini", roll_id)   # G3-A
-    fate = await nasib.apply_fate(return_id, roll_id, user, override=payload.override)
+    fate = await nasib.apply_fate(return_id, roll_id, user, override=payload.override, alasan=payload.alasan)
     from services import kabar_retur
     await kabar_retur.selesai(return_id, user)   # G4-B — hanya bila barangnya sudah tuntas semua
     await audit(user.get("name", ""), "sales_return_qc2_fate", "sales_return", return_id,

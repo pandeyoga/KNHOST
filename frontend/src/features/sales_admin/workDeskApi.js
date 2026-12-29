@@ -14,6 +14,7 @@ import axios, { API } from "../../services/apiClient";
 import { moneyPost } from "../../utils/moneyRequest";
 import { docStatusLabel } from "../../utils/docStatus";
 import { formatDate } from "../../utils/formatters";
+import { sebabKredit } from "../../utils/soStatus";
 import {
   AlertTriangle, ArrowLeftRight, BadgeCheck, Banknote, CalendarClock, CheckCircle2, ClipboardCheck, Factory, FileSignature, FlaskConical, GitBranch, Lock,
   PackageCheck, PackageOpen, PackageSearch, Palette, Printer, RotateCcw, Scale, Scissors, ShieldCheck, ShieldQuestion, ShoppingCart, Store, Truck, Undo2,
@@ -63,6 +64,7 @@ export function releaseMessage(res, fallbackNumber = "") {
   if (st.waiting === "ditolak") return `${n} diperiksa, harga khusus DITOLAK, menunggu sales (ajukan harga lain · lanjut harga normal · batalkan).`;
   if (st.waiting === "stok") return `${n} diperiksa, kurang stok: lanjut [Putuskan pemenuhan]; dilepas otomatis saat stok tersedia.`;
   // Lapor Bayar (LB-T2) — wajib bayar dulu: berhenti di "Bayar dicek Finance", dilepas otomatis sesudah bayar diterima.
+  if (st.waiting === "kredit") return `${n} diperiksa, ${sebabKredit(o)}; dilepas ke gudang otomatis sesudah dibayar atau diizinkan Finance.`;
   if (st.waiting === "bayar") return `${n} diperiksa, menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar diterima.`;
   return `${n} diperiksa.`;
 }
@@ -73,10 +75,6 @@ export const submitOrderForApproval = (orderId) =>
 
 export const fulfillmentOptions = (orderId) =>
   axios.get(`${API}/sales-admin/orders/${orderId}/fulfillment`).then((r) => r.data);
-
-export const fulfillmentDecision = (orderId, payload) =>
-  axios.post(`${API}/sales-admin/orders/${orderId}/fulfillment-decision`, payload)
-    .then((r) => r.data);
 
 export const fulfillmentPlan = (orderId) =>
   axios.get(`${API}/sales-admin/orders/${orderId}/fulfillment-plan`).then((r) => r.data);
@@ -318,6 +316,7 @@ export const FINANCE_QUEUE_TARGET = {
   nota_batal_item: { view: "orders", nav_id: "sales-orders", focus_type: "sales_order", number_key: "order_number" },
   // Cek UI UAT v3 (S14) — retur selesai QC: buka detail retur (panel Kompensasi) di menu Retur.
   retur_putus_nilai: { view: "returns", nav_id: "returns-hub", focus_type: "sales_return" },
+  retur_harga: { view: "purchase-returns", nav_id: "purchase-returns", focus_type: "purchase_return" },
   // RQC-T12 — antrean Finance retur qc2: membuka retur (klaim membuka retur asalnya; tab Klaim = pekerjaan Task 13).
   retur_qc2_proses_uang: { view: "returns", nav_id: "returns-hub", focus_type: "sales_return" },
   retur_ongkir_tagih:    { view: "returns", nav_id: "returns-hub", focus_type: "sales_return" },
@@ -411,6 +410,11 @@ export function rowLink(row, queueId = "", desk = "sales_admin") {
     const t = ((desk === "warehouse_admin" || (desk === "me" && queueId === "po_terima")) && WH_DESK_TARGET[row?.ref_type])
       || ROLE_DESK_TARGET[row?.ref_type] || ROW_TARGET[row?.ref_type] || ROW_TARGET.sales_order;
     return { view: t.view, nav_id: t.nav_id, focus_type: t.focus_type, focus_id: row?.ref_id, number: row?.number, tab: t.tab };
+  }
+  // PP-22 — tagihan yang dipegang kontrabon dibuka di kontrabonnya; biaya masuk di vouchernya.
+  if (desk === "finance" && queueId === "hutang_jatuh_tempo" && (row?.contra_bon_id || row?.ref_type === "landed_cost")) {
+    return { view: row.contra_bon_id ? "contra-bons" : "landed-cost", nav_id: "accounts-payable", focus_type: row.contra_bon_id ? "contra_bon" : "landed_cost",
+      focus_id: row.contra_bon_id || row.ref_id || "", number: row.contra_bon_id ? "" : row.number || "", tab: undefined };
   }
   // G1-A (09-CC-05) — antrean hutang jatuh tempo mencampur PO dan tagihan: baris tagihan membuka Tagihan Pemasok.
   const byQueue = desk === "finance"

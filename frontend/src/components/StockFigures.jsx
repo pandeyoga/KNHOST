@@ -24,6 +24,7 @@ import ResponsiveTable from "./ResponsiveTable";
 import QtyDual from "./QtyDual";
 import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
+import { anggotaVarian, semuaVersi } from "../utils/variants";
 
 const STATE_TEXT = Object.fromEntries(Object.entries(KEADAAN_STOK).map(([k, v]) => [k, v.label]));
 /* Angka 0 tidak merah (T-14): kosong di PT atau lokasi ini bukan kesalahan, dan barangnya sering ada di PT lain (angka grup di bawahnya).
@@ -52,7 +53,7 @@ export function figureState(row, kind, fallbackQty = 0) {
 /** Jumlahkan dua angka beberapa varian SATU keluarga (satuan sama). `variants[].stock_figures` dari server;
  *  varian kembar yang digabung (`merged_members`) ikut dijumlah. Mengembalikan null bila tidak ada data. */
 export function sumFigures(variants = []) {
-  const members = variants.flatMap((v) => v?.merged_members || [v]);
+  const members = variants.flatMap(anggotaVarian);
   const withFig = members.filter((m) => m && m.stock_figures);
   if (!withFig.length) return null;
   const low = withFig[0].stock_figures.low_stock_qty;
@@ -75,7 +76,7 @@ export function sumFigures(variants = []) {
  *  dari `/pos/site-stock`, definisi tunggal yang sama) bila ada, selain itu `stock_figures.local`; GLOBAL =
  *  `stock_figures.global`. Mengembalikan {local, global, unit, localLabel, badge}. */
 export function figuresForGroup(group, { siteStock = null, siteName = "", entityName = "" } = {}) {
-  const variants = group?.variants || [];
+  const variants = semuaVersi(group?.variants);
   const sum = sumFigures(variants);
   const unit = sum?.unit || group?.base?.base_unit || "meter";
   const low = sum?.low_stock_qty;

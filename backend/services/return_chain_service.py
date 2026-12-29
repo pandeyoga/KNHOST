@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Set
 
-from core_utils import safe_doc
+from core_utils import safe_doc, total_dokumen
 from db import db
 from services import movement_label_service as _mlabel
 
@@ -115,6 +115,7 @@ async def chain(doc_id: str, viewer_entity_ids: Optional[List[str]] = None,
     # Kasus tepi: retur antar-PT / retur beli yang TIDAK lahir dari retur pelanggan
     # (mis. barang yang salah kirim). Rantainya tetap ditampilkan apa adanya.
     if root.get("__interco_only__") or root.get("__purchase_only__"):
+        from services.retur_tanpa_harga import belum
         doc = root.get("__interco_only__") or root.get("__purchase_only__")
         kind = "interco_return" if root.get("__interco_only__") else "purchase_return"
         own_ids = [doc.get("entity_id", ""), doc.get("buyer_entity_id", ""),
@@ -130,7 +131,7 @@ async def chain(doc_id: str, viewer_entity_ids: Optional[List[str]] = None,
                     "doc_type": kind, "doc_id": doc.get("id", ""),
                     "number": doc.get("number", ""), "status": doc.get("status", ""),
                     "date": doc.get("doc_date") or doc.get("created_at", ""),
-                    "amount": float(doc.get("grand_total") or doc.get("total_amount") or 0),
+                    "amount": None if belum(doc) else total_dokumen(doc),
                     "note": "Tidak berasal dari retur pelanggan.",
                 }],
                 "complete": False,
@@ -204,6 +205,7 @@ async def chain(doc_id: str, viewer_entity_ids: Optional[List[str]] = None,
         })
 
     # ── 3. Retur BELI (atau disimpan) ─────────────────────────────────────────
+    from services.retur_tanpa_harga import belum
     for p in prets:
         steps.append({
             "stage": "purchase_return", "stage_label": STAGE_LABEL["purchase_return"],
@@ -211,7 +213,7 @@ async def chain(doc_id: str, viewer_entity_ids: Optional[List[str]] = None,
             "number": p.get("number", ""), "status": p.get("status", ""),
             "supplier_status": p.get("supplier_status", ""),
             "date": p.get("created_at", ""),
-            "amount": float(p.get("total_amount") or 0),
+            "amount": None if belum(p) else float(p.get("total_amount") or 0),   # PP-07 — menunggu harga, bukan Rp 0
             "entity_id": p.get("entity_id", ""),
             "entity_name": names.get(p.get("entity_id", ""), ""),
             "party": p.get("supplier_name", ""),

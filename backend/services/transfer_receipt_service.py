@@ -23,6 +23,7 @@ from services.roll_service import (held_cas, owned_by_transfer, rebuild_balance,
 
 DONE = {"completed", "rejected", "cancelled"}
 JENIS_TERIMA = "terima_pindah"
+AKSI_KEMBALI = "transfer_return"   # kuncinya (`niat.PELANJUT_KUNCI`)
 EXC_KINDS = {"missing", "wrong_roll", "damaged", "rule_violation", "other"}
 
 
@@ -50,7 +51,7 @@ async def so_options(source_warehouse_id: str, allowed: List[str]) -> List[Dict[
     if allowed:
         q["owner_entity_id"] = {"$in": allowed}
     rows = await db.inventory_rolls.aggregate([
-        {"$match": q}, {"$group": {"_id": "$reserved_ref.id", "rolls": {"$sum": 1}}}]).to_list(500)
+        {"$match": q}, {"$group": {"_id": "$reserved_ref.id", "rolls": {"$sum": 1}}}]).to_list(None)
     out = []
     for r in rows:
         so = await db.sales_orders.find_one({"id": r["_id"]}, {"_id": 0, "id": 1, "number": 1, "customer_name": 1,
@@ -79,7 +80,7 @@ async def so_rolls(so_id: str, source_warehouse_id: str) -> List[Dict[str, Any]]
 
 async def _active_transfer_of(roll: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     tid = (roll.get("transfer_ref") or {}).get("id")
-    if not tid:
+    if not tid or not owned_by_transfer(roll, tid):   # PINDAH-1 — penanda pesanan lama yang sudah melepas rollnya
         return None
     return await db.warehouse_transfers.find_one({"id": tid, "status": {"$nin": list(DONE)}}, {"_id": 0, "id": 1, "code": 1})
 
@@ -502,7 +503,7 @@ async def _jalankan_terima(transfer: Dict[str, Any], isi: Dict[str, Any], actor:
             out = await _kerjakan_terima(transfer, isi, actor, dest, node, memo, n, lanjut)
         except Exception as exc:
             if not lanjut:   # kelanjutannya ditandai `niat.lanjutkan`
-                await _niat.gagal(n, _niat._pesan(exc))
+                await _niat.belum_jadi(n, exc)
             raise
         await _niat.tutup(n)
     from services.alokasi_pesanan import pindahan_berubah
@@ -519,9 +520,10 @@ async def _kerjakan_terima(transfer: Dict[str, Any], isi: Dict[str, Any], actor:
         await memo.flush()
     for so_id, rolls in memo.pesanan.items():
         await _rehome_allocation(so_id, rolls, dest, transfer, actor)
-    await db.warehouse_transfers.update_one({"id": transfer["id"], "receipt_events.id": {"$ne": n["id"]}}, {"$push": {"receipt_events": {
-        "id": n["id"], "by": actor.get("name"), "at": now_iso(), "note": isi["catatan"],
-        "bin_id": isi["rak"], "results": [{k: r.get(k) for k in ("ref", "roll_id", "result")} for r in results]}}})
+    if any(r.get("result") != "already" for r in results):   # ditekan lagi sesudah semuanya masuk: bukan penerimaan kedua
+        await db.warehouse_transfers.update_one({"id": transfer["id"], "receipt_events.id": {"$ne": n["id"]}}, {"$push": {"receipt_events": {
+            "id": n["id"], "by": actor.get("name"), "at": now_iso(), "note": isi["catatan"],
+            "bin_id": isi["rak"], "results": [{k: r.get(k) for k in ("ref", "roll_id", "result")} for r in results]}}})
     t = await _refresh_status(transfer["id"], actor.get("name", ""))
     # FIX-3a (B2a FLW-IN-19) — roll tersedia yang tiba di gedung TRANSIT → draf Putaway Order otomatis (K-GDG-10),
     # sama dengan barang lepas QC. Best-effort & idempoten per penerimaan.
@@ -611,7 +613,9 @@ async def _taruh(roll: Dict[str, Any], dest: Dict[str, Any], node: Optional[Dict
 
 async def _catat_kondisi(transfer: Dict[str, Any], roll: Dict[str, Any], kind: str, ln: Dict[str, Any], viol: str, override: str,
                          actor: Dict[str, Any]) -> None:
-    """Roll yang tiba rusak atau dengan pengecualian aturan gudang tercatat satu kali per pindah gudang (aman diulang)."""
+    """Roll yang tiba rusak atau dengan pengecualian aturan gudang tercatat satu kali per pindah gudang; laporan "tidak tiba" untuk roll itu ditutup
+    (aman diulang)."""
+    await _tutup_hilang(transfer["id"], roll["id"], actor)
     if kind == "damaged":
         await _exception(transfer["id"], "damaged", actor, roll_id=roll["id"], roll_no=roll.get("roll_no"), sekali={"roll_id": roll["id"]},
                          reason=ln["note"].strip() or "Rusak saat tiba", evidence=ln["evidence"],
@@ -647,7 +651,8 @@ async def report(transfer: Dict[str, Any], body: Any, actor: Dict[str, Any]) -> 
             raise HTTPException(status_code=400, detail="Roll hilang harus roll transfer ini yang masih dalam perjalanan.")
         if _open_exc(transfer, "missing", roll["id"]):
             raise HTTPException(status_code=409, detail="Roll ini sudah dilaporkan hilang.")
-    exc = await _exception(transfer["id"], body.kind, actor, roll_id=(roll or {}).get("id", ""),
+    sekali = {"roll_id": roll["id"], "status": "open"} if body.kind == "missing" else None   # dua orang melaporkan roll yang sama
+    exc = await _exception(transfer["id"], body.kind, actor, sekali=sekali, roll_id=(roll or {}).get("id", ""),
                            roll_no=(roll or {}).get("roll_no", ""), code=body.code or "", reason=reason,
                            evidence=body.evidence or "")
     return {"exception": exc, "summary": await summary(await db.warehouse_transfers.find_one({"id": transfer["id"]}, {"_id": 0}))}
@@ -659,37 +664,98 @@ async def resolve(transfer: Dict[str, Any], exc_id: str, body: Any, actor: Dict[
     if not exc or exc.get("status") != "open":
         raise HTTPException(status_code=404, detail="Exception terbuka tidak ditemukan.")
     reason = _reason(body.reason)
-    if body.action == "return_to_source":
-        roll = await db.inventory_rolls.find_one({"id": exc.get("roll_id")}, {"_id": 0}) if exc.get("roll_id") else None
-        # P2-B — sudah kembali tetapi servernya mati sebelum mutasi dan catatannya: dilengkapi, bukan ditolak
-        sudah = bool(roll) and (roll.get("returned_from_transfer") or {}).get("ref_id") == transfer["id"] and roll["status"] != "in_transit_transfer"
-        if not sudah and (not roll or roll.get("status") != "in_transit_transfer" or not owned_by_transfer(roll, transfer["id"])):
-            raise HTTPException(status_code=400, detail="Roll exception ini tidak lagi dalam perjalanan.")
-        so_id = (roll.get("transfer_ref") or {}).get("so_id")
-        keep = bool(so_id) and await so_still_open(so_id)
-        cas = {k: v for k, v in held_cas(roll).items() if k not in ("id", "status")}
-        back = sudah or await _rs.transition(
-            roll["id"], "reserved" if keep else "available", from_=roll["status"],
-            reason=f"exception transfer: kembali ke gudang asal — {reason}", actor=actor.get("name", ""),
-            action="transfer_return_to_source",
-            ref={"type": "warehouse_transfer", "id": transfer["id"], "no": transfer.get("code", "")},
-            extra_filter=cas, extra_set={"reserved_ref": roll.get("reserved_ref") if keep else None, "transfer_ref": None,
-                                         "returned_from_transfer": {"ref_id": transfer["id"], "at": now_iso(),
-                                                                    "reason": reason}},
-            rebuild=False)   # saldo dibangun di bawah
-        if back:
-            await _mutasi(roll, transfer, "transfer_cancelled", "kembali", roll["warehouse_id"], actor,
-                          dok=f"transfer_{transfer.get('code')}:kembali")
-            await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll["owner_entity_id"])
-    elif body.action != "close_note":
+    if body.action not in ("return_to_source", "close_note"):
         raise HTTPException(status_code=400, detail="Tindakan: return_to_source atau close_note.")
     if body.action == "close_note" and exc["kind"] in ("missing", "rule_violation"):
         raise HTTPException(status_code=400, detail=(
             "Roll hilang/ditolak aturan tidak bisa ditutup dengan catatan saja — terima roll itu (dengan pengecualian) "
             "atau kembalikan ke gudang asal. Penghapusan stok hilang menunggu keputusan Finance (DEC-13)."))
+    if body.action == "return_to_source":
+        roll = await db.inventory_rolls.find_one({"id": exc.get("roll_id")}, {"_id": 0}) if exc.get("roll_id") else None
+        # P2-B — sudah kembali tetapi servernya mati sebelum mutasi dan catatannya: dilengkapi, bukan ditolak
+        if not roll or not _sudah_kembali(roll, transfer["id"]) and (roll.get("status") != "in_transit_transfer" or not owned_by_transfer(roll, transfer["id"])):
+            await _tutup_hilang(transfer["id"], exc.get("roll_id") or "", actor)   # sudah diterima di tujuan: laporannya tidak menggantung
+            raise HTTPException(status_code=400, detail="Roll exception ini tidak lagi dalam perjalanan.")
+        from services import atomic_claim as _saga, niat as _niat
+        from services.kunci_pesanan import kunci_pesanan
+        so_id = (roll.get("transfer_ref") or {}).get("so_id")
+        async with kunci_pesanan([so_id] if so_id else [], "mengembalikan roll ke gudang asal"):
+            kunci = await _saga.claim("warehouse_transfers", transfer["id"], AKSI_KEMBALI, precondition={"status": transfer["status"]}, actor=actor.get("name", ""), niat={
+                "exc_id": exc_id, "roll_id": roll["id"], "alasan": reason, "pelaku": _niat.pelaku(actor)})
+            t = await _niat.jalankan("warehouse_transfers", kunci, _kembalikan)
+        from services.alokasi_pesanan import pindahan_berubah
+        await pindahan_berubah(t)   # G5-B — rollnya bebas lagi di gudang asal
+        return {"transfer_status": t["status"], "summary": await summary(t)}
     await _resolve_exc(transfer["id"], exc_id, body.action, reason, actor)
     t = await _refresh_status(transfer["id"], actor.get("name", ""))
     return {"transfer_status": t["status"], "summary": await summary(t)}
+
+
+def _sudah_kembali(roll: Dict[str, Any], transfer_id: str) -> bool:
+    return (roll.get("returned_from_transfer") or {}).get("ref_id") == transfer_id
+
+
+async def kembalikan_roll(roll: Dict[str, Any], transfer: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> bool:
+    """Satu roll yang tercatat di jalan kembali ke gudang asalnya: rollnya (atau komitmennya ke pesanan), mutasi baliknya, lalu saldonya. Aman
+    diulang; → False bila rollnya tidak lagi milik perjalanan ini."""
+    if not _sudah_kembali(roll, transfer["id"]):
+        if roll.get("status") != "in_transit_transfer" or not owned_by_transfer(roll, transfer["id"]):
+            return False
+        so_id = (roll.get("transfer_ref") or {}).get("so_id")
+        keep = bool(so_id) and await so_still_open(so_id)
+        semula = roll.get("transfer_prior_status") if roll.get("transfer_prior_status") in SO_HELD else "reserved"   # pesanan yang sudah dilepas tetap `committed`
+        if not await _rs.transition(
+                roll["id"], semula if keep else "available", from_=roll["status"], reason=f"exception transfer: kembali ke gudang asal — {alasan}",
+                actor=actor.get("name", ""), action="transfer_return_to_source",
+                ref={"type": "warehouse_transfer", "id": transfer["id"], "no": transfer.get("code", "")},
+                extra_filter={k: v for k, v in held_cas(roll).items() if k not in ("id", "status")},
+                extra_set={"reserved_ref": roll.get("reserved_ref") if keep else None, "transfer_ref": None, "transfer_prior_status": None,
+                           "returned_from_transfer": {"ref_id": transfer["id"], "at": now_iso(), "reason": alasan}},
+                rebuild=False):   # saldo dibangun di bawah
+            return False
+    asal = transfer.get("source_warehouse_id") or roll["warehouse_id"]
+    await _mutasi(roll, transfer, "transfer_cancelled", "kembali", asal, actor, dok=f"transfer_{transfer.get('code')}:kembali")
+    await rebuild_balance(roll["product_id"], asal, roll["owner_entity_id"])
+    return True
+
+
+async def _kembalikan(transfer: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Roll yang tidak tiba kembali ke gudang asal: rollnya, mutasinya, saldonya, catatannya, lalu status pindahannya. Aman diulang (PINDAH-1:
+    di bawah kunci pindahannya, jadi diteruskan penyapu). Gudang tujuan keburu menerimanya → catatannya ditutup sebagai diterima."""
+    from services import niat as _niat
+    actor, reason = n["pelaku"], n["alasan"]
+    roll = await db.inventory_rolls.find_one({"id": n["roll_id"]}, {"_id": 0})
+    if not await kembalikan_roll(roll, transfer, reason, actor):
+        await _tutup_hilang(transfer["id"], n["roll_id"], actor)
+        raise _niat.belum_berubah(HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no')} sudah diterima di gudang tujuan, jadi tidak dikembalikan."))
+    await _resolve_exc(transfer["id"], n["exc_id"], "return_to_source", reason, actor)
+    return await _refresh_status(transfer["id"], actor.get("name", ""))
+
+
+async def _tutup_hilang(transfer_id: str, roll_id: str, actor: Dict[str, Any]) -> None:
+    """Roll yang dilaporkan tidak tiba ternyata diterima: laporannya selesai sebagai diterima. Hanya bila memang sudah mendarat."""
+    if not await db.inventory_rolls.find_one({"id": roll_id, "last_transfer.ref_id": transfer_id}, {"_id": 1}):
+        return
+    await db.warehouse_transfers.update_one({"id": transfer_id, "exceptions": {"$elemMatch": {"roll_id": roll_id, "kind": "missing", "status": "open"}}}, {"$set": {
+        "exceptions.$.status": "resolved", "exceptions.$.resolution": "received", "exceptions.$.resolution_reason": "Rollnya ternyata tiba dan diterima",
+        "exceptions.$.resolved_by": actor.get("name"), "exceptions.$.resolved_at": now_iso(), "updated_at": now_iso()}})
+
+
+async def lanjutkan_kembali(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    from services.alokasi_pesanan import pindahan_berubah
+    from services.kunci_pesanan import kunci_pesanan
+    roll = await db.inventory_rolls.find_one({"id": doc["saga_lock"]["niat"]["roll_id"]}, {"_id": 0, "transfer_ref": 1, "reserved_ref": 1}) or {}
+    so_id = (roll.get("transfer_ref") or {}).get("so_id")
+    async with kunci_pesanan([so_id] if so_id else [], "mengembalikan roll ke gudang asal"):
+        try:
+            t = await _niat.teruskan("warehouse_transfers", doc, AKSI_KEMBALI, _kembalikan)
+        except HTTPException as exc:
+            if _aktor.get("id") != _niat.SISTEM["id"] or not getattr(exc, "belum_berubah", False):
+                raise
+            return doc                   # keburu diterima di tujuan: catatannya sudah ditutup, tidak ada sisa untuk penyapu
+    await pindahan_berubah(t)
+    return t
 
 
 # ─── Ringkasan (sumber kebenaran = dokumen roll) ───────────────────────────────

@@ -81,12 +81,14 @@ class Langkah:
         flt = {"length_remaining": plan["expected"], **harga_roll.syarat(roll), **self.cas_extra}   # GUDANG-1 — nilai jurnalnya dihitung dari harga ini
         if plan["consumed"]:
             from services import roll_state
+            sisih = (roll.get("earmarked_for") or {}).get("id")   # PP-06 — sisihan yang sudah dilihat pemanggilnya; yang datang sesudahnya menolak tulisan ini
+            tambah.update({"earmarked_for": None} if sisih else {})
             n = await roll_state.transition(
                 roll["id"], "consumed", from_=list(froms), reason=self.reason or "qty roll menjadi 0",
                 actor=self.actor.get("name", ""), action=self.source.get("action") or "qty_adjust",
                 ref={"type": self.source.get("type") or "", "id": self.source.get("id") or "",
                      "number": self.source.get("number") or ""},
-                extra_filter=flt, extra_set={"length_remaining": plan["new"], **tambah}, rebuild=False)
+                extra_filter=flt, extra_set={"length_remaining": plan["new"], **tambah}, rebuild=False, sisihan=[sisih])
             return n == 1
         res = await db.inventory_rolls.update_one(
             {"id": roll["id"], "status": {"$in": list(froms)}, **flt},

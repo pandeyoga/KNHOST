@@ -31,7 +31,7 @@ BUKAN_MODAL: Dict[str, str] = {
     # bukan angka: penanda, nama akun, sumber jurnal, id, izin
     "cogs_source": "teks sumber potret biaya", "cost_basis": "teks dasar biaya", "cost_hidden": "penanda layar",
     "cost_history": "nama koleksi/riwayat; isinya memakai kunci terdaftar", "costing": "nama izin", "cost_type": "jenis ongkir",
-    "scrap_writeoff": "alasan riwayat", "scrap_writeoff_reversal": "alasan riwayat", "inventory_writeoff": "sumber jurnal",
+    "writeoff_reason": "alasan membuang yang ditulis orangnya (PP-06)", "scrap_writeoff": "alasan riwayat", "scrap_writeoff_reversal": "alasan riwayat", "inventory_writeoff": "sumber jurnal",
     "inventory_writeoff_reversal": "sumber jurnal",
     "return_grade_impairment": "sumber jurnal", "return_grade_impairments": "nama koleksi",
     "sales_return_writeoff_reversed": "nama audit", "sales_return_reverse_writeoff": "nama kunci proses",

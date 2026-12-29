@@ -179,6 +179,8 @@ _sisip_sub_kft7("persetujuan", _S("dua-orang-kas-kecil", "Dua orang: kas kecil &
                 sesudah="dua-orang-mutasi")
 # G5-B (E7) — kontrol dua orang Uang Muka Pemasok tanpa PO ("Dua orang: tagihan pemasok" sudah 14 kunci).
 _sisip_sub_kft7("persetujuan", _S("dua-orang-uang-muka", "Dua orang: uang muka pemasok"), sesudah="dua-orang-mutasi")
+# PP-14 — uang keluar tanpa tagihan, setor pajak, uang antar-PT, dan cara batasnya dihitung.
+_sisip_sub_kft7("persetujuan", _S("dua-orang-uang-keluar", "Dua orang: uang keluar"), sesudah="dua-orang-uang-muka")
 # Kas & Bank 4 (C7) — batas uang muka karyawan (PD) terbuka per pemegang dan tenggat LPJ (`kas.pd_terbuka_maks`,
 # `kas.lpj_tenggat_hari`; sub-judul "Mata uang & tutup buku" tempat `finance.lpj_wajib_lampiran` sudah 14 kunci).
 _sisip_sub_kft7("bank-kasus", _S("uang-muka-karyawan", "Uang muka karyawan (PD) & LPJ"), sesudah="opname-kas")
@@ -190,6 +192,9 @@ _sisip_sub_kft7("pajak-pembukuan", _S("setor-pajak", "Setor pajak"), sesudah="pa
 # G2-D (4a) — nilai yang dulu ditulis mati (`config_catalog_nilai.py` blok G2-D): umur hutang & jatuh tempo pemasok
 # ("Tagihan pemasok & kontrabon" sudah 14 kunci), penagihan & Meja Kredit, dan jendela/warna umur meja kerja.
 _sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), sesudah="tagihan")
+# PP-12 — ambang isi tagihan pemasok (selisih jumlah, harga, rupiah, dan jarak tanggalnya) dibaca semua cara mencatat tagihan; sub-judul
+# "Tagihan pemasok & kontrabon" sudah 14 kunci. Disisipkan tepat sebelum sub-judul itu.
+_sisip_sub_kft7("pembelian", _S("isi-tagihan", "Isi & selisih tagihan pemasok"), sesudah="makloon")
 # G5-D (MK-5) — rumus hasil makloon: urutan sumber susut & hasil, konversi berat ↔ panjang, jendela hasil nyata
 # (sub-judul "Makloon" sudah 13 kunci).
 _sisip_sub_kft7("pembelian", _S("makloon-hasil", "Makloon: susut & hasil"), sesudah="makloon")

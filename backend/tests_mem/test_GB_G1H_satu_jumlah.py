@@ -35,9 +35,9 @@ async def _pr_manual(klien, h, db, d, *, tambahan=(), qty=100.0, unit="yard"):
     return od, w["v"], r.json()["id"]
 
 
-async def _beli(klien, h, d, pr_id, sup="", **isi):
-    r = await klien.post(f"/api/purchase-requisitions/{pr_id}/realize-po", headers=h,
-                         json={"supplier_id": sup or d["sup"], "warehouse_id": d["wh"], **isi})
+async def _beli(klien, h, d, pr_id, sup="", line_nos=None, **isi):
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=h,
+                         json={"pr_refs": [{"pr_id": pr_id, "line_nos": line_nos or []}], "supplier_id": sup or d["sup"], "warehouse_id": d["wh"], **isi})
     assert r.status_code == 200, r.text
     return r.json()["po"]
 

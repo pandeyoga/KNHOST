@@ -10,12 +10,13 @@ daftar pesanan dan laporan).
 
 Kelompok status kerja (G5-C, menggantikan arti O1-1): Keep = barangnya ada dan ditahan, pesanan belum jalan, tidak ada
 yang ditunggu; Pending = masih ada barang yang ditunggu; Belum diverifikasi Admin Sales = keadaan pesanannya
-(`services/keep_pending.py`, definisi yang sama); Menunggu ACC = sub-status approval; Menunggu bayar = `pay_hold`; Tahan kredit = `credit_hold`.
+(`services/keep_pending.py`, definisi yang sama); Menunggu ACC = sub-status approval; Menunggu bayar = sub-status `menunggu_bayar`; Tahan kredit = `credit_hold`.
 """
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from core_utils import total_dokumen
 from db import db
 from doc_status_registry import KEADAAN_BARANG
 from services import sales_ownership
@@ -39,7 +40,8 @@ KELOMPOK_STATUS: Dict[str, Tuple[str, Dict[str, Any]]] = {
         "status": {"$in": ["draft", "reserved", "waiting_approval", "pending_approval", "approved", "waiting_stock", "confirmed"]},
         "verification.status": {"$ne": "verified"}, "admin_verified": {"$ne": True}}),
     "menunggu_acc": ("Menunggu ACC", {"status": {"$in": TERBUKA}, "sub_status": {"$in": list(SUB_ACC)}}),
-    "menunggu_bayar": ("Menunggu bayar", {"pay_hold": True, "status": "approved"}),
+    # C5 — dulu `pay_hold: True` tidak pernah cocok (isinya dokumen), jadi kelompok ini selalu kosong
+    "menunggu_bayar": ("Menunggu bayar", {"status": {"$in": TERBUKA}, "sub_status": "menunggu_bayar"}),
     "tahan_kredit": ("Tahan kredit", {"credit_hold": True, "status": {"$in": TERBUKA}}),
     "pending_stok": (KEADAAN_BARANG["pending"], {"status": {"$in": TERBUKA}, "$or": [
         {"status": "waiting_stock"}, {"has_backorder": True}, {"sub_status": {"$in": ["menunggu_stok", "sebagian_menunggu_stok"]}}]}),
@@ -83,7 +85,7 @@ def baris_pesanan(o: Dict[str, Any]) -> Dict[str, Any]:
     return {"id": o.get("id"), "number": o.get("number"), "customer_id": o.get("customer_id"),
             "customer_name": o.get("customer_name", ""), "status": o.get("status"),
             "sub_status": subs, "sub_status_label": " · ".join(SUBSTATUS_LABELS.get(s, s) for s in subs),
-            "payment_status": o.get("payment_status") or "", "grand_total": round(float(o.get("grand_total") or o.get("total_amount") or 0), 2),
+            "payment_status": o.get("payment_status") or "", "grand_total": round(total_dokumen(o), 2),
             "sales_name": o.get("sales_name") or "", "entity_id": o.get("entity_id", ""),
             "created_at": o.get("created_at"), "updated_at": o.get("updated_at")}
 

@@ -1,7 +1,6 @@
 /**
  * SupplierItemFormModal (FASE E) — tambah/ubah satu barang pemasok: kode dan nama versi pemasok, barang kita, isi satuannya (E-03).
  */
-import MoneyInput from "../../../components/MoneyInput";
 import { useCallback, useMemo, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import Button from "../../../components/Button";
@@ -16,9 +15,9 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
 import useSimpanUsang from "../../../hooks/useSimpanUsang";
-import { angkaKirim } from "../../../utils/isianTertutup";
 import { useSaatBuka } from "../../../hooks/useSaatBuka";
 import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
+import { formatCurrency, isMasked } from "../../../utils/formatters";
 import { BELUM_BERUBAH } from "../../../utils/simpanUsang";
 
 const isiDari = (b) => ({
@@ -34,7 +33,7 @@ const badan = (f) => ({
   supplier_id: f.supplier_id, product_id: f.product_id, supplier_sku: f.supplier_sku.trim(),
   supplier_item_name: f.supplier_item_name.trim(), supplier_color: f.supplier_color.trim(),
   supplier_color_code: f.supplier_color_code.trim(), internal_color_code: f.internal_color_code.trim(),
-  supplier_uom: f.supplier_uom.trim(), conv_factor: parseDecimal(f.conv_factor), last_price: angkaKirim(f.last_price),
+  supplier_uom: f.supplier_uom.trim(), conv_factor: parseDecimal(f.conv_factor),
   moq: parseDecimal(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0, expected_grade: f.expected_grade,
   barcode: f.barcode.trim(), notes: f.notes, status: f.status, label_pattern: f.label_pattern || {},
 });
@@ -121,7 +120,9 @@ export default function SupplierItemFormModal({
           <Isian label={`Isi satu satuan pemasok${baseUnit ? `, ${baseUnit}` : ""} *`}><Angka penuh step="0.0001" label="Isi satuan" testId="supplier-item-conv" value={form.conv_factor} onChange={(v) => set("conv_factor", v)} /></Isian>
           {convPreview && <p className="mt-1 text-fs-12 tabular-nums text-kn-text-2" data-testid="supplier-item-conv-preview">{convPreview}</p>}
         </div>
-        <Isian label="Harga terakhir per satuan pemasok"><MoneyInput testId="supplier-item-price" className="field" value={form.last_price} onChange={(v) => set("last_price", v)} /></Isian>
+        {/* PP-07 (A20) — harga terakhir datang dari PO yang sah, tidak diketik di sini. Harga baru dicatat di kontrak atau daftar harga pemasoknya. */}
+        <Isian label="Harga terakhir per satuan pemasok"><p data-testid="supplier-item-price" className="py-2 text-fs-14">
+          {Number(form.last_price) > 0 || isMasked(form.last_price) ? <>{formatCurrency(form.last_price)}{editing?.last_price_po && <span className="ml-1.5 text-fs-12 text-kn-text-2">dari {editing.last_price_po}</span>}</> : "Terisi sendiri dari PO pertamanya"}</p></Isian>
         <Isian label="Pesanan paling sedikit"><Angka penuh label="Pesanan paling sedikit" testId="supplier-item-moq" value={form.moq} onChange={(v) => set("moq", v)} /></Isian>
         <Isian label="Lama kirim, hari"><Angka penuh label="Lama kirim" testId="supplier-item-lead" value={form.lead_time_days} onChange={(v) => set("lead_time_days", v)} /></Isian>
         <Isian label="Grade yang dijanjikan"><KNSelect data-testid="supplier-item-grade" className="field" value={form.expected_grade} onValueChange={(v) => set("expected_grade", v)}

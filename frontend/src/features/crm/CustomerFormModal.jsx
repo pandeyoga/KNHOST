@@ -431,7 +431,7 @@ export default function CustomerFormModal({
       {/* ── 4–5. Kebijakan lot & profil pembayaran — urutan menurut `variant` (kasir: pembayaran lebih dulu) ── */}
       {pos ? [paySection(4), lotSection(5)] : [lotSection(4), paySection(5)]}
       {/* ── 6. Data pajak (TX-T1) ── */}
-      <CustomerTaxSection number={6} f={f} set={set} kodePt={kodePt} defaultOpen={!pos && isEdit} />
+      <CustomerTaxSection number={6} f={f} set={set} kodePt={kodePt} defaultOpen={!pos && isEdit} bolehTanpaPpn={can(currentUser?.permissions, "order", "tax_override")} />
       {/* ── 7. Foto depan toko & lokasi (PLB-T10, mode buat) ── */}
       {!isEdit && (
         <FormSection number={7} title="Foto depan toko & lokasi" testId="customer-section-foto" required={wajibFoto}

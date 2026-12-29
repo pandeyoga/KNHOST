@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from core_utils import now_iso, rupiah
 from db import db
+from pagination import urut_pasti
 from services import finance_case_service as svc
 from services.book_date import tanggal_buku
 
@@ -48,7 +49,7 @@ async def _semua(coll: str, query: Dict[str, Any], sort: List[tuple]) -> List[Di
     """PK-25 (D4) — baca SEMUA dokumen yang cocok dengan saringan di kueri, berhalaman `HALAMAN` sampai habis."""
     out: List[Dict[str, Any]] = []
     while True:
-        rows = await db[coll].find(query, {"_id": 0}).sort(sort).skip(len(out)).limit(HALAMAN).to_list(HALAMAN)
+        rows = await db[coll].find(query, {"_id": 0}).sort(urut_pasti(sort)).skip(len(out)).limit(HALAMAN).to_list(HALAMAN)
         out += rows
         if len(rows) < HALAMAN:
             return out

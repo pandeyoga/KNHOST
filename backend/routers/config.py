@@ -10,8 +10,6 @@ Satu pintu API untuk seluruh konfigurasi sistem:
   GET  /api/config/history         — riwayat siapa-ubah-apa-kapan-kenapa
   GET  /api/config/layers          — KF-T5: pelanggan/barang yang punya aturan khusus untuk satu kunci
   GET  /api/config/health          — kesehatan wiring (tidak ada tombol palsu)
-  POST /api/config/impact-preview  — DAFTAR DAMPAK koreksi harga master
-  POST /api/config/impact-apply    — terapkan HANYA ke dokumen yang dicentang
 
 KF-T1 — wewenang: UBAH = Admin atau izin `entry.permission` (`_may_edit`); BACA = Admin, `settings.view`, atau yang
 boleh mengubah kunci itu (`_may_read`). Tanpa satu pun kunci terbaca → 403 (B1); kunci/kelompok di luar → 403 (B2).
@@ -24,7 +22,7 @@ from fastapi import APIRouter, HTTPException, Request
 import config_registry as registry
 from dependencies import audit, current_user, permission_matrix, require_permission
 from schemas_config import (
-    ConfigBulkValuesIn, ConfigCancelScheduledIn, ConfigSimulateIn, ConfigValueIn, ImpactApplyIn, ImpactPreviewIn,
+    ConfigBulkValuesIn, ConfigCancelScheduledIn, ConfigSimulateIn, ConfigValueIn,
 )
 from services import config_health, config_simulator
 from services import config_resolver as resolver
@@ -220,7 +218,6 @@ async def read_registry(request: Request, group: str = "", q: str = "") -> Dict[
             "caps": {
                 "settings_manage": _may(perms, "settings", "manage"),
                 "settings_view": full,
-                "impact_apply": _may(perms, "product", "update"),
                 "editable_count": sum(1 for e in entries if e["can_edit"]),
                 # IX-06 — UI hanya menawarkan lapisan "Global" bila server mengizinkannya
                 "global_write": await _global_write_allowed(request),
@@ -661,32 +658,6 @@ async def read_health(request: Request) -> Dict[str, Any]:
     rep = await asyncio.to_thread(config_health.laporan_tersimpan)
     pending = await resolver.apply_due_values()
     return {**rep, "scheduled_applied": pending, "kejadian": await doc_events.kesehatan()}
-
-
-@router.post("/impact-preview")
-async def impact_preview(payload: ImpactPreviewIn, request: Request) -> Dict[str, Any]:
-    """DAFTAR DAMPAK — dokumen terbuka mana saja yang akan berubah bila harga master dikoreksi."""
-    await require_permission(request, "product", "view")
-    from services import config_impact_service as impact
-    try:
-        return await impact.preview(payload.product_id, payload.new_price,
-                                    payload.current_doc_id, payload.entity_id)
-    except impact.ImpactError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/impact-apply")
-async def impact_apply(payload: ImpactApplyIn, request: Request) -> Dict[str, Any]:
-    """Terapkan koreksi harga master HANYA ke dokumen yang dicentang (INV-CFG-07)."""
-    actor = await require_permission(request, "product", "update")
-    from services import config_impact_service as impact
-    try:
-        return await impact.apply(payload.product_id, payload.new_price, payload.doc_ids,
-                                  reason=payload.reason, actor=actor.get("name", ""),
-                                  entity_id=payload.entity_id,
-                                  update_master=payload.update_master)
-    except impact.ImpactError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/simulators")

@@ -66,6 +66,7 @@ import PaymentVarianceDecideDialog from "./payments/PaymentVarianceDecideDialog"
 import useIssuePenalty from "./payments/penaltyIssue";
 import SamplePaymentApproveDialog from "../samples/SamplePaymentApproveDialog";
 import { markReminded } from "../crm/collectionMark";
+import { tandaiOngkirDitagih } from "./ongkirDitagih";
 import { CustomerCardLink } from "./cards/partyCards";
 import CashCountForm from "./cashcount/CashCountForm";   // Kas & Bank 3 (Tugas 4b) — opname kas jatuh tempo, di tempat
 import { labelJenisKas } from "./jenisKas";   // Kas & Bank 3 — label jenis kas di petunjuk jarak opname
@@ -86,6 +87,9 @@ export const PERLU_TINDAKAN = [
     queueIzin: { uang_masuk: ["ar_receipt", "create"], bayar_sebelum_kirim: ["ar_receipt", "create"], lapor_bayar: ["payment_report", "decide"],
       mutasi_berkode: [["cash", "create"], ["ar_receipt", "create"]] },
     hint: "Uang yang sudah dibayar pelanggan dan tinggal dicatat: laporan bayar dari sales, mutasi bank berkode bayar yang belum bisa menjadi kwitansi otomatis, dan penjualan tunai yang barangnya sudah keluar." },
+  // C5 — pesanan yang pelanggannya menunggak sesudah dibuat; barisnya membuka pesanannya, izinnya diberikan di sana atau di Meja Kredit.
+  { key: "ditahan_kredit", label: "Barang ditahan: pelanggan menunggak", izin: [["credit_override", "approve"]], queues: ["ditahan_kredit"],
+    hint: "Pelanggannya punya tagihan telat sesudah pesanan dibuat. Catat pembayarannya, atau buka pesanannya lalu Beri izin kredit dengan alasan; barangnya jalan lagi sendiri." },
   { key: "selisih_bayar", label: "Selisih bayar perlu diputus", izin: [["payment_variance", "decide"]],
     queues: ["selisih_bayar"], hint: "Lebih/kurang bayar yang belum diputus. Di luar batas kewenangan → manajer." },
   { key: "faktur_pajak", label: "Faktur pajak perlu terbit", izin: [["tax_invoice", "create"]],
@@ -111,6 +115,8 @@ export const PERLU_TINDAKAN = [
     queues: ["sample_acc_bayar"], hint: "Pastikan pembayaran atau kesepakatan bayar ada, lalu setujui." },
   { key: "retur_nilai", label: "Retur selesai QC — putuskan nilai", izin: [["sales_return", "decide_compensation"]],
     queues: ["retur_putus_nilai"], hint: "Barang retur sudah diperiksa QC: putuskan kompensasi atau lanjutkan penyelesaian." },
+  { key: "retur_harga", label: "Retur beli menunggu harga", izin: [["purchase_return", "update"]],
+    queues: ["retur_harga"], hint: "Barangnya sudah diretur gudang, tetapi harga belinya tidak ada di PO mana pun. Isi harganya supaya bisa disetujui." },
   // RQC-T12 — tiga antrean Finance retur alur dua tahap (`return_qc2_desk`; label & petunjuk = teks server); baris membuka retur (klaim: retur asalnya).
   { key: "retur_qc2_uang", label: "Retur disetujui — proses uang pelanggan", izin: [["sales_return", "post"]], queues: ["retur_qc2_proses_uang"],
     hint: "Retur sudah diputus boleh. Proses uang pelanggan per roll (pengembalian dana, saldo pelanggan, tukar, diskon); barang boleh diperiksa QC Rancamalang lebih dulu, tetapi nasibnya menunggu uang diproses." },
@@ -249,7 +255,9 @@ const namaUtuh = (r) => (r._titleNode || typeof r.title !== "string" ? r
 const DESK_KEY = "finance";
 const P = "fin-desk";
 const IN_PLACE = inPlaceOf(["issue_tax", "receipt", "receipt_from_line", "supplier_card", "decide_variance", "issue_penalty",
-  "approve_payment", "mark_reminded", "hitung_opname"]);
+  "approve_payment", "mark_reminded", "hitung_opname", "ongkir_ditagih"]);
+/** Tombol barisnya langsung dikerjakan, tanpa rincian di antaranya. C5 — "Buka pesanan" pada barang yang ditahan membuka pesanannya. */
+const LANGSUNG = (row) => IN_PLACE(row) || row?._queue === "ditahan_kredit";
 const HELP = (
   <>
     Pekerjaan uang yang menunggu Anda, dikelompokkan per jenis. Kelompok hanya tampil bila Anda berhak atas modulnya
@@ -318,7 +326,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     if (r._queue === "jatuh_tempo" && r.customer_id && !r.reminded && can(perms, "order", "update")) {
       return { ...r, action: "Catat sudah ditagih", action_kind: "mark_reminded" };
     }
-    if (r._queue === "hutang_jatuh_tempo" && r.supplier_id && cardsEnabled && can(perms, "supplier", "view")) {
+    if (r._queue === "hutang_jatuh_tempo" && r.ref_type === "vendor_bill" && r.action === "Bayar" && r.supplier_id && cardsEnabled && can(perms, "supplier", "view")) {
       return { ...r, action: "Bayar", action_kind: "supplier_card" };
     }
     // F1 — satu tombol ke Rekonsiliasi Bank di kaki pop-up ("Buka layar penuh" bernama tujuannya). Kartu yang menyebut
@@ -329,6 +337,9 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
         : { ...r, _openFullLabel: "Buka Rekonsiliasi" };
     }
     // Kas & Bank 3 — "Opname" = form Hitung di tempat (kelompok sudah disaring `cash.create`); layar penuh = riwayat opname.
+    if (r._queue === "retur_ongkir_tagih" && (r.ongkir_entries || []).length) {   // PP-15 (PG-369) — barisnya selesai di tempat
+      return { ...r, action: "Sudah ditagih", action_kind: "ongkir_ditagih" };
+    }
     if (r._queue === "opname_kas_jatuh_tempo") {
       return { ...r, action: "Opname", action_kind: "hitung_opname", _openFullLabel: "Buka Opname Kas" };
     }
@@ -416,6 +427,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     }
     if (row.action_kind === "issue_penalty") { aksiLangsung(row, qid, (sibuk) => terbitkanDenda({ id: row.ref_id, number: row.number,
       amount: row.value, customer_name: row.title, entity_id: row.entity_id }, sibuk), `Denda ${row.number} diterbitkan.`); return; }
+    if (row.action_kind === "ongkir_ditagih") { aksiLangsung(row, qid, (sibuk) => tandaiOngkirDitagih(row, sibuk), `Ongkir retur ${row.number} ditandai sudah ditagih.`); return; }
     if (row.action_kind === "mark_reminded") { aksiLangsung(row, qid, async (sibuk) => {
       sibuk();
       await markReminded({ customer_id: row.customer_id, order_id: row.order_id || row.ref_id, order_number: row.number });
@@ -433,7 +445,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
   // G7-L4 — HP: "Keuangan hari ini" (daftar pekerjaan); kelompok yang dibuka memakai kartu meja yang sama.
   const kartu = (g) => (
     <DeskQueueCard key={g.id} queue={g} busyRef={busyRef} loading={loading || refreshingId === g.id}
-      testPrefix={P} rowTestPrefix={`${P}-${g.id}`} stateKey={`${DESK_KEY}:${g.id}`} inPlace={IN_PLACE} currentUser={currentUser}
+      testPrefix={P} rowTestPrefix={`${P}-${g.id}`} stateKey={`${DESK_KEY}:${g.id}`} inPlace={LANGSUNG} currentUser={currentUser}
       onAction={handleAction} onOpenFull={(row) => navigate(row)} canOpenFull={bolehBukaPenuh}
       onRowChanged={(row, queue) => reloadQueue(queue?.id)} />
   );

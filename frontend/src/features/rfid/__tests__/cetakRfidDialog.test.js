@@ -176,7 +176,9 @@ test("review I-4 — Tandai Tercetak ditolak 409 berdetail objek: pesan teks, la
   await act(async () => { $("rfid-job-printed").click(); });
   await flush();
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs/rpj1/mark-printed", { reason: "connector PC mati" });
-  expect($("rfid-print-error").textContent).toBe("Printer RFID gudang ini aktif — biarkan printer mencetak.");
+  // GALAT-JENDELA — di jendela cetakannya, bukan di bilah halaman yang tertutup jendela itu.
+  expect($("rfid-job-detail-modal").contains($("rfid-job-detail-modal-error"))).toBe(true);
+  expect($("rfid-job-detail-modal-error").textContent).toBe("Printer RFID gudang ini aktif — biarkan printer mencetak.");
   expect($("rfid-print-panel")).not.toBeNull();
 });
 

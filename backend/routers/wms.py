@@ -86,17 +86,23 @@ async def _perkaya(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                   .to_list(len(wids) + 1)}
     # BTP-3 — tanda tahan batal/tutup sisa: SATU kueri untuk seluruh daftar (layar HP & Operasi Gudang menampilkannya
     # sebelum pengguna menekan tombol dan kena 409).
-    from services import so_cancel_service
+    from services import so_cancel_service, syarat_kirim
     held = await so_cancel_service.held_orders(list({t["order_id"] for t in tasks if t.get("order_id")}))
+    from services.saringan_gudang import SELESAI_KELUAR
+    tahan = await syarat_kirim.tanda_kirim(t["order_id"] for t in tasks if t.get("order_id") and t.get("flow_type") == "outbound"   # C5
+                                           and t.get("status") not in SELESAI_KELUAR)
     for task in tasks:
-        task["held_reason"] = so_cancel_service.HELD_LABEL if task.get("order_id") in held else None
+        task["tahan_kirim"] = tahan.get(task.get("order_id")) if task.get("flow_type") == "outbound" and task.get("status") not in SELESAI_KELUAR else None
+        task["held_reason"] = so_cancel_service.HELD_LABEL if task.get("order_id") in held else (task["tahan_kirim"] or {}).get("label")
         prod = products.get(task.get("product_id"), {})
         wh = warehouses.get(task.get("warehouse_id"), {})
         task["product_name"] = prod.get("name", "")
         task["sku"] = prod.get("sku", "")
         task["warehouse_name"] = wh.get("name", "")
         task["warehouse_city"] = wh.get("city", "")
+    from services import versi_warna
     from services.work_labels import label_rows
+    await versi_warna.tandai_tugas(tasks)   # VP-3 — sesudah namanya dibaca ulang dari master
     await label_rows(tasks)
     return tasks
 
@@ -231,6 +237,9 @@ async def advance_task(task_id: str, request: Request, expected_status: Optional
     # Sesi 13 — CAS: status harus masih sama seperti saat dibaca; klik ganda → 409.
     from services.kunci_pesanan import kunci_pesanan   # G6-B — menunggu koreksi pesanan yang sedang ditulis
     async with kunci_pesanan((task.get("order_id") or "") if task["flow_type"] == "outbound" else "", "tugas gudang"):
+        if task["flow_type"] == "outbound":   # VP-3 — versi yang tokonya tidak (jadi) setuju tidak ikut disiapkan
+            from services import versi_warna
+            await versi_warna.pastikan_kirim(task.get("order_id") or "", [task.get("product_id")], ambil=True)
         updated = await pintu_status.ambil("wms_tasks",
             {"id": task_id, "status": status}, {"$set": update_data}, aktor=actor
         )

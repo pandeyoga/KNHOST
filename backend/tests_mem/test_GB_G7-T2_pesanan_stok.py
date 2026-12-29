@@ -84,7 +84,8 @@ async def _lihat_pesanan(db, c):
 
 
 async def test_lepas_cadangan_pesanan(klien, kepala_admin, db, pesanan, mesin):
-    await _jalankan(db, klien, kepala_admin, mesin, pesanan, lambda c: (f"/api/sales-orders/{c['so']}/release-reservation", {}),
+    await _jalankan(db, klien, kepala_admin, mesin, pesanan, lambda c: (
+        f"/api/sales-orders/{c['so']}/items/semua/release-rolls", {"roll_ids": [], "reason": "toko menunda"}),
                     lambda c: _lihat_pesanan(db, c))
 
 

@@ -61,7 +61,13 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "nilai_pesanan": ("routers/sales_orders_extra.py:_setujui_pesanan",),
     "buka_kembali_tutup_buku": ("routers/closing.py:_reopen_dua_orang",),
     "jurnal_manual": ("routers/gl.py:create_journal", "services/journal_proposal_service.py:setujui"),
-    "bayar_hutang": ("services/contra_bon_service.py:pay",),   # PK-38
+    # PP-14 — satu aturan di semua pintu bayar hutang (dulu hanya kontrabon), lewat `services/uang_keluar.py:periksa`
+    "bayar_hutang": ("services/ap_payment_service.py:_orang_kedua", "routers/landed_cost.py:pay_landed_cost",
+                     "services/supplier_prepayment_service.py:bayar"),
+    "uang_keluar_langsung": ("services/marketing_cost_service.py:record_cost", "services/fixed_asset_service.py:create_asset",
+                             "routers/gl.py:create_journal"),
+    "setor_pajak": ("services/tax_remittance_service.py:periksa_orang_kedua", "services/hr_remittance_service.py:periksa_orang_kedua"),
+    "uang_antar_pt": ("services/uang_keluar.py:periksa_antar_pt",),   # dipanggil penyelesaian, pinjaman, tagihan bersama, dan pindah aset antar-PT
     "ubah_rekening": ("services/bank_account_change_service.py:_dua_orang",
                       "services/bank_account_change_service.py:putuskan"),   # PM-T1
     "ubah_profil_kredit": ("services/credit_profile_service.py:decide",),   # CR-T1
@@ -92,7 +98,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     # G5-C (KK-1) — Ajukan memotret keputusan; Setujui menolak pengaju / penerima reimbursement.
     "reimbursement": ("services/reimbursement_service.py:ajukan", "services/reimbursement_service.py:setujui"),
     # G5-B (E7) — Ajukan menilai & memotret "butuh orang kedua"; Setujui menolak pembuat/pengubah/pengaju.
-    "uang_muka_pemasok_langsung": ("services/supplier_prepayment_service.py:ajukan",
+    "uang_muka_pemasok_langsung": ("services/ap_payment_service.py:_orang_kedua",   # PP-14 — kelebihan bayar yang menjadi uang muka
+                                   "services/supplier_prepayment_service.py:ajukan",
                                    "services/supplier_prepayment_service.py:setujui"),
     # PLB-T9 — keputusan verifikasi toko menolak pengambil fotonya.
     "customer_verify": ("services/customer_verification.py:putuskan",),
@@ -143,7 +150,10 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "nilai_pesanan": ("order.approve",),
     "buka_kembali_tutup_buku": ("accounting.reopen",),
     "jurnal_manual": ("accounting.create",),             # `journal_proposal`
-    "bayar_hutang": ("contra_bon.pay",),
+    "bayar_hutang": ("contra_bon.pay",),   # PP-14 — pintu lain meneruskan izinnya sendiri (`uang_keluar.periksa(izin=…)`)
+    "uang_keluar_langsung": ("expense_bill.approve", "vendor_bill.approve"),   # PP-14 — yang mengesahkan tagihan penggantinya
+    "setor_pajak": ("tax_remittance.post", "payroll.pay"),
+    "uang_antar_pt": ("interco.settle", "interco.approve"),
     "ubah_rekening": ("cash.approve",),
     "ubah_profil_kredit": ("credit_profile.approve",),
     "cairkan_uang_muka": ("cash_advance.disburse",),
@@ -193,6 +203,7 @@ _SUB_JUDUL: Dict[str, Tuple[str, ...]] = {
     "dua-orang-kas-kecil": ("pengeluaran_kas_kecil", "reimbursement"),   # G5-C — kas kecil & reimbursement
     # G5-B — "Dua orang: tagihan pemasok" sudah 14 kunci (batas sub-judul biasa, KF-T4).
     "dua-orang-uang-muka": ("uang_muka_pemasok_langsung",),
+    "dua-orang-uang-keluar": ("uang_keluar_langsung", "setor_pajak", "uang_antar_pt"),   # PP-14
 }
 _SUB_BAGIAN = {_PJ: "dua-orang-penjualan", _GD: "dua-orang-gudang", _SDM: "dua-orang-sdm", _BB: "dua-orang-buku"}
 #: KF-T4 (T1) — nama pendek untuk label Pengaturan (≤ 45 huruf); nama panjang tetap dipakai tab Kontrol dua orang.
@@ -217,6 +228,17 @@ _PENDEK: Dict[str, str] = {
 _CONTOH: Dict[str, Tuple[str, str]] = {
     "asisten_uang_keluar": ("2 → kartu bayar pemasok yang disetujui Rina menunggu orang lain",
                             "25.000.000 → kartu di atas Rp 25 juta menunggu orang kedua"),
+}
+#: PP-12 (PG-528, C12) — batas arti aturan yang tidak terbaca dari namanya.
+_CATATAN: Dict[str, str] = {
+    "bayar_hutang": (" Berlaku untuk bayar tagihan, kontrabon, biaya masuk, uang muka pemasok, dan bayar dari mutasi bank: yang membayar bukan "
+                     "yang mengesahkan dokumennya."),
+    "uang_keluar_langsung": (" Berlaku untuk biaya kampanye, beli aset dari kas atau bank, dan jurnal manual yang mengurangi kas atau bank. Di atas "
+                             "batas, pencatatannya diarahkan ke tagihan yang disetujui rekan."),
+    "setor_pajak": " Berlaku untuk Setor Pajak dan setoran PPh 21 atau BPJS dari gaji.",
+    "uang_antar_pt": " Berlaku untuk pelunasan, pengembalian dana, pinjaman, tagihan insentif, dan pindah aset antar-PT.",
+    "tagihan_pemasok": (" Hanya untuk tagihan yang berselisih dengan PO atau barang yang diterima; tagihan yang cocok boleh disahkan satu "
+                        "orang, berapa pun nilainya."),
 }
 for _x in KONTROL_AKSI:
     _x["sub_judul"] = next((s for s, aksi in _SUB_JUDUL.items() if _x["aksi"] in aksi), _SUB_BAGIAN.get(_x["bagian"], ""))
@@ -363,6 +385,7 @@ _BERTANGGAL: Dict[str, bool] = {
     "uang_muka_pemasok_langsung": False,   # G5-B — dinilai saat diajukan (potret), bukan pada tanggal dokumen
     "customer_verify": False,   # PLB-T9 — dinilai saat keputusan verifikasi, bukan pada tanggal toko didaftarkan
 }
+_BERTANGGAL.update({"uang_keluar_langsung": False, "setor_pajak": False, "uang_antar_pt": False})   # PP-14 — dinilai saat uangnya keluar
 _BERTANGGAL["hapus_bs"] = False   # BSK — dinilai saat diajukan (potret) dan saat diputus, bukan pada tanggal dokumen
 _BERTANGGAL["barang_keluar_manual"] = False   # ADAPTASI — dinilai saat BKL diposting, bukan pada tanggal dokumen
 
@@ -376,7 +399,7 @@ for _x in KONTROL_AKSI:
     E(kunci_min_orang(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="enum", default=_x["awal"], options=_OPSI, scopes=G,
       **_konvensi(_x["aksi"]),
       label=f"{_PENDEK.get(_x['aksi'], _x['label'])}: jumlah orang",
-      help="1 = orang yang mengajukan boleh memutuskan sendiri. 2 = harus diputuskan orang lain.",
+      help="1 = orang yang mengajukan boleh memutuskan sendiri. 2 = harus diputuskan orang lain." + _CATATAN.get(_x["aksi"], ""),
       impact=(f"Bila 2, pengaju “{_x['label']}” tidak bisa memutuskannya sendiri — rekan lain yang berwenang "
               "harus memutuskan. Bila 1, satu orang cukup."),
       example=(_CONTOH[_x["aksi"]][0] if _x["aksi"] in _CONTOH else
@@ -450,3 +473,30 @@ E(K_ADMIN_TETAP, group="persetujuan", section="dua-orang-admin", type="list", de
   example="Daftar memuat Pindah saldo kas · Admin menyiapkan pindah saldo → rekan lain yang menyetujui",
   consumers=(f"{_DC}:alasan_putus_sendiri",), risk="high", requires_reason=True,
   permission=("settings", "manage"), related=(K_ADMIN_BOLEH, K_SATU_PEMEGANG), edit_at=_EDIT_AT)
+
+# PP-14 (C42 butir c, pemilik: "longgar dulu") — dokumen yang dipecah kecil-kecil supaya tidak lewat batas orang kedua.
+E("kontrol.batas_dihitung", group="persetujuan", section="dua-orang-uang-keluar", type="enum", default="dokumen", scopes=G,
+  options=({"value": "dokumen", "label": "Per dokumen"}, {"value": "pemasok_hari", "label": "Per pemasok per hari"}),
+  permission=("settings", "manage"), bertanggal=False, risk="high", requires_reason=True,
+  label="Batas orang kedua dihitung",
+  help=("Per dokumen: tiap dokumen dibandingkan sendiri ke batasnya. Per pemasok per hari: nilai semua dokumen ke pemasok yang sama hari itu "
+        "dijumlah dulu. Berlaku untuk kontrabon, bayar hutang, tagihan biaya, dan persetujuan PO."),
+  impact="Per pemasok per hari menutup celah dokumen yang dipecah, tetapi lebih sering meminta orang kedua.",
+  example="Tiga kontrabon Rp 900.000 ke satu pemasok, batas Rp 1.000.000 → per dokumen lolos; per hari, yang kedua menunggu rekan lain",
+  edit_at=_EDIT_AT, consumers=("services/uang_keluar.py:dihitung_per_hari",), related=(kunci_batas("bayar_hutang"), kunci_batas("kontrabon")))
+# PP-14 (PG-845) — aturan orang kedua PO yang sudah berlaku membandingkan penyetuju dengan pembuatnya saja.
+E("kontrol.pengubah_po_dihitung", group="persetujuan", section="dua-orang-uang-keluar", type="bool", default=False, scopes=G,
+  permission=("settings", "manage"), bertanggal=False, risk="high", requires_reason=True,
+  label="Pengubah PO dihitung sebagai pengaju",
+  help="Ya: orang yang mengubah PO tidak menyetujui perubahannya sendiri. Tidak: hanya pembuat PO yang tidak boleh menyetujuinya.",
+  impact="Bila Ya, perubahan harga atau pemasok PO selalu dilihat orang selain pengubahnya.",
+  example="Manajer menaikkan PO dari Rp 21,9 juta ke Rp 36 juta lalu menyetujuinya sendiri → ditolak bila Ya",
+  edit_at=_EDIT_AT, consumers=("routers/purchase_orders.py:_pengubah_dihitung",), related=(kunci_min_orang("setujui_po"),))
+# PP-14 (C08, C42) — rekening pemasok atau gaji yang diganti langsung berlaku; form bayar dan daftar transfer gaji menandainya selama ini.
+E("kontrol.rekening_baru_hari", group="persetujuan", section="dua-orang-uang-keluar", type="int", default=30, min=0, max=365, step=1, unit="hari",
+  scopes=G, permission=("settings", "manage"), bertanggal=False, risk="high", requires_reason=True,
+  label="Tanda rekening baru diganti",
+  help="Lama form bayar dan daftar transfer gaji menandai rekening pemasok atau karyawan yang baru diganti. 0 = tidak ditandai.",
+  impact="Makin lama tandanya, makin besar peluang rekening yang diganti orang lain ketahuan sebelum uangnya terkirim.",
+  example="30 hari · rekening pemasok diganti tanggal 1 → pembayaran sampai tanggal 31 menampilkan siapa yang menggantinya",
+  consumers=("services/rekening_diganti.py:masih_baru",), related=(kunci_min_orang("ubah_rekening"),))

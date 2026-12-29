@@ -261,6 +261,9 @@ export default function IsiAntrean({
               <PaginationBar page={halKini} pageSize={per} total={d.length} hasMore={halKini < halaman} onPrev={() => keHalaman(halKini - 1)} onNext={() => keHalaman(halKini + 1)}
                 testId={`${p}-pager-${queue.id}`} label="" />
             </div>
+            {/* PP-05 (PG-354) — server mengirim yang tertua lebih dulu; jumlah di judul tetap jumlah seluruh antrean. */}
+            {queue.count > rows.length && <p className="shrink-0 border-t border-kn-divider px-3 py-1.5 text-fs-12 text-kn-text-2" data-testid={`${p}-sisa-${queue.id}`}>
+              Menampilkan {rows.length} pekerjaan tertua dari {queue.count}. Sisanya muncul begitu yang ini selesai.</p>}
           </div>
         )}
         {kerja}

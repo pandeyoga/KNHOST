@@ -15,6 +15,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../services/apiClient";
+import { convFactor } from "../utils/uom";
 
 /** Alamat permintaan dibatasi server; katalog yang menampilkan lebih banyak barang dipecah menjadi beberapa panggilan. */
 const ID_PER_PANGGILAN = 300;
@@ -32,11 +33,12 @@ export const sourceMeta = (source) => PRICE_SOURCE_META[source] || PRICE_SOURCE_
  * Harga yang benar untuk SATU baris, menghormati minimum qty aturan harga khusus.
  * Bila qty baris belum mencapai minimum, harga turun ke tingkat berikutnya
  * (pelanggan → PT → umum) — sama seperti keputusan server saat pesanan disimpan.
+ * Minimumnya dalam satuan dasar barang; `faktor` = isi satu satuan jual dalam satuan dasar.
  */
-export function pickPrice(entry, qty) {
+export function pickPrice(entry, qty, faktor = 1) {
   if (!entry) return null;
   const min = Number(entry.min_quantity || 0);
-  const q = Number(qty);
+  const q = Number(qty) * faktor;
   if (entry.source === "special_approval" && min > 0 && Number.isFinite(q) && q < min) {
     const fallbackSource = entry.customer_price != null
       ? "customer" : (entry.entity_price != null ? "entity" : "global");
@@ -49,15 +51,32 @@ export function pickPrice(entry, qty) {
   return entry;
 }
 
+/** Enam angka di belakang koma, sama dengan server (`customer_price_service.faktor_jual`). */
+export const faktorJual = (product, unit) => Math.round((convFactor(product, unit || product?.base_unit) ?? 1) * 1e6) / 1e6;
+
+/** Harga per satuan jual satu baris keranjang (harga khusus ikut isi satuannya). Harga hitungan server (`harga_satuan`) dipakai bila ada. */
+export function hargaBaris(item, priceMap = {}) {
+  const faktor = faktorJual(item.product, item.unit);
+  const entry = pickPrice(priceMap[item.product.id], item.quantity, faktor);
+  const harga = entry?.harga_satuan ?? Math.round(Number(entry?.price ?? item.product.price ?? 0) * faktor * 100) / 100;
+  return { entry, harga: Number(harga) };
+}
+
+/**
+ * `baris` = [{ id, qty, unit }] isi keranjang: harganya dihitung server untuk jumlah dan satuan itu (`harga_satuan`), sama dengan yang nanti
+ * tersimpan di pesanan. Dipakai checkout; layar katalog cukup `productIds`.
+ */
 export function useEffectivePrices({
-  customerId, entityId, productIds, quantity = null,
+  customerId, entityId, productIds, quantity = null, baris = null,
   enabled = true, delay = 350, refreshKey = 0,
 }) {
   const [priceMap, setPriceMap] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [retryTick, setRetryTick] = useState(0);
-  const idsKey = (productIds || []).filter(Boolean).join(",");
+  const idsKey = (baris ? baris.map((b) => b.id) : productIds || []).filter(Boolean).join(",");
+  const jumlahKey = baris ? baris.map((b) => Number(b.qty) || 0).join(",") : "";
+  const satuanKey = baris ? baris.map((b) => b.unit || "").join(",") : "";
 
   useEffect(() => {
     if (!enabled || !customerId || !idsKey) {
@@ -73,9 +92,10 @@ export function useEffectivePrices({
         if (entityId) params.entity_id = entityId;
         if (quantity != null) params.quantity = quantity;
         const ids = idsKey.split(",");
+        const potong = (daftar, i) => daftar.split(",").slice(i * ID_PER_PANGGILAN, (i + 1) * ID_PER_PANGGILAN).join(",");
         const res = await Promise.all(Array.from({ length: Math.ceil(ids.length / ID_PER_PANGGILAN) }, (_, i) =>
           axios.get(`${API}/customer-prices/quote`, { params: { ...params,
-            product_ids: ids.slice(i * ID_PER_PANGGILAN, (i + 1) * ID_PER_PANGGILAN).join(",") } })));
+            product_ids: potong(idsKey, i), ...(baris ? { quantities: potong(jumlahKey, i), units: potong(satuanKey, i) } : {}) } })));
         if (cancelled) return;
         const prices = Object.assign({}, ...res.map((r) => r.data?.prices || {}));
         const out = {};
@@ -85,6 +105,7 @@ export function useEffectivePrices({
             has_special: v.source === "special_approval",
             requested_price: v.price,
             normal_price: v.entity_price ?? v.global_price ?? 0,
+            ...(v.khusus_menunggu ? { special_blocked_by_min: true, special_price: v.khusus_menunggu.harga, min_quantity: v.khusus_menunggu.min_quantity } : {}),
           };
         });
         setPriceMap(out);
@@ -100,7 +121,7 @@ export function useEffectivePrices({
       }
     }, delay);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [customerId, entityId, idsKey, quantity, enabled, delay, refreshKey, retryTick]);
+  }, [customerId, entityId, idsKey, jumlahKey, satuanKey, quantity, enabled, delay, refreshKey, retryTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const priceOf = useCallback((productId, qty) => pickPrice(priceMap[productId], qty),
                               [priceMap]);

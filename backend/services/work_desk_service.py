@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
-from core_utils import now_iso, safe_doc
+from core_utils import now_iso, safe_doc, total_dokumen
 from services import kelompok_antrean
 from services.book_date import hari_ini
 
@@ -58,13 +58,8 @@ TOTAL_LABEL = "Total (termasuk PPN)"
 
 
 def _doc_total(d: Dict[str, Any]) -> float:
-    """Nilai dokumen SO/PO untuk antrean = `grand_total` (setelah diskon, TERMASUK PPN). Dokumen lama tanpa
-    `grand_total` → `total_amount`/`total`. Dulu `grand_total or total_amount`: dokumen bernilai 0 (diskon 100%)
-    jatuh ke nilai BRUTO."""
-    g = d.get("grand_total")
-    if g is not None:
-        return float(g or 0)
-    return float(d.get("total_amount") or d.get("total") or 0)
+    """Nilai dokumen SO/PO untuk antrean (setelah diskon, TERMASUK PPN)."""
+    return total_dokumen(d)
 
 
 def _age_days(iso: Optional[str]) -> int:
@@ -338,7 +333,8 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             return "siap dilepas · sebagian Pending (sisa menyusul saat barang datang)"
         return {"acc": "menunggu ACC Manajer", "ditolak": "harga khusus DITOLAK — menunggu sales",
                 "stok": "kurang stok — putuskan pemenuhan",
-                "bayar": "menunggu bayar (dicek Finance)"}.get(w, "siap dilepas")
+                "bayar": "menunggu bayar (dicek Finance)",
+                "kredit": "pelanggan menunggak, menunggu bayar atau izin Finance"}.get(w, "siap dilepas")   # C5
 
     # 1 — perlu diperiksa & dilepas
     queues.append(_queue(
@@ -357,7 +353,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 2 — ditahan Admin Sales ("Tahan dulu") → tombol Lepas ke gudang
     # LB-T6 — pesanan yang menunggu bayar (dicek Finance) belum "siap dilepas": bolanya di Finance, bukan di sini.
     tahan = [o for o in sudah if (o.get("release") or {}).get("hold")
-             and _rel.release_state(o)["waiting"] != "bayar"]
+             and _rel.release_state(o)["waiting"] not in ("bayar", "kredit")]
     baris_tahan = await _order_lines_by_id([o["id"] for o in tahan])
     queues.append(_queue(
         "siap_dikonfirmasi", "Ditahan — siap dilepas",
@@ -805,6 +801,24 @@ async def _keu_bayar_sebelum_kirim(actor: Dict[str, Any], scope: Dict[str, Any])
               action="Catat kwitansi", action_kind="receipt",
               extra={"order_id": o["id"], "row_key": o["id"]}, entity_id=o.get("entity_id", "")) for o, h in tahan],
         action_label="Catat kwitansi", owner="finance"))
+    # C5 — pelanggan menunggak sesudah pesanannya dibuat: barangnya ditahan sampai dibayar atau diizinkan
+    ditahan = await db.sales_orders.find(
+        _own.apply_scope({**_ent_q(scope), "credit_hold": True, "status": {"$nin": ["cancelled", "expired", "rejected", "done", "shipped", "draft"]}}, actor),
+        {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "status": 1, "grand_total": 1, "total_amount": 1, "extra_billing_lines": 1, "credit_hold_info": 1,
+         "entity_id": 1, "updated_at": 1}).to_list(None)
+    from services.customer_service import _order_grand_total
+    di_gudang = ("confirmed", "partially_picked", "picked", "partially_shipped")
+    queues.append(_queue(
+        "ditahan_kredit", "Barang ditahan: pelanggan menunggak",
+        "Pelanggannya punya tagihan telat sesudah pesanan dibuat. Catat pembayarannya, atau beri izin kredit beralasan; "
+        "barangnya turun ke gudang sendiri.",
+        [_row(ref_type="sales_order", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"),
+              subtitle=" ".join(r.get("message") or "" for r in (o.get("credit_hold_info") or {}).get("reasons") or []) or "Menunggu keputusan izin kredit.",
+              value=round(_order_grand_total(o), 2), age_days=_age_days((o.get("credit_hold_info") or {}).get("since") or o.get("updated_at")),
+              at=(o.get("credit_hold_info") or {}).get("since") or o.get("updated_at"),
+              badge="sudah di gudang" if o.get("status") in di_gudang else "belum ke gudang", action="Buka pesanan", action_kind="open",
+              extra={"row_key": o["id"]}, entity_id=o.get("entity_id", "")) for o in ditahan],
+        action_label="Buka pesanan", owner="finance"))
     return queues
 
 
@@ -977,74 +991,65 @@ async def _keu_hutang(scope: Dict[str, Any], entity_ids: List[str], perms: Optio
 
     def _batas(eid: Any) -> str:   # batas jatuh tempo PT dokumen (PT di luar daftar = batas terjauh)
         return batas_pt.get(str(eid or ""), horizon)
-    pos = await db.purchase_orders.find(
-        _q(scope, {"payment_due_date": {"$gt": "", "$lte": horizon},
-                   "status": {"$nin": ["cancelled", "closed", "draft", "rejected"]},
-                   "po_type": {"$ne": "blanket"},
-                   "payment_status": {"$ne": "paid"}}),
-        {"_id": 0, "id": 1, "po_number": 1, "supplier_name": 1, "supplier_id": 1, "payment_due_date": 1,
-         "grand_total": 1, "total_amount": 1, "amount_paid": 1, "outstanding": 1,
-         "payment_term_code": 1, "parent_po_number": 1, "status": 1, "entity_id": 1}
-    ).sort("payment_due_date", 1).to_list(None)
     hutang_rows = []
-    # G1-A (09-CC-05) — tagihan pemasok yang masih bersisa (SATU pembaca `vendor_bill_service.open_payables`): tagihan
-    # tanpa PO (kampanye, jasa makloon, voucher biaya masuk, nanti tagihan biaya) ikut, lewat / ≤ n hari jatuh tempo. PO
-    # yang sudah punya tagihan berhutang tidak tampil lagi sebagai PO (jatuh temponya milik tagihan).
-    from services.vendor_bill_service import PAYABLE_BILL_STATUSES, open_payables
-    po_bertagihan = set(await db.vendor_bills.distinct(
-        "po_id", {"po_id": {"$in": [p["id"] for p in pos]}, "status": {"$in": list(PAYABLE_BILL_STATUSES)}})) \
-        if pos else set()
-    pos = [p for p in pos if p["id"] not in po_bertagihan]
+
+    def _keterangan(late: int) -> str:
+        return f"lewat {late} hari" if late > 0 else "jatuh tempo hari ini" if late == 0 else f"{-late} hari lagi"
+    # PP-22 — SATU daftar hutang (`vendor_bill_service.open_payables`): tagihan dengan atau tanpa PO dan biaya masuk, dengan jatuh tempo
+    # yang tertulis di tagihannya atau jadwal kontrabon yang memegangnya.
+    from services.vendor_bill_service import open_payables
     # G4-C T8 (M25) — tagihan biaya hanya untuk pemegang `expense_bill.view`, tagihan usaha hanya untuk pemegang
     # `vendor_bill.view` (antreannya sendiri tetap berpintu `vendor_bill.view`, `desk_queue_access`).
     from services import vendor_kind as _vk
-    for it in await open_payables(_vk.saring_tagihan(dict(scope or {}), _vk.jenis_terlihat_dari_izin(perms))):
+    terlihat = _vk.jenis_terlihat_dari_izin(perms)
+    lihat_kb = perms is None or bool({"view", "*"} & set(perms.get("contra_bon") or []))   # Review S5 (R-S5-03)
+    for it in await open_payables(_vk.saring_tagihan(dict(scope or {}), terlihat)):
         due_s = it.get("due") or ""
         if not due_s or due_s > _batas(it["bill"].get("entity_id")):
             continue
-        b = it["bill"]
+        b, masuk, kb = it["bill"], it["jenis"] == "biaya_masuk", it["kontrabon"]
         late = (today - datetime.fromisoformat(due_s).date()).days
+        asal = "biaya masuk" if masuk else f"di kontrabon {kb['number'] if lihat_kb else ''}".strip() if kb else f"PO {b['po_number']}" if b.get("po_number") else \
+            "tagihan" if b.get("po_id") else "tagihan tanpa PO"
         hutang_rows.append(_row(
-            ref_type="vendor_bill", ref_id=b["id"], number=b.get("bill_number") or "—",
-            title=b.get("supplier_name") or "—",
-            subtitle=(f"lewat {late} hari" if late > 0 else ("jatuh tempo hari ini" if late == 0
-                      else f"{-late} hari lagi"))
-                     + (f" · PO {b['po_number']}" if b.get("po_number") else (" · tagihan" if b.get("po_id")
-                        else " · tagihan tanpa PO")),
+            ref_type="landed_cost" if masuk else "vendor_bill", ref_id=b["id"], number=b.get("bill_number") or "—",
+            title=b.get("supplier_name") or "—", subtitle=f"{_keterangan(late)} · {asal}",
             value=it["fin"]["outstanding"], age_days=max(0, late),
             at=due_s if late > 0 else "", age_kind="overdue" if late > 0 else "wait",
             entity_id=b.get("entity_id", ""),
             badge="lewat" if late > 0 else "segera",
-            action="Bayar", action_kind="open",
+            # Tagihan yang dipegang kontrabon tidak bisa dibayar langsung (PG-535): bayarnya dari kontrabonnya.
+            action="Buka kontrabon" if kb else "Bayar", action_kind="open",
             extra={"payment_due_date": due_s, "overdue": late > 0, "supplier_id": b.get("supplier_id", ""),
-                   "bill_id": b["id"]}))
-    for p in pos:
-        base = float(p.get("grand_total") or p.get("total_amount") or 0)
-        sisa = float(p.get("outstanding") if p.get("outstanding") is not None
-                     else base - float(p.get("amount_paid") or 0))
-        if sisa <= 0.01 or p["payment_due_date"] > _batas(p.get("entity_id")):
-            continue
-        due = datetime.fromisoformat(p["payment_due_date"]).date()
-        late = (today - due).days
-        hutang_rows.append(_row(
-            ref_type="purchase_order", ref_id=p["id"], number=p.get("po_number", "—"),
-            title=p.get("supplier_name", "—"),
-            subtitle=(f"lewat {late} hari" if late > 0 else ("jatuh tempo hari ini" if late == 0
-                      else f"{-late} hari lagi")) + f" · {p.get('payment_term_code') or 'tanpa termin'}"
-                     + (f" · kontrak {p['parent_po_number']}" if p.get("parent_po_number") else ""),
-            value=sisa, age_days=max(0, late),
-            at=p["payment_due_date"] if late > 0 else "", age_kind="overdue" if late > 0 else "wait",
-            entity_id=p.get("entity_id", ""),
-            badge="lewat" if late > 0 else "segera",
-            action="Bayar", action_kind="open",
-            # MN-T3 — `supplier_id`: tombol "Bayar" membuka kartu pemasok (tagihan PO itu dibayar dari sana).
-            extra={"payment_due_date": p["payment_due_date"], "overdue": late > 0,
-                   "supplier_id": p.get("supplier_id", "")}))
+                   "bill_id": b["id"], **({"contra_bon_id": kb["id"]} if kb and lihat_kb else {})}))
+    # PP-22 (PG-1122) — PO yang belum ditagih: hanya sebesar barang yang SUDAH DITERIMA (`contra_bon_service.unbilled_receipts`, sama dengan
+    # Hutang › Barang Belum Ditagih). PO yang barangnya belum datang bukan hutang, jadi tidak ada di sini; tempatnya di Papan PO.
+    if _vk.USAHA in terlihat:
+        from services.contra_bon_service import unbilled_receipts
+        belum = {r["po_id"]: r for r in (await unbilled_receipts(list(entity_ids or [])))["rows"] if r["po_id"] and r["items"] and r["unbilled_value"] > 0.01}
+        pos = await db.purchase_orders.find(
+            {"id": {"$in": list(belum)}, "payment_due_date": {"$gt": "", "$lte": horizon}},
+            {"_id": 0, "id": 1, "po_number": 1, "supplier_name": 1, "supplier_id": 1, "payment_due_date": 1, "payment_term_code": 1, "parent_po_number": 1,
+             "entity_id": 1}).sort("payment_due_date", 1).to_list(None)
+        for p in pos:
+            due_s = str(p["payment_due_date"])[:10]
+            if due_s > _batas(p.get("entity_id")):
+                continue
+            late = (today - datetime.fromisoformat(due_s).date()).days
+            hutang_rows.append(_row(
+                ref_type="purchase_order", ref_id=p["id"], number=p.get("po_number", "—"), title=p.get("supplier_name", "—"),
+                subtitle=f"{_keterangan(late)} · barang sudah datang, belum ditagih · {p.get('payment_term_code') or 'tanpa termin'}"
+                         + (f" · kontrak {p['parent_po_number']}" if p.get("parent_po_number") else ""),
+                value=belum[p["id"]]["unbilled_value"], age_days=max(0, late),
+                at=due_s if late > 0 else "", age_kind="overdue" if late > 0 else "wait",
+                entity_id=p.get("entity_id", ""),
+                badge="lewat" if late > 0 else "segera",
+                action="Catat tagihan", action_kind="open",
+                extra={"payment_due_date": due_s, "overdue": late > 0, "supplier_id": p.get("supplier_id", ""), "belum_ditagih": True}))
     hutang_rows.sort(key=lambda r: (r.get("payment_due_date") or "", r.get("number") or ""))
     queues.append(_queue(
         "hutang_jatuh_tempo", "Hutang supplier jatuh tempo",
-        "Tagihan pemasok (dengan atau tanpa PO) dan PO yang belum ditagih, belum lunas, lewat / ≤7 hari menuju jatuh "
-        "tempo bayar.",
+        "Tagihan pemasok, biaya masuk, dan barang yang sudah datang tetapi belum ditagih: lewat atau segera jatuh tempo.",
         hutang_rows, action_label="Bayar", owner="finance"))
     return queues, hutang_rows
 
@@ -1181,7 +1186,7 @@ async def _keu_nota_sample_retur(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     return queues
 
 
-async def _keu_retur_opname_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
+async def _keu_retur_opname_lpj(entity_ids: List[str], actor: Dict[str, Any]) -> List[Dict[str, Any]]:
     queues: List[Dict[str, Any]] = []
     # RQC-T10 — retur alur qc2 (spec §5.5(3)/(7), P7/P9): uang pelanggan menunggu Finance, ongkir perlu ditagih, draf klaim
     from services import return_qc2_desk as _rqd
@@ -1192,6 +1197,9 @@ async def _keu_retur_opname_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
     queues.append(_queue("retur_klaim_periksa", "Draf klaim pemasok menunggu diperiksa", _rqd.HINT_KLAIM,
                          await _rqd.claim_rows(entity_ids), action_label="Periksa", owner="finance",
                          value_label="Nilai klaim"))
+
+    from services import retur_tanpa_harga
+    queues += await retur_tanpa_harga.antrean({"entity_id": {"$in": entity_ids}}, actor)   # PP-07 — isi yang sama dengan Meja Saya
 
     queues.append(await opname_kas_queue(entity_ids))   # G3-A — pembangun bersama Meja Keuangan & Meja Saya
 
@@ -1226,7 +1234,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     pajak, (masuk, tagih), tahan, lapor, selisih, (hutang, hutang_rows), biaya, (muka, um_rows), nota, lain = await asyncio.gather(
         _keu_pajak(scope, entity_ids), _keu_uang_masuk(actor, scope, entity_ids), _keu_bayar_sebelum_kirim(actor, scope),
         _keu_laporan_bayar(actor, scope), _keu_selisih_denda(scope, entity_ids), _keu_hutang(scope, entity_ids, perms),
-        _keu_tagihan_biaya(scope), _keu_uang_muka(scope), _keu_nota_sample_retur(scope), _keu_retur_opname_lpj(entity_ids))
+        _keu_tagihan_biaya(scope), _keu_uang_muka(scope), _keu_nota_sample_retur(scope), _keu_retur_opname_lpj(entity_ids, actor))
     queues = [*pajak, *masuk, *tahan, *lapor, *selisih, *_keu_jatuh_tempo(tagih), *hutang, *biaya, *muka, *nota, *lain]
 
     if perms is not None:
@@ -1523,7 +1531,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                               if (o.get("source_pr_number") or o.get("pr_number")) else "",
                                               f"tiba {str(o.get('expected_delivery_date'))[:10]}"
                                               if o.get("expected_delivery_date") else "") if x),
-              value=float(o.get("grand_total") or o.get("total_amount") or 0),
+              value=total_dokumen(o),
               age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge=o.get("status", ""),
               action="Buka", action_kind="open", entity_id=o.get("entity_id", "")) for o in pos],
         action_label="Buka", owner="md", value_label=TOTAL_LABEL))
@@ -1691,9 +1699,9 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     tasks = await db.wms_tasks.find(
         {**await saring_antrean(scope, "wms_tasks"), "flow_type": "outbound", "status": {"$in": ["pending", "created", "picking", "packing", "qc_pending"]}},
         {"_id": 0}).to_list(None)
-    # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" + kekurangannya.
-    from services import dispatch_payment_gate as _gate
-    holds = await _gate.holds_for_orders(t.get("order_id") for t in tasks)
+    # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" atau "ditahan kredit" (C5), tanpa angka uang.
+    from services.syarat_kirim import catatan_meja   # C5 — juga pelanggan yang menunggak
+    tahan = await catatan_meja(t.get("order_id") for t in tasks)
     queues.append(_queue(
         "outbound", "Barang keluar yang belum dikirim",
         "Barang yang masih harus diambil atau dikemas. Pesanan pelanggan menunggu.",
@@ -1701,14 +1709,14 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               title=t.get("product_name") or t.get("customer_name") or "—",
               subtitle=" · ".join(x for x in [t.get("warehouse_name", ""), t.get("customer_name", ""),
                                               f"diambil {_teks_qty(t.get('picked_qty'))} dari {_teks_qty(t.get('quantity'))} {t.get('unit') or ''}".strip(),
-                                              _gate.desk_note(holds.get(t.get("order_id")))] if x),
+                                              (tahan.get(t.get("order_id")) or {}).get("catatan", "")] if x),
               value=float(t.get("quantity") or 0),
               age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
-              badge="tertahan bayar" if _gate.desk_note(holds.get(t.get("order_id"))) else t.get("status", ""),
+              badge=(tahan.get(t.get("order_id")) or {}).get("lencana") or t.get("status", ""),
               action="Buka WMS", action_kind="open",
               extra={"order_id": t.get("order_id"), "unit": t.get("unit") or "yard", "status": t.get("status", ""),
                      "warehouse_id": t.get("warehouse_id") or "",
-                     "payment_blocked": bool(_gate.desk_note(holds.get(t.get("order_id"))))}, entity_id=t.get("entity_id", "")) for t in tasks],
+                     "payment_blocked": t.get("order_id") in tahan}, entity_id=t.get("entity_id", "")) for t in tasks],
         action_label="Buka WMS", owner="warehouse_admin", value_kind="qty", value_label="Jumlah"))
 
     # 2b — keputusan owner 2026-10-21: retur pelanggan menunggu terima / QC (tanpa nilai uang)

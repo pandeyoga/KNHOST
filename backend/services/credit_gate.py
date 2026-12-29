@@ -42,6 +42,8 @@ KUNCI_TITIK = {
     "lepas_gudang": "ar.periksa_kredit_lepas_gudang",
     "surat_jalan": "ar.periksa_kredit_surat_jalan",
 }
+#: C5 — plafon ikut menahan di dua titik gudang? Bawaan mati: plafon sudah dinilai saat pesanannya dibuat.
+KUNCI_PLAFON_GUDANG = "ar.periksa_plafon_di_gudang"
 LABEL_TITIK = {PESANAN_DIBUAT: "pesanan dibuat", PESANAN_DIUBAH: "nilai pesanan naik",
                LEPAS_GUDANG: "pesanan dilepas ke gudang", SURAT_JALAN: "barang dikirim",
                PERIKSA_ULANG: "periksa ulang"}
@@ -113,6 +115,53 @@ async def _bagian_pesanan(order: Dict[str, Any], hari: str) -> Dict[str, Any]:
     return {"sisa": sisa, "kirim": kirim, "belum": sisa - kirim, "tunai": not rb.pesanan_piutang(order)}
 
 
+#: PP-28 (PG-1090) — tagihan yang dibayar giro belum cair: dihitung lunas (bawaan, kelakuan selama ini) atau tetap telat sampai cair.
+KUNCI_GIRO_TELAT = "ar.giro_belum_cair_tetap_telat"
+
+
+async def _pesanan_ditagih(customer_id: str, entity_id: str, tunai_ikut: bool, giro_telat: bool) -> List[Dict[str, Any]]:
+    """Pesanan yang tagihannya dinilai telat atau tidak. `giro_telat`: pembayaran dari giro yang belum cair tidak dihitung, jadi pesanan yang
+    hanya lunas karena giro itu ikut dinilai."""
+    from services import report_basis as rb
+    from services.customer_balance_service import _TAK_DIPAKAI, GIRO, _orders
+    from services.customer_service import DEAD_STATUSES
+    orders = await _orders(customer_id, entity_id)
+    if giro_telat:
+        ids = [x["id"] async for x in db.ar_receipts.find(
+            {"customer_id": customer_id, "entity_id": entity_id, "status": {"$ne": "void"}, "bank_verified": {"$ne": True}},
+            {"_id": 0, "id": 1, "method": 1, "payment_method_code": 1}) if str(x.get("payment_method_code") or x.get("method") or "").lower() in GIRO]
+        orders += [o async for o in db.sales_orders.find(
+            {"customer_id": customer_id, "entity_id": entity_id, "status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": "paid",
+             "payments.receipt_id": {"$in": ids}}, {"_id": 0, **{k: 0 for k in _TAK_DIPAKAI}})]
+        orders = [{**o, "payments": [p for p in o.get("payments") or [] if p.get("receipt_id") not in ids]} for o in orders]
+    return [o for o in orders if tunai_ikut or rb.pesanan_piutang(o)]
+
+
+async def _telat_tanpa_giro(customer_id: str, entity_id: str, hari: str, tunai_ikut: bool) -> Tuple[int, int]:
+    """(sen lewat tempo, hari telat tertua) bila giro yang belum cair belum dianggap bayaran."""
+    from services import billing_schedule_service as bss
+    from services import report_basis as rb
+    orders = await _pesanan_ditagih(customer_id, entity_id, tunai_ikut, True)
+    cust = await db.customers.find_one({"id": customer_id}, {"_id": 0}) or {"id": customer_id}
+    jadwal = await bss.lines_for_orders(orders, {customer_id: cust}, per=hari)
+    telat = [r for o in orders for r in (jadwal.get(o["id"]) or {}).get("rows") or []
+             if r["outstanding"] > rb.EPS and r.get("due_date") and r["due_date"] < hari]
+    return sum(to_cents(r["outstanding"]) for r in telat), max([rb.hari_antara(r["due_date"], hari) for r in telat] + [0])
+
+
+async def _lewat_batas(customer_id: str, entity_id: str, hari: str, batas_hari: int, tunai_ikut: bool, giro_telat: bool = False) -> int:
+    """C5 — sen tagihan yang telatnya sudah MELEWATI batas harinya: itu yang menahan pesanan, dan itu yang dibandingkan dengan izinnya.
+    Tagihan lain yang baru telat sebentar dan ongkir yang ditagihkan tidak ikut. Barisnya sama dengan `customer_balance_service.compute`."""
+    from services import billing_schedule_service as bss
+    from services import report_basis as rb
+    orders = await _pesanan_ditagih(customer_id, entity_id, tunai_ikut, giro_telat)
+    cust = await db.customers.find_one({"id": customer_id}, {"_id": 0}) or {"id": customer_id}
+    jadwal = await bss.lines_for_orders(orders, {customer_id: cust}, per=hari)
+    ongkir = {x.get("debit_note_number") for o in orders for x in o.get("extra_billing_lines") or [] if isinstance(x, dict) and x.get("jenis") == "ongkir"} - {None, ""}
+    return sum(to_cents(r["outstanding"]) for o in orders for r in (jadwal.get(o["id"]) or {}).get("rows") or []
+               if r["outstanding"] > rb.EPS and r.get("debit_note_number") not in ongkir and r.get("due_date") and rb.hari_antara(r["due_date"], hari) > batas_hari)
+
+
 async def _telat_tunai(customer_id: str, entity_id: str, hari: str) -> Tuple[int, Optional[str]]:
     """`finance.tahan_kirim_tunai` menyala — lewat tempo baris tagihan pesanan bertermin tunai (dilewati saldo CR-T2):
     (sen lewat tempo, jatuh tempo tertua yang masih bersisa)."""
@@ -157,19 +206,50 @@ def lingkup(ov: Dict[str, Any]) -> str:
     return "pesanan" if ov.get("scope") == "pesanan" else "pelanggan"
 
 
-async def _cari_izin(customer_id: str, entity_id: str, order_id: str, perlu_sen: int) -> Optional[Dict[str, Any]]:
-    """Izin `approved` yang masih berlaku untuk pesanan ini: (1) lingkup pesanan ber-`order_id` sama; (2) izin yang sudah
-    dipakai pesanan ini; (3) lingkup pelanggan bersisa ≥ nilai pesanan, yang paling cepat hangus dulu."""
+def potret_izin(result: Dict[str, Any]) -> Dict[str, Any]:
+    """C5 — yang dilihat pemberi izin saat memutus (`credit_overrides.dilihat`): alasan yang menahan, tagihan yang telatnya melewati batas, dan
+    nilai pesanannya tanpa ongkir."""
+    telat = result.get("overdue") or {}
+    return {"alasan": [r["code"] for r in result.get("reasons") or [] if r.get("result") in (TAHAN, TOLAK)],
+            "blocking_amount": float(telat.get("blocking_amount") if telat.get("blocking_amount") is not None else telat.get("amount") or 0),
+            "order_amount": float(result.get("order_amount") or 0), "at": now_iso()}
+
+
+def menutup(ov: Dict[str, Any], kode: List[str], telat_sen: int, perlu_sen: int, order_id: str = "") -> bool:
+    """C5 — izin ini berlaku untuk alasan yang dilihat pemberinya, sampai nilai yang dilihatnya: tunggakan yang menyusul atau membesar, dan
+    pesanan yang nilainya dinaikkan, perlu izin baru. Yang turun atau sama tidak, begitu juga ongkir yang ditagihkan sesudahnya
+    (`perlu_sen` tanpa ongkir). Izin lama tanpa `dilihat` memakai potret saat diajukan
+    (`gate_snapshot`); yang tanpa potret sama sekali tetap berlaku seperti dulu. Tidak ada alasan saat diputus = izin atas plafon."""
+    d = ov.get("dilihat") or {}
+    if not d and (ov.get("gate_snapshot") or {}).get("reasons") is not None:
+        d = {**potret_izin(ov["gate_snapshot"]), "order_amount": 0}
+    if not d:
+        return True
+    if not set(kode) <= set(d.get("alasan") or [LEWAT_PLAFON]):
+        return False
+    if TELAT in kode and telat_sen > to_cents(d.get("blocking_amount") or 0) + 1:
+        return False
+    pakai = next((u for u in ov.get("used_by") or [] if order_id and u.get("order_id") == order_id), None)
+    if pakai and lingkup(ov) == "pelanggan":   # yang terpotong dari jatah pelanggannya hanya sebesar pesanan itu saat memakainya
+        return perlu_sen <= to_cents(pakai.get("amount") or 0) + 1
+    if not (d.get("order_amount") or pakai):
+        return True
+    return perlu_sen <= max(to_cents(ov.get("amount") or 0), to_cents(d.get("order_amount") or 0), to_cents((pakai or {}).get("amount") or 0)) + 1
+
+
+async def _cari_izin(customer_id: str, entity_id: str, order_id: str, perlu_sen: int, kode: List[str], telat_sen: int, nilai_sen: int) -> Optional[Dict[str, Any]]:
+    """Izin `approved` yang masih berlaku untuk pesanan ini dan menutup alasan yang menahannya (`menutup`): (1) lingkup pesanan ber-`order_id`
+    sama; (2) izin yang sudah dipakai pesanan ini; (3) lingkup pelanggan bersisa ≥ nilai pesanan, yang paling cepat hangus dulu."""
     sekarang = now_iso()
     q: Dict[str, Any] = {"customer_id": customer_id, "status": "approved",
                          "$or": [{"entity_id": entity_id}, {"entity_id": {"$in": [None, ""]}}]}
-    rows = [r async for r in db[COLL_OV].find(q, {"_id": 0})]
-    rows = [r for r in rows if _berlaku(r, sekarang)]
+    semua = [r async for r in db[COLL_OV].find(q, {"_id": 0}) if menutup(r, kode, telat_sen, nilai_sen, order_id)]
+    rows = [r for r in semua if _berlaku(r, sekarang)]
     if order_id:
         for r in rows:
             if lingkup(r) == "pesanan" and r.get("order_id") == order_id and sisa_izin(r) > 0:
                 return r
-        for r in rows:
+        for r in semua:   # C5 — masa berlaku menghanguskan izin yang BELUM dipakai; yang sudah dipakai tetap sampai barangnya berangkat
             if any(u.get("order_id") == order_id for u in r.get("used_by") or []):
                 return {**r, "_sudah_dipakai": True}
     calon = [r for r in rows if lingkup(r) == "pelanggan" and to_cents(sisa_izin(r)) >= perlu_sen and perlu_sen > 0]
@@ -247,23 +327,25 @@ def _kosong(checkpoint: str, customer_id: str, entity_id: str, term_code: str) -
 async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_id: str = "",
                    order_amount: float = 0.0, term_code: str = "", actor: Optional[Dict[str, Any]] = None,
                    order: Optional[Dict[str, Any]] = None, today: Any = None,
-                   saldo: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   saldo: Optional[Dict[str, Any]] = None, giro_telat: Optional[bool] = None) -> Dict[str, Any]:
     """Hasil gerbang kredit `{result: lolos|peringatan|tahan|tolak, checked, reasons[{code, message, data}], exposure,
     limit, overdue, override, pay_before_ship}` (spesifikasi "Urutan dan aturan `evaluate`").
 
     `order_id`/`order` kosong = pesanan BARU senilai `order_amount`; terisi = pesanan yang sudah ada (bagiannya di saldo
-    dipakai sebagai `this_order`). `checkpoint = "periksa_ulang"` mengabaikan sakelar titik (pesanan yang ditahan)."""
+    dipakai sebagai `this_order`). `checkpoint = "periksa_ulang"` mengabaikan sakelar titik, kecuali titik gudang yang menahan pesanannya.
+    `giro_telat` = andai-andai `KUNCI_GIRO_TELAT` untuk skrip pembanding; kosong = menurut pengaturan PT."""
     from services import credit_profile_service as cps
     from services import customer_balance_service as cbs
     from services.book_date import tanggal_buku
     if checkpoint not in CHECKPOINTS and checkpoint != PERIKSA_ULANG:
         raise ValueError(f"Titik periksa kredit tidak dikenal: {checkpoint!r}")
     eid = entity_id or ""
-    if checkpoint != PERIKSA_ULANG and not await _flag(KUNCI_TITIK[checkpoint], eid):
-        return _kosong(checkpoint, customer_id, eid, term_code)              # 1. titik periksa mati untuk PT itu
-    hari = tanggal_buku(today)
     if order is None and order_id:
         order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
+    titik = checkpoint if checkpoint != PERIKSA_ULANG else _titik_gudang(order)   # C5 — diperiksa ulang menurut titik gudang yang menahannya
+    if titik and not await _flag(KUNCI_TITIK[titik], eid):
+        return _kosong(checkpoint, customer_id, eid, term_code)              # 1. titik periksa mati untuk PT itu
+    hari = tanggal_buku(today)
     if order:
         order_id = order.get("id") or order_id
         term_code = term_code or str(order.get("payment_term_code") or "")
@@ -304,6 +386,11 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
             from services import report_basis as rb
             lewat_c += t_c
             hari_telat = max(hari_telat, max(0, rb.hari_antara(t_tua, hari)) if t_tua and t_tua < hari else 0)
+    giro_telat = giro_c > 0 and (await _flag(KUNCI_GIRO_TELAT, eid) if giro_telat is None else giro_telat)
+    ikut_giro = ""
+    if giro_telat:
+        dulu, (lewat_c, hari_telat) = (lewat_c, hari_telat), await _telat_tanpa_giro(customer_id, eid, hari, tunai_ikut)
+        ikut_giro = ", termasuk yang dibayar giro belum cair" if (lewat_c, hari_telat) != dulu else ""
     limit = float(eff.get("credit_limit") or 0)
     limit_c = to_cents(limit)
     ratio = float(eff.get("warning_ratio") or 0)
@@ -315,31 +402,35 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
         reasons.append(_alasan(BLOKIR_MANUAL, TAHAN, f"Pelanggan diblokir manual{': ' + why if why else ''}.",
                                block_reason=why))
     allowed = [str(x) for x in eff.get("allowed_term_codes") or [] if x]
-    if term_code and allowed and term_code not in allowed:
+    if term_code and allowed and term_code not in allowed and _nilai_termin(checkpoint, order):
         nama = {c: ((await _term(c, eid)) or {}).get("name") or c for c in [term_code, *allowed]}
         reasons.append(_alasan(TERMIN_TIDAK_DIIZINKAN, TOLAK,
                                f"Termin {nama[term_code]} tidak diizinkan untuk pelanggan ini. Termin yang diizinkan: "
                                f"{', '.join(nama[c] for c in allowed)}.", term_code=term_code, allowed=allowed))
-    lewat_plafon = limit_c > 0 and (total_c > limit_c or tanpa_ini_c >= limit_c)
+    dinilai = limit_c > 0 and await _nilai_plafon(titik, eid)
+    lewat_plafon = dinilai and (total_c > limit_c or tanpa_ini_c >= limit_c)
     if lewat_plafon:
         reasons.append(_alasan(LEWAT_PLAFON, TAHAN,
                                f"Eksposur {rupiah(from_cents(total_c))} melewati plafon {rupiah(limit)}.",
                                exposure=from_cents(total_c), credit_limit=limit))
     if hari_telat > block_days:
         reasons.append(_alasan(TELAT, TAHAN, f"Ada tagihan telat {hari_telat} hari (batas {block_days} hari) senilai "
-                                             f"{rupiah(from_cents(lewat_c))}.",
+                                             f"{rupiah(from_cents(lewat_c))}{ikut_giro}.",
                                days=hari_telat, block_days=block_days, amount=from_cents(lewat_c)))
-    if limit_c > 0 and not lewat_plafon and total_c + 0.5 >= ratio * limit_c:
+    if dinilai and not lewat_plafon and total_c + 0.5 >= ratio * limit_c:
         pct = round(total_c * 100.0 / limit_c)
         reasons.append(_alasan(MENDEKATI_PLAFON, PERINGATAN, f"Eksposur sudah {qty_num_id(pct)} % dari plafon.", pct=pct))
     if 1 <= hari_telat <= block_days:
         reasons.append(_alasan(TELAT_RINGAN, PERINGATAN, f"Ada tagihan telat {hari_telat} hari senilai "
-                                                         f"{rupiah(from_cents(lewat_c))}.",
+                                                         f"{rupiah(from_cents(lewat_c))}{ikut_giro}.",
                                days=hari_telat, amount=from_cents(lewat_c)))
     if eff.get("limit_source") == "kedaluwarsa":
         reasons.append(_alasan(PLAFON_KEDALUWARSA, INFO, f"Plafon khusus berakhir {_tgl(eff.get('limit_valid_until'))}; "
                                                          "dipakai plafon bawaan PT.",
                                valid_until=eff.get("limit_valid_until")))
+    from services.customer_service import ongkir_ditagih
+    nilai_c = max(0, perlu_c - to_cents(ongkir_ditagih(order or {})))
+    menahan_c = await _lewat_batas(customer_id, eid, hari, block_days, tunai_ikut, giro_telat) if any(r["code"] == TELAT for r in reasons) else 0
     hasil = LOLOS
     for r in reasons:
         if r["result"] in _BOBOT and _BOBOT[r["result"]] > _BOBOT[hasil]:
@@ -349,11 +440,15 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
     izin, bayar_dulu = None, False
     if hasil == TAHAN and not blokir:
         # 4. izin kredit yang berlaku melepas tahan (bukan blokir manual, bukan tolak)
-        izin = await _cari_izin(customer_id, eid, order_id, perlu_c)
+        izin = await _cari_izin(customer_id, eid, order_id, perlu_c, [r["code"] for r in reasons if r["result"] == TAHAN], menahan_c, nilai_c)
         if izin:
             hasil = LOLOS
         elif checkpoint == PESANAN_DIBUAT and bayar_penuh_dulu(await _term(term_code, eid)):
             hasil, bayar_dulu = LOLOS, True                                    # 5. K-27 — bayar penuh sebelum kirim
+        elif order and checkpoint != PESANAN_DIUBAH:                           # C5 — K-27 berlaku sampai barangnya berangkat
+            from services.dispatch_payment_gate import dijaga_lunas
+            if await dijaga_lunas(order):
+                hasil = LOLOS
     avail = from_cents(max(0, limit_c - total_c)) if limit_c > 0 else None
     return {
         "result": hasil, "raw_result": mentah, "checked": True, "checkpoint": checkpoint,
@@ -367,13 +462,34 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
         "counted": hitung,
         "limit": {"credit_limit": limit, "limit_source": eff.get("limit_source"), "available": avail,
                   "warning_pct": round(ratio * 100, 2), "limit_valid_until": eff.get("limit_valid_until") or ""},
-        "overdue": {"amount": from_cents(lewat_c), "days": hari_telat, "block_days": block_days},
+        "overdue": {"amount": from_cents(lewat_c), "days": hari_telat, "block_days": block_days, "blocking_amount": from_cents(menahan_c)},
         "override": ({k: v for k, v in izin.items() if not k.startswith("_")} if izin else None),
         "override_used_before": bool(izin and izin.get("_sudah_dipakai")),
-        "override_amount_needed": from_cents(perlu_c),
+        "override_amount_needed": from_cents(perlu_c), "order_amount": from_cents(nilai_c),
         "pay_before_ship": bayar_dulu,
         "allowed_term_codes": allowed, "default_term_code": eff.get("default_term_code") or "",
     }
+
+
+def _nilai_termin(checkpoint: str, order: Optional[Dict[str, Any]]) -> bool:
+    """Syarat bayar yang diizinkan dinilai saat pesanan dibuat atau diubah. C5 — pesanan yang sudah disepakati tidak ditahan di gudang
+    karena daftarnya dipersempit belakangan: tidak ada izin yang bisa melepasnya. Yang ditahan karena itu tetap dinilai ulang."""
+    if checkpoint in (LEPAS_GUDANG, SURAT_JALAN):
+        return False
+    if checkpoint != PERIKSA_ULANG or not (order or {}).get("credit_hold"):
+        return True
+    return any(r.get("code") == TERMIN_TIDAK_DIIZINKAN for r in (order.get("credit_hold_info") or {}).get("reasons") or [])
+
+
+def _titik_gudang(order: Optional[Dict[str, Any]]) -> str:
+    """C5 — titik gudang yang menahan pesanan ini, "" bila tidak ditahan di gudang. Sakelar titik itu dimatikan → yang ditahannya turun."""
+    titik = ((order or {}).get("credit_hold_info") or {}).get("checkpoint") if (order or {}).get("credit_hold") else ""
+    return titik if titik in (LEPAS_GUDANG, SURAT_JALAN) else ""
+
+
+async def _nilai_plafon(titik: str, entity_id: str) -> bool:
+    """C5 — di gudang plafon hanya dinilai bila pengaturannya menyala: pesanan yang sudah disetujui tidak ditahan karena pesanan lain."""
+    return titik not in (LEPAS_GUDANG, SURAT_JALAN) or await _flag(KUNCI_PLAFON_GUDANG, entity_id)
 
 
 def alasan_utama(result: Dict[str, Any]) -> str:
@@ -424,8 +540,8 @@ async def tandai_penolakan_dilanjutkan(customer_id: str, entity_id: str, overrid
 
 # ── Tahan & lepas ───────────────────────────────────────────────────────────────────────────────────────────────────
 def _alasan_tahan(result: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [{k: r.get(k) for k in ("code", "result", "message")} for r in result.get("reasons") or []
-            if r.get("result") in (TAHAN, TOLAK)]
+    return [{**{k: r.get(k) for k in ("code", "result", "message")}, "hari": int((r.get("data") or {}).get("days") or 0)}
+            for r in result.get("reasons") or [] if r.get("result") in (TAHAN, TOLAK)]
 
 
 async def _segarkan_tahap(order_id: str) -> Dict[str, Any]:
@@ -458,16 +574,19 @@ async def hold(order_id: str, result: Dict[str, Any], actor: Optional[Dict[str, 
     return so.get("credit_hold_info") or info
 
 
-async def release(order: Dict[str, Any], result: Dict[str, Any], actor: Optional[Dict[str, Any]], why: str) -> bool:
-    """Lepas tahanan: info pindah ke `credit_hold_history` (satu baris per tahanan); bersyarat masih ditahan."""
+async def release(order: Dict[str, Any], result: Dict[str, Any], actor: Optional[Dict[str, Any]], why: str, lanjut: bool = True) -> bool:
+    """Lepas tahanan: info pindah ke `credit_hold_history` (satu baris per tahanan); bersyarat masih ditahan. C5 — tugas gudang yang
+    menunggunya turun sekarang; tandanya ditulis bersama pelepasannya, jadi yang terputus diteruskan `syarat_kirim.sapu`. `lanjut=False`:
+    pemanggilnya sendiri yang meneruskan (sedang di pintunya)."""
     from dependencies import audit
+    from services import syarat_kirim
     now = now_iso()
     nama = (actor or {}).get("name") or "sistem"
     info = dict(order.get("credit_hold_info") or {})
     baris = {**info, "released_at": now, "released_by": nama, "release_reason": why,
              "release_result": result.get("result"), "override_id": ((result.get("override") or {}).get("id") or "")}
     res = await db.sales_orders.update_one({"id": order["id"], "credit_hold": True}, {
-        "$set": {"credit_hold": False, "credit_hold_info": None, "updated_at": now},
+        "$set": {"credit_hold": False, "credit_hold_info": None, "updated_at": now, **(syarat_kirim.tanda_lanjut(why) if lanjut else {})},
         "$push": {"credit_hold_history": baris}})
     if not res.modified_count:
         return False
@@ -475,6 +594,8 @@ async def release(order: Dict[str, Any], result: Dict[str, Any], actor: Optional
     await audit(nama, "so_credit_hold_released", "sales_order", order["id"],
                 {"reason": why, "result": result.get("result"), "override_id": baris["override_id"],
                  "number": order.get("number", "")})
+    if lanjut:
+        await syarat_kirim.lanjutkan_aman(order["id"], actor, why)
     return True
 
 
@@ -515,31 +636,33 @@ def pesan_ditahan(order: Dict[str, Any]) -> str:
     return PESAN_DITAHAN.format(nomor=order.get("number") or order.get("id"), alasan=alasan)
 
 
-async def guard_held(order_id: Optional[str]) -> None:
-    """Pesanan ber-`credit_hold: true` ditolak di `confirm_core` dan `dispatch_guard` WALAU titik periksanya mati."""
-    from fastapi import HTTPException
-    if not order_id:
-        return
-    so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "number": 1, "credit_hold": 1,
-                                                            "credit_hold_info": 1})
-    if so and so.get("credit_hold"):
-        raise HTTPException(status_code=409, detail=pesan_ditahan(so))
+async def tertahan(order: Dict[str, Any], checkpoint: str, actor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """Titik `lepas_gudang` / `surat_jalan` untuk `services/syarat_kirim.py` (satu-satunya pemanggil): pesanannya bila ditahan kredit,
+    None bila boleh. Yang sudah ditahan dinilai lagi dulu (tunggakannya lunas, izinnya ada, atau sakelar titik yang menahannya dimatikan)."""
+    if order.get("order_type") == "sample":
+        return None
+    if order.get("credit_hold"):
+        order = await _nilai_tahanan(order, actor)
+        if order.get("credit_hold"):
+            return order
+    if (await check_order(order, checkpoint, actor))["result"] not in (TAHAN, TOLAK):
+        return None
+    # Tunggakannya bisa lunas tepat di antara penilaian dan penandaannya; pembayaran itu belum melihat pesanan ini tertahan.
+    order = await _nilai_tahanan(order, actor)
+    return order if order.get("credit_hold") else None
 
 
-async def gate_checkpoint(order_id: Optional[str], checkpoint: str, actor: Optional[Dict[str, Any]] = None) -> None:
-    """`confirm_core` (lepas_gudang) & `dispatch_guard` (surat_jalan): tahanan lama → 409; titik menyala & gagal →
-    `hold(...)` lalu 409."""
-    from fastapi import HTTPException
-    if not order_id:
-        return
-    await guard_held(order_id)
-    so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
-    if not so or so.get("order_type") == "sample":
-        return
-    res = await check_order(so, checkpoint, actor)
-    if res["result"] in (TAHAN, TOLAK):
-        so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or so
-        raise HTTPException(status_code=409, detail=pesan_ditahan(so))
+async def _nilai_tahanan(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Pesanan yang bertanda ditahan dinilai sekali lagi dan dilepas bila kini boleh. → pesanannya sesudah itu."""
+    kini = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}) or order
+    tanda = _SEDANG_PERIKSA.set(True)   # penilaian ini tidak melepas pesanan ini lewat pintu lain selagi pintunya sendiri berjalan
+    try:
+        ulang = await evaluate(customer_id=kini.get("customer_id", ""), entity_id=kini.get("entity_id", ""), checkpoint=PERIKSA_ULANG, order=kini)
+        if ulang["result"] in (LOLOS, PERINGATAN) and await _pakai_izin_bila_perlu(ulang, kini["id"]):
+            await release(kini, ulang, actor, "Syarat kreditnya terpenuhi saat diperiksa", lanjut=False)
+    finally:
+        _SEDANG_PERIKSA.reset(tanda)
+    return await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}) or order
 
 
 async def recheck_order(order: Dict[str, Any], actor: Optional[Dict[str, Any]], why: str) -> Dict[str, Any]:
@@ -557,19 +680,27 @@ async def recheck_order(order: Dict[str, Any], actor: Optional[Dict[str, Any]], 
 async def recheck_holds(customer_id: str, entity_id: str, actor: Optional[Dict[str, Any]] = None,
                         why: str = "Kredit pelanggan kini memenuhi syarat") -> List[Dict[str, Any]]:
     """Periksa ulang pesanan yang DITAHAN pelanggan itu di PT itu, tertua dulu; melepas yang kini lolos.
-    → daftar `{order_id, number, released, result}`. Tidak pernah melempar ke pemanggil kait."""
+    → daftar `{order_id, number, released, result}`. Tidak pernah melempar ke pemanggil kait. C5 — lebih dari `syarat_kirim.LANGSUNG`
+    pesanan: sisanya menyusul di latar supaya kwitansinya dijawab dulu; servernya mati = diteruskan `syarat_kirim.sapu`."""
+    from services import syarat_kirim
     if not customer_id or _SEDANG_PERIKSA.get():
         return []
-    q: Dict[str, Any] = {"customer_id": customer_id, "credit_hold": True}
+    q: Dict[str, Any] = {"customer_id": customer_id, "credit_hold": True, **syarat_kirim.BISA_KIRIM}
     if entity_id:
         q["entity_id"] = entity_id
     rows = [o async for o in db.sales_orders.find(q, {"_id": 0}).sort([("created_at", 1), ("id", 1)])]
     if not rows:
         return []
+
+    async def susul(order_id: str) -> None:
+        o = await db.sales_orders.find_one({"id": order_id, "credit_hold": True}, {"_id": 0})
+        if o:
+            _SEDANG_PERIKSA.set(True)   # konteks latar miliknya sendiri: saldo yang tersegarkan di sini tidak memeriksa semuanya lagi
+            await recheck_order(o, actor, why)
     tanda = _SEDANG_PERIKSA.set(True)
     out = []
     try:
-        for o in rows:
+        for o in rows[:syarat_kirim.LANGSUNG]:
             try:
                 r = await recheck_order(o, actor, why)
                 out.append({"order_id": o["id"], "number": o.get("number", ""), "released": r["released"],
@@ -578,6 +709,7 @@ async def recheck_holds(customer_id: str, entity_id: str, actor: Optional[Dict[s
                 logger.warning("[CR-T3] periksa ulang kredit %s gagal: %s", o.get("id"), exc)
     finally:
         _SEDANG_PERIKSA.reset(tanda)
+    syarat_kirim.menyusul(susul, [o["id"] for o in rows[syarat_kirim.LANGSUNG:]])
     return out
 
 

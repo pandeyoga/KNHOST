@@ -269,6 +269,9 @@ def mundurkan(sejak, koleksi=(), menit=11):
                 for k, v in x["roll_count"]["ops"].items() if (v.get("lease") or {}).get("at", "") > sejak}
         if ubah:
             mdb.cycle_count_sessions.update_one({"_id": x["_id"]}, {"$set": ubah})
+    for x in mdb.biaya_kirim.find({"dokumen.pada": {"$gt": sejak}}, {"dokumen": 1}):   # tanda "tagihannya sedang dibuat" di catatan ongkir: 2 menit
+        mdb.biaya_kirim.update_one({"_id": x["_id"]}, {"$set": {f"dokumen.{i}.pada": (datetime.fromisoformat(v["pada"]) - d).isoformat()
+                                                                 for i, v in enumerate(x["dokumen"]) if str(v.get("pada") or "") > sejak}})
     for x in mdb.order_work_locks.find({}):
         mdb.order_work_locks.update_one({"_id": x["_id"]}, {"$set": {"sampai": (datetime.fromisoformat(x["sampai"]) - d).isoformat()}})
     mdb.material_reservation_locks.update_many({"exp": {"$gt": time.time()}}, {"$inc": {"exp": -60 * menit}})   # kedaluwarsa 60 detik

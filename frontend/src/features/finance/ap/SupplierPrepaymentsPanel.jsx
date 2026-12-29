@@ -37,6 +37,7 @@ import { entityShortById } from "../../../utils/entityLabel";
 import { formatDate, todayWib } from "../../../utils/formatters";
 import { confirmMoney, reasonMoney, rupiahText } from "../../../utils/moneyConfirm";
 import { moneyPatch, moneyPost } from "../../../utils/moneyRequest";
+import RekeningTujuan from "../payments/RekeningTujuan";
 import { Angka } from "../tabelUang";
 import { ALASAN_MIN, BIAYA, aksiBaris, bolehUmp, catatanKontrolUmp, cekFormUmp, jenisPilihan, ledgerPihak, nadaStatus,
   umpBody, umpKonfirmasi } from "./supplierPrepaymentShared";
@@ -185,8 +186,11 @@ function UmpUangModal({ mode, row, pihakNama, entities, onClose, onDone }) {
       submitDisabled={Boolean(blok)}>
       <div className="space-y-3">
         {mode === "bayar" ? (
-          <p className="notice-bar info text-fs-12" data-testid="ump-pay-amount">Nominal {rupiahText(row.amount)} — sesuai
-            uang muka yang disetujui.</p>
+          <>
+            <p className="notice-bar info text-fs-12" data-testid="ump-pay-amount">Nominal {rupiahText(row.amount)} — sesuai
+              uang muka yang disetujui.</p>
+            {row.pihak_jenis !== "mitra" && <RekeningTujuan supplierId={row.pihak_id} testId="ump-pay-tujuan" />}
+          </>
         ) : (
           <Isian label="Nominal" hint={`Sisa ${row.jenis === "jaminan" ? "jaminan" : "uang muka"}: ${rupiahText(sisa)}.`}>
             <MoneyInput testId={`ump-${mode}-amount`} className="field" value={amount} onChange={setAmount} />

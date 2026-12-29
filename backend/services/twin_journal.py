@@ -78,11 +78,11 @@ async def preflight_twin(*, source_type: str, base_id: str, date: str, sides: Se
         try:
             await gl.preflight_entry(lines=s.lines, entity_id=s.entity_id, date=date, source_type=st)
         except gl.ClosedPeriodError as exc:
-            raise TwinJournalError(f"Jurnal di {await _entity_name(s.entity_id)} belum bisa diterbitkan: {exc}. "
+            raise TwinJournalError(f"Jurnal di {await _entity_name(s.entity_id)} belum bisa diterbitkan: {str(exc).rstrip('.')}. "
                                    "Tidak ada yang berubah.", side=s.key, entity_id=s.entity_id,
                                    cause="period") from exc
         except gl.JournalValidationError as exc:
-            raise TwinJournalError(f"Jurnal di {await _entity_name(s.entity_id)} belum bisa diterbitkan: {exc}. "
+            raise TwinJournalError(f"Jurnal di {await _entity_name(s.entity_id)} belum bisa diterbitkan: {str(exc).rstrip('.')}. "
                                    "Tidak ada yang berubah.", side=s.key, entity_id=s.entity_id,
                                    cause="account") from exc
 

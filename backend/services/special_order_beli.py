@@ -115,15 +115,24 @@ def periksa_pemasok(barang: List[Barang], supplier: Dict[str, Any], alasan: str)
                             f"(minimal {ALASAN_MINIMAL} huruf).")
 
 
-async def harga_pemenang(barang: List[Barang], baris: Dict[str, Any]) -> Dict[str, Any]:
-    """Isian baris PO yang dibeli dari tombol di pesanannya: harga kontrak pemenang yang dikunci, per satuan baris itu; bukan
-    harga kontrak lain pemasok yang sama. Kosong = harganya sudah sama, atau pemenangnya tidak punya harga beli."""
+async def harga_pemenang(barang: List[Barang], baris: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+    """`harga_tetap` untuk baris PO yang dibeli dari tombol di pesanannya: harga kontrak pemenang yang dikunci, per satuan baris itu, dengan
+    diskon dan dasar PPN kontrak itu sendiri; bukan harga, diskon, atau tanda PPN dari PO atau kontrak lain pemasok yang sama. Kosong =
+    pemenangnya tidak punya harga beli."""
+    from services.harga_beli import aturan, dasar_ppn
     od, n = next(((o, x) for o, x, _it, _pr in barang if x["product_id"] == baris["product_id"]), (None, None))
     harga = await ful._cost_in_unit({**n, "route": "purchase"}, baris.get("unit") or n["unit"], od.get("entity_id", "")) if n else 0   # noqa: SLF001
-    if harga <= 0 or abs(float(baris.get("price") or 0) - harga) <= 0.009:
+    if harga <= 0:
         return {}
-    return {"price": harga, "price_source": "special_order_contract", "contract_id": n["contract_id"] or baris.get("contract_id", ""),
-            "contract_number": n["contract_number"] or baris.get("contract_number", "")}
+    kontrak = await db.supplier_contracts.find_one({"id": n["contract_id"] or ""}, {"_id": 0}) or {}
+    dasar = dasar_ppn(kontrak)
+    return {"source": "special_order_contract", "price": harga, "discount_percent": 0.0, "termasuk_ppn": (await aturan(entity_id))["termasuk_ppn"] if dasar is None else dasar,
+            "contract_id": n["contract_id"], "contract_number": n["contract_number"], "kalimat": f"Kontrak pemenang sample {n['contract_number'] or ''}".strip()}
+
+
+def pr_semu(items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Barang yang dibeli tanpa permintaan, berbentuk PR, supaya dinilai lewat jalan yang sama dengan barang dari PR."""
+    return {"id": "", "number": "", "items": [{**it, "line_no": k, "fulfillment_mode": "purchase"} for k, it in enumerate(items, start=1)]}
 
 
 async def _di_luar_pr(po: Dict[str, Any]) -> Dict[str, Any]:
@@ -132,10 +141,8 @@ async def _di_luar_pr(po: Dict[str, Any]) -> Dict[str, Any]:
     from services.pr_sourcing_service import jumlah_berlaku
     ids = [x for x in [*(po.get("pr_ids") or []), po.get("pr_id"), po.get("source_pr_id")] if x]
     ada = set(await db.purchase_requisitions.distinct("items.product_id", {"id": {"$in": ids}})) if ids else set()
-    return {"id": "", "number": "", "items": [
-        {**it, "line_no": k, "fulfillment_mode": "purchase",
-         "realizations": [{"type": "purchase_order", "ref_id": po["id"], "qty": jumlah_berlaku(po, it)}]}
-        for k, it in enumerate(po.get("items") or [], start=1) if it.get("product_id") not in ada]}
+    return pr_semu([{**it, "realizations": [{"type": "purchase_order", "ref_id": po["id"], "qty": jumlah_berlaku(po, it)}]}
+                    for it in po.get("items") or [] if it.get("product_id") not in ada])
 
 
 async def _barang_po(po: Dict[str, Any], dipegang: Dict[str, Dict[str, Any]]) -> List[Barang]:
@@ -316,11 +323,15 @@ async def _harga_beli(od_id: str, n: Dict[str, Any]) -> Tuple[Optional[float], L
     """(harga neto per satuan dasar, PO-nya, sudah ada yang diterima). Beberapa PO → rata-rata tertimbang jumlah yang diterima
     dan tidak dikembalikan (belum ada yang diterima: jumlah yang masih berlaku). Hitungan harganya sama dengan nilai persediaan
     saat diterima."""
+    from services.po_persetujuan import po_berlaku
     from services.po_pricing import po_line_net_unit_price
     from services.pr_sourcing_service import jumlah_berlaku
     baris: List[Tuple[Dict[str, Any], float, float, float]] = []
     async for po in db.purchase_orders.find({**ful.milik_pesanan(od_id), "status": {"$nin": list(ful.PO_DEAD)}, "items.product_id": n["product_id"]}, {"_id": 0}):
-        it = next(i for i in po["items"] if i.get("product_id") == n["product_id"])
+        po = po_berlaku(po)
+        it = next((i for i in po["items"] if i.get("product_id") == n["product_id"]), None)
+        if not it:   # baru diminta di perubahan PO yang belum disetujui
+            continue
         qty = float(it.get("quantity") or 0)
         per = float(it.get("quantity_base") or 0) / qty if qty and it.get("quantity_base") else 1.0
         harga = po_line_net_unit_price(po, product_id=n["product_id"]) / per

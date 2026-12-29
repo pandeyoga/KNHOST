@@ -11,7 +11,6 @@ import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatQty, todayWib, formatDecimal } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import { computeOrderPreview } from "../../utils/pricing";
-import { convFactor } from "../../utils/uom";
 import { MixedLotConfirmModal } from "../../components/MixedLotConfirmModal";
 import KNSelect from "../../components/KNSelect";
 import StoreCreditBadge from "../../components/StoreCreditBadge";
@@ -23,16 +22,18 @@ import { MixedCartNotice } from "./MixedCartNotice";
 import { HargaKosongNotice, barangTanpaHarga } from "./HargaKosongNotice";
 import CheckoutStep3 from "./CheckoutStep3";
 import PilihanLot, { AsalKota, isianLot, pilihanLotLengkap } from "./PilihanLot";   // G1-D — satu lot per kiriman
+import { isianVersi, JUDUL_VERSI, usePilihanVersi } from "./pilihanVersi";   // VP-3 — versi warna
+import { labelVersi } from "../../utils/variants";
 import { useTempatAmbil } from "./TempatAmbil";
 import { gateBlocked } from "./CreditGateBox";
 import CheckoutPaymentDestination from "./CheckoutPaymentDestination";
 import { SalesTeamEditor, salesTeamError, customerDefaultTeam, useSalesTeamRules } from "./SalesTeamEditor";
-import { useEffectivePrices, pickPrice, sourceMeta } from "../../hooks/useEffectivePrices";
+import { hargaBaris, sourceMeta, useEffectivePrices } from "../../hooks/useEffectivePrices";
 import { useKirim } from "../../hooks/useKirim";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { canSeeSourcing } from "../../utils/sourcingVisibility";
-import { can } from "../../config/roles";
-import { NON_PPN_MIN_LETTERS, countLetters } from "./CheckoutNonPpn";
+import useSyaratPesanan from "../../hooks/useSyaratPesanan";
+import { TerminPesanan } from "./SyaratPesanan";
 import { apiErrorText } from "../../utils/apiError";
 import { alamatSiapKirim, alamatUtama } from "../../utils/alamatPelanggan";   // G2-A — alamat diminta di langkah kirim
 import { INTERNAL_REQUEST_REASON } from "../../components/FulfillmentInfo";
@@ -50,7 +51,7 @@ const STEPS = [
 
 /** EPIC5 — Checkout stepper 3 langkah. Memakai ulang preview ATP/lot/harga-khusus + gate kredit. */
 export default function CheckoutDrawer({
-  open, onClose, cart, setCart,
+  open, onClose, cart: cartAsli, setCart,
   selectedCustomer, setSelectedCustomer, selectedAddress, setSelectedAddress,
   onCreateCustomer, onSubmitOrder, settings = {}, paymentTerms = [], selectedEntity = "all", onShowDetail, user = null, city = "",
 }) {
@@ -58,7 +59,6 @@ export default function CheckoutDrawer({
   // FASE E-3 (user story 7) — pesanan WAJIB lahir di satu badan usaha.
   const { canWrite, writeBlockHint } = useEntityScope();
   const [orderDiscount, setOrderDiscount] = useState(0);
-  const [paymentTerm, setPaymentTerm] = useState("");
   // PM-T2 — cara bayar + rekening tujuan (daftar induk PM-T1 · rekening penerimaan PT pesanan).
   const [payDest, setPayDest] = useState({ method: "", account: "" });
   const payMethodRequired = Boolean(settings?.payment?.wajib_cara_bayar_di_pesanan);
@@ -74,9 +74,6 @@ export default function CheckoutDrawer({
   // tetap "Kredit Tertahan" (pesan izin menyuruh menekan Buat Sales Order lagi, tetapi tombolnya mati). Naikkan = muat ulang.
   const [creditTick, setCreditTick] = useState(0);
   const [needsTaxInvoice, setNeedsTaxInvoice] = useState(false);  // F6 — minta Faktur Pajak
-  // TX-T1 (K-33) — pesanan tanpa PPN: hanya pemegang izin `order.tax_override` di PT PKP, wajib beralasan (PK-45).
-  const [nonPpn, setNonPpn] = useState(false);
-  const [nonPpnReason, setNonPpnReason] = useState("");
   const [fulfillmentMethod, setFulfillmentMethod] = useState("kirim");  // kirim | ambil (Order Pengambilan)
   const [pickupDate, setPickupDate] = useState("");
   const [pickupPilih, setPickupPilih] = useState("");
@@ -96,15 +93,18 @@ export default function CheckoutDrawer({
   const [spReq, setSpReq] = useState({});
   const [spRefresh] = useState(0);                       // (harga khusus efektif dimuat sekali per checkout)
   // REVISI SAMPEL — keranjang satu jenis; mode sample punya pilihan Gratis/Berbayar (wajib) & tanpa lot/backorder.
+  const versi = usePilihanVersi({ open, cart: cartAsli, customerId: selectedCustomer?.id || "", city, cara: fulfillmentMethod, lokasi: lokasiAmbil,   // VP-3
+    entityId: selectedEntity && selectedEntity !== "all" ? selectedEntity : (selectedCustomer?.entity_id || "") });
+  const cart = versi.cart;
   const sampleMode = isSampleCart(cart);
   const mixedCart = cart.some((it) => it.is_sample) && cart.some((it) => !it.is_sample);
   const [sampleBilling, setSampleBilling] = useState("");   // "free" | "paid"
 
-  const defaultTerm = settings?.finance?.default_payment_term_code || "";
-  useEffect(() => { if (!paymentTerm && defaultTerm) setPaymentTerm(defaultTerm); }, [defaultTerm]); // eslint-disable-line
   useEffect(() => { if (open) { setStep(1); setGalat(""); setSpReq({}); setSampleBilling(""); setQcReq({ mode: "none", pct: 10 }); setPayDest({ method: "", account: "" }); setLotPilih({}); setKiriman(null); setKurir(KURIR_KOSONG); setOngkir(ONGKIR_KOSONG); } }, [open]);
   // isi keranjang berubah → pembagian lama tidak berlaku lagi
   useEffect(() => { setKiriman(null); }, [cart]);
+  // VP-3 — permintaan harga khusus barang asalnya berlaku juga untuk versi yang menggantikan atau melengkapinya
+  useEffect(() => { cart.forEach((i) => { if (i.asal_id && spReq[i.asal_id] && !spReq[i.product.id]) setSpReq((r) => ({ ...r, [i.product.id]: r[i.asal_id] })); }); }, [cart, spReq]);
   // F-4c REVISI — prefill tim sales dari default customer saat customer dipilih (boleh di-override per order).
   useEffect(() => { setSalesTeam(customerDefaultTeam(selectedCustomer)); }, [selectedCustomer?.id]); // eslint-disable-line
   // TX-T1 — pelanggan "Selalu minta faktur pajak" → permintaan faktur langsung tercentang (tetap bisa dilepas).
@@ -115,15 +115,18 @@ export default function CheckoutDrawer({
   const allowItemDiscount = false;
   const allowOrderDiscount = false;
   const entityFor = selectedEntity && selectedEntity !== "all" ? selectedEntity : (selectedCustomer?.entity_id || "");
+  // PP-10 — termin dan PPN menurut tokonya (dulu termin bawaan PT, dan "tanpa PPN" hanya diketik per pesanan).
+  const syarat = useSyaratPesanan({ customerId: selectedCustomer?.id || "", entityId: entityFor, aktif: open });
+  const paymentTerm = syarat.kode || settings?.finance?.default_payment_term_code || "";
 
   // F1b — harga EFEKTIF per pelanggan dalam SATU panggilan (harga khusus → pelanggan →
-  // PT → umum). `pickPrice` per baris menghormati qty minimum aturan harga khusus,
+  // PT → umum), dihitung server untuk jumlah dan satuan tiap baris (syarat minimum harga khusus),
   // sehingga angka di review checkout SAMA dengan yang disimpan server.
-  const cartIds = useMemo(() => cart.map((i) => i.product.id), [cart]);
-  const { priceMap: specialMap, error: priceError, retry: retryPrices } = useEffectivePrices({
+  const barisHarga = useMemo(() => cart.map((i) => ({ id: i.product.id, qty: i.quantity, unit: i.unit || i.product.base_unit })), [cart]);
+  const { priceMap: specialMap, error: priceError, retry: retryPrices, loading: hargaDihitung } = useEffectivePrices({
     customerId: selectedCustomer?.id || "",
     entityId: entityFor,
-    productIds: cartIds,
+    baris: barisHarga,
     enabled: open && cart.length > 0,
     delay: 400,
     refreshKey: spRefresh,
@@ -183,7 +186,7 @@ export default function CheckoutDrawer({
         out[i.product.id] = { price, has_special: false, source: Number(i.sample_price) > 0 ? "manual_sampel" : (i.sample_source || "harga_daftar") };
         return;
       }
-      out[i.product.id] = pickPrice(specialMap[i.product.id], i.quantity);
+      out[i.product.id] = specialMap[i.product.id] || null;   // sudah dihitung server untuk jumlah dan satuan baris ini
     });
     return out;
   }, [cart, specialMap, sampleBilling]);
@@ -191,17 +194,11 @@ export default function CheckoutDrawer({
   const cartPriced = cart.map((item) => {
     const sp = linePrices[item.product.id];
     if (item.is_sample) return { ...item, product: { ...item.product, price: Number(sp?.price || 0) } };
-    const factor = convFactor(item.product, item.unit || item.product.base_unit) ?? 1;
-    // Harga dasar = harga EFEKTIF pelanggan (pelanggan → PT → umum), bukan harga umum saja.
-    const basePrice = sp ? Number(sp.price) : (item.product.price || 0);
-    const scaled = Math.round(basePrice * factor * 100) / 100;
-    const price = sp && sp.has_special ? Number(sp.price) : scaled;
-    return { ...item, product: { ...item.product, price } };
+    return { ...item, product: { ...item.product, price: hargaBaris(item, linePrices).harga } };   // PG-040 — harga khusus juga ikut isi satuannya
   });
   const ptPkp = settings?.tax?.is_pkp !== false;
-  const canNonPpn = ptPkp && !sampleMode && can(user?.permissions, "order", "tax_override");
-  const nonPpnOn = canNonPpn && nonPpn;
-  const nonPpnInvalid = nonPpnOn && countLetters(nonPpnReason) < NON_PPN_MIN_LETTERS;
+  const nonPpnOn = ptPkp && syarat.tanpaPpn;
+  const nonPpnInvalid = syarat.alasanKurang;
   const p = useMemo(() => computeOrderPreview(cartPriced, orderDiscount, settings, nonPpnOn ? { taxOverride: "non_ppn" } : {}),
     [cartPriced, orderDiscount, settings, nonPpnOn]);
   // Total BILA harga khusus disetujui (dua total berlabel — tidak ada satu angka yang bisa disangka final).
@@ -236,7 +233,7 @@ export default function CheckoutDrawer({
     const bagi = bagiBaris(l);
     const unit = l?.unit || i.product.base_unit || "";
     const qty = bagi.datang + bagi.ptLain + bagi.kurang;
-    return { id: i.product.id, nama: i.product.name, unit, qty: Math.max(qty, kurangKota[i.product.id] || 0), kalimat: qty > 0 ? kalimatPasokan(bagi, unit) : "" };
+    return { id: i.product.id, nama: [i.product.name, labelVersi(i.product)].filter(Boolean).join(", "), unit, qty: Math.max(qty, kurangKota[i.product.id] || 0), kalimat: qty > 0 ? kalimatPasokan(bagi, unit) : "" };
   }).filter((b) => b.qty > 0);
   const backorderByUnit = barisKurang.reduce((m, b) => ({ ...m, [b.unit]: (m[b.unit] || 0) + b.qty }), {});
   const backorderQtyTotal = Object.values(backorderByUnit).reduce((s, q) => s + q, 0);
@@ -250,14 +247,7 @@ export default function CheckoutDrawer({
     .map((l) => ({ ...l, unit: stockCart.find((i) => i.product.id === l.product_id)?.product.base_unit || "" })) : [];
   const lotInvalid = requiresLotChoice && !(pilihanLotLengkap(lotPilih) && lotPlan.options.some((o) => o.key === lotPilih.key));
   const creditBlocked = gateBlocked(credit);   // CR-T3 — hasil akhir gerbang (izin kredit / bayar dulu sudah dihitung)
-  // CR-T3 — "Termin Pembayaran" hanya memuat termin yang diizinkan profil kredit pelanggan (kosong = semua termin PT).
-  const allowedTerms = credit?.gate?.allowed_term_codes || [];
-  const termOptions = allowedTerms.length ? paymentTerms.filter((t) => allowedTerms.includes(t.code)) : paymentTerms;
-  useEffect(() => {
-    if (!allowedTerms.length || allowedTerms.includes(paymentTerm)) return;
-    const pick = allowedTerms.includes(credit?.gate?.default_term_code) ? credit.gate.default_term_code : allowedTerms[0];
-    if (pick) setPaymentTerm(pick);
-  }, [allowedTerms.join(","), paymentTerm]); // eslint-disable-line
+  const termOptions = syarat.pilihan.length ? syarat.pilihan : paymentTerms;   // hanya yang diizinkan untuk pelanggan ini
 
   const updateQty = (id, q) => setCart(cart.map((it) => it.product.id === id ? { ...it, quantity: it.is_sample ? clampSampleQty(it.product, q, it.sample_kind) : it.purchase_mode === "roll" ? it.quantity : (Number(q) || 0) } : it));
   const updateDiscount = (id, d) => setCart(cart.map((it) => it.product.id === id ? { ...it, discount_percent: Math.max(0, Math.min(100, Number(d) || 0)) } : it));
@@ -286,16 +276,15 @@ export default function CheckoutDrawer({
   const doSubmit = (confirmMixed) => {
     setShowMixedConfirm(false);
     return kirim(() => onSubmitOrder({
-      order_discount_percent: 0, payment_term_code: paymentTerm,
+      order_discount_percent: 0, ...syarat.kirim(),
       payment_method_code: payDest.method, receiving_account_id: payDest.method ? payDest.account : "",
       allow_backorder: allowBackorder, special_prices: linePrices, special_requests: spReq, confirm_mixed_lot: !!confirmMixed, ...qcPayload(qcReq),
       needs_tax_invoice: p.isPkp !== false ? needsTaxInvoice : false,
-      tax_override: nonPpnOn ? "non_ppn" : "",
-      tax_override_reason: nonPpnOn ? nonPpnReason.trim() : "",
+      harga_tampil: Object.fromEntries(cartPriced.map((i) => [i.product.id, Number(i.product.price || 0)])),
       fulfillment_method: fulfillmentMethod,
       pickup_date: fulfillmentMethod === "ambil" ? pickupDate : "",
       fulfillment_site_id: lokasiAmbil,
-      ...(requiresLotChoice ? isianLot(lotPilih) : {}),
+      ...(requiresLotChoice ? isianLot(lotPilih) : {}), ...(versi.wajib ? { cart, ...isianVersi(versi.pilih) } : {}),
       delivery_date: fulfillmentMethod === "kirim" ? deliveryDate : "",
       rencana_kirim: isianKiriman,
       sales_team: salesTeam,
@@ -323,7 +312,8 @@ export default function CheckoutDrawer({
   };
 
   if (!open) return null;
-  const kartuKurang = hasBackorderLine && (
+  // VP-3 — versinya belum dipilih: "perlu dibeli" belum tentu benar, karena versi lain mungkin ada
+  const kartuKurang = hasBackorderLine && !versi.belum && (
     <div data-testid="backorder-option-card" className="rounded-md bg-kn-warning-soft p-2.5 text-fs-13">
       <p className="font-semibold text-kn-warning-text">{formatUnitTotals(backorderByUnit)} belum ada di {adaKurangKota
         ? tempatAmbil.cityName || "kota ini" : `stok ${allocation.entityName || "PT penjual"}`}, jadi Pending dan diatur Admin Sales.</p>
@@ -336,10 +326,12 @@ export default function CheckoutDrawer({
       </label>
     </div>
   );
+  const pilihanVersi = versi.wajib && <PilihanLot testId="checkout-versi-choice" sebutan="Pilihan versi warna" judul={JUDUL_VERSI} options={versi.rencana.options}
+    note={versi.rencana.note} lines={versi.rencana.problems.map((m) => ({ product_id: m.product_id, teks: m.text }))} value={versi.pilih} onChange={versi.setPilih} />;
   const pilihanLot = <PilihanLot lines={lotChoiceLines} options={lotPlan.options} note={lotPlan.note} value={lotPilih} onChange={setLotPilih} />;
   const canNext1 = !!selectedCustomer;   // G2-A — alamat baru diminta di langkah 3, hanya bila dikirim
   const alamatKurang = !kiriman && fulfillmentMethod === "kirim" && !alamatSiapKirim(selectedCustomer, selectedAddress);
-  const canNext2 = cart.length > 0 && !mixedCart && !lotPlan.loading && !lotInvalid && (!sampleMode || !!sampleBilling);
+  const canNext2 = cart.length > 0 && !mixedCart && !lotPlan.loading && !lotInvalid && !versi.rencana.loading && !versi.belum && (!sampleMode || !!sampleBilling);
   const billingInvalid = sampleMode && !sampleBilling;
   const hargaKosong = barangTanpaHarga(cart, linePrices, settings);   // G1-I (X1-18) — server menolak harga Rp0
   const pickupInvalid = !kiriman && fulfillmentMethod === "ambil" && (!pickupDate || !tempatAmbil.siteId);
@@ -355,7 +347,7 @@ export default function CheckoutDrawer({
     : hargaKosong.length ? "Harga belum ditetapkan" : billingInvalid ? "Pilih gratis atau berbayar"
       : creditBlocked ? (credit?.gate?.result === "tolak" ? "Termin tidak diizinkan" : "Kredit tertahan")
         : alamatKurang ? "Lengkapi alamat kirim" : pickupInvalid ? (tempatAmbil.siteId ? "Pilih tanggal ambil" : "Pilih tempat ambil")
-          : lotInvalid ? "Pilih cara penuhi lot" : teamInvalid ? "Perbaiki tim sales" : nonPpnInvalid ? "Isi alasan tanpa PPN"
+          : versi.belum ? "Pilih versi warna" : lotInvalid ? "Pilih cara penuhi lot" : teamInvalid ? "Perbaiki tim sales" : nonPpnInvalid ? "Isi alasan tanpa PPN"
             : deliveryInvalid ? "Tanggal kirim tidak berlaku" : payMethodMissing ? "Pilih cara bayar" : requiresLotConfirmation ? "Tinjau lot dan buat"
               : sampleMode ? `Buat pesanan sample (${sampleBilling === "free" ? "gratis" : "berbayar"})` : "Buat pesanan";
 
@@ -373,7 +365,7 @@ export default function CheckoutDrawer({
               {step < 3 ? (
                 <Button jenis="utama" testId="checkout-next" disabled={step === 1 ? !canNext1 : !canNext2} onClick={() => setStep(step + 1)}>Lanjut</Button>
               ) : (
-                <Button jenis="utama" testId="checkout-submit" disabled={menyimpan || !canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError}
+                <Button jenis="utama" testId="checkout-submit" disabled={menyimpan || !canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || versi.rencana.loading || versi.belum || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError || hargaDihitung}
                   title={priceError ? "Harga pelanggan gagal dimuat, muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>{menyimpan ? "Menyimpan…" : judulTombol}</Button>
               )}
             </div>
@@ -423,7 +415,7 @@ export default function CheckoutDrawer({
                           <div className="min-w-0">
                             <p className="break-words font-semibold">{it.product.name}</p>
                             <p className="text-fs-12 text-kn-text-2">
-                              {it.product.sku} · {formatQty(it.quantity)} {satuan}
+                              {it.product.sku} · {formatQty(it.quantity)} {satuan}{labelVersi(it.product) && ` · ${labelVersi(it.product)}`}
                               {it.purchase_mode === "roll" && <span data-testid={`step1-item-rollmode-${it.product.id}`}> · per roll, jumlah terkunci</span>}
                               {it.is_sample && <span data-testid={`step1-item-sample-${it.product.id}`} className="text-kn-warning-text"> · sample, dipotong gudang</span>}
                             </p>
@@ -496,17 +488,15 @@ export default function CheckoutDrawer({
                   onUpdateSample={updateSample}
                   onToggleSample={toggleSample}
                   sampleBilling={sampleBilling}
+                  customerId={selectedCustomer?.id || ""}
+                  entityId={entityFor && entityFor !== "all" ? entityFor : ""}
                 />
               ))}
 
               {cart.length > 0 && (
                 <Kotak judul="Pembayaran" kelasIsi="grid gap-3">
-                  <label className="block">
-                    <span className="field-label">Termin pembayaran</span>
-                    <KNSelect data-testid="payment-term-select" className="field" value={paymentTerm} onValueChange={setPaymentTerm}
-                      options={termOptions.length === 0 ? [{ value: "", label: "Bawaan" }] : termOptions.map((t) => ({ value: t.code, label: t.name }))} />
-                    {allowedTerms.length > 0 && <span className="mt-0.5 block text-fs-12 text-kn-text-2" data-testid="payment-term-allowed-note">Hanya termin yang diizinkan untuk pelanggan ini.</span>}
-                  </label>
+                  <TerminPesanan s={syarat} options={termOptions.length ? termOptions.map((t) => ({ value: t.code, label: t.name })) : undefined} />
+                  {(credit?.gate?.allowed_term_codes || []).length > 0 && <span className="-mt-2 block text-fs-12 text-kn-text-2" data-testid="payment-term-allowed-note">Hanya termin yang diizinkan untuk pelanggan ini.</span>}
                   <CheckoutPaymentDestination entityId={entityFor} value={payDest} onChange={setPayDest} required={payMethodRequired} />
                   {allowOrderDiscount && (
                     <label className="block">
@@ -530,6 +520,7 @@ export default function CheckoutDrawer({
               )}
 
               <QcRequestPicker value={qcReq} onChange={setQcReq} />
+              {pilihanVersi}
               {kartuKurang}
               <AsalKota lines={lotPlan.lines} />
               {requiresLotChoice && pilihanLot}
@@ -550,6 +541,10 @@ export default function CheckoutDrawer({
           {/* Cara ambil dipilih di langkah ini dan mengubah stok yang boleh dipakai → kekurangan & pilihan lotnya diisi di sini. */}
           {step === 3 && <AsalKota lines={lotPlan.lines} />}
           {step === 3 && adaKurangKota && <div className="mb-2">{kartuKurang}</div>}
+          {step === 3 && versi.wajib && (fulfillmentMethod === "ambil" || versi.belum ? <div className="mb-2">{pilihanVersi}</div> : (
+            <p data-testid="checkout-review-versi" className="mb-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-13 text-kn-warning-text">
+              Versi warna: {versi.rencana.options.find((o) => o.key === versi.pilih.key)?.label}{versi.pilih.key === "approved_mix" ? ` (${versi.pilih.approved_by.trim()})` : ""}.
+            </p>))}
           {step === 3 && requiresLotChoice && fulfillmentMethod === "ambil" && <div className="mb-2">{pilihanLot}</div>}
           {step === 3 && requiresLotChoice && !lotInvalid && fulfillmentMethod !== "ambil" && (
             <p data-testid="checkout-review-lot" className="mb-2 rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-13 text-kn-warning-text">
@@ -565,14 +560,14 @@ export default function CheckoutDrawer({
               setSelectedAddress={setSelectedAddress} setSelectedCustomer={setSelectedCustomer}
               p={p} cart={cart} pricedCart={cartPriced} paymentTerm={paymentTerm}
               needsTaxInvoice={needsTaxInvoice} setNeedsTaxInvoice={setNeedsTaxInvoice}
-              nonPpn={canNonPpn ? { on: nonPpn, setOn: setNonPpn, reason: nonPpnReason, setReason: setNonPpnReason } : null}
+              syarat={syarat}
               credit={credit} creditBlocked={creditBlocked} entityId={entityFor && entityFor !== "all" ? entityFor : ""}
               onRecheckCredit={() => setCreditTick((t) => t + 1)}
               hasBackorderLine={hasBackorderLine} allowBackorder={allowBackorder} barisKurang={barisKurang}
               requiresLotConfirmation={requiresLotConfirmation} mixedLotLines={mixedLotLines}
               spReq={spReq} requestedGrand={pReq?.grand ?? null}
               sampleCount={sampleCount} sampleMode={sampleMode} sampleBilling={sampleBilling}
-              termInfo={paymentTerms.find((t) => t.code === paymentTerm) || null}
+              termInfo={termOptions.find((t) => t.code === paymentTerm) || null}
               kirim={{ kurir, setKurir, ongkir, setOngkir, ekspedisi, barang: barangKiriman, kiriman, setKiriman, kurang: kurangPecah,
                 bisaPecah: !sampleMode && cart.length > 0, gabung: () => setKiriman(null),
                 mulai: () => setKiriman(mulaiPecah(barangKiriman, { cara: fulfillmentMethod, address_id: selectedAddress, lokasi_ambil: lokasiAmbil,

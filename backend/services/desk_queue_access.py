@@ -49,10 +49,15 @@ SELALU: List[Alternatif] = []
 #: Meja Keuangan (`GET /api/finance/desk`, `work_desk_service.finance_desk`). Antrean yang aksinya membuka dialog DI TEMPAT
 #: juga mensyaratkan izin BACA yang dimuat dialog itu (temuan uji sifat G2-C2 `mejaG2C2SapuanSifat`: pemegang izin kerja
 #: tanpa izin bacanya mendapat dialog yang langsung 403). Peran bawaan pemegang izin kerja semuanya memegang izin bacanya.
+#: PP-07 — mengisi harga beli retur: izin pintunya dan izin lihat barisnya. Yang harga belinya tertutup tidak dikirimi (`retur_tanpa_harga.antrean`).
+_ISI_HARGA_RETUR: Tuple[Pasangan, ...] = (("purchase_return", "update"), ("purchase_return", "view"))
+
 FINANCE: Dict[str, List[Alternatif]] = {
     # POST /ar-receipts — `ar_receipt.create`; form Terima pembayaran memuat GET /ar-receipts/open-orders (`ar_receipt.view`)
     "uang_masuk": semua(("ar_receipt", "create"), ("ar_receipt", "view")),
     "bayar_sebelum_kirim": semua(("ar_receipt", "create"), ("ar_receipt", "view")),
+    # C5 — POST /credit-overrides/{id}/decision — `credit_override.approve`; barisnya membuka pesanannya (`order.view`)
+    "ditahan_kredit": semua(("credit_override", "approve"), ("order", "view")),
     # POST /payment-reports/{id}/terima|tolak — `payment_report.decide`
     "lapor_bayar": salah_satu(("payment_report", "decide")),
     # POST /bank-reconciliation/lines/{id}/receipt — kas + kwitansi (F1 §5.4)
@@ -77,6 +82,9 @@ FINANCE: Dict[str, List[Alternatif]] = {
     "sample_acc_bayar": salah_satu(("sample_order", "approve_payment")),
     # POST /sales-returns/{id}/compensation — `sales_return.decide_compensation`
     "retur_putus_nilai": salah_satu(("sales_return", "decide_compensation")),
+    # PP-07 — POST /purchase-returns/{id}/price — `purchase_return.update` + boleh melihat harga beli. Pintu mejanya tetap izin hutang pemasok
+    # yang sudah ada, jadi izin retur beli saja tidak membuka Meja Keuangan.
+    "retur_harga": semua(("vendor_bill", "view"), *_ISI_HARGA_RETUR),
     # POST /cash-counts — `cash.create` (penghitung); form Hitung memuat GET /bank-accounts (`cash.view`)
     "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
     # GET /cash-advances/{id} — `cash_advance.view`
@@ -127,6 +135,7 @@ ME: Dict[str, List[Alternatif]] = {
     "tugas_saya": salah_satu(("task", "view")),
     "so_acc": salah_satu(("order", "view")), "po_acc": salah_satu(("purchase_order", "view")),
     "retur_acc": salah_satu(("sales_return", "view"), ("purchase_return", "view")),
+    "retur_harga": semua(*_ISI_HARGA_RETUR),   # PP-07 — hanya yang bisa mengisinya
     "harga_khusus": salah_satu(("price_approval", "view")),
     "so_menunggu": salah_satu(("order", "view")), "so_konfirmasi": salah_satu(("order", "view")),
     "so_ditolak": salah_satu(("order", "view")), "sampel_saya": salah_satu(("order", "view")),
@@ -161,6 +170,7 @@ KERJA_ME: Dict[str, List[Alternatif]] = {
     "po_acc": semua(("purchase_order", "approve"), ("purchase_order", "view")),
     "retur_acc": [(("sales_return", "approve"), ("sales_return", "view")),
                   (("purchase_return", "approve"), ("purchase_return", "view"))],
+    "retur_harga": semua(*_ISI_HARGA_RETUR),
     "harga_khusus": semua(("price_approval", "approve"), ("price_approval", "view")),
     # pesanan buatan sendiri — POST /sales-orders (`order.create`)
     **{q: semua(("order", "create"), ("order", "view"))

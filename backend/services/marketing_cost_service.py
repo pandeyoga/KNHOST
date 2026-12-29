@@ -10,10 +10,11 @@ from typing import Any, Dict, List
 
 from fastapi import HTTPException
 
-from core_utils import new_id, next_doc_number, now_iso
+from core_utils import new_id, next_doc_number, now_iso, total_dokumen
 from db import db
 from services import atomic_claim as _saga
 from services import gl_service as gl
+from services import vendor_kind
 from services.book_date import tanggal_buku
 
 COLL = "mkt_campaign_costs"
@@ -45,7 +46,7 @@ async def realized_by_campaign(campaign_ids: List[str]) -> Dict[str, float]:
 
 
 async def list_costs(campaign: Dict[str, Any]) -> Dict[str, Any]:
-    rows = await db[COLL].find({"campaign_id": campaign["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    rows = await db[COLL].find({"campaign_id": campaign["id"]}, {"_id": 0}).sort("created_at", -1).to_list(None)
     bills = await campaign_bills(campaign["id"])
     direct = _r(sum(r["amount"] for r in rows if r.get("status") == "posted"))
     billed = _r(sum(bill_expense(b) for b in bills if b.get("status") in ("posted", "paid")))
@@ -82,6 +83,17 @@ async def record_cost(campaign: Dict[str, Any], payload: Dict[str, Any], actor: 
     # SEBELUM biaya tercatat; kas lahir lewat pembuat kas satu pintu (`cash_ledger.create_cash`).
     from services import cash_ledger
     rek = await cash_ledger.periksa_rekening(entity_id, payload.get("account_id") or "", cash_type)
+    from services import mungkin_kembar   # PP-15 (PG-1308)
+    await mungkin_kembar.tanya_tagihan(entity_id=entity_id, nama=payload.get("vendor_name") or "", tanggal=date, nilai=amount)
+    # PP-14 (PG-154) — anggaran akunnya dan aturan orang kedua, sama dengan kas keluar dan tagihan lain; sebelum apa pun ditulis.
+    from services import budget_service as _bs
+    from services import uang_keluar
+    try:
+        budget_check = await _bs.enforce_budget(entity_id, [{"dimension": _bs.DIM_ACCOUNT, "key": expense_acc, "amount": amount}], when="cash_out", date=date, actor=actor)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await uang_keluar.periksa_langsung(actor, entity_id=entity_id, nominal=amount, dok=campaign,
+                                       ganti="Catat lewat Tagihan vendor di kampanye ini, supaya disetujui rekan Anda sebelum dibayar")
     now = now_iso()
     cost = {
         "id": new_id("mcc"), "number": await next_doc_number(COLL, "number", "MCC-", entity_id=entity_id),
@@ -90,8 +102,12 @@ async def record_cost(campaign: Dict[str, Any], payload: Dict[str, Any], actor: 
         "account_id": rek["account_id"],
         "expense_account_code": expense_acc, "vendor_name": (payload.get("vendor_name") or "").strip(),
         "status": "posting", "created_by": actor.get("name", ""), "created_at": now, "updated_at": now,
+        "budget_check": budget_check,
     }
-    await db[COLL].insert_one(dict(cost))
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(mungkin_kembar.kunci_nilai(entity_id, amount), "mencatat biaya yang mirip", sebutan="Biaya ini"):   # dua orang, satu struk
+        await mungkin_kembar.tanya_tagihan(entity_id=entity_id, nama=cost["vendor_name"], tanggal=date, nilai=amount)
+        await db[COLL].insert_one(dict(cost))
     gl_error = ""
     try:
         txn = await cash_ledger.create_cash(
@@ -177,7 +193,7 @@ async def campaign_bills(campaign_id: str) -> List[Dict[str, Any]]:
             "due_date": 1, "status": 1, "grand_total": 1, "ppn_amount": 1, "amount_paid": 1, "notes": 1,
             "created_by": 1, "created_by_id": 1, "approved_by": 1, "rejection_reason": 1, "cancel_reason": 1}
     return await db.vendor_bills.find({"campaign_id": campaign_id, "bill_type": BILL_TYPE}, keep) \
-        .sort("created_at", -1).to_list(500)
+        .sort("created_at", -1).to_list(None)
 
 
 def bill_expense(b: Dict[str, Any]) -> float:
@@ -194,11 +210,11 @@ async def bills_realized_by_campaign(campaign_ids: List[str]) -> Dict[str, float
 
 async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from core_utils import timeline_entry
-    from services.vendor_bill_service import ACTIVE_BILL_STATUSES, next_bill_number
+    from services import isi_tagihan as isi
+    from services.vendor_bill_service import next_bill_number
     entity_id = campaign.get("entity_id", "")
     amount, ppn = _r(payload.get("amount")), _r(payload.get("ppn_amount"))
     desc = (payload.get("description") or "").strip()
-    inv_no = (payload.get("supplier_invoice_no") or "").strip()
     if amount <= 0 or ppn < 0:
         raise HTTPException(status_code=400, detail="Nominal tagihan harus lebih dari 0 (PPN tidak boleh negatif).")
     if len(desc) < 3:
@@ -209,26 +225,30 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
         raise HTTPException(status_code=400, detail="Pilih vendor (supplier) yang terdaftar.")
     from services import group_partner_service as _grp
     await _grp.assert_supplier_not_group_entity(sup, doc_label="Tagihan vendor kampanye")
-    if inv_no and await db.vendor_bills.find_one({"supplier_id": sup["id"], "supplier_invoice_no": inv_no,
-                                                  "status": {"$in": list(ACTIVE_BILL_STATUSES)}}, {"_id": 1}):
-        raise HTTPException(status_code=409, detail=f"No. invoice vendor '{inv_no}' sudah pernah ditagihkan.")
+    # PP-12 (PG-513, PG-527) — nomor, tanggal, jatuh tempo, dan PPN diperiksa aturan yang sama dengan tagihan biaya.
+    kepala = await isi.kepala(entity_id=entity_id, pihak_id=sup["id"], nomor=payload.get("supplier_invoice_no"),
+                              tanggal=payload.get("bill_date"), jatuh_tempo_isian=payload.get("due_date"))
+    kepala.pop("pihak")
+    pajak = await isi.pajak(entity_id, kepala["bill_date"], isi.sen(amount), ppn=ppn or None, tax_mode="ppn" if ppn else "non_ppn", pemasok=sup)
+    pajak.pop("net_amount")
+    from services import mungkin_kembar   # PP-15 (PG-1308) — biaya yang sama sudah dicatat langsung atau lewat tagihan lain
+    await mungkin_kembar.tanya_tagihan(entity_id=entity_id, pihak_id=sup["id"], nama=sup.get("name") or "", nomor=payload.get("supplier_invoice_no") or "",
+                                       tanggal=kepala["bill_date"], nilai=pajak["grand_total"])
     expense_acc = await _expense_account(payload.get("expense_account_code", ""), entity_id)
     # G4-C (VB-2, F9) — potret jenis hutang saat dibuat: vendor non-produk di PT yang menyalakan tagihan biaya → Hutang
     # Biaya; selain itu Hutang Usaha (perilaku sebelum G4-C). Bayar & batal mengikuti potret ini (M21).
     from services import expense_bill_service as _ebs
     from services import vendor_kind as _vk
     ap_ledger = "biaya" if _vk.non_produk(sup) and await _ebs.aktif(entity_id) else "usaha"
-    num, now, grand = await next_bill_number(entity_id), now_iso(), _r(amount + ppn)   # KP-T5 — PT dokumen (N1)
+    num, now, grand = await next_bill_number(entity_id), now_iso(), pajak["grand_total"]   # KP-T5 — PT dokumen (N1)
     bill = {
         "id": new_id("vbill"), "bill_number": num, "bill_type": BILL_TYPE, "ap_ledger": ap_ledger,
-        "supplier_invoice_no": inv_no,
         "po_id": "", "po_number": "", "supplier_id": sup["id"], "supplier_name": sup.get("name", ""),
-        "supplier_npwp": sup.get("npwp", ""), "entity_id": entity_id,
+        "entity_id": entity_id, **kepala,
         "campaign_id": campaign["id"], "campaign_name": campaign.get("name", ""), "expense_account_code": expense_acc,
-        "bill_date": payload.get("bill_date") or now, "due_date": payload.get("due_date") or "",
         "items": [{"product_id": "", "product_name": desc, "quantity": 1, "billed_qty": 1, "unit": "jasa",
                    "price": amount, "subtotal": amount}],
-        "total_amount": amount, "net_subtotal": amount, "dpp": amount, "ppn_amount": ppn, "grand_total": grand,
+        "total_amount": amount, "net_subtotal": amount, **pajak, "tax_mode": "ppn" if ppn else "non_ppn", "attachments": [],
         "discount_total": 0.0, "match_status": "not_applicable", "match_exceptions": [],
         "status": "pending_approval", "approval_required": True, "required_approval_role": "finance",
         "approval_status": "pending", "approved_by": "", "approved_at": "",
@@ -238,7 +258,7 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
                                     f"{campaign.get('name', '')} · Rp {grand:,.0f} · menunggu persetujuan Finance/Manager")],
         "created_at": now, "updated_at": now,
     }
-    await db.vendor_bills.insert_one(dict(bill))
+    await isi.lahirkan(bill, tanya=True)
     from services.notification_service import create_notification
     await create_notification(
         notif_type="campaign_bill_approval", ref=f"mkt_bill:{bill['id']}", severity="warning",
@@ -253,6 +273,7 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
 async def approve_campaign_bill(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from routers.vendor_bills import _post_bill
     from services import approval_policy_service as _aps
+    await vendor_kind.periksa_izin_tagihan(actor, bill, "approve")   # PP-14 (PG-544) — izin per jenis hutang, dari layar mana pun
     await _aps.assert_can_decide("vendor_bill.kampanye", bill.get("entity_id"),
                                  float(bill.get("grand_total") or 0), actor)   # KP-T4 — izin + Aturan Persetujuan
     if bill.get("status") != "pending_approval":
@@ -260,17 +281,16 @@ async def approve_campaign_bill(bill: Dict[str, Any], actor: Dict[str, Any]) -> 
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.tagihan_kampanye.*` (satu pembantu).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("tagihan_kampanye", bill, actor, bill.get("entity_id", ""),
-                                     nominal=float(bill.get("grand_total") or bill.get("total_amount") or 0),
+                                     nominal=total_dokumen(bill),
                                      pengaju=[bill.get("created_by_id")])
-    try:
-        await gl.preflight_posting(bill.get("entity_id", ""), bill.get("bill_date") or now_iso())
-    except gl.ClosedPeriodError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    from services import isi_tagihan as isi
+    await isi.periksa_lampiran(bill)
+    await isi.periksa_bulan(bill, "tagihan kampanye")   # PG-527 — bulan tagihannya, sama dengan tanggal jurnalnya
     # PK-39 (K-12) — PERIKSA anggaran akun beban tagihan (nilai DPP) sebelum status berubah; mode `budget.mode` PT.
     from services import budget_service as _bs
     try:
         budget_check = await _bs.enforce_budget(bill.get("entity_id", ""), await _bs.bill_budget_targets(bill),
-                                                when="bill_approve", date="", actor=actor)
+                                                when="bill_approve", date=isi.tanggal_buku_tagihan(bill) or "", actor=actor)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.vendor_bills.update_one({"id": bill["id"], "status": "pending_approval"}, {"$set": {
@@ -287,6 +307,7 @@ async def approve_campaign_bill(bill: Dict[str, Any], actor: Dict[str, Any]) -> 
 async def reject_campaign_bill(bill: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     from core_utils import timeline_entry
     from services import approval_policy_service as _aps
+    await vendor_kind.periksa_izin_tagihan(actor, bill, "reject")   # PP-14 (PG-544) — izin per jenis hutang, dari layar mana pun
     await _aps.assert_can_decide("vendor_bill.kampanye", bill.get("entity_id"),
                                  float(bill.get("grand_total") or 0), actor, action="reject")   # KP-T4
     if len((reason or "").strip()) < 5:

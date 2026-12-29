@@ -21,11 +21,14 @@ import Button, { IconButton } from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import axios, { API } from "../../services/apiClient";
 import { Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
-import { formatCurrency, formatPct } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, formatPct } from "../../utils/formatters";
+import { teksTahan } from "../../utils/keepPending";
+import { bisaDipesanUlang, memegangRoll } from "../orders/lepasRoll";
 import { RETURN_TYPE_LABEL } from "../sales/ReturnShared";
 import { docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
+import { dilihatRetur, nilaiRetur } from "../purchasing/hargaRetur";
 import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
@@ -67,7 +70,7 @@ async function submitDecision(it, decision, notes, extra, doc) {
   if (k === "cycle") {
     if (decision !== "approve") return axios.post(`${API}/cycle-count/sessions/${it.id}/${decision}`, { reason: notes });
     const data = await setujuiOpname(it.id, notes || "Disetujui sesuai hasil cycle count");
-    return data && { data, kabar: data.recount?.length ? `${it.title} belum selesai. ${data.message}` : [`${it.title} disetujui.`, data.message].filter(Boolean).join(" ") };
+    return data && { data, kabar: data.recount?.length || data.status === "diproses" ? `${it.title} belum selesai. ${data.message}` : [`${it.title} disetujui.`, data.message].filter(Boolean).join(" ") };
   }
   if (k === "amendment")
     return axios.post(`${API}/amendments/${it.id}/decision`, isiPutusan(decision, notes || "", doc));
@@ -77,7 +80,7 @@ async function submitDecision(it, decision, notes, extra, doc) {
                  purchase_return: "purchase-returns" }[k];
   return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, {
     // Pengajuan harga menyimpan catatannya di `decision_notes`; `notes` di sana diabaikan sehingga alasan tolak dulu hilang.
-    ...(k === "price" ? { decision_notes: notes } : { notes }), ...(extra || {}) });
+    ...(k === "price" ? { decision_notes: notes } : { notes }), ...(k === "purchase_return" && decision === "approve" ? dilihatRetur(doc) : {}), ...(extra || {}) });
 }
 
 function Info({ label, children, testId }) {
@@ -101,6 +104,15 @@ function MiniTable({ cols, rows, testId, max = 8 }) {
   );
 }
 
+/** PP-28 — keadaan barang pesanan yang diputus: ditahan sampai kapan (dan sudah berapa kali disambung), atau rollnya sudah dilepas. */
+function KeadaanBarang({ doc }) {
+  const pegang = memegangRoll(doc), sampai = pegang && doc?.reservation_expires_at;
+  const isi = bisaDipesanUlang(doc) && !pegang
+    ? "Rollnya sudah dilepas, jadi tidak ada barang yang sedang ditahan. Keputusan Anda tetap berlaku; barangnya ditahan lagi begitu dipesan ulang."
+    : [sampai && `Barang ditahan sampai ${formatDateTime(sampai)}.`, pegang && teksTahan(doc.tahan) && `Stoknya sudah ${teksTahan(doc.tahan)}.`].filter(Boolean).join(" ");
+  return isi ? <p data-testid="decision-keadaan-barang" className="text-fs-12 text-kn-warning-text">{isi}</p> : null;
+}
+
 /** Isi detail per jenis — informasi yang dibutuhkan untuk MEMUTUSKAN, bukan seluruh dokumen. */
 function DetailBody({ item, doc }) {
   const k = kindOf(item);
@@ -116,22 +128,19 @@ function DetailBody({ item, doc }) {
           <Info label="Status SO">{docStatusLabel(doc?.status)}</Info>
           <Info label="Pembayaran">{doc?.payment_terms || docStatusLabel(doc?.payment_status) || "—"}</Info>
         </div>
+        <KeadaanBarang doc={doc} />
         {entry.type === "special_price" && (() => {
           // Trial 22 Okt (E10) — kartu Manajer: qty, % dari normal, selisih total, batas booking, dan akibat keputusan.
           const line = (doc?.items || []).find((it) => it.product_id === entry.product_id) || {};
           const nq = Number(line.quantity || 0);
           const np = Number(entry.normal_price || 0); const rp = Number(entry.requested_price ?? entry.amount ?? 0);
           const pct = np > 0 ? Math.round(((rp - np) / np) * 1000) / 10 : null;
-          const exp = doc?.reservation_expires_at ? new Date(doc.reservation_expires_at) : null;
           return (
             <div data-testid="decision-special-price" className="rounded-lg border border-kn-warning-soft bg-kn-warning-soft px-3 py-2 text-fs-12">
               <b>{entry.product_name || "Item"}</b>{nq ? ` · ${fmtN(nq)} ${line.unit || ""}` : ""} · harga normal{" "}
               {formatCurrency(np)} → diminta <b className="text-kn-warning-text">{formatCurrency(rp)}</b>
               {pct != null && <> ({pct > 0 ? "+" : ""}{formatPct(pct, 2, { trim: true })})</>}
               {nq > 0 && <p className="mt-0.5">Selisih total: <b>{formatCurrency((rp - np) * nq)}</b> (sebelum PPN)</p>}
-              {exp && !Number.isNaN(exp.getTime()) && (
-                <p className="mt-0.5 text-kn-warning-text">Barang ditahan sampai {exp.toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
-              )}
               <p className="mt-0.5 text-fs-12 text-kn-text-2">Setujui → harga baris berubah; bila Admin Sales sudah memeriksa, pesanan langsung dilepas ke gudang.
                 Tolak → sales memilih ajukan harga lain, lanjut harga normal, atau batalkan.</p>
             </div>
@@ -196,10 +205,11 @@ function DetailBody({ item, doc }) {
           <Info label="Dokumen Sumber">{doc?.order_number || doc?.po_number || "—"}</Info>
           <Info label="Jenis retur">{RETURN_TYPE_LABEL[doc?.return_type] || doc?.return_type || "Retur"}</Info>
           <Info label={isSell ? "Estimasi Nilai" : "Total"}>
-            {formatCurrency(doc?.estimated_value ?? doc?.total_amount)}
+            {isSell ? formatCurrency(doc?.estimated_value ?? doc?.total_amount) : nilaiRetur(doc)}
             {isSell && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">(dari harga SO)</span>}
           </Info>
         </div>
+        {!isSell && doc?.harga_belum_diisi && <p className="text-fs-12 text-kn-warning-text" data-testid="decision-return-no-price">Harga belinya belum diisi, jadi belum bisa disetujui. Isi harganya di rincian returnya dulu.</p>}
         {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.product_id || "—" },
@@ -411,7 +421,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 value={notes} onChange={(e) => setNotes(e.target.value)} />
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button jenis="utama" icon={Check} sibuk={busy === "approve"} testId="decision-modal-approve"
-                  disabled={!!busy || !!qc2.block} title={qc2.block} onClick={() => decide("approve")}>Setujui</Button>
+                  disabled={!!busy || !!qc2.block || (k === "purchase_return" && !!doc?.harga_belum_diisi)} title={qc2.block} onClick={() => decide("approve")}>Setujui</Button>
                 <Button jenis="bahaya" icon={X} sibuk={busy === "reject"} testId="decision-modal-reject"
                   disabled={!!busy || (k !== "po" && !notes.trim())}
                   title={k !== "po" && !notes.trim() ? "Isi alasan penolakan dulu" : ""}

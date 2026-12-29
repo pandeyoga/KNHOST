@@ -340,7 +340,8 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
     # dan pemegang toko (toko yang sudah pindah PT/sales tetap mendapat penggantinya di PT pesanan asal).
     from services.customer_order_guard import PENGGANTI_RETUR, pesanan_lanjutan
     warisan = {"id": order_id, "pajak": _pajak_asal(order), "niat": {"pengganti_retur": ret["id"]},
-               "isi": await _tautan(ret, order, list(obl.values()))}
+               "isi": await _tautan(ret, order, list(obl.values())),
+               "versi": {k: order.get(k) for k in ("number", "versi_approvals")}}   # VP-3 — kata toko di pesanan asal, warna demi warna
     try:
         for appr in approvals:
             await pas.insert(appr)

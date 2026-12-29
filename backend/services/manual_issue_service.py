@@ -63,11 +63,6 @@ PETUNJUK = ("Barang Keluar Manual mencatat roll yang keluar TANPA pesanan penjua
             "roll: roll yang keburu dipakai dokumen lain ditandai di baris dan ditolak saat posting. Keluar sebagian = roll "
             "dipotong, sisanya tetap di gudang dan labelnya perlu dicetak ulang. Bila gerbang RFID keluar aktif, keluarnya "
             "roll lewat dokumen ini perlu keputusan gerbang.")
-_REF_DOK = {   # reserved_ref.type → (koleksi, field nomor, sebutan)
-    "sales_order": ("sales_orders", "number", "pesanan"), "transfer": ("warehouse_transfers", "code", "transfer"),
-    "wh_transfer": ("warehouse_transfers", "code", "transfer"), "manual_issue": (COLL, "number", "Barang Keluar Manual"),
-    "makloon": ("makloon_orders", "mko_number", "SPK makloon"), "putaway": ("putaway_orders", "pa_number", "perintah simpan"),
-}
 
 _galat = dpc.galat
 _aktor = dpc.aktor
@@ -83,15 +78,10 @@ def _pengaju(doc: Dict[str, Any]) -> List[str]:
     return [x for x in ((doc.get("created_by") or {}).get("id"), (doc.get("updated_by") or {}).get("id")) if x]
 
 
-async def _pemegang(ref: Optional[Dict[str, Any]]) -> str:
-    """"pesanan SO-…" / "transfer TRF-…" / "Barang Keluar Manual BKL-…" untuk `reserved_ref` / ref reservasi panjang."""
-    ref = ref or {}
-    t, rid = ref.get("type") or "", ref.get("id") or ""
-    coll, field, sebut = _REF_DOK.get(t, ("", "", "dokumen"))
-    nomor = ref.get("number") or ref.get("no") or ""
-    if not nomor and coll and rid:
-        nomor = ((await db[coll].find_one({"id": rid}, {"_id": 0, field: 1})) or {}).get(field, "")
-    return f"{sebut} {nomor or rid}".strip()
+def _sebut(roll: Optional[Dict[str, Any]], roll_id: str, alasan: str) -> str:
+    """Galat posting selalu menyebut nomor rollnya, sekali saja (kalimat pemegang sudah menyebutnya)."""
+    no = (roll or {}).get("roll_no") or roll_id
+    return alasan if alasan.startswith(f"Roll {no} ") else f"Roll {no}: {alasan}"
 
 
 async def alasan_tidak_tersedia(roll: Optional[Dict[str, Any]], *, warehouse_id: str = "", entity_id: str = "",
@@ -100,7 +90,6 @@ async def alasan_tidak_tersedia(roll: Optional[Dict[str, Any]], *, warehouse_id:
     alasan yang menyebut pemegangnya. Roll yang dipegang dokumen `issue_id` sendiri (posting berjalan) dianggap
     tersedia."""
     from services import roll_state as rs
-    from services.roll_service import _mlk_hold_text, _mlk_locked
     if not roll:
         return "Roll tidak ditemukan."
     if entity_id and roll.get("owner_entity_id") != entity_id:
@@ -115,24 +104,13 @@ async def alasan_tidak_tersedia(roll: Optional[Dict[str, Any]], *, warehouse_id:
     label = rs.STATUSES.get(st, {}).get("label", st)
     if st in ("delivered", "consumed", "returned_supplier"):
         return f"Roll sudah keluar ({label})."
-    if ref.get("id") and st != "available":
-        return f"Roll dicadangkan {await _pemegang(ref)} — lepas dulu dari dokumen itu."
-    if st in ("hold", "blocked"):
-        return "Roll sedang ditahan — lepas tahan dulu."
+    from services import pemegang_roll   # PP-06 — satu kalimat pemegang untuk semua layar
+    if sebab := await pemegang_roll.alasan([roll]):
+        return sebab
     if st != "available":
         return f"Roll berstatus {label} — tidak bisa dikeluarkan lewat Barang Keluar Manual."
     if float(roll.get("length_reserved") or 0) > 0:
-        if _mlk_locked(roll):
-            return f"Sebagian panjang roll dipegang {_mlk_hold_text(roll)} — lepas dulu."
-        rsv = next(iter(roll.get("length_reservations") or []), {})
-        return f"Sebagian panjang roll sudah dipesan {await _pemegang(rsv.get('ref'))} (potong tertunda) — lepas dulu."
-    if (roll.get("active_movement") or {}).get("id"):
-        am = roll["active_movement"]
-        return f"Roll sedang dalam perpindahan {am.get('number') or am.get('id')} — tunggu selesai."
-    if rs.ditahan(roll):
-        return "Roll sedang ditahan — lepas tahan dulu."
-    if (roll.get("earmarked_for") or {}).get("id"):
-        return f"Roll disisihkan untuk {await _pemegang(roll['earmarked_for'])} — lepas dulu."
+        return "Sebagian panjang roll ini sudah dipesan. Lepas dari pesanan itu dulu."
     if float(roll.get("length_remaining") or 0) <= 0:
         return "Roll sudah habis."
     return ""
@@ -386,6 +364,16 @@ def _isi_tersimpan(doc: Dict[str, Any], akhir: str) -> Dict[str, Any]:
             "line_count": len(lines)}
 
 
+async def _peringatan_versi(roll_ids: List[str]) -> str:
+    """VP-3 — barang keluar ke pelanggan yang memuat dua versi warna yang sama: diingatkan. Persetujuan tokonya dicatat di pesanan; dokumen ini tidak
+    punya pesanan."""
+    from services import versi_warna
+    ids = await db.inventory_rolls.distinct("product_id", {"id": {"$in": roll_ids}}) if len(roll_ids) > 1 else []
+    kel = versi_warna.campuran([{"product_id": p} for p in ids], await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(None)) if len(ids) > 1 else {}
+    return "" if not kel else (f"{'; '.join(g.nama for g in kel.values())}: dokumen ini memuat lebih dari satu versi warna, warnanya bisa sedikit beda. "
+                               "Pastikan toko sudah setuju.")
+
+
 async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> Dict[str, Any]:
     """G1-D — aturan lot toko (`customers.lot_policy`) untuk barang keluar ke pelanggan: satu dokumen = satu kiriman. Barang
     yang sama dari lebih dari satu lot → {"pesan", "tolak"}: toko wajib satu lot = ditolak, toko yang mengutamakan satu lot
@@ -393,7 +381,7 @@ async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> D
     from services.config_service import get_allocation_policy
     from services.field_visibility import pelaku_boleh_lihat
     from services.roll_service import kelompok_lot, wajib_satu_lot
-    kosong = {"pesan": "", "tolak": False}
+    kosong = {"pesan": await _peringatan_versi(roll_ids) if customer_id else "", "tolak": False}   # VP-3
     toko = await db.customers.find_one({"id": customer_id}, {"_id": 0}) if customer_id and len(roll_ids) > 1 else None
     if not toko:
         return kosong
@@ -407,6 +395,7 @@ async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> D
     campur = {pid: list(dict.fromkeys(x)) for pid, x in per.items() if len(set(x)) > 1}
     if not campur:
         return kosong
+    versi = f" {kosong['pesan']}" if kosong["pesan"] else ""
     nama = {p["id"]: p.get("name") or p["id"] async for p in db.products.find({"id": {"$in": list(campur)}}, {"_id": 0, "id": 1, "name": 1})}
     sebut = await pelaku_boleh_lihat("lot")
     barang = "; ".join(f"{nama.get(pid, pid)}{' (' + ', '.join(lots) + ')' if sebut else ''}"
@@ -415,7 +404,7 @@ async def aturan_lot(entity_id: str, customer_id: str, roll_ids: List[str]) -> D
         return {"tolak": True, "pesan": f"{toko.get('name') or 'Toko ini'} wajib satu lot per kiriman, sedangkan barang ini "
                                         f"diambil dari lot berbeda: {barang}. Buat dokumen terpisah untuk tiap lot."}
     return {"tolak": False, "pesan": f"{toko.get('name') or 'Toko ini'} mengutamakan satu lot, sedangkan barang ini diambil dari "
-                                     f"lot berbeda: {barang}. Pastikan toko sudah tahu."}
+                                     f"lot berbeda: {barang}. Pastikan toko sudah tahu.{versi}"}
 
 
 async def _rencana(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -449,7 +438,7 @@ async def _rencana(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
             alasan = await alasan_tidak_tersedia(r, warehouse_id=isi["warehouse_id"], entity_id=eid,
                                                  issue_id=doc["id"])
             if alasan:
-                raise _galat(409, "ROLL_TIDAK_TERSEDIA", f"Roll {(r or {}).get('roll_no') or ln['roll_id']}: {alasan}")
+                raise _galat(409, "ROLL_TIDAK_TERSEDIA", _sebut(r, ln["roll_id"], alasan))
         lot = await aturan_lot(eid, isi["customer_id"], list(rolls))
         if lot["tolak"]:
             raise _galat(409, "LOT_CAMPUR", lot["pesan"])
@@ -473,7 +462,7 @@ async def _pesan_tolak_reservasi(isi: Dict[str, Any], eid: str, issue_id: str, e
     async for r in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}):
         alasan = await alasan_tidak_tersedia(r, warehouse_id=isi["warehouse_id"], entity_id=eid, issue_id=issue_id)
         if alasan:
-            return _galat(409, "ROLL_TIDAK_TERSEDIA", f"Roll {r.get('roll_no') or r['id']}: {alasan}")
+            return _galat(409, "ROLL_TIDAK_TERSEDIA", _sebut(r, r["id"], alasan))
     return exc
 
 

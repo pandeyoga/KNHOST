@@ -2,7 +2,6 @@
 "_catatan": "Alamat simpan tanpa pemakai saat dipasang (cara lama). Hanya boleh menyusut.",
 "butir": {
 "DELETE /api/design-gallery/{gallery_id}/files/{file_id}/comments/{comment_id}": "routers.design_gallery.delete_illustration_comment",
-"DELETE /api/expense-bills/{bill_id}/attachments/{att_id}": "routers.expense_bills.delete_expense_bill_attachment",
 "DELETE /api/sales-returns/{return_id}/attachments/{att_id}": "routers.sales_returns.delete_attachment",
 "DELETE /api/supplier-prepayments/{ump_id}/attachments/{att_id}": "routers.supplier_prepayments.delete_supplier_prepayment_attachment",
 "PATCH /api/expense-bills/{bill_id}": "routers.expense_bills.update_expense_bill",
@@ -29,7 +28,6 @@
 "POST /api/rfid/v2/ops/crossings/release": "routers.rfid_v2_review.release_crossing",
 "POST /api/rfid/v2/ops/devices/{device_id}/gate-parameters": "routers.rfid_v2_ops.post_gate_parameters",
 "POST /api/rfid/v2/ops/health/check": "routers.rfid_v2_ops.health_check",
-"POST /api/sales-admin/orders/{order_id}/fulfillment-decision": "routers.work_desks.fulfillment_decision",
 "POST /api/sales-returns": "routers.sales_returns.create_return",
 "POST /api/sales-returns-precheck": "routers.sales_returns_qc2.precheck_create",
 "POST /api/sales-returns/{return_id}/qc2/ongkir/{entry_id}/billed": "routers.return_manifests.mark_ongkir_billed",

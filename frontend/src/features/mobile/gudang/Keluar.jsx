@@ -8,6 +8,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { QcTugas } from "../../../components/QcStatusBadge";
 import { HeldMark } from "../../wms/OutboundScanBadges";
+import { BarisBelumTurun, useBelumTurun } from "../../wms/outbound/TahanKirim";   // C5
 import { KeteranganKerja, kirimanTugas, useSaringanKerja } from "../../wms/SaringanKerja";
 import { namaTruk, trukTugas } from "../../wms/muat/muatTruk";
 import { LIVE_TOPICS_MOBILE_TASKS, LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
@@ -56,6 +57,7 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
   const semua = useMemo(() => keluar.baris.filter((t) => (t.flow_type || t.type) === "outbound"), [keluar.baris]);
   const sample = useMemo(() => semua.filter((t) => t.task_subtype === "sample_cut"), [semua]);
   const antrePotong = useMuat("/inventory/pending-cuts", { topik: LIVE_TOPICS_WMS.pickList });
+  const belumTurun = useBelumTurun({});
   const [bagian, setBagian] = useState("");
   const [q, setQ] = useState("");
   const [pilih, setPilih] = useState(null);   // { jenis: "ambil"|"muat"|"sample"|"potong", isi }
@@ -100,14 +102,16 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
   const muatTampil = muat.filter((m) => m.tugas.some(cocok));
   const potongTampil = potongSample.filter(cocok);
   const antreTampil = antrePotong.baris.filter((c) => cocokCari(q, c.roll_no, c.order_number, c.product_name));
-  const jumlah = { ambil: ambilTampil.length, muat: muatTampil.length, potong: potongTampil.length + antreTampil.length, tunggu: tungguTampil.length }[aktif];
-  const kosong = { ambil: "Tidak ada barang yang perlu diambil.", muat: "Belum ada barang yang siap dimuat.", potong: "Tidak ada yang perlu dipotong.", tunggu: "Tidak ada yang menunggu keputusan." }[aktif];
+  const turunTampil = belumTurun.filter((r) => cocokCari(q, r.order_number, r.customer_name, ...(r.barang || []).map((b) => b.nama)));
+  const jumlah = { ambil: ambilTampil.length, muat: muatTampil.length, potong: potongTampil.length + antreTampil.length, tunggu: tungguTampil.length, bayar: turunTampil.length }[aktif];
+  const kosong = { ambil: "Tidak ada barang yang perlu diambil.", muat: "Belum ada barang yang siap dimuat.", potong: "Tidak ada yang perlu dipotong.", tunggu: "Tidak ada yang menunggu keputusan.", bayar: "Tidak ada yang menunggu syarat bayar." }[aktif];
   return (
     <div className="space-y-3" data-testid="hp-keluar">
       <SearchInput value={q} onChange={setQ} placeholder="Cari barang, pesanan, atau pelanggan" ariaLabel="Cari barang keluar" testId="hp-keluar-cari" className="kn-search-touch" />
       <ChipSaring testId="mw-keluar-tabs" nilai={aktif} onPilih={setBagian} pilihan={[
         { key: "ambil", label: "Perlu diambil", n: ambil.length }, { key: "muat", label: "Siap dimuat", n: muat.length },
-        { key: "potong", label: "Potong", n: nPotong }, tunggu.length > 0 && { key: "tunggu", label: "Menunggu keputusan", n: tunggu.length }]} />
+        { key: "potong", label: "Potong", n: nPotong }, tunggu.length > 0 && { key: "tunggu", label: "Menunggu keputusan", n: tunggu.length },
+        belumTurun.length > 0 && { key: "bayar", label: "Menunggu bayar", n: belumTurun.length }]} />
       <LipatSaringan kerja={kerja} testId="hp-keluar" />
       <Keadaan muat={keluar} apa="barang keluar" jumlah={jumlah} saring={Boolean(q.trim() || kerja.aktif)}
         onReset={() => { setQ(""); kerja.kosongkan(); }} kosong={kosong} testId="mw-task">
@@ -119,6 +123,7 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
               <Kemajuan sudah={t.picked_qty} total={t.quantity} satuan={t.unit} testId={`mw-task-kemajuan-${t.id}`} />
             </KartuKerja>
           ))}
+          {aktif === "bayar" && turunTampil.map((r) => <BarisBelumTurun key={r.order_id} row={r} hp />)}
           {aktif === "muat" && muatTampil.map((m) => { const t = m.tugas[0]; return (
             <KartuKerja key={m.kunci} testId={`hp-muatan-${t.order_id}${t.kiriman_ke ? `-${t.kiriman_ke}` : ""}${m.truk ? `-${m.truk.number}` : ""}`} onBuka={() => setPilih({ jenis: "muat", kunci: m.kunci, isi: m })} pt={t.work_entity_id}
               judul={t.customer_name || t.order_number || "Muatan"}

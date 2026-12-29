@@ -27,7 +27,7 @@ from core_utils import new_id, now_iso
 from services import alokasi_pesanan as ap
 from services import baris_pesanan
 from services.atomic_claim import LOCK, milik
-from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
+from services.roll_state import BEBAS   # G3-C, PP-06 — roll yang ditahan atau disisihkan siapa pun tidak diambil
 logger = logging.getLogger(__name__)
 
 
@@ -244,7 +244,7 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
         else:
             # `cap` = jumlah yang diputuskan orang → penanda "tunggu satu lot" tidak menahannya; aturan lot tetap.
             allocs, _info = await ap.cadangkan(ctx, product_id, need, sebagian=True,
-                                               tunggu=bool(bo.get("lot_wait")) and cap is None, hanya_janji=hanya_janji)
+                                               tunggu=ap.tunggu_dari(bo) if cap is None else False, hanya_janji=hanya_janji)
         got = round(sum(float(a.get("quantity", 0) or 0) for a in allocs), 2)
         # G1-D — sisa yang hanya ada di lot lain (dihitung sesudah pencadangan ini). Toko yang memilih menunggu satu lot
         # tidak ditanya lagi, tetapi juga tidak menghentikan antrean pesanan berikutnya.
@@ -269,7 +269,7 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
         if bo["backorder_qty"] <= EPS:
             bo["backorder_qty"] = 0.0
             bo["status"] = "fulfilled"
-            for f in ("lot_hold", "lot_wait", "kedatangan", "stok_sejak"):
+            for f in ("lot_hold", "lot_wait", "versi_wait", "kedatangan", "stok_sejak"):
                 bo.pop(f, None)
         bo["updated_at"] = now_iso()
         if bo.get("line_id"):   # P1-G — barang ini ada di beberapa baris pesanan
@@ -400,6 +400,11 @@ async def auto_fulfill_backorders(product_id: str, owner_entity_id: str, *, tung
     result["qty_fulfilled"] = round(result["qty_fulfilled"], 2)
     if result["orders_touched"]:
         result["cross_dock_rolls"] = await mark_cross_dock(product_id, owner_entity_id)
+    try:   # VP-3 — sisanya bisa ditawarkan ke pesanan yang menunggu versi lain dari warna yang sama
+        from services.versi_warna import kabari_versi_lain
+        await kabari_versi_lain(product_id, owner_entity_id)
+    except Exception as exc:  # noqa: BLE001 — pemberitahuan tidak boleh menggagalkan pemenuhan
+        logger.warning("[backorder] kabar versi lain gagal diabaikan: %s", exc)
     return result
 
 
@@ -464,7 +469,7 @@ async def _tahan_untuk_pesanan(order: Dict[str, Any], roll_ids: List[str]) -> No
     from services.roll_service import TAHAN_LOT
     if roll_ids:
         await db.inventory_rolls.update_many(
-            {"id": {"$in": roll_ids}, "status": "available", **TIDAK_DITAHAN, "earmarked_for": {"$in": [None, ""]}},
+            {"id": {"$in": roll_ids}, "status": "available", **BEBAS},
             {"$set": {"earmarked_for": {"type": "order", "id": order["id"], "name": order.get("number", ""),
                                         "note": "Menunggu persetujuan toko atas lot berbeda", "by": "Sistem",
                                         "at": now_iso(), "source": TAHAN_LOT}, "updated_at": now_iso()}})

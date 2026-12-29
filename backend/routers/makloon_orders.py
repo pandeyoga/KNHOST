@@ -6,6 +6,7 @@ telanjang (kontrak KN). Auth wajib via require_permission("makloon_order", ...).
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
+from core_utils import PpnFaktur
 from pydantic import BaseModel, Field
 
 from db import db
@@ -240,7 +241,7 @@ class ServiceInvoiceIn(BaseModel):
     supplier_invoice_no: str = Field(..., min_length=1, max_length=80)
     invoice_date: str = ""
     net_amount: float = Field(..., ge=0)
-    ppn_amount: float = Field(0, ge=0)
+    ppn_amount: PpnFaktur = Field(0, ge=0)
     # G6-B (MK-2) — tagihan yang dicocokkan (tagihan per kiriman; kosong = tagihan langkah) dan alasan selisih di atas
     # toleransi PT (pengajuan ke penyetuju tagihan pemasok).
     bill_id: str = Field("", max_length=80)

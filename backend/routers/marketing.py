@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
+from core_utils import PpnFaktur
 from pydantic import BaseModel
 
 from db import db
@@ -189,7 +190,7 @@ class CampaignBillBody(BaseModel):
     due_date: str = ""
     description: str = ""
     amount: float = 0
-    ppn_amount: float = 0
+    ppn_amount: PpnFaktur = 0
     expense_account_code: str = ""
 
 

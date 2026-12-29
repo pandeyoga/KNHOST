@@ -97,9 +97,8 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/approve"): ("cas", "so_transition CAS status $in expected_from; set_order_rolls_status idempoten"),
     # Trial 22 Okt (E8) — inti dipindah ke layanan supaya "Periksa & lepas ke gudang" memakai logika yang sama.
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/submit-for-approval"): ("service_cas", "so_transition CAS status $in expected_from; set_order_rolls_status idempoten", "so_lifecycle_service.submit_core"),
-    ("sales_orders_extra.py", "POST /sales-orders/{order_id}/release-reservation"): ("service", "klaim sales_orders sebelum roll dilepas, dengan niat (G7-T2): kunci lepas sesudah statusnya draft, diteruskan bila mati", "lepas_reservasi.lepas_semua"),
     ("sales_orders_extra.py", "POST /sales-orders/{order_id}/items/{product_id}/reallocate"): ("claim", "klaim sales_orders sesudah validasi, sebelum roll baru direservasi/roll lama dilepas; release bila reserve gagal; finish_set"),
-    ("sales_orders_extra.py", "POST /sales-orders/{order_id}/items/{product_id}/release-rolls"): ("service", "klaim sales_orders (berniat, dilanjutkan pemulih) sebelum roll dilepas + mutasi ber-id tetap; tulisan akhir finish_set (+$push reservation_releases)", "lepas_reservasi.lepas+_jalankan"),
+    ("sales_orders_extra.py", "POST /sales-orders/{order_id}/items/{product_id}/release-rolls"): ("service", "klaim sales_orders (berniat, dilanjutkan pemulih) sebelum roll dilepas + mutasi ber-id tetap; tulisan akhir finish_set (+$push reservation_releases). PP-28: \"semua\" = lepas_semua, aturan yang sama", "lepas_reservasi.lepas+_jalankan"),
     ("vendor_bills.py", "POST /vendor-bills/{bill_id}/cancel"): ("claim", "klaim vendor_bills berprasyarat status+amount_paid sebelum jurnal dibalik; mark_failed bila reversal gagal; finish_set status cancelled"),
     ("payment_variance.py", "POST /payment-variances/{decision_id}/reverse"): ("service", "klaim payment_variance_decisions (status != reversed) di service sebelum payments SO/deposit/kas/JE dibalik; finish_set", "payment_variance_service.reverse_decision"),
     ("purchase_returns.py", "POST /purchase-returns/{return_id}/reverse"): ("service", "klaim purchase_returns di service sesudah guard, sebelum JE/roll/AP/kas; finish_set", "purchase_return_service.reverse_settlement"),
@@ -158,7 +157,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("sales_orders.py", "POST /sales-orders"): ("compensate", "id SO baru per permintaan (tak ada dokumen bersama); roll direservasi lebih dulu dan DILEPAS (release_order_rolls) di except bila insert gagal — kompensasi saga"),
     ("rfid.py", "POST /rfid/ingest"): ("service", "rfid_reads append-only (id baru per baca) + rfid_tags.last_seen idempoten + rfid_devices.status; tidak ada saldo/stok/status dokumen — aman diulang, tak butuh kunci"),
     ("sales_returns.py", "POST /sales-returns/{return_id}/rolls/{roll_id}/transfer-ownership"): ("service", "klaim sales_returns sesudah semua validasi (roll/entitas/E9.3), sebelum roll direservasi/ownership dipindah/JE; release bila CAS roll kalah atau engine gagal; finish_set + $push ownership_transfers", "return_service.transfer_return_roll_ownership"),
-    ("transfers.py", "POST /transfers"): ("compensate", "POST: id transfer baru per permintaan; reservasi roll + insert dokumen dalam satu try, except → release_wh_transfer_rolls melepas reservasi parsial (kompensasi saga)"),
+    ("transfers.py", "POST /transfers"): ("niat", "PINDAH-1 — niat `buat_pindah` beserta id dan nomor pindahannya ditulis SEBELUM roll pertama ditahan; galat → semua roll dilepas dan niatnya ditutup, mati → diteruskan pelanjutnya", "pindah_gudang.buat+_kerjakan"),
     ("outbound_picking.py", "POST /outbound/tasks/{task_id}/scan-pick"): ("cas", "FIX-3b: _ots.transition (outbound_task_state) = find_one_and_update wms_tasks berprasyarat status ∈ daftar-izin scan_pick + picked_qty sama seperti saat dibaca → 409 STATE_CHANGED bila kalah; SO status diturunkan sesudahnya (idempoten)"),
     # ── FIX-3b (9 Nov 2026) — batal perbaikan saat barang di luar (B2b FLW-OUT-11) ───────────
     ("repair_orders.py", "POST /repair-orders/{ro_id}/receive"): ("service", "G1-I — klaim repair_orders (status sent) sesudah semua validasi + periksa jurnal, sebelum roll/mutasi susut/jurnal biaya; release bila belum ada roll yang berubah, selain itu mark_failed; status done + cabut kunci dalam satu tulisan (_push token)", "repair_order_service.receive"),
@@ -187,7 +186,6 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("entities.py", "POST /entities/{entity_id}/archive"): ("service_cas", "find_one_and_update business_entities berprasyarat status ≠ archived → 409 STATE_CHANGED; sesi pengguna dicabut idempoten (delete_many)", "entity_lifecycle_service.archive_entity"),
     # ── KP-T6 (14 Nov 2026) ──
     ("pdf.py", "POST /branding/{entity_id}/identity"): ("service", "validasi Profil PT (400) SEBELUM menulis; klaim = update_one document_branding berprasyarat identity_resolved_at kosong (kalah → 409, tanpa tulisan lain); baru sesudah menang $set isian Profil PT (idempoten, nilai sama bila diulang) + jejak append-only — tak ada saldo/stok"),
-    ("config.py", "POST /impact-apply"): ("service", "klaim products sesudah validasi alasan/cakupan (ImpactError), master + SO ditulis ulang di dalam klaim; mark_failed bila gagal; release di finally", "config_impact_service.apply"),
     ("auth.py", "POST /auth/password"): ("service_cas", "ganti sandi sendiri: tulisan users bersyarat sandi tersimpan (kalah = 409), baru sesi lain dihapus", "kata_sandi_service.ganti_sendiri"),
     ("auth.py", "POST /auth/login"): ("service", "login_attempts + sessions + users(last_login): tulisan independen, tidak ada saldo/stok — aman diulang"),
     ("categories.py", "PATCH /product-categories/{category_id}"): ("claim", "PATCH: klaim product_categories sesudah validasi nama/duplikat, sebelum products.update_many (rename kaskade); mark_failed bila gagal; finish_set"),
@@ -232,17 +230,18 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("sales_return_exceptions.py", "POST /sales-returns/{return_id}/replacement-order"): ("service", "PK-33 + G6-C: di bawah kunci pesanan asal, klaim sales_returns berprasyarat masih ada roll Tukar Barang yang menunggu, dengan niat berisi id pesanan yang akan lahir; dilepas bila gagal sebelum pesanannya lahir, selain itu diteruskan", "return_replacement_service.buat+_jaga"),
     ("sales_returns.py", "POST /sales-returns/{return_id}/settle"): ("service", "PK-33: klaim sales_returns berprasyarat status seperti dibaca di settle_return sesudah assert_transition + pemeriksaan rekening, sebelum stok/nota kredit/kas; finish_set; tulisan router sesudahnya ($set decision/return_type nilai sama) idempoten — jalur nota kredit milik PK-32", "return_service.settle_return"),
     ("vendor_bills.py", "POST /vendor-bills/{bill_id}/payments/{payment_id}/void"): ("service", "G6-C putaran perbaikan 1 + G6-A putaran perbaikan 1 — SATU layanan batal bayar tagihan: PERIKSA (X-1, alasan, niat selesai, selisih/uang muka, kas belum dicocokkan, periode & baris pembalik kas_void_klaim.periksa_pembalik) → klaim saga vendor_bills berprasyarat $elemMatch pembayaran belum batal (kalah → 409) → kas diklaim bersyarat + pembalik post_durable(raise_on_fail) lewat kas_void_klaim.batalkan (gagal → kas dipulihkan, release, 409, tagihan tidak dibuka) → pembayaran ditandai batal bersyarat token kunci + $unset saga_lock; sync_po_billing idempoten", "bill_payment_void_service.jalankan"),
+    ("goods_receipts.py", "POST /goods-receipts"): ("service_cas", "PP-07: kedatangan ditulis, lalu tiap PO-nya ditandai update_one bersyarat supplier_id = pemasok kedatangan dan status PO masih terbuka; matched_count 0 → kedatangannya dibatalkan dan 409. Pergantian pemasok yang masih berjalan kalah karena updated_at PO-nya berubah. Uji: scripts/uji_mati/retur_ppn.py buka", "goods_receipt_service.create_grn"),
     ("goods_receipts.py", "POST /goods-receipts/{grn_id}/start-count"): ("service_cas", "PK-33: CAS goods_receipts status review + versi (`cas(grn, [review], expected_version)`) → 409; tugas PO diambil find_one_and_update berprasyarat status hidup + grn_active_id kosong/sama, kalah → tugas dilepas + GRN kembali review + 409", "goods_receipt_service.start_count"),
     ("cutting.py", "POST /tasks/{task_id}/receive"): ("service_cas", "PK-33: find_one_and_update wms_tasks berprasyarat status bukan terminal + cutting_handoff.received_at kosong (pemenang tunggal); timeline SO $push & alokasi $set hanya oleh pemenang; transfer lintas gedung dipakai ulang bila sudah ada (CAS transfer_ref roll)", "cutting_service.receive"),
     ("purchase_orders.py", "POST /purchase-orders/{po_id}/approve"): ("cas", "PK-33: find_one_and_update(_cas) — filter bernama berprasyarat status waiting_approval + tingkat berjalan + versi → 409 bila kalah; tugas penerimaan hanya oleh pemenang (dedupe per produk), close_amendment_tasks CAS per tugas, notifikasi idempoten"),
-    ("purchase_orders.py", "POST /purchase-orders/{po_id}/amend"): ("service_cas", "PK-33: update_one(_cas) berprasyarat status + updated_at + tingkat seperti dibaca, modified_count 0 → 409 SEBELUM tugas 0-diterima dihapus; router sesudahnya: close_amendment_tasks CAS per tugas, tugas penerimaan dedupe per produk", "po_amendment_service.amend_po"),
+    ("purchase_orders.py", "POST /purchase-orders/{po_id}/amend"): ("service_cas", "PK-33: update_one(_cas) berprasyarat status + updated_at + tingkat seperti dibaca, modified_count 0 → 409 SEBELUM tugas 0-diterima dihapus; router sesudahnya: close_amendment_tasks CAS per tugas, tugas penerimaan dedupe per produk. PP-07: di bawah kunci sisa kontrak berjumlah", "po_amendment_service._terapkan"),
     ("client_dataset.py", "POST /batches/{batch_id}/rollback"): ("service_cas", "PK-33: find_one_and_update client_dataset_imports berprasyarat status committed|failed → rolling_back (pemenang tunggal) sebelum templat/produk/item pemasok dipulihkan ke potret before; pembatalan berurutan dari impor terakhir dicek lebih dulu", "client_dataset_service.rollback"),
     ("makloon_orders.py", "POST /makloon-orders/{mko_id}/steps/{seq}/service-invoice"): ("service_cas", "MP-T4b: update_one vendor_bills berprasyarat status awaiting_invoice → posted, modified_count 0 → 409 (pemenang tunggal) SEBELUM langkah SPK ditandai cocok ($set idempoten) dan jurnal faktur lewat post_durable (idempoten per tagihan). G6-B: CAS itu dipindah ke pelaksana bersama `_jalankan_cocok` (dipakai juga pengajuan selisih yang disetujui); pengajuan selisih = update_one berprasyarat status awaiting_invoice + tanpa pengajuan menunggu", "makloon_ap_service._jalankan_cocok"),
     ("makloon_orders.py", "POST /makloon-orders/{mko_id}/steps/{seq}/partial-receipts/{grn_id}/cancel"): ("service_cas", "PK-33: update_one makloon_orders berprasyarat tanpa saga_lock + $elemMatch langkah issued berisi kiriman ini belum posted, modified_count 0 → 409; GRN dibatalkan update_one berprasyarat status closed (ulangan = no-op)", "makloon_order_service.cancel_partial_receipt"),
     ("customers.py", "POST /customers/{customer_id}/merge"): ("service_cas", "PK-33: kunci gabung = update_one customers sumber berprasyarat status != merged + merge_lock kosong, modified_count 0 → 409, SEBELUM dokumen dipindah (update_many customer_id, $set nilai sama bila diulang); tulisan akhir status merged + $unset merge_lock", "customer_merge_service.merge"),
     ("hr_payroll.py", "POST /hr/payroll/runs/{run_id}/recalculate"): ("service_cas", "PK-33: find_one_and_update hr_payroll_runs berprasyarat status draft + recalc_claim kosong (pemenang tunggal) sebelum slip diganti di tempat (id & nomor tetap); recalc_claim dicabut di finally", "hr_payroll_service.recalculate_run"),
     ("master_governance.py", "POST /master-governance/batches/{batch_id}/rollback"): ("service_cas", "PK-33: find_one_and_update master_governance_batches berprasyarat status applied|applying → rolling_back (pemenang tunggal); tiap produk dibalik CAS field == after + last_governance_batch batch ini", "master_governance_service.rollback_batch"),
-    ("transfers.py", "POST /transfers/{transfer_id}/exceptions/{exc_id}/resolve"): ("service_cas", "PK-33: roll dikembalikan lewat update_one(held_cas(roll)) — status/gudang/komitmen seperti dibaca; mutasi + hitung ulang saldo HANYA bila matched; exception $set resolved (nilai sama), status transfer dihitung ulang", "transfer_receipt_service.resolve"),
+    ("transfers.py", "POST /transfers/{transfer_id}/exceptions/{exc_id}/resolve"): ("service", "PINDAH-1 — klaim warehouse_transfers berniat (`transfer_return`) sesudah semua validasi; roll dikembalikan CAS (`roll_state.transition`: status/gudang/komitmen seperti dibaca), mutasi, saldo, catatan, dan status pindahannya diteruskan bila mati", "transfer_receipt_service.resolve"),
     # Golongan 2 — tulisan aman diulang & aman berbalapan (alasan MENGAPA per baris).
     ("inspections.py", "POST /inspections/{ins_id}/lines/{line_id}/mdq-cut"): ("none", "PK-33: kunci idempotensi mdq_cuts `_id` = inspeksi:baris (sisip-bila-belum-ada; kembar → 409, posted → jawaban ulang tanpa tulis); pengurangan roll update_one berprasyarat status + panjang bebas ≥ qty (kalah → catatan pending dihapus + 409); jurnal hapus-buku per source_id mdq:<kunci>"),
     ("sales_returns.py", "POST /sales-returns"): ("none", "PK-33: id retur baru per permintaan; kunci per SO = insert return_create_locks `_id` = order_id (kembar → 400 'sedang disimpan') membungkus cek batas retur + pembuatan, dilepas di finally — dua retur bersamaan untuk SO yang sama tidak bisa sama-sama lolos cek batas"),
@@ -304,7 +303,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("return_claims.py", "POST /sales-returns-claims/{claim_id}/forward"): ("service", "RQC-T9: PERIKSA tanpa tulisan (status diperiksa + aktif, cara, rujukan manual, pihak pemasok diketahui, retur jual belum tertaut retur beli lain, roll utuh available/quarantine) lalu klaim return_supplier_claims berprasyarat status diperiksa + aktif + rev SEBELUM purchase_return_service.create_from_sales_return (yang mengklaim sales_returns berprasyarat belum tertaut → dua klik = satu retur beli); finish_set diteruskan + aktif False; galat → release; ulang sesudah berhenti mengambil retur beli tertaut yang memuat semua roll klaim (tanpa retur beli kedua). Cara manual = CAS satu dokumen (rev + status + tanpa saga_lock)", "return_supplier_claim_service.forward"),
 }
 
-MECHS = {"claim", "cas", "service", "service_cas", "compensate", "none", "unit"}
+MECHS = {"claim", "cas", "service", "service_cas", "compensate", "niat", "none", "unit"}
 RE_KEY = re.compile(r"^(POST|PUT|PATCH|DELETE) /")
 
 # `family_lock(` = context manager di product_variant_service yang MEMBUNGKUS
@@ -393,6 +392,37 @@ def service_function_source(ref: str) -> str | None:
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == fn:
             return "\n".join(lines[n.lineno - 1:n.end_lineno])
     return None
+
+
+#: Panggilan yang sudah mengubah stok, uang, atau dokumen.
+RE_EFEK = re.compile(r"^_?(reserve|attach|release_|dispatch|rebuild|cadangkan|transition|insert_(one|many)|update_(one|many)|replace_one|delete_(one|many)"
+                     r"|find_one_and_\w+|bulk_write)")
+
+
+def efek_sebelum_niat(sumber: str, fn: str) -> str | None:
+    """PINDAH-1 — panggilan pertama di `fn` yang sudah mengubah sesuatu SEBELUM `niat.mulai(`, juga lewat fungsi lain di berkas yang sama; None =
+    niatnya memang ditulis lebih dulu. Roll yang ditahan sebelum niatnya ada tertinggal bila servernya mati di antaranya."""
+    fungsi = {n.name: n for n in ast.parse(sumber).body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+    def nama(c: ast.Call) -> str:
+        return c.func.attr if isinstance(c.func, ast.Attribute) else c.func.id if isinstance(c.func, ast.Name) else ""
+
+    def panggilan(f) -> list:           # hanya yang ditunggu (`await`): tulisan ke basis data tidak bisa lain
+        return sorted((c.value for c in ast.walk(f) if isinstance(c, ast.Await) and isinstance(c.value, ast.Call)), key=lambda c: (c.lineno, c.col_offset))
+
+    def telusur(f, batas: tuple | None, dilihat: frozenset) -> str | None:
+        for c in panggilan(f):
+            if batas and (c.lineno, c.col_offset) >= batas:
+                return None
+            x = nama(c)
+            if RE_EFEK.match(x):
+                return f"{x}() di {f.name}"
+            if isinstance(c.func, ast.Name) and x in fungsi and x not in dilihat and (dalam := telusur(fungsi[x], None, dilihat | {x})):
+                return dalam
+        return None
+    f = fungsi.get(fn)
+    mulai = next((c for c in panggilan(f) if nama(c) == "mulai"), None) if f else None
+    return telusur(f, (mulai.lineno, mulai.col_offset), frozenset({fn})) if mulai else f"pintu {fn} tidak memanggil niat.mulai(); isinya"
 
 
 @lru_cache(maxsize=1)
@@ -515,6 +545,20 @@ def check(sources: dict[tuple[str, str], str], reviewed=REVIEWED, unreviewed: li
             g.add(f"backend/routers/{rf} {key}: dicatat 'cas' tetapi find_one_and_update induk tidak berprasyarat status.")
         if mech == "compensate" and not RE_COMP.search(allsrc):
             g.add(f"backend/routers/{rf} {key}: dicatat 'compensate' tetapi tidak ada `except → await release_/rollback` (kompensasi hilang).")
+        if mech == "niat":              # PINDAH-1 — dokumen yang baru lahir: belum ada yang bisa dikunci, jadi niatnya yang menjaga
+            ssrc = service_function_source(svc_ref or "")
+            if ssrc is None:
+                g.add(f"{rf} {key}: rujukan service '{svc_ref}' tidak ditemukan di backend/services.")
+            elif not re.search(r"\bniat\.mulai\(", ssrc.replace("_niat.", "niat.")) or not re.search(r"\bniat\.tutup\(", ssrc.replace("_niat.", "niat.")):
+                g.add(f"backend/services/{svc_ref}: dicatat 'niat' tetapi tidak memanggil niat.mulai() dan niat.tutup().")
+            elif f'"services.{svc_ref.rpartition(".")[0]}:' not in (BACKEND / "services" / "niat.py").read_text(errors="ignore"):
+                g.add(f"backend/services/{svc_ref}: niatnya tidak punya pelanjut di `services/niat.py`.")
+            else:
+                mod, _, fn = svc_ref.rpartition(".")
+                if efek := efek_sebelum_niat((BACKEND / "services" / f"{mod}.py").read_text(errors="ignore"), fn.split("+")[0]):
+                    g.add(f"backend/services/{svc_ref}: {efek} dijalankan SEBELUM niat.mulai(); mati di antaranya meninggalkannya tanpa dokumen.")
+                if luar := next((m.group(0) for m in re.finditer(r"\bawait [\w.]*?\b(reserve_|attach_|insert_one|insert_many|update_one|update_many)\w*\(", allsrc)), None):
+                    g.add(f"backend/routers/{rf} {key}: `{luar}…` di rutenya, di luar niatnya. Pindahkan ke {svc_ref}.")
         if mech == "service" and svc_ref:
             ssrc = service_function_source(svc_ref)
             if ssrc is None:
@@ -551,7 +595,7 @@ TANPA_PELANJUT: dict[str, str] = {
     **{a: "belum ditinjau: kunci yang tertinggal menunggu orang di layar Kunci Saga" for a in (
         # katalog dan lainnya
         "apply", "catalog_write", "category_update", "esign_verify", "ganti_kode_produk", "ganti_kode_produk_batal", "generate_variants",
-        "grade_varian", "impor_bmm_warna", "lead_convert", "price_impact_apply", "product_mockup",
+        "grade_varian", "impor_bmm_warna", "lead_convert", "product_mockup",
         "rnd_catalog_release", "rollback", "template_archive", "template_update")},
 }
 
@@ -701,6 +745,21 @@ def daftar_niat(sumber: str | None = None) -> tuple[set[str], set[str]]:
     return isi["PELANJUT_KUNCI"], isi["LEPAS_OTOMATIS"]
 
 
+def periksa_niat_dulu(g: Guard) -> Guard:
+    """PINDAH-1 — setiap pintu yang menulis niatnya sendiri (`niat.mulai`) menulisnya sebelum mengubah apa pun."""
+    for b in sorted([*(BACKEND / "services").glob("*.py"), *(BACKEND / "routers").glob("*.py")]):
+        s = b.read_text(errors="ignore")
+        if b.stem == "niat" or not re.search(r"niat\.mulai\(", s):
+            continue
+        for n in ast.parse(s).body:
+            if isinstance(n, ast.AsyncFunctionDef) and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "mulai"
+                                                           and isinstance(c.func.value, ast.Name) and c.func.value.id.strip("_") == "niat" for c in ast.walk(n)):
+                g.bump()
+                if efek := efek_sebelum_niat(s, n.name):
+                    g.add(f"backend/{b.parent.name}/{b.name} {n.name}: {efek} dijalankan SEBELUM niat.mulai(); mati di antaranya meninggalkannya tanpa dokumen.")
+    return g
+
+
 def periksa_nasib(g: Guard, aksi: list[tuple[str, bool | None, str]], pelanjut: set[str], lepas: set[str], menunggu: dict[str, str]) -> Guard:
     """Aksi berniat wajib punya pelanjut; aksi tanpa niat wajib terdaftar lepas sendiri. Selain itu: `TANPA_PELANJUT`."""
     dipakai = set()
@@ -729,7 +788,7 @@ def periksa_nasib(g: Guard, aksi: list[tuple[str, bool | None, str]], pelanjut: 
 
 def periksa() -> Guard:
     g = check(endpoint_sources(), REVIEWED, unreviewed_rows(), helpers=helper_sources())
-    return periksa_nasib(g, aksi_kunci(_sumber_backend()), *daftar_niat(), TANPA_PELANJUT)
+    return periksa_niat_dulu(periksa_nasib(g, aksi_kunci(_sumber_backend()), *daftar_niat(), TANPA_PELANJUT))
 
 
 def self_test() -> int:
@@ -770,6 +829,16 @@ def self_test() -> int:
     case("cas berprasyarat status → hijau", {K: cas_ok}, R2, False)
     case("dicatat cas tapi tanpa prasyarat status → MERAH", {K: no_claim}, R2, True)
     comp_ok = "async def f():\n    try:\n        await reserve()\n    except HTTPException:\n        await release_order_rolls(i)\n        raise\n"
+    for ket, ref, merah in (("mulai dan tutup → hijau", "pindah_gudang.buat+_kerjakan", False), ("tanpa tutup → MERAH", "pindah_gudang.buat", True), ("fungsinya tidak ada → MERAH", "pindah_gudang.tidak_ada", True)):
+        case(f"niat {ket}", {K: "async def f():\n    return await pindah_gudang.buat(i)\n"}, {K: ("niat", "alasan yang cukup panjang untuk lolos uji", ref)}, merah)
+    N0 = "async def pintu(isi):\n    n = await _niat.mulai('j', 'd')\n    await _tahan(isi)\n\nasync def _tahan(isi):\n    await roll_service.reserve_rolls(isi)\n"
+    for ket, src, merah in (("niat dulu, roll kemudian → hijau", N0, False),
+                            ("roll ditahan sebelum niatnya → MERAH", N0.replace("    n = await", "    await roll_service.reserve_rolls(isi)\n    n = await"), True),
+                            ("roll ditahan sebelum niatnya lewat fungsi lain → MERAH", N0.replace("    n = await", "    await _tahan(isi)\n    n = await"), True),
+                            ("nomor dokumen sebelum niatnya → hijau", N0.replace("    n = await", "    no = await next_doc_number('x')\n    n = await"), False)):
+        report(f"niat: {ket}", bool(efek_sebelum_niat(src, "pintu")) == merah, "MERAH" if efek_sebelum_niat(src, "pintu") else "hijau")
+    case("niat: rutenya sendiri menahan roll → MERAH", {K: "async def f():\n    await roll_service.reserve_rolls(i)\n    return await pindah_gudang.buat(i)\n"},
+         {K: ("niat", "alasan yang cukup panjang untuk lolos uji", "pindah_gudang.buat+_kerjakan")}, True)
     R3 = {K: ("compensate", "alasan yang cukup panjang untuk lolos uji")}
     case("compensate dengan except→release → hijau", {K: comp_ok}, R3, False)
     case("dicatat compensate tanpa kompensasi → MERAH", {K: no_claim}, R3, True)

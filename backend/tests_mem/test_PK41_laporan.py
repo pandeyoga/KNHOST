@@ -319,8 +319,10 @@ async def test_PK41_U10_hutang_belum_jatuh_tempo_dan_pencocokan(klien, adm, db):
         "amount_paid": 0.0, "provider_name": "Ekspedisi U10", "created_at": now_iso()})
     await _je(eid, tanggal_buku(), [("1-1300", 10 * RB, 0), ("2-1100", 0, 10 * RB)], "landed_cost", "lcv_pk41_u10")
     j = await _get(klien, await adm(eid), "/api/vendor-bills/payables/summary", entity_id=eid)
-    assert (j["aging"]["not_due"], j["aging"]["1-30"], j["total_outstanding"]) == (100 * RB, 0, 100 * RB)
-    (b,) = j["bills"]
+    # PP-22 (PG-536) — total hutang memuat biaya masuknya juga: 100 + 10; dulu hanya disebut di baris pencocokan.
+    assert (j["aging"]["not_due"], j["aging"]["1-30"], j["total_outstanding"]) == (110 * RB, 0, 110 * RB)
+    lcv, b = j["bills"]
+    assert (lcv["jenis"], lcv["bill_number"], lcv["outstanding"], b["jenis"]) == ("biaya_masuk", "LC-U10", 10 * RB, "tagihan")
     assert (b["days_past_due"], b["aging_bucket"], b["aging_label"], b["due_basis"]) == (
         -20, "not_due", "Belum jatuh tempo", "due_date")
     assert j["reconciliation"] == {"bills_outstanding": 100 * RB, "landed_cost_outstanding": 10 * RB,
@@ -335,9 +337,8 @@ async def test_PK41_U10b_buat_tagihan_isi_jatuh_tempo_dari_termin(klien, adm, db
                                        "net_days": 14, "is_active": True, "entity_id": None})
     await db.suppliers.insert_one({"id": "sup_pk41_u10b", "name": "Pemasok U10b", "payment_term_code": "N14PK41",
                                    "entity_id": eid, "status": "active"})
-    from routers.vendor_bills import _due_from_supplier_term
-    assert await _due_from_supplier_term({"supplier_id": "sup_pk41_u10b"}, "2026-11-02T03:00:00+00:00", eid) == \
-        "2026-11-16"
+    from services.isi_tagihan import jatuh_tempo   # PP-12 — jatuh tempo semua tagihan dihitung satu fungsi
+    assert await jatuh_tempo("2026-11-02", "", pihak_id="sup_pk41_u10b", entity_id=eid) == "2026-11-16"
     from services import report_basis as rb
     # ringkasan hutang memakai aturan yang sama untuk tagihan lama tanpa jatuh tempo (dasar `bill_date`)
     assert await rb.jatuh_tempo_tagihan({"bill_date": "2026-11-02", "supplier_id": "sup_pk41_u10b",

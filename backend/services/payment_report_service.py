@@ -441,7 +441,7 @@ async def list_for_order(order_id: str, *, order: Optional[Dict[str, Any]] = Non
 
     G4-B T2 (D3) — `pemutus` (pemegang `payment_report.decide`, dari router): laporan yang masih bisa diputus membawa
     `terima_kontrol` `{ditolak, pesan}` (empat mata) — tombol Terima mati beralasan, server tetap penentu."""
-    rows = await db.payment_reports.find({"order_id": order_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    rows = await db.payment_reports.find({"order_id": order_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     out = [tampil(r) for r in rows]
     tertunda = [r for r in out if r.get("status") in (MENUNGGU, MEMPROSES)]
     if pemutus is not None:

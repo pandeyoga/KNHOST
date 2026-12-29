@@ -61,6 +61,8 @@ async def dispatch_task(
     async with kunci_pesanan(task.get("order_id") or "", "kirim barang", tunggu=TUNGGU_KIRIM):
         task = safe_doc(await db.wms_tasks.find_one({"id": task.get("id")}, {"_id": 0})) or task
         if cek_muat:
+            from services import syarat_kirim   # C5 — dinilai lagi di dalam kunci, seperti cek muatnya
+            await syarat_kirim.pastikan_kirim(task.get("order_id"))
             from services.loading_check_service import pastikan_muat
             await pastikan_muat(task.get("order_id") or "", task.get("warehouse_id"), task.get("rencana_id") or "", task["id"])
         return await _kirim(task, ship_qty, actor_name, shipment_no, batch_id, muat)
@@ -108,6 +110,8 @@ async def klaim_kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_nam
     await _rfz.assert_task_movable(task, "pengiriman outbound")
     from services.roll_ditolak_pesanan import periksa_kirim   # G3-C — sebelum niatnya ditulis; penentunya `ship_order_rolls`
     await periksa_kirim(task.get("order_id") or "", task.get("warehouse_id"), (muat or {}).get("roll_ids") or picked_roll_ids(task))
+    from services import versi_warna   # VP-3 — termasuk barang yang diambil tanpa pindai
+    await versi_warna.pastikan_kirim(task.get("order_id") or "", [task.get("product_id")])
     from services.terbit_sj import kiriman_tugas
     kiriman = await kiriman_tugas(task)   # alamat, cara, dan id kiriman menurut rencana kirimnya (G4-A)
     # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll dipindah/surat jalan ditulis.

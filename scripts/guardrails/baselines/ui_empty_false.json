@@ -193,7 +193,6 @@
   "features/sales_admin/VerifyOrderDialog.jsx": 1,
   "features/samples/CatalogueCreateModal.jsx": 1,
   "features/settings/config/ConfigDrawers.jsx": 2,
-  "features/settings/config/ImpactPicker.jsx": 1,
   "features/settings/config/SettingTableEditor.jsx": 2,
   "features/settings/entities/AccountFormDrawer.jsx": 2,
   "features/settings/entities/AccountLocationScope.jsx": 2,

@@ -19,7 +19,7 @@ import zipfile
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from db import db
-from services.field_visibility import _LOT_TAIL, _SKU_RE, _mask_sku, _strip_name, hidden_for_user
+from services.field_visibility import _LOT_TAIL, _SKU_RE, _VERSI_TAIL, _mask_sku, _strip_name, hidden_for_user
 from services.kode_produk_service import KODE_TEKS_RE
 
 #: Berkas yang barisnya sudah disamarkan pembuatnya dan bisa berisi jutaan baris (`export_engine._shape`).
@@ -52,7 +52,7 @@ async def _peta(teks: Iterable[str], hidden: Set[str]) -> Peta:
     for t in teks:
         t = t.strip()
         if " " in t and len(t) <= _PANJANG_NAMA:
-            nama.add(t)
+            nama.add(_VERSI_TAIL.sub("", t))   # VP-3 — cetakan pesanan yang tercampur: "NAMA MUTU (versi 1)"
         kode.update(_kode(t))
     barang: Dict[str, Dict[str, Any]] = {}
     for isian, nilai in (("name", sorted(nama)), ("sku", sorted(kode))):
@@ -69,7 +69,7 @@ async def _peta(teks: Iterable[str], hidden: Set[str]) -> Peta:
 
 
 def _samar(t: str, peta: Peta, hidden: Set[str]) -> str:
-    inti = t.strip()
+    inti = _VERSI_TAIL.sub("", t.strip())
     if inti in peta and not peta[inti][1]:
         t = t.replace(inti, peta[inti][0])
     elif "lot" in hidden and peta and _LOT_TAIL.search(t) and _LOT_TAIL.sub("", t).strip() in peta:
