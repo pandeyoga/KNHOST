@@ -493,15 +493,30 @@ def kekurangan_pesanan(order: Dict[str, Any]) -> Dict[str, float]:
     return out
 
 
-async def pasokan_pesanan(order: Dict[str, Any], rows: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+def yang_dilepas(order: Dict[str, Any]) -> Dict[str, float]:
+    """{barang: jumlah yang rollnya dilepas orang dan belum dipesan ulang}."""
+    out: Dict[str, float] = {}
+    for b in order.get("backorders") or []:
+        if b.get("stok_sejak") and b.get("status") != "fulfilled" and float(b.get("backorder_qty") or 0) > EPS:
+            out[b.get("product_id") or ""] = round(out.get(b.get("product_id") or "", 0.0) + float(b["backorder_qty"]), 2)
+    return out
+
+
+async def pasokan_pesanan(order: Dict[str, Any], rows: Optional[List[Dict[str, Any]]] = None,
+                          bebas: Optional[Dict[Tuple[str, str], float]] = None) -> List[Dict[str, Any]]:
     """Per barang yang kurang di satu pesanan: berapa yang ditutup kedatangan (yang mana, kapan), berapa yang rollnya sudah
-    ada tetapi menunggu persetujuan toko (lot lain), berapa yang rollnya dilepas orang dan belum dipesan ulang (PP-28: stoknya bisa jadi masih
-    di rak, jadi tidak disebut perlu dibeli), dan berapa yang belum ada pasokannya. Satu bentuk untuk jawaban simpan pesanan, rincian pesanan, dan layar mana pun yang menyebut Pending."""
+    ada tetapi menunggu persetujuan toko (lot lain), berapa yang rollnya dilepas orang dan belum dipesan ulang (PP-28: hanya sebanyak
+    stok yang masih bebas untuknya, `hak_roll.sisa_dilepas`; `bebas` = hasilnya bila pemanggil sudah menghitung untuk banyak pesanan), dan berapa
+    yang belum ada pasokannya. Satu bentuk untuk jawaban simpan pesanan, rincian pesanan, dan layar mana pun yang menyebut Pending."""
     from services.backorder_service import ACTIVE
     kurang = kekurangan_pesanan(order) if order.get("status") in ACTIVE else {}
     if not kurang:
         return []
     rows = await baris(kurang) if rows is None else rows
+    dilepas = yang_dilepas(order)
+    if dilepas and bebas is None:
+        from services import hak_roll
+        bebas = await hak_roll.sisa_dilepas(sorted(dilepas))
     nama = {i.get("product_id"): i for i in order.get("items") or []}
     out = []
     for pid, n in kurang.items():
@@ -511,8 +526,7 @@ async def pasokan_pesanan(order: Dict[str, Any], rows: Optional[List[Dict[str, A
         ada, it = round(sum(d["qty"] for d in datang), 2), nama.get(pid) or {}
         lot = min(sum(float((b.get("lot_hold") or {}).get("qty") or 0) for b in order["backorders"]
                       if b.get("product_id") == pid and b.get("status") != "fulfilled"), max(n - ada, 0.0))
-        lepas = min(sum(float(b.get("backorder_qty") or 0) for b in order["backorders"]
-                        if b.get("product_id") == pid and b.get("stok_sejak") and b.get("status") != "fulfilled"), max(n - ada - lot, 0.0))
+        lepas = min(dilepas.get(pid, 0.0), (bebas or {}).get((order["id"], pid), 0.0), max(n - ada - lot, 0.0))
         out.append({"product_id": pid, "product_name": it.get("product_name") or "", "sku": it.get("sku") or "",
                     "unit": it.get("base_unit") or it.get("unit") or "", "kurang": n, "dari_kedatangan": ada,
                     "ditahan_lot": round(lot, 2), "dilepas": round(lepas, 2), "belum_ada_pasokan": round(max(n - ada - lot - lepas, 0.0), 2),

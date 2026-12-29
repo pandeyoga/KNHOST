@@ -14,11 +14,13 @@ export const kirimTahan = (orderId, isi) => axios.post(`${API}/sales-orders/${or
 
 const BISA = ["reserved", "waiting_approval", "approved", "waiting_stock"];   // sama dengan `lepas_reservasi.BISA`
 
+const SISA = ["confirmed", "partially_picked", "picked", "partially_shipped"];   // barang lain sudah di gudang: hanya bisa dipesan ulang
+
 export const memegangRoll = (o) => BISA.includes(o?.status) && (o.allocations || []).some((a) => Number(a.quantity || 0) > 0.01);
 
 /** Barangnya pernah dilepas orang dan belum diminta lagi, atau pesanan draf lama (cermin `lepas_reservasi.bisa_dipesan_ulang`). */
 export const bisaDipesanUlang = (o) => o?.status === "draft" || Boolean(o?.pesan_ulang_pada)
-  || (BISA.includes(o?.status) && (o.backorders || []).some((b) => b.stok_sejak && b.status !== "fulfilled" && Number(b.backorder_qty || 0) > 0.01));
+  || ([...BISA, ...SISA].includes(o?.status) && (o.backorders || []).some((b) => b.stok_sejak && b.status !== "fulfilled" && Number(b.backorder_qty || 0) > 0.01));
 
 /** Kalimat di rincian pesanan yang barangnya sudah dilepas: siapa, kapan, kenapa, dan jalannya. */
 export function kalimatDilepas(o) {

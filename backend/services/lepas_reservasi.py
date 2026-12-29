@@ -35,6 +35,8 @@ from services.so_status import stage_fields
 EPS = 0.01
 AKSI = "so_rolls_release_partial"
 BISA = ("reserved", "waiting_approval", "approved", "waiting_stock")
+#: Sudah di gudang: rollnya tidak bisa dilepas lagi, tetapi sisa yang terlanjur dilepas masih bisa dipesan ulang.
+SISA = ("confirmed", "partially_picked", "picked", "partially_shipped")
 #: Paling banyak sekian pesanan di daftar pilihan; selebihnya dicari dengan nomor atau nama tokonya.
 PILIHAN = 20
 
@@ -374,10 +376,11 @@ DIMINTA = "pesan_ulang_pada"
 
 
 def bisa_dipesan_ulang(order: Dict[str, Any]) -> bool:
-    """Barangnya pernah dilepas orang dan belum diminta lagi, atau pesanan draf lama (dari "Lepas reservasi" yang sudah ditutup)."""
+    """Barangnya pernah dilepas orang dan belum diminta lagi, atau pesanan draf lama (dari "Lepas reservasi" yang sudah ditutup). Juga sisa
+    pesanan yang barang lainnya sudah di gudang: tugas ambilnya menyusul."""
     if order.get("status") == "draft" or order.get(DIMINTA):
         return True
-    return order.get("status") in BISA and any(b.get("stok_sejak") and b.get("status") != "fulfilled" and float(b.get("backorder_qty") or 0) > EPS
+    return order.get("status") in (*BISA, *SISA) and any(b.get("stok_sejak") and b.get("status") != "fulfilled" and float(b.get("backorder_qty") or 0) > EPS
                                                for b in order.get("backorders") or [])
 
 

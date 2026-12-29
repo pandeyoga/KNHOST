@@ -49,8 +49,8 @@ export const tungguCair = (gate) => Boolean(gate?.blocked) && Number(gate.paid_g
   && Number(gate.shortfall || 0) <= Number(gate.paid_giro_pending) + 0.01;
 
 /** Giro yang ditolak atau dibatalkan. Lebih dari satu lembar: jumlahnya tidak disebut, karena bisa melebihi nilai pesanannya. */
-const kalimatGiroBatal = (gate) => `${gate.giro_batal_lembar > 1 ? `${gate.giro_batal_lembar} giro` : `Giro ${formatCurrency(gate.paid_giro_batal)}`} ditolak atau dibatalkan, ${
-  Number(gate.paid_giro_pending || 0) > 0 ? "penggantinya masih ditunggu cair." : "jadi pesanan ini kembali belum dibayar."}`;
+const kalimatGiroBatal = (gate) => `${gate.giro_batal_lembar > 1 ? `${gate.giro_batal_lembar} giro` : `Giro ${formatCurrency(gate.paid_giro_batal)}`} ditolak atau dibatalkan${
+  Number(gate.paid_giro_pending || 0) > 0 ? ` dan tidak dihitung lagi. Giro lain ${formatCurrency(gate.paid_giro_pending)} masih ditunggu cair.` : ", jadi pesanan ini kembali belum dibayar."}`;
 
 export function GateSummary({ gate, testPrefix = "gate", held = false }) {
   if (!gate?.applies) return null;
@@ -62,7 +62,7 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
     <div className={`rounded-lg p-2.5 text-fs-13 ${tone}`} data-testid={`${testPrefix}-summary`}>
       <p className="flex items-center gap-1.5 font-semibold" data-testid={`${testPrefix}-state`}>
         {gate.blocked ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
-        {cair ? "Tertahan, menunggu giro cair" : batal ? "Tertahan, gironya batal dan belum diganti" : gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
+        {cair ? "Tertahan, menunggu giro cair" : batal ? (Number(gate.paid_giro_pending || 0) > 0 ? "Tertahan, sebagian gironya batal" : "Tertahan, gironya batal dan belum diganti") : gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
       </p>
       {samar ? <p className="mt-0.5" data-testid={`${testPrefix}-samar`}>Termin <b>{gate.term_name}</b>{gate.blocked ? ". Tunggu Finance mencatat pembayarannya." : "."}</p> : <p className="mt-0.5">
         Termin <b>{gate.term_name}</b>: wajib dibayar {formatCurrency(gate.required)} ({formatDecimal(gate.dp_percent)}%) sebelum kirim ·

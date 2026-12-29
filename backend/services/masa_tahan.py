@@ -88,13 +88,16 @@ def memegang(alokasi: Any) -> bool:
 
 def tercatat(order: Dict[str, Any]) -> Dict[str, Any]:
     """`{kali, sejak}` — sudah berapa kali stoknya ditahan atau diperpanjang untuk pesanan ini, dan sejak kapan pertama kalinya. 0 = belum
-    pernah. Pesanan dari versi lama (tanpa `tahan_ke`): sejak dibuat, ditambah perpanjangan yang ada di riwayatnya."""
+    pernah. Pesanan dari versi lama (tanpa `tahan_ke`): sejak riwayatnya pertama kali bukan Pending, ditambah perpanjangan di riwayat itu."""
     if order.get("tahan_ke"):
         return {"kali": int(order["tahan_ke"]), "sejak": order.get("tahan_sejak") or order.get("created_at") or ""}
     if not (memegang(order.get("allocations")) or order.get("reservation_releases") or order.get("status") == "draft"):
         return {"kali": 0, "sejak": ""}
-    sambung = sum(h.get("stage") == "batas_diperpanjang" for h in order.get("status_history") or [])
-    return {"kali": 1 + sambung, "sejak": order.get("created_at") or ""}
+    from services.status_history import time_of
+    riwayat = order.get("status_history") or []
+    datang = next((time_of(h) for h in riwayat if h.get("status") not in (None, "", *BELUM_DITAHAN)), "")   # Pending sejak lahir: bukan sejak dibuat
+    lahir_pending = bool(riwayat) and riwayat[0].get("status") == "waiting_stock"
+    return {"kali": 1 + sum(h.get("stage") == "batas_diperpanjang" for h in riwayat), "sejak": (lahir_pending and datang) or order.get("created_at") or ""}
 
 
 def hitung_lagi(order: Dict[str, Any]) -> Dict[str, Any]:

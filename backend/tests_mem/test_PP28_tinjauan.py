@@ -283,3 +283,101 @@ async def test_batas_bayar_mulai_lagi_hanya_bila_uangnya_menutup_syarat(klien, d
         if mulai_lagi:
             from pembantu_crt3 import cabut
             await cabut("finance.tahan_kirim_dasar_bayar", KSC)
+
+
+# ── sisa tinjauan kedua ──────────────────────────────────────────────────────────────────────────────────────────────
+async def _dua_barang_dilepas(klien, db, siap) -> tuple:
+    cus, a, b = await _toko(db), await _barang(db, 100), await _barang(db, 100)
+    oid = (await _pesan(klien, siap, cus, a, items=[{"product_id": x, "quantity": 100, "unit": "meter"} for x in (a, b)]))["id"]
+    await db.sales_orders.update_one({"id": oid}, {"$set": {"status": "approved", "release": {"requested": True, "by": "Admin"},
+                                                            "verification": {"status": "verified"}}})
+    await _lepas_semua(klien, siap["h"], oid)
+    return oid, a, b
+
+
+async def test_penyapu_memberi_waktu_memilih_barang_berikutnya(klien, db, siap):
+    from services import syarat_kirim
+    oid, a, b = await _dua_barang_dilepas(klien, db, siap)
+    await _ganti_roll(klien, siap, db, oid, a)
+    await syarat_kirim.sapu()
+    assert (await _so(db, oid))["status"] == "approved" and not await _tugas(db, oid), "penyapu yang kebetulan lewat tidak menurunkan setengahnya"
+    await _ganti_roll(klien, siap, db, oid, b)
+    await syarat_kirim.sapu()
+    assert sorted(t["quantity"] for t in await _tugas(db, oid)) == [100, 100]
+
+
+async def test_sisa_yang_dilepas_bisa_dipesan_ulang_sesudah_separuhnya_di_gudang(klien, db, siap):
+    from services import syarat_kirim
+    oid, a, b = await _dua_barang_dilepas(klien, db, siap)
+    await _ganti_roll(klien, siap, db, oid, a)
+    await db.sales_orders.update_one({"id": oid}, {"$set": {"lepas_lanjut.sejak": _jam(-1)}})      # ditinggal orangnya: diteruskan
+    await syarat_kirim.sapu()
+    assert (await _so(db, oid))["status"] == "confirmed" and [t["quantity"] for t in await _tugas(db, oid)] == [100]
+    r = await _ganti_roll(klien, siap, db, oid, b, 409)
+    assert "Pesan ulang barangnya" in r["detail"]
+    data = (await klien.get("/api/sales/keep-pending", headers={**siap["h"], "X-Entity-Id": KSC})).json()
+    assert [x["pesan_ulang"] for x in data["pending_orders"] if x["order_id"] == oid] == [True]
+    ulang = await _pesan_ulang(klien, siap["h"], oid)
+    assert (ulang["status"], ulang["ditahan"], ulang["kurang"]) == ("confirmed", 200, 0)
+    assert sorted(t["quantity"] for t in await _tugas(db, oid)) == [100, 100]
+    await _pesan_ulang(klien, siap["h"], oid, 409)
+
+
+async def test_dilepas_disebut_hanya_sebanyak_stok_yang_masih_bebas(klien, db, siap):
+    """Roll yang dilepas lalu diambil pesanan lain: kebutuhan belinya terlihat lagi. Dua pesanan yang sama-sama dilepas tidak menghitung roll yang sama dua kali."""
+    async def isi(oid):
+        data = (await klien.get("/api/sales/keep-pending", headers={**siap["h"], "X-Entity-Id": KSC})).json()
+        [b] = [y for x in data["pending_orders"] if x["order_id"] == oid for y in x["barang"]]
+        [p] = (await klien.get(f"/api/sales-orders/{oid}", headers=siap["h"])).json()["pasokan"]
+        assert (b["dilepas"], b["belum_ada_pasokan"]) == (p["dilepas"], p["belum_ada_pasokan"]), (b, p)
+        return b["dilepas"], b["belum_ada_pasokan"]
+    _cus, prd, oid = await _biasa(klien, db, siap)
+    await _lepas_semua(klien, siap["h"], oid)
+    assert await isi(oid) == (100, 0)
+    kedua = (await _pesan(klien, siap, await _toko(db), prd, qty=60))["id"]
+    assert await _roll(db, kedua) > 0 or _dipesan(await _so(db, kedua)) == 60
+    assert await isi(oid) == (40, 60)
+    await _lepas_semua(klien, siap["h"], kedua)
+    assert await isi(oid) == (100, 0) and await isi(kedua) == (0, 60), "yang lebih lama menunggu didahulukan"
+
+
+async def test_ditahan_sejak_barangnya_datang_untuk_pending_lama(db):
+    from services import masa_tahan
+    lama = {"status": "reserved", "created_at": "2026-11-01T00:00:00+00:00", "allocations": [{"quantity": 60}], "status_history": [
+        {"status": "waiting_stock", "timestamp": "2026-11-01T00:00:00+00:00"}, {"status": "reserved", "timestamp": "2026-12-28T00:00:00+00:00"},
+        {"status": "reserved", "timestamp": "2026-12-28T09:00:00+00:00", "stage": "batas_diperpanjang"}]}
+    assert masa_tahan.tercatat(lama) == {"kali": 2, "sejak": "2026-12-28T00:00:00+00:00"}
+    assert masa_tahan.tercatat({**lama, "status_history": []}) == {"kali": 1, "sejak": "2026-11-01T00:00:00+00:00"}
+
+
+async def test_satu_dari_dua_giro_batal_yang_kedua_bukan_pengganti(klien, db, siap, giro_boleh):
+    cus, _prd, oid = await _biasa(klien, db, siap, "CBD")
+    await _lepas(klien, siap, oid)
+    a, _b = await _giro(siap, cus, oid, 400_000), await _giro(siap, cus, oid, 600_000)
+    await _batal(siap, a)
+    pesan = (await _nilai(db, oid))["message"]
+    assert "Giro Rp 400.000 ditolak atau dibatalkan dan tidak dihitung lagi" in pesan and "Giro Rp 600.000 belum cair" in pesan and "pengganti" not in pesan, pesan
+
+
+@pytest.mark.parametrize("pintu", ["perpanjang", "periksa", "ajukan"])
+async def test_menunggu_pembagian_stok_di_latar(klien, db, siap, pintu):
+    """Pembagian stok sesudah jawaban orang lain (`backorder_fill`) memegang pesanan sampai setengah detik: yang menekan menunggu, bukan ditolak."""
+    import asyncio
+    from services import atomic_claim as saga
+    from services.kunci_pesanan import kunci_pesanan
+    _cus, _prd, oid = await _biasa(klien, db, siap)
+    await db.sales_orders.update_one({"id": oid}, {"$set": {"reservation_expires_at": _jam(1)}})
+    mulai = asyncio.Event()
+
+    async def di_latar():
+        async with kunci_pesanan(oid, "isi kekurangan stok"):
+            kunci = (await saga.claim("sales_orders", oid, "backorder_fill"))["saga_lock"]["token"]
+            mulai.set()
+            await asyncio.sleep(0.5)
+            await saga.release("sales_orders", oid, kunci)
+    t = asyncio.create_task(di_latar())
+    await mulai.wait()
+    alamat, badan = {"perpanjang": ("extend-reservation", {}), "periksa": ("review-release", {"note": "ok"}), "ajukan": ("submit-for-approval", {})}[pintu]
+    r = await klien.post(f"/api/sales-orders/{oid}/{alamat}", headers=siap["h"], json=badan)
+    await t
+    assert r.status_code == 200, r.text

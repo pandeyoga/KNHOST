@@ -68,6 +68,11 @@ test("sudah dilepas: sales bisa memesan ulang; siapa dan alasannya tertulis; jum
   expect(notifySuccess.mock.calls[0][1]).toMatch(/Ditahan 40, masih ditunggu 20/);
 });
 
+test("barang lainnya sudah di gudang: sisa yang dilepas masih bisa dipesan ulang, rollnya tidak bisa dilepas lagi", async () => {
+  await mount(<TombolRoll order={{ ...KOSONG, status: "confirmed", allocations: [{ quantity: 40 }] }} perms={ADMIN_SALES} />);
+  expect(q("pesan-ulang-tombol-s1")).not.toBeNull(); expect(q("lepas-semua-tombol-s1")).toBeNull();
+});
+
 test("draf lama: tertulis barangnya sudah dilepas, bukan Siap disahkan, tanpa batas waktu", async () => {
   const draf = { ...ADA, status: "draft", allocations: [], sub_status: ["siap_disahkan"], reservation_expires_at: "2026-12-30T01:00:00+00:00" };
   expect(getSubStatus(draf).map(subStatusLabel)).toEqual(["Barangnya sudah dilepas"]);
@@ -113,7 +118,8 @@ test("giro belum cair: tertulis menunggu cair dan jalannya, bukan belum dibayar 
   await act(async () => { root.render(<GateSummary gate={{ ...gate, paid_giro_pending: 0, paid_giro_batal: 2000000, giro_batal_lembar: 2 }} />); });
   expect(q("gate-giro-batal").textContent).toBe("2 giro ditolak atau dibatalkan, jadi pesanan ini kembali belum dibayar.");
   await act(async () => { root.render(<GateSummary gate={{ ...gate, paid_giro_pending: 400000, paid_giro_batal: 1000000, giro_batal_lembar: 1, release_exceeded: { by: "Dewi", sebab: "giro" } }} />); });
-  expect(q("gate-giro-batal").textContent).toMatch(/penggantinya masih ditunggu cair/);
+  expect(q("gate-giro-batal").textContent).toMatch(/ditolak atau dibatalkan dan tidak dihitung lagi. Giro lain Rp\s?400\.000 masih ditunggu cair/);
+  expect(q("gate-state").textContent).toMatch(/sebagian gironya batal/);
   expect(q("gate-release-exceeded").textContent).toMatch(/Izin kirim tanpa lunas dari Dewi gugur karena giro/);
   const o = { status: "approved", grand_total: 1000000, paid_total: 1000000, pay_hold: {}, payments: [{ method: "giro", amount: 1000000 }] };
   expect(labelAlasan(o, "menunggu_bayar")).toBe("Menunggu giro cair");

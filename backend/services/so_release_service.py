@@ -156,7 +156,14 @@ async def wewenang_periksa(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict
 
 
 async def review_and_release(order_id: str, actor: Dict[str, Any], note: str = "", hold: bool = False) -> Dict[str, Any]:
-    """Satu tombol Admin Sales: verifikasi → ajukan gerbang → lepas (atau tunggu ACC / tahan)."""
+    """Satu tombol Admin Sales: verifikasi → ajukan gerbang → lepas (atau tunggu ACC / tahan). Menunggu kunci pesanannya: pembagian stok yang
+    berjalan sesudah jawaban orang lain memegangnya sampai setengah detik, dan dulu penekannya langsung ditolak."""
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order_id, "memeriksa dan melepas pesanan"):
+        return await _periksa_dan_lepas(order_id, actor, note, hold)
+
+
+async def _periksa_dan_lepas(order_id: str, actor: Dict[str, Any], note: str, hold: bool) -> Dict[str, Any]:
     from services import so_verify_service as ver
     order = await _load(order_id)
     if order.get("order_type") == "sample":
@@ -188,6 +195,12 @@ async def review_and_release(order_id: str, actor: Dict[str, Any], note: str = "
 
 async def release_hold(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Lepas pesanan yang sebelumnya "Tahan dulu"."""
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order_id, "memeriksa dan melepas pesanan"):
+        return await _lepas_tahanan(order_id, actor)
+
+
+async def _lepas_tahanan(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     order = await _load(order_id)
     if not (order.get("release") or {}).get("requested"):
         raise HTTPException(status_code=409, detail="Pesanan belum diperiksa Admin Sales — gunakan Periksa & lepas ke gudang.")

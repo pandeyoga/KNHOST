@@ -41,7 +41,7 @@ _KOLOM = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, 
           "grand_total": 1, "sales_name": 1, "created_by": 1, "order_type": 1, "verification.status": 1, "admin_verified": 1,
           "backorders": 1, "items": 1, "allocations": 1, "linked_transfer_ids": 1, "reservation_expires_at": 1,
           "pay_hold": 1, "fulfillment_decision": 1, "fulfillment_decisions": 1, "tahan_ke": 1, "tahan_sejak": 1,
-          "reservation_releases.id": 1, "status_history.stage": 1, "pesan_ulang_pada": 1}
+          "reservation_releases.id": 1, "status_history.stage": 1, "status_history.status": 1, "status_history.timestamp": 1, "pesan_ulang_pada": 1}
 
 
 # ── Batas waktu ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -157,18 +157,20 @@ async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, flo
       terikat            kedatangannya sudah diikat ke pesanan ini saat disimpan; pesanan lain tidak bisa mengambilnya
       perkiraan          kebagian menurut antrean, belum diikat
       ditahan_lot        barangnya ada di lot lain, menunggu persetujuan toko
-      dilepas            rollnya dilepas orang dan belum dipesan ulang (PP-28): stoknya bisa jadi masih ada, jadi bukan "belum ada pasokan"
+      dilepas            rollnya dilepas orang, belum dipesan ulang, dan stok bebasnya MASIH ada sebanyak ini (PP-28)
       belum_ada_pasokan  belum ada kedatangan yang bisa menutupnya"""
+    from services import hak_roll
     from services import pasokan_bebas as pb
     per_barang: Dict[str, List[Dict[str, Any]]] = {}
     for r in await pb.baris(sorted({p for k in kurang.values() for p in k})):
         per_barang.setdefault(r["product_id"], []).append(r)
+    bebas = await hak_roll.sisa_dilepas(sorted({p for o in orders for p in pb.yang_dilepas(o)}))
     out: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for o in orders:
         if o["id"] not in kurang:
             continue
         rows = [r for p in kurang[o["id"]] for r in per_barang.get(p, [])]
-        for p in await pb.pasokan_pesanan(o, rows):
+        for p in await pb.pasokan_pesanan(o, rows, bebas):
             sumber = [r for r in per_barang.get(p["product_id"], []) if pb.bagian(r, o["id"]) > pb.EPS]
             datang = [{k: d[k] for k in ("source", "label", "tahap", "number", "eta", "qty")} | {"terikat": round(min(d["qty"], sum(
                 j["qty"] for j in r.get("dijanjikan") or [] if j["so_id"] == o["id"])), 2)} for d, r in zip(p["kedatangan"], sumber)]
@@ -177,7 +179,7 @@ async def _pasokan(orders: List[Dict[str, Any]], kurang: Dict[str, Dict[str, flo
                 "terikat": ikat, "perkiraan": round(p["dari_kedatangan"] - ikat, 2), "ditahan_lot": p["ditahan_lot"], "dilepas": p["dilepas"],
                 "belum_ada_pasokan": p["belum_ada_pasokan"], "kedatangan": datang}
         for pid, n in kurang[o["id"]].items():   # pesanan yang belum masuk antrean (draf lama): belum ada yang menutupnya
-            out.setdefault((o["id"], pid), {**dict.fromkeys(PASOKAN, 0.0), "dilepas" if o.get("status") == "draft" else "belum_ada_pasokan": n, "kedatangan": []})
+            out.setdefault((o["id"], pid), {**dict.fromkeys(PASOKAN, 0.0), "belum_ada_pasokan": n, "kedatangan": []})
     return out
 
 
@@ -314,7 +316,14 @@ async def perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama
     Aman bila dua orang menekan bersamaan: tulisannya bersyarat pada batas yang DILIHAT penekan (`batas_lama`); yang kedua
     mendapat 409 berisi batas barunya. Penyapu pesanan lewat batas memakai syarat yang sama, jadi pesanan yang sedang
     digugurkan atau dilepas tidak ikut terpanjang. `sales.keep_max_age_days` > 0 → sales tidak bisa menahan melewati umur
-    itu; `lewat_umur` = pelaku memegang izin verifikasi pesanan."""
+    itu; `lewat_umur` = pelaku memegang izin verifikasi pesanan. Pembagian stok di latar yang sedang memegang pesanannya ditunggu."""
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order["id"], "memperpanjang masa tahan"):
+        return await _perpanjang(await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}) or order, actor,
+                                  batas_lama=batas_lama or order.get("reservation_expires_at") or "", lewat_umur=lewat_umur)
+
+
+async def _perpanjang(order: Dict[str, Any], actor: Dict[str, Any], *, batas_lama: str, lewat_umur: bool) -> Dict[str, Any]:
     from services import atomic_claim as saga
     from services import nilai_pengaturan as np
     from services import status_history as sh

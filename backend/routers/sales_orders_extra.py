@@ -480,8 +480,10 @@ async def submit_for_approval(order_id: str, request: Request) -> Dict[str, Any]
         raise HTTPException(status_code=409, detail={
             "code": "ALREADY_WAITING_APPROVAL", "message": msg,
             "pending_types": s0["pending_types"], "rejected_count": s0["rejected_count"]})
+    from services.pesanan_tuntas import kunci_pesanan
     from services.so_lifecycle_service import submit_core
-    return await submit_core(order, actor)
+    async with kunci_pesanan(order_id, "mengajukan pesanan"):   # pembagian stok di latar ditunggu sebentar, bukan ditolak
+        return await submit_core(safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0})) or order, actor)
 
 
 async def advance_so_if_all_approved(order_id: str, actor_name: str) -> Optional[Dict[str, Any]]:
@@ -662,6 +664,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
 
 
 async def _ganti_roll(order_id: str, product_id: str, payload: SoReallocateIn, request: Request, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import lepas_reservasi
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
@@ -671,7 +674,8 @@ async def _ganti_roll(order_id: str, product_id: str, payload: SoReallocateIn, r
     if order["status"] not in ["reserved", "waiting_approval", "approved", "waiting_stock"]:
         raise HTTPException(status_code=409, detail=(
             "Roll hanya bisa diganti sebelum pesanan dikonfirmasi/dipicking."
-            + (" Barang pesanan ini sudah dilepas. Tekan Pesan ulang barangnya dulu." if order["status"] == "draft" else "")))
+            + (" Barang pesanan ini sudah dilepas. Tekan Pesan ulang barangnya dulu." if order["status"] == "draft" else
+               " Sisa yang rollnya dilepas bisa ditahan lagi dengan Pesan ulang barangnya." if lepas_reservasi.bisa_dipesan_ulang(order) else "")))
     item = next((i for i in order.get("items", []) if i.get("product_id") == product_id), None)
     if not item:
         raise HTTPException(status_code=404, detail="Baris produk tidak ada di pesanan ini.")

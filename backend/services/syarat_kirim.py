@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Set
 
 from fastapi import HTTPException
@@ -269,6 +270,16 @@ def _dilepas_orang(order: Dict[str, Any]) -> bool:
     return any(b.get("stok_sejak") and b.get("status") != "fulfilled" and float(b.get("backorder_qty") or 0) > 0.01 for b in order.get("backorders") or [])
 
 
+#: Selama ini penyapu membiarkan orang memilih barang berikutnya sesudah barang pertama pesanannya ditahan lagi (menit).
+MEMILIH_MENIT = 10
+
+
+def _sedang_dipilih(order: Dict[str, Any]) -> bool:
+    """Baru sebagian barang yang dilepas sudah ditahan lagi, dan belum lama: menurunkannya sekarang mengirim pesanan setengah tanpa disengaja."""
+    sejak = str((order.get(LANJUT) or {}).get("sejak") or "")
+    return bool(sejak) and _dilepas_orang(order) and sejak > (datetime.now(timezone.utc) - timedelta(minutes=MEMILIH_MENIT)).isoformat()
+
+
 def _tinggal_barangnya(order: Dict[str, Any]) -> bool:
     """Sudah boleh turun sendiri begitu barangnya ada: disetujui, sudah diperiksa Admin Sales, atau pesanan khusus yang siap."""
     rel = order.get("release") or {}
@@ -277,7 +288,7 @@ def _tinggal_barangnya(order: Dict[str, Any]) -> bool:
 
 _KOLOM_BATAS = {"_id": 0, "id": 1, "status": 1, "entity_id": 1, "order_type": 1, "pending_approvals": 1, "pay_hold": 1, "reservation_expires_at": 1,
                 "allocations.quantity": 1, "backorders": 1, "source_special_order_id": 1, "release": 1, "reservation_releases.siap": 1,
-                "created_at": 1, "tahan_ke": 1, "tahan_sejak": 1, "status_history.stage": 1}
+                "created_at": 1, "tahan_ke": 1, "tahan_sejak": 1, "status_history.stage": 1, "status_history.status": 1, "status_history.timestamp": 1}
 
 
 async def _batas_ikut(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
@@ -286,7 +297,7 @@ async def _batas_ikut(saring: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str,
       * barangnya mulai ditahan (pesanan Pending terisi, draf dihidupkan), atau mulai dan selesai menunggu manajer: `masa_tahan.ubahan`;
       * pesanan yang tidak memegang apa pun lalu memegang roll: batas bayarnya mulai sekarang, dan lepas otomatisnya diteruskan sesaat
         sesudahnya (tandanya `lepas_lanjut`, jadi server yang mati di antaranya diteruskan `sapu`). Selagi masih ada barang lain yang dilepas
-        dan belum dipilih lagi, orangnya dibiarkan memilih: yang meneruskan barang terakhirnya, atau `sapu` di putaran berikutnya."""
+        dan belum dipilih lagi, orangnya dibiarkan memilih: yang meneruskan barang terakhirnya, atau `sapu` sesudah `MEMILIH_MENIT`."""
     from services import masa_tahan
     isi, tambah = ubah.get("$set") or {}, (ubah.get("$push") or {}).get("allocations")
     if not (tambah is not None or "allocations" in isi or isi.get("status") in masa_tahan.BERBATAS or ("pending_approvals" in isi and "status" not in isi)):
@@ -448,6 +459,8 @@ async def sapu() -> int:
     q = {**BISA_KIRIM, "$or": [{LANJUT: {"$ne": None}}, {TERTAHAN: {"$ne": None}}, {"credit_hold": True},
                                {"status": "approved", "pay_hold": {"$ne": None}}]}
     for so in await db.sales_orders.find(q, {"_id": 0}).to_list(None):
+        if _sedang_dipilih(so):
+            continue
         try:
             n += await nilai_ulang(so)
         except Exception as exc:  # noqa: BLE001 — satu pesanan tidak menahan yang lain; dicoba lagi putaran berikutnya

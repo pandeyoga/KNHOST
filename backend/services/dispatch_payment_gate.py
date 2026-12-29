@@ -213,8 +213,8 @@ def _message(st: Dict[str, Any]) -> str:
                 "diterima kasir/Finance. ")
     giro, batal, lembar = float(st.get("paid_giro_pending") or 0), float(st.get("paid_giro_batal") or 0), int(st.get("giro_batal_lembar") or 0)
     if batal > EPS:
-        msg += (f"{f'{lembar} giro' if lembar > 1 else f'Giro {rupiah(batal)}'} ditolak atau dibatalkan, "
-                f"{'penggantinya masih ditunggu' if giro > EPS else 'jadi pesanan ini kembali belum dibayar'}. ")
+        msg += (f"{f'{lembar} giro' if lembar > 1 else f'Giro {rupiah(batal)}'} ditolak atau dibatalkan"
+                f"{' dan tidak dihitung lagi' if giro > EPS else ', jadi pesanan ini kembali belum dibayar'}. ")
     if giro > EPS:
         msg += (f"Giro {rupiah(giro)} belum cair: barang dilepas sesudah gironya cair dan cocok dengan mutasi bank. ")
     if st.get("basis") == "terverifikasi" and st.get("paid_recorded", 0) > st["paid"] + titipan + giro + EPS:

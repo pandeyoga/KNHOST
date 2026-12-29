@@ -5,7 +5,6 @@ gudang untuk pesanan yang belum disetujui atau sudah dilepas.
 Uji HTTP terhadap server yang sedang berjalan (`REACT_APP_BACKEND_URL`) di database uji lokal (`MONGO_URL`/`DB_NAME`). Tidak untuk data nyata.
 Titik mati tiap tulisan: `scripts/uji_mati/lepas_roll.py`.
 """
-import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -27,15 +26,12 @@ def _dipegang(oid):
 
 
 def _utuh(oid, tanda=""):
-    """Yang dipegang = yang tertulis; dipegang + ditunggu = yang dipesan (kecuali pesanannya mati); kuncinya lepas."""
-    for _ in range(50):   # pembagian stok sesudah jawabannya terkirim (`pembagian`) memegang kunci sesaat; yang tertinggal tetap ketahuan
-        so = _so(oid)
-        if "saga_lock" not in so:
-            break
-        time.sleep(0.1)
+    """Yang dipegang = yang tertulis; dipegang + ditunggu = yang dipesan (kecuali pesanannya mati); kuncinya lepas, kecuali
+    pembagian stok sesudah jawabannya terkirim (`backorder_fill`), yang ditunggu semua pintunya."""
+    so = _so(oid)
     tulis = round(sum(a["quantity"] for a in so.get("allocations") or []), 2)
     tunggu = round(sum(b["backorder_qty"] for b in so.get("backorders") or [] if b.get("status") != "fulfilled"), 2)
-    assert "saga_lock" not in so and _dipegang(oid) == (0 if so["status"] == "cancelled" else tulis), (tanda, so["status"], _dipegang(oid), tulis, so.get("saga_lock"))
+    assert (so.get("saga_lock") or {}).get("action", "backorder_fill") == "backorder_fill" and _dipegang(oid) == (0 if so["status"] == "cancelled" else tulis), (tanda, so["status"], _dipegang(oid), tulis, so.get("saga_lock"))
     assert so["status"] in ("cancelled", "expired") or tulis + tunggu == 100, (tanda, so["status"], tulis, tunggu)
     if so["status"] not in ("confirmed", "partially_picked", "picked"):
         assert not _tugas(oid), (tanda, so["status"])

@@ -322,6 +322,32 @@ async def bisa_memakai(product_id: str, entity_id: str, rolls: List[Dict[str, An
     return out
 
 
+async def sisa_dilepas(product_ids: Iterable[str]) -> Dict[Tuple[str, str], float]:
+    """PP-28 — {(pesanan, barang): panjang yang masih bisa ditahannya lagi} untuk pesanan yang rollnya dilepas orang (`stok_sejak`) dan belum
+    dipesan ulang. Stok yang sudah menjadi hak pesanan lain tidak dihitung, dan satu roll tidak dihitung untuk dua pesanan: yang menunggu lebih
+    lama didahulukan, sama dengan bila keduanya memesan ulang. Hanya membaca."""
+    from services import roll_service as rs
+    pids = [p for p in dict.fromkeys(product_ids) if p]
+    if not pids:
+        return {}
+    mau = [{**j, "stok_sejak": "", "lot_hold": j["lot_hold"] or {"lots": []}} for j in await _menunggu(pids, "") if j["stok_sejak"]]
+    if not mau:
+        return {}
+    mentah = await rs.roll_mentah(sorted({j["product_id"] for j in mau}))
+    out: Dict[Tuple[str, str], float] = {}
+    baca, whs = _Bacaan(pids, {}, ""), await rs._gudang_alokasi()
+    await baca.muat(mau)
+    for pt in sorted({j["entity_id"] for j in mau}):
+        ids = sorted({j["product_id"] for j in mau if j["entity_id"] == pt})
+        milik = [r for r in mentah if (r.get("owner_entity_id") or "") == pt and r["product_id"] in ids]
+        rolls = (await hitung(ids, pt, milik)).tanpa_janji(milik) if milik else []
+        bagian, _, _ = await _bagi_antrean([j for j in mau if j["entity_id"] == pt], rolls, {r["id"]: _bebas(r) for r in rolls}, baca, whs, [])
+        for b in bagian:
+            k = (b["so_id"], b["product_id"])
+            out[k] = round(out.get(k, 0.0) + b["qty"], 2)
+    return out
+
+
 async def _bagi_janji(menunggu: List[Dict[str, Any]], rolls: List[Dict[str, Any]], sisa: Dict[str, float], baca: _Bacaan,
                       whs: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], bool]:
     """Tahap 1: roll dari kedatangan yang dijanjikan → pemilik janjinya, menurut waktu mengikat. `sisa` dikurangi di tempat."""
