@@ -154,7 +154,7 @@ def test_cbd_belum_bayar_tertahan_lalu_lunas_boleh_kirim_dan_alasan_tampil_di_gu
     so, tasks = _ready_to_ship(u, "CBD")
     c, b = _dispatch(u, tasks)[0]
     assert c == 409, b                                                       # dulu 200 (SJ terbit tanpa bayar)
-    assert "Tertahan pembayaran" in b["detail"] and "CBD" in b["detail"], b
+    assert "belum dibayar" in str(b["detail"]), b
     assert DB.shipments.count_documents({"order_id": so["id"]}) == 0
 
     c, g = u["wh"].call("GET", f"/sales-orders/{so['id']}/dispatch-payment-gate")

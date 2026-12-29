@@ -374,9 +374,11 @@ async def pastikan_kirim(order_id: Optional[str]) -> None:
     if not sebab:
         return
     kode = [s["kode"] for s in sebab]
-    if kode[0] != KREDIT:   # nominalnya disamarkan `redaksi_respons` bagi yang bekerja per gudang
+    if kode[0] == CONTOH:
         raise Tertahan(kode, sebab[0]["pesan"])
-    raise Tertahan(kode, f"Pesanan {order.get('number') or order['id']} ditahan kredit. {untuk_gudang(sebab[0]['order'], kode)['kalimat']}")
+    # kalimatnya sama dengan yang tampil di Siap dimuat; rincian pembayarannya dibaca di pesanannya
+    kalimat = untuk_gudang(sebab[-1]["order"], kode)["kalimat"]
+    raise Tertahan(kode, kalimat if kode[0] != KREDIT else f"Pesanan {order.get('number') or order['id']} ditahan kredit. {kalimat}")
 
 
 # ── begitu syaratnya terpenuhi ──────────────────────────────────────────────────────────────────────────────────────

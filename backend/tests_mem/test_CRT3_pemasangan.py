@@ -251,7 +251,9 @@ async def test_CRT3_U13_http_telat(klien, db, siap):
     assert so["pay_before_ship"] is True and so["credit_hold"] is False
     with pytest.raises(HTTPException) as e:
         await lcs.dispatch_guard(so["id"])
-    assert e.value.status_code == 409 and e.value.detail.startswith("Tertahan pembayaran: termin CBD")
+    assert e.value.status_code == 409 and e.value.sebab == ["bayar"] and "belum dibayar" in e.value.detail and "Rp" not in e.value.detail
+    from services import dispatch_payment_gate as dpg      # rinciannya tetap ada di pesanannya
+    assert (await dpg.evaluate(await db.sales_orders.find_one({"id": so["id"]}, dpg.PROJ)))["message"].startswith("Tertahan pembayaran: termin CBD")
     r = await _pesan(klien, db, siap, f, 50, term="NET30")
     assert r.status_code == 409 and [x["code"] for x in r.json()["detail"]["reasons"]] == ["TELAT"], r.text
 
@@ -273,7 +275,8 @@ async def test_CRT3_U14_tahan_kirim_tunai(db):
     try:
         with pytest.raises(HTTPException) as e:
             await lcs.dispatch_guard(oid[KANDA])
-        assert e.value.status_code == 409 and "kurang Rp 1.000.000" in e.value.detail, e.value.detail
+        assert e.value.status_code == 409 and e.value.sebab == ["bayar"] and "belum dibayar" in e.value.detail and "Rp" not in e.value.detail, e.value.detail
+        assert "kurang Rp 1.000.000" in (await dpg.evaluate(await db.sales_orders.find_one({"id": oid[KANDA]}, dpg.PROJ)))["message"]
         await lcs.dispatch_guard(oid[KSC])                       # PT lain tidak ikut
     finally:
         await cabut("finance.tahan_kirim_tunai", KANDA)

@@ -310,7 +310,7 @@ async def test_bayar_dibatalkan_tepat_sebelum_surat_jalan(klien, db, siap, muat_
         return await asli(*a, **k)
     monkeypatch.setattr(terbit_sj, "satu_truk", lolos_lalu_batal)
     r = await _berangkat(klien, siap, oid)
-    assert r.status_code == 409 and "Tertahan pembayaran" in r.text, r.text
+    assert r.status_code == 409 and "belum dibayar" in r.text and "Rp" not in r.text, r.text
     assert not await db.shipments.count_documents({"order_id": oid})
 
 
