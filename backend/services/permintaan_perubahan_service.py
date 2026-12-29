@@ -81,9 +81,9 @@ PESAN_KELUAR = ("Semua barang pesanan ini sudah keluar gudang, jadi barang dan j
                 "Untuk mengurangi atau menukar, ajukan retur sesudah barangnya diterima.")
 PESAN_DIAJUKAN_BATAL = ("Pesanan ini sedang diajukan batal atau tutup sisa, jadi belum bisa diubah. Tunggu keputusannya, atau tarik permintaan itu dulu.")
 #: PP-27 — kepala pesanan sesudah sebagian barangnya disiapkan: alamat dan tanggal punya pintunya sendiri
-PESAN_KEPALA_KIRIM = ("Sebagian barang pesanan ini sudah disiapkan gudang, jadi alamat, cara, dan tanggalnya diubah bagian logistik di layar "
+PESAN_KEPALA_KIRIM = ("Gudang sudah mulai menyiapkan pesanan ini, jadi alamat, cara, dan tanggalnya diubah bagian logistik di layar "
                       "Logistik. Barang dan jumlah yang belum disiapkan tetap bisa diubah di sini.")
-PESAN_KEPALA_LAIN = ("Sebagian barang pesanan ini sudah disiapkan gudang, jadi termin, cara bayar, PPN, dan catatannya tidak bisa diubah lagi. "
+PESAN_KEPALA_LAIN = ("Gudang sudah mulai menyiapkan pesanan ini, jadi termin, cara bayar, PPN, dan catatannya tidak bisa diubah lagi. "
                      "Barang dan jumlah yang belum disiapkan tetap bisa diubah.")
 PESAN_HARGA_TERPISAH = ("Harga {barang} diajukan terpisah, karena barangnya sudah disiapkan gudang. Kirim dulu perubahan jumlahnya, lalu ajukan "
                         "harganya sendiri.")
@@ -130,9 +130,18 @@ async def _halangan(order: Dict[str, Any], hanya_harga: bool) -> Optional[Dict[s
     """`hambatan`, ditambah: koreksi yang hanya harga atau diskon pada pesanan yang sebagian barangnya sudah disiapkan memakai koreksi harga yang
     sudah ada (nota bila sudah terbit), bukan mesin ubah pesanan."""
     h = await hambatan(order)
-    if h or not hanya_harga or not (await ubah_sebagian.baca(order)).ada:
+    if h or not hanya_harga or not (await ubah_sebagian.baca(order)).berjalan:
         return h
     return {"code": "sudah_disiapkan", "message": PESAN_KELUAR, "suggestions": SARAN, "price_only": True}
+
+
+async def halangan_ganti(order: Dict[str, Any], barang: Iterable[str]) -> Optional[Dict[str, Any]]:
+    """`hambatan`, atau barang-barang ini sudah (sebagian) diambil gudang, jadi tidak bisa dihapus atau diganti."""
+    h = await hambatan(order)
+    if h:
+        return h
+    siap = await ubah_sebagian.baca(order)
+    return {"code": "sudah_disiapkan", "message": PESAN_KELUAR, "suggestions": SARAN, "price_only": True} if any(siap.diambil(p) > EPS for p in barang) else None
 
 
 async def _nota_lama(order_id: str) -> str:
@@ -226,7 +235,7 @@ async def konteks(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any
         # isi pesanan yang dilihat pengusul + penandanya: dikirim balik bersama permintaan (`_cek_dilihat`)
         "order": _isi_layar(order, siap), "version": _penanda(order, izin["price"]),
         "mode": "tertutup" if halangan and not halangan["price_only"] else "harga_saja" if halangan else "semua",
-        "blocked": halangan, "prepared": siap.ada, "kiriman": await _kiriman_layar(order, siap),
+        "blocked": halangan, "prepared": siap.berjalan, "kiriman": await _kiriman_layar(order, siap),
         "rolls": {} if halangan else await ubah_roll.pilihan(order, siap), "value_locked_reason": await pcs.alasan_kunci_ubah(order)
         or await amd_svc.alasan_rencana_cicilan(order["id"]),
         "old_note_number": "" if halangan else await _nota_lama(order["id"]),
@@ -349,7 +358,7 @@ def _urai(order: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
 async def _periksa_siap(order: Dict[str, Any], siap: "ubah_sebagian.Siap", header: Dict[str, Any], qty_plan: Dict[str, Any], faktor: Dict[str, float],
                         harga: List[Dict[str, Any]], diskon_ganti: bool, menambah: bool) -> None:
     """PP-27 — yang sudah disiapkan gudang tidak berubah; selebihnya boleh. Kalimatnya menyebut angkanya dan jalan keluarnya."""
-    if not siap.ada:
+    if not siap.berjalan:
         return
     by_pid = {i["product_id"]: i for i in order.get("items") or []}
     if any(f in header for f in mesin.KIRIM_FIELDS):
@@ -364,12 +373,12 @@ async def _periksa_siap(order: Dict[str, Any], siap: "ubah_sebagian.Siap", heade
                 "tidak bisa dihapus atau diganti. Kurangi jumlahnya sampai angka itu" if q is None else "jumlahnya tidak bisa di bawah itu")
                 + ". Yang sudah disiapkan dikembalikan lewat retur sesudah diterima toko.", "sudah_disiapkan", 409, suggestions=SARAN)
     sudah = [by_pid[c["product_id"]] for c in harga if siap.diambil(c["product_id"]) > EPS]
-    if sudah or diskon_ganti:
+    if sudah or (diskon_ganti and siap.ada):
         raise tolak(PESAN_HARGA_TERPISAH.format(barang=nama_baris(sudah[0]) if sudah else "dan diskon pesanan"), "harga_terpisah", 409)
     if siap.keluar() > EPS and not menambah:
-        sisa = sum((0.0 if qty_plan.get(p, 1) is None else round(qty_plan[p] * faktor[p], 2) if p in qty_plan else baris_dasar(it)) - siap.keluar(p)
-                   for p, it in by_pid.items())
-        if sisa <= EPS:
+        nanti = sum(0.0 if qty_plan.get(i["product_id"], 1) is None else round(qty_plan[i["product_id"]] * faktor[i["product_id"]], 2)
+                    if i["product_id"] in qty_plan else baris_dasar(i) for i in order.get("items") or [])
+        if nanti - siap.keluar() <= EPS:
             raise tolak("Tidak ada lagi yang dikirim sesudah perubahan ini. Pakai Tutup sisa di rincian pesanan, supaya pesanannya selesai dan "
                         "kelebihan bayarnya dikembalikan.", "tutup_sisa", 409)
 
@@ -486,7 +495,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
     diterapkan), jadi harga daftarnya tidak dibaca ulang."""
     u = _urai(order, body)
     siap = await ubah_sebagian.baca(order)
-    await ubah_roll.hitung(order, u["lines"], siap, actor, tersimpan=beku is not None)
+    per_roll = await ubah_roll.hitung(order, u["lines"], siap, actor, tersimpan=beku is not None)
     if any(u["header"].get(f) is not None for f in HEADER_BAYAR) and not izin["terms"]:
         from dependencies import denied
         raise denied([("order", "override")], detail="Termin dan cara bayar diubah oleh Admin Sales. Minta Admin Sales "
@@ -496,7 +505,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
             from dependencies import denied
             raise denied([("order", "tax_override")], detail="Pesanan tanpa PPN hanya diajukan oleh yang berizin. Minta Manajer mengajukannya.")
         u["header"]["tax_override_by"] = actor.get("name") or ""
-    if siap.ada and (kepala := {k: v for k, v in u["header"].items() if k in mesin.HEADER_LABEL and str(v).strip() != str(order.get(k) or "")}):
+    if siap.berjalan and (kepala := {k: v for k, v in u["header"].items() if k in mesin.HEADER_LABEL and str(v).strip() != str(order.get(k) or "")}):
         await _periksa_siap(order, siap, kepala, {}, {}, [], False, True)   # sebelum isian alamatnya diperiksa
     header_patch, perubahan = await mesin._header(order, u["header"], can_loosen_term=izin["loosen_term"])
     _by, qty_plan, harga, beda = mesin._plan_lines(order, u["lines"])
@@ -603,7 +612,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
             "persen": round(abs(delta) / sebelum["grand_total"] * 100, 4) if sebelum["grand_total"] else 0.0,
             "bobot": round(max(abs(delta), naik, turun, sum(b["_potongan"] for b in baru)), 2), "hanya_harga": hanya_harga,
             "bendera": [x for b in baru for x in b["_bendera"]] + _jadi_nol(sebelum, sesudah, semua) + await _di_bawah_minimum(items, qty_plan, harga),
-            "rencana": rencana, "siap": siap, "turun": _yang_turun(lama, semua, u["lines"]),
+            "rencana": rencana, "siap": siap, "per_roll": per_roll, "turun": _yang_turun(lama, semua, u["lines"]),
             "harga_berubah": bool(harga or diskon_ganti or any(
                 b["_beku"].get("price_source") == "permintaan_perubahan" for b in baru)),
             "ppn_berubah": ppn_ganti, "termin_berubah": "payment_term_code" in header_patch, "versi_setuju": setuju, "versi_cabut": body.get("versi_cabut") or ""}
@@ -724,14 +733,17 @@ async def _dampak_stok(r: Dict[str, Any], kota: Optional[Dict[str, Any]]) -> Dic
         it = sesudah.get(pid) or lama[pid]
         pegang = mesin._qty(await mesin._held(order["id"], pid)) if pid in lama else 0.0
         butuh = 0.0 if pid not in sesudah else round(
-            float(it.get("base_quantity") or it.get("quantity") or 0) - float(it.get("intercompany_pending_qty") or 0), 2)
+            float(it.get("base_quantity") or it.get("quantity") or 0) - float(it.get("intercompany_pending_qty") or 0) - r["siap"].keluar(pid), 2)
         lama_kurang = 0.0
         if pid in dilepas and pid not in r["qty_plan"]:   # hanya yang dilepas yang dicarikan ganti; kekurangan lama tetap menunggu
             lama_kurang = round(max(0.0, butuh - (pegang - lepas[pid]) - dilepas[pid]["needed_qty"]), 2)
             butuh = round(butuh - lama_kurang, 2)
         tetap = round(min(butuh, pegang - lepas.get(pid, 0.0)), 2)
         tambah, info = 0.0, {}
-        if butuh - tetap > EPS:
+        if pid in r["per_roll"] and pid in sesudah:   # PP-27 — rollnya sudah ditunjuk: tidak ada yang dicarikan sendiri
+            turun, tambah = r["per_roll"][pid]
+            tetap = round(pegang - turun, 2)
+        elif butuh - tetap > EPS:
             info = await ap.pratinjau(ctx, pid, round(butuh - tetap, 2))
             tambah = float(info.get("reserved_qty") or 0)
             if lepas.get(pid) and kota and not kota["pickup"]:   # roll yang dilepas masih boleh dipakai lagi
@@ -1233,8 +1245,12 @@ async def tugas_ditahan(tasks: List[Dict[str, Any]]) -> Dict[str, str]:
     return out
 
 
+def _atau(xs: List[str]) -> str:
+    return xs[0] if len(xs) == 1 else f"{', '.join(xs[:-1])} atau {xs[-1]}" if xs else ""
+
+
 def _kalimat_ditahan(amd: Dict[str, Any]) -> str:
-    return (f"Toko minta barang ini diubah ({amd['number']}), dan permintaannya masih menunggu persetujuan {', '.join(amd.get('approvers') or []) or 'Manajer'}. "
+    return (f"Toko minta barang ini diubah ({amd['number']}), dan permintaannya masih menunggu persetujuan {_atau(amd.get('approvers') or []) or 'Manajer'}. "
             "Jangan diambil dulu. Barang lain di pesanan ini boleh dilanjutkan.")
 
 
@@ -1314,6 +1330,13 @@ async def _batalkan_nota(amd: Dict[str, Any], actor: Dict[str, Any]) -> None:
         await cns.void(nota["id"], "Perubahan pesanan tidak jadi tersimpan", actor)
 
 
+def _keluar_jadwal(order: Dict[str, Any], rencana: Optional[Dict[str, Any]]) -> List[str]:
+    """PP-27 — kiriman yang jadi kosong dan sudah dijadwalkan logistik: keluar dari perjalanannya sesudah perubahannya tersimpan."""
+    from services import rencana_kirim as rk
+    batal = set((rencana or {}).get("batal") or [])
+    return [r["id"] for r in rk.hidup(order) if r.get("id") in batal and r.get("status") == rk.FINAL]
+
+
 async def _ubah_pesanan(amd: Dict[str, Any], actor: Dict[str, Any]) -> None:
     order = await amd_svc._load_order(amd["doc_id"])
     asli = {k: v for k, v in copy.deepcopy(order).items() if k != saga.LOCK}
@@ -1338,7 +1361,8 @@ async def _ubah_pesanan(amd: Dict[str, Any], actor: Dict[str, Any]) -> None:
     r["uang"] = await _dampak_uang(r)   # uang & faktur SAAT INI, bukan saat diajukan
     kota = _pindah_kota(await _kota_lain(r, minta.get("other_city_rolls") or ""))
     await amd_svc.keadaan_awal(amd, order, kini={
-        "payment_impact": r["uang"]["payment"], "invoice_impact": r["uang"]["invoice"], "method_label": _label_cara(r)})
+        "payment_impact": r["uang"]["payment"], "invoice_impact": r["uang"]["invoice"], "method_label": _label_cara(r),
+        **({"kiriman_batal": dilepas} if (dilepas := _keluar_jadwal(order, r["rencana"])) else {})})
     faktur = await _faktur(order["id"]) if r["bernilai"] and abs(r["delta"]) >= EPS else None
 
     async def _sesudah_klaim(terkunci: Dict[str, Any]) -> None:
@@ -1401,6 +1425,9 @@ async def _rampungkan(amd: Dict[str, Any], actor: Dict[str, Any]) -> List[Dict[s
     dipindah = await _ars.kelebihan_harga_turun_ke_titipan(order["id"], actor, amd)
     await _beri_tahu_finance(amd, await amd_svc._load_order(amd["doc_id"]), dipindah)
     await _kabari_sales(amd, order, actor)
+    if amd.get("kiriman_batal"):
+        from services import perjalanan_service
+        await perjalanan_service.rencana_berubah(order, amd["kiriman_batal"], actor)
     if amd.get("requires_approval"):
         await _kabari_gudang(amd, "disetujui")
     return refs

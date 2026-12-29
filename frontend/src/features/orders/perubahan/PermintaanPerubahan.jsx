@@ -185,7 +185,7 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
           {!konteks.blocked && konteks.pending && <Pemberitahuan testId="ubah-menunggu">
             Permintaan {konteks.pending.number} dari {konteks.pending.proposed_by} masih menunggu persetujuan. Sampai diputus, {disiapkan ? "perubahan lain belum bisa diajukan" : "hanya alamat, tanggal, cara kirim, dan catatan yang bisa diubah"}.
             {konteks.pending.can_withdraw && <Button kecil className="ml-2" disabled={sibuk} onClick={tarik} testId="ubah-tarik">Tarik permintaan saya</Button>}</Pemberitahuan>}
-          {!konteks.blocked && disiapkan && <p className="notice-bar info" data-testid="ubah-sebagian-disiapkan"><span>Sebagian barangnya sudah disiapkan gudang. Yang belum disiapkan masih bisa
+          {!konteks.blocked && disiapkan && <p className="notice-bar info" data-testid="ubah-sebagian-disiapkan"><span>Gudang sudah mulai menyiapkan pesanan ini. Barang yang belum disiapkan masih bisa
             diubah di sini; alamat dan tanggal kirimnya diubah bagian logistik.</span></p>}
           {!konteks.blocked && konteks.value_locked_reason && <Pemberitahuan testId="ubah-nilai-terkunci">{konteks.value_locked_reason}</Pemberitahuan>}
           {!tertutup && (<>

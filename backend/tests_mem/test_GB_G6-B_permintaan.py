@@ -332,28 +332,31 @@ async def test_G6B_termin_dp_jadwal_ikut_nilai_baru(klien, db, dunia, kain):
 
 
 async def test_G6B_sudah_disiapkan_ditolak_dengan_saran(klien, db, dunia, kain):
+    """PP-27 — yang ditolak hanya barang yang sudah diambil (50 dari 100 merah) dan kepala kirimannya; dulu seluruh pesanan."""
     so = await pesan(klien, db, dunia, kain)
     await db.wms_tasks.update_one({"order_id": so["id"], "product_id": kain["merah"]},
                                   {"$set": {"status": "picking", "picked_qty": 50}})
     r = await klien.get(f"/api/sales-orders/{so['id']}/change-context", headers=dunia["h_sales"])
     assert r.status_code == 200, r.text
     k = r.json()
-    assert k["blocked"]["code"] == "sudah_disiapkan" and k["mode"] == "harga_saja"
-    for body in (JENIS["jumlah_naik"](kain), JENIS["hapus_barang"](kain), JENIS["ganti_warna"](kain),
-                 JENIS["tambah_barang"](kain), NILAI_TETAP["alamat"](kain, dunia), NILAI_TETAP["tanggal"](kain, dunia)):
+    assert k["blocked"] is None and k["mode"] == "semua" and k["prepared"] is True
+    assert {i["product_id"]: i["disiapkan"] for i in k["order"]["items"]} == {kain["merah"]: 50, kain["linen"]: 0}
+    for body, kata in ((({"lines": [{"product_id": kain["merah"], "quantity": 40}]}), "retur"), ({"lines": [{"product_id": kain["merah"], "remove": True}]}, "retur"),
+                       (JENIS["ganti_warna"](kain), "retur"), (NILAI_TETAP["alamat"](kain, dunia), "logistik"), (NILAI_TETAP["tanggal"](kain, dunia), "logistik")):
         for r in (await pratinjau(klien, dunia["h_sales"], so["id"], body), await ajukan(klien, dunia["h_sales"], so["id"], body)):
             assert r.status_code == 409, r.text
             d = r.json()["detail"]
-            assert "sudah disiapkan" in d["message"] and "retur" in d["message"].lower() and "kiriman" in d["message"].lower()
+            assert ("sudah disiapkan" if kata == "retur" else "sudah mulai menyiapkan") in d["message"] and kata in d["message"].lower(), d["message"]
     assert (await so_kini(db, so["id"]))["items"] == so["items"]
     assert await db.doc_amendments.count_documents({"doc_id": so["id"]}) == 0
 
 
 async def test_G6B_disiapkan_sesudah_diajukan_ditutup_dengan_alasan(klien, db, dunia, kain):
-    """Gudang mulai mengambil barang di antara usul dan persetujuan → persetujuan ditolak, dan usulan yang tidak mungkin
-    berlaku lagi ditutup beserta sebabnya (butir 11 tinjauan; dulu dibiarkan menunggu selamanya)."""
+    """Barang yang diminta dihapus keburu diambil gudang → persetujuan ditolak, dan usulan yang tidak mungkin berlaku lagi ditutup beserta
+    sebabnya (butir 11 tinjauan; dulu dibiarkan menunggu selamanya). PP-27 — pindaiannya sendiri kini ditahan selama menunggu
+    (`test_barang_yang_diminta_dikurangi_tidak_diambil_dan_permintaannya_tidak_mati`); di sini tugasnya diubah langsung."""
     so = await pesan(klien, db, dunia, kain)
-    amd = (await ajukan(klien, dunia["h_sales"], so["id"], JENIS["jumlah_naik"](kain))).json()
+    amd = (await ajukan(klien, dunia["h_sales"], so["id"], {"lines": [{"product_id": kain["merah"], "remove": True}]})).json()
     await db.wms_tasks.update_one({"order_id": so["id"], "product_id": kain["merah"]},
                                   {"$set": {"status": "picking", "picked_qty": 50}})
     r = await putus(klien, dunia["h_man"], amd["id"])

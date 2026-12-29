@@ -47,6 +47,11 @@ class Siap:
         return any(t.diambil > EPS for t in self.tugas)
 
     @property
+    def berjalan(self) -> bool:
+        """Gudang sudah mulai mengerjakan pesanan ini, walau belum ada yang diambil: alamat, tanggal, dan harganya memakai jalannya sendiri."""
+        return bool(self.tugas)
+
+    @property
     def mulai(self) -> Set[str]:
         return {t.alokasi for t in self.tugas if t.alokasi}
 
@@ -80,10 +85,28 @@ async def baca(order: Dict[str, Any]) -> Siap:
         s.tetap |= {str(e["roll_id"]) for e in t.get("scan_log") or [] if e.get("roll_id")}
         if beku and a:
             s.tetap |= {kunci_roll(e) for e in a.get("rolls") or []}
+    await _tanpa_tugas(order, s)
     if s.tugas:
         s.tetap |= {r["id"] async for r in db.inventory_rolls.find(
             {"reserved_ref.id": order["id"], "status": {"$in": ["picked", "packed"]}}, {"_id": 0, "id": 1})}
     return s
+
+
+async def _tanpa_tugas(order: Dict[str, Any], s: Siap) -> None:
+    """Surat jalan lebih banyak dari yang tercatat di tugasnya (data lama, tugas yang tidak tersimpan): barangnya tetap sudah keluar."""
+    kirim: Dict[Tuple[str, str, str], float] = {}
+    async for x in db.shipments.find({"order_id": order["id"], "status": {"$nin": ["cancelled", "void"]}},
+                                     {"_id": 0, "product_id": 1, "qty": 1, "allocation_id": 1, "rencana_id": 1}):
+        k = (x.get("product_id") or "", x.get("allocation_id") or "", x.get("rencana_id") or "")
+        kirim[k] = kirim.get(k, 0.0) + float(x.get("qty") or 0)
+    for barang in dict.fromkeys(k[0] for k in kirim):
+        kurang = round(sum(q for k, q in kirim.items() if k[0] == barang) - s.keluar(barang), 2)
+        if kurang <= EPS:
+            continue
+        tercatat = {t.alokasi for t in s.tugas if t.barang == barang}
+        _b, alokasi, rencana = next((k for k in kirim if k[0] == barang and k[1] not in tercatat), (barang, "", ""))
+        s.tugas.append(Tugas(id="", alokasi=alokasi, kiriman=rk.id_kiriman(order, {"rencana_id": rencana}), barang=barang, jumlah=kurang,
+                             diambil=kurang, keluar=kurang, beku=True))
 
 
 # ── stok: roll mana yang dilepas ──────────────────────────────────────────

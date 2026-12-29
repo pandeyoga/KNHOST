@@ -4,7 +4,7 @@ roll yang dipegang sesudahnya. Dulu Ubah pesanan menyuruh Ganti roll, sedangkan 
 Pengganti barang per roll (warna lain): jumlah rollnya sama dan utuh, selisih panjangnya ikut ke nilai pesanan (keputusan pemilik C04)."""
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from fastapi import HTTPException
 
@@ -76,9 +76,11 @@ async def _periksa_tambahan(order: Dict[str, Any], it: Dict[str, Any], ids: List
     return [rolls[x] for x in ids]
 
 
-async def hitung(order: Dict[str, Any], lines: List[Dict[str, Any]], siap: Any, actor: Dict[str, Any], tersimpan: bool = False) -> None:
-    """Baris yang menyebut roll: `quantity`-nya diisi dari panjang roll yang dipegang sesudahnya. `tersimpan` = permintaan yang sedang diterapkan."""
+async def hitung(order: Dict[str, Any], lines: List[Dict[str, Any]], siap: Any, actor: Dict[str, Any], tersimpan: bool = False) -> Dict[str, Tuple[float, float]]:
+    """Baris yang menyebut roll: `quantity`-nya diisi dari panjang roll yang dipegang sesudahnya. `tersimpan` = permintaan yang sedang diterapkan.
+    → {barang: (panjang yang dilepas, panjang yang ditambah)}."""
     from services import so_override_service as mesin
+    hasil: Dict[str, Tuple[float, float]] = {}
     by_pid = {i["product_id"]: i for i in order.get("items") or []}
     for ln in lines:
         lepas, tambah = (list(dict.fromkeys(ln.get(k) or [])) for k in ("roll_lepas", "roll_tambah"))
@@ -102,12 +104,15 @@ async def hitung(order: Dict[str, Any], lines: List[Dict[str, Any]], siap: Any, 
             if not await has_permission(actor, "inventory", "pegging"):   # menukar roll = keputusan pemenuhan, sama dengan Ganti roll
                 raise tolak(f"Menukar roll {nama} tanpa mengubah jumlah rollnya dilakukan Admin Sales. Minta Admin Sales menukarnya.", status=403)
         baru = await _periksa_tambahan(order, it, tambah, [x for x in held if x not in lepas], tersimpan) if tambah else []
-        nb = dasar(it) - sum(float(held[x]["length_remaining"]) for x in lepas) + sum(float(r["length_remaining"]) for r in baru)
+        turun, naik = sum(float(held[x]["length_remaining"]) for x in lepas), sum(float(r["length_remaining"]) for r in baru)
+        hasil[it["product_id"]] = (round(turun, 2), round(naik, 2))
+        nb = dasar(it) - turun + naik
         if ln.get("tanpa_tunggu"):
             nb -= float(it.get("backorder_qty") or 0)
         if nb <= EPS:
             raise tolak(f"Semua roll {nama} dilepas. Pakai Hapus bila barangnya tidak jadi.", status=400)
         ln["quantity"] = _jumlah(it, round(nb, 2))
+    return hasil
 
 
 async def pengganti(order: Dict[str, Any], add: Dict[str, Any], siap: Any) -> None:

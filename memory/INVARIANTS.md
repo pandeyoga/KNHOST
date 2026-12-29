@@ -367,6 +367,15 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   disambung terus, tetapi dihitung (`tahan_ke`, `tahan_sejak`) dan ditampilkan. Pemeriksa:
   `scripts/guardrails/verify_jalan_pesanan.py`. Uji: `tests_mem/test_PP28_*.py`, `tests/test_bp_PP28_lepas_roll_mongo.py` (MongoDB asli),
   `scripts/uji_mati/lepas_roll.py`.
+- **INV-UBAH-PESANAN-01 — pesanan bisa diubah sampai batas yang benar-benar sudah diambil gudang, per barang, per kiriman, dan per roll (PP-27,
+  keputusan 6 dan A13, C04).** Penilainya satu, `services/ubah_sebagian.py`: yang sudah diambil atau dikirim tetap, selebihnya boleh dikurangi,
+  ditambah, dihapus, dan diganti, juga selagi tugasnya berjalan. Roll dilepas lewat `so_override_service._release`, yang selalu mengecualikan roll
+  yang sudah diambil. Barang yang dibeli per roll diubah lewat rollnya (`services/ubah_roll.py`); penggantinya sebanyak roll semula dan utuh.
+  Alamat dan tanggal sesudah gudang mulai milik logistik; harga barang yang sudah disiapkan lewat koreksi harga. Selama permintaan yang
+  mengurangi barang menunggu, barang itu tidak diambil (`tolak_bila_ditahan`), dan pengambilan barang lain tidak menutup permintaannya.
+  Pesanan yang sedang diajukan batal atau tutup sisa tidak diubah dari pintu mana pun. Barang yang sama di dua baris: Tutup sisa dan batal satu
+  barang dihitung per baris (`baris_pesanan`). Pemeriksa: `scripts/guardrails/verify_ubah_pesanan.py`. Uji: `tests_mem/test_PP27_*.py`,
+  `tests/test_bp_PP27_ubah_mongo.py` (MongoDB asli), `scripts/uji_mati/koreksi_pesanan.py sebagian|roll|kirim_sebagian`.
 - **INV-ROLL-02 — status roll hanya berpindah lewat `services/roll_state.py`, dan roll yang dipegang retur ke pemasok hanya dipindah retur itu.**
   Retur lewat pemasok yang disetujui menahan rollnya (`services/retur_beli_roll.py`, tanda `supplier_return_ref`); pintu lain ditolak di
   `roll_state.transition`. Lepasnya lewat retur itu sendiri: dibatalkan, ditolak pemasok lalu barang kembali, atau sisa roll yang diretur

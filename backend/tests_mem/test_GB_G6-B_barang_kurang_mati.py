@@ -232,11 +232,20 @@ async def test_M8_dibayar_selagi_terhenti_putusannya_dituntaskan_dulu(klien, db,
     assert [p["amount"] for p in so["payments"]] == [100_000]
 
 
-async def test_M8b_pesanan_yang_sudah_dibayar_tetap_tidak_bisa_diputus_kurang(klien, db, dunia, siapkan):
-    c = await eskalasi(db, await siapkan(dp=100_000))
-    r = await putuskan(klien, dunia, c)
-    assert r.status_code == 400 and "sudah dibayar" in r.text, r.text
-    assert (await _tugas(db, c))["escalation"]["status"] == "pending_review" and (await _p.so_kini(db, c["so"]))["grand_total"] == 1_942_500
+@pytest.mark.parametrize("mesin", ["mati"], indirect=True)
+async def test_M8b_pesanan_lunas_boleh_dikurangi_dan_kelebihannya_jadi_titipan(klien, db, dunia, mesin, siapkan):
+    """PP-27 (PG-032) — dulu ditolak dan menyuruh menekan Tutup sisa, tombol yang baru ada sesudah ada yang terkirim. Mati di tulisan mana pun:
+    kelebihannya berpindah tepat sekali."""
+    async def buat():
+        return await eskalasi(db, await siapkan(dp=1_942_500))
+
+    async def uang(c):
+        so = await _p.so_kini(db, c["so"])
+        return (so["grand_total"], so["paid_total"], sum(float(x["amount"]) for x in (so.get("titipan_harga_turun") or {}).values()))
+    c = await buat()
+    assert (await putuskan(klien, dunia, c)).status_code == 200
+    assert await uang(c) == (1_387_500, 1_387_500, 555_000)
+    await _tm._tiap_titik(db, mesin, buat, lambda x: putuskan(klien, dunia, x))
 
 
 @pytest.mark.parametrize("mesin", ["mati"], indirect=True)

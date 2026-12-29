@@ -43,6 +43,43 @@ async def test_barang_yang_belum_disentuh_tetap_bisa_diubah(klien, db, dunia, ka
     assert (await so_kini(db, so["id"]))["status"] == "picked"
 
 
+AKSI = {"kurang": lambda k: {"lines": [{"product_id": k["linen"], "quantity": 20}]}, "tambah": lambda k: {"lines": [{"product_id": k["linen"], "quantity": 90}]},
+        "ganti": lambda k: {"lines": [{"product_id": k["linen"], "replace_with": k["biru"]}]}, "hapus": lambda k: {"lines": [{"product_id": k["linen"], "remove": True}]},
+        "tambah_barang": lambda k: {"add_items": [{"product_id": k["biru"], "quantity": 40}]}}
+HASIL = {"kurang": (20, 0), "tambah": (90, 0), "ganti": (0, 50), "hapus": (0, 0), "tambah_barang": (50, 40)}
+
+
+@pytest.mark.parametrize("aksi", list(AKSI))
+@pytest.mark.parametrize("tahap", ["dipesan", "disetujui", "di_gudang", "merah_diambil", "semua_diambil", "merah_dikirim"])
+async def test_tiap_tahap(klien, db, dunia, kain, tahap, aksi):
+    """Linen dikurangi, ditambah, diganti, dihapus, dan barang baru ditambahkan pada tiap tahap pesanan."""
+    so = await pesan(klien, db, dunia, kain, konfirmasi=tahap not in ("dipesan", "disetujui"))
+    if tahap == "disetujui":
+        for langkah, isi in (("review-release", {"note": "uji", "hold": True}), ("approve", None)):
+            await klien.post(f"/api/sales-orders/{so['id']}/{langkah}", headers=dunia["adm"], **({"json": isi} if isi else {}))
+    if tahap in ("merah_diambil", "semua_diambil"):
+        for t in await tugas(db, so["id"], "" if tahap == "semua_diambil" else kain["merah"]):
+            await ambil(klien, db, dunia, t, semua=True)
+    if tahap == "merah_dikirim":
+        await kirim(klien, db, dunia, so["id"], kain["merah"])
+    dulu = (await so_kini(db, so["id"]))["status"]
+    assert dulu == {"dipesan": "reserved", "disetujui": "approved", "di_gudang": "confirmed", "merah_diambil": "partially_picked", "semua_diambil": "picked",
+                    "merah_dikirim": "partially_shipped"}[tahap]
+    if (tahap == "semua_diambil" and aksi in ("kurang", "ganti", "hapus")) or (tahap, aksi) == ("merah_dikirim", "hapus"):
+        r = await ajukan(klien, dunia["h_sales"], so["id"], AKSI[aksi](kain))
+        assert r.status_code == 409 and ("Tutup sisa" if tahap == "merah_dikirim" else "50 meter sudah disiapkan gudang") in r.text, r.text
+        return
+    kini = await setuju(klien, db, dunia, so["id"], AKSI[aksi](kain))
+    jumlah = {i["product_id"]: i["quantity"] for i in kini["items"]}
+    assert (jumlah.get(kain["linen"], 0), jumlah.get(kain["biru"], 0), jumlah[kain["merah"]]) == (*HASIL[aksi], 100)
+    assert kini["grand_total"] == pytest.approx((1_000_000 + HASIL[aksi][0] * 15_000 + HASIL[aksi][1] * 10_000) * 1.11)
+    assert kini["status"] == ("partially_picked" if tahap == "semua_diambil" else "picked" if (tahap, aksi) == ("merah_diambil", "hapus") else dulu)
+    if tahap in ("di_gudang", "merah_diambil", "semua_diambil"):
+        await stok_utuh(db, kini, kain)
+    elif tahap != "merah_dikirim":
+        assert not await tugas(db, so["id"]) and await dipegang(db, so["id"], kain["linen"]) == HASIL[aksi][0]
+
+
 async def test_mengurangi_di_bawah_yang_sudah_disiapkan_ditolak_dengan_angkanya(klien, db, dunia, kain):
     """100 dipesan, 50 sudah diambil: batasnya 50, bukan 100 dan bukan nol."""
     so = await pesan(klien, db, dunia, kain)
@@ -90,12 +127,15 @@ async def test_kiriman_lusa_diubah_walau_kiriman_besok_sudah_diambil(klien, db, 
     r1, r2 = await pecah(klien, db, dunia, so["id"], {kain["merah"]: (100, 50)})
     t1 = next(t for t in await tugas(db, so["id"]) if t["rencana_id"] == r1)
     await ambil(klien, db, dunia, t1)
+    await db.sales_orders.update_one({"id": so["id"], "rencana_kirim.id": r2}, {"$set": {"rencana_kirim.$.status": "final"}})
     kini = await setuju(klien, db, dunia, so["id"], {"lines": [{"product_id": kain["merah"], "quantity": 100 + jadi, "kiriman": {r2: jadi}}]})
     from services import rencana_kirim as rk
     per = {r["id"]: sum(b["qty"] for b in r["baris"]) for r in rk.baca(kini)}
     assert per.get(r1) == 100 and per.get(r2, 0) == jadi
     ada = {t["rencana_id"]: t["quantity"] for t in await tugas(db, so["id"])}
     assert ada.get(r1) == 100 and ada.get(r2, 0) == jadi, ada
+    dikabari = await db.notifications.count_documents({"type": "rencana_kirim_berubah", "ref": {"$regex": so["id"]}})
+    assert bool(dikabari) == (jadi == 0), "yang dijadwalkan logistik dan jadi kosong keluar dari jadwalnya"
     await stok_utuh(db, kini, kain)
 
 
@@ -116,6 +156,8 @@ async def test_sesudah_dikirim_sebagian_sisanya_masih_bisa_diubah(klien, db, dun
     so = await pesan(klien, db, dunia, kain)
     await kirim(klien, db, dunia, so["id"], kain["merah"])
     assert (await so_kini(db, so["id"]))["status"] == "partially_shipped"
+    [stok] = (await pratinjau(klien, dunia["h_sales"], so["id"], {"lines": [{"product_id": kain["linen"], "quantity": linen}]})).json()["stock"]["lines"]
+    assert (stok["held_before"], stok["held_after"], stok["waiting"]) == (50, linen, 0)
     kini = await setuju(klien, db, dunia, so["id"], {"lines": [{"product_id": kain["linen"], "quantity": linen}]})
     assert kini["status"] == "partially_shipped" and kini["grand_total"] == pytest.approx((1_000_000 + linen * 15_000) * 1.11)
     await kirim(klien, db, dunia, so["id"], kain["linen"])
@@ -145,7 +187,10 @@ async def test_mengurangi_dan_menambah_roll_mengubah_jumlah_nilai_dan_rollnya(kl
     lain = (await db.inventory_rolls.find_one({"product_id": kain["merah"], "id": {"$nin": rolls}}))["id"]
     ctx = (await klien.get(f"/api/sales-orders/{so['id']}/change-context", headers=dunia["h_sales"])).json()
     assert sorted(x["id"] for x in ctx["rolls"][kain["merah"]]["dipegang"]) == sorted(rolls) and ctx["rolls"][kain["merah"]]["tersedia"][0]["id"] == lain
-    kini = await setuju(klien, db, dunia, so["id"], {"lines": [{"product_id": kain["merah"], "roll_lepas": [rolls[0], rolls[1]], "roll_tambah": [lain]}]})
+    body = {"lines": [{"product_id": kain["merah"], "roll_lepas": [rolls[0], rolls[1]], "roll_tambah": [lain]}]}
+    [stok] = (await pratinjau(klien, dunia["h_sales"], so["id"], body)).json()["stock"]["lines"]
+    assert (stok["released"], stok["reserved_more"], stok["held_after"], stok["waiting"]) == (100, 50, 100, 0)
+    kini = await setuju(klien, db, dunia, so["id"], body)
     it = kini["items"][0]
     assert (it["quantity"], it["qty_rolls"], it["purchase_mode"], it["backorder_qty"]) == (100, 2, "roll", 0) and kini["grand_total"] == pytest.approx(1_110_000)
     assert await roll_pesanan(db, so["id"]) == sorted([rolls[2], lain])
