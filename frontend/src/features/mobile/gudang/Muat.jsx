@@ -9,10 +9,11 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import StatusBadge from "../../../components/StatusBadge";
 import { can, categoryOf } from "../../../config/roles";
 import { notifySuccess } from "../../../utils/feedback";
-import useLangkah, { isiPengiriman, kalimatUlang } from "../../logistics/rencana/berangkat";
+import useLangkah, { isiPengiriman, suratMuatan } from "../../logistics/rencana/berangkat";
 import { SerahDenganKode } from "../../logistics/rencana/PerjalananRinci";
 import { barangTeks, tanggal } from "../../logistics/rencana/rencanaApi";
 import { TOPIK_JALAN, ukuran } from "../../wms/alur/alurKirim";
+import SuratMuatan from "../bersama/SuratMuatan";
 import CekMuat from "./CekMuat";
 import TombolFoto from "./TombolFoto";
 import { KartuKerja, Keadaan, Rinci, Subhalaman, TombolBawah, useMuat } from "./bagian";
@@ -29,6 +30,7 @@ export default function Muat({ id, user, onTutup, onBerubah }) {
   const petugas = izin("update") && categoryOf(user?.role) !== "sopir";
   const disusun = p?.status === "disusun";
   const ambil = p?.mode === "diambil";
+  const ulang = (x) => suratMuatan(x).ulang;      // surat jalannya disebut satu per satu
   const dicek = (x) => (x.rolls || []).filter((r) => r.dipindai).length;
   return (
     <Subhalaman judul={p?.number || "Muat"} onTutup={onTutup} testId="hp-muat">
@@ -47,9 +49,11 @@ export default function Muat({ id, user, onTutup, onBerubah }) {
             {p.muatan.map((x) => (
               <KartuKerja key={x.id} testId={`hp-muat-kiriman-${x.urut}`} judul={`${x.urut}. ${x.customer_name}`} pt={x.entity_id} namaPt={x.entity_name}
                 lencana={x.surat?.berlaku ? <StatusBadge tone="success" label="Surat berlaku" /> : x.rolls?.length > 0 && dicek(x) === x.rolls.length ? <StatusBadge tone="success" icon="check" label="Sudah dicek" /> : null}
-                keterangan={[[x.order_number, x.surat?.nomor].filter(Boolean).join(", "), kalimatUlang(x), x.alamat_ringkas || x.tujuan, x.surat ? `${x.surat.roll} roll${x.surat.jumlah?.length ? `, ${ukuran(x.surat.jumlah)}` : ""}${dicek(x) > 0 && dicek(x) < x.rolls.length ? `, ${dicek(x)} sudah dicek` : ""}` : `${barangTeks(x.barang)}. Rollnya belum dipilih logistik.`,
+                keterangan={[[x.order_number, !ulang(x) && x.surat?.nomor].filter(Boolean).join(", "), x.alamat_ringkas || x.tujuan, ulang(x) ? "" : x.surat ? `${x.surat.roll} roll${x.surat.jumlah?.length ? `, ${ukuran(x.surat.jumlah)}` : ""}${dicek(x) > 0 && dicek(x) < x.rolls.length ? `, ${dicek(x)} sudah dicek` : ""}` : `${barangTeks(x.barang)}. Rollnya belum dipilih logistik.`,
                   x.tahan && <span key="t" className="text-kn-danger-text">Ditahan. {x.tahan.kalimat}</span>]}
-                aksi={disusun && x.surat && !x.surat.lama && can(user?.permissions, "wms", "update") ? <Button className="btn-touch" icon={ScanLine} onClick={() => setCek(x.id)} testId={`hp-muat-cek-${x.urut}`}>Cek roll saat naik truk</Button> : null} />))}
+                aksi={disusun && x.surat && !x.surat.lama && can(user?.permissions, "wms", "update") ? <Button className="btn-touch" icon={ScanLine} onClick={() => setCek(x.id)} testId={`hp-muat-cek-${x.urut}`}>Cek roll saat naik truk</Button> : null}>
+                {ulang(x) && <SuratMuatan m={x} dicek={dicek(x)} testId={`hp-muat-surat-${x.urut}`} />}
+              </KartuKerja>))}
             {(p.jemput || []).map((j) => <KartuKerja key={j.return_id} judul={`Jemput retur: ${j.customer_name}`} keterangan={[j.alamat, barangTeks(j.barang), j.return_number]} />)}
           </div>
           {p.photos?.length > 0 && <p className="flex items-center gap-2 kn-hp-info" data-testid="hp-muat-foto-ada"><CheckCircle2 size={18} className="text-kn-success-text" aria-hidden="true" />{p.photos.length} foto muat tersimpan</p>}

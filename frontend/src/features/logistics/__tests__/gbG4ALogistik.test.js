@@ -5,6 +5,7 @@ import RencanaKirimPanel from "../rencana/RencanaKirimPanel";
 import TetapkanKiriman from "../rencana/TetapkanKiriman";
 import PerjalananForm from "../rencana/PerjalananForm";
 import PerjalananRinci from "../rencana/PerjalananRinci";
+import { belumDimuat, isiPengiriman, suratMuatan } from "../rencana/berangkat";
 import SiapDimuat from "../SiapDimuat";
 import OngkirForm, { bagiOngkir } from "../rencana/OngkirForm";
 import OngkirRinci from "../rencana/OngkirRinci";
@@ -248,11 +249,37 @@ test("gudang bergerbang: surat jalan diterbitkan dulu, baru truknya berangkat", 
   expect(axios.post).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { tahap: "berangkat", setuju_kurang: false });      // suratnya sudah berlaku: rollnya sudah keluar dari daftar muat
 });
 
-test("sebagian gagal diantar, sebagian baru siap: dua surat jalan disebut, dan jelas mana yang dikirim ulang", async () => {
-  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, muatan: [{ ...PERJALANAN.muatan[0], surat_jalan: [], surat_ulang: ["SJ-41"], surat: { nomor: "SJ-50", berlaku: false, roll: 2, jumlah: [] }, rolls: [ROL(1), ROL(2)] }] };
+/** Bentuk server (`perjalanan_service.rinci`): yang dikirim ulang ada di `surat_jalan`, yang baru di `surat`, dan `kurang` belum tahu roll barunya sudah dipilih. */
+const ULANG_DAN_BARU = { ...PERJALANAN.muatan[0], surat_ulang: ["SJ-41"], surat: { nomor: "SJ-50", berlaku: false, roll: 1, jumlah: [{ qty: 30, unit: "yard" }] }, rolls: [{ ...ROL(3), dimuat: true }],
+  surat_jalan: [{ id: "sh41", shipment_no: "SJ-41", qty_text: "60 yard", qty_rolls: 2, dikirim_ulang: true, barang: [{ product_name: "Kain A", qty: 60, unit: "yard" }] }],
+  kurang: [{ product_id: "p1", product_name: "Kain A", qty: 30, unit: "yard", rolls: [{ roll_no: "RL-3", diambil: true, panjang: 30 }] }] };
+
+test("yang gagal dikirim ulang bersama barang baru: dua surat jalan tampil dan ditandai, jumlahnya benar, dan roll yang sudah dipilih bukan belum dimuat", async () => {
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, photos: [{ id: "f1" }], tombol: { aksi: "berangkat", label: "Berangkat", boleh: true, sebab: "" }, muatan: [ULANG_DAN_BARU] };
+  askConfirm.mockResolvedValue(false);
   await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
-  expect(q("rinci-ulang-surat-1").textContent).toBe("Dikirim ulang dengan surat jalan SJ-41: barang yang gagal diantar. Surat jalan SJ-50: barang yang baru siap.");
-  expect(q("rinci-surat-1").textContent).toMatch(/SJ-50/);
+  expect(q("perjalanan-gudang").textContent).toContain("2 surat jalan, 3 roll");
+  expect(q("rinci-sj-sh41").textContent).toMatch(/SJ-41, 60 yard, 2 roll.*Dikirim ulang/); expect(q("rinci-surat-1").textContent).toMatch(/SJ-50.*Barang baru.*1 roll/);
+  expect(q("rinci-cetak-1") || q("rinci-lihat-roll-1")).not.toBeNull(); expect(q("rinci-kurang-1")).toBeNull();
+  await klik("perjalanan-berangkat"); await wait(20);
+  expect(askConfirm.mock.calls.at(-1)[0].message).toBe("2 surat jalan, 3 roll. Barang yang baru keluar dari stok dan penjualannya dicatat hari ini. Yang dikirim ulang sudah tercatat.");
+});
+
+test("belum dimuat: dikurangi roll yang sudah dipilih untuk surat barunya; surat yang sudah berlaku tidak dihitung dua kali", () => {
+  const [a] = belumDimuat({ ...ULANG_DAN_BARU, kurang: [{ ...ULANG_DAN_BARU.kurang[0], qty: 80, rolls: [{ roll_no: "RL-3" }, { roll_no: "RL-4" }] }] });
+  expect([a.qty, a.rolls.map((r) => r.roll_no)]).toEqual([50, ["RL-4"]]);
+  expect(belumDimuat({ ...PERJALANAN.muatan[0], kurang: ULANG_DAN_BARU.kurang })).toHaveLength(1);
+  const berlaku = { ...ULANG_DAN_BARU, surat: { ...ULANG_DAN_BARU.surat, berlaku: true }, surat_jalan: [...ULANG_DAN_BARU.surat_jalan, { id: "sh50", shipment_no: "SJ-50", qty_rolls: 1 }] };
+  expect(suratMuatan(berlaku).siap).toBeNull(); expect(isiPengiriman({ muatan: [berlaku] })).toBe("2 surat jalan, 3 roll");
+});
+
+test("dibawa lagi saja, tanpa barang baru: satu surat jalan dan tidak dikatakan keluar dari stok lagi", async () => {
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, photos: [{ id: "f1" }], tombol: { aksi: "berangkat", label: "Berangkat", boleh: true, sebab: "" }, muatan: [{ ...ULANG_DAN_BARU, surat: null, rolls: [], kurang: [] }] };
+  askConfirm.mockResolvedValue(false);
+  await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
+  expect(q("rinci-surat-1")).toBeNull(); expect(q("rinci-muatan-1").textContent).not.toContain("Rollnya belum dipilih");
+  await klik("perjalanan-berangkat"); await wait(20);
+  expect(askConfirm.mock.calls.at(-1)[0].message).toBe("1 surat jalan, 2 roll. Surat jalannya sudah berlaku.");
 });
 
 test("truk sewaan dan sopir tanpa akun cukup diketik", async () => {

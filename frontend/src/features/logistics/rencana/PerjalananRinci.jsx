@@ -28,15 +28,15 @@ import DeliveryPhoto from "../DeliveryPhoto";
 import PickupHandoverPanel from "../PickupHandoverPanel";
 import OngkirForm from "./OngkirForm";
 import PerjalananForm from "./PerjalananForm";
-import useLangkah, { isiPengiriman, KurangMuat, kalimatUlang } from "./berangkat";
+import useLangkah, { belumDimuat, isiPengiriman, kalimatCatat, KurangMuat, suratMuatan } from "./berangkat";
 import { barangTeks, batalkanSJ, rollTampil, satuPerjalanan, serahkanAmbil, tanggal } from "./rencanaApi";
 
 /** Gagal di truk ini dan belum diteruskan: barangnya masih di sopir atau sudah dibawa kembali. */
 const menungguUlang = (m) => m.hasil?.keadaan === "gagal" && !m.hasil.lanjutan;
 const sebutSurat = (s) => (s.pindah ? "Surat jalan ini sekarang dibawa truk lain." : s.dikirim_ulang ? "Gagal kirim sebelumnya, dibawa lagi dengan surat jalan yang sama." : "");
 
-/** Surat jalan yang sudah disiapkan: bisa dicetak dan dibawa sopir, berlaku saat Berangkat. */
-function SuratSiap({ m, tahap, onGalat }) {
+/** Surat jalan yang sudah disiapkan: bisa dicetak dan dibawa sopir, berlaku saat Berangkat. `tanda` = pembedanya dari surat yang dikirim ulang. */
+function SuratSiap({ m, tahap, tanda, onGalat }) {
   const [sibuk, setSibuk] = useState(false);
   const [buka, setBuka] = useState(false);
   const s = m.surat;
@@ -45,7 +45,7 @@ function SuratSiap({ m, tahap, onGalat }) {
   const naik = rolls.filter((r) => r.dipindai).length;
   return (
     <div className="grid gap-1.5 rounded-lg bg-kn-neutral-soft p-2.5 text-fs-13" data-testid={`rinci-surat-${m.urut}`}>
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><b>{s.nomor}</b>{s.cetakan > 1 && <span className="text-kn-text-2">cetakan ke-{s.cetakan}</span>}<StatusBadge tone={s.berlaku ? "success" : "neutral"} label={s.berlaku ? "Berlaku" : s.lama ? "Surat lama, sudah tercatat" : tahap === "surat_jalan" ? "Berlaku sesudah diterbitkan" : tahap === "serahkan" ? "Berlaku saat diserahkan" : "Berlaku saat berangkat"} /></p>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><b>{s.nomor}</b>{tanda && <StatusBadge tone="info" label={tanda} />}{s.cetakan > 1 && <span className="text-kn-text-2">cetakan ke-{s.cetakan}</span>}<StatusBadge tone={s.berlaku ? "success" : "neutral"} label={s.berlaku ? "Berlaku" : s.lama ? "Surat lama, sudah tercatat" : tahap === "surat_jalan" ? "Berlaku sesudah diterbitkan" : tahap === "serahkan" ? "Berlaku saat diserahkan" : "Berlaku saat berangkat"} /></p>
       <p className="tabular-nums"><b>{s.roll} roll</b>{s.jumlah?.length ? `, ${ukuran(s.jumlah)}` : ""}{naik > 0 && !s.berlaku ? `. ${naik} dari ${rolls.length} roll sudah dicek naik truk` : ""}</p>
       {buka && <ul className="grid gap-0.5" data-testid={`rinci-roll-${m.urut}`}>{perBarang(rolls, new Set()).map((k) => <li key={k.pid}><span className="font-medium">{k.nama}:</span> {k.rolls.map((r) => `${r.roll_no} (${formatQty(r.panjang)} ${r.satuan})`).join(", ")}</li>)}</ul>}
       {!s.berlaku && rolls.some((r) => r.dimuat === false) && <p className="text-kn-warning-text">{rolls.filter((r) => r.dimuat === false).map((r) => r.roll_no).join(", ")} dipilih tetapi tidak naik truk.</p>}
@@ -59,7 +59,8 @@ function SuratSiap({ m, tahap, onGalat }) {
 
 function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, onKeluarkan, onUlang, onGalat, sibuk }) {
   const disusun = p.status === "disusun";
-  const lama = m.surat_jalan || [];
+  const { ada, siap, tanda } = suratMuatan(m);
+  const kurang = belumDimuat(m);
   return (
     <li className="grid gap-1.5 border-t border-kn-divider py-3 first:border-t-0 first:pt-0" data-testid={`rinci-muatan-${m.urut}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -72,12 +73,12 @@ function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, 
       </div>
       <p className="text-fs-12 text-kn-text-2">{[m.order_number, m.dari > 1 ? `kiriman ${m.ke} dari ${m.dari}` : "", m.entity_name, m.alamat_ringkas || m.tujuan].filter(Boolean).join(", ")}</p>
       {m.ada === false && <p className="text-fs-13 text-kn-warning-text">Kiriman ini sudah diubah sales. Keluarkan dari pengiriman ini.</p>}
-      {m.surat_ulang?.length > 0 && <p className="notice-bar" data-testid={`rinci-ulang-surat-${m.urut}`}><span>{kalimatUlang(m)}</span></p>}
       {m.tahan && <p className="notice-bar danger" data-testid={`rinci-tahan-${m.urut}`}><span><b>Ditahan.</b> {m.tahan.kalimat}</span></p>}
       {m.hasil?.keadaan === "gagal" && <p className="text-fs-13 text-kn-danger-text" data-testid={`rinci-gagal-${m.urut}`}>{[`Gagal kirim: ${m.hasil.alasan || "tanpa alasan"}`, m.hasil.lanjutan].filter(Boolean).join(". ").replace(/\.\.$/, ".")}</p>}
-      {m.surat && !lama.length ? <SuratSiap m={m} tahap={p.tombol?.aksi} onGalat={onGalat} /> : !lama.length ? <p className="text-fs-13 text-kn-text">{barangTeks(m.barang)}{disusun && <span className="block text-kn-warning-text">Rollnya belum dipilih. Tekan Ubah pengiriman sesudah barangnya tiba.</span>}</p> : lama.map((s) => (
+      {!ada.length && !siap && <p className="text-fs-13 text-kn-text">{barangTeks(m.barang)}{disusun && <span className="block text-kn-warning-text">Rollnya belum dipilih. Tekan Ubah pengiriman sesudah barangnya tiba.</span>}</p>}
+      {ada.map((s) => (
         <div key={s.id} className="grid gap-1.5 rounded-lg bg-kn-neutral-soft p-2.5" data-testid={`rinci-sj-${s.id}`}>
-          <p className="text-fs-13 text-kn-text"><b>{s.shipment_no}</b>, {s.qty_text}{s.qty_rolls ? `, ${formatQty(s.qty_rolls)} roll` : ""}</p>
+          <p className="text-fs-13 text-kn-text"><b>{s.shipment_no}</b>, {s.qty_text}{s.qty_rolls ? `, ${formatQty(s.qty_rolls)} roll` : ""}{tanda(s) && <StatusBadge className="ml-2" tone={s.dikirim_ulang ? "warning" : "info"} label={tanda(s)} />}</p>
           {(s.barang || []).length > 1 && <p className="text-fs-12 text-kn-text-2">{barangTeks(s.barang)}</p>}
           {sebutSurat(s) && <p className="text-fs-12 text-kn-text-2">{sebutSurat(s)}</p>}
           <div className="flex flex-wrap items-center gap-2">
@@ -85,9 +86,10 @@ function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, 
             {canManage && s.bisa_dibatalkan && <Button kecil jenis="teks" disabled={sibuk} testId={`rinci-sj-batal-${s.id}`} onClick={() => onBatal(s)}>Batalkan surat jalan</Button>}
           </div>
         </div>))}
-      {(m.kurang || []).length > 0 && (
+      {siap && <SuratSiap m={m} tahap={p.tombol?.aksi} tanda={tanda(siap)} onGalat={onGalat} />}
+      {kurang.length > 0 && (
         <div className="grid gap-1 text-fs-13" data-testid={`rinci-kurang-${m.urut}`}>
-          <p className="font-medium text-kn-text">{disusun ? "Belum dimuat" : "Tidak ikut, kembali ke Siap dimuat"}</p><KurangMuat rows={m.kurang} testId={`rinci-kurang-isi-${m.urut}`} /></div>)}
+          <p className="font-medium text-kn-text">{disusun ? "Belum dimuat" : "Tidak ikut, kembali ke Siap dimuat"}</p><KurangMuat rows={kurang} testId={`rinci-kurang-isi-${m.urut}`} /></div>)}
       {canManage && menungguUlang(m) && (
         <div className="flex flex-wrap items-center gap-2" data-testid={`rinci-ulang-${m.urut}`}>
           <Button kecil jenis="utama" disabled={sibuk} testId={`rinci-ulang-tombol-${m.urut}`} onClick={() => onUlang(m)}>Kirim ulang dengan truk lain</Button>
@@ -105,7 +107,7 @@ export function SerahDenganKode({ p, l, canUpdate, canManage, onSelesai }) {
     kabar={surat ? "Surat jalan terbit. Barangnya boleh lewat gerbang, lalu tekan Serahkan." : "Barang diserahkan. Kodenya cocok."}
     kirim={(f) => serahkanAmbil(p.id, { kode: f.pickup_code.trim(), nama_pengambil: f.picker_name.trim(), no_identitas: f.picker_id_no.trim(), catatan: f.note.trim(), tahap: surat ? "surat_jalan" : "serahkan", ...(rollTampil(p) ? { roll_ids: rollTampil(p) } : {}) })}
     tanya={(f) => ({ title: surat ? "Terbitkan surat jalannya?" : "Serahkan barang ke pengambil?", confirmLabel: l.label || "Serahkan",
-      message: `Diambil ${f.picker_name}${f.picker_id_no ? ` (identitas ${f.picker_id_no})` : ""}. ${p.muatan.every((m) => m.surat?.berlaku) ? "Surat jalannya sudah berlaku." : "Barangnya keluar dari stok dan penjualannya dicatat hari ini."}` })} />;
+      message: `Diambil ${f.picker_name}${f.picker_id_no ? ` (identitas ${f.picker_id_no})` : ""}. ${kalimatCatat(p)}` })} />;
 }
 
 export default function PerjalananRinci({ id, currentUser, canManage = false, canUpdate = false, onClose, onChanged }) {

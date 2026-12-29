@@ -12,8 +12,9 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate, todayWib, formatQty } from "../../../utils/formatters";
 import Obrolan from "../../kerja/Obrolan";
-import useLangkah, { KurangMuat, kalimatUlang } from "../../logistics/rencana/berangkat";
+import useLangkah, { belumDimuat, KurangMuat } from "../../logistics/rencana/berangkat";
 import { barangTeks, unggahFoto } from "../../logistics/rencana/rencanaApi";
+import SuratMuatan from "../bersama/SuratMuatan";
 import TombolFoto from "../gudang/TombolFoto";
 import { Judul, KartuKerja, Keadaan, Kemajuan, Subhalaman, TombolBawah, useMuat } from "../gudang/bagian";
 import JemputSopir, { keGudang, keToko } from "./JemputSopir";
@@ -100,11 +101,9 @@ const IsiTruk = ({ p }) => (
   <section className="space-y-2"><Judul>Isi truk, urut tujuan</Judul>
     {p.muatan.map((m, i) => (
       <KartuKerja key={m.id} testId={`sopir-muatan-${m.id}`} judul={`${i + 1}. ${m.customer_name}`} pt={m.entity_id} namaPt={m.entity_name}
-        lencana={m.surat || m.surat_jalan.length ? null : <StatusBadge tone="warning" label="Belum siap" />} keterangan={[m.alamat_ringkas || m.tujuan, kalimatUlang(m), !m.surat_jalan.length && (m.surat ? `${m.surat.nomor}, ${m.surat.roll} roll` : barangTeks(m.barang))]}>
-        {m.surat_jalan.map((s) => <span key={s.id} className="mt-1 block border-t border-kn-divider pt-1" data-testid={`sopir-sj-${s.id}`}>
-          <span className="block kn-hp-info font-semibold">{s.shipment_no}{s.qty_rolls ? `, ${formatQty(s.qty_rolls)} roll` : ""}</span>
-          <span className="block kn-hp-support">{barangTeks(s.barang)}</span></span>)}
-        {(m.kurang || []).length > 0 && <span className="mt-1 block border-t border-kn-divider pt-1 kn-hp-info" data-testid={`sopir-kurang-${m.id}`}><span className="block font-semibold">Belum dimuat</span><KurangMuat rows={m.kurang} /></span>}
+        lencana={m.surat || m.surat_jalan.length ? null : <StatusBadge tone="warning" label="Belum siap" />} keterangan={[m.alamat_ringkas || m.tujuan, !m.surat_jalan.length && !m.surat && barangTeks(m.barang)]}>
+        <SuratMuatan m={m} testId="sopir-sj" />
+        {belumDimuat(m).length > 0 && <span className="mt-1 block border-t border-kn-divider pt-1 kn-hp-info" data-testid={`sopir-kurang-${m.id}`}><span className="block font-semibold">Belum dimuat</span><KurangMuat rows={belumDimuat(m)} /></span>}
       </KartuKerja>))}
     {p.jemput.map((j) => <KartuKerja key={j.return_id} judul={`Jemput retur: ${j.customer_name}`} keterangan={[j.alamat, barangTeks(j.barang), j.return_number]} />)}
   </section>
