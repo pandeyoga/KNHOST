@@ -248,6 +248,13 @@ test("gudang bergerbang: surat jalan diterbitkan dulu, baru truknya berangkat", 
   expect(axios.post).toHaveBeenLastCalledWith("/api/logistics/perjalanan/pjl1/berangkat", { tahap: "berangkat", setuju_kurang: false });      // suratnya sudah berlaku: rollnya sudah keluar dari daftar muat
 });
 
+test("sebagian gagal diantar, sebagian baru siap: dua surat jalan disebut, dan jelas mana yang dikirim ulang", async () => {
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, muatan: [{ ...PERJALANAN.muatan[0], surat_jalan: [], surat_ulang: ["SJ-41"], surat: { nomor: "SJ-50", berlaku: false, roll: 2, jumlah: [] }, rolls: [ROL(1), ROL(2)] }] };
+  await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
+  expect(q("rinci-ulang-surat-1").textContent).toBe("Dikirim ulang dengan surat jalan SJ-41: barang yang gagal diantar. Surat jalan SJ-50: barang yang baru siap.");
+  expect(q("rinci-surat-1").textContent).toMatch(/SJ-50/);
+});
+
 test("truk sewaan dan sopir tanpa akun cukup diketik", async () => {
   jawab["/logistics/kendaraan"] = [{ id: "v1", plate: "D 1 AB", status: "available" }]; jawab["/logistics/drivers"] = [{ id: "u1", name: "Pak Asep" }];
   axios.post.mockResolvedValue({ data: { number: "JLN-1" } });

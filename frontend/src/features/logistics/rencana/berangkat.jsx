@@ -25,6 +25,9 @@ export function KurangMuat({ rows = [], testId = "kurang-muat" }) {
   );
 }
 
+/** Kiriman yang sebagian gagal diantar dan sebagian baru siap berangkat dengan dua surat jalan: yang lama untuk barang yang dikirim ulang. */
+export const kalimatUlang = (m) => (!m.surat_ulang?.length ? "" : `Dikirim ulang dengan surat jalan ${m.surat_ulang.join(", ")}: barang yang gagal diantar.${m.surat?.nomor ? ` Surat jalan ${m.surat.nomor}: barang yang baru siap.` : ""}`);
+
 const rollPengiriman = (p) => p.muatan.reduce((n, m) => n + (m.surat?.roll || m.rolls?.length || 0), 0);
 export const isiPengiriman = (p) => [p.muatan.length && `${p.muatan.length} surat jalan`, rollPengiriman(p) && `${rollPengiriman(p)} roll`].filter(Boolean).join(", ");
 

@@ -28,7 +28,7 @@ import DeliveryPhoto from "../DeliveryPhoto";
 import PickupHandoverPanel from "../PickupHandoverPanel";
 import OngkirForm from "./OngkirForm";
 import PerjalananForm from "./PerjalananForm";
-import useLangkah, { isiPengiriman, KurangMuat } from "./berangkat";
+import useLangkah, { isiPengiriman, KurangMuat, kalimatUlang } from "./berangkat";
 import { barangTeks, batalkanSJ, rollTampil, satuPerjalanan, serahkanAmbil, tanggal } from "./rencanaApi";
 
 /** Gagal di truk ini dan belum diteruskan: barangnya masih di sopir atau sudah dibawa kembali. */
@@ -72,6 +72,7 @@ function KirimanBaris({ m, p, currentUser, canManage, bolehCek, onCek, onBatal, 
       </div>
       <p className="text-fs-12 text-kn-text-2">{[m.order_number, m.dari > 1 ? `kiriman ${m.ke} dari ${m.dari}` : "", m.entity_name, m.alamat_ringkas || m.tujuan].filter(Boolean).join(", ")}</p>
       {m.ada === false && <p className="text-fs-13 text-kn-warning-text">Kiriman ini sudah diubah sales. Keluarkan dari pengiriman ini.</p>}
+      {m.surat_ulang?.length > 0 && <p className="notice-bar" data-testid={`rinci-ulang-surat-${m.urut}`}><span>{kalimatUlang(m)}</span></p>}
       {m.tahan && <p className="notice-bar danger" data-testid={`rinci-tahan-${m.urut}`}><span><b>Ditahan.</b> {m.tahan.kalimat}</span></p>}
       {m.hasil?.keadaan === "gagal" && <p className="text-fs-13 text-kn-danger-text" data-testid={`rinci-gagal-${m.urut}`}>{[`Gagal kirim: ${m.hasil.alasan || "tanpa alasan"}`, m.hasil.lanjutan].filter(Boolean).join(". ").replace(/\.\.$/, ".")}</p>}
       {m.surat && !lama.length ? <SuratSiap m={m} tahap={p.tombol?.aksi} onGalat={onGalat} /> : !lama.length ? <p className="text-fs-13 text-kn-text">{barangTeks(m.barang)}{disusun && <span className="block text-kn-warning-text">Rollnya belum dipilih. Tekan Ubah pengiriman sesudah barangnya tiba.</span>}</p> : lama.map((s) => (
