@@ -23,6 +23,7 @@ from services import owner_scope            # G1-E — PT + cakupan pemilik satu
 from services import so_cancel_service      # BTP-2 — permintaan batal + persetujuan
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import definisi_penjualan as penjualan   # G5-A — satu definisi angka penjualan
+from services import posisi_kirim           # C6 — dipesan, terkirim, sisa
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
 from pagination import is_paged, get_page_params, fetch_page, envelope, parse_sort
 from services.cari_dokumen import saring_cari
@@ -229,12 +230,12 @@ async def list_orders(request: Request, status: str = None, customer_id: str = N
         sort_field, sort_dir = parse_sort(sort_raw, await _urut_boleh(actor))
         items, total = await fetch_page(db.sales_orders, query, page, page_size,
                                         sort_field=sort_field, sort_dir=sort_dir)
-        rows = strip_cost_fields([_norm_backorder(safe_doc(o)) for o in items], actor.get("role"))
+        rows = strip_cost_fields([_norm_backorder(safe_doc(o)) for o in await posisi_kirim.tandai(items)], actor.get("role"))
         return envelope(rows, total, page, page_size)
     sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", await _urut_boleh(actor))
     orders = await db.sales_orders.find(query, {"_id": 0}).sort(sort_field, sort_dir).to_list(200)
     # Defensif: bersihkan ObjectId yang mungkin ter-embed di sub-dokumen (mis. payments[])
-    return strip_cost_fields([_norm_backorder(safe_doc(o)) for o in orders], actor.get("role"))
+    return strip_cost_fields([_norm_backorder(safe_doc(o)) for o in await posisi_kirim.tandai(orders)], actor.get("role"))
 
 
 @router.get("/sales-orders/stats/summary")
@@ -1003,13 +1004,3 @@ async def dispatch_payment_release_revoke(order_id: str, body: _GateReason, requ
     actor = await require_permission(request, "order", "release_unpaid")
     from services import dispatch_payment_gate as gate
     return await gate.revoke(await _gate_order(order_id, request, actor), body.reason, actor)
-
-
-@router.get("/sales-orders/{order_id}/pod-progress")
-async def pod_progress(order_id: str, request: Request) -> Dict[str, Any]:
-    """F-06 — berapa Surat Jalan SO ini yang sudah ber-POD (SO tertutup otomatis saat semuanya ber-POD)."""
-    from dependencies import require_any_permission
-    actor = await require_any_permission(request, [("order", "view"), ("logistics", "view")])
-    await _gate_order(order_id, request, actor)
-    from services import so_delivery_service as sod
-    return await sod.pod_progress(order_id)

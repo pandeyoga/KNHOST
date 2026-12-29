@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""INV-KIRIM-01 dan INV-KIRIM-02 — barang pesanan hanya punya satu jalan: picking list, Transit, pengiriman, berangkat.
+"""INV-KIRIM-01 sampai INV-KIRIM-03 — barang pesanan hanya punya satu jalan: picking list, Transit, pengiriman, berangkat.
 
 KENAPA. Surat jalan dulu bisa terbit dari empat tempat (layar Kirim, HP gudang, rincian perjalanan, Serahkan) dengan syarat yang tidak sama, dan
 pengirimannya dari tiga tempat. Pemilik menetapkan satu alur (29 Des 2026): barang dari gudang penyimpanan dibawa ke Transit, dibuatkan pengiriman,
@@ -15,6 +15,9 @@ APA YANG DIPERIKSA (statik), di `backend/services` dan `backend/routers`:
     5. dokumen `jenis: bawa_transit` dan tanda `asal_bawaan` hanya ditulis `bawa_transit`;
     6. Pindah Gudang menolak barang pesanan yang tujuannya Transit gudang itu (`pindah_gudang.buat`);
     7. gudang asal bawaan tidak bisa dibuatkan pengiriman: `perjalanan_service.simpan` menanyakan `jalur_kirim` (`periksa_tempat`).
+  INV-KIRIM-03, "dipesan, terkirim, sisa" satu perhitungan (`services/posisi_kirim.py`) dan satu tampilan (`PosisiPesanan.jsx`):
+    8. daftar pesanan, rincian, perjalanan pesanan, kartu pelanggan, dan rincian pengiriman membacanya;
+    9. layar tidak menampilkan `fulfillment.shipped_qty` dan saudaranya: angka itu milik mesin status pesanan (surat jalan terbit, bukan truk berangkat).
 
 Pakai: python scripts/guardrails/verify_alur_kirim.py [--self-test]
 """
@@ -42,6 +45,22 @@ LAHIR = {"insert_one", "insert_many", "bulk_write"}
 DITUTUP = ("/outbound/so/{order_id}/dispatch-batch", "/outbound/so/{order_id}/kabari-logistik", "/logistics/deliveries",
            "/logistics/perjalanan/{perjalanan_id}/surat-jalan", "/logistics/surat-jalan/{order_id}/terbit")
 RUTE = re.compile(r"""@router\.post\(\s*["']([^"']+)["']""")
+
+
+#: tempat yang menjawab "sudah dikirim berapa" → panggilan yang harus ada di sana
+PEMBACA_POSISI = {"routers/rencana_kirim.py": "posisi_kirim.rinci(", "routers/sales_orders_extra.py": "posisi_kirim.tandai(", "services/order_journey_service.py": "posisi_kirim.rinci(",
+                  "services/party_card_lists.py": "posisi_kirim.banyak(", "services/perjalanan_service.py": "posisi_kirim.banyak(", "routers/logistics.py": "posisi_kirim.per_pesanan("}
+ANGKA_STATUS = re.compile(r"\bfulfillment\s*(?:\|\|\s*\{\}\s*\))?\??\.(?:total|shipped|picked|remaining|backorder)_qty|=\s*\w+\??\.fulfillment\b")
+LAYAR = BACKEND.parent / "frontend" / "src"
+
+
+def posisi(baca) -> List[str]:
+    return [f"INV-KIRIM-03 {n} tidak lagi membaca {p[:-1]}: angka terkirimnya bisa berbeda dari rincian pesanan" for n, p in PEMBACA_POSISI.items() if p not in baca(n)]
+
+
+def layar_posisi(nama: str, isi: str) -> List[str]:
+    return [f"INV-KIRIM-03 {nama}:{isi[:m.start()].count(chr(10)) + 1} menampilkan angka mesin status ({m.group(0).strip()}); pakai PosisiPesanan atau TandaKirim" for m in ANGKA_STATUS.finditer(isi)
+            if "/__tests__/" not in nama and "SpecialOrder" not in nama and "OrderJourneyPanel" not in nama]
 
 
 def _alias(pohon: ast.AST) -> Dict[str, tuple]:
@@ -142,6 +161,9 @@ def self_test() -> int:
     sungguhan = {n: (BACKEND / n).read_text(encoding="utf-8") for n in ("alamat_ditutup.py", "services/perjalanan_service.py", "services/pindah_gudang.py", "routers/alur_kirim.py")}
     rusak = [("services/pindah_gudang.py", "_bukan_ke_transitnya("), ("services/perjalanan_service.py", "periksa_tempat("), ("alamat_ditutup.py", "dispatch-batch"), ("routers/alur_kirim.py", "bawa_transit.bawa(")]
     gagal += [f"tidak tertangkap: {n} tanpa {x}" for n, x in rusak if not pintu(lambda b, n=n, x=x: sungguhan[b].replace(x, "_") if b == n else sungguhan[b])]
+    gagal += [f"tidak tertangkap: {n} tanpa posisi_kirim" for n in PEMBACA_POSISI if not posisi(lambda b, n=n: "" if b == n else "".join(PEMBACA_POSISI.values()))]
+    gagal += [f"tidak tertangkap: {s}" for s in ("const ff = sel.fulfillment || {};", "formatQty(o.fulfillment?.shipped_qty)", "(o.fulfillment || {}).remaining_qty") if not layar_posisi("features/a.jsx", s)]
+    gagal += [f"salah tuduh: {s}" for s in ("order.fulfillment_method === 'ambil'", "onDone(r.fulfillment)", "o.fulfillment_decision?.summary") if layar_posisi("features/a.jsx", s)]
     for g in gagal:
         print(f"{R}✗{X} {g}")
     print(f"{R}SELF-TEST GAGAL{X}" if gagal else f"{G}[SELF-TEST PASS]{X} {len(merah) + len(rusak)} pelanggaran tertangkap, {len(hijau)} bentuk sah lolos.")
@@ -151,7 +173,7 @@ def self_test() -> int:
 def main() -> int:
     if "--self-test" in sys.argv:
         return self_test()
-    g = Guard("INV-KIRIM-01/02", "Barang pesanan: picking list, Transit, pengiriman, Berangkat. Tidak ada jalan lain")
+    g = Guard("INV-KIRIM-01/02/03", "Barang pesanan: picking list, Transit, pengiriman, Berangkat, dan satu hitungan terkirim")
     for folder in ("services", "routers"):
         for f in sorted((BACKEND / folder).rglob("*.py")):
             g.bump()
@@ -159,6 +181,12 @@ def main() -> int:
                 g.add(x)
     for x in pintu(lambda n: (BACKEND / n).read_text(encoding="utf-8")):
         g.add(x)
+    for x in posisi(lambda n: (BACKEND / n).read_text(encoding="utf-8")):
+        g.add(x)
+    for f in sorted([*LAYAR.rglob("*.jsx"), *LAYAR.rglob("*.js")]):
+        g.bump()
+        for x in layar_posisi(f.relative_to(LAYAR.parent).as_posix(), f.read_text(encoding="utf-8")):
+            g.add(x)
     return g.finish()
 
 

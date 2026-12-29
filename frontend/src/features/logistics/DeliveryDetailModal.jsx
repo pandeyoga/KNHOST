@@ -12,6 +12,7 @@ import PickupHandoverPanel from "./PickupHandoverPanel";
 import ManifestPanel from "./ManifestPanel";
 import Obrolan from "../kerja/Obrolan";
 import ArmadaIsian from "./ArmadaIsian";
+import { TandaKirim } from "../orders/kiriman/PosisiPesanan";
 import OngkirForm from "./rencana/OngkirForm";
 import Button from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
@@ -133,6 +134,11 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
             </>)}
           </div>
         )}
+
+        {(d.posisi || []).length > 0 && (
+          <div className="mt-2 grid gap-1" data-testid="logistics-posisi">
+            {d.posisi.map((p) => <TandaKirim key={p.order_id} selalu posisi={p} sebut={`Pesanan ${p.order_number}: `} testId={`logistics-posisi-${p.order_id}`} />)}
+          </div>)}
 
         {/* Stepper */}
         <div className="flex items-center gap-1 mt-3" data-testid="logistics-stepper">

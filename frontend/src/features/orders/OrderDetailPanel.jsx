@@ -22,7 +22,6 @@ import SuratJalanMuatanList from "../logistics/SuratJalanMuatanList";
 import SoPaymentPanel from "../finance/payments/SoPaymentPanel";
 import DispatchPaymentGatePanel from "./DispatchPaymentGatePanel";
 import OrderCreditHold from "./OrderCreditHold";   // CR-T3 — Tahan kredit, izin kredit dipakai, bayar penuh dulu
-import PodProgressNote from "./PodProgressNote";
 import SoApprovalsPanel from "./SoApprovalsPanel";
 import OrderPaymentInstructionCard from "./OrderPaymentInstructionCard";   // PM-T2 — cara bayar, rekening, kode bayar
 import OrderFulfillmentBadges from "./OrderFulfillmentBadges";
@@ -108,13 +107,7 @@ export function OrderDetailPanel({
   const canIssueTax = can(perms, "tax_invoice", "create");   // Finance
   const canPrintDoc = can(perms, "document", "print");       // C-1 — tombol "Faktur (PPN)" = `GET /pdf/render/invoice`
   const doRelease = () => setReleaseOpen(true);
-  // AUDIT SALES vs ADMIN SALES (2026-08-15) — `GET /shipments` menuntut `wms.view`,
-  // izin yang SENGAJA dicabut dari sales di E8.3. Dulu panggilannya tetap jalan dan
-  // 403-nya diserap `.catch` → seksi Surat Jalan berbunyi "Belum ada pengiriman
-  // tercatat" padahal surat jalannya ADA. Kalimat salah lebih buruk daripada kalimat
-  // "tidak boleh": sales menelepon gudang menanyakan barang yang sudah dikirim.
-  // Sekarang: tidak dipanggil bila tak berhak, dan layarnya menunjuk ke tab
-  // "Perjalanan Pesanan" (E8.14) yang memang dirancang untuk sales.
+  // `GET /shipments/loads` menuntut `wms.view`; sales membaca daftar ringkas yang sama dari pesanannya (`Kirimannya`).
   const canSeeShipments = can(perms, "wms", "view");
   const canUbah = bolehAjukanPerubahan(perms, sel);   // G6-B — tahap & isi yang masih boleh diubah dijawab server di jendelanya
   const canCancel = can(perms, "order", "cancel");
@@ -156,7 +149,6 @@ export function OrderDetailPanel({
     } catch { /* daftar faktur dimuat ulang pada pembukaan berikutnya */ }
     onRefresh?.();
   };
-  const ff = sel.fulfillment || {};
   const closed = isClosedSo(sel);
   const unitOf = (pid) => (sel.items || []).find((it) => it.product_id === pid)?.unit || "";
   return (
@@ -253,6 +245,10 @@ export function OrderDetailPanel({
         <CatatanDilepas order={sel} />
         <OrderLotApproval order={sel} user={user} onChanged={onRefresh} />
         <OrderVersiWarna key={sel.id} order={sel} user={user} onChanged={onRefresh} />
+
+        {/* C6 — dipesan, terkirim, sisa, dan surat jalannya. Yang tidak memegang `wms.view` membaca daftar ringkasnya di kartu yang sama. */}
+        <KirimanPesanan key={`kiriman-${sel.id}`} order={sel} bolehUbah={bisaAturKiriman(perms, can, sel)} onChanged={onRefresh}
+          suratJalan={canSeeShipments ? <SuratJalanMuatanList orderId={sel.id} currentUser={user} testId="order-shipments" refreshKey={sel.updated_at} emptyText="Belum ada pengiriman tercatat." /> : null} />
 
         {/* Rancangan Des 2026 — yang paling sering dicari (barang & harga) di atas; dokumen, bayar, dan jejak menyusul. */}
         <div className="rounded-md border border-kn-divider overflow-hidden">
@@ -479,35 +475,6 @@ export function OrderDetailPanel({
 
         {can(perms, "transfer", "view") && <OrderTransferLinks orderId={sel.id} />}
 
-        {/* Sub-fase 1.8 — Progres Pemenuhan + Pengiriman (Surat Jalan) */}
-        {["partially_picked", "picked", "partially_shipped", "shipped", "done"].includes(sel.status) && (
-          <div data-testid="order-fulfillment-panel" className="rounded-md border border-kn-divider p-2.5">
-            <div className="flex items-center gap-1.5 mb-1.5">
-              <PackageCheck size={13} className="text-kn-action" />
-              <p className="text-fs-13 font-bold text-kn-action">Pemenuhan & Pengiriman</p>
-            </div>
-            {ff.total_qty != null && (
-              <p className="mb-2 flex flex-wrap gap-x-4 text-fs-13 tabular-nums">
-                <span>Total <b data-testid="ff-total">{formatQty(ff.total_qty)}</b></span>
-                <span>Dikirim <b data-testid="ff-shipped">{formatQty(ff.shipped_qty)}</b></span>
-                <span>Sisa <b data-testid="ff-remaining" className="text-kn-warning-text">{formatQty(ff.remaining_qty)}</b></span>
-              </p>
-            )}
-            {/* G1-E (SJ-1/SJ-2) — satu baris per nomor SJ (muatan) + cetak Surat Jalan per muatan (lampiran daftar
-                kemasan). Dulu satu baris per barang dengan cetakan HTML lama per barang. */}
-            {canSeeShipments ? (
-              <SuratJalanMuatanList orderId={sel.id} currentUser={user} testId="order-shipments"
-                emptyText="Belum ada pengiriman tercatat." />
-            ) : (
-              <p className="text-fs-12 text-kn-text-2"
-                 data-testid="order-shipments-no-access">
-                Rincian surat jalan diurus gudang. Status pengirimannya bisa Anda lihat
-                di tab <strong>Perjalanan Pesanan</strong>.
-              </p>
-            )}
-          </div>
-        )}
-
         <OrderExtraBilling order={sel} />
 
         {sel.order_type !== "sample" && <OrderPaymentInstructionCard order={sel} />}
@@ -592,11 +559,7 @@ export function OrderDetailPanel({
         )}
 
         <OrderFulfillmentBadges order={sel} />
-        <KirimanPesanan key={`kiriman-${sel.id}`} order={sel} bolehUbah={bisaAturKiriman(perms, can, sel)} onChanged={onRefresh} />
         <QcPesanan key={`qc-${sel.id}`} order={sel} onChanged={onRefresh} />
-
-        {/* F-06 — SO Dikirim: progres bukti terima (POD) per Surat Jalan; tertutup otomatis saat lengkap */}
-        {sel.status === "shipped" && <PodProgressNote key={sel.id} orderId={sel.id} />}
 
         {/* FASE G-1 — Koreksi & Amandemen: tidak ada perubahan angka secara diam-diam. */}
         <AmendmentTrailPanel key={`jejak-${sel.id}-${putaranJejak}`} order={sel} currentUser={user} onRefresh={onRefresh} />

@@ -754,6 +754,7 @@ def _ringkas(p: Dict[str, Any]) -> Dict[str, Any]:
 async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesanan: Optional[List[str]] = None, lihat_kode: bool = False) -> Dict[str, Any]:
     """Perjalanan + tiap kirimannya: keadaan barang, surat jalan yang dibawa armada INI, dan pengirimannya. `pts` dan `pesanan`
     membatasi yang ditampilkan ke PT dan pesanan pembacanya (`muat_truk.saring`)."""
+    from services import posisi_kirim
     from services import rencana_keadaan as keadaan
     from services import shipment_load_service as sls
     p = await ambil(perjalanan_id)
@@ -762,6 +763,7 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
     oids = list(dict.fromkeys(m["order_id"] for m in p["muatan"]))
     orders = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0})}
     per = await keadaan.banyak(orders.values())
+    posisi = await posisi_kirim.banyak(orders.values())      # C6 — seluruh pesanannya, bukan isi truk ini saja
     semua = await db.logistics_deliveries.find({"perjalanan_id": perjalanan_id}, {"_id": 0}).sort(_URUT_KIRIM).to_list(MAKS_MUATAN * 4)
     ulang = {d["id"] for m in p["muatan"] if disusun for d in await kirim_ulang.siap_diambil(m, perjalanan_id)}
     pindah = {i for d in semua if d.get("digantikan") for i in d.get("shipment_ids") or []}
@@ -790,7 +792,7 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
         jadi = None if disusun else muat_truk.hasil(m, semua)
         if jadi:      # riwayat truk ini, bukan keadaan kiriman itu sekarang
             baca.update({"keadaan": jadi["keadaan"], "keadaan_label": keadaan.KEADAAN[jadi["keadaan"]]})
-        muatan.append({**m, "entity_name": pt.get(m.get("entity_id"), ""), "ada": bool(r), **{k: baca[k] for k in (
+        muatan.append({**m, "entity_name": pt.get(m.get("entity_id"), ""), "ada": bool(r), "posisi": posisi_kirim.ringkas(posisi.get(m["order_id"])), **{k: baca[k] for k in (
             "keadaan", "keadaan_label", "versi", "jumlah", "tanggal", "kalimat", "alamat_ringkas", "ke", "dari", "status", "gagal") if k in baca},
                        "hasil": jadi, "barang": _barang_muatan(m, r, disusun), "semua_barang": _barang_muatan({}, r, disusun), "surat_jalan": surat,
                        "kurang": (m.get("kurang") or []) if not disusun else await muat_truk.kurang(m, perjalanan_id) if surat else []})

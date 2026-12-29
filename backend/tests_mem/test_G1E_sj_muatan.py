@@ -337,7 +337,7 @@ async def test_G1E_U15_perjalanan_pesanan_satu_baris_per_nomor(siap, klien, kepa
         (m1["shipment_no"], 1, 3, 300), (m2["shipment_no"], 2, 2, 200)]
     assert j["shipments"][0]["product_name"] == "Kain Satin + 1 barang lain"
     langkah = next(s for s in j["steps"] if s["key"] == "dikirim")
-    assert langkah["detail"] == f"{m1['shipment_no']} · {m2['shipment_no']}"   # dulu "SJ-a · SJ-a · SJ-b"
+    assert langkah["detail"] == f"{m1['shipment_no']} · {m2['shipment_no']}. Terkirim 5 roll, sisa 100 yard"   # C6 menambah jumlahnya; dulu "SJ-a · SJ-a · SJ-b"
 
 
 async def test_G1E_U8_dua_gudang_dua_sj_satu_truk(siap, db, klien, kepala_admin):

@@ -71,14 +71,21 @@ def _status(so_id):
     return DB.sales_orders.find_one({"id": so_id}, {"_id": 0, "status": 1, "delivered_by": 1, "delivered_via": 1})
 
 
+def _diterima(u, so):
+    """(surat jalan yang sudah diterima toko, semuanya) menurut rincian pesanan (C6)."""
+    c, b = u["sadm"].call("GET", f"/sales-orders/{so['id']}/rencana-kirim")
+    assert c == 200, b
+    k = b["posisi"]["kiriman"]
+    return sum(1 for x in k if x["kunci"] == "diterima"), len(k)
+
+
 def test_pod_semua_sj_menutup_so_otomatis(u):
     so, tasks = base._ready_to_ship(u, "NET30")
     for c, b in base._dispatch(u, tasks):
         assert c == 200, b
     assert _status(so["id"])["status"] == "shipped"
     ships = [s["id"] for s in DB.shipments.find({"order_id": so["id"]}, {"_id": 0, "id": 1})]
-    c, p = u["sadm"].call("GET", f"/sales-orders/{so['id']}/pod-progress")
-    assert c == 200 and p["total"] == len(ships) and p["with_pod"] == 0 and not p["complete"], p
+    assert _diterima(u, so) == (0, len(set(DB.shipments.distinct("shipment_no", {"order_id": so["id"]}))))
 
     _deliver(u, ships)
     st = _status(so["id"])
@@ -108,8 +115,7 @@ def test_sj_belum_pod_menahan_penutupan(u):
 
     _deliver(u, [first])
     assert _status(so["id"])["status"] == "shipped"                           # SJ lain belum ber-POD
-    c, p = u["sadm"].call("GET", f"/sales-orders/{so['id']}/pod-progress")
-    assert p["with_pod"] == 1 and p["total"] == len(ships) and len(p["missing"]) == len(ships) - 1, p
+    assert _diterima(u, so) == (1, len(set(DB.shipments.distinct("shipment_no", {"order_id": so["id"]}))))
 
     _deliver(u, [s for s in ships if s != first])
     assert _status(so["id"])["status"] == "done"
