@@ -100,8 +100,12 @@ def sama():
     def minta(i, panjang=60, nomor=1):
         return "POST", f"/goods-receipts/{i}/lines/1/rolls", {"length": panjang, "length_unit": "yard", "lot": "L1", "grade": "A", "expected_seq": nomor}
 
-    def label(i):
-        return "POST", f"/goods-receipts/{i}/lines/1/scan-label", {"raw": "", "manual": {"supplier_roll_no": f"H{i[-8:]}", "declared_length": 60, "length_unit": "yard", "lot": ""}}
+    def label(i, **jawaban):      # jawaban: "Roll yang tadi" atau "Roll lain"
+        return "POST", f"/goods-receipts/{i}/lines/1/scan-label", {**jawaban, "raw": "", "manual": {"supplier_roll_no": f"H{i[-8:]}", "declared_length": 60, "length_unit": "yard", "lot": ""}}
+
+    def berlabel(i):
+        r = [x.get("supplier_roll_no") for x in mdb.inventory_rolls.find({"grn_id": i})]
+        return [] if r == [f"H{i[-8:]}"] else [f"label {r}"]
 
     def salah(i, t, yard=60):
         n = 1 if yard == 60 else 2
@@ -123,11 +127,15 @@ def sama():
         [x.start() for x in ts]
         [x.join() for x in ts]
         kode = (("label, " if dari_label else "") + "urut", hasil[0][0], hasil[1][0])
-        if dari_label and kode[1:] == (200, 200):      # komputer lebih dulu: labelnya tidak bisa dikenali sebagai roll itu, jadi tercatat di luar daftar dan tampil sebagai selisih
-            r = mdb.goods_receipts.find_one({"id": i})["lines"][0]["roll_check"]
-            s = [] if (r["extra"], r["missing"]) == (1, [2]) else [f"daftar {r}"]
-        else:
-            s = salah(i, t) + ([] if sorted(kode[1:]) == [200, 409] else [f"jawaban {kode}"])
+        s = salah(i, t) + ([] if sorted(kode[1:]) == [200, 409] else [f"jawaban {kode}"])
+        if dari_label and kode[1:] == (200, 409) and not s:      # komputer lebih dulu: ditanya, lalu dua orang bersamaan menjawab "Roll yang tadi"
+            tanya = dua[1](*label(i), key=f"tanya-{i}")
+            tadi, jawab = ((tanya[1].get("detail") or {}).get("roll") or {}).get("id"), {}
+            js = [threading.Thread(target=lambda k: jawab.__setitem__(k, dua[k](*label(i, roll_tadi=tadi), key=f"jawab-{i}-{k}")), args=(k,)) for k in (0, 1)]
+            [x.start() for x in js]
+            [x.join() for x in js]
+            s = salah(i, t) + berlabel(i) + ([] if tadi and sorted(x[0] for x in jawab.values()) == [200, 409] else [f"jawaban {[x[0] for x in jawab.values()]} {str(tanya)[:160]}"])
+            kode = (*kode, "dijawab dua orang")
         macam[kode], buruk = macam.get(kode, 0) + 1, buruk + bool(s)
         if s:
             print(f"BURUK dua petugas jeda={d:+.3f} {kode} {s}", flush=True)
@@ -150,6 +158,21 @@ def sama():
             s += [] if lagi[0] == 200 or "RL-" in str(lagi[1]) else [f"nomor rollnya tidak disebut: {str(lagi[1])[:120]}"]
             buruk += bool(s)
             print(f"{'OK ' if not s else 'BURUK'} k={k} {log[k - 1]:34} {'nomor 2 dulu, ' if dulu else ''}ditekan lagi {lagi[0]} {s or ''}", flush=True)
+    i, t = siap()
+    tadi = wajib(sehat()(*minta(i), key=f"ukur-{i}"), "ukur")["roll"]["id"]
+    _, r, log = bunuh(0, *label(i, roll_tadi=tadi))
+    wajib(r, "lekatkan label")
+    for k in range(1, len(log) + 2):      # tulisan kunci tekan-ulang tidak ikut di daftarnya, jadi titiknya satu lebih banyak
+        i, t = siap()
+        tadi, t0 = wajib(sehat()(*minta(i), key=f"ukur-{i}"), "ukur")["roll"]["id"], kini()
+        mati, _, _ = bunuh(k, *label(i, roll_tadi=tadi), key=f"mati-{i}")
+        mundurkan(t0)
+        mdb.supplier_roll_claims.update_many({"at": {"$gt": t0}}, {"$set": {"at": "2000-01-01T00:00:00+00:00"}})      # pegangan nomor label lepas sendiri sesudah 60 detik
+        nyalakan_lagi()
+        lagi = sehat()(*label(i, roll_tadi=tadi), key=f"lagi-{i}")
+        s = salah(i, t) + berlabel(i) + ([] if mati and lagi[0] in (200, 409) else [f"mati {mati}, jawab lagi {lagi}"])
+        buruk += bool(s)
+        print(f"{'OK ' if not s else 'BURUK'} k={k} roll yang tadi, dijawab lagi {lagi[0]} {s or ''}", flush=True)
     print(f"== roll yang sama: {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
     return buruk
 

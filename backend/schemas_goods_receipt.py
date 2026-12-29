@@ -117,6 +117,9 @@ class GRNProfilePatch(BaseModel):
 class GRNScanIn(BaseModel):
     raw: str = ""
     manual: Optional[ManualLabelIn] = None
+    # BM-1 — jawaban atas 409 `ROLL_TADI`: labelnya milik roll yang sudah diukur ini (id rollnya), atau memang roll lain.
+    roll_tadi: str = ""
+    roll_lain: bool = False
     expected_version: Optional[int] = None
 
 

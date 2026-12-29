@@ -144,7 +144,7 @@ async def finish_count(grn_id: str, expected_version: int, actor: Dict[str, Any]
     if bad:
         raise HTTPException(status_code=400, detail=f"Baris {bad} ditolak tetapi masih punya roll — batalkan rollnya dulu.")
     from services.goods_receipt_service import bereskan_tertinggal
-    await bereskan_tertinggal(grn)
+    await bereskan_tertinggal({"grn_id": grn["id"]})
     grn = await refresh_counted(grn, actor["name"], expected_version)
     lines, discs = await compute_recon(grn)
     doc = await cas(grn, ["counting"], grn["version"], {"status": "reconcile", "lines": lines,

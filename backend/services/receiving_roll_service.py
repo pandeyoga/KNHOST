@@ -10,6 +10,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
+from pymongo import ReturnDocument
 
 import domain_registry as _dr
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
@@ -190,7 +191,7 @@ async def _lepas_nomor_label(roll: Dict[str, Any]) -> None:
         await db.supplier_roll_claims.delete_many({"_id": {"$in": [_pegang_nomor(sid, x, nomor) for x in {roll.get("supplier_lot") or "", ""}] + [f"{sid}|{nomor}"]}})
 
 
-async def _wajib_label_baru(supplier_id: str, nomor: str, lot: str) -> None:
+async def wajib_label_baru(supplier_id: str, nomor: str, lot: str) -> None:
     """409 bila label ini sudah diterima: nomor DAN lotnya sama. Label tanpa lot tidak bisa dibedakan, jadi nomornya saja cukup untuk menolak."""
     async for dup in db.inventory_rolls.find({"supplier_id": supplier_id, "supplier_roll_no": nomor}, {"_id": 0}):
         lama = (dup.get("supplier_lot") or "").strip().upper()
@@ -201,6 +202,47 @@ async def _wajib_label_baru(supplier_id: str, nomor: str, lot: str) -> None:
             continue
         raise HTTPException(status_code=409, detail={
             "code": "DUPLICATE", "message": f"Roll pemasok {nomor}{f' lot {lama}' if lama else ''} sudah diterima sebagai {dup.get('roll_no')}."})
+
+
+async def _pegang_label(supplier_id: str, nomor: str, lot: str, task_id: str) -> str:
+    """KN-E16 — klaim atomik nomor label: memeriksa lalu menyisip kalah oleh pindai ganda. → id pegangannya; dilepas pemanggil bila labelnya batal dicatat."""
+    from pymongo.errors import DuplicateKeyError
+    klaim = _pegang_nomor(supplier_id, lot, nomor)
+    try:
+        await db.supplier_roll_claims.insert_one({"_id": klaim, "task_id": task_id, "at": now_iso()})
+    except DuplicateKeyError:
+        lama = await db.supplier_roll_claims.find_one({"_id": klaim}) or {}
+        # Rollnya tidak ada (`wajib_label_baru` sudah lolos) dan pegangannya sudah lama: server mati sebelum labelnya tercatat.
+        ambil = sudah_lama(lama.get("at")) and (await db.supplier_roll_claims.update_one({"_id": klaim, "at": lama.get("at")}, {
+            "$set": {"task_id": task_id, "at": now_iso()}})).modified_count
+        if not ambil:
+            raise HTTPException(status_code=409, detail={"code": "DUPLICATE", "message": f"Roll pemasok {nomor} sedang dicatat orang lain."})
+    return klaim
+
+
+async def lekatkan_label(roll: Dict[str, Any], decoded: Dict[str, Any], sitem: Dict[str, Any], supplier_id: str,
+                         actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """BM-1 — nomor label pemasok dilekatkan ke roll yang sudah diukur tanpa label: tidak ada roll baru dan ukurannya tetap yang diukur. Lot yang kosong
+    diisi dari labelnya. Label yang sudah tercatat ditolak pemanggilnya (`wajib_label_baru`). None = roll itu sudah berlabel atau bukan lagi sedang dihitung."""
+    nomor, lot = (decoded.get("roll_no") or "").strip(), (decoded.get("lot") or "").strip()
+    klaim = await _pegang_label(supplier_id, nomor, lot, roll.get("grn_task_id") or "")
+    try:
+        isi = {"supplier_roll_no": nomor, "supplier_id": roll.get("supplier_id") or supplier_id, "supplier_item_id": roll.get("supplier_item_id") or sitem.get("id") or "",
+               "supplier_sku": roll.get("supplier_sku") or sitem.get("supplier_sku") or decoded.get("supplier_sku") or "",
+               "supplier_color_code": roll.get("supplier_color_code") or decoded.get("color_code") or sitem.get("supplier_color_code") or "",
+               "declared_length_label": decoded.get("length") or None, "declared_length_unit": decoded.get("length_unit") or "yard", "raw_label": decoded.get("raw", ""),
+               "label_dilekatkan": {"by": actor["name"], "at": now_iso()}, "updated_at": now_iso(),
+               **({"supplier_lot": lot, "lot": roll.get("lot") or lot, "dye_lot": roll.get("dye_lot") or lot} if lot and not roll.get("supplier_lot") else {})}
+        baru = await db.inventory_rolls.find_one_and_update({"id": roll["id"], "status": "receiving", "supplier_roll_no": {"$in": [None, ""]}}, {"$set": isi},
+                                                            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    except Exception:
+        await db.supplier_roll_claims.delete_one({"_id": klaim})
+        raise
+    if not baru:
+        await db.supplier_roll_claims.delete_one({"_id": klaim})
+        return None
+    await audit(actor["name"], "inbound_label_attached", "inventory_roll", roll["id"], {"roll_no": roll.get("roll_no"), "supplier_roll_no": nomor, "supplier_lot": lot})
+    return safe_doc(baru)
 
 
 async def create_label_roll(*, task: Dict[str, Any], decoded: Dict[str, Any], sitem: Dict[str, Any],
@@ -220,7 +262,7 @@ async def create_label_roll(*, task: Dict[str, Any], decoded: Dict[str, Any], si
             "message": "Label tidak memuat nomor roll supplier. Gunakan 'Label tidak terbaca' dan "
                        "masukkan nomor roll dari label fisik.", "decoded": decoded})
     tertulis = (decoded["lot_tertulis"] if "lot_tertulis" in decoded else decoded.get("lot") or "").strip()     # lot di labelnya sendiri, tanpa cadangan
-    await _wajib_label_baru(supplier_id, supplier_roll_no, tertulis)
+    await wajib_label_baru(supplier_id, supplier_roll_no, tertulis)
 
     # ── qty deklarasi (label) → satuan task & base unit ────────────────────
     length_label = float(decoded.get("length") or 0)
@@ -263,19 +305,7 @@ async def create_label_roll(*, task: Dict[str, Any], decoded: Dict[str, Any], si
                                           f"{fmt_num(expected)} {task_unit} (kelonggaran {fmt_num(tol_recv)}%). Minta persetujuan "
                                           f"atasan bila kirimannya memang lebih."), "decoded": decoded})
 
-    # KN-E16 — klaim atomik (supplier, no roll supplier): cek-lalu-sisip di atas kalah oleh scan ganda.
-    from pymongo.errors import DuplicateKeyError
-    claim_id = _pegang_nomor(supplier_id, tertulis, supplier_roll_no)
-    try:
-        await db.supplier_roll_claims.insert_one({"_id": claim_id, "task_id": task.get("id"), "at": now_iso()})
-    except DuplicateKeyError:
-        lama = await db.supplier_roll_claims.find_one({"_id": claim_id}) or {}
-        # Rollnya tidak ada (sudah diperiksa di atas) dan pegangannya sudah lama: server mati sebelum rollnya ditulis.
-        ambil = sudah_lama(lama.get("at")) and (await db.supplier_roll_claims.update_one({"_id": claim_id, "at": lama.get("at")}, {
-            "$set": {"task_id": task.get("id"), "at": now_iso()}})).modified_count
-        if not ambil:
-            raise HTTPException(status_code=409, detail={
-                "code": "DUPLICATE", "message": f"Roll pemasok {supplier_roll_no} sedang dicatat orang lain."})
+    claim_id = await _pegang_label(supplier_id, supplier_roll_no, tertulis, task.get("id") or "")
     supplier_lot = (decoded.get("lot") or "").strip()
     try:
         return await _create_label_roll_claimed(

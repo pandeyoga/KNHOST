@@ -6,6 +6,7 @@ import useDomainEnums from "../../../hooks/useDomainEnums";
 import { ErrorBox, inputCls } from "./GrnBits";
 import { errText, grnApi } from "./grnApi";
 import PackingChecklist from "./GrnPackingChecklist";
+import { tanyaRollTadi } from "./rollTadi";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { formatQty } from "../../../utils/formatters";
 
@@ -20,8 +21,9 @@ function CountLine({ grn, ln, rolls, gradeOptions, run, canCount }) {
   const [lenUnit, setLenUnit] = useState(unitChoices[0] || "");
   const intent = useIntentKey(`grn-${grn.id}-${ln.line_no}`);
   const scan = async () => {
-    const body = { raw: raw.trim() };
-    if (body.raw && await run(() => intent.send({ scan: body }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/scan-label`, body, k)))) setRaw("");
+    const kirim = (body) => intent.send({ scan: body }, (k) => grnApi.post(grn.id, `lines/${ln.line_no}/scan-label`, body, k))
+      .catch(async (e) => { const jawaban = await tanyaRollTadi(e); if (!jawaban) throw e; return kirim({ ...body, ...jawaban }); });
+    if (raw.trim() && await run(() => kirim({ raw: raw.trim() }))) setRaw("");
   };
   const add = async () => {
     const body = { length: Number(m.length || 0), length_unit: sisa ? "" : lenUnit, weight_kg: Number(m.weight_kg || 0), lot: m.lot, grade: m.grade, expected_seq: seq };

@@ -1,6 +1,6 @@
 # Kartu pekerjaan: lot pemasok, kamus pemasok, dan roll surat jalan yang dicatat dua kali
 
-> Paket BM-1 (29 Des 2026). Membetulkan tiga kesalahan di pintu yang sudah ada. Tidak ada tombol simpan, alamat, layar, atau catatan baru.
+> Paket BM-1 (29 Des 2026). Membetulkan empat kesalahan di pintu yang sudah ada. Tidak ada alamat, layar, atau catatan baru. Yang baru satu pertanyaan dengan dua tombol, lewat pintu yang sama.
 
 ## 1. Pekerjaannya
 id: `barang_datang.hitung`, `barang_datang.terima`, `surat_jalan_pemasok.catat`
@@ -14,8 +14,10 @@ Kejadian usahanya: satu truk pemasok membawa beberapa lot dan beberapa warna, da
 | Kode di Barang Pemasok dianggap pasti walau warnanya beda | Warnanya dibandingkan utuh: BLUE bukan LIGHT BLUE, 12 bukan 112. Yang belum dicatat: perlu dicek |
 | Dua petugas mencatat roll surat jalan yang sama: tercatat dua roll | Yang kedua ditolak dan diberi tahu nomor roll yang sudah ada |
 | Label pemasok yang dipindai selalu menambah roll di luar daftar surat jalan | Mengisi nomor di daftar yang ukuran dan lotnya cocok; yang tidak cocok tetap di luar daftar |
+| Roll diukur di komputer, lalu labelnya dipindai di HP: tercatat dua roll | Belum dicatat; layarnya bertanya "Ini roll yang tadi, atau roll lain?". "Roll yang tadi" melekatkan nomor labelnya ke roll itu, "Roll lain" mencatat seperti biasa |
+| Label yang dipindai di HP saat sinyal mati ditolak dan harus dipindai lagi | Tersimpan di antrean HP. Bila perlu dijawab, pertanyaannya muncul sesudah terkirim: di layar hitungnya, atau di kartu antreannya. Selesai hitung menunggu antreannya kosong |
 | Nomor roll pemasok yang mulai dari 1 lagi di lot lain ditolak kembar | Lotnya ikut dibandingkan. Label tanpa lot tidak bisa dibedakan, jadi tetap ditolak |
-| Roll yang tertinggal karena server mati terlihat sudah dihitung dan bisa ikut masuk stok | Tidak terhitung, tidak tampil, bisa dicatat ulang, dan dibuang saat menekan Selesai hitung |
+| Roll yang tertinggal karena server mati terlihat sudah dihitung dan bisa ikut masuk stok | Tidak terhitung, tidak tampil, bisa dicatat ulang, dan dibuang saat menekan Selesai hitung (Kedatangan) atau Selesai (Terima per PO) |
 | Penolakan lot wajib menyebut nama kolom | Menyebut rollnya dan tombol yang harus ditekan |
 
 ## 2. Sudah ada?
@@ -52,10 +54,11 @@ Sesudah servernya mati, roll itu terkunci paling lama 60 detik, lalu bisa diteka
 Baru sebagian, lot kosong, lot wajib, warna baru, label dan daftar, roll tertinggal: `tests_mem/test_BM1_barang_masuk.py`.
 Data lama: kartu lot yang terlanjur salah hanya didaftar (`scripts/cek_data_2026_12_29_lot_pemasok.py`), tidak ditulis. Bulan sudah ditutup: tidak berhubungan.
 
+Sudah diukur lalu labelnya dipindai: uji yang sama, `terima.py sama` (dua orang menjawab bersamaan, server mati di tengah), dan `features/__tests__/bm1RollTadi.test.js` (dua tombol di komputer dan HP, antrean HP).
+
 Belum tertutup, ikut pekerjaan Kedatangan yang baru:
-* **Komputer mengukur dulu, baru labelnya dipindai.** Roll yang diukur tidak menyimpan nomor labelnya, jadi label yang ukuran dan lotnya sama mengisi nomor berikutnya. Perlu pertanyaan di layar:
-  "Ini roll nomor 1 yang tadi, atau roll lain?"
-* Roll yang tertinggal di Terima per PO (cara lama) belum dibersihkan; jalan itu akan ditutup.
+* **Label dipindai dulu, baru rollnya diukur (komputer atau HP) tanpa memilih nomornya di daftar**, atau surat jalannya tidak punya daftar roll. Layarnya belum bertanya, jadi roll itu masih bisa tercatat dua kali.
+  Bila nomornya dipilih, sudah ditolak.
 
 ## 10. Yang belum pasti
 Keputusan yang diambil dan bisa diubah pemilik:
@@ -63,3 +66,6 @@ Keputusan yang diambil dan bisa diubah pemilik:
 2. Kode atau nama yang berganti barang menjadi pasti lagi sesudah dipastikan dua kali.
 3. Label yang ukurannya sama persis dengan daftar (beda paling banyak 0,05) dianggap roll itu. Yang ukurannya beda dicatat di luar daftar dan tampil sebagai selisih.
 4. Kartu lot lama dibetulkan orang lewat Ubah identitas, atau sekaligus lewat skrip bila pemilik menyetujui sesudah melihat daftarnya.
+5. Yang ditanyakan hanya roll tanpa label yang ukurannya sama (beda paling banyak 0,05 dari hasil ukurnya atau dari daftar surat jalan) dan lotnya sama atau salah satunya kosong. Bila ada beberapa, yang
+   disebut nomor terkecil. Pada "Roll yang tadi" ukurannya tetap yang diukur orang; lot yang kosong diisi dari labelnya.
+6. Pertanyaannya ditutup tanpa dijawab: tidak ada yang tercatat, dan labelnya bisa dipindai lagi.

@@ -687,7 +687,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-DATANG-LOT-01 — kartu lot menyebut nomor lot pemasok milik rollnya, dan satu roll surat jalan dicatat sekali** (BM-1, 29 Des 2026). Nomor lot dibaca dari rollnya
   (`lot_service.lot_pemasok_per_celup`, dipakai penutup penerimaan dan pemeriksaan sebelum menutup). Yang rollnya tidak bernomor memakai nomor yang diketik orang; tebakan dari surat jalan tidak
   pernah memakai nomor lot lain di penerimaan yang sama. Mencatat roll bernomor urut, diukur atau dari label, memegang kunci pendek nomor itu dan membaca rollnya. Roll baru terhitung sesudah masuk ke
-  tugasnya (`receiving_roll_service.roll_di_tugasnya`); yang tertinggal karena server mati dibuang sebelum hitungan ditutup. Label pemasok dianggap sama bila nomor dan lotnya sama. Kode pemasok dikenali
+  tugasnya (`receiving_roll_service.roll_di_tugasnya`); yang tertinggal karena server mati dibuang sebelum hitungan ditutup. Label pemasok dianggap sama bila nomor dan lotnya sama. Label yang cocok
+  dengan roll yang sudah diukur tanpa label tidak dicatat sebelum orangnya menjawab (409 `ROLL_TADI`, `goods_receipt_service._roll_tanpa_label`). Kode pemasok dikenali
   bersama warnanya (`dn_rules.desc_key`), dibandingkan utuh; yang ragu tidak pernah "exact" dan membawa `match.alasan` ke layar. Uji: `tests_mem/test_BM1_barang_masuk.py`,
   `scripts/uji_mati/terima.py sama`. Cek data (hanya membaca): `scripts/cek_data_2026_12_29_lot_pemasok.py`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
