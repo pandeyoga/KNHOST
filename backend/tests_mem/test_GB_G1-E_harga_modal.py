@@ -43,7 +43,7 @@ async def uji(db, akun, sesi):
 
 PINTU = ["/api/pricelist", "/api/customer-prices?customer_id={toko}", "/api/customer-prices/floor?product_id=p_hpp",
          "/api/customer-prices/floor?product_id=p_rugi&price=41000", "/api/inventory/rolls/roll_hpp/cost-history",
-         "/api/inventory/rolls", "/api/products", "/api/products/p_hpp", "/api/shipments", "/api/pegging/rolls",
+         "/api/inventory/rolls", "/api/products", "/api/products/p_hpp", "/api/shipments",
          "/api/purchase-returns/source-rolls?product_id=p_hpp", "/api/dashboard"]
 
 

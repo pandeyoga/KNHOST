@@ -107,6 +107,13 @@ async def hidden_for_user(user: Dict[str, Any]) -> Set[str]:
     return hidden_for((await permission_matrix()).get(user.get("role"), {}) or {})
 
 
+async def wajib_lihat(actor: Dict[str, Any], atribut: str, pesan: str) -> None:
+    """403 bila `atribut` tersembunyi bagi pelaku. Untuk jawaban yang seluruh isinya memang tentang atribut itu, jadi tidak bisa disaring per kunci."""
+    if atribut in await hidden_for_user(actor):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=403, detail=pesan)
+
+
 async def pelaku_boleh_lihat(atribut: str) -> bool:
     """G1-D — pesan galat bebas-teks tidak lewat penyaring kunci: tanyakan ini sebelum menyebut nomor lot di pesan.
     Di luar permintaan pengguna (job) → True."""

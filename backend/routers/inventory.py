@@ -8,7 +8,6 @@ from dependencies import require_permission, require_any_permission, audit
 from core_utils import new_id, now_iso, DEFAULT_ENTITY_ID, strip_cost_fields
 from entity_scope import entity_ctx, pt_disaring, resolve_list_scope, resolve_scope_ids
 from pagination import is_paged, get_page_params, merge_query, fetch_page, envelope
-from services.cari_dokumen import saring_cari
 from schemas import RollPayload
 from services.roll_service import rebuild_balance
 import services.roll_service as roll_service
@@ -42,13 +41,6 @@ class RollCorrectPayload(BaseModel):
     expected: Dict[str, Any] = {}
 
 
-async def _pastikan_lihat_rak(actor: Dict[str, Any], pesan: str) -> None:
-    """STOK-1 — rak, dokumen asal, dan riwayat roll hanya bagi pemegang `field_visibility.rak`."""
-    from services.field_visibility import hidden_for_user
-    if "rak" in await hidden_for_user(actor):
-        raise HTTPException(status_code=403, detail=pesan)
-
-
 @router.get("/inventory/rolls/{roll_id}/journey-timeline")
 async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any]:
     """JEJAK BARANG / INFO ROLL (ADAPTASI P3) — satu fungsi dengan C5 (`roll_timeline_service.roll_info`): kartu roll,
@@ -57,7 +49,8 @@ async def roll_journey_timeline(roll_id: str, request: Request) -> Dict[str, Any
     ctx = await entity_ctx(request)
     from services import location_scope
     from services import roll_timeline_service as rts
-    await _pastikan_lihat_rak(actor, "Kartu roll dibuka oleh gudang. Stok dan rollnya bisa dilihat di Stok Barang.")
+    from services.field_visibility import wajib_lihat
+    await wajib_lihat(actor, "rak", "Kartu roll dibuka oleh gudang. Stok dan rollnya bisa dilihat di Stok Barang.")
     out = await rts.roll_info(roll_id, entity_ids=resolve_scope_ids(ctx, None),
                               warehouse_ids=await location_scope.warehouse_ids_for(actor))
     if out is None:
@@ -291,7 +284,8 @@ async def inventory_status_board(
     cakupan = _sf.cakupan_stok(ctx, owner_entity_id or "")   # STOK-1 — PT yang dipilih dan gudang yang dilihat (T-41)
     low = await low_stock_qty()
     from services.field_visibility import hidden_for_user
-    tanpa_mutu = "grade" in await hidden_for_user(actor)
+    tutup = await hidden_for_user(actor)
+    tanpa_mutu, tanpa_rak = "grade" in tutup, "rak" in tutup
     # V1 — dua versi satu warna = satu baris bagi yang tidak melihat pemasoknya; `gabung` = {barang yang tampil: semua versinya}.
 
     async def baris(barang: Optional[List[str]] = None, gabung: Optional[Dict[str, List[str]]] = None, rinci: bool = True) -> List[Dict[str, Any]]:
@@ -303,6 +297,8 @@ async def inventory_status_board(
         for r in rows:
             r["stock_figures"] = figs.get(r["product_id"])
             r["stock_scope_label"] = lokal["label"]
+            if tanpa_rak:   # angka per gudang dilihat gudang; yang berjualan melihat kotanya (jendela barang, daftar roll)
+                r["by_entity"] = [{**e, "by_warehouse": []} for e in r.get("by_entity") or []]
             r["sisa"] = _sf.tanpa_sebab(r["sisa"]) if tanpa_mutu else r["sisa"]
             r["state"] = _sf.keadaan_stok(r["total_available"], r["total_on_hand"], (r.get("total_reserved") or 0) + (r.get("total_committed") or 0), low,
                                          r.get("total_pilih_roll") or 0)
@@ -325,14 +321,15 @@ async def inventory_status_board(
         return await semua_baris(rinci=True)
     angka = None
     if ringkas or tab in papan_stok.TAB:
-        kunci = (db.name, ctx.is_cross_entity, tanpa_mutu, str(cakupan), str(lokal), str(katalog))
+        kunci = (db.name, ctx.is_cross_entity, tanpa_mutu, tanpa_rak, str(cakupan), str(lokal), str(katalog))
         angka = await papan_stok.angka_tab(kunci, semua_baris, segar)
     if ringkas:
         nilai = await has_permission(actor, "costing", "view")
         return {**angka["ringkas"], **({"nilai": await papan_stok.nilai(kunci, cakupan, segar)} if nilai else {})}
     page, page_size, q, _ = get_page_params(request)
     barang, total, gabung = await papan_stok.barang_halaman(q, (angka or {}).get("id", {}).get(tab), page, page_size, actor)
-    return envelope(await baris(barang, gabung) if barang else [], total, page, page_size)
+    roll = await papan_stok.roll_dicari(q, barang, gabung) if barang else None
+    return {**envelope(await baris(barang, gabung) if barang else [], total, page, page_size), **({"roll": roll} if roll else {})}
 
 
 @router.get("/inventory/low-stock-summary")
@@ -359,8 +356,10 @@ _SALDO_BILA_ADA = ("committed_qty", "picked_qty", "packed_qty", "hold_qty", "qua
 async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
                         location_view: bool = False, product_id: Optional[str] = None,
                         ringkas: bool = False) -> List[Dict[str, Any]]:
-    """`ringkas=1` (G5-D): hanya kolom yang dibaca layar Stok, isian nol/kosong tidak dikirim; angkanya sama."""
-    await require_permission(request, "product", "view")
+    """`ringkas=1` (G5-D): hanya kolom yang dibaca layarnya, isian nol/kosong tidak dikirim; angkanya sama. Isinya per gudang, jadi hanya bagi
+    yang melihat gudang dan raknya (STOK-1); yang lain memakai papan stok."""
+    from services.field_visibility import wajib_lihat
+    await wajib_lihat(await require_permission(request, "product", "view"), "rak", "Saldo per gudang dilihat oleh gudang. Stoknya bisa dilihat di Stok Barang.")
     ctx = await entity_ctx(request)
     # G3-B — `product_id`: saldo satu barang saja (tab Stok di HP), cakupan & angkanya sama dengan daftar penuh.
     query: Dict[str, Any] = resolve_list_scope("inventory_balances", {"product_id": product_id} if product_id else {}, ctx, owner_entity_id)
@@ -419,10 +418,15 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Any = Non
     query: Dict[str, Any] = {}
     from services import keadaan_roll
     barang = None if not product_id else list(product_id) if isinstance(product_id, list) else [product_id]
+    from services.field_visibility import hidden_for_user
+    tutup = await hidden_for_user(actor)
+    if "rak" in tutup:   # melihat kota, bukan gudang: gudangnya juga tidak bisa ditebak lewat saringan
+        warehouse_id = None
     if keadaan:
-        if keadaan not in keadaan_roll.LABEL and keadaan not in keadaan_roll.SEBAB:
+        pilihan = await keadaan_roll.pilihan_saringan(keadaan, actor)
+        if not pilihan:
             raise HTTPException(status_code=400, detail="Keadaan roll itu tidak dikenal.")
-        query["$and"] = [await keadaan_roll.klausa(keadaan, barang)]
+        query["$and"] = [await keadaan_roll.klausa(pilihan, barang)]
     if physical and not status:
         from services.location_service import klausa_fisik
         query.update(klausa_fisik())
@@ -445,10 +449,8 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Any = Non
         from services.saringan_gudang import produk_warna
         pids = await produk_warna(warna)
         query["$and"] = [*(query.get("$and") or []), {"product_id": {"$in": pids}}]
-    if grade:
-        from services.field_visibility import hidden_for_user
-        if "grade" not in await hidden_for_user(actor):   # grade yang dirahasiakan tidak boleh menjadi penyaring
-            query["grade"] = grade
+    if grade and "grade" not in tutup:   # grade yang dirahasiakan tidak boleh menjadi penyaring
+        query["grade"] = grade
     if check == "no_mdq":
         query["md_quality_checked"] = {"$ne": True}
     elif check == "mdq_sampling":
@@ -721,8 +723,8 @@ async def roll_groups(
         raise HTTPException(status_code=400, detail="Pilih produk dulu untuk melihat lot/lokasinya.")
     if level == "location" and lot is None:
         raise HTTPException(status_code=400, detail="Pilih lot dulu untuk melihat lokasinya.")
-    if level in ("location", "address"):
-        await _pastikan_lihat_rak(actor, "Letak roll di rak dilihat oleh gudang.")
+    from services.field_visibility import wajib_lihat
+    await wajib_lihat(actor, "rak", "Roll per lot dan per rak dilihat oleh gudang. Stok dan rollnya bisa dilihat di Stok Barang.")
     from pagination import clamp_limit
     size, pg = clamp_limit(page_size, 50, 200), clamp_limit(page, 1, 10 ** 6)
     query = await _rolls_query(actor, ctx, product_id=product_id, warehouse_id=warehouse_id,
@@ -840,50 +842,6 @@ async def list_rolls_available(
         await tandai_batas(data["items"], customer_id)
     data["selling_entity_id"] = selling_entity
     return strip_cost_fields(data, actor.get("role"))
-
-
-@router.get("/inventory/movements")
-async def list_movements(request: Request, warehouse_id: Optional[str] = None,
-                         product_id: Optional[str] = None,
-                         movement_type: Optional[str] = None) -> Any:
-    """Daftar mutasi stok. `movement_type` menyaring satu jenis mutasi.
-
-    FASE F (US11) — gudang perlu menemukan **pengambilan bahan sample** (`sample_issue`)
-    tanpa mengetik kode mentah; layar Mutasi memakai penyaring ini dengan label
-    Bahasa Indonesia ("Ambil Bahan Sample (R&D)").
-
-    FASE E-5 (E5.3) — mutasi **pindah-kepemilikan antar badan usaha** WAJIB tetap
-    terlihat dari sisi pemiliknya masing-masing (jejak tidak boleh disembunyikan),
-    tetapi badan usaha lawan hanya muncul sebagai **nama singkat**
-    (`counterparty_entity_name`/`counterparty_label`). Untuk peran non-lintas, id
-    teknis `from_owner_entity_id`/`to_owner_entity_id` dicabut dari respons.
-    """
-    actor = await require_permission(request, "product", "view")
-    ctx = await entity_ctx(request)
-    query = resolve_list_scope("inventory_movements", {"warehouse_id": warehouse_id} if warehouse_id else {}, ctx)
-    if product_id:
-        query["product_id"] = product_id
-    if movement_type:
-        query["movement_type"] = movement_type
-    if is_paged(request):
-        page, page_size, q, _sort = get_page_params(request)
-        if q:
-            from services.field_visibility import hidden_for_user
-            kolom = ["source_document", "movement_type", "lot", "batch"]
-            if "supplier" not in await hidden_for_user(actor):   # G2-D — catatan bisa menyebut pemasok: bukan kata cari baginya
-                kolom.append("notes")
-            query = await saring_cari("inventory_movements", query, q, kolom)
-        items, total = await fetch_page(db.inventory_movements, query, page, page_size,
-                                        sort_field="timestamp", sort_dir=-1)
-        data = envelope(items, total, page, page_size)
-        data["items"] = await attach_counterparty_labels(
-            await attach_source_labels(strip_cost_fields(data["items"], actor.get("role"))),
-            cross_entity=ctx.is_cross_entity)
-        return data
-    movements = await db.inventory_movements.find(query, {"_id": 0}).sort("timestamp", -1).to_list(500)
-    return await attach_counterparty_labels(
-        await attach_source_labels(strip_cost_fields(movements, actor.get("role"))),
-        cross_entity=ctx.is_cross_entity)
 
 
 async def rollback_initial_stock(roll_id: str) -> None:

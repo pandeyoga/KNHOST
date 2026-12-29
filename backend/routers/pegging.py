@@ -9,13 +9,13 @@ Pegging = "tahan lunak" satu roll untuk demand spesifik TANPA reservasi keras.
   peg-nya dikabari, dan rollnya baru bisa diambil sesudah tahanannya lepas (G3-C).
 Invarian (verify_data_integrity): earmarked_for terisi ⟹ status 'available' atau 'blocked'.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from db import db
 from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import assert_entity_access, entity_ctx
 from services.roll_state import ditahan
 
 router = APIRouter(prefix="/api")
@@ -37,40 +37,6 @@ class EarmarkIn(BaseModel):
     ref_type: str = "customer"   # "customer" | "order"
     ref_id: str
     note: str = ""
-
-
-async def _enrich(rolls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    warehouses = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(100)}
-    from services.muat_data import produk_untuk
-    products = await produk_untuk((r.get("product_id") for r in rolls), ("sku", "name"))
-    entities = {e["id"]: e for e in await db.business_entities.find({}, {"_id": 0}).to_list(100)}
-    for r in rolls:
-        wh = warehouses.get(r.get("warehouse_id"), {})
-        p = products.get(r.get("product_id"), {})
-        ent = entities.get(r.get("owner_entity_id"), {})
-        r["warehouse_name"] = wh.get("name", "")
-        r["warehouse_city"] = wh.get("city", "")
-        r["sku"] = p.get("sku", "")
-        r["product_name"] = p.get("name", "")
-        r["owner_entity_name"] = ent.get("short_name") or ent.get("legal_name", r.get("owner_entity_id", ""))
-    return rolls
-
-
-@router.get("/pegging/rolls")
-async def list_earmarked(request: Request) -> List[Dict[str, Any]]:
-    """Daftar roll yang sedang di-pegging (earmarked_for terisi).
-
-    FASE E-0 (E5.2/L17) — dulu tanpa cakupan entitas sehingga sales CV Kanda Suka
-    melihat roll milik PT Kain Suka Cita. Sekarang ter-scope `owner_entity_id`.
-    """
-    await require_permission(request, "product", "view")
-    ctx = await entity_ctx(request)
-    flt = resolve_list_scope("inventory_rolls", {"earmarked_for": {"$ne": None}}, ctx)
-    rolls = await db.inventory_rolls.find(flt, {"_id": 0}
-    ).sort("updated_at", -1).to_list(5000)
-    from services.roll_hold_service import tandai_aksi   # PP-06
-    await tandai_aksi(rolls)
-    return await _enrich([safe_doc(r) for r in rolls])
 
 
 async def _roll(roll_id: str, request: Request) -> Dict[str, Any]:

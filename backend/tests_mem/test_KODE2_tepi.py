@@ -524,8 +524,8 @@ async def test_sales_cari_tidak_membocorkan_asal_pemasok(klien, kepala_admin, ak
     for q in ("-I-", "-ABC-", "I-ABC", "-i-abc-"):
         assert await _produk(h_sales, q) == [], q
         assert await _roll(h_sales, q) == [], q
-        assert await _kelompok(h_sales, q) == [], q
         assert [p["id"] for p in (await hts.catalog(_ctx(sales), q=q))["products"]] == [], q
+    assert (await klien.get("/api/inventory/roll-groups", headers=h_sales, params={"q": "K2"})).status_code == 403   # STOK-1 — per lot dan per rak: gudang
     for q in ("LOT-RAHASIA-K2", "rahasia-k2"):   # lot roll tersembunyi dari sales → bukan kunci cari
         assert await _roll(h_sales, q) == [], q
     # bagian kode yang terlihat & kode tersamar dari layar sales tetap menemukan produknya

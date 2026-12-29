@@ -389,12 +389,14 @@ async def test_validasi_dan_izin(klien, kepala_admin, akun, sesi, peran_tanpa_ac
                 {"arah": "naik"}):
         r = await klien.get(SUMMARY, headers=kepala_admin, params={**DES, **bad})
         assert r.status_code == 400, (bad, r.text)
-    boleh = await sesi(await akun(await peran_tanpa_acuan({"inventory": ["view"]}, label="ADP4 Lihat Stok")))
+    boleh = await sesi(await akun(await peran_tanpa_acuan({"inventory": ["view"], "field_visibility": ["rak"]}, label="ADP4 Lihat Stok")))
+    tanpa_rak = await sesi(await akun(await peran_tanpa_acuan({"inventory": ["view"]}, label="ADP4 Tanpa Rak")))   # STOK-1 — isinya gudang, rak, dan dokumennya
     kosong = await sesi(await akun(await peran_manajer_kosong()))
     pid = await _produk(db)
     for url in (SUMMARY, ROWS, CARD):
         assert (await klien.get(url, headers=boleh, params={**DES, "product_id": pid})).status_code == 200, url
         assert (await klien.get(url, headers=kosong, params={**DES, "product_id": pid})).status_code == 403, url
+        assert (await klien.get(url, headers=tanpa_rak, params={**DES, "product_id": pid})).status_code == 403, url
     bawaan = (await klien.get(SUMMARY, headers=kepala_admin)).json()["periode"]   # bawaan: bulan berjalan WIB
     from services.book_date import tanggal_buku
     hari_ini = tanggal_buku(None)

@@ -108,12 +108,13 @@ async def test_barang_versi_pemasok_hanya_untuk_yang_boleh_melihat_pemasok(isi, 
         "rnd_supplier": {"id": "sup_g5d_cari", "name": "Pabrik Uji G5D", "contract_number": "KTR-1", "price": 900}}})
     sales = await sesi(await akun("sales"))
     tanpa_pemasok = await sesi(await akun(await peran_tanpa_acuan(
-        {"product": ["view"], "inventory": ["view"], "field_visibility": ["grade", "lot", "origin"]})))
+        {"product": ["view"], "inventory": ["view"], "field_visibility": ["grade", "lot", "origin", "rak"]})))
+    assert (await klien.get("/api/inventory/balances", headers=sales, params={"product_id": "prod_g5d_cari"})).status_code == 403   # STOK-1 — saldo per gudang
     jalur = [("/api/products/prod_g5d_cari", {}), ("/api/product-templates/ptpl_g5d_cari", {}),
              ("/api/products", {"page": 1, "q": "samaran"}), ("/api/products/katalog", {"page": 1, "q": "samaran"}),
              ("/api/inventory/balances", {"product_id": "prod_g5d_cari"})]
     for alamat, isian in jalur:
-        for kepala, boleh in ((sales, False), (tanpa_pemasok, False), (kepala_admin, True)):
+        for kepala, boleh in (((sales, False),) if "balances" not in alamat else ()) + ((tanpa_pemasok, False), (kepala_admin, True)):
             r = await klien.get(alamat, headers=kepala, params=isian)
             assert r.status_code == 200 and "KF-WV21000077" in r.text, (alamat, r.text)
             for teks in VERSI_PEMASOK if alamat != "/api/products/prod_g5d_cari" else ("Pabrik Uji G5D",):

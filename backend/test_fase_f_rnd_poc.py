@@ -711,8 +711,8 @@ def main() -> int:  # noqa: C901 — POC memang panjang & berurutan
         ok(bool(body["issue"].get("journal_number")),
            "nomor jurnal tersimpan di baris pengambilan bahan (bisa ditelusuri auditor)",
            str(body["issue"].get("journal_number")))
-    movs = requests.get(f"{BASE}/inventory/movements", headers=H(wh), timeout=30).json()
-    mlist = movs if isinstance(movs, list) else movs.get("items", [])
+    movs = requests.get(f"{BASE}/inventory/movement-report/rows", headers=H(wh), params={"jenis": "sample_issue", "limit": 200}, timeout=30).json()
+    mlist = movs.get("rows", [])
     ok(any(m.get("movement_type") == "sample_issue" for m in mlist),
        "warehouse melihat pengambilan bahan sample di daftar mutasi stok")
 

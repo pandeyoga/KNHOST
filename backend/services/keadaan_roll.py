@@ -303,14 +303,28 @@ async def di_luar_tersedia(product_ids: Optional[Iterable[str]] = None, hak: Any
     return out
 
 
-async def klausa(keadaan: str, product_ids: Optional[Iterable[str]] = None) -> Dict[str, Any]:
-    """Saringan `inventory_rolls` untuk satu keadaan (`LABEL`, atau sebab di `SEBAB`), aturan yang sama dengan kartunya."""
+async def pilihan_saringan(keadaan: str, actor: Optional[Dict[str, Any]] = None) -> Tuple[str, ...]:
+    """Keadaan yang dijawab saringan daftar roll bagi pembacanya; () = tidak dikenal. Yang disembunyikan `tandai` juga tidak dijawab di sini: sebabnya
+    bagi yang tidak melihat mutu, dan bedanya Dipesan, Keep, dan Disisihkan bagi yang hanya memegang pesanannya sendiri."""
+    from services import sales_ownership
+    from services.field_visibility import hidden_for_user
+    dipegang = (DIPESAN, KEEP, DISISIHKAN)
+    if keadaan in SEBAB:
+        return () if actor and "grade" in await hidden_for_user(actor) else (keadaan,)
+    if keadaan in dipegang and actor and sales_ownership.is_owner_locked(actor):
+        return dipegang
+    return (keadaan,) if keadaan in LABEL else ()
+
+
+async def klausa(keadaan: Iterable[str], product_ids: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """Saringan `inventory_rolls` untuk satu atau beberapa keadaan (`LABEL`, atau sebab di `SEBAB`), aturan yang sama dengan kartunya."""
+    keadaan = {keadaan} if isinstance(keadaan, str) else set(keadaan)
     from services import hak_roll
     ids = None if product_ids is None else [p for p in product_ids if p]
     hak = await hak_roll.hitung(ids)
     isi, kx = await baca(ids, hak=hak)
-    cocok = sorted(r["id"] for r, k in isi if keadaan in (k.utama, k.sebab))
-    if keadaan != TERSEDIA:
+    cocok = sorted(r["id"] for r, k in isi if keadaan & {k.utama, k.sebab})
+    if TERSEDIA not in keadaan:
         return {"id": {"$in": cocok}}
     return {"$or": [{"id": {"$in": cocok}}, {"status": "available", "$nor": await _cabang_khusus(kx.draf, hak)}]}
 

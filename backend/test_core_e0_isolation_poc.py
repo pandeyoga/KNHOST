@@ -486,7 +486,7 @@ async def case_unscoped_routers(tok):
     probes = [
         ("/api/incentive-rates", "sales3", ENT_B),
         ("/api/landed-costs", "sales3", ENT_B),
-        ("/api/pegging/rolls", "sales3", ENT_B),
+        ("/api/inventory/rolls", "sales3", ENT_B),
         ("/api/cycle-count/sessions", "sales3", ENT_B),
         ("/api/purchase-returns", "sales3", ENT_B),
         ("/api/credit-notes", "sales3", ENT_B),

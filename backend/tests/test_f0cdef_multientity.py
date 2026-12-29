@@ -68,7 +68,6 @@ OPS_ENDPOINTS = [
     "/shipments",
     "/inventory/rolls",
     "/inventory/balances",
-    "/inventory/movements",
 ]
 
 

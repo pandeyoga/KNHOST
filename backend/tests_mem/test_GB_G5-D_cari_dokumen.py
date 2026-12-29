@@ -91,10 +91,8 @@ async def test_satu_kata_biasa_tidak_mendaftar_semua_kode(isi, klien, db, akun):
 
 
 async def test_mutasi_dan_pilihan_barang(isi, klien, db, akun, sesi, kepala_admin, peran_tanpa_acuan):
-    await db.inventory_movements.insert_one({"id": "mov_g5dd", "product_id": "prod_g5dd", "owner_entity_id": KSC, "movement_type": "receive", "quantity": 1, "lot": "LOTQYP9", "timestamp": now_iso()})
     kepala = await sesi(await akun(await peran_tanpa_acuan({"product": ["view"], "repair_order": ["view", "create"]})))
-    assert await _jumlah(klien, kepala_admin, "/api/inventory/movements", "LOTQYP9") == 1
-    assert await _jumlah(klien, kepala, "/api/inventory/movements", "LOTQYP9") == 0
+    assert (await klien.get("/api/inventory/movements", headers=kepala, params={"q": "LOTQYP9"})).status_code == 410     # STOK-1 — daftar mutasi mentah ditutup
 
     async def pilihan(h, kata):
         r = await klien.get("/api/repair-orders/target-products", headers={**h, "X-Entity-Id": KSC}, params={"q": kata})

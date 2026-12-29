@@ -244,7 +244,7 @@ async def test_semua_daftar_roll_membawa_tombol_tahannya(klien, db, d):
     tugas = uid("wms")
     await db.wms_tasks.insert_one({"id": tugas, "entity_id": KSC, "owner_entity_id": KSC, "flow_type": "inbound", "status": "qc_pending", "product_id": pid, "warehouse_id": d["wid"]})
     await db.inventory_rolls.update_one({"id": rid}, {"$set": {"qc_task_id": tugas}})
-    for alamat, isi in (("/inventory/rolls", {"product_id": pid}), ("/inventory/rolls", {"product_id": pid, "page": 1, "page_size": 20}), ("/pegging/rolls", {}), (f"/inbound/qc/tasks/{tugas}/rolls", {})):
+    for alamat, isi in (("/inventory/rolls", {"product_id": pid}), ("/inventory/rolls", {"product_id": pid, "page": 1, "page_size": 20}), (f"/inbound/qc/tasks/{tugas}/rolls", {})):
         r = await klien.get(f"/api{alamat}", headers=d["adm"], params=isi)
         baris = r.json() if isinstance(r.json(), list) else r.json()["items"]
         assert r.status_code == 200 and next(x for x in baris if x["id"] == rid)["aksi_tahan"] == {"aksi": "hold", "minimal": 5}, alamat
