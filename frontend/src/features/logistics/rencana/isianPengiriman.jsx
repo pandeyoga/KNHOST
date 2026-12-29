@@ -21,7 +21,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { todayWib } from "../../../utils/formatters";
 import { kurirDiganti, LANGSUNG } from "../../../utils/rencanaKirim";
-import { pilihanLayanan, useEkspedisi } from "../../pos/kiriman/KurirOngkir";
+import { GAGAL_EKSPEDISI, pilihanLayanan, useEkspedisi } from "../../pos/kiriman/KurirOngkir";
 import { kodeGalat, perBarang, ukuranRoll } from "../../wms/alur/alurKirim";
 import DaftarRollMuat from "../../wms/muat/DaftarRollMuat";
 import ArmadaIsian from "../ArmadaIsian";
@@ -150,7 +150,7 @@ export function IsianPengiriman({ s, rapat = false }) {
         ) : (<>
           <label className={`block ${lebar}`}><span className="field-label">Ekspedisi *</span>
             <KNSelect className="field" value={f.ekspedisi_id} placeholder="Pilih ekspedisi" onValueChange={(v) => { ubah("ekspedisi_id")(v); setMuatan((x) => x.map((y) => ({ ...y, layanan: undefined }))); }} data-testid="perjalanan-ekspedisi"
-              emptyText="Belum ada ekspedisi. Tambah di tab Armada dan ekspedisi." options={s.ekspedisi.map((e) => ({ value: e.id, label: e.nama }))} /></label>
+              emptyText={s.ekspedisi.gagal ? GAGAL_EKSPEDISI : "Belum ada ekspedisi. Tambah di tab Armada dan ekspedisi."} options={s.ekspedisi.map((e) => ({ value: e.id, label: e.nama }))} /></label>
         </>)}
       </div>
       {muatan.length > 0 && <section aria-label="Kiriman yang dibawa" data-testid="perjalanan-muatan">

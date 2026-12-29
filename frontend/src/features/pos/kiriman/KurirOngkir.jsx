@@ -7,18 +7,20 @@ import KNSelect from "../../../components/KNSelect";
 import axios, { API } from "../../../services/apiClient";
 import { KURIR, KURIR_KOSONG, LANGSUNG, ONGKIR_KOSONG, PENANGGUNG } from "../../../utils/rencanaKirim";
 
-/** Ekspedisi yang masih dipakai. Gagal dimuat → daftar kosong. */
+/** Ekspedisi yang masih dipakai. Gagal dimuat → daftar kosong ber-`gagal`, supaya tidak terbaca "belum ada ekspedisi". */
 export function useEkspedisi(aktif = true) {
   const [rows, setRows] = useState([]);
   useEffect(() => {
     if (!aktif) return undefined;
     let hidup = true;
     axios.get(`${API}/logistics/ekspedisi`, { params: { aktif: true, page_size: 200 } })
-      .then((r) => { if (hidup) setRows(r.data?.items || []); }).catch(() => { if (hidup) setRows([]); });
+      .then((r) => { if (hidup) setRows(r.data?.items || []); }).catch(() => { if (hidup) setRows(Object.assign([], { gagal: true })); });
     return () => { hidup = false; };
   }, [aktif]);
   return rows;
 }
+
+export const GAGAL_EKSPEDISI = "Daftar ekspedisi belum bisa dimuat. Muat ulang halamannya.";
 
 /** Layanan satu ekspedisi beserta perkiraan sampainya. */
 export const pilihanLayanan = (e) => (e?.layanan || []).map((l) => ({ value: l.nama, label: [l.nama, l.perkiraan_hari].filter(Boolean).join(", ") }));
@@ -59,7 +61,7 @@ export default function KurirOngkir({ kurir, ongkir, onKurir, onOngkir, ekspedis
         <label className="block">
           <span className="field-label">Nama ekspedisi *</span>
           <KNSelect className="field" data-testid={`${testId}-ekspedisi`} disabled={disabled} value={k.ekspedisi_id} placeholder="Pilih ekspedisi"
-            emptyText="Belum ada ekspedisi. Pilih Ditentukan logistik." unknownLabel={() => k.ekspedisi_nama || "Ekspedisi lama"} options={ekspedisi.map((e) => ({ value: e.id, label: e.nama }))}
+            emptyText={ekspedisi.gagal ? GAGAL_EKSPEDISI : "Belum ada ekspedisi. Pilih Ditentukan logistik."} unknownLabel={() => k.ekspedisi_nama || "Ekspedisi lama"} options={ekspedisi.map((e) => ({ value: e.id, label: e.nama }))}
             onValueChange={(v) => onKurir({ ...KURIR_KOSONG, jenis: "ekspedisi", ekspedisi_id: v })} />
         </label>)}
       {k.jenis === "ekspedisi" && (pilih?.layanan || []).length > 0 && (
