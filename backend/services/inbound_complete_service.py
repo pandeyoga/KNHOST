@@ -90,6 +90,11 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         from services.goods_receipt_service import bereskan_tertinggal, wajib_gudang_mau
         await wajib_gudang_mau(task)
         await bereskan_tertinggal({"grn_task_id": task_id})   # BM-1
+        from services import hitung_lantai
+        lantai = hitung_lantai.periksa(await db.inventory_rolls.find({"grn_task_id": task_id, "status": "receiving"}, {"_id": 0}).to_list(None),
+                                       payload.roll_di_lantai if payload else None, actor)
+        if lantai:
+            await db.wms_tasks.update_one({"id": task_id}, {"$set": {"hitung_lantai": lantai}})
     # PK-37 (K-03) — PERIKSA periode buku hari ini (jurnal penerimaan PT pemilik = PT PO) sebelum stok/roll berubah.
     from services.book_date import periksa_periode_dokumen_409
     _po_ent = ((await db.purchase_orders.find_one({"id": task["po_id"]}, {"_id": 0, "entity_id": 1}) or {})

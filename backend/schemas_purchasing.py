@@ -672,6 +672,7 @@ class GRCompletePayload(BaseModel):
     supplier_lot: str = ""
     lot_number: str = ""
     shade_ref: str = ""
+    roll_di_lantai: Optional[int] = Field(None, ge=0)   # BM-1 — jawaban atas 409 `HITUNG_LANTAI`
 
 
 class QCDecision(BaseModel):

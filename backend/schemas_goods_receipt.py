@@ -27,6 +27,10 @@ class GRNVersionIn(BaseModel):
     expected_version: int = Field(..., ge=1)
 
 
+class GRNFinishIn(GRNVersionIn):
+    roll_di_lantai: Optional[int] = Field(None, ge=0)   # BM-1 — jawaban atas 409 `HITUNG_LANTAI`
+
+
 class GRNReasonIn(GRNVersionIn):
     reason: ReasonStr   # K-14 — FIX-3a: dihitung HURUF (5 spasi/"....." ditolak), satu validator bersama
 

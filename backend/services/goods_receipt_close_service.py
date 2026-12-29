@@ -136,22 +136,30 @@ def open_blockers(discrepancies: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [d for d in discrepancies if d.get("blocking") and not d.get("resolution")]
 
 
-async def finish_count(grn_id: str, expected_version: int, actor: Dict[str, Any], ctx: EntityContext):
+async def finish_count(grn_id: str, expected_version: int, actor: Dict[str, Any], ctx: EntityContext, di_lantai: Optional[int] = None):
     grn = await load(grn_id, ctx)
     require_status(grn, ["counting"], "Selesai hitung")
     bad = [ln["line_no"] for ln in grn.get("lines") or []
            if ln.get("decision") == "reject_line" and (ln.get("counted") or {}).get("rolls")]
     if bad:
         raise HTTPException(status_code=400, detail=f"Baris {bad} ditolak tetapi masih punya roll — batalkan rollnya dulu.")
-    from services.goods_receipt_service import bereskan_tertinggal
+    from services import hitung_lantai
+    from services.goods_receipt_service import bereskan_tertinggal, _check_version
+    from services.receiving_roll_service import roll_di_tugasnya
+    _check_version(grn, expected_version)
     await bereskan_tertinggal({"grn_id": grn["id"]})
+    rolls, _ = await roll_di_tugasnya(await db.inventory_rolls.find({"grn_id": grn["id"], "status": "receiving"}, {"_id": 0}).to_list(None))
+    makloon = sum(len((ln.get("counted") or {}).get("makloon_rolls") or []) for ln in grn.get("lines") or [])
+    lantai = hitung_lantai.periksa(rolls, di_lantai, actor, len(rolls) + makloon)      # sebelum tulisan apa pun
     grn = await refresh_counted(grn, actor["name"], expected_version)
+    if sum(int((ln.get("counted") or {}).get("rolls") or 0) for ln in grn["lines"]) != len(rolls) + makloon:
+        raise HTTPException(status_code=409, detail="Ada roll yang baru saja dicatat. Muat ulang, lalu tekan Selesai hitung lagi.")
     lines, discs = await compute_recon(grn)
     doc = await cas(grn, ["counting"], grn["version"], {"status": "reconcile", "lines": lines,
-                                                        "discrepancies": discs, "count_finished_at": now_iso()},
+                                                        "discrepancies": discs, "count_finished_at": now_iso(), "hitung_lantai": lantai},
                     action="finish_count")
     await audit(actor["name"], "grn_count_finished", "goods_receipt", grn_id,
-                {"discrepancies": [d["key"] for d in discs]}, scope_entity_id=grn["entity_id"])
+                {"discrepancies": [d["key"] for d in discs], **({"roll_di_lantai": lantai["roll"]} if lantai else {})}, scope_entity_id=grn["entity_id"])
     return doc
 
 

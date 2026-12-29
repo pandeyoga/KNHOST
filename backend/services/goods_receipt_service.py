@@ -20,6 +20,7 @@ from services import pintu_status
 from dependencies import audit, has_permission
 from entity_scope import EntityContext, assert_active_entity_access
 from services.config_resolver import value_of
+from services.hitung_lantai import lot_beda, lot_tertulis
 from services.uom_service import METER_PER_YARD
 
 log = logging.getLogger(__name__)
@@ -961,6 +962,20 @@ async def _refresh_counted_once(grn: Dict[str, Any], actor_name: str, expected_v
                      extra={"$addToSet": {"counted_by": actor_name}})
 
 
+async def hitung_ulang(grn: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
+    """BM-1 — sesudah jawaban "Roll yang tadi" tertulis di rollnya: ringkasannya ikut. Bila Selesai hitung jatuh tepat di antaranya, selisihnya juga dihitung ulang."""
+    try:
+        return await refresh_counted(grn, actor_name)
+    except HTTPException:
+        kini = await db.goods_receipts.find_one({"id": grn["id"]}, {"_id": 0}) or {}
+        if kini.get("status") != "reconcile":
+            raise
+    from services.goods_receipt_close_service import compute_recon
+    kini = await refresh_counted(kini, actor_name, statuses=["reconcile"])
+    lines, discs = await compute_recon(kini)
+    return await cas(kini, ["reconcile"], kini["version"], {"lines": lines, "discrepancies": discs})
+
+
 def _to_unit(length: Optional[float], unit: str, target_unit: str) -> Optional[float]:
     if length is None:
         return None
@@ -1046,19 +1061,13 @@ def _ukuran_label(decoded: Dict[str, Any], satuan: str) -> Tuple[Optional[float]
     return _to_unit(decoded.get("length"), decoded.get("length_unit") or "yard", satuan), float(decoded.get("weight_kg") or 0)
 
 
-def _lot_beda(a: Any, b: Any) -> bool:
-    """Lot keduanya tertulis dan tidak sama. Yang salah satunya tidak menulis lot tidak bisa dibedakan."""
-    x, y = str(a or "").strip().upper(), str(b or "").strip().upper()
-    return bool(x and y and x != y)
-
-
 def _nomor_cocok(ln: Dict[str, Any], decoded: Dict[str, Any]) -> List[int]:
     """BM-1 — nomor roll di daftar surat jalan yang belum dihitung dan cocok dengan label ini: ukurannya sama, lotnya sama atau salah satunya tidak menulis.
     Lot yang sama didahulukan; yang ukurannya tidak terbaca di surat jalan paling akhir."""
     satuan, lot, out = (ln.get("target") or {}).get("unit") or "", (decoded.get("lot") or "").strip().upper(), []
     label = _ukuran_label(decoded, satuan)
     for r in ln.get("expected_rolls") or []:
-        if r.get("status") == "counted" or _lot_beda(lot, r.get("lot")):
+        if r.get("status") == "counted" or lot_beda(lot, r.get("lot")):
             continue
         tulis, kg = _to_unit(r.get("length"), r.get("length_unit") or "", satuan), float(r.get("weight_kg") or 0)
         sama = _sama_ukuran(label, tulis, kg)
@@ -1087,7 +1096,7 @@ async def _roll_tanpa_label(grn: Dict[str, Any], task: Dict[str, Any], satuan: s
     def cocok(r: Dict[str, Any]) -> bool:
         tulis = daftar.get((r.get("grn_line_no"), r.get("grn_expected_seq"))) or {}
         ukur = r.get("actual_task_qty") if norm_unit(satuan) != "kg" else None
-        return not r.get("supplier_roll_no") and not _lot_beda(decoded.get("lot"), r.get("supplier_lot")) and bool(
+        return not r.get("supplier_roll_no") and not lot_beda(decoded.get("lot"), lot_tertulis(r)) and bool(
             _sama_ukuran(label, ukur, r.get("weight_kg"), persen)
             or _sama_ukuran(label, _to_unit(tulis.get("length"), tulis.get("length_unit") or "", satuan), tulis.get("weight_kg")))
 
@@ -1105,7 +1114,7 @@ async def _roll_berlabel(grn: Dict[str, Any], line_no: int, satuan: str, jumlah:
     def cocok(r: Dict[str, Any]) -> bool:
         label = ((float(r.get("declared_task_qty") or 0) or None) if norm_unit(satuan) != "kg" else None, float(r.get("declared_weight_kg") or 0))
         return bool(r.get("supplier_roll_no") and not r.get("measure_confirmed") and (r.get("created_by") != saya or r["id"] == terakhir)
-                    and not _lot_beda(lot, r.get("supplier_lot")) and _sama_ukuran(label, jumlah if label[0] else None, kg, persen))
+                    and not lot_beda(lot, lot_tertulis(r)) and _sama_ukuran(label, jumlah if label[0] else None, kg, persen))
 
     return sorted((r for r in rolls if cocok(r)), key=_urut_nomor)
 
@@ -1212,7 +1221,7 @@ async def _lekatkan(grn: Dict[str, Any], ln: Dict[str, Any], task: Dict[str, Any
     if not baru:      # keburu berlabel atau dibatalkan orang lain: tanyakan roll berikutnya yang cocok, bila ada
         _tanya_roll_tadi([r for r in ada if r["id"] != roll_id], satuan, actor)
         raise HTTPException(status_code=409, detail="Roll itu sudah berlabel atau sudah dibatalkan. Muat ulang, lalu pindai labelnya lagi.")
-    return {"roll": baru, "grn": await refresh_counted(grn, actor["name"])}
+    return {"roll": baru, "grn": await hitung_ulang(grn, actor["name"])}
 
 
 async def _catat_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext, li: Dict[str, Any], seq: Optional[int]):
@@ -1224,7 +1233,9 @@ async def _catat_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, An
     rolls = await _roll_sekedatangan(grn, task)
     if nomor and not body.roll_lain:
         await wajib_label_baru(li["supplier_id"], nomor, tertulis)      # label yang sudah tercatat tidak perlu ditanyakan
-        _tanya_roll_tadi(_perlu_ditanya(await _roll_tanpa_label(grn, task, satuan, li["decoded"], rolls), rolls, ln, _ukuran_label(li["decoded"], satuan)[0] or 0, actor), satuan, actor)
+        panjang, kg = _ukuran_label(li["decoded"], satuan)
+        jumlah = kg if norm_unit(satuan) == "kg" else panjang or 0
+        _tanya_roll_tadi(_perlu_ditanya(await _roll_tanpa_label(grn, task, satuan, li["decoded"], rolls), rolls, ln, jumlah, actor), satuan, actor)
     decoded = {**li["decoded"], "lot": tertulis or _lot_baris(ln, seq), "lot_tertulis": tertulis}
     res = await create_label_roll(task=task, decoded=decoded, sitem=li["sitem"], product=li["product"],
                                   po=li["po"], sup=li["sup"], supplier_id=li["supplier_id"],
@@ -1293,20 +1304,19 @@ async def _catat_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any
             if not roll:
                 _tanya_roll_tadi(ada, satuan, actor, diukur=True)
                 raise HTTPException(status_code=409, detail="Roll itu sudah diukur atau sudah dibatalkan. Muat ulang, lalu ukur lagi bila perlu.")
-            tertulis, taksiran = float(roll.get("declared_weight_kg") or 0), 0.0      # berat di label yang hanya taksiran dari panjangnya ikut panjang yang baru
-            if roll.get("declared_length"):
-                taksiran = (await ukuran_hitung(task, product, roll["declared_length"], roll.get("unit") or "", 0))[1]
-            baru, _ = await konfirmasi_ukuran(roll, task, actor, panjang=panjang if body.length > 0 or not roll.get("declared_length") else None,
-                                              berat=body.weight_kg or (None if tertulis and abs(tertulis - taksiran) > 0.01 else berat), grade=grade, lot=body.lot.strip(),
-                                              jejak={"ukur_dilekatkan": {"by_id": actor.get("id") or "", "by": actor["name"], "at": now_iso()}})
-            return {"roll": safe_doc(baru), "grn": await refresh_counted(grn, actor["name"])}
+            kilo = (roll.get("unit") or "").lower() == "kg"      # berat atau panjang yang tercetak di label dan tidak diukur orangnya tetap dipakai
+            baru, _ = await konfirmasi_ukuran(
+                roll, task, actor, panjang=None if body.length <= 0 and roll.get("declared_length_label") and not kilo else panjang,
+                berat=berat if kilo or body.weight_kg else roll.get("declared_weight_label") or berat, grade=grade, lot=body.lot.strip(),
+                jejak={"ukur_dilekatkan": {"by_id": actor.get("id") or "", "by": actor["name"], "at": now_iso()}})
+            return {"roll": safe_doc(baru), "grn": await hitung_ulang(grn, actor["name"])}
         _tanya_roll_tadi(_perlu_ditanya(ada, rolls, ln, jumlah, actor), satuan, actor, diukur=True)
     res = await create_counted_roll(
         task=task, product=product, owner_entity_id=po.get("entity_id") or task.get("entity_id"), actor=actor,
         length=body.length, length_unit=length_unit,
         weight_kg=body.weight_kg, lot=body.lot.strip() or _lot_baris(ln, body.expected_seq), grade=grade,
         supplier_id=po.get("supplier_id", ""), supplier_name=po.get("supplier_name", ""),
-        extra={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": body.expected_seq, **_jejak_lain(rolls, body.roll_lain, actor)})
+        extra={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": body.expected_seq, "lot_tertulis": body.lot.strip(), **_jejak_lain(rolls, body.roll_lain, actor)})
     try:
         doc = await refresh_counted(grn, actor["name"])
     except HTTPException:

@@ -28,7 +28,7 @@ import { hasilAksi } from "@/utils/tutupBilaBerhasil";
  *    dapat tombolnya sendiri, dipakai `askChoice()`. Saat mode ini aktif tombol
  *    "Konfirmasi" tidak dirender — yang ada hanya pilihan-pilihan + Batal.
  *  - onChoose(key) -> dipanggil saat salah satu pilihan ditekan
- *  - inputType: "textarea" (baku) | "text" | "password"  ← FASE P5, menggantikan
+ *  - inputType: "textarea" (baku) | "text" | "number" (papan angka di HP) | "password"  ← FASE P5, menggantikan
  *    `window.prompt`. "password" menyamarkan karakter; `prompt()` tidak bisa.
  *  - onConfirm(reason) -> boleh async; busy state dikelola di sini. P1-D — bila melempar galat atau mengembalikan
  *    `false` / `{ok: false, error}`, dialog TETAP terbuka dan galatnya tampil di dalamnya. Pemanggil menutup dialog hanya
@@ -166,6 +166,7 @@ export default function ConfirmModal({
                 ref={inputRef}
                 data-testid={`${testId}-reason`}
                 type={inputType === "password" ? "password" : "text"}
+                inputMode={inputType === "number" ? "numeric" : undefined}
                 className="form-input"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}

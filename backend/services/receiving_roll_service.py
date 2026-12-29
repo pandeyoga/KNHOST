@@ -16,6 +16,7 @@ import domain_registry as _dr
 from core_utils import DEFAULT_ENTITY_ID, new_id, now_iso, safe_doc
 from db import db
 from services import pintu_status
+from services.hitung_lantai import lot_tertulis
 from services.uom_service import METER_PER_YARD
 from dependencies import audit
 
@@ -200,7 +201,7 @@ async def _lepas_nomor_label(roll: Dict[str, Any]) -> None:
 async def wajib_label_baru(supplier_id: str, nomor: str, lot: str) -> None:
     """409 bila label ini sudah diterima: nomor DAN lotnya sama. Label tanpa lot tidak bisa dibedakan, jadi nomornya saja cukup untuk menolak."""
     async for dup in db.inventory_rolls.find({"supplier_id": supplier_id, "supplier_roll_no": nomor}, {"_id": 0}):
-        lama = (dup.get("supplier_lot") or "").strip().upper()
+        lama = lot_tertulis(dup).upper()
         if lama and lot and lama != lot.strip().upper():
             continue
         if dup.get("status") == "receiving" and sudah_lama(dup.get("created_at")) and (await roll_di_tugasnya([dup]))[1]:
@@ -226,10 +227,15 @@ async def _pegang_label(supplier_id: str, nomor: str, lot: str, task_id: str) ->
     return klaim
 
 
+def _lot_dari(roll: Dict[str, Any], lot: str) -> Dict[str, Any]:
+    """Lot yang tertulis di jawaban mengganti lot roll yang hanya cadangan dari surat jalannya. Yang sudah ditulis orang tidak diubah."""
+    return {"supplier_lot": lot, "lot": lot, "dye_lot": lot, "lot_tertulis": lot} if lot and not lot_tertulis(roll) else {}
+
+
 async def lekatkan_label(roll: Dict[str, Any], decoded: Dict[str, Any], sitem: Dict[str, Any], supplier_id: str,
                          actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """BM-1 — nomor label pemasok dilekatkan ke roll yang sudah diukur tanpa label: tidak ada roll baru dan ukurannya tetap yang diukur. Lot yang kosong
-    diisi dari labelnya. Label yang sudah tercatat ditolak pemanggilnya (`wajib_label_baru`). None = roll itu sudah berlabel atau bukan lagi sedang dihitung."""
+    (atau hanya cadangan dari surat jalan) diisi dari labelnya. Label yang sudah tercatat ditolak pemanggilnya (`wajib_label_baru`). None = roll itu sudah berlabel atau bukan lagi sedang dihitung."""
     nomor, lot = (decoded.get("roll_no") or "").strip(), (decoded.get("lot") or "").strip()
     klaim = await _pegang_label(supplier_id, nomor, lot, roll.get("grn_task_id") or "")
     try:
@@ -238,7 +244,7 @@ async def lekatkan_label(roll: Dict[str, Any], decoded: Dict[str, Any], sitem: D
                "supplier_color_code": roll.get("supplier_color_code") or decoded.get("color_code") or sitem.get("supplier_color_code") or "",
                "declared_length_label": decoded.get("length") or None, "declared_length_unit": decoded.get("length_unit") or "yard", "raw_label": decoded.get("raw", ""),
                "label_dilekatkan": {"by_id": actor.get("id") or "", "by": actor["name"], "at": now_iso()}, "updated_at": now_iso(),
-               **({"supplier_lot": lot, "lot": roll.get("lot") or lot, "dye_lot": roll.get("dye_lot") or lot} if lot and not roll.get("supplier_lot") else {})}
+               **_lot_dari(roll, lot)}
         baru = await db.inventory_rolls.find_one_and_update({"id": roll["id"], "status": "receiving", "supplier_roll_no": {"$in": [None, ""]}}, {"$set": isi},
                                                             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     except Exception:
@@ -325,6 +331,11 @@ async def create_label_roll(*, task: Dict[str, Any], decoded: Dict[str, Any], si
         raise
 
 
+def _dibuatkan_nomor(manual: Any, task: Dict[str, Any]) -> bool:
+    """Roll tanpa label di Terima per PO: nomornya dibuatkan HP (`PO-T…`), jadi yang dicatat hasil ukurnya. Aplikasi HP yang belum diperbarui belum mengirim tandanya."""
+    return bool(manual and (manual.tanpa_label or (manual.reason == "no_barcode" and manual.supplier_roll_no.upper().startswith(f"{task.get('po_number') or 'ROLL'}-T".upper()))))
+
+
 async def _create_label_roll_claimed(*, task, decoded, sitem, product, po, sup, supplier_id, owner_entity_id, actor,
                                      manual, grn_fields, supplier_roll_no, supplier_lot, length_base, weight_kg,
                                      length_label, label_unit, task_qty, over, tol_recv) -> Dict[str, Any]:
@@ -342,7 +353,8 @@ async def _create_label_roll_claimed(*, task, decoded, sitem, product, po, sup, 
             "supplier_item_id": sitem.get("id") or "",
             # ── deklarasi label vs aktual ───────────────────────────────────────────
             "declared_length": length_base, "declared_length_label": length_label or None,
-            "declared_length_unit": label_unit, "declared_weight_kg": round(weight_kg, 3),
+            "declared_length_unit": label_unit, "declared_weight_kg": round(weight_kg, 3), "declared_weight_label": float(decoded.get("weight_kg") or 0) or None,
+            "lot_tertulis": (decoded["lot_tertulis"] if "lot_tertulis" in decoded else supplier_lot) or "", "tanpa_label": _dibuatkan_nomor(manual, task),
             "declared_task_qty": task_qty, "actual_task_qty": None,
             "measure_confirmed": False, "label_variance": None,
             "scan_source": decoded.get("format", "manual"), "raw_label": decoded.get("raw", ""),
@@ -374,6 +386,9 @@ async def konfirmasi_ukuran(roll: Dict[str, Any], task: Dict[str, Any], actor: D
     decl_wt = float(roll.get("declared_weight_kg") or 0)
     act_len = decl_len if panjang is None else float(panjang)
     act_wt = decl_wt if berat is None else float(berat)
+    if base_unit.lower() == "kg":      # kain kilo: "panjang" dan beratnya satu angka; yang dipakai yang diubah orangnya, berat lebih dulu
+        diubah = [float(x) for x, kini in ((berat, roll.get("weight_kg")), (panjang, roll.get("length_initial"))) if x and abs(float(x) - float(kini or 0)) > 0.0005]
+        act_len = act_wt = (diubah or [act_wt or act_len])[0]
     if act_len <= 0 and act_wt <= 0:
         raise HTTPException(status_code=400, detail="Panjang atau berat aktual harus lebih dari 0.")
 
@@ -401,7 +416,7 @@ async def konfirmasi_ukuran(roll: Dict[str, Any], task: Dict[str, Any], actor: D
     upd = {**mutu, "weight_kg": round(act_wt, 3), "secondary_measures": {"kg": round(act_wt, 3)} if act_wt > 0 else None, "defects": list(cacat or []),
            "measure_confirmed": True, "label_variance": variance, "needs_qc": flagged,
            "actual_task_qty": new_task_qty, "updated_at": now_iso(), **(jejak or {}),
-           **({"supplier_lot": lot, "lot": roll.get("lot") or lot, "dye_lot": roll.get("dye_lot") or lot} if lot and not roll.get("supplier_lot") else {}),
+           **_lot_dari(roll, lot),
            "ukur_tertunda": {"id": new_id("ukr"), "selisih": round(new_task_qty - prev_task_qty, 2), "ditandai": flagged}}
     # INV-ATOMIC-01 — CAS di pintunya: roll wajib masih 'receiving' & ukuran aktual seperti yang dibaca; selisih ke tugas ditulis $inc
     # (bukan $set hasil baca) supaya konfirmasi paralel tak saling timpa.

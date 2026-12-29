@@ -21,6 +21,7 @@ import GrnPackingChecklist from "../../wms/grn/GrnPackingChecklist";
 import GrnReconPanel from "../../wms/grn/GrnReconPanel";
 import GrnReviewPanel from "../../wms/grn/GrnReviewPanel";
 import { errText, GRN, grnApi } from "../../wms/grn/grnApi";
+import { selesaiGrn } from "../../wms/grn/selesaiGrn";
 import { KODE_ROLL_TADI, kirimSambilTanya, pilihRoll, tanyaRollTadi } from "../../wms/grn/rollTadi";
 import { useAntrean } from "../antrean/DaftarAntrean";
 import { jawabanLabel, jawabLabel } from "../antrean/isianAntrean";
@@ -90,7 +91,7 @@ function Hitung({ grn, onUbah, onSegar }) {
   const total = baris.reduce((s, x) => s + (x.counted?.rolls || 0), 0);
   const selesai = async () => {
     if (await askConfirm({ title: "Selesai menghitung?", message: `${total} roll dihitung. Sesudah ini jumlahnya dicocokkan dengan surat jalan.`, confirmLabel: "Selesai hitung" })) {
-      jalan(() => grnApi.post(grn.id, "finish-count", { expected_version: grn.version }));
+      jalan(() => selesaiGrn(grn, onUbah));
     }
   };
   return (
@@ -121,7 +122,7 @@ function Hitung({ grn, onUbah, onSegar }) {
             <div key={r.id} className="m-list-row min-h-touch" data-testid={`hp-sj-roll-${r.id}`}>
               <span className="min-w-0 flex-1"><span className="block kn-hp-info">{r.roll_no || "Roll makloon"}</span><span className="block kn-hp-support">{[r.lot && `lot ${r.lot}`, r.grade && `grade ${r.grade}`].filter(Boolean).join(" · ")}</span></span>
               <b className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.length_initial)} {r.unit}</b>
-              {["receiving", "makloon"].includes(r.status) && <IconButton icon={Undo2} label={`Batalkan ${r.roll_no || "roll"}`} onClick={() => jalan(() => grnApi.del(grn.id, `rolls/${r.id}`))} testId={`hp-sj-batal-${r.id}`} />}
+              {["receiving", "makloon"].includes(r.status) && <IconButton icon={Undo2} label={`Batalkan ${r.roll_no || "roll"}`} onClick={() => jalan(() => grnApi.batalkanRoll(grn.id, r.id))} testId={`hp-sj-batal-${r.id}`} />}
             </div>))}
         </div>
       )}
