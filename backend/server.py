@@ -9,6 +9,9 @@ import os
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
+import angka_sah
+angka_sah.pasang()   # sebelum skema mana pun dimuat: NaN dan tak hingga ditolak semua isian
+
 from db import client
 import bootstrap
 from entity_write_guard import EntityWriteGuardMiddleware
@@ -531,6 +534,8 @@ app.include_router(_penyimpanan_foto.router)
 from starlette.exceptions import HTTPException as _GalatHttp  # noqa: E402
 import alamat_ditutup  # noqa: E402
 app.add_exception_handler(_GalatHttp, alamat_ditutup.jawab)
+app.add_exception_handler(angka_sah.RequestValidationError, angka_sah.jawab_galat)
+angka_sah.pasang_alamat(app)   # sesudah semua alamat terdaftar
 
 
 @app.get("/api/")
