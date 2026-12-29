@@ -146,6 +146,9 @@ async def ringkas(actor: Dict[str, Any], ctx: Any) -> Dict[str, int]:
                                                                           **({"dest_warehouse_id": {"$in": lihat}} if lihat is not None else {})})
         if await boleh("logistics", "view"):
             out["pengiriman"] += sum(t["jumlah"] for t in await siap_dimuat.daftar(dasar, await cakupan_daftar("shipments", {}, ctx), surat_lama=await boleh("logistics", "manage")))
+            # yang sudah dibuatkan pengiriman tetapi truknya belum jalan: masih harus dimuat dan diberangkatkan
+            pj = await db.perjalanan_kirim.find({"status": "disusun", "muatan.surat": {"$exists": True}, "entity_ids": {"$in": list(ctx.allowed_entity_ids)}, **({"warehouse_id": {"$in": lihat}} if lihat is not None else {})}, {"_id": 0, "id": 1}).to_list(None)
+            out["pengiriman"] += len(pj)
     if await boleh("goods_receipt", "view"):
         await hitung("kedatangan", "goods_receipts", await resolve_work_scope("goods_receipts", {"status": {"$nin": KEDATANGAN_SELESAI}}, ctx))
     if await boleh("transfer", "view"):
@@ -165,6 +168,14 @@ async def ringkas(actor: Dict[str, Any], ctx: Any) -> Dict[str, int]:
         from services.todo_service import STATUS_TERBUKA
         await hitung("tugas", "todo_tasks", {"assignee_id": actor.get("id"), "status": STATUS_TERBUKA})
     return out
+
+
+async def bekerja_di_transit(ctx: Any) -> bool:
+    """Semua gudang tugas akun ini gedung Transit: pekerjaannya Masuk dan Pengiriman, bukan picking list. Tab bawah HP-nya mengikuti."""
+    from services.lingkup_gudang import lingkup_gudang
+    from services.warehouse_profile_service import GEDUNG_TRANSIT
+    ids = await lingkup_gudang(ctx)
+    return bool(ids) and await db.warehouses.count_documents({"id": {"$in": list(ids)}, **GEDUNG_TRANSIT}) == len(set(ids))
 
 
 async def lengkapi_papan_transfer(papan: List[Dict[str, Any]]) -> None:

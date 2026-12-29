@@ -94,13 +94,29 @@ async def _kelompok(tugas: List[Dict[str, Any]], bawa: List[Dict[str, Any]]) -> 
     return out
 
 
+def _tahan(tugas: List[Dict[str, Any]], ubah: Dict[str, str], bayar: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Sebab barangnya jangan disiapkan dulu. Permintaan perubahan disebut lebih dulu, karena memindai barangnya memang ditolak (PP-27)."""
+    kena = [t for t in tugas if t["id"] in ubah]
+    if kena:
+        return {"kode": "perubahan", "kalimat": ubah[kena[0]["id"]], "bayar": False, "barang": sorted({t.get("product_name") or "" for t in kena}), "minta_izin": "", "diminta_pada": ""}
+    return {"kode": "bayar", "kalimat": bayar["kalimat"], "bayar": bool(bayar.get("bayar")), "barang": [], "minta_izin": "", "diminta_pada": ""} if bayar else None
+
+
+def _terakhir(tugas: List[Dict[str, Any]]) -> Optional[Dict[str, str]]:
+    """Siapa yang terakhir memindai di daftar yang baru sebagian diambil, supaya rekannya tahu harus bertanya ke siapa."""
+    e = max((e for t in tugas for e in t.get("scan_log") or [] if e.get("scan_type") == "pick"), key=lambda e: str(e.get("timestamp") or ""), default=None)
+    return {"oleh": e.get("actor") or "", "pada": e.get("timestamp") or ""} if e else None
+
+
 async def _rapikan(kel: Dict[Kunci, Dict[str, Any]], jalur: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    from services import permintaan_perubahan_service as pps
     from services import roll_ditolak_pesanan, syarat_kirim
     from services.dispatch_payment_gate import holds_for_orders
     from services.work_labels import entity_names
     oids = list({k[1] for k in kel})
     pesanan = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": oids}}, {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "entity_id": 1, "rencana_kirim": 1})}
     tahan = await syarat_kirim.tanda_kirim(oids, await holds_for_orders(oids)) if oids else {}
+    ubah = await pps.tugas_ditahan([t for b in kel.values() for t in b["tugas"]])
     pt = await entity_names(o.get("entity_id") for o in pesanan.values())
     ditolak = await roll_ditolak_pesanan.tanda_banyak({i for b in kel.values() for t in b["tugas"] for i in picked_roll_ids(t)})
     gudang: Dict[tuple, set] = {}
@@ -121,7 +137,7 @@ async def _rapikan(kel: Dict[Kunci, Dict[str, Any]], jalur: Dict[str, Dict[str, 
                     "roll": b["roll"], "jumlah": [{"qty": q, "unit": u} for u, q in b["jumlah"].items() if q > EPS], "status": st,
                     "status_label": "Terjadwal" if jadwal and len(jadwal) == len(b["tugas"]) else "Siap dimuat" if st == "diambil" and langsung else LABEL[st],
                     "terjadwal": {"mulai": min(t.get("hold_until") or t.get("pickup_date") or "" for t in jadwal)} if jadwal else None,
-                    "tahan": {"kalimat": tahan[oid]["kalimat"], "bayar": bool(tahan[oid].get("bayar"))} if tahan.get(oid) else None,
+                    "tahan": _tahan(b["tugas"], ubah, tahan.get(oid)), "terakhir": _terakhir(b["tugas"]) if st == "sebagian" else None,
                     "ditolak": sum(1 for t in b["tugas"] for i in picked_roll_ids(t) if ditolak.get(i) and not ditolak[i].get("izin")), "terhenti": sum(1 for t in b["tugas"] if t.get("status") == "escalated"),
                     "menunggu_potong": any(t.get("task_subtype") == "sample_cut" and not t.get("roll_id") for t in b["tugas"]),
                     "menunggu_lain": sorted((jalur.get(w) or {}).get("gudang", "") for w in gudang[(oid, rid)] - {wid})})

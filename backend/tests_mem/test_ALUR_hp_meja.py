@@ -56,8 +56,9 @@ async def test_angka_hp_c5_dan_meja_mengikuti_barangnya(klien, db, d):
     # sesudah berangkat tidak ada yang tertinggal di antrean mana pun
     k = (await siap(klien, d, so))[0]
     p = await pa.buat_pengiriman(klien, d, [pa.muat(k)], db=db)
-    assert (await _ringkas(klien, d, "transit"))["pengiriman"] == 0
+    assert (await _ringkas(klien, d, "transit"))["pengiriman"] == 1, "sudah dibuatkan pengiriman, truknya belum jalan"
     await pa.tekan(klien, d, p["id"], tahap="berangkat")
+    assert (await _ringkas(klien, d, "transit"))["pengiriman"] == 0
     m = {q["id"]: q for q in (await klien.get("/api/warehouse-admin/desk", headers=d["h_log"])).json()["queues"]}
     assert not [r for r in m["sj_belum_diangkut"]["rows"] if so["number"] in r["number"]]
 
@@ -68,3 +69,28 @@ async def test_soreang_dimuat_di_gudangnya(klien, db, d):
     await ambil(klien, d, "soreang", so)
     assert [t["order_id"] for t in await _c5(d, "outbound_so", "soreang")] == [so["id"]]
     assert (await _ringkas(klien, d, "soreang"))["pengiriman"] == 1
+    for siapa, transit in (("transit", True), ("soreang", False), ("dua", False)):
+        assert (await klien.get("/api/wms/hp/ringkas", headers=d["h"][siapa])).json()["di_transit"] is transit
+
+
+async def test_gudang_bergerbang_tanpa_alat_diberi_peringatan(klien, db, d, kepala_admin):
+    """Gudangnya dinyatakan bergerbang tetapi alat pintu keluarnya belum diisi: surat jalan terbit saat Berangkat, dan layarnya mengatakannya."""
+    a = await barang(db, d, "Gerbang Kosong", "soreang")
+    so = await pesan(klien, db, d, [(a, 100)])
+    await ambil(klien, d, "soreang", so)
+    w = await db.warehouses.find_one({"id": d["w"]["soreang"]})
+
+    async def efektif():
+        return {x["id"]: x for x in (await klien.get("/api/warehouses?scope=all", headers=kepala_admin)).json()}[w["id"]]["jalur_kirim_efektif"]
+    assert (await efektif())["lewat_gerbang"] and not (await efektif())["peringatan"]
+    await db.warehouses.update_one({"id": w["id"]}, {"$set": {"gate_config.pairs": []}})
+    try:
+        x = await efektif()
+        assert not x["lewat_gerbang"] and "Gudang Soreang belum punya alat" in x["peringatan"] and "terbit saat Berangkat" in x["peringatan"]
+        k, = await siap(klien, d, so)
+        p = await pa.buat_pengiriman(klien, d, [pa.muat(k)], tempat="soreang", db=db)
+        assert p["peringatan_gerbang"] == x["peringatan"] and p["tombol"]["aksi"] == "berangkat"
+        p = await pa.tekan(klien, d, p["id"], tahap="berangkat")
+        assert p["status"] == "berangkat" and not p["peringatan_gerbang"]
+    finally:
+        await db.warehouses.update_one({"id": w["id"]}, {"$set": {"gate_config": w["gate_config"]}})
