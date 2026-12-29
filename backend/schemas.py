@@ -336,30 +336,6 @@ class VariantGenerateIn(BaseModel):
     asal: str = ""                        # VP-1 — lokal | impor, hanya untuk pemasok yang belum ada di artikel ini
 
 
-class StockHoldIn(BaseModel):
-    """F2 — tahan stok (soft hold / Pending SO): available → hold.
-    F2b — `hold_type` membedakan tujuan hold: general | delivery (permintaan
-    customer/kredit) | reservation. Surface di papan Hold Aktif."""
-    product_id: str
-    warehouse_id: str
-    owner_entity_id: str
-    quantity: float = Field(..., ge=0)
-    reason: str = ""
-    hold_type: str = "general"        # general | delivery | reservation (F2b)
-    ref_type: str = ""                # mis. 'sales_order' (Pending SO)
-    ref_id: str = ""                  # id SO/dokumen terkait (opsional)
-    expires_at: str = ""              # iso/tanggal (opsional)
-
-
-class StockWipIn(BaseModel):
-    """F2 — mulai proses (WIP): available → wip."""
-    product_id: str
-    warehouse_id: str
-    owner_entity_id: str
-    quantity: float = Field(..., ge=0)
-    note: str = ""
-
-
 class WarehousePayload(BaseModel):
     code: str
     name: str

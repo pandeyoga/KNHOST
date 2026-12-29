@@ -435,7 +435,8 @@ async def _jalankan_setujui(session: Dict[str, Any]) -> Dict[str, Any]:
     except Exception as e:  # noqa: BLE001 — G3-A: tiap baris aman diulang → kunci dilepas, percobaan berikutnya melanjutkan
         raise await opt.terhenti(session_id, token, e, actor["name"]) from e
     done = await db.cycle_count_sessions.find_one({"id": session_id}, {"_id": 0, "items": 1})
-    unresolved = [{"item_id": i["id"], "sku": i.get("sku"), "unresolved": i["adjustment"]["unresolved"]}
+    unresolved = [{"item_id": i["id"], "sku": i.get("sku"), "unresolved": i["adjustment"]["unresolved"],
+                   **({"sebab": i["adjustment"]["sebab"]} if i["adjustment"].get("sebab") else {})}
                   for i in done.get("items", []) if (i.get("adjustment") or {}).get("status") == "exception"]
     # WM-08 — selisih yang tak terterapkan = exception, bukan "approved" palsu. FIX-10 — tulisan akhir klaim: CAS
     # `submitted` + kunci masih dipegang, jejak riwayat status, kunci dicabut.

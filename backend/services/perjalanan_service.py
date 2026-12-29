@@ -639,6 +639,8 @@ async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, setuju_kurang:
             sebut_ = ", ".join(dict.fromkeys(m["order_number"] for m in tanpa_sj)) or p["number"]
             raise rk.galat("SJ_BELUM_TERBIT", f"Surat jalan {sebut_} belum terbit. Terbitkan dulu, atau keluarkan kirimannya dari "
                                               "perjalanan ini.", 409)
+        from services import roll_ditolak_pesanan   # PP-06 (PG-911) — sebelum perjalanannya tercatat berangkat
+        await roll_ditolak_pesanan.periksa_berangkat([s for d in kirim if d["status"] in ("prepared", "loaded") for s in d.get("shipment_ids") or []])
         try:
             if p["vehicle_id"]:
                 await kendaraan_service.boleh_dipakai(p["vehicle_id"], perjalanan_id)

@@ -22,6 +22,7 @@ from services import harga_roll
 from services import adaptasi_service, hak_roll
 from services.opname_per_pt import COLL, PROSES
 from services.roll_service import PHYSICAL_ROLL_STATUSES, create_inbound_roll, rebuild_balance
+from services.roll_state import TANPA_PEMEGANG
 
 # Urutan potong kekurangan (risiko terendah dulu). Semua bucket fisik ikut — sama dengan scope expected.
 SHORTAGE_ORDER = {"available": 0, "hold": 1, "quarantine": 1, "blocked": 1, "damaged": 1, "wip": 1,
@@ -121,9 +122,17 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
                                             "opname_potong.ref": ref}, {"_id": 0}):
         await _tuntaskan_potong(r)
     applied = (await _sudah_dipotong(ref))["applied"]
+    from services import pemegang_roll
+    dipegang: Dict[str, str] = {}
     hak = await hak_roll.hitung([item["product_id"]], item["owner_entity_id"])   # G5-B — yang belum dijanjikan dipotong dulu
     for _attempt in range(3):
-        rolls = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000)
+        semua = await db.inventory_rolls.find(q, {"_id": 0}).to_list(10000)
+        # PP-06 — roll yang dipegang dokumen (pesanan, bengkel, pindah gudang, retur, sisihan) tidak hilang diam-diam dari dokumennya: selisihnya
+        # tinggal, dengan sebabnya, sampai dokumen itu diputus orang. Aturan yang sama dengan opname per roll (`write_off_missing`). Roll yang
+        # sebagian panjangnya dipesan hanya dipotong di bagian bebasnya.
+        bebas = {r["id"]: round(float(r["length_remaining"]) - float(r.get("length_reserved") or 0), 2) for r in semua}
+        dipegang = await pemegang_roll.kalimat([r if bebas[r["id"]] <= EPS else {**r, "length_reservations": []} for r in semua], abaikan=("tahanan", "qc_datang"))
+        rolls = [r for r in semua if r["id"] not in dipegang]
         rolls.sort(key=lambda r: (SHORTAGE_ORDER.get(r.get("status"), 9), hak.lain(r["id"]) > EPS, r.get("created_at", ""),
                                   -float(r.get("length_remaining", 0))))
         for r in rolls:
@@ -131,7 +140,8 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
                 break
             await _tuntaskan_potong(r)
             rlen = float(r["length_remaining"])
-            take = round(min(rlen, need - applied), 2)
+            take = round(min(bebas[r["id"]], need - applied), 2)
+            syarat = {"length_reserved": r["length_reserved"], "length_reservations": r.get("length_reservations")} if float(r.get("length_reserved") or 0) > 0 else TANPA_PEMEGANG
             new_len = round(rlen - take, 2)
             cost = harga_roll.satuan(r)
             pesanan = r.get("reserved_ref") if r.get("status") in ("reserved", "committed", "picked", "packed") else None
@@ -148,11 +158,11 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
                 from services import roll_state as _rs
                 ok = await _rs.transition(r["id"], "consumed", from_=r["status"], reason=f"opname — selisih kurang ({ref})",
                                           action="cycle_count", ref={"type": "cycle_count", "id": ref},
-                                          extra_filter={"length_remaining": r["length_remaining"], **harga_roll.syarat(r)},
+                                          extra_filter={"length_remaining": r["length_remaining"], **syarat, **harga_roll.syarat(r)},
                                           extra_set={"length_remaining": 0.0, "opname_potong": penanda}, rebuild=False)
             else:
                 res = await db.inventory_rolls.update_one(
-                    {"id": r["id"], "length_remaining": r["length_remaining"], "status": r["status"], **harga_roll.syarat(r)},
+                    {"id": r["id"], "length_remaining": r["length_remaining"], "status": r["status"], **syarat, **harga_roll.syarat(r)},
                     {"$set": {"length_remaining": new_len, "opname_potong": penanda, "updated_at": now_iso()}})
                 ok = res.modified_count == 1
             if not ok:
@@ -161,7 +171,8 @@ async def _shortage(item: Dict[str, Any], warehouse_id: str, need: float, ref: s
             applied = round(applied + take, 2)
         if need - applied <= EPS:
             break
-    return await _sudah_dipotong(ref)
+    sebab = list(dipegang.values())[:5] or ["Barangnya baru saja dipakai atau dipindah orang lain selagi opname ini disetujui. Hitung ulang barang ini."]
+    return {**await _sudah_dipotong(ref), "dipegang": sebab if need - applied > EPS else []}
 
 
 async def jurnal_selisih(source_id: str, entity_id: str, amount_signed: float, label: str, *,
@@ -208,7 +219,7 @@ async def apply_line(session: Dict[str, Any], item: Dict[str, Any], diff: float,
     else:
         res = await _shortage(item, wh, -diff, ref, tanda={"adaptasi": True} if tanpa else {})
         adj.update({"applied": -res["applied"], "value": -res["value"], "rolls": res["rolls"],
-                    "touched_orders": res["touched_orders"]})
+                    "touched_orders": res["touched_orders"], **({"sebab": " ".join(res["dipegang"])} if res["dipegang"] else {})})
         if res["touched_orders"]:
             try:
                 from services.notification_service import notify_cycle_count_hit_reservation

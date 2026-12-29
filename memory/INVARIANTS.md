@@ -609,6 +609,18 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   apa pun itu lewat lonceng, juga bila servernya mati dan diteruskan penyapu. Pindaian opname hanya dijawab `duplicate` bila memang tersimpan.
   Pemeriksa: `scripts/guardrails/verify_bacaan_lengkap.py` (+ `--self-test`, `--lapor`). Uji: `tests_mem/test_GB_G5-D_batas.py`,
   `tests/test_bp_PP05_bacaan_lengkap_mongo.py`, `tests/test_bp_PP05_opname_besar_mongo.py` (MongoDB asli).
+- **INV-PEMEGANG-01 — satu roll satu pemegang, dan satu pintu yang menjawab siapa** (PP-06, 28 Des 2026). Pemegangnya: pesanan, pindah gudang, perbaikan, mitra makloon, retur
+  pelanggan yang belum diputus, retur beli, usulan hapus BS, Barang Keluar Manual, penyisihan, tahanan. `services/pemegang_roll.py` membaca semuanya dari dokumen rollnya
+  (`catatan`) dan memberi satu kalimat (`kalimat`, `alasan`, `tolak`) yang dipakai semua layar; layanan tidak menulis kalimatnya sendiri. Mencari roll di luar alokasi pesanan
+  memakai `roll_state.BEBAS` (atau `boleh_diambil(<id pemilik sisihannya>)`), bukan `TIDAK_DITAHAN`; yang boleh berbeda tercatat beserta alasannya di
+  `scripts/guardrails/baselines/pemegang_roll.json`. Ditegakkan lagi di tulisannya: `roll_state.transition` menolak roll sisihan berpindah ke pihak lain tanpa `sisihan=`.
+  Pindah gudang boleh membawa roll sisihan; sisihannya ikut. Tahanan QC dicatat per SPK (`roll_hold_service.per_spk`): satu SPK hanya mencabut miliknya, dan roll gagal yang sudah
+  dilepas orang tidak ditahan lagi oleh SPK itu. Pekerjaan yang mengubah nilai roll lebih dulu (turun ke karung) memegang rollnya dulu.
+  Menyisihkan hanya lewat `pemegang_roll.sisihkan`; menahan dan melepas hanya per roll lewat `roll_hold_service`; membuang lewat `roll_service.buang_roll`. Melepas satu pemegang tidak
+  membebaskan roll yang masih dipegang yang lain. Opname tidak menghapus roll yang dipegang dokumen: selisihnya tinggal beserta sebabnya. Truk tidak berangkat selagi membawa roll
+  tertahan yang belum diizinkan (`roll_ditolak_pesanan.periksa_berangkat`). Menahan, melepas, dan menghapus BS satu tulisan per roll tanpa kunci: saldonya dihitung ulang penyapu
+  (`saldo_tertinggal.sapu`) bila servernya mati sebelum sempat.
+  Penjaga: `scripts/guardrails/verify_pemegang_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP06_pemegang_roll.py`, `scripts/uji_mati/pemegang_roll.py` (MongoDB asli).
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
   lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu

@@ -62,6 +62,18 @@ class WOCreate(BaseModel):
     notes: Optional[str] = ""
 
 
+class WOBahan(BaseModel):
+    material_product_id: str
+    qty: Optional[float] = None                       # kosong = menurut resep
+    roll_ids: List[str] = Field(default_factory=list)  # kosong = sistem mengambil roll tertua
+
+
+class WOSelesai(BaseModel):
+    """PP-06 — hasil dan pemakaian yang sungguh terjadi; dibiarkan kosong = sama dengan rencana."""
+    hasil: List[float] = Field(default_factory=list)   # panjang tiap roll jadi
+    bahan: List[WOBahan] = Field(default_factory=list)
+
+
 class WOAction(BaseModel):
     reason: Optional[str] = ""
 
@@ -199,11 +211,12 @@ async def release_work_order(request: Request, wo_id: str) -> Dict[str, Any]:
 
 
 @router.post("/production/work-orders/{wo_id}/complete")
-async def complete_work_order(request: Request, wo_id: str) -> Dict[str, Any]:
+async def complete_work_order(request: Request, wo_id: str, payload: Optional[WOSelesai] = None) -> Dict[str, Any]:
     actor = await require_permission(request, "production", "complete")
     scope = await _scope(request, None)
     try:
-        res = await prod.complete_work_order(wo_id, scope, actor.get("name", ""))
+        isi = payload or WOSelesai()
+        res = await prod.complete_work_order(wo_id, scope, actor.get("name", ""), isi.hasil, [b.model_dump() for b in isi.bahan])
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "work_order_completed", "production", wo_id,

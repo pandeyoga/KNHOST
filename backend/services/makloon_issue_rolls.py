@@ -19,7 +19,6 @@ from fastapi import HTTPException
 
 from db import db
 from services import hak_roll
-from services.roll_state import ditahan
 
 EPS = 0.005
 MAX_PICK = 500
@@ -33,17 +32,6 @@ STATUS_LABEL = {
 
 def _tag(roll: Dict[str, Any]) -> str:
     return str(roll.get("roll_no") or roll.get("id") or "?")
-
-
-def _holder(roll: Dict[str, Any]) -> str:
-    """Dokumen lain yang memegang roll ini ('' = bebas)."""
-    for key in ("reserved_ref", "earmarked_for", "committed_to"):
-        ref = roll.get(key)
-        if isinstance(ref, dict) and (ref.get("id") or ref.get("number")):
-            return f"{ref.get('type') or key} {ref.get('number') or ref.get('id')}".strip()
-        if isinstance(ref, str) and ref.strip():
-            return ref.strip()
-    return ""
 
 
 def block_reason(roll: Dict[str, Any], *, product_id: str, warehouse_id: str,
@@ -64,33 +52,19 @@ def block_reason(roll: Dict[str, Any], *, product_id: str, warehouse_id: str,
         return 400, f"Roll {tag} tercatat di gudang lain, bukan gudang sumber yang dipilih."
     if float(roll.get("length_remaining") or 0) <= EPS:
         return 400, f"Roll {tag} sudah habis (panjang tersisa 0)."
+    from services import makloon_roll_lock as _mlk
+    from services import pemegang_roll   # PP-06 — satu kalimat pemegang untuk semua layar
+    sebab = pemegang_roll.kalimat_langsung(roll, milik=own_lock_ids or [])
+    if sebab:
+        return 409, sebab
     st = str(roll.get("status") or "")
     if st != "available":
-        if st in ("quarantine", "blocked"):
-            return 409, (f"Roll {tag} sedang {STATUS_LABEL.get(st, st)} — lepas karantina/tahanan QC dulu "
-                         "sebelum dikirim ke makloon.")
         return 409, (f"Roll {tag} berstatus {STATUS_LABEL.get(st, st)} — hanya roll Tersedia yang bisa "
                      "dikirim ke makloon.")
-    if ditahan(roll):   # G3-C — siapa pun yang menahan
-        return 409, f"Roll {tag} DITAHAN hasil inspeksi QC — putuskan/lepas tahanannya dulu."
-    holder = _holder(roll)
-    from services import makloon_roll_lock as _mlk
-    if holder or _mlk.foreign_reserved(roll, own_lock_ids or []) > EPS:
-        if not holder:
-            mine = _mlk.roll_locked_qty(roll, own_lock_ids or [])
-            other = {**roll, "length_reservations": [x for x in roll.get("length_reservations") or []
-                                                     if not (x.get("ref") or {}).get("id") in (own_lock_ids or [])],
-                     "length_reserved": round(float(roll.get("length_reserved") or 0) - mine, 4)}
-            holder = _mlk.hold_text(other) if _mlk.roll_locked_qty(other) > 0 else "reservasi potong"
-        return 409, (f"Roll {tag} sudah dicadangkan dokumen lain ({holder}) — "
-                     "lepas cadangannya dulu atau pilih roll lain.")
+    if _mlk.foreign_reserved(roll, own_lock_ids or []) > EPS:
+        return 409, f"Roll {tag} sebagian sudah dipesan. Lepas dari dokumen itu dulu, atau pilih roll lain."
     if roll.get("dijanjikan_ke"):   # G5-B — sudah tiba untuk pesanan yang menunggu (`hak_roll.tandai`)
         return 409, f"Roll {tag} sudah dijanjikan ke {' dan '.join(roll['dijanjikan_ke'])}. Pilih roll lain."
-    if (roll.get("active_movement") or {}).get("id"):
-        am = roll["active_movement"]
-        return 409, f"Roll {tag} sedang dalam perpindahan {am.get('number') or am.get('id')} — tunggu selesai."
-    if roll.get("repair_open"):
-        return 409, f"Roll {tag} masih tercatat di dokumen perbaikan yang berjalan."
     return None
 
 
@@ -145,7 +119,8 @@ async def pick_rolls(order: Dict[str, Any], step: Dict[str, Any], warehouse_id: 
         bad = block_reason(r, product_id=step["input_product_id"], warehouse_id=warehouse_id,
                            owner_entity_id=order["entity_id"], own_lock_ids=own_lock_ids)
         if bad:
-            raise HTTPException(status_code=bad[0], detail=bad[1])
+            from services import pemegang_roll
+            raise HTTPException(status_code=bad[0], detail=(await pemegang_roll.alasan([r], milik=own_lock_ids or []) if bad[0] == 409 else "") or bad[1])
     units = {str(r.get("unit") or "") for r in rolls}
     if len(units) > 1:
         raise HTTPException(status_code=400, detail=(
@@ -195,6 +170,8 @@ async def issue_candidates(order: Dict[str, Any], step: Dict[str, Any], warehous
         {"id": {"$in": tag_ids}, "status": {"$in": list(LIVE_TAG_STATUSES)}}, {"_id": 0, "id": 1, "epc": 1})}
     ok: List[Dict[str, Any]] = []
     blocked: List[Dict[str, Any]] = []
+    from services import pemegang_roll
+    sebab = await pemegang_roll.kalimat(rows, milik=own or [])   # PP-06 — dengan nomor dokumen pemegangnya
     for r in rows:
         item = {"id": r["id"], "roll_no": r.get("roll_no", ""), "lot": r.get("lot", ""),
                 "dye_lot": r.get("dye_lot", ""), "grade": r.get("grade", ""),
@@ -204,7 +181,7 @@ async def issue_candidates(order: Dict[str, Any], step: Dict[str, Any], warehous
         bad = block_reason(r, product_id=step.get("input_product_id"), warehouse_id=warehouse_id,
                            owner_entity_id=order.get("entity_id"), own_lock_ids=own)
         if bad:
-            blocked.append({**item, "reason": bad[1]})
+            blocked.append({**item, "reason": sebab.get(r["id"]) or bad[1] if bad[0] == 409 else bad[1]})
         else:
             ok.append(item)
     return {"seq": int(step.get("seq") or 0), "warehouse_id": warehouse_id, "unit": step.get("input_unit") or "",

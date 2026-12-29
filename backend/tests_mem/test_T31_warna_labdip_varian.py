@@ -24,13 +24,13 @@ async def _isi(db, d, warna, *, varian="HTM", jenis=("labdip",), status="in_prog
     await db.product_templates.insert_one({"id": tpl, "name": f"Artikel {tpl[-4:]}", "stage": "finished", "fabric_type": "woven", "base_unit": "yard",
                                            "status": "active", "axes": SUMBU, "created_at": now_iso()})
     await db.md_specs.insert_one({
-        "id": spec, "number": f"KSC/SPEC-{spec[-4:]}", "title": "Kain uji", "status": "draft", "entity_id": KSC, "base_unit": "yard", "timeline": [],
+        "id": spec, "number": f"KSC/SPEC-{spec[-8:]}", "title": "Kain uji", "status": "draft", "entity_id": KSC, "base_unit": "yard", "timeline": [],
         "sku_hint": f"T31-{spec[-6:].upper()}", "target": {"fabric_type": "woven", "stage": "finished", "gramasi": 150, "lebar": 150},
         **({"template_id": tpl, "variant_options": {"color": varian}, "variant_attrs": {"color": nama[varian]}} if induk else {}),
         "color_target": warna, "created_at": now_iso(), **spek})
     snap = {"supplier_id": d["a"], "supplier_name": "Pencelup A", "partner_kind": "makloon"}
     await db.md_samples.insert_one({
-        "id": smp, "number": f"KSC/SMP-{smp[-4:]}", "title": "Labdip uji", "entity_id": KSC, "status": status, "sample_types": list(jenis), "spec_id": spec,
+        "id": smp, "number": f"KSC/SMP-{smp[-8:]}", "title": "Labdip uji", "entity_id": KSC, "status": status, "sample_types": list(jenis), "spec_id": spec,
         "unit": "yard", "timeline": [], "color_target": warna, "participants": [{**snap, "status": "invited", "rounds": 1}],
         "rounds": [{"id": uid("rnd"), "round_no": 1, **snap, "type_code": jenis[0], "status": "assessed", "result": "acc", "score": 90}], "created_at": now_iso()})
     return {"tpl": tpl, "spec": spec, "smp": smp}

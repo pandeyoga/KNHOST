@@ -413,7 +413,7 @@ async def cadangkan_roll(ctx: KonteksPesanan, product_id: str, lines: List[Dict[
         return []
     await periksa_roll(ctx, product_id, [ln["roll_id"] for ln in lines], acuan, campur)
     return await roll_service.reserve_specific_rolls(lines, {"type": "sales_order", "id": ctx.order_id},
-                                                     product_id=product_id, periksa_janji=not kembali)
+                                                     product_id=product_id, periksa_janji=not kembali, pelanggan=ctx.customer_id)
 
 
 async def saring_roll(ctx: KonteksPesanan, product_id: str, roll_ids: List[str], qty: float) -> Tuple[List[str], List[str]]:

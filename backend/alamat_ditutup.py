@@ -69,6 +69,12 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/wms/tasks/{task_id}/scan",),
     "Barang sekarang dipindahkan lewat Pindah Gudang.": (
         "POST /api/sales-returns/{return_id}/relocate",),
+    "Barang sekarang ditahan dan dilepas per roll, dari kartu rollnya atau SPK Inspeksi.": (   # PP-06, A04
+        "POST /api/stock/hold", "POST /api/stock/hold/{hold_id}/release",),
+    "Kain yang dikerjakan sekarang lewat dokumen Perbaikan atau perintah kerja produksi.": (
+        "POST /api/stock/wip/start", "POST /api/stock/wip/{wip_id}/complete",),
+    "Celup ulang sekarang lewat dokumen Perbaikan. Bila hasilnya menjadi barang lain, lewat order makloon.": (   # PP-06, A24
+        "POST /api/lots/{lot_id}/rework",),
     "Barang antar-PT dijual lewat transaksi di menu Antar-PT, atau diminta sales lewat Permintaan Internal.": (
         "POST /api/transfers/inter-company",),
     "Status kirim dan terima antar-PT mengikuti gudang: tekan Buat tugas gudang, lalu gudang menyetujuinya.": (

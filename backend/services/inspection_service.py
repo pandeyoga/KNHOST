@@ -34,7 +34,7 @@ sampai **manajer** melepasnya ber-alasan (`release_hold`).
 from __future__ import annotations
 import logging
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core_utils import new_id, next_doc_number, now_iso, safe_doc, timeline_entry
 from pagination import search_pattern
@@ -987,6 +987,11 @@ async def ensure_for_qc_task(task: Dict[str, Any], actor: Dict[str, Any],
             supplier=(task.get("makloon_id", ""), task.get("supplier_name", "")),
             line_code=task.get("line_code", ""), lines=lines,
             remark="SPK lahir otomatis saat hasil makloon masuk antrean QC.")
+    if task.get("source_type") == "work_order":   # PP-06 — hasil produksi sendiri: keputusannya memutus karantina tugas ini, tanpa pemasok
+        return await _new_doc(
+            kind=KIND_PO_RECEIPT, entity_id=entity_id, actor=actor, ref_doc_type="work_order", ref_doc_id=task.get("wo_id", ""),
+            ref_doc_number=task.get("wo_number", ""), task_id=task_id, supplier=("", "Produksi sendiri"),
+            line_code=task.get("line_code", ""), lines=lines, remark="SPK lahir otomatis saat hasil produksi masuk antrean QC.")
     return await _new_doc(
         kind=KIND_PO_RECEIPT, entity_id=entity_id, actor=actor,
         ref_doc_type="purchase_order" if po else "", ref_doc_id=(po or {}).get("id", ""),
@@ -1123,11 +1128,71 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any], actor
         except foto.FotoTidakSah as exc:
             raise InspectionError(str(exc)) from exc
         try:
-            return await _isi_baris(ins_id, line_id, payload, actor, {**kolom, **hb.tanda_baru(bagian, kunci, actor)},
-                                    hb.kalimat_ganti(line, bagian, actor))
+            hasil = await _isi_baris(ins_id, line_id, payload, actor, {**kolom, **hb.tanda_baru(bagian, kunci, actor)},
+                                     hb.kalimat_ganti(line, bagian, actor))
         except Exception:
             await foto.buang(baru)
             raise
+        return await _tahan_saat_disimpan(hasil, line_id, actor, line)
+
+
+def _dilepas_orang(line: Dict[str, Any], roll: Optional[Dict[str, Any]], spk: str) -> Optional[Tuple[str, str]]:
+    """PP-06 — (siapa, alasannya) bila roll yang gagal di baris ini sudah dilepas orang; keputusan itu tidak dibatalkan SPK-nya sendiri. Juga bila
+    lepasnya belum sempat tercatat di barisnya: barisnya tertulis ditahan, rollnya sudah tidak ditahan SPK ini."""
+    from services import roll_hold_service as rh
+    if line.get("decision") != "tolak":
+        return None
+    if line.get("hold_released_at") and not line.get("hold"):
+        return str(line.get("hold_released_by") or "orang lain"), str(line.get("hold_release_reason") or "")
+    h = (roll or {}).get("hold") or {}
+    return (str(h.get("released_by") or "orang lain"), str(h.get("release_note") or ""))         if line.get("hold") and h.get("released_at") and not rh.tahanan_spk(roll or {}, spk) else None
+
+
+BELUM_DILEPAS = {"hold_released_by": "", "hold_released_at": "", "hold_release_reason": ""}
+
+
+async def _tahan_saat_disimpan(doc: Dict[str, Any], line_id: str, actor: Dict[str, Any], sebelum: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """PP-06 (PG-1007) — roll yang ditolak di SPK QC 4 poin ditahan begitu hasilnya disimpan, bukan menunggu SPK-nya ditutup: di sela itu rollnya
+    bisa terjual. Hasilnya dikoreksi menjadi lulus → tahanan yang dipasang SPK ini saja yang lepas. Yang sudah dilepas orang tidak ditahan lagi selama
+    hasilnya memang masih tolak. `_close_qc_4point` mengulanginya saat ditutup. `sebelum` = barisnya sebelum disimpan."""
+    line = _line_of(doc, line_id)
+    if doc.get("kind") != KIND_QC_4POINT or not line.get("roll_id"):
+        return doc
+    from services import roll_ditolak_pesanan as rdt
+    from services import roll_hold_service as rh
+    spk = str(doc.get("number") or "")
+    roll = await db.inventory_rolls.find_one({"id": line["roll_id"]}, {"_id": 0}) or {}
+    ada = rh.tahanan_spk(roll, spk)
+    if str(line.get("decision") or "") == "tolak":
+        if (ada and line.get("hold")) or (not ada and _dilepas_orang(sebelum or {}, roll, spk)):
+            return doc
+        hasil = "ditahan" if ada else await rdt.tahan_gagal_qc(line["roll_id"], line.get("qc_remark") or line.get("remark") or "", actor, spk)
+        await _set_baris(doc["id"], "hold_line", line_id, {**BELUM_DILEPAS, "hold": hasil.startswith("ditahan"), "qc4_result": hasil})
+        return {**await _ringkas(doc["id"]), "warnings": doc.get("warnings") or []}
+    if ada:
+        roll = await rh.lepas(line["roll_id"], [rh.QC], f"hasil di SPK {spk} dikoreksi menjadi lulus", actor, spk)
+    if ada or line.get("hold") or line.get("hold_released_at"):
+        await _set_baris(doc["id"], "hold_line", line_id, {**BELUM_DILEPAS, "hold": False, "qc4_result": ""})
+        doc = {**await _ringkas(doc["id"]), "warnings": doc.get("warnings") or []}
+    if ada and rh.aktif(roll):   # orang yang mengoreksi tahu rollnya belum bebas, dan siapa yang masih menahannya
+        from services import pemegang_roll
+        doc["warnings"] = [*doc["warnings"], f"Roll {line.get('roll_no') or roll.get('roll_no') or ''} masih ditahan ({pemegang_roll._sebab_tahan(roll)})."]
+    return doc
+
+
+async def sapu_tahan(sejak: str, basi: str) -> int:
+    """PP-06 — penyapu berkala (`niat.sapu`): hasil tolak SPK QC 4 poin tersimpan tetapi servernya mati sebelum rollnya ditahan. → jumlah roll."""
+    from services.kunci_pesanan import kunci_pesanan
+    belum = {"decision": "tolak", "roll_id": {"$gt": ""}, "hold": {"$ne": True}, "qc4_result": {"$in": [None, ""]}}
+    n = 0
+    async for d in db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "updated_at": {"$gt": sejak, "$lt": basi}, "lines": {"$elemMatch": belum}},
+                                 {"_id": 0, "id": 1, "lines": 1}):
+        for ln in d["lines"]:
+            if ln.get("decision") == "tolak" and ln.get("roll_id") and not ln.get("hold") and not ln.get("qc4_result") and not ln.get("hold_released_at"):
+                async with kunci_pesanan(f"baris_spk:{d['id']}:{ln['id']}", "menahan roll yang gagal", sebutan="Roll ini"):
+                    await _tahan_saat_disimpan(await _load(d["id"]), ln["id"], {"name": ln.get("qc_by") or "QC"})
+                n += 1
+    return n
 
 
 def _bagian_isi(doc: Dict[str, Any], payload: Dict[str, Any]) -> str:
@@ -1875,12 +1940,22 @@ async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any])
     (`roll_ditolak_pesanan`, G3-C putaran 5); sudah berangkat → sales dan MD Quality dikabari; status lain → ditandai gagal
     untuk diputus manual. Roll lulus tidak disentuh (grade 4-point sudah ditulis saat baris diperiksa)."""
     from services import roll_ditolak_pesanan as rdt
-    lulus = 0
+    from services import roll_hold_service as rh
+    lulus, spk = 0, str(doc.get("number") or "")
     for ln in doc.get("lines") or []:
         failed = dec == "tolak" or str(ln.get("decision") or "") == "tolak"
         result = "lulus"
+        roll = await db.inventory_rolls.find_one({"id": ln["roll_id"]}, {"_id": 0}) if failed and ln.get("roll_id") else None
+        if roll and ln.get("hold") and rh.tahanan_spk(roll, spk):   # sudah ditahan sejak hasilnya disimpan: tidak dipasang ulang
+            await _set_baris(doc["id"], "close_lines", ln["id"], {"qc4_result": ln.get("qc4_result") or "ditahan"})
+            continue
+        if roll and (oleh := _dilepas_orang(ln, roll, spk)):
+            await _set_baris(doc["id"], "close_lines", ln["id"], {
+                "hold": False, "qc4_result": f"gagal, tahanannya sudah dilepas {oleh[0]}: {oleh[1]}",
+                "hold_released_by": oleh[0], "hold_released_at": ln.get("hold_released_at") or roll["hold"]["released_at"], "hold_release_reason": oleh[1]})
+            continue
         if failed and ln.get("roll_id"):
-            result = await rdt.tahan_gagal_qc(ln["roll_id"], ln.get("qc_remark") or ln.get("remark") or "", actor, doc.get("number", ""))
+            result = await rdt.tahan_gagal_qc(ln["roll_id"], ln.get("qc_remark") or ln.get("remark") or "", actor, spk)
         lulus += result == "lulus"
         await _set_baris(doc["id"], "close_lines", ln["id"], {"hold": failed, "qc4_result": result})
     await _save(doc, "qc4_closed", f"QC 4-point ditutup: {lulus} lulus, {len(doc.get('lines') or []) - lulus} gagal", actor)
@@ -1943,6 +2018,20 @@ async def _baris_ditahan(ins_id: str, line_id: str, reason: str, actor: Dict[str
     return doc, line, why
 
 
+async def catat_tahanan_lepas(roll_id: str, pemilik: Iterable[str], note: str, actor: Dict[str, Any], spk: str = "") -> None:
+    """PP-06 (PG-317) — tahanan `pemilik` di roll ini sudah lepas, dari pintu mana pun (SPK, kartu roll, HP, selesai diperbaiki): baris SPK yang
+    menahannya ikut tertulis lepas, jadi antrean "Barang ditahan" tidak menunggu roll yang sudah bebas. `spk` = hanya SPK itu."""
+    from services import roll_hold_service as rh
+    jenis = {rh.QC: {"$in": [KIND_QC_4POINT, KIND_SALES_ORDER]}, rh.ACAK: KIND_RANDOM_CHECK, rh.MD: {"$nin": [KIND_QC_4POINT, KIND_SALES_ORDER, KIND_RANDOM_CHECK]}}
+    for p in pemilik:
+        if p in jenis:
+            async for d in db[COLL].find({"kind": jenis[p], **({"number": spk} if spk and p == rh.QC else {}), "lines": {"$elemMatch": {"roll_id": roll_id, "hold": True}}}, {"_id": 0, "id": 1, "lines.id": 1, "lines.roll_id": 1, "lines.hold": 1}):
+                for ln in d.get("lines") or []:
+                    if ln.get("roll_id") == roll_id and ln.get("hold"):
+                        await _set_baris(d["id"], "hold_line", ln["id"], {"hold": False, "hold_released_by": actor.get("name", ""),
+                                                                          "hold_released_at": now_iso(), "hold_release_reason": note})
+
+
 async def release_hold(ins_id: str, line_id: str, reason: str,
                        actor: Dict[str, Any], can_md_quality: bool = False) -> Dict[str, Any]:
     """Lepas tahanan satu baris — MD Quality (penerimaan PO/hasil makloon) atau manajer/admin (cadangan). Yang lepas dari roll hanya
@@ -1956,11 +2045,12 @@ async def release_hold(ins_id: str, line_id: str, reason: str,
                        "(bawaan manajer) yang boleh melepas tahanan barang yang warnanya beda dari sample.",
             tanpa_alasan="Melepas tahanan WAJIB ber-alasan — tulis satu kalimat utuh (minimal {min} huruf). Inilah satu-satunya "
                          "catatan mengapa barang yang menyimpang tetap masuk gudang.")
-        if doc.get("kind") == KIND_RANDOM_CHECK:
+        if doc.get("kind") == KIND_RANDOM_CHECK and doc.get("status") != STATUS_DONE:   # sesudah ditutup, yang gagal diputus di sini
             raise InspectionError("Tahanan random check dilepas saat SPK diputuskan (roll lulus otomatis dilepas).")
         if line.get("roll_id"):
+            pemilik = rh.ACAK if doc.get("kind") == KIND_RANDOM_CHECK else rh.QC if doc.get("kind") in (KIND_QC_4POINT, KIND_SALES_ORDER) else rh.MD
             try:
-                await rh.lepas(line["roll_id"], [rh.QC if doc.get("kind") == KIND_QC_4POINT else rh.MD], why, actor)
+                await rh.lepas(line["roll_id"], [pemilik], why, actor, str(doc.get("number") or "") if pemilik == rh.QC else "")
             except ValueError as exc:
                 raise InspectionError(str(exc)) from exc
         return await _putuskan_baris(doc, line, "hold_released", "dilepas", actor, why, {

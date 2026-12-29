@@ -44,7 +44,7 @@ export default function useTindakanRoll({ selesai, buka, khusus = {} }) {
         reasonLabel: "Kenapa ditahan?", confirmLabel: "Tahan roll" });
       if (reason) await kirim(() => axios.post(`${API}/inventory/rolls/${roll.id}/hold`, { reason }), `${roll.roll_no} ditahan`);
     } else if (t.key === "lepas") {
-      const note = await askReason({ title: `Lepas tahanan ${roll.roll_no}?`, reasonLabel: "Catatan", confirmLabel: "Lepas tahanan",
+      const note = await askReason({ title: `Lepas tahanan ${roll.roll_no}?`, reasonLabel: "Kenapa boleh dilepas?", reasonMinLength: t.minimal || 5, confirmLabel: "Lepas tahanan",
         message: roll.hold?.reason ? `Ditahan karena: ${roll.hold.reason}` : "" });
       if (note) await kirim(() => axios.post(`${API}/inventory/rolls/${roll.id}/release`, { note }), ({ data }) => (data?.sisa_tahanan?.length
         ? `Tahanan dilepas. ${roll.roll_no} masih ditahan ${data.sisa_tahanan.join(" dan ")}.` : `Tahanan ${roll.roll_no} dilepas`));

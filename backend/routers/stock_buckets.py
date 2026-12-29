@@ -1,18 +1,15 @@
 """F2 — Multi-bucket Stock router (WIP & Hold/Pending SO).
 
-Papan bucket per produk + operasi Hold/Release & WIP Start/Complete.
-Akses: permission "inventory" (view = baca; update = operasi). SCOPED owner_entity_id.
+Papan bucket per produk; hanya membaca (PP-06: menahan per roll, mengerjakan lewat Perbaikan atau perintah kerja).
+Akses: permission "inventory" (view). SCOPED owner_entity_id.
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi import APIRouter, Request, Query
 
-from db import db
-from dependencies import require_permission, audit
+from dependencies import require_permission
 from entity_scope import entity_ctx, pt_disaring, resolve_list_scope
-from schemas import StockHoldIn, StockWipIn
 from services import stock_bucket_service as svc
-from services.lingkup_gudang import pt_dari_roll, wajib_di_gudang
 
 router = APIRouter(prefix="/api")
 
@@ -63,57 +60,3 @@ async def stock_atp(request: Request, product_id: str = Query(...),
     scope = resolve_list_scope("inventory_balances", {}, ctx, owner_entity_id)
     owner = pt_disaring(ctx, owner_entity_id if owner_entity_id != "all" else None) or (None if ctx.lintas_pt_gudang else ctx.active_entity_id)
     return await svc.atp_detail(scope, product_id, owner_entity_id=owner, horizon_days=horizon_days)
-
-
-def _assert_owner(ctx, owner_entity_id: str):
-    if owner_entity_id not in ctx.allowed_entity_ids:
-        raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas pemilik stok ini")
-
-
-async def _pagar_rujukan(request: Request, ref_id: str, aksi: str) -> None:
-    """G3-A — tahanan/proses yang diselesaikan dinilai dari rollnya: PT dan gudangnya dalam jangkauan akun."""
-    ids = await db.inventory_rolls.distinct("id", {"bucket_ref.id": ref_id})
-    await pt_dari_roll(await entity_ctx(request), ids, aksi=aksi)
-
-
-@router.post("/stock/hold")
-async def create_hold(payload: StockHoldIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "inventory", "update")
-    ctx = await entity_ctx(request)
-    _assert_owner(ctx, payload.owner_entity_id)
-    await wajib_di_gudang(ctx, payload.warehouse_id, "menahan stok di gudang ini")
-    res = await svc.hold_stock(payload.model_dump(), actor.get("name", ""))
-    await audit(actor.get("name", ""), "stock_hold_created", "inventory", payload.product_id,
-                {"qty": res["moved"], "hold_id": res["hold_id"], "owner": payload.owner_entity_id,
-                 "reason": payload.reason})
-    return res
-
-
-@router.post("/stock/hold/{hold_id}/release")
-async def release_hold(hold_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "inventory", "update")
-    await _pagar_rujukan(request, hold_id, "melepas tahanan stok di gudang ini")
-    res = await svc.release_hold(hold_id)
-    await audit(actor.get("name", ""), "stock_hold_released", "inventory", hold_id, res)
-    return res
-
-
-@router.post("/stock/wip/start")
-async def start_wip(payload: StockWipIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "inventory", "update")
-    ctx = await entity_ctx(request)
-    _assert_owner(ctx, payload.owner_entity_id)
-    await wajib_di_gudang(ctx, payload.warehouse_id, "memulai proses di gudang ini")
-    res = await svc.start_wip(payload.model_dump(), actor.get("name", ""))
-    await audit(actor.get("name", ""), "stock_wip_started", "inventory", payload.product_id,
-                {"qty": res["moved"], "wip_id": res["wip_id"], "owner": payload.owner_entity_id})
-    return res
-
-
-@router.post("/stock/wip/{wip_id}/complete")
-async def complete_wip(wip_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "inventory", "update")
-    await _pagar_rujukan(request, wip_id, "menyelesaikan proses di gudang ini")
-    res = await svc.complete_wip(wip_id)
-    await audit(actor.get("name", ""), "stock_wip_completed", "inventory", wip_id, res)
-    return res

@@ -121,7 +121,10 @@ async def _nomor_pencadang(roll: Dict[str, Any]) -> str:
 
 
 async def _periksa_roll(roll: Dict[str, Any]) -> None:
-    from services import roll_state
+    from services import pemegang_roll, roll_state
+    lain = await pemegang_roll.alasan([roll], abaikan=("tahanan", "qc_datang", "sisihan", "pesanan", "pindah", "keluar_manual", "makloon", "dokumen", "rak"))
+    if lain:   # PP-06 — di bengkel, dipegang retur, atau diajukan hapus: datanya milik dokumen itu
+        raise _galat(409, "ROLL_RESERVED", lain)
     held = roll.get("reserved_ref") or float(roll.get("length_reserved") or 0) > 0 or roll.get("length_reservations")
     if held:
         raise _galat(409, "ROLL_RESERVED", f"Roll {roll.get('roll_no')} sedang dipegang dokumen — lepas dulu dari "

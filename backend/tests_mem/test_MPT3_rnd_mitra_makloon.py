@@ -39,7 +39,7 @@ async def sample_acc(db, dunia, *, mitra: str, jenis: str = "labdip"):
                                   "created_at": now_iso()})
     snap = {"supplier_id": mitra, "supplier_name": "Mitra", "partner_kind": "makloon"}
     await db.md_samples.insert_one({
-        "id": smp, "number": f"KSC/SMP-{smp[-4:]}", "title": "Sample uji", "entity_id": KSC, "status": "in_progress",
+        "id": smp, "number": f"KSC/SMP-{smp[-8:]}", "title": "Sample uji", "entity_id": KSC, "status": "in_progress",
         "sample_types": [jenis], "spec_id": spec, "unit": "yard", "timeline": [],
         "participants": [{**snap, "status": "invited", "rounds": 1}],
         "rounds": [{"id": uid("rnd"), "round_no": 1, **snap, "type_code": jenis, "status": "assessed",
@@ -82,7 +82,7 @@ async def test_MPT3_U1b_tarif_borongan(klien, kepala_admin, db, dunia):
 
 async def test_MPT3_U2_kirim_ke_mitra_yang_tidak_mengerjakan_prosesnya(klien, kepala_admin, db, dunia):
     smp = uid("smp")
-    await db.md_samples.insert_one({"id": smp, "number": f"KSC/SMP-{smp[-4:]}", "title": "Kirim uji", "entity_id": KSC,
+    await db.md_samples.insert_one({"id": smp, "number": f"KSC/SMP-{smp[-8:]}", "title": "Kirim uji", "entity_id": KSC,
                                     "status": "draft", "sample_types": ["labdip"], "unit": "yard",
                                     "color_target": {"name": "Biru", "hex": "#1F4E99", "pantone_code": "19-4052 TCX"},
                                     "chain_override": {"reason": "uji"}, "timeline": [], "created_at": now_iso()})

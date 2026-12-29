@@ -24,14 +24,14 @@ export function PeggingModal({ roll, onCancel, onConfirm }) {
     try {
       await onConfirm(customerId, note);
     } catch (e) {
-      setErr(apiErrorText(e, "Roll gagal ditahan."));
+      setErr(apiErrorText(e, "Roll gagal dipatok."));
       setBusy(false);
     }
   };
 
   return (
-    <FormModal open onClose={onCancel} testId="pegging-modal" size="sm" icon={Anchor} title={`Tahan roll ${roll.roll_no}`} busy={busy} error={err}
-      onSubmit={submit} submitLabel="Tahan untuk pelanggan" submitDisabled={!customerId} submitTestId="pegging-confirm" cancelTestId="pegging-cancel">
+    <FormModal open onClose={onCancel} testId="pegging-modal" size="sm" icon={Anchor} title={`Patok roll ${roll.roll_no} untuk pelanggan`} busy={busy} error={err}
+      onSubmit={submit} submitLabel="Patok untuk pelanggan" submitDisabled={!customerId} submitTestId="pegging-confirm" cancelTestId="pegging-cancel">
       <div className="space-y-3">
         <div className="text-fs-13">
           <p className="font-semibold">{roll.product_name} <span className="font-normal text-kn-text-2">{roll.sku}</span></p>
@@ -42,7 +42,7 @@ export function PeggingModal({ roll, onCancel, onConfirm }) {
           <PelangganSelect testId="pegging-customer-select" value={customerId} label="Pilih pelanggan"
             daftar={{ for_order: true, ...(roll.owner_entity_id ? { entity_id: roll.owner_entity_id } : {}) }} onSelect={(c) => setCustomerId(c?.id || "")} /></div>
         <label className="block"><span className="field-label">Catatan (opsional)</span>
-          <input data-testid="pegging-note-input" className="field w-full" placeholder="Contoh: tahan untuk pesanan besar" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          <input data-testid="pegging-note-input" className="field w-full" placeholder="Contoh: untuk pesanan besar" value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
     </FormModal>
   );

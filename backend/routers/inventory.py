@@ -576,6 +576,7 @@ async def list_rolls(
         return rows
 
     from services.field_visibility import hidden_for_user
+    from services.roll_hold_service import tandai_aksi   # PP-06 — boleh ditahan atau dilepas
     tersembunyi = await hidden_for_user(actor)
 
     async def _with_search(qry: Dict[str, Any], text: str) -> Dict[str, Any]:
@@ -587,6 +588,7 @@ async def list_rolls(
         items, total = await fetch_page(db.inventory_rolls, query, page, page_size,
                                         sort_field="created_at", sort_dir=-1)
         _enrich(items, pq)
+        await tandai_aksi(items)
         data = envelope(items, total, page, page_size)
         data["items"] = strip_cost_fields(data["items"], actor.get("role"))
         return data
@@ -602,6 +604,7 @@ async def list_rolls(
     more = len(rolls) > limit
     rolls = rolls[:limit]
     _enrich(rolls, (q or "").strip())
+    await tandai_aksi(rolls)
     # FIX-5 (B3b LST-01) — array telanjang tetap (kompatibel), batas TIDAK lagi senyap: `X-Truncated` dari baris ke-(n+1)
     # (murah). Jumlah sungguhan saat terpotong hanya bila diminta (`with_total=1`) — menghitung ratusan ribu roll
     # menambah ±0,3 dtk; layar memakai mode berhalaman (`page`/`page_size`) yang sudah membawa `total`.
