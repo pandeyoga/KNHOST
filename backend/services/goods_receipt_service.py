@@ -1002,6 +1002,25 @@ def _check_version(grn: Dict[str, Any], expected_version: Optional[int]) -> None
         raise state_changed()
 
 
+def _lot_baris(ln: Dict[str, Any], seq: Optional[int] = None) -> str:
+    """BM-1 — lot menurut surat jalan untuk roll yang lotnya tidak diketik: lot roll itu di daftar rollnya, atau lot barisnya. Dulu dikosongkan, lalu saat
+    ditutup diisi lot baris pertama."""
+    er = next((r for r in ln.get("expected_rolls") or [] if seq is not None and r["seq"] == seq), {})
+    return (er.get("lot") or (ln.get("declared") or {}).get("lot") or "").strip()
+
+
+async def wajib_roll_belum_dihitung(grn: Dict[str, Any], ln: Dict[str, Any], seq: int, actor: Dict[str, Any]) -> None:
+    """BM-1 — roll nomor `seq` di surat jalan dicatat sekali. Dibaca dari rollnya, bukan dari ringkasan baris: ringkasannya baru ditulis sesudahnya, jadi
+    server yang mati di antaranya membuat roll yang sama terlihat belum dihitung. Roll yang belum sempat masuk ke tugasnya dibuang dan dicatat ulang."""
+    from services.receiving_roll_service import retire_roll_tag
+    async for r in db.inventory_rolls.find({"grn_id": grn["id"], "grn_line_no": ln["line_no"], "grn_expected_seq": seq, "status": "receiving"}, {"_id": 0}):
+        if await db.wms_tasks.find_one({"id": r.get("grn_task_id"), "scan_log.roll_id": r["id"]}, {"_id": 1}):
+            await refresh_counted(grn, actor["name"])
+            raise HTTPException(status_code=409, detail=f"Roll nomor {seq} sudah dicatat sebagai {r.get('roll_no') or 'roll lain'}. Muat ulang untuk melihatnya.")
+        await retire_roll_tag(r, "attach_gagal")
+        await db.inventory_rolls.delete_one({"id": r["id"], "status": "receiving"})
+
+
 async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
     from services.receiving_roll_service import create_label_roll, resolve_label_input, undo_receiving_roll
     grn = await load(grn_id, ctx)
@@ -1011,7 +1030,8 @@ async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any]
         raise HTTPException(status_code=400, detail="Scan label hanya untuk baris PO. Roll makloon dicatat manual.")
     task = await db.wms_tasks.find_one({"id": ln["target"]["task_id"]}, {"_id": 0})
     li = await resolve_label_input(task, body.raw, body.manual)
-    res = await create_label_roll(task=task, decoded=li["decoded"], sitem=li["sitem"], product=li["product"],
+    decoded = {**li["decoded"], "lot": (li["decoded"].get("lot") or "").strip() or _lot_baris(ln)}
+    res = await create_label_roll(task=task, decoded=decoded, sitem=li["sitem"], product=li["product"],
                                   po=li["po"], sup=li["sup"], supplier_id=li["supplier_id"],
                                   owner_entity_id=li["owner_entity_id"], actor=actor, manual=body.manual,
                                   grn_fields={"grn_id": grn_id, "grn_line_no": line_no}, enforce_over_po=False)
@@ -1024,6 +1044,14 @@ async def scan_label(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any]
 
 
 async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
+    if body.expected_seq is None:
+        return await _catat_roll(grn_id, line_no, body, actor, ctx)
+    from services.kunci_pesanan import kunci_pesanan   # BM-1 — dua petugas mencatat roll surat jalan yang sama: yang kedua membaca hasil yang pertama
+    async with kunci_pesanan(f"roll_sj:{grn_id}:{line_no}:{body.expected_seq}", "mencatat roll ini", sebutan=f"Roll nomor {body.expected_seq}"):
+        return await _catat_roll(grn_id, line_no, body, actor, ctx)
+
+
+async def _catat_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str, Any], ctx: EntityContext):
     from services.inbound_complete_service import grade_or_400
     from services.receiving_roll_service import create_counted_roll, undo_receiving_roll
     grn = await load(grn_id, ctx)
@@ -1054,6 +1082,8 @@ async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str
             tgt = next(x for x in lines if x["line_no"] == line_no)
             tgt["counted"] = {**tgt["counted"], "makloon_rolls": [*tgt["counted"].get("makloon_rolls", []), roll]}
         return {"roll": roll, "grn": await refresh_counted(grn, actor["name"], mutate=_push)}
+    if body.expected_seq is not None:
+        await wajib_roll_belum_dihitung(grn, ln, body.expected_seq, actor)
     task = await db.wms_tasks.find_one({"id": ln["target"]["task_id"]}, {"_id": 0})
     po = await db.purchase_orders.find_one({"id": task.get("po_id")}, {"_id": 0, "entity_id": 1, "supplier_id": 1,
                                                                        "supplier_name": 1}) or {}
@@ -1062,7 +1092,7 @@ async def add_counted_roll(grn_id: str, line_no: int, body: Any, actor: Dict[str
     res = await create_counted_roll(
         task=task, product=product, owner_entity_id=po.get("entity_id") or task.get("entity_id"), actor=actor,
         length=body.length, length_unit=(body.length_unit or "").strip() or task.get("unit") or "",
-        weight_kg=body.weight_kg, lot=body.lot.strip(), grade=grade,
+        weight_kg=body.weight_kg, lot=body.lot.strip() or _lot_baris(ln, body.expected_seq), grade=grade,
         supplier_id=po.get("supplier_id", ""), supplier_name=po.get("supplier_name", ""),
         extra={"grn_id": grn_id, "grn_line_no": line_no, "grn_expected_seq": body.expected_seq})
     try:

@@ -319,9 +319,10 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
         _shade_ref = ((payload.shade_ref if payload else "") or "").strip()
         _lot_warnings: List[str] = []
         _distinct_dye = list(dict.fromkeys(s["dye_lot"] for s in roll_specs))
+        _lot_pemasok = _lots.lot_pemasok_per_celup(((s["dye_lot"], (s.get("existing") or {}).get("supplier_lot")) for s in roll_specs), _supplier_lot)
         for _dl in _distinct_dye:
             try:
-                _lot_warnings.extend(await _lots.guard_capture(_supplier_lot, _dl, _lot_settings))
+                _lot_warnings.extend(await _lots.guard_capture(_lot_pemasok[_dl], _dl, _lot_settings))
             except _lots.LotError as exc:
                 if _lanjut:   # sudah lolos saat dimulai
                     continue
@@ -382,7 +383,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                 source="receiving",
                 source_ref={"type": "wms_task", "id": task_id,
                             "number": task.get("po_number", "")},
-                supplier_lot=_supplier_lot, dye_lot=_dl,
+                supplier_lot=_lot_pemasok[_dl], dye_lot=_dl,
                 supplier_id=(po_doc or {}).get("supplier_id", ""),
                 supplier_name=((po_doc or {}).get("supplier_name", "") or
                                task.get("supplier_name", "")),
@@ -450,7 +451,7 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                 "bin_id": _ex.get("bin_id") or None,
                 "lot": _lot_doc.get("lot_number") or lot,
                 "lot_id": _lot_doc.get("id") or "",
-                "supplier_lot": _ex.get("supplier_lot") or _supplier_lot,
+                "supplier_lot": _ex.get("supplier_lot") or _lot_pemasok[spec["dye_lot"]],
                 "dye_lot": spec["dye_lot"],
                 "batch": task.get("batch") or (lot.replace("LOT", "BATCH") if lot else ""),
                 "roll_no": _ex.get("roll_no") or await _next_roll_no(),

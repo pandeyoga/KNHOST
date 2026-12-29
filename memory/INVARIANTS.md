@@ -684,6 +684,11 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   dipilih tanpa isi tidak bisa disimpan. Transit, penerimaan, dan inspeksi hanya disinggahi; barang yang sudah ada, pulang ke gudang asalnya, atau dokumennya sudah berjalan tidak ditahan.
   Penjaga: `scripts/guardrails/verify_aturan_gudang.py` (+ `--self-test`, alasannya di `baselines/aturan_gudang.json`). Uji: `tests_mem/test_ATURAN_GUDANG.py`. Cek data (hanya membaca):
   `scripts/cek_data_2026_12_29_aturan_gudang.py`.
+- **INV-DATANG-LOT-01 — kartu lot menyebut nomor lot pemasok milik rollnya, dan satu roll surat jalan dicatat sekali** (BM-1, 29 Des 2026). Nomor lot dibaca dari rollnya
+  (`lot_service.lot_pemasok_per_celup`, dipakai penutup penerimaan dan pemeriksaan sebelum menutup); isian satu nomor hanya untuk roll yang tidak punya, dan tidak pernah memakai nomor lot lain di
+  penerimaan yang sama. Mencatat roll bernomor urut memegang kunci pendek roll itu dan membaca rollnya, bukan ringkasan baris. Kode pemasok dikenali bersama warnanya (`dn_rules.desc_key`); yang
+  ragu tidak pernah "exact" dan membawa `match.alasan` ke layar. Uji: `tests_mem/test_BM1_barang_masuk.py`, `scripts/uji_mati/terima.py sama`. Cek data (hanya membaca):
+  `scripts/cek_data_2026_12_29_lot_pemasok.py`.
 - **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
   harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
   lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu

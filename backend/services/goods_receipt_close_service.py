@@ -282,6 +282,12 @@ async def _mark_lines(grn_id: str, nos: List[int], posted: Dict[str, Any]) -> No
         array_filters=[{"l.line_no": {"$in": nos}, "l.posted.status": {"$ne": "done"}}])
 
 
+def _lot_surat_jalan(lines: List[Dict[str, Any]], task_id: str) -> str:
+    """Lot pertama yang tertulis di baris surat jalan tugas ini; hanya cadangan untuk roll yang lotnya tidak diketahui."""
+    return next((ln["declared"]["lot"].strip() for ln in lines if (ln.get("target") or {}).get("task_id") == task_id
+                 and ((ln.get("declared") or {}).get("lot") or "").strip()), "")
+
+
 async def _post_task(grn: Dict[str, Any], task_id: str, lines: List[Dict[str, Any]],
                      actor: Dict[str, Any]) -> Dict[str, Any]:
     from schemas import GRCompletePayload
@@ -294,8 +300,7 @@ async def _post_task(grn: Dict[str, Any], task_id: str, lines: List[Dict[str, An
     pending = await db.inventory_rolls.count_documents({"grn_id": grn["id"], "grn_task_id": task_id,
                                                         "status": "receiving"})
     if not (task.get("status") in ("qc_pending", "completed") and pending == 0):   # sudah terposting (ulang close)
-        lot = next((ln["declared"].get("lot") for ln in lines if (ln.get("declared") or {}).get("lot")), "")
-        await complete_task(task_id, GRCompletePayload(supplier_dn=grn["dn"]["number"], supplier_lot=lot or ""),
+        await complete_task(task_id, GRCompletePayload(supplier_dn=grn["dn"]["number"], supplier_lot=_lot_surat_jalan(lines, task_id)),
                             actor, via_grn=grn)
     # W2-013 — baris baru 'done' hanya bila SELURUH roll task ini terfinalisasi (tanpa sisa receiving).
     left = await db.inventory_rolls.count_documents({"grn_id": grn["id"], "grn_task_id": task_id,
@@ -508,13 +513,14 @@ async def _close_preflight(grn: Dict[str, Any]) -> List[str]:
             if po.get("status") in TERMINAL_PO_STATUSES:
                 errs.append(f"Baris {ln['line_no']}: PO {task.get('po_number', '')} sudah {label('purchase_order', po.get('status')).lower()}.")
             st = await _lots.get_settings(str(task.get("entity_id") or ""))
-            lot = ((ln.get("declared") or {}).get("lot") or task.get("supplier_lot") or "").strip()
-            rolls = await db.inventory_rolls.find({"grn_id": grn["id"], "grn_line_no": ln["line_no"], "status": "receiving"},
-                                                  {"_id": 0, "dye_lot": 1, "supplier_lot": 1}).to_list(2000)
-            lot = lot or next((r.get("supplier_lot") for r in rolls if r.get("supplier_lot")), "")
-            for dl in dict.fromkeys((r.get("dye_lot") or lot) for r in rolls) or [lot]:
+            # BM-1 — dinilai seperti `complete_task` menuliskannya: seluruh roll tugas ini, lot pemasok per dye lot.
+            rolls = await db.inventory_rolls.find({"grn_id": grn["id"], "grn_task_id": task["id"], "status": "receiving"},
+                                                  {"_id": 0, "dye_lot": 1, "supplier_lot": 1, "grn_line_no": 1}).to_list(None)
+            peta = _lots.lot_pemasok_per_celup(((r.get("dye_lot") or r.get("supplier_lot") or "", r.get("supplier_lot")) for r in rolls),
+                                               _lot_surat_jalan(live, task["id"]) or task.get("supplier_lot") or "")
+            for dl in dict.fromkeys(r.get("dye_lot") or r.get("supplier_lot") or "" for r in rolls if r.get("grn_line_no") == ln["line_no"]) or [""]:
                 try:
-                    await _lots.guard_capture(lot, dl, st)
+                    await _lots.guard_capture(peta.get(dl, ""), dl or peta.get(dl, ""), st)
                 except _lots.LotError as exc:
                     errs.append(f"Baris {ln['line_no']}: {exc}")
                     break

@@ -1,13 +1,17 @@
 """Titik mati penerimaan (UANG-05, KB-04): selesaikan tugas terima dan tutup kedatangan.
     terima.py langsung|rinci|tutup [k,k,…]
     terima.py catat [k,k,…]     server mati saat kedatangan baru dicatat (PP-07, PP-12): kedatangan yang terlanjur tersimpan terlihat dan bisa
-                                dibatalkan, PO-nya tidak ikut terkunci, dan sesudah dibatalkan pemasoknya bisa diganti lagi"""
+                                dibatalkan, PO-nya tidak ikut terkunci, dan sesudah dibatalkan pemasoknya bisa diganti lagi
+    terima.py sama [n]          BM-1: dua petugas mencatat roll surat jalan yang sama bersamaan dari dua proses server (bawaan 9 jeda, -60..+60 ms):
+                                tepat satu roll; dan server mati di tiap titik lalu ditekan lagi: tetap satu roll"""
 import sys
+import threading
+import time
 
 from alur import *  # noqa: F403
-from mati import bunuh, kini, mundurkan, nyalakan_lagi, sehat, tiap_titik
+from mati import Server, bunuh, kini, mundurkan, nyalakan_lagi, sehat, tiap_titik
 
-ks = [int(x) for x in sys.argv[2].split(",")] if sys.argv[2:] else None
+ks = [int(x) for x in sys.argv[2].split(",")] if sys.argv[2:] and sys.argv[1] != "sama" else None
 
 
 def lihat(c):
@@ -86,8 +90,60 @@ def catat():
     return buruk
 
 
+def sama():
+    """Roll nomor 1 di surat jalan dicatat dua kali. Yang kedua ditolak dengan sebabnya; jumlah terhitungnya tetap satu roll."""
+    def siap():
+        po = buat_po()
+        i = kedatangan(po, hitung=False)
+        return i, tugas_masuk(po["id"])["id"]
+
+    def minta(i, panjang=60):
+        return "POST", f"/goods-receipts/{i}/lines/1/rolls", {"length": panjang, "length_unit": "yard", "lot": "L1", "grade": "A", "expected_seq": 1}
+
+    def salah(i, t):
+        rolls = list(mdb.inventory_rolls.find({"grn_id": i, "grn_expected_seq": 1}))
+        ln, tugas = mdb.goods_receipts.find_one({"id": i})["lines"][0], mdb.wms_tasks.find_one({"id": t})
+        return [x for x, ya in ((f"{len(rolls)} roll", len(rolls) != 1), (f"terhitung {ln['counted']}", ln["counted"]["rolls"] != 1), (f"tugas {tugas['received_qty']}", tugas["received_qty"] != 60)) if ya]
+    dua, buruk, macam = [Server(), Server()], 0, {}
+    n = int(sys.argv[2]) if sys.argv[2:] else 9
+    for d in [round(-0.06 + 0.12 * x / max(n - 1, 1), 3) for x in range(n)]:
+        (i, t), hasil = siap(), {}
+
+        def kirim(k, tunda, hasil=hasil, i=i):
+            time.sleep(max(tunda, 0))
+            hasil[k] = dua[k](*minta(i), key=f"sama-{i}-{k}")
+        ts = [threading.Thread(target=kirim, args=(0, -d)), threading.Thread(target=kirim, args=(1, d))]
+        [x.start() for x in ts]
+        [x.join() for x in ts]
+        kode, s = tuple(sorted(h[0] for h in hasil.values())), salah(i, t)
+        s += [] if kode == (200, 409) else [f"jawaban {kode}"]
+        macam[kode], buruk = macam.get(kode, 0) + 1, buruk + bool(s)
+        if s:
+            print(f"BURUK dua petugas jeda={d:+.3f} {kode} {s}", flush=True)
+    [x.tutup() for x in dua]
+    print(f"== dua petugas {n} kali: {macam} {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    i, t = siap()
+    _, r, log = bunuh(0, *minta(i))
+    wajib(r, "catat roll")
+    print(f"== catat roll: {len(log)} tulisan {log}", flush=True)
+    for k in range(1, len(log) + 1):
+        i, t = siap()
+        t0 = kini()
+        mati, _, _ = bunuh(k, *minta(i), key=f"mati-{i}")
+        mundurkan(t0)      # kunci rollnya lepas sendiri 60 detik sesudah servernya mati
+        nyalakan_lagi()
+        lagi = sehat()(*minta(i), key=f"lagi-{i}")
+        s = salah(i, t) + ([] if mati and lagi[0] in (200, 409) else [f"mati {mati}, tekan lagi {lagi[0]}"])
+        buruk += bool(s)
+        print(f"{'OK ' if not s else 'BURUK'} k={k} {log[k - 1]:34} ditekan lagi {lagi[0]} {s or ''}", flush=True)
+    print(f"== roll yang sama: {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    return buruk
+
+
 if sys.argv[1] == "catat":
     b = catat()
+elif sys.argv[1] == "sama":
+    b = sama()
 elif sys.argv[1] == "langsung":
     b = tiap_titik("terima langsung", siap_langsung, lambda c: ("POST", f"/inbound/tasks/{c['t']}/complete", {"dye_lot": "UM", "grade": "A"}, {}), lihat, ks)
 elif sys.argv[1] == "rinci":

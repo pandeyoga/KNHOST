@@ -20,7 +20,7 @@ Prinsip (jangan dilanggar):
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import domain_registry as dr
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso,
@@ -93,6 +93,17 @@ def capture_warnings(supplier_lot: str, dye_lot: str,
         out.append("Dye lot / shade belum diisi — keseragaman warna tidak dapat dijamin "
                    "saat pengiriman.")
     return out
+
+
+def lot_pemasok_per_celup(rolls: Iterable[Tuple[str, str]], cadangan: str = "") -> Dict[str, str]:
+    """BM-1 — `{dye lot: lot pemasoknya}` dari pasangan (dye lot, lot pemasok) tiap roll. Satu penerimaan sering berisi beberapa lot, jadi nomornya dibaca dari
+    rollnya sendiri. Yang rollnya tidak menulis lot memakai `cadangan` (isian satu nomor untuk seluruh penerimaan), kecuali nomor itu ternyata milik lot lain
+    di penerimaan yang sama: dibiarkan kosong daripada salah."""
+    out: Dict[str, str] = {}
+    for celup, pemasok in rolls:
+        out[celup] = out.get(celup) or (pemasok or "").strip()
+    cadangan = (cadangan or "").strip()
+    return {k: v or ("" if cadangan in out.values() else cadangan) for k, v in out.items()}
 
 
 async def guard_capture(supplier_lot: str, dye_lot: str,
